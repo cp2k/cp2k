@@ -1053,6 +1053,9 @@ MODULE input_constants
                                                rtp_bse_screening_alpha = 3, &
                                                rtp_bse_screening_none = 4
 
+   INTEGER, PARAMETER, PUBLIC               :: sbe_propagator_euler = 1, &
+                                               sbe_propagator_rk4 = 4
+
    ! how to solve polarizable force fields
    INTEGER, PARAMETER, PUBLIC               :: do_fist_pol_none = 1, &
                                                do_fist_pol_sc = 2, &
