@@ -64,6 +64,7 @@ MODULE rt_bse_io
                                               print_rt_file,&
                                               rt_file_comp_real
    USE scf_control_types,               ONLY: scf_control_type
+
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -187,6 +188,10 @@ CONTAINS
             END IF
          CASE (rtp_bse_ham_ks)
             WRITE (rtbse_env%unit_nr, '(A58)') 'Kohn-Sham'
+         CASE (rtp_bse_ham_ks_free)
+            WRITE (rtbse_env%unit_nr, '(A58)') 'Kohn-Sham Free'
+         CASE DEFAULT
+            CPABORT("Unknown reference Hamiltonian type descriptor in RTBSE!")
          END SELECT
 
          WRITE (rtbse_env%unit_nr, '(A18,L62)') ' Apply delta pulse', &
