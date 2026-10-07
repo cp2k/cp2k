@@ -2639,12 +2639,15 @@ CONTAINS
       ! Scheme for KPOINTS
       CALL keyword_create(keyword, __LOCATION__, name="SCHEME", &
          description="Which scheme is used to create the set of KPOINTS.", &
-         enum_i_vals=[sbe_kpoints_mpack, sbe_kpoints_kset], &
+         enum_i_vals=[sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack], &
          default_i_val=sbe_kpoints_mpack, &
-         enum_c_vals=s2a("MONKHORST-PACK", "KPOINT_SET"), &
+         enum_c_vals=s2a("MONKHORST-PACK", "KPOINT_SET", "SET+MP"), &
          enum_desc=s2a("Regular Monkhorst-Pack grid, dimensions specified "// &
-         "in the &KPOINTS section.", "Specific path through the Brillouin zone, "// &
-         "defined in the &KPOINT_SET subsection.") &
+         "in the &KPOINTS section.", &
+         "Specific path through the Brillouin zone, "// &
+         "defined in the &KPOINT_SET subsection.", &
+         "Both KPOINT_SET and MONKHORST-PACK (MP) schemes are used -- MP is "// &
+         "used for integrated observables, KPOINT_SET is used for k-resolved ones.") &
       )
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)

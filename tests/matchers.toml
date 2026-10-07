@@ -1372,6 +1372,12 @@ class  = 'TraceResponseMatcher'
 prefix = 'MOMENTS_TRACE_RE|'
 column = 3
 
+[SBE_H2_OCC]
+class = 'GenericMatcher'
+pattern = 'SBE_OCC\|\s+0.250+'
+column = 5
+regex = true
+
 [M126]
 class   = 'GenericMatcher'
 pattern = ' # Total charge '
