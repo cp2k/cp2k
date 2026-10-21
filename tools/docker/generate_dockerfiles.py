@@ -641,7 +641,9 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
     no_mpi = ["-DCP2K_USE_MPI=OFF"]
     no_openpmd = ["-DCP2K_USE_OPENPMD=OFF"]
     everything = ["-DCP2K_USE_EVERYTHING=ON"]
-    default_off = ["-DCP2K_USE_DLAF=OFF", "-DCP2K_USE_PEXSI=OFF"] + no_openpmd
+    # TACO requires a prebuilt TACO library that is not part of the toolchain.
+    no_taco = ["-DCP2K_USE_TACO=OFF"]
+    default_off = ["-DCP2K_USE_DLAF=OFF", "-DCP2K_USE_PEXSI=OFF"] + no_openpmd + no_taco
     # Libraries disabled for the MKL and Intel profiles
     mkl_intel_off = [
         "-DCP2K_USE_DEEPMD=OFF",
@@ -657,22 +659,22 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
     if profile == "toolchain" and version == "pdbg":
         return gnu, debug + everything + default_off, ""
     if profile == "toolchain" and version == "sdbg":
-        return gnu, debug + everything + no_mpi + no_openpmd, ""
+        return gnu, debug + everything + no_mpi + no_openpmd + no_taco, ""
     if profile == "toolchain" and version == "psmp":
         return gnu, everything + default_off, ""
     if profile == "toolchain" and version == "ssmp":
-        return gnu, everything + no_mpi + no_openpmd, ""
+        return gnu, everything + no_mpi + no_openpmd + no_taco, ""
     if profile == "toolchain_mkl" and version == "psmp":
         args = ["-DCP2K_BLAS_VENDOR=MKL"] + everything + ["-DCP2K_USE_MPI=ON"]
-        return gnu, args + no_libtorch + no_openpmd + mkl_intel_off, ""
+        return gnu, args + no_libtorch + no_openpmd + mkl_intel_off + no_taco, ""
     if profile == "toolchain_mkl" and version == "ssmp":
         args = ["-DCP2K_BLAS_VENDOR=MKL"] + everything + no_mpi
-        return gnu, args + no_libtorch + mkl_intel_off, ""
+        return gnu, args + no_libtorch + mkl_intel_off + no_taco, ""
     if profile == "toolchain_intel" and version == "psmp":
-        args = everything + no_libtorch + no_openpmd + mkl_intel_off
+        args = everything + no_libtorch + no_openpmd + mkl_intel_off + no_taco
         return "native-intel", args, ""
     if profile == "toolchain_intel" and version == "ssmp":
-        args = everything + no_mpi + no_libtorch + mkl_intel_off
+        args = everything + no_mpi + no_libtorch + mkl_intel_off + no_taco
         return "native-intel", args, ""
     if profile == "toolchain_arm64" and version == "psmp":
         return (
@@ -687,6 +689,7 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
                 "-DCP2K_USE_GAUXC=OFF",
                 "-DCP2K_USE_SKALA_FTORCH=OFF",
                 "-DCP2K_USE_OPENPMD=OFF",
+                "-DCP2K_USE_TACO=OFF",
             ],
             "",
         )
@@ -718,6 +721,7 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
                 "-DCP2K_USE_SKALA_FTORCH=OFF",
                 "-DCP2K_USE_OPENPMD=OFF",
                 "-DCP2K_USE_SIRIUS=OFF",
+                "-DCP2K_USE_TACO=OFF",
             ],
             "",
         )
@@ -791,6 +795,7 @@ def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
                 "-DCP2K_USE_GAUXC=OFF",
                 "-DCP2K_USE_SKALA_FTORCH=OFF",
                 "-DCP2K_USE_OPENPMD=OFF",
+                "-DCP2K_USE_TACO=OFF",
             ],
             "",
         )

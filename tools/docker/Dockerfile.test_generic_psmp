@@ -79,6 +79,7 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
       -DCP2K_USE_DLAF=OFF \
       -DCP2K_USE_PEXSI=OFF \
       -DCP2K_USE_OPENPMD=OFF \
+      -DCP2K_USE_TACO=OFF \
       -DCP2K_USE_GAUXC=OFF \
       -DCP2K_USE_SKALA_FTORCH=OFF'
 
