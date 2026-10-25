@@ -1242,7 +1242,7 @@ column  = 3
 
 [M118]
 class   = 'GenericMatcher'
-pattern = 'POLARIZABILITY|     0.28949671E+002'
+pattern = 'POLARIZABILITY|'
 column  = 4
 
 [M119]

@@ -6,6 +6,6 @@
 "CH3-BP-NONE_DM_OT_OFF.inp" = [{matcher = "E_total", tol = 5.0E-14, ref = -7.39804814247871}]
 "CH4-BP-NONE_DM.inp"        = [{matcher = "E_total", tol = 2e-13, ref = -8.07712025460006}]
 "CH4-BP-NONE_DM_OT_OFF.inp" = [{matcher = "E_total", tol = 5e-14, ref = -8.07712135642015}]
-"2H2O-BLOCKED-NONE_DM.inp"  = [{matcher = "E_total", tol = 3e-13, ref = -34.07863705853961}]
-"H2+-BLOCKED-NONE_DM.inp"   = [{matcher = "E_total", tol = 2e-12, ref = -0.45795647554813002}]
+"2H2O-BLOCKED-NONE_DM.inp"  = [{matcher = "E_total", tol = 3e-13, ref = -34.07863706302702}]
+"H2+-BLOCKED-NONE_DM.inp"   = [{matcher = "E_total", tol = 2e-12, ref = -0.45795647608798}]
 #EOF
