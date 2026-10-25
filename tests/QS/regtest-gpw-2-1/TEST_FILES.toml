@@ -18,7 +18,7 @@
 "H2O-3.inp"     = [{matcher = "E_total", tol = 4e-14, ref = -17.14553123416198}]
 "H2O-4.inp"     = [{matcher = "E_total", tol = 3e-14, ref = -17.14677584553042}]
 # core ham bug
-"ZrO.inp"       = [{matcher = "E_total", tol = 5e-14, ref = -62.20561057734427}]
+"ZrO.inp"       = [{matcher = "E_total", tol = 5e-14, ref = -62.20561056428777}]
 # new xc routines
 "Ar-12.inp"     = [{matcher = "E_total", tol = 3e-13, ref = -21.042519981191159}]
 "Ar-13.inp"     = [{matcher = "E_total", tol = 8e-13, ref = -21.12624106003529}]

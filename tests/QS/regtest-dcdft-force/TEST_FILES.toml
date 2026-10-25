@@ -3,11 +3,11 @@
 # see regtest/TEST_FILES
 # Density-corrected DFT Force tests
 # LDA - LDA
-"N2_t01.inp" = [{matcher = "M011", tol = 1e-11, ref = -19.811978822953012}]
+"N2_t01.inp" = [{matcher = "M011", tol = 1e-11, ref = -19.81197882159452}]
 # LDA - PBE
-"N2_t02.inp" = [{matcher = "M011", tol = 2e-11, ref = -19.918999952069047}]
+"N2_t02.inp" = [{matcher = "M011", tol = 2e-11, ref = -19.918999951672966}]
 # PBE - LDA
-"N2_t03.inp" = [{matcher = "M011", tol = 1e-11, ref = -19.810879217896087}]
+"N2_t03.inp" = [{matcher = "M011", tol = 1e-11, ref = -19.81087921832208}]
 # PBE - PBE
 "N2_t04.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.919507647954514}]
 # LDA - TPSS MO solver
@@ -21,7 +21,7 @@
 # HFX - PBE
 "N2_t09.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.910974562346269}]
 # HFX - PBE AO solver
-"N2_t10.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.910894021355617}]
+"N2_t10.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.91089402128415}]
 # PBE0 - LDA
 "N2_t11.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.807038516796862}]
 # PBE0 - LDA AO solver

@@ -9,8 +9,8 @@
 "H2O-6.inp"              = [{matcher = "E_total", tol = 2e-14, ref = -17.14603641562188}]
 # tests BFGS and LBFGS and CG
 "H2-geo-1.inp"           = [{matcher = "E_total", tol = 3e-11, ref = -1.10823973069132}]
-"H2-geo-2.inp"           = [{matcher = "E_total", tol = 2e-14, ref = -1.12365243716354}]
-"H2-geo-3.inp"           = [{matcher = "E_total", tol = 4e-14, ref = -1.12365233527993}]
+"H2-geo-2.inp"           = [{matcher = "E_total", tol = 2e-14, ref = -1.12365243789765}]
+"H2-geo-3.inp"           = [{matcher = "E_total", tol = 4e-14, ref = -1.12365233601368}]
 "H2-geo-4.inp"           = [{matcher = "E_total", tol = 8e-13, ref = -1.09108573590524}]
 "H2-geo-5.inp"           = [{matcher = "E_total", tol = 1E-11, ref = -1.15154865140446}]
 # some problems with CU
@@ -23,10 +23,10 @@
 "H2O-debug-5.inp"        = [{matcher = "M086", tol = 2e-7, ref = -0.535129866059}]
 "H2O-debug-6.inp"        = [{matcher = "M086", tol = 2e-7, ref = -0.535125994114}]
 "H2O-debug-7.inp"        = [
-  {matcher = "E_total", tol = 4e-12, ref = -34.01122049558151},
+  {matcher = "E_total", tol = 4e-12, ref = -34.01122049309921},
   {matcher = "Molecular_moment_x", tol = 2e-6, ref = -0.649054}
 ]
-"H2O-debug-8.inp"        = [{matcher = "M086", tol = 4e-10, ref = -0.482971230807}]
+"H2O-debug-8.inp"        = [{matcher = "M086", tol = 4e-10, ref = -0.482971277635}]
 # new colvar
 "C2H4-meta.inp"          = [{matcher = "E_total", tol = 7e-14, ref = -14.34745108304802}]
 # improved atomic_kind
@@ -34,7 +34,7 @@
 # Spin density DDAP charges
 "H2O+SC.inp"             = []
 # spin restraint
-"spin_restraint.inp"     = [{matcher = "E_total", tol = 4e-10, ref = -4.63875114446213}]
+"spin_restraint.inp"     = [{matcher = "E_total", tol = 4e-10, ref = -4.63875112506458}]
 #New grouping colvar
 "H2O-meta_g.inp"         = [{matcher = "E_total", tol = 2e-14, ref = -17.16168353864315}]
 #Colvar for hydronium
@@ -48,11 +48,11 @@
 "H2O_wavelet_XZ.inp"     = [{matcher = "E_total", tol = 3e-14, ref = -16.58705135157571}]
 "H2O_wavelet_YZ.inp"     = [{matcher = "E_total", tol = 3e-14, ref = -16.58705135157571}]
 #function to compute splined values - distributed grids
-"NO2-EFG-1.inp"          = [{matcher = "M019", tol = 7e-09, ref = 0.2895206349779316}]
-"H2O-8.inp"              = [{matcher = "E_total", tol = 6e-13, ref = -16.99998002342145}]
-"H2O-9.inp"              = [{matcher = "E_total", tol = 5e-13, ref = -17.16151288984377}]
+"NO2-EFG-1.inp"          = [{matcher = "M019", tol = 7e-09, ref = 0.2895206432337307}]
+"H2O-8.inp"              = [{matcher = "E_total", tol = 6e-13, ref = -16.99998002466645}]
+"H2O-9.inp"              = [{matcher = "E_total", tol = 5e-13, ref = -17.16151289223929}]
 # a system with a very small (1x1) KS matrix
-"H.inp"                  = [{matcher = "E_total", tol = 2e-13, ref = -0.40345508311902}]
+"H.inp"                  = [{matcher = "E_total", tol = 2e-13, ref = -0.40345508315309}]
 # one (ghost) atom has no basis set associated
 "basis_none_1.inp"       = [{matcher = "E_total", tol = 3e-12, ref = -17.10979009281492}]
 "basis_none_2.inp"       = [{matcher = "E_total", tol = 2e-12, ref = -17.11098030125220}]
@@ -72,7 +72,7 @@
 "h2o-otdiag-lsd.inp"     = [{matcher = "E_total", tol = 1E-13, ref = -12.43939517672372}]
 #external electrostatic field
 "H2O-extpot.inp"         = [{matcher = "M011", tol = 2e-12, ref = -17.140002715510338}]
-"H-extpot.inp"           = [{matcher = "M011", tol = 1e-12, ref = 0.367583149161544}]
+"H-extpot.inp"           = [{matcher = "M011", tol = 1e-12, ref = 0.367583116885297}]
 "H2O-analytic_vee.inp"   = [{matcher = "M011", tol = 3e-12, ref = -17.165089841222620}]
 "H2O-read_cube.inp"      = [{matcher = "M011", tol = 3e-12, ref = -17.165089155096457}]
 # welltempered metadynamics

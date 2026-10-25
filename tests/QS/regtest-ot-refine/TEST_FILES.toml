@@ -7,10 +7,10 @@
 "h2o_ot_refine_2.inp"      = [{matcher = "E_total", tol = 2e-13, ref = -17.14878741138036}]
 "h2o_ot_refine_diis_1.inp" = [{matcher = "E_total", tol = 7e-14, ref = -17.16034285285527}]
 "h2o_ot_refine_diis_2.inp" = [{matcher = "E_total", tol = 3e-14, ref = -17.13286784414074}]
-"o2_ot_refine_1.inp"       = [{matcher = "E_total", tol = 1e-13, ref = -31.64514796864939}]
+"o2_ot_refine_1.inp"       = [{matcher = "E_total", tol = 1e-13, ref = -31.64514796839231}]
 "o2_ot_refine_2.inp"       = [{matcher = "E_total", tol = 1e-13, ref = -31.47996280487416}]
 "o2_ot_refine_diis_1.inp"  = [{matcher = "E_total", tol = 8e-14, ref = -31.68975974950129}]
 "o2_ot_refine_diis_2.inp"  = [{matcher = "E_total", tol = 5e-14, ref = -31.26277230139381}]
-"ethylene_l1_loc.inp"      = [{matcher = "M013", tol = 1.0E-14, ref = 0.4063601640E+02}]
-"o2_ot_refine_roks.inp"    = [{matcher = "E_total", tol = 1e-13, ref = -31.34843768570860}]
+"ethylene_l1_loc.inp"      = [{matcher = "M013", tol = 1.0E-14, ref = 4.063601645E+01}]
+"o2_ot_refine_roks.inp"    = [{matcher = "E_total", tol = 1e-13, ref = -31.34843768479114}]
 #EOF

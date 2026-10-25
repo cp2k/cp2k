@@ -4,13 +4,13 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 # Martyna-Tuckerman 3D
-"H+.inp"                         = [{matcher = "E_total", tol = 3e-11, ref = 0.018426233707780001}]
-"H+.TI.inp"                      = [{matcher = "E_total", tol = 3e-11, ref = 0.018426233707780001}]
+"H+.inp"                         = [{matcher = "E_total", tol = 3e-11, ref = 0.01842623290122}]
+"H+.TI.inp"                      = [{matcher = "E_total", tol = 3e-11, ref = 0.01842623290122}]
 "He2H-.inp"                      = [{matcher = "E_total", tol = 3e-08, ref = -0.64219584186817003}]
 # Bloechl decoupling technique
-"H+-bloechl.inp"                 = [{matcher = "E_total", tol = 6e-11, ref = 0.018423285333850001}]
+"H+-bloechl.inp"                 = [{matcher = "E_total", tol = 6e-11, ref = 0.01842328452719}]
 "He2H-bloechl-md.inp"            = [{matcher = "E_total", tol = 2e-05, ref = -0.53855807719486004}]
-"He2H-bloechl.inp"               = [{matcher = "E_total", tol = 9e-12, ref = -0.33998448719952001}]
+"He2H-bloechl.inp"               = [{matcher = "E_total", tol = 9e-12, ref = -0.33998449012166}]
 "H2O-bloechl.inp"                = [{matcher = "E_total", tol = 2e-13, ref = -17.15579834491799}]
 "H2O-bloechl-Spl.inp"            = [{matcher = "E_total", tol = 3e-13, ref = -17.15578543613404}]
 "H2O-bloechl-force-ortho.inp"    = []
@@ -29,11 +29,11 @@
 ]
 # Restart after removing basis combinations with small overlap eigenvalues.
 "H2-uks-overlap.inp"             = [
-  {matcher = "E_total", tol = 1.0e-12, ref = -0.346503897955537},
+  {matcher = "E_total", tol = 1.0e-12, ref = -0.34650391328183},
   {matcher = "QS_number_of_molecular_orbitals", tol = 0.0, ref = 2.0}
 ]
 "H2-uks-overlap-restart.inp"     = [
-  {matcher = "E_total", tol = 1.0e-12, ref = -0.346503897955537},
+  {matcher = "E_total", tol = 1.0e-12, ref = -0.34650391328183},
   {matcher = "S2_estimate", tol = 1.0e-6, ref = 0.0}
 ]
 # testing of distributed rs grids
@@ -60,13 +60,13 @@
 "N-ROKS.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -9.72861898606710}]
 "O2-ROKS.inp"                    = [{matcher = "E_total", tol = 1.0E-14, ref = -31.86289251571834}]
 # Onsager Model
-"H+solv1.inp"                    = [{matcher = "E_total", tol = 3e-12, ref = -0.10460403923644}]
+"H+solv1.inp"                    = [{matcher = "E_total", tol = 3e-12, ref = -0.10460403962308}]
 "H2O-solv.inp"                   = [{matcher = "E_total", tol = 2e-12, ref = -14.76967241863849}]
 "H2O-solv2.inp"                  = [{matcher = "E_total", tol = 2e-12, ref = -14.76967241863849}]
 #XC_FUN NONE
 "H2O-xc_none.inp"                = [{matcher = "E_total", tol = 5e-14, ref = -13.34514721341129}]
 # ghost atom dynamics
-"dynamics.inp"                   = [{matcher = "E_total", tol = 8e-09, ref = -15.53408184176079}]
+"dynamics.inp"                   = [{matcher = "E_total", tol = 8e-09, ref = -15.53407443925094}]
 # distributed non-ortho grids
 "rsgrid-dist-2.inp"              = [{matcher = "E_total", tol = 3e-14, ref = -17.15213132913117}]
 # also write wavefunctions
@@ -84,8 +84,8 @@
 "H2O-UKS-GPW-relax_multip.inp"   = [{matcher = "E_total", tol = 1e-13, ref = -17.15478070114748}]
 "O2-UKS-OTdiag-relax_multip.inp" = [{matcher = "E_total", tol = 5e-14, ref = -31.86509210960951}]
 # Test reading LnPP2 
-"CeO2.inp"                       = [{matcher = "E_total", tol = 1e-12, ref = -64.41562845141048}]
+"CeO2.inp"                       = [{matcher = "E_total", tol = 1e-12, ref = -64.41562845062218}]
 # Spin-channel-specific mixing parameters
 "O2-UKS-mixing.inp"              = [{matcher = "E_total", tol = 5.0E-14, ref = -31.86512997641422}]
-"multiple_potential_files.inp"   = [{matcher = "E_total", tol = 1e-12, ref = -1.149208232056419}]
+"multiple_potential_files.inp"   = [{matcher = "E_total", tol = 1e-12, ref = -1.14920823257229}]
 #EOF

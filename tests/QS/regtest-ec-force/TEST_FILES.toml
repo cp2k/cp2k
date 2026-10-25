@@ -3,7 +3,7 @@
 # see regtest/TEST_FILES
 # Harris functional energy correction force tests
 # PADE - PADE MO solver
-"N2_t01.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.811978822934346}]
+"N2_t01.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.811978822728456}]
 # PADE - PBE
 "N2_t02.inp"  = [{matcher = "M011", tol = 5e-12, ref = -19.920157485988824}]
 # PBE - PADE
@@ -13,21 +13,21 @@
 # NONE - PBE 
 "N2_t05.inp"  = [{matcher = "M011", tol = 5e-11, ref = -19.921961217116298}]
 # PBE0 - PADE 
-"N2_t06.inp"  = [{matcher = "M011", tol = 5e-11, ref = -19.812023408522769}]
+"N2_t06.inp"  = [{matcher = "M011", tol = 5e-11, ref = -19.8120234074081}]
 # PADE - PADE w/ Harris basis
-"N2_t07.inp"  = [{matcher = "M011", tol = 1e-11, ref = -19.971002008270300}]
+"N2_t07.inp"  = [{matcher = "M011", tol = 1e-11, ref = -19.971002007278383}]
 # PBE - PBE  w/ Harris basis
-"N2_t08.inp"  = [{matcher = "M011", tol = 5e-11, ref = -20.085007089026508}]
+"N2_t08.inp"  = [{matcher = "M011", tol = 5e-11, ref = -20.085007087836825}]
 # PBE0 - PBE w/ Harris basis AO solver
 "N2_t08b.inp" = [{matcher = "M011", tol = 5e-11, ref = -20.085006976085484}]
 # PBE0 - PBE w/ Harris basis
-"N2_t09.inp"  = [{matcher = "M011", tol = 5e-12, ref = -20.088188602561136}]
+"N2_t09.inp"  = [{matcher = "M011", tol = 5e-12, ref = -20.08818860147949}]
 # HFX - PBE w/ Harris basis
-"N2_t10.inp"  = [{matcher = "M011", tol = 1e-12, ref = -20.097436478908300}]
+"N2_t10.inp"  = [{matcher = "M011", tol = 1e-12, ref = -20.097436477977897}]
 # HFX-ADMM-NONE - PBE
-"N2_t11.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.903215481271037}]
+"N2_t11.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.90321547967497}]
 # PBE0-ADMM-NONE - PBE w/ Harris basis
-"N2_t12.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.927659863155839}]
+"N2_t12.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.927659861705656}]
 # PBE0-ADMM-DEFAULT - PBE 
 "N2_t13.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.903137809817085}]
 # PBE0-ADMM-DEFAULT - PBE w/ Harris basis

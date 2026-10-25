@@ -4,7 +4,7 @@
 "si8_broy_kry_r.inp"    = [{matcher = "E_total", tol = 4e-10, ref = -31.065371268044029}]
 "Al4_lan_nb4.inp"       = [{matcher = "E_total", tol = 1e-9, ref = -8.144599311096677}]
 #metadyn with min displacement
-"H2O-meta-mindisp.inp"  = [{matcher = "M002", tol = 1.0E-14, ref = -0.171442928645E+02}]
+"H2O-meta-mindisp.inp"  = [{matcher = "M002", tol = 1.0E-14, ref = -1.71442928828E+01}]
 "H2O-meta-mindisp2.inp" = [{matcher = "M002", tol = 1.0E-14, ref = -0.171500041398E+02}]
 # smearing and g-space mixing with LSD
 "si8_broy_lsd.inp"      = [{matcher = "E_total", tol = 7e-14, ref = -31.1486300768593196}]

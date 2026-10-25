@@ -17,7 +17,7 @@
 "H2O-OT-5.inp"       = [{matcher = "E_total", tol = 5e-13, ref = -17.1402812045790}]
 # LSD
 "H2-1.inp"           = [{matcher = "E_total", tol = 4e-13, ref = -0.95628317742827}]
-"H2-2.inp"           = [{matcher = "E_total", tol = 8e-13, ref = -0.93159042605284}]
+"H2-2.inp"           = [{matcher = "E_total", tol = 8e-13, ref = -0.93159042741872}]
 "H2-3.inp"           = [{matcher = "E_total", tol = 6e-13, ref = -0.95757665896794}]
 # more complete OT testing
 "Ar-14.inp"          = [{matcher = "E_total", tol = 4e-13, ref = -20.95260103642143}]

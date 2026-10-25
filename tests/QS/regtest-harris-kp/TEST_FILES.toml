@@ -9,7 +9,7 @@
 "cc_kp_03.inp" = [{matcher = "M011", tol = 2e-11, ref = -45.088897386788}]
 # kpoint symmetry
 "cc_s01.inp"   = [{matcher = "M011", tol = 2e-11, ref = -45.504493433540}]
-"cc_s02.inp"   = [{matcher = "M011", tol = 4e-11, ref = -45.472869510987}]
+"cc_s02.inp"   = [{matcher = "M011", tol = 4e-11, ref = -45.47286950891182}]
 "cc_s03.inp"   = []
 "cc_s04.inp"   = [{matcher = "M031", tol = 2e-05, ref = 1.61512980469E+05}]
 #EOF

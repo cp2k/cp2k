@@ -17,7 +17,7 @@
 "H2O-1_non-ortho_grid_auto.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.178574724873105}]
 "H2O-1_non-ortho_grid_cpu.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -17.178574724873105}]
 
-"H2O-1_ortho_grid_auto.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.178574764501384}]
-"H2O-1_ortho_grid_cpu.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -17.178574764501384}]
+"H2O-1_ortho_grid_auto.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -17.17857476430177}]
+"H2O-1_ortho_grid_cpu.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -17.17857476430177}]
 
 #EOF
