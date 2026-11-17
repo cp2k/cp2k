@@ -53,7 +53,7 @@ MODULE input_cp2k_dft
         soc_method_perturbative, soc_method_self_consistent, use_mom_ref_coac, use_mom_ref_com, &
         use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, &
         weight_type_mass, weight_type_unit, sbe_propagator_euler, sbe_propagator_rk4, &
-        sbe_kpoints_mpack, sbe_kpoints_kset, kpoint_units_bvec, kpoint_units_angstrom, &
+        sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, kpoint_units_bvec, kpoint_units_angstrom, &
         kpoint_units_bohr
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
@@ -2152,13 +2152,6 @@ CONTAINS
                           "[RTBSE%KERNEL%ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES).", &
                           usage="RTBSE_HAMILTONIAN GW", &
                           default_i_val=rtp_bse_ham_gw, &
-                          enum_c_vals=s2a("KS", "GW"), &
-                          enum_i_vals=[rtp_bse_ham_ks, rtp_bse_ham_gw], &
-                          enum_desc=s2a("Use Kohn-Sham Hamiltonian for Green's function propagation.", &
-                                        "Use GW Hamiltonian for Green's function propagation. The GW "// &
-                                        "eigenvalues from the highest-level GW flavor will be picked."))
-                          usage="RTBSE_HAMILTONIAN GW", &
-                          default_i_val=rtp_bse_ham_gw, &
                           enum_c_vals=s2a("KS", "GW", "KS_FREE"), &
                           enum_i_vals=[rtp_bse_ham_ks, rtp_bse_ham_gw, rtp_bse_ham_ks_free], &
                           enum_desc=s2a("Use Kohn-Sham Hamiltonian for Green's propagation.", &
@@ -2649,15 +2642,26 @@ CONTAINS
       ! Scheme for KPOINTS
       CALL keyword_create(keyword, __LOCATION__, name="SCHEME", &
          description="Which scheme is used to create the set of KPOINTS.", &
-         enum_i_vals=[sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack], &
+         enum_i_vals=[sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, sbe_kpoints_general], &
          default_i_val=sbe_kpoints_mpack, &
-         enum_c_vals=s2a("MONKHORST-PACK", "KPOINT_SET", "SET+MP"), &
+         enum_c_vals=s2a("MONKHORST-PACK", "KPOINT_SET", "SET+MP", "GENERAL"), &
          enum_desc=s2a("Regular Monkhorst-Pack grid, dimensions specified "// &
          "in the &KPOINTS section.", &
          "Specific path through the Brillouin zone, "// &
          "defined in the &KPOINT_SET subsection.", &
          "Both KPOINT_SET and MONKHORST-PACK (MP) schemes are used -- MP is "// &
-         "used for integrated observables, KPOINT_SET is used for k-resolved ones.") &
+         "used for integrated observables, KPOINT_SET is used for k-resolved ones.", &
+         "Explicitly specify kpoint coordinates and weights via KPOINT keywords.") &
+      )
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="KPOINT", &
+         description="Explicit kpoint position and weight, in reciprocal cell vectors", &
+         repeats=.TRUE., &
+         n_var=4, &
+         type_of_var=real_t, &
+         default_r_vals=[0.0_dp,0.0_dp,0.0_dp,1.0_dp] &
       )
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)

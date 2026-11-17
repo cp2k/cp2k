@@ -3305,7 +3305,7 @@ SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, e
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell_all, index_to_cell_mom
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_all
       LOGICAL                                            :: calc_bc, calc_dipole, calc_energy, &
-                                                            calc_momentum, my_do_parallel
+                                                            calc_momentum, my_do_parallel, do_hfx
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvals
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: D_rs, H_rs, S_rs
