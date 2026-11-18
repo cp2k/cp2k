@@ -167,11 +167,11 @@ CONTAINS
       LOGICAL                                            :: use_real_wfn
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ritz_values
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues_re
-      TYPE(kpoint_env_type), POINTER                     :: kp
-      TYPE(cp_fm_struct_type), POINTER                   :: active_struct, square_struct
-      TYPE(cp_cfm_type), POINTER                         :: cmo_coeff
       TYPE(cp_cfm_type)                                  :: coeff, eigenvectors, hblock, hc, &
                                                             matrix_h, rotated
+      TYPE(cp_cfm_type), POINTER                         :: cmo_coeff
+      TYPE(cp_fm_struct_type), POINTER                   :: active_struct, square_struct
+      TYPE(kpoint_env_type), POINTER                     :: kp
       REAL(KIND=dp), DIMENSION(SIZE(kpoints%kp_env(1)%&
          kpoint_env%mos))                                :: mu
 
