@@ -1708,4 +1708,9 @@ pattern = '^\s*1\s+([-+]?\d+\.\d+)\s+\d+\.\d+\s+\d+\.\d+'
 column  = 2
 regex   = true
 
+[SCF_raw_map_delta]
+class   = 'GenericMatcher'
+pattern = 'raw_map_delta='
+column  = 6
+
 # EOF
