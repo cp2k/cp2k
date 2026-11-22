@@ -40,3 +40,8 @@
   {matcher = "M031", tol = 1e-7, ref = 135951.637239},
   {matcher = "SCF_raw_map_delta", tol = 1e-12, ref = 0.0},
 ]
+
+# The atomic guess accepts PAW and the GPW energy includes its one-center terms.
+"FeH2_PAW_GPW.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1258.675343202854},
+]
