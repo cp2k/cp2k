@@ -2216,8 +2216,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_HARTREE", &
-                          description="Debug option for linearized RT-BSE: disables the Hartree kernel in both "// &
-                          "the static reference initialization and the propagation. The Coulomb RI setup is "// &
+                          description="Debug option for linearized RT-BSE: disables the Hartree kernel "// &
+                          "in the propagation and the diagnostic. The Coulomb RI setup is "// &
                           "still built so the run stays internally consistent.", &
                           usage="DEBUG_DISABLE_HARTREE", &
                           default_l_val=.FALSE., &
@@ -2227,7 +2227,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="KERNEL_RI", &
                           description="Select the RI framework used to evaluate the linearized RT-BSE "// &
-                          "Hartree and screened-exchange kernels (propagation and reference). "// &
+                          "Hartree and screened-exchange kernels. "// &
                           "DEFAULT infers from the GW: RI-RS if "// &
                           "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
                           "is on, AO-RI otherwise. RS/AO force that framework regardless of how GW was run. The "// &
@@ -2247,7 +2247,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_SEX", &
                           description="Debug option for linearized RT-BSE: disables the screened-exchange kernel "// &
-                          "in both the static reference initialization and the propagation.", &
+                          "in the propagation and the diagnostic.", &
                           usage="DEBUG_DISABLE_SEX", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)

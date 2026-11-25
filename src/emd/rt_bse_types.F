@@ -551,14 +551,6 @@ CONTAINS
          CALL cp_cfm_create(rtbse_env%ham_workspace(i), mo_struct)
          CALL cp_cfm_set_all(rtbse_env%ham_workspace(i), CMPLX(0.0, 0.0, kind=dp))
       END DO
-      ! Now onto the Hamiltonian itself
-      ! full RTBSE: Contains energy differences and Hartree/COHSEX ρ_0 parts
-      ! linearized RT-BSE: Contains only the Hartree/SEX ρ_0 parts as Δε * Δρ(t) need to be updated
-      NULLIFY (rtbse_env%ham_reference)
-      ALLOCATE (rtbse_env%ham_reference(rtbse_env%n_spin))
-      DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_create(rtbse_env%ham_reference(i), mo_struct)
-      END DO
 
       ! Create the matrices and workspaces for ETRS propagation
       NULLIFY (rtbse_env%rho_new)
@@ -589,11 +581,16 @@ CONTAINS
          CALL cp_fm_set_all(rtbse_env%hartree_curr(i), 0.0_dp)
       END DO
 
-      ! The inverse and complex overlap, the effective Hamiltonian, the ETRS midpoint density, the
-      ! Coulomb hole and the FT traces serve only the full propagator
+      ! The inverse and complex overlap, the reference and effective Hamiltonians, the ETRS midpoint
+      ! density, the Coulomb hole and the FT traces serve only the full propagator
       IF (.NOT. rtbse_env%linearized) THEN
          CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
+         NULLIFY (rtbse_env%ham_reference)
+         ALLOCATE (rtbse_env%ham_reference(rtbse_env%n_spin))
+         DO i = 1, rtbse_env%n_spin
+            CALL cp_cfm_create(rtbse_env%ham_reference(i), mo_struct)
+         END DO
          NULLIFY (rtbse_env%ham_effective)
          NULLIFY (rtbse_env%rho_M)
          ALLOCATE (rtbse_env%ham_effective(rtbse_env%n_spin))
@@ -724,7 +721,7 @@ CONTAINS
          CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, kind=dp))
       END DO
-      ! one real AO Hartree buffer: the closed-shell reference and the shared Hermitian Hartree
+      ! one real AO Hartree buffer, for the shared Hermitian Hartree
       CALL cp_fm_create(rtbse_env%hartree_curr_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
       CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)

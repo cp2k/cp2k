@@ -41,8 +41,7 @@ MODULE rt_bse_linearized
                                               dbcsr_set
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale,&
-                                              cp_fm_scale_and_add,&
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add,&
                                               cp_fm_transpose
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_get_diag,&
@@ -107,9 +106,9 @@ MODULE rt_bse_linearized
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_linearized'
 
-   ! build_shared_sex input-convention selector (OV, OV+VO, full ρ). The input's Hermiticity, which
+   ! build_shared_sex input-convention selector (OV, OV+VO). The input's Hermiticity, which
    ! gates the imaginary Hartree channel, is the stage builders' separate input_hermitian argument.
-   INTEGER, PARAMETER, PRIVATE :: kernel_input_ov = 1, kernel_input_ovvo = 2, kernel_input_full = 3
+   INTEGER, PARAMETER, PRIVATE :: kernel_input_ov = 1, kernel_input_ovvo = 2
 
    PUBLIC :: run_propagation_linearized_bse
 
@@ -207,20 +206,13 @@ CONTAINS
       CALL initialize_singleparticle_hamiltonian(rtbse_env)
       ! Restart Hamiltonian-consistency heads-up: the stored active eigenvalues against this run's
       CALL check_restart_eps_consistency(rtbse_env)
-      ! Transform initial density matrix to AO basis for use in Hartree and self-energy calculations
-      DO i = 1, rtbse_env%n_spin
-         CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_orig(i), rtbse_env%rho_ao_scratch(i), i)
-      END DO
-      !  - calculates the Hartree reference potential
-      DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_set_all(rtbse_env%ham_reference(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-      END DO
+      !  - sets up the Hartree kernel
       CALL initialize_hartree_potential(rtbse_env)
-      !  - calculates the SEX reference self-energy
+      !  - sets up the screened-exchange kernel
       CALL initialize_sex_selfenergy(rtbse_env)
 
       ! Liouvillian eigenvalue diagnostic (one-shot at init, TDA or ABBA via dispatcher).
-      ! Detached from the propagator; safe to call after the reference-init routines.
+      ! Detached from the propagator; safe to call once the kernels are set up.
       IF (rtbse_env%diagnose_liouvillian_eig) THEN
          CALL diagnose_liouvillian_eigenvalues(rtbse_env)
       END IF
@@ -785,9 +777,9 @@ CONTAINS
    END SUBROUTINE initialize_singleparticle_hamiltonian
 
 ! **************************************************************************************************
-!> \brief Reference Hartree subtraction: builds V^H[ρ^0] (AO-RI or RI-RS) and subtracts it into
-!>        ham_reference, realizing H_eff = ... + V_H[ρ] - V_H[ρ^0]. Only for non-TDA n_spin=1 (in
-!>        TDA the OV/VO projection of the OO-diagonal ρ^0 vanishes, so the reference is zero).
+!> \brief Sets up the Hartree kernel the propagation and the diagnostic apply: on RI-RS the V^aux
+!>        kernel and the grid-density harvest arrays, on AO-RI the bare RI Coulomb v_dbcsr, which the
+!>        AO-RI screened exchange also reads (W = V + W^c).
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26) - add transform to MO
@@ -797,12 +789,9 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'initialize_hartree_potential'
 
-      INTEGER                                            :: handle, i, n_grid
-      LOGICAL                                            :: use_hartree_reference
+      INTEGER                                            :: handle, n_grid
 
       CALL timeset(routineN, handle)
-      use_hartree_reference = (.NOT. rtbse_env%tda_active) .AND. (rtbse_env%n_spin == 1) .AND. &
-                              (.NOT. rtbse_env%debug_disable_hartree)
 
       ! Make sure the RI-RS V^aux kernel is available if we need it for Hartree.
       IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_V_aux(rtbse_env, rtbse_env%qs_env)
@@ -831,52 +820,17 @@ CONTAINS
                       "This slows down the Hartree computation considerably.")
       END IF
 
-      ! ****** START HARTREE POTENTIAL REFERENCE CALCULATION
-      ! v_dbcsr is needed by either AO-RI Hartree (here) or by AO-RI SEX (W = V + W^c assembly).
+      ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (W = V + W^c assembly)
       IF (.NOT. rtbse_env%rirs_kernel) THEN
          CALL init_hartree(rtbse_env, rtbse_env%v_dbcsr)
       END IF
-      ! Always zero ham_reference here (this routine is the first to touch it).
-      ! The Hartree reference subtraction is then conditionally added below.
-      DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_set_all(rtbse_env%ham_reference(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-      END DO
-      ! Calculate the original Hartree potential
-      ! rho_orig stays the SCF density ρ^0; only the full-ρ input of closed-shell ABBA carries it
-      IF (use_hartree_reference) THEN
-         DO i = 1, rtbse_env%n_spin
-            IF (rtbse_env%rirs_kernel) THEN
-               ! V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' n_l'  (RI-RS)
-               ! AO-RI get_hartree uses only Re(rho); mirror that on the RI-RS path.
-               CALL cp_cfm_to_fm(msource=rtbse_env%rho_ao_scratch(i), &
-                                 mtargetr=rtbse_env%real_workspace(1))
-               CALL compute_hartree_ri_rs(rtbse_env, rtbse_env%real_workspace(1), &
-                                          rtbse_env%hartree_curr_ao)
-            ELSE
-               ! V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) ρ^0_µν]  (AO-RI; reference density)
-               CALL get_hartree(rtbse_env, rtbse_env%rho_ao_scratch(i), rtbse_env%hartree_curr_ao)
-            END IF
-            ! Scaling by spin degeneracy
-            CALL cp_fm_scale(rtbse_env%spin_degeneracy, rtbse_env%hartree_curr_ao)
-            ! Transform to MO basis (AO scratch -> MO-active result)
-            CALL transform_ao_to_mo_covariant_fm(rtbse_env, rtbse_env%hartree_curr_ao, rtbse_env%hartree_curr(i), i)
-            ! Apply occupation factor f_n-f_m
-            CALL transform_mo_occupation_factor_diff_fm(rtbse_env, rtbse_env%hartree_curr(i), i)
-            ! Subtract the reference from the reference Hamiltonian
-            ! following H_eff = ... + V_Hartree(rho) - V_Hartree(rho_0),
-            CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr(i), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
-         END DO
-      END IF
-      ! ****** END HARTREE POTENTIAL REFERENCE CALCULATION
 
       CALL timestop(handle)
    END SUBROUTINE initialize_hartree_potential
 
 ! **************************************************************************************************
-!> \brief Reference SEX self-energy subtraction into ham_reference (non-TDA, n_spin=1). Assembles
-!>        W = V + W^c, then Σ^SEX = -W ρ^0, (f_n - f_m)-weighted, subtracted.
+!> \brief Sets up the screened-exchange kernel the propagation and the diagnostic apply: on RI-RS
+!>        the W^0 grid kernel, on AO-RI W = V + W^c(ω=0) in w_dbcsr and its copy screened_dbt.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26) - add transform to MO
@@ -886,17 +840,13 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'initialize_sex_selfenergy'
 
-      INTEGER                                            :: handle, i
-      LOGICAL                                            :: use_sex_reference
+      INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
-      use_sex_reference = (.NOT. rtbse_env%tda_active) .AND. (rtbse_env%n_spin == 1) .AND. &
-                          (.NOT. rtbse_env%debug_disable_sex)
 
       ! Make sure the RI-RS W0_grid kernel is available if we need it for SEX.
       IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
-      ! ****** START SEX REFERENCE CALCULATION
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
       ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. rtbse_env%rirs_kernel) THEN
@@ -918,31 +868,13 @@ CONTAINS
          CALL dbcsr_add(rtbse_env%w_dbcsr, rtbse_env%v_dbcsr, 1.0_dp, 1.0_dp)
          CALL dbt_copy_matrix_to_tensor(rtbse_env%w_dbcsr, rtbse_env%screened_dbt)
       END IF
-      ! Calculate the SEX starting energies
-      DO i = 1, rtbse_env%n_spin
-         ! Calculate the exchange (SEX) part for this spin channel
-         ! For KS reference this is the time-dependent Fock exchange (w_dbcsr = v only).
-         ! rho_orig stays the SCF density ρ^0; only the full-ρ input of closed-shell ABBA carries it
-         IF (use_sex_reference) THEN
-            ! Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ^0_µν][sum_P (νσ|P) W_PQ]  (reference)
-            CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(i), -1.0_dp, rtbse_env%rho_ao_scratch(i))
-            ! Transform to MO basis (AO scratch -> MO-active result)
-            CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(i), rtbse_env%sigma_SEX(i), i)
-            ! Apply occupation factor f_n-f_m
-            CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, rtbse_env%sigma_SEX(i), i)
-            ! Subtract from the complex reference Hamiltonian
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%sigma_SEX(i))
-         END IF
-      END DO
-      ! ****** END SEX REFERENCE CALCULATION
 
       CALL timestop(handle)
    END SUBROUTINE initialize_sex_selfenergy
 
 ! **************************************************************************************************
 !> \brief Propagates the density one timestep by RK4 for
-!>        ∂_t ρ = f(t,ρ) = -i( ham_reference + L(ρ) ),
+!>        ∂_t ρ = f(t,ρ) = -i L(ρ),
 !>        L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ], K = Σ^SEX + g V^H; see body for the
 !>        4-stage scheme.
 !>        Spin loop is inner to each stage (cross-spin Hartree coupling).
@@ -961,7 +893,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       ! RK4 follows the typical scheme
       ! d/dt ρ = f(t, ρ)
-      ! f(t,ρ) = -i( ham_reference + L(ρ) ), L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ]
+      ! f(t,ρ) = -i L(ρ), L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ]
       ! i.e. RK4 reads
       ! k_1 = f(t, ρ_start)
       ! k_2 = f(t + dt/2, ρ_start + dt/2 * k_1)
@@ -1005,11 +937,9 @@ CONTAINS
 !> \brief Takes one RK4 stage. Evaluates k = f(t, rho_eval) for every spin into
 !>        rtbse_env%rk4_coefficients, accumulates it into the running result (rho_end += result_weight*dt*k)
 !>        and - unless this is the last stage - forms the next stage density
-!>        (rho_workspace = rho_base + advance_weight*dt*k). The slope is
-!>        k = -i (ham_reference + L(rho_eval)), with L from apply_liouvillian on the rotating-frame
-!>        energies eps_active (mask_mode selects the input convention). ham_reference is an offset,
-!>        not a Hamiltonian: -(f_n - f_m)(Σ^SEX[ρ^0] + g V^H[ρ^0]) for the closed-shell ABBA full-ρ
-!>        input, which carries the reference density ρ^0, and zero otherwise.
+!>        (rho_workspace = rho_base + advance_weight*dt*k). The slope is k = -i L(rho_eval), with L
+!>        from apply_liouvillian on the rotating-frame energies eps_active (mask_mode selects the
+!>        input convention), kept on the OV and VO blocks.
 !>        No timeset/timestop: the callees are individually timed and this runs 4x per RK4 timestep.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_eval Per-spin MO density f is evaluated at (rho_start for k_1, rho_workspace otherwise)
@@ -1040,24 +970,18 @@ CONTAINS
       ! Input convention for this stage's kernels:
       IF (rtbse_env%tda_active) THEN
          mask_mode = kernel_input_ov          ! TDA (any shell): OV only, non-Hermitian
-      ELSE IF (rtbse_env%n_spin > 1) THEN
-         mask_mode = kernel_input_ovvo        ! open-shell ABBA: OV+VO, Hermitian
       ELSE
-         mask_mode = kernel_input_full        ! closed-shell ABBA: full ρ, Hermitian
+         mask_mode = kernel_input_ovvo        ! ABBA (any shell): OV+VO, Hermitian
       END IF
       ! L(rho_eval); TDA's readout completes the OV kernel with its conjugate transpose on VO
       CALL apply_liouvillian(rtbse_env, rho_eval, rtbse_env%eps_active, mask_mode, &
                              input_hermitian=.NOT. rtbse_env%tda_active, &
                              tda_completion=rtbse_env%tda_active, l_drho=rtbse_env%rk4_coefficients)
       DO i = 1, rtbse_env%n_spin
-         ! k = -i (ham_reference + L(rho_eval))
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rk4_coefficients(i), &
-                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_reference(i))
+         ! k = -i L(rho_eval)
          CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, kind=dp), rtbse_env%rk4_coefficients(i))
          ! keep the OV/VO response only, so OO/VV orbital-energy spreads stay out of the RK4 bound
-         IF (rtbse_env%tda_active .OR. rtbse_env%n_spin > 1) THEN
-            CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rk4_coefficients(i), i)
-         END IF
+         CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rk4_coefficients(i), i)
       END DO
       ! Fold each spin's k into the RK4 result and (unless last stage) form the next stage density.
       ! The dt factor lives here so the call sites carry the bare RK4 weights.
@@ -1079,13 +1003,13 @@ CONTAINS
 !>        AO-RI: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ].
 !>        RI-RS: Σ^SEX_λσ = -sum_ll' φ_λ(r_l) [ρ^grid ∘ W^0]_ll' φ_σ(r_l'),
 !>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l'), ρ taken after EPS_FILTER_RHO's block filter.
-!>        mask_mode selects the source-density convention (OV / OV+VO / full-ρ). On RI-RS with SEX
+!>        mask_mode selects the source-density convention (OV / OV+VO). On RI-RS with SEX
 !>        and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
 !>        build_shared_hartree: Re(n_l) into hartree_diag_re, for non-Hermitian input Im(n_l) into
 !>        hartree_diag_im. With SEX off (debug_disable_sex) only the staging runs.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
-!> \param mask_mode Input-convention selector: kernel_input_ov / kernel_input_ovvo / kernel_input_full
+!> \param mask_mode Input-convention selector: kernel_input_ov / kernel_input_ovvo
 !> \param input_hermitian Whether the masked input is Hermitian; .FALSE. also harvests Im(n_l)
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
@@ -1121,8 +1045,6 @@ CONTAINS
             CALL mask_mo_block_ov(rtbse_env, rtbse_env%rho_delta_mo, ispin)
          CASE (kernel_input_ovvo)
             CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rho_delta_mo, ispin)
-         CASE (kernel_input_full)
-            ! no mask: full ρ (closed-shell ABBA; reference subtracted later via ham_reference)
          CASE DEFAULT
             CPABORT("Unknown mask_mode in build_shared_sex")
          END SELECT
@@ -1229,13 +1151,12 @@ CONTAINS
 !>        per mask_mode. The ε term acts on the whole input; the kernel term is zero on OO and VV.
 !>        Besides the scratch named at l_drho it overwrites the AO staging (rho_ao_scratch,
 !>        rho_total_ao_scratch), the RI-RS grid accumulators (hartree_diag_re/_im) and the AO/MO
-!>        transform workspaces (real_workspace, real_workspace_mo, ao_mo_workspace, hartree_curr_ao),
-!>        so it is called after initialize_hartree_potential and initialize_sex_selfenergy, whose
-!>        ρ^0 image in rho_ao_scratch it overwrites.
+!>        transform workspaces (real_workspace, real_workspace_mo, ao_mo_workspace, hartree_curr_ao).
+!>        It applies the kernels initialize_hartree_potential and initialize_sex_selfenergy set up.
 !> \param rtbse_env RT-BSE environment
 !> \param drho Per-spin MO density (mo_active x mo_active each) the Liouvillian acts on
 !> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
-!> \param mask_mode Kernels' input convention: kernel_input_ov / kernel_input_ovvo / kernel_input_full
+!> \param mask_mode Kernels' input convention: kernel_input_ov / kernel_input_ovvo
 !> \param input_hermitian Whether the masked input is Hermitian; .FALSE. adds the Hartree Im channel
 !> \param tda_completion Whether the readout completes the OV kernel with its conjugate transpose
 !>        on VO; an argument because the propagator and the diagnostic set it from their own mode
@@ -1947,62 +1868,6 @@ CONTAINS
       CALL scale_mo_blocks(rtbse_env, cfm, ispin, f_oo=z_zero, f_ov=z_mone, f_vo=z_one, f_vv=z_zero)
       CALL timestop(handle)
    END SUBROUTINE transform_mo_occupation_factor_diff_cfm
-
-! **************************************************************************************************
-!> \brief Scales each MO-active element (m,n) by the occupation prefactor (f_n - f_m), f in {0,1}
-!>        (real): OV -> -1, VO -> +1, OO/VV -> 0. Real counterpart of the cfm variant; the only
-!>        trace of "ρ^0 diagonal in MO". Bound by the caller to the kernel being scaled.
-!> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param fm MO-active kernel matrix (mo_active x mo_active) fm, scaled in place
-!> \param ispin spin channel σ; OV/VO boundary set by n_occ(σ)
-! **************************************************************************************************
-   SUBROUTINE transform_mo_occupation_factor_diff_fm(rtbse_env, fm, ispin)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_fm_type)                                   :: fm
-      INTEGER                                            :: ispin
-
-      CHARACTER(len=*), PARAMETER :: routineN = 'transform_mo_occupation_factor_diff_fm'
-
-      INTEGER                                            :: handle, i_global, i_global_mo, i_local, &
-                                                            j_global, j_global_mo, j_local, n_occ, &
-                                                            ncol_local, nrow_local, shift
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(kind=dp)                                      :: occ_factor
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: local_data
-
-      CALL timeset(routineN, handle)
-
-      n_occ = rtbse_env%n_occ(ispin)
-      ! Shift mapping local active-window index to absolute MO index
-      shift = rtbse_env%first_active_mo - 1
-
-      CALL cp_fm_get_info(matrix=fm, &
-                          nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
-
-      local_data => fm%local_data
-
-      DO i_local = 1, nrow_local
-         i_global = row_indices(i_local)
-         i_global_mo = i_global + shift
-         DO j_local = 1, ncol_local
-            j_global = col_indices(j_local)
-            j_global_mo = j_global + shift
-
-            IF (i_global_mo <= n_occ .AND. j_global_mo > n_occ) THEN
-               occ_factor = -1.0_dp
-            ELSE IF (i_global_mo > n_occ .AND. j_global_mo <= n_occ) THEN
-               occ_factor = 1.0_dp
-            ELSE
-               occ_factor = 0.0_dp
-            END IF
-
-            local_data(i_local, j_local) = occ_factor*local_data(i_local, j_local)
-         END DO
-      END DO
-
-      CALL timestop(handle)
-   END SUBROUTINE transform_mo_occupation_factor_diff_fm
 
 ! **************************************************************************************************
 !> \brief Keeps the OV block of an MO-active matrix and zeroes OO, VO and VV:
