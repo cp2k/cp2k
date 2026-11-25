@@ -798,21 +798,20 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'initialize_hartree_potential'
 
       INTEGER                                            :: handle, i, n_grid
-      LOGICAL                                            :: use_hartree_reference, use_rirs_kernel
+      LOGICAL                                            :: use_hartree_reference
 
       CALL timeset(routineN, handle)
       use_hartree_reference = (.NOT. rtbse_env%tda_active) .AND. (rtbse_env%n_spin == 1) .AND. &
                               (.NOT. rtbse_env%debug_disable_hartree)
-      use_rirs_kernel = rtbse_env%rirs_kernel
 
       ! Make sure the RI-RS V^aux kernel is available if we need it for Hartree.
-      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_V_aux(rtbse_env, rtbse_env%qs_env)
+      IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_V_aux(rtbse_env, rtbse_env%qs_env)
 
       ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
       ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree, so the
       ! get_sigma harvest calls (passed unconditionally below) see an absent optional and self-disable on
       ! AO-RI / Hartree-off (F2008 unallocated-allocatable -> absent optional). Sole allocator, runs once.
-      IF (use_rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree)) THEN
+      IF (rtbse_env%rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree)) THEN
          CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
          ! only non-Hermitian input, a TDA stage or a diagnostic probe, has an imaginary grid density
@@ -825,7 +824,7 @@ CONTAINS
       ! disabled but Hartree on, that diagonal is never produced, so the Hartree must rebuild the full
       ! real-space density grid itself every RK4 stage - much slower. Warn once (this is a debug-only
       ! configuration); the rebuild fallback lives in the use_sex branches of the Hartree kernels.
-      IF (use_rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree) .AND. rtbse_env%debug_disable_sex) THEN
+      IF (rtbse_env%rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree) .AND. rtbse_env%debug_disable_sex) THEN
          CALL cp_warn(__LOCATION__, &
                       "RI-RS Hartree rebuilds the full density grid every RK4 stage because SEX is "// &
                       "disabled (DEBUG_DISABLE_SEX) and no SEX-harvested diagonal is available to reuse. "// &
@@ -834,7 +833,7 @@ CONTAINS
 
       ! ****** START HARTREE POTENTIAL REFERENCE CALCULATION
       ! v_dbcsr is needed by either AO-RI Hartree (here) or by AO-RI SEX (W = V + W^c assembly).
-      IF (.NOT. use_rirs_kernel) THEN
+      IF (.NOT. rtbse_env%rirs_kernel) THEN
          CALL init_hartree(rtbse_env, rtbse_env%v_dbcsr)
       END IF
       ! Always zero ham_reference here (this routine is the first to touch it).
@@ -846,7 +845,7 @@ CONTAINS
       ! rho_orig stays the SCF density ρ^0; only the full-ρ input of closed-shell ABBA carries it
       IF (use_hartree_reference) THEN
          DO i = 1, rtbse_env%n_spin
-            IF (use_rirs_kernel) THEN
+            IF (rtbse_env%rirs_kernel) THEN
                ! V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' n_l'  (RI-RS)
                ! AO-RI get_hartree uses only Re(rho); mirror that on the RI-RS path.
                CALL cp_cfm_to_fm(msource=rtbse_env%rho_ao_scratch(i), &
@@ -888,20 +887,19 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'initialize_sex_selfenergy'
 
       INTEGER                                            :: handle, i
-      LOGICAL                                            :: use_rirs_kernel, use_sex_reference
+      LOGICAL                                            :: use_sex_reference
 
       CALL timeset(routineN, handle)
       use_sex_reference = (.NOT. rtbse_env%tda_active) .AND. (rtbse_env%n_spin == 1) .AND. &
                           (.NOT. rtbse_env%debug_disable_sex)
-      use_rirs_kernel = rtbse_env%rirs_kernel
 
       ! Make sure the RI-RS W0_grid kernel is available if we need it for SEX.
-      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
+      IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
       ! ****** START SEX REFERENCE CALCULATION
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
       ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
-      IF (.NOT. use_rirs_kernel) THEN
+      IF (.NOT. rtbse_env%rirs_kernel) THEN
          IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
             ! only some GW variants keep W(omega=0); the static COHSEX, which does not, is refused before SCF
             IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
@@ -1170,18 +1168,17 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'build_shared_hartree'
 
       INTEGER                                            :: handle, ispin
-      LOGICAL                                            :: harvest_im, use_hartree, use_sex
+      LOGICAL                                            :: use_hartree, use_sex
 
       CALL timeset(routineN, handle)
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
-      harvest_im = .NOT. input_hermitian
       ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
       ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
       ! Hermitian input: real Hartree path (Im ≡ 0); non-Hermitian: complex.
       IF (use_hartree) THEN
          IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
-            IF (harvest_im) THEN
+            IF (.NOT. input_hermitian) THEN
                CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
                                                             rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
             ELSE
@@ -1195,7 +1192,7 @@ CONTAINS
                                          CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_ao_scratch(ispin))
             END DO
             IF (rtbse_env%rirs_kernel) THEN
-               IF (harvest_im) THEN
+               IF (.NOT. input_hermitian) THEN
                   CALL compute_hartree_ri_rs_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
                                                      rtbse_env%hartree_total_ao)
                ELSE
@@ -1208,7 +1205,7 @@ CONTAINS
                                     mtarget=rtbse_env%hartree_total_ao)
                END IF
             ELSE
-               IF (harvest_im) THEN
+               IF (.NOT. input_hermitian) THEN
                   CALL get_hartree_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
                                            rtbse_env%hartree_total_ao)
                ELSE
