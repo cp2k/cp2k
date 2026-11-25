@@ -285,8 +285,8 @@ MODULE rt_bse_types
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace_mo => NULL()
       ! Liouvillian-diagnostic scratch (allocated only when diagnose_liouvillian_eig=.TRUE.).
-      ! drho_probe(:) / L_drho(:) are per-spin arrays on fm_struct_mo_active: the joint TDA
-      ! diagnostic probes one spin and reads the Liouvillian response on every spin block.
+      ! drho_probe(:) / L_drho(:) are per-spin arrays on fm_struct_mo_active: assemble_casida_blocks
+      ! probes one spin and reads the response, negated to M = -L, on every spin block (any mode).
       ! L_pairs / eigvecs_pairs live on fm_struct_ov_pairs (N_OV_joint x N_OV_joint, the spin
       ! blocks stacked). A_mat / B_mat / AmB_scratch / ApB_scratch are ABBA-only blocks holding
       ! A, B, (A-B) -> (A-B)^{1/2}, and (A+B) for the Furche reduction; allocated only
@@ -1049,8 +1049,11 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: n_act_occ, n_act_virt, n_ov, off
       INTEGER, INTENT(OUT)                               :: n_ov_joint
 
-      INTEGER                                            :: ispin
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_ov_layout'
 
+      INTEGER                                            :: handle, ispin
+
+      CALL timeset(routineN, handle)
       ALLOCATE (n_act_occ(rtbse_env%n_spin), n_act_virt(rtbse_env%n_spin), &
                 n_ov(rtbse_env%n_spin), off(rtbse_env%n_spin))
       n_ov_joint = 0
@@ -1061,6 +1064,7 @@ CONTAINS
          off(ispin) = n_ov_joint
          n_ov_joint = n_ov_joint + n_ov(ispin)
       END DO
+      CALL timestop(handle)
    END SUBROUTINE get_ov_layout
 
 ! **************************************************************************************************

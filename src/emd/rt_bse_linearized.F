@@ -1037,7 +1037,8 @@ CONTAINS
       INTEGER                                            :: i, mask_mode
 
       ! Only the delta kick is implemented, so no field acts during the propagation
-      IF (rtbse_env%dft_control%apply_efield_field .OR. rtbse_env%dft_control%apply_vector_potential) THEN
+      IF (rtbse_env%dft_control%apply_efield_field .OR. &
+          rtbse_env%dft_control%apply_vector_potential) THEN
          CALL cp_abort(__LOCATION__, &
                        "Continuous/pulsed E(t) field coupling is not implemented for linearized "// &
                        "RT-BSE. Only the delta-kick (impulsive) absorption spectrum is supported; "// &
@@ -1239,6 +1240,11 @@ CONTAINS
 !>        K_mn = sum_µν C_µm (Σ^SEX[drho]_µν + g V^H[drho]_µν) C_νn, g = spin_degeneracy,
 !>        Σ^SEX per spin and V^H the cross-spin Hartree of the spin sum, both on the input masked
 !>        per mask_mode. The ε term acts on the whole input; the kernel term is zero on OO and VV.
+!>        Besides the scratch named at l_drho it overwrites the AO staging (rho_ao_scratch,
+!>        rho_total_ao_scratch), the RI-RS grid accumulators (hartree_diag_re/_im) and the AO/MO
+!>        transform workspaces (real_workspace, real_workspace_mo, ao_mo_workspace, hartree_curr_ao),
+!>        so it is called after initialize_hartree_potential and initialize_sex_selfenergy, whose
+!>        ρ^0 image in rho_ao_scratch it overwrites.
 !> \param rtbse_env RT-BSE environment
 !> \param drho Per-spin MO density (mo_active x mo_active each) the Liouvillian acts on
 !> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
@@ -1251,7 +1257,8 @@ CONTAINS
 !>        ham_workspace)
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE apply_liouvillian(rtbse_env, drho, eps, mask_mode, input_hermitian, tda_completion, l_drho)
+   SUBROUTINE apply_liouvillian(rtbse_env, drho, eps, mask_mode, &
+                                input_hermitian, tda_completion, l_drho)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: drho
       REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
@@ -1275,8 +1282,7 @@ CONTAINS
       CALL build_shared_sex(rtbse_env, drho, mask_mode, input_hermitian)
       CALL build_shared_hartree(rtbse_env, input_hermitian)
       DO ispin = 1, rtbse_env%n_spin
-         ! l_drho_mn = (ε_m - ε_n) drho_mn, element-wise since H^0 is diagonal in the active-MO
-         ! basis; l_drho and drho share fm_struct_mo_active, so their local layouts coincide
+         ! (ε_m - ε_n) drho_mn element-wise: H^0 is diagonal, l_drho and drho share one layout
          CALL cp_cfm_get_info(matrix=l_drho(ispin), nrow_local=nrow_local, ncol_local=ncol_local, &
                               row_indices=row_indices, col_indices=col_indices)
          DO j_local = 1, ncol_local
@@ -1310,7 +1316,7 @@ CONTAINS
    END SUBROUTINE apply_liouvillian
 
 ! **************************************************************************************************
-!> \brief Reads a kernel K (Σ^SEX[Δρ] or V^H[Δρ] in the MO basis) out in place:
+!> \brief Reads the MO kernel K = Σ^SEX[Δρ] + g V^H[Δρ] out in place:
 !>        k_mo_mn <- (f_n - f_m) K_mn, f in {0, 1}, so OV gets -1, VO +1 and OO/VV 0.
 !>        With tda_completion, K is first replaced by K_ov + K_ov^† (OV block plus its conjugate
 !>        transpose on VO), giving -K_ov + K_ov^†: the TDA takes K[Δρ_VO] = (K[Δρ_OV])^†, which
@@ -1415,9 +1421,11 @@ CONTAINS
                      ALLOCATE (vo_block(n_act_virt(sigma_out), n_act_occ(sigma_out)))
                      CALL cp_cfm_get_submatrix(rtbse_env%L_drho(sigma_out), vo_block, &
                                                start_row=n_act_occ(sigma_out) + 1, start_col=1, &
-                                               n_rows=n_act_virt(sigma_out), n_cols=n_act_occ(sigma_out))
+                                               n_rows=n_act_virt(sigma_out), &
+                                               n_cols=n_act_occ(sigma_out))
                      CALL cp_cfm_set_submatrix(rtbse_env%B_mat, &
-                                               RESHAPE(-CONJG(TRANSPOSE(vo_block)), [n_ov(sigma_out), 1]), &
+                                               RESHAPE( &
+                                               -CONJG(TRANSPOSE(vo_block)), [n_ov(sigma_out), 1]), &
                                                start_row=off(sigma_out) + 1, start_col=k_col, &
                                                n_rows=n_ov(sigma_out), n_cols=1)
                      DEALLOCATE (vo_block)
@@ -1428,9 +1436,7 @@ CONTAINS
       END DO
       DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
 
-      ! ||A - A^H||_max and ||B - B^T||_max via eigvecs_pairs (idle here; heevd overwrites it). They
-      ! sit at the floating-point floor; 1e-6 a.u. flags an EPS_FILTER_RHO that cuts the unit probe
-      ! (A only) or a kernel or readout defect, not rounding.
+      ! Rounding keeps both residuals far below 1e-6 a.u.: a filtered probe or a defect exceeds it
       CALL cp_cfm_transpose(a_target, 'C', rtbse_env%eigvecs_pairs)
       CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
                                 CMPLX(-1.0_dp, 0.0_dp, kind=dp), a_target)
@@ -1525,8 +1531,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! The reference eigenvalues (GW or KS) of the active window, unshifted, never eps_active with
-      ! its rotating frame, so the spectrum compares 1:1 to bse_full_diag.F
+      ! Unshifted reference eigenvalues, never the rotating-frame eps_active: 1:1 to bse_full_diag.F
       ALLOCATE (eps_reference(rtbse_env%mo_active, rtbse_env%n_spin))
       DO ispin = 1, rtbse_env%n_spin
          eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
@@ -1661,8 +1666,7 @@ CONTAINS
          END IF
       END IF
 
-      ! Joint A and B; one cross-spin Hartree fills both A^{s,s'} and B^{s,s'} Coulomb, SEX stays
-      ! spin-diagonal
+      ! One cross-spin Hartree fills the A^{s,s'} and B^{s,s'} Coulomb; SEX stays spin-diagonal
       CALL assemble_casida_blocks(rtbse_env, eps, rtbse_env%A_mat, build_b=.TRUE.)
 
       ! A +/- B in scratches (both Hermitian).
