@@ -68,7 +68,8 @@ MODULE rt_bse_linearized
                                               use_rt_restart
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: twopi,&
+   USE mathconstants,                   ONLY: gaussi,&
+                                              twopi,&
                                               z_mone,&
                                               z_one,&
                                               z_zero
@@ -81,7 +82,6 @@ MODULE rt_bse_linearized
    USE rt_bse,                          ONLY: get_hartree,&
                                               get_sigma,&
                                               init_hartree,&
-                                              propagate_density,&
                                               rho_metric
    USE rt_bse_io,                       ONLY: &
         check_restart_eps_consistency, check_restart_files_before_scf, output_field, &
@@ -2312,9 +2312,48 @@ CONTAINS
    END SUBROUTINE get_hartree_complex
 
 ! **************************************************************************************************
-!> \brief δ-kick (Marek2025) seeding the linearized EOM: builds the MO-active dipole operator
-!>        A = intensity * sum_k kvec_k r_k (MO basis), Hermitizes it, and propagates ρ by exp(-iA),
-!>        so Δρ^+_nm = i(f_n - f_m) A_nm excites only the OV/VO blocks.
+!> \brief Builds the dipole source of the linearized EOM on the MO-active block of spin σ,
+!>        source_mn = (f_n - f_m) sum_k e_k D^k_mn, D^k_mn = (d^k_mn + d^k_nm)/2,
+!>        with d^k_mn = moments_field(k, σ) the dipole matrix along k and f_m in {0,1} the occupation
+!> \param rtbse_env RT-BSE environment
+!> \param field_vec field vector e_k along the three Cartesian directions (a.u.)
+!> \param source MO-active (mo_active x mo_active) matrix, overwritten with source_mn
+!> \param ispin spin channel σ, whose dipole matrices and occupations enter
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE build_dipole_source(rtbse_env, field_vec, source, ispin)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      REAL(kind=dp), DIMENSION(3), INTENT(IN)            :: field_vec
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: source
+      INTEGER, INTENT(IN)                                :: ispin
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'build_dipole_source'
+
+      INTEGER                                            :: handle, k
+
+      CALL timeset(routineN, handle)
+
+      ! sum_k e_k d^k_mn
+      CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
+      DO k = 1, 3
+         CALL cp_fm_scale_and_add(1.0_dp, rtbse_env%real_workspace_mo(1), &
+                                  field_vec(k), rtbse_env%moments_field(k, ispin))
+      END DO
+      ! sum_k e_k D^k_mn: the MO transform keeps d^k symmetric only to rounding
+      CALL cp_fm_transpose(rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
+      CALL cp_fm_scale_and_add(0.5_dp, rtbse_env%real_workspace_mo(1), &
+                               0.5_dp, rtbse_env%real_workspace_mo(2))
+      CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), mtarget=source)
+      ! source_mn = (f_n - f_m) sum_k e_k D^k_mn
+      CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, source, ispin)
+
+      CALL timestop(handle)
+   END SUBROUTINE build_dipole_source
+
+! **************************************************************************************************
+!> \brief δ-kick (Marek2025) seeding the linearized EOM at first order in the kick strength κ,
+!>        Δρ_mn(0+) = i (f_n - f_m) A_mn, A_mn = -κ sum_k n_k D^k_mn, with n the kick direction and
+!>        D^k the symmetrized dipole matrix of build_dipole_source; only the OV and VO blocks move
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml - trafo to MO and linearized version following 10.1021/acs.jctc.2c00644 (03.26)
@@ -2324,37 +2363,25 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'apply_delta_pulse_mo'
 
-      INTEGER                                            :: handle, i, k
-      REAL(kind=dp)                                      :: intensity, metric
-      REAL(kind=dp), DIMENSION(3)                        :: kvec
+      INTEGER                                            :: handle, i
+      REAL(kind=dp)                                      :: metric
+      REAL(kind=dp), DIMENSION(3)                        :: field_vec
 
       CALL timeset(routineN, handle)
 
       ! Report application
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A28)') ' RTBSE| Applying delta pulse'
-      ! Extra minus for the propagation of density
-      intensity = -rtbse_env%dft_control%rtp_control%delta_pulse_scale
-      metric = 0.0_dp
-      kvec(:) = rtbse_env%dft_control%rtp_control%delta_pulse_direction(:)
+      ! e = -κ n, so that the dipole source is (f_n - f_m) A_mn
+      field_vec(:) = -rtbse_env%dft_control%rtp_control%delta_pulse_scale* &
+                     REAL(rtbse_env%dft_control%rtp_control%delta_pulse_direction(:), dp)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A38,E14.4E3,E14.4E3,E14.4E3)') &
-         " RTBSE| Delta pulse elements (a.u.) : ", intensity*kvec(:)
-      ! Per-spin kick: each spin uses its own MO-active dipole operator (C_active(ispin) basis)
+         " RTBSE| Delta pulse elements (a.u.) : ", field_vec(:)
       DO i = 1, rtbse_env%n_spin
-         CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
-         DO k = 1, 3
-            CALL cp_fm_scale_and_add(1.0_dp, rtbse_env%real_workspace_mo(1), &
-                                     kvec(k), rtbse_env%moments_field(k, i))
-         END DO
-         ! enforce hermiticity of the kick operator
-         CALL cp_fm_transpose(rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
-         CALL cp_fm_scale_and_add(0.5_dp, rtbse_env%real_workspace_mo(1), &
-                                  0.5_dp, rtbse_env%real_workspace_mo(2))
-         ! multiply by intensity, set as the imaginary exponent for this spin
-         CALL cp_fm_scale(intensity, rtbse_env%real_workspace_mo(1))
-         CALL cp_fm_to_cfm(msourcei=rtbse_env%real_workspace_mo(1), mtarget=rtbse_env%ham_workspace(i))
+         ! ρ_mn(0+) = ρ_mn + i (f_n - f_m) A_mn, the first order of e^{iA} ρ e^{-iA} for ρ_mn = f_m δ_mn
+         CALL build_dipole_source(rtbse_env, field_vec, rtbse_env%ham_workspace(i), i)
+         CALL cp_cfm_to_cfm(rtbse_env%rho(i), rtbse_env%rho_new(i))
+         CALL cp_cfm_scale_and_add(z_one, rtbse_env%rho_new(i), gaussi, rtbse_env%ham_workspace(i))
       END DO
-      ! Propagate the density by the effect of the delta pulse
-      CALL propagate_density(rtbse_env, rtbse_env%ham_workspace, rtbse_env%rho, rtbse_env%rho_new)
       metric = rho_metric(rtbse_env%rho_new, rtbse_env%rho, rtbse_env%n_spin)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, ('(A42,E38.8E3)')) " RTBSE| Metric difference after delta kick", metric
       ! Copy the new density to the old density

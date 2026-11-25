@@ -4,9 +4,9 @@
 &END GLOBAL
 
 ! H2O, C2 axis and kick along x: unlike H2, the molecule has no mirror plane normal to the kick, so
-! the dipole carries the kick's second order and alpha(0) moves with DELTA_PULSE_SCALE. 1.0E-3 is
-! the smallest of the tested kicks (1.0E-5, 1.0E-4, 1.0E-3) whose doubling moves alpha(0) of both
-! water decks by more than 10x its tolerance.
+! a second order of the kick would move alpha(0) with DELTA_PULSE_SCALE; at 1.0E-3 it would move
+! alpha(0) of both water decks by more than 10x its tolerance. The kick acts at first order, and
+! this broken parity tests it.
 ! ABBA linRTBSE on KS energies with KERNEL_RI RS (screened W). ENERGY_CUTOFF_OCC 10 and
 ! ENERGY_CUTOFF_EMPTY 20 eV make MO 2 the first active occupied MO.
 &MOTION

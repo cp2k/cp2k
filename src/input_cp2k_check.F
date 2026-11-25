@@ -22,13 +22,13 @@ MODULE input_cp2k_check
                                               cp_unit_set_release,&
                                               cp_unit_set_type
    USE input_constants,                 ONLY: &
-        do_exact, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
-        do_thermo_nose, do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, &
-        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_kernel_ri_default, &
-        rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, &
-        xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, &
-        xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, &
-        xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, do_thermo_nose, &
+        do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, npt_i_ensemble, &
+        npt_ia_ensemble, real_time_propagation, rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, &
+        rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, &
+        xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, &
+        xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, &
+        xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -242,7 +242,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA on the full
-!>        RT-BSE; on the linearized one MAT_EXP EXACT, a DFT%EFIELD, a nonzero
+!>        RT-BSE; on the linearized one a DFT%EFIELD, a nonzero
 !>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
 !>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, and CUTOFF_RADIUS_W0
 !>        with the RI-RS kernel on a periodic cell
@@ -257,8 +257,8 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
-      INTEGER                                            :: handle, kernel_ri, mat_exp, periodic, &
-                                                            rtp_method, run_type, step_start
+      INTEGER                                            :: handle, kernel_ri, periodic, rtp_method, &
+                                                            run_type, step_start
       LOGICAL                                            :: efield, gw_ri_rs, kick, kick_mag, &
                                                             linearized, linearized_keyword, roks, &
                                                             tda, tda_shift, uks
@@ -291,12 +291,6 @@ CONTAINS
          RETURN
       END IF
 
-      CALL section_vals_val_get(rtp_sec, "MAT_EXP", i_val=mat_exp)
-      IF (mat_exp == do_exact) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "Linearized RT-BSE does not support MAT_EXP EXACT: "// &
-                       "set DFT%REAL_TIME_PROPAGATION%MAT_EXP to any other value")
-      END IF
       efield_sec => section_vals_get_subs_vals(dft_sec, "EFIELD")
       CALL section_vals_get(efield_sec, explicit=efield)
       IF (efield) THEN

@@ -63,8 +63,8 @@ MODULE rt_bse_io
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = "rt_bse_io"
 
-   ! RESTART.trace on-disk format version - bump whenever the header or record layout changes
-   INTEGER, PARAMETER, PRIVATE :: restart_trace_version = 1
+   ! bump when the header, the record layout or the meaning of any stored record changes
+   INTEGER, PARAMETER, PRIVATE :: restart_trace_version = 2
 
    #:include "rt_bse_macros.fypp"
 

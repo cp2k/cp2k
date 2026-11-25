@@ -1645,8 +1645,11 @@ CONTAINS
                                         " only works for density propagation", &
                                         "Uses diagonalisation of the exponent matrices to determine the "// &
                                         "matrix exponential exactly. Only implemented for "// &
-                                        "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE), "// &
-                                        "and not for its linearized propagation."))
+                                        "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE). "// &
+                                        "The linearized propagation runs RK4 and does not read "// &
+                                        "[MAT_EXP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAT_EXP), "// &
+                                        "[EXP_ACCURACY](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.EXP_ACCURACY) "// &
+                                        "or [MAX_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAX_ITER)."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2130,9 +2133,13 @@ CONTAINS
                           "[APPLY_DELTA_PULSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.APPLY_DELTA_PULSE) "// &
                           "and does not support APPLY_DELTA_PULSE_MAG, a "// &
                           "[DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD) "// &
-                          "section, MAT_EXP EXACT or a nonzero "// &
-                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL). A run is continued "// &
-                          "with INITIAL_WFN RT_RESTART.", &
+                          "section or a nonzero "// &
+                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL). "// &
+                          "The linearized propagation runs RK4 and does not read "// &
+                          "[MAT_EXP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAT_EXP), "// &
+                          "[EXP_ACCURACY](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.EXP_ACCURACY) "// &
+                          "or [MAX_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAX_ITER). "// &
+                          "A run is continued with INITIAL_WFN RT_RESTART.", &
                           usage="LINEARIZED_BSE_PROPAGATION .T.", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
