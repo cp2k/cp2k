@@ -81,6 +81,7 @@ MODULE rt_bse_types
              multiply_fm_cfm, &
              create_hartree_ri_3c, &
              create_sigma_workspace_qs_only, &
+             get_ov_layout, &
              reference_eigenvalues
 
    ! ! Created so that we can have an array of pointers to arrays
@@ -183,8 +184,9 @@ MODULE rt_bse_types
       LOGICAL                                                   :: rirs_kernel = .FALSE.
       ! Liouvillian eigenvalue diagnostic (TDA and ABBA, any n_spin). When .TRUE., at job
       ! init the linearized RT-BSE assembles the Casida blocks by probing apply_liouvillian
-      ! with canonical OV basis vectors (assemble_casida_blocks) and diagonalizes A (TDA) or
-      ! the Furche reduction of A and B (ABBA). Run once, no propagation impact.
+      ! with canonical OV basis vectors (assemble_casida_blocks, on the joint OV layout of
+      ! get_ov_layout) and diagonalizes A (TDA) or the Furche reduction of A and B (ABBA);
+      ! print_liouvillian_spectrum prints the result. Run once, no propagation impact.
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
       ! Whether to enforce max_dt within stability region of rk4
       LOGICAL                                                   :: enforce_max_dt = .FALSE.
@@ -384,7 +386,8 @@ CONTAINS
       TYPE(rt_prop_type), POINTER                               :: rtp
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER                 :: matrix_s
       TYPE(mo_set_type), DIMENSION(:), POINTER                  :: mos
-      INTEGER                                                   :: i, k, n_ov, i_spin
+      INTEGER                                                   :: i, k, n_ov_joint, i_spin
+      INTEGER, ALLOCATABLE, DIMENSION(:)                        :: n_act_occ, n_act_virt, n_ov, off
       TYPE(section_vals_type), POINTER                          :: input, bs_sec, md_sec
       TYPE(cp_fm_struct_type), POINTER                          :: mo_struct
 
@@ -796,16 +799,13 @@ CONTAINS
          IF (rtbse_env%diagnose_liouvillian_eig) THEN
             ! Joint OV dimension: the spin blocks are stacked (n_spin=1: one block).
             ! drho_probe/L_drho stay mo_active-sized per spin; L_pairs is N_OV_joint.
-            n_ov = 0
-            DO i = 1, rtbse_env%n_spin
-               n_ov = n_ov + (rtbse_env%n_occ(i) - rtbse_env%first_active_mo + 1)* &
-                      (rtbse_env%last_active_mo - rtbse_env%n_occ(i))
-            END DO
+            CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
+            DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
             NULLIFY (rtbse_env%fm_struct_ov_pairs)
             CALL cp_fm_struct_create(rtbse_env%fm_struct_ov_pairs, &
                                      bs_env%fm_ks_Gamma(1)%matrix_struct%para_env, &
                                      bs_env%fm_ks_Gamma(1)%matrix_struct%context, &
-                                     n_ov, n_ov)
+                                     n_ov_joint, n_ov_joint)
             ALLOCATE (rtbse_env%drho_probe(rtbse_env%n_spin))
             ALLOCATE (rtbse_env%L_drho(rtbse_env%n_spin))
             DO i = 1, rtbse_env%n_spin
@@ -819,7 +819,7 @@ CONTAINS
             CALL cp_cfm_set_all(rtbse_env%L_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
             CALL cp_cfm_set_all(rtbse_env%eigvecs_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
             NULLIFY (rtbse_env%eigenvalues_liouvillian)
-            ALLOCATE (rtbse_env%eigenvalues_liouvillian(n_ov))
+            ALLOCATE (rtbse_env%eigenvalues_liouvillian(n_ov_joint))
             rtbse_env%eigenvalues_liouvillian = 0.0_dp
             ! ABBA-only Furche-reduction scratch (A, B, A-B->sqrt, A+B).
             IF (.NOT. rtbse_env%tda_active) THEN
@@ -1030,6 +1030,38 @@ CONTAINS
          eps => bs_env%eigenval_scf_Gamma(:, ispin)
       END IF
    END FUNCTION reference_eigenvalues
+
+! **************************************************************************************************
+!> \brief Layout of the joint OV space of the Liouvillian diagnostic: per spin σ the active
+!>        occupied and virtual MO counts, n_ov(σ) = n_act_occ(σ)*n_act_virt(σ), and the offset
+!>        off(σ) = sum_{τ<σ} n_ov(τ) of its block in the stacked joint OV index of size
+!>        n_ov_joint = sum_σ n_ov(σ).
+!> \param rtbse_env RT-BSE environment
+!> \param n_act_occ Active occupied MOs per spin, allocated here to size n_spin
+!> \param n_act_virt Active virtual MOs per spin, allocated here to size n_spin
+!> \param n_ov OV pairs per spin, allocated here to size n_spin
+!> \param off Offset of each spin's block in the joint OV index, allocated here to size n_spin
+!> \param n_ov_joint Size of the joint OV space
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: n_act_occ, n_act_virt, n_ov, off
+      INTEGER, INTENT(OUT)                               :: n_ov_joint
+
+      INTEGER                                            :: ispin
+
+      ALLOCATE (n_act_occ(rtbse_env%n_spin), n_act_virt(rtbse_env%n_spin), &
+                n_ov(rtbse_env%n_spin), off(rtbse_env%n_spin))
+      n_ov_joint = 0
+      DO ispin = 1, rtbse_env%n_spin
+         n_act_occ(ispin) = rtbse_env%n_occ(ispin) - rtbse_env%first_active_mo + 1
+         n_act_virt(ispin) = rtbse_env%last_active_mo - rtbse_env%n_occ(ispin)
+         n_ov(ispin) = n_act_occ(ispin)*n_act_virt(ispin)
+         off(ispin) = n_ov_joint
+         n_ov_joint = n_ov_joint + n_ov(ispin)
+      END DO
+   END SUBROUTINE get_ov_layout
 
 ! **************************************************************************************************
 !> \brief Determine the combined active MO window for linearized RT-BSE truncation.

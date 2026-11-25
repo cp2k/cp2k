@@ -49,7 +49,8 @@ MODULE rt_bse_linearized
                                               cp_fm_to_fm_submat_general,&
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
+                                              cp_logger_type,&
+                                              cp_to_string
    USE cp_output_handling,              ONLY: cp_add_iter_level,&
                                               cp_iterate,&
                                               cp_print_key_finished_output,&
@@ -88,6 +89,7 @@ MODULE rt_bse_linearized
                                               rt_bse_ri_rs_ensure_V_grid,&
                                               rt_bse_ri_rs_ensure_W0_grid
    USE rt_bse_types,                    ONLY: create_rtbse_env,&
+                                              get_ov_layout,&
                                               reference_eigenvalues,&
                                               release_rtbse_env,&
                                               rtbse_env_type
@@ -1351,6 +1353,8 @@ CONTAINS
 !>        and every spin's response its row block, and the OV index of a pair (j,b) is column-major,
 !>        k = (b_local - 1)*n_act_occ + j_local. Probe and response are rtbse_env%drho_probe and
 !>        rtbse_env%L_drho; the scratch apply_liouvillian owns is not read here.
+!>        Real orbitals and AO-pair-symmetric kernels make A Hermitian and B symmetric; both are
+!>        checked and their residuals printed.
 !> \param rtbse_env RT-BSE environment
 !> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
 !> \param a_target Joint N_OV x N_OV matrix that receives A
@@ -1369,21 +1373,11 @@ CONTAINS
       INTEGER                                            :: b, handle, j, k_col, k_local, &
                                                             n_ov_joint, sigma_out, sigma_probe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
+      REAL(kind=dp)                                      :: residual_a, residual_b
 
       CALL timeset(routineN, handle)
 
-      ! Per-spin OV counts + offsets into the stacked joint blocks. off(1)=0, off(2)=n_ov(1).
-      ALLOCATE (n_act_occ(rtbse_env%n_spin), n_act_virt(rtbse_env%n_spin), &
-                n_ov(rtbse_env%n_spin), off(rtbse_env%n_spin))
-      n_ov_joint = 0
-      DO sigma_probe = 1, rtbse_env%n_spin
-         n_act_occ(sigma_probe) = rtbse_env%n_occ(sigma_probe) - rtbse_env%first_active_mo + 1
-         n_act_virt(sigma_probe) = rtbse_env%last_active_mo - rtbse_env%n_occ(sigma_probe)
-         n_ov(sigma_probe) = n_act_occ(sigma_probe)*n_act_virt(sigma_probe)
-         off(sigma_probe) = n_ov_joint
-         n_ov_joint = n_ov_joint + n_ov(sigma_probe)
-      END DO
-
+      CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
       DO sigma_probe = 1, rtbse_env%n_spin
          DO b = rtbse_env%n_occ(sigma_probe) + 1, rtbse_env%last_active_mo
             DO j = rtbse_env%first_active_mo, rtbse_env%n_occ(sigma_probe)
@@ -1432,11 +1426,84 @@ CONTAINS
             END DO
          END DO
       END DO
-
       DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
+
+      ! ||A - A^H||_max and ||B - B^T||_max via eigvecs_pairs (idle here; heevd overwrites it). They
+      ! sit at the floating-point floor; 1e-6 a.u. flags an EPS_FILTER_RHO that cuts the unit probe
+      ! (A only) or a kernel or readout defect, not rounding.
+      CALL cp_cfm_transpose(a_target, 'C', rtbse_env%eigvecs_pairs)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
+                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), a_target)
+      residual_a = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
+      IF (rtbse_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%unit_nr, '(A,ES16.6)') &
+            ' RTBSE| Hermitian residual ||A - A^H||_max = ', residual_a
+      END IF
+      IF (residual_a > 1.0E-6_dp) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "The linearized RT-BSE diagnostic found A not Hermitian (||A - A^H||_max = "// &
+                       TRIM(ADJUSTL(cp_to_string(residual_a, '(ES10.3)')))//"): lower "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%EPS_FILTER_RHO, which filters the probe "// &
+                       "density; if it is unset, please report")
+      END IF
+      IF (build_b) THEN
+         CALL cp_cfm_transpose(rtbse_env%B_mat, 'T', rtbse_env%eigvecs_pairs)
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
+                                   CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%B_mat)
+         residual_b = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
+         IF (rtbse_env%unit_nr > 0) THEN
+            WRITE (rtbse_env%unit_nr, '(A,ES16.6)') &
+               ' RTBSE| Symmetry residual  ||B - B^T||_max = ', residual_b
+         END IF
+         IF (residual_b > 1.0E-6_dp) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Internal consistency check of the linearized RT-BSE diagnostic failed: "// &
+                          "B is not symmetric; please report")
+         END IF
+      END IF
 
       CALL timestop(handle)
    END SUBROUTINE assemble_casida_blocks
+
+! **************************************************************************************************
+!> \brief Prints the Liouvillian diagnostic's excitation energies, rtbse_env%eigenvalues_liouvillian:
+!>        a stdout table in eV and, where eig_unit is open, the LIOUVILLIAN_EIG .dat rows in a.u.
+!>        and eV.
+!> \param rtbse_env RT-BSE environment
+!> \param eig_unit Unit of the LIOUVILLIAN_EIG .dat file, positive on the rank that writes it
+!> \param n_ov_joint Number of excitation energies, the size of the joint OV space
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE print_liouvillian_spectrum(rtbse_env, eig_unit, n_ov_joint)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, INTENT(IN)                                :: eig_unit, n_ov_joint
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'print_liouvillian_spectrum'
+
+      INTEGER                                            :: handle, n
+
+      CALL timeset(routineN, handle)
+      ! Stdout table (eV, F12.4 right-aligned to col 80, L-7) + .dat (a.u. + eV).
+      IF (rtbse_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|'
+         WRITE (rtbse_env%unit_nr, '(A,T26,A,T59,A)') &
+            ' RTBSE|', "Excitation index n", "Excitation energy (eV)"
+         DO n = 1, n_ov_joint
+            WRITE (rtbse_env%unit_nr, '(A,T40,I4,T69,F12.4)') &
+               ' RTBSE|', n, rtbse_env%eigenvalues_liouvillian(n)*evolt
+         END DO
+         WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|'
+      END IF
+      IF (eig_unit > 0) THEN
+         WRITE (eig_unit, '(A)') '#   n          Omega [a.u.]               Omega [eV]'
+         DO n = 1, n_ov_joint
+            WRITE (eig_unit, '(I5,4X,ES24.14E3,4X,ES24.14E3)') n, &
+               rtbse_env%eigenvalues_liouvillian(n), &
+               rtbse_env%eigenvalues_liouvillian(n)*evolt
+         END DO
+      END IF
+      CALL timestop(handle)
+   END SUBROUTINE print_liouvillian_spectrum
 
 ! **************************************************************************************************
 !> \brief Public entry for the Liouvillian eigenvalue diagnostic.
@@ -1494,27 +1561,15 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'diagnose_TDA_liouvillian'
 
-      INTEGER                                            :: eig_unit, handle, n, n_ov_joint, &
-                                                            sigma_probe
+      INTEGER                                            :: eig_unit, handle, n_ov_joint
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
-      REAL(kind=dp)                                      :: residual_max
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
 
-      ! Per-spin OV counts + offsets into the stacked joint Liouvillian. off(1)=0,
-      ! off(2)=n_ov(1); n_ov_joint = sum_sigma n_ov(sigma). n_spin=1 -> single block.
-      ALLOCATE (n_act_occ(rtbse_env%n_spin), n_act_virt(rtbse_env%n_spin), &
-                n_ov(rtbse_env%n_spin), off(rtbse_env%n_spin))
-      n_ov_joint = 0
-      DO sigma_probe = 1, rtbse_env%n_spin
-         n_act_occ(sigma_probe) = rtbse_env%n_occ(sigma_probe) - rtbse_env%first_active_mo + 1
-         n_act_virt(sigma_probe) = rtbse_env%last_active_mo - rtbse_env%n_occ(sigma_probe)
-         n_ov(sigma_probe) = n_act_occ(sigma_probe)*n_act_virt(sigma_probe)
-         off(sigma_probe) = n_ov_joint
-         n_ov_joint = n_ov_joint + n_ov(sigma_probe)
-      END DO
+      ! Spin blocks stacked in the joint OV space; n_spin=1 is one block.
+      CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
 
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| ----- TDA Liouvillian diagnostic -----'
@@ -1543,44 +1598,10 @@ CONTAINS
       ! The joint Casida-A matrix (block-level transfers keep it at O(N_OV_joint) collective ops)
       CALL assemble_casida_blocks(rtbse_env, eps, rtbse_env%L_pairs, build_b=.FALSE.)
 
-      ! Hermitian residual on the joint matrix: real-orbital BSE => L real symmetric, so
-      ! ||L - L^H||_max should be at the FP floor. D = L^H - L into eigvecs_pairs (idle here;
-      ! heevd overwrites it), then its max-element norm via the BLACS-native pzlange path.
-      CALL cp_cfm_transpose(rtbse_env%L_pairs, 'C', rtbse_env%eigvecs_pairs)
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
-                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%L_pairs)
-      residual_max = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
-      IF (rtbse_env%unit_nr > 0) THEN
-         WRITE (rtbse_env%unit_nr, '(A,ES16.6)') &
-            ' RTBSE| Hermitian residual ||L - L^H||_max = ', residual_max
-         WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|'
-      END IF
-      IF (residual_max > 1.0E-6_dp) THEN
-         CPABORT("Liouvillian Hermitian residual > 1e-6 - check kernel signs / symmetry.")
-      END IF
-
       ! Diagonalize the joint matrix. cp_cfm_heevd returns ascending real eigenvalues.
       CALL cp_cfm_heevd(rtbse_env%L_pairs, rtbse_env%eigvecs_pairs, &
                         rtbse_env%eigenvalues_liouvillian)
-
-      ! Stdout table (eV, F12.4 right-aligned to col 80, L-7) + .dat (a.u. + eV).
-      IF (rtbse_env%unit_nr > 0) THEN
-         WRITE (rtbse_env%unit_nr, '(A,T26,A,T59,A)') &
-            ' RTBSE|', "Excitation index n", "Excitation energy (eV)"
-         DO n = 1, n_ov_joint
-            WRITE (rtbse_env%unit_nr, '(A,T40,I4,T69,F12.4)') &
-               ' RTBSE|', n, rtbse_env%eigenvalues_liouvillian(n)*evolt
-         END DO
-         WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|'
-      END IF
-      IF (eig_unit > 0) THEN
-         WRITE (eig_unit, '(A)') '#   n          Omega [a.u.]               Omega [eV]'
-         DO n = 1, n_ov_joint
-            WRITE (eig_unit, '(I5,4X,ES24.14E3,4X,ES24.14E3)') n, &
-               rtbse_env%eigenvalues_liouvillian(n), &
-               rtbse_env%eigenvalues_liouvillian(n)*evolt
-         END DO
-      END IF
+      CALL print_liouvillian_spectrum(rtbse_env, eig_unit, n_ov_joint)
 
       CALL cp_print_key_finished_output(eig_unit, logger, rtbse_env%eig_section)
 
@@ -1607,28 +1628,16 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'diagnose_ABBA_liouvillian'
 
-      INTEGER                                            :: eig_unit, handle, n, n_ov_joint, &
-                                                            sigma_probe
+      INTEGER                                            :: eig_unit, handle, n, n_ov_joint
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
-      REAL(kind=dp)                                      :: lambda_min_AmB, residual_A, residual_B
+      REAL(kind=dp)                                      :: lambda_min_AmB
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
 
-      ! Per-spin OV counts + offsets into the stacked joint A/B (same layout as the TDA
-      ! diagnostic). off(1)=0, off(2)=n_ov(1); n_ov_joint = sum_sigma n_ov(sigma); n_spin=1 is one
-      ! block.
-      ALLOCATE (n_act_occ(rtbse_env%n_spin), n_act_virt(rtbse_env%n_spin), &
-                n_ov(rtbse_env%n_spin), off(rtbse_env%n_spin))
-      n_ov_joint = 0
-      DO sigma_probe = 1, rtbse_env%n_spin
-         n_act_occ(sigma_probe) = rtbse_env%n_occ(sigma_probe) - rtbse_env%first_active_mo + 1
-         n_act_virt(sigma_probe) = rtbse_env%last_active_mo - rtbse_env%n_occ(sigma_probe)
-         n_ov(sigma_probe) = n_act_occ(sigma_probe)*n_act_virt(sigma_probe)
-         off(sigma_probe) = n_ov_joint
-         n_ov_joint = n_ov_joint + n_ov(sigma_probe)
-      END DO
+      ! Same joint OV layout as the TDA diagnostic
+      CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
 
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| ----- ABBA Liouvillian diagnostic -----'
@@ -1655,30 +1664,6 @@ CONTAINS
       ! Joint A and B; one cross-spin Hartree fills both A^{s,s'} and B^{s,s'} Coulomb, SEX stays
       ! spin-diagonal
       CALL assemble_casida_blocks(rtbse_env, eps, rtbse_env%A_mat, build_b=.TRUE.)
-
-      ! Block-symmetry residuals on the JOINT matrices: A Hermitian, B real-symmetric.
-      CALL cp_cfm_transpose(rtbse_env%A_mat, 'C', rtbse_env%eigvecs_pairs)
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
-                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%A_mat)
-      residual_A = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
-
-      CALL cp_cfm_transpose(rtbse_env%B_mat, 'T', rtbse_env%eigvecs_pairs)
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
-                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%B_mat)
-      residual_B = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
-
-      IF (rtbse_env%unit_nr > 0) THEN
-         WRITE (rtbse_env%unit_nr, '(A,ES16.6)') &
-            ' RTBSE| Hermitian residual ||A - A^H||_max = ', residual_A
-         WRITE (rtbse_env%unit_nr, '(A,ES16.6)') &
-            ' RTBSE| Symmetry residual  ||B - B^T||_max = ', residual_B
-      END IF
-      IF (residual_A > 1.0E-6_dp) THEN
-         CPABORT("A is not Hermitian within 1e-6 - check kernel signs / symmetry.")
-      END IF
-      IF (residual_B > 1.0E-6_dp) THEN
-         CPABORT("B is not symmetric within 1e-6 - check kernel signs / symmetry.")
-      END IF
 
       ! A +/- B in scratches (both Hermitian).
       CALL cp_cfm_to_cfm(rtbse_env%A_mat, rtbse_env%AmB_scratch)
@@ -1729,25 +1714,7 @@ CONTAINS
             rtbse_env%eigenvalues_liouvillian(n) = SQRT(rtbse_env%eigenvalues_liouvillian(n))
          END IF
       END DO
-
-      IF (rtbse_env%unit_nr > 0) THEN
-         WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|'
-         WRITE (rtbse_env%unit_nr, '(A,T26,A,T59,A)') &
-            ' RTBSE|', "Excitation index n", "Excitation energy (eV)"
-         DO n = 1, n_ov_joint
-            WRITE (rtbse_env%unit_nr, '(A,T40,I4,T69,F12.4)') &
-               ' RTBSE|', n, rtbse_env%eigenvalues_liouvillian(n)*evolt
-         END DO
-         WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|'
-      END IF
-      IF (eig_unit > 0) THEN
-         WRITE (eig_unit, '(A)') '#   n          Omega [a.u.]               Omega [eV]'
-         DO n = 1, n_ov_joint
-            WRITE (eig_unit, '(I5,4X,ES24.14E3,4X,ES24.14E3)') n, &
-               rtbse_env%eigenvalues_liouvillian(n), &
-               rtbse_env%eigenvalues_liouvillian(n)*evolt
-         END DO
-      END IF
+      CALL print_liouvillian_spectrum(rtbse_env, eig_unit, n_ov_joint)
 
       CALL cp_print_key_finished_output(eig_unit, logger, rtbse_env%eig_section)
 
