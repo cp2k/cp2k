@@ -174,7 +174,7 @@ MODULE rt_bse_types
       ! .TRUE. once the matrix of the same name is built; release_rtbse_env releases only those
       LOGICAL                                                   :: V_aux_built = .FALSE., &
                                                                    W0_grid_built = .FALSE.
-      ! EPS_FILTER_RHO: filters Δρ_AO before the RI-RS grid projection that SEX and Hartree share
+      ! EPS_FILTER_RHO: filters Δρ_AO before the RI-RS grid projection of SEX, which the Hartree reuses while SEX runs
       REAL(kind=dp)                                             :: eps_filter_rho = -1.0_dp
       ! CUTOFF_RADIUS_W0 (bohr): W^0 grid block pairs whose centroids lie further apart are dropped
       REAL(kind=dp)                                             :: cutoff_radius_w0 = -1.0_dp
