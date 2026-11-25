@@ -88,6 +88,7 @@ MODULE rt_bse_linearized
                                               rt_bse_ri_rs_ensure_V_grid,&
                                               rt_bse_ri_rs_ensure_W0_grid
    USE rt_bse_types,                    ONLY: create_rtbse_env,&
+                                              reference_eigenvalues,&
                                               release_rtbse_env,&
                                               rtbse_env_type
    USE rt_propagation_output,           ONLY: print_ft
@@ -291,20 +292,24 @@ CONTAINS
       INTEGER                                            :: handle, i_first, i_last, ispin, &
                                                             n_steps_new, n_steps_old
       REAL(kind=dp) :: eps_max_ai, eps_min_ai, eps_occ_max, eps_occ_min, eps_virt_max, &
-         eps_virt_min, ev_tmp, grace_factor, omega_max, sim_dt_as, total_time
+         eps_virt_min, eps_window_max, eps_window_min, grace_factor, omega_max, sim_dt_as, &
+         total_time
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
       CALL timeset(routineN, handle)
 
       i_first = rtbse_env%first_active_mo
       i_last = rtbse_env%last_active_mo
 
-      IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-         omega_max = MAXVAL(rtbse_env%bs_env%eigenval_GW(i_first:i_last, :, :)) - &
-                     MINVAL(rtbse_env%bs_env%eigenval_GW(i_first:i_last, :, :))
-      ELSE
-         omega_max = MAXVAL(rtbse_env%bs_env%eigenval_scf_Gamma(i_first:i_last, :)) - &
-                     MINVAL(rtbse_env%bs_env%eigenval_scf_Gamma(i_first:i_last, :))
-      END IF
+      ! the active window's full width over both spins
+      eps_window_max = -HUGE(0.0_dp)
+      eps_window_min = HUGE(0.0_dp)
+      DO ispin = 1, rtbse_env%n_spin
+         eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
+         eps_window_max = MAX(eps_window_max, MAXVAL(eps_s(i_first:i_last)))
+         eps_window_min = MIN(eps_window_min, MINVAL(eps_s(i_first:i_last)))
+      END DO
+      omega_max = eps_window_max - eps_window_min
 
       ! First-peak shift (TDA only): set Ω_0 = eps_min_ai so the lowest
       ! active OV mode oscillates at zero frequency in the rotating frame
@@ -319,33 +324,16 @@ CONTAINS
          eps_virt_min = HUGE(0.0_dp)
          eps_virt_max = -HUGE(0.0_dp)
          DO ispin = 1, rtbse_env%n_spin
+            eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
             ! Active occupied window: first_active_mo .. n_occ(ispin)
             IF (rtbse_env%n_occ(ispin) >= i_first) THEN
-               IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-                  ev_tmp = MINVAL(rtbse_env%bs_env%eigenval_GW(i_first:rtbse_env%n_occ(ispin), :, ispin))
-                  eps_occ_min = MIN(eps_occ_min, ev_tmp)
-                  ev_tmp = MAXVAL(rtbse_env%bs_env%eigenval_GW(i_first:rtbse_env%n_occ(ispin), :, ispin))
-                  eps_occ_max = MAX(eps_occ_max, ev_tmp)
-               ELSE
-                  ev_tmp = MINVAL(rtbse_env%bs_env%eigenval_scf_Gamma(i_first:rtbse_env%n_occ(ispin), ispin))
-                  eps_occ_min = MIN(eps_occ_min, ev_tmp)
-                  ev_tmp = MAXVAL(rtbse_env%bs_env%eigenval_scf_Gamma(i_first:rtbse_env%n_occ(ispin), ispin))
-                  eps_occ_max = MAX(eps_occ_max, ev_tmp)
-               END IF
+               eps_occ_min = MIN(eps_occ_min, MINVAL(eps_s(i_first:rtbse_env%n_occ(ispin))))
+               eps_occ_max = MAX(eps_occ_max, MAXVAL(eps_s(i_first:rtbse_env%n_occ(ispin))))
             END IF
             ! Active virtual window: n_occ(ispin)+1 .. last_active_mo
             IF (rtbse_env%n_occ(ispin) < i_last) THEN
-               IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-                  ev_tmp = MINVAL(rtbse_env%bs_env%eigenval_GW(rtbse_env%n_occ(ispin) + 1:i_last, :, ispin))
-                  eps_virt_min = MIN(eps_virt_min, ev_tmp)
-                  ev_tmp = MAXVAL(rtbse_env%bs_env%eigenval_GW(rtbse_env%n_occ(ispin) + 1:i_last, :, ispin))
-                  eps_virt_max = MAX(eps_virt_max, ev_tmp)
-               ELSE
-                  ev_tmp = MINVAL(rtbse_env%bs_env%eigenval_scf_Gamma(rtbse_env%n_occ(ispin) + 1:i_last, ispin))
-                  eps_virt_min = MIN(eps_virt_min, ev_tmp)
-                  ev_tmp = MAXVAL(rtbse_env%bs_env%eigenval_scf_Gamma(rtbse_env%n_occ(ispin) + 1:i_last, ispin))
-                  eps_virt_max = MAX(eps_virt_max, ev_tmp)
-               END IF
+               eps_virt_min = MIN(eps_virt_min, MINVAL(eps_s(rtbse_env%n_occ(ispin) + 1:i_last)))
+               eps_virt_max = MAX(eps_virt_max, MAXVAL(eps_s(rtbse_env%n_occ(ispin) + 1:i_last)))
             END IF
          END DO
 
@@ -484,6 +472,7 @@ CONTAINS
       INTEGER                                            :: ispin, n_steps
       REAL(kind=dp)                                      :: e_first, e_last, fft_resolution, &
                                                             nyquist_frequency, total_time
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
       TYPE(cp_logger_type), POINTER                      :: logger
 
       logger => cp_get_default_logger()
@@ -582,10 +571,9 @@ CONTAINS
                WRITE (rtbse_env%unit_nr, '(A,I1,A,T71,F10.3)') ' Spin ', ispin, &
                   ' last active MO, E - E_LUMO (KS) [eV]:', e_last
                IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-                  e_first = (rtbse_env%bs_env%eigenval_GW(rtbse_env%first_active_mo, 1, ispin) - &
-                             rtbse_env%bs_env%eigenval_GW(rtbse_env%n_occ(ispin), 1, ispin))*evolt
-                  e_last = (rtbse_env%bs_env%eigenval_GW(rtbse_env%last_active_mo, 1, ispin) - &
-                            rtbse_env%bs_env%eigenval_GW(rtbse_env%n_occ(ispin) + 1, 1, ispin))*evolt
+                  eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
+                  e_first = (eps_s(rtbse_env%first_active_mo) - eps_s(rtbse_env%n_occ(ispin)))*evolt
+                  e_last = (eps_s(rtbse_env%last_active_mo) - eps_s(rtbse_env%n_occ(ispin) + 1))*evolt
                   WRITE (rtbse_env%unit_nr, '(A,I1,A,T71,F10.3)') ' Spin ', ispin, &
                      ' first active MO, E - E_HOMO (QP) [eV]:', e_first
                   WRITE (rtbse_env%unit_nr, '(A,I1,A,T71,F10.3)') ' Spin ', ispin, &
@@ -765,6 +753,7 @@ CONTAINS
                                                             j_col_global, jj, ncol_global, &
                                                             ncol_local, nrow_global, nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
@@ -782,19 +771,14 @@ CONTAINS
       rtbse_env%eps_active(:, :) = 0.0_dp
       ! ****** START SINGLE PARTICLE HAMILTONIAN CALCULATION
       DO i = 1, rtbse_env%n_spin
+         eps_s => reference_eigenvalues(bs_env, rtbse_env%ham_reference_type, i)
          DO ii = 1, nrow_local
             i_row_global = row_indices(ii)
             DO jj = 1, ncol_local
                j_col_global = col_indices(jj)
                IF (i_row_global == j_col_global) THEN
                   abs_mo_idx = i_row_global + rtbse_env%first_active_mo - 1
-                  IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-                     ! GW Hamiltonian
-                     rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = bs_env%eigenval_GW(abs_mo_idx, 1, i)
-                  ELSE
-                     ! KS Hamiltonian
-                     rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = bs_env%eigenval_scf_Gamma(abs_mo_idx, i)
-                  END IF
+                  rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = eps_s(abs_mo_idx)
                   ! First-peak shift (TDA only): rotate the single-particle Hamiltonian
                   ! into a frame where the lowest active OV mode oscillates at zero, with
                   ! Ω_0 = eps_min_ai. Adds +Ω_0/2 on active occupied diagonals and
@@ -1399,27 +1383,6 @@ CONTAINS
    END SUBROUTINE update_effective_ham_MO
 
 ! **************************************************************************************************
-!> \brief The bare eigenvalue of one MO under the reference Hamiltonian: the GW quasiparticle
-!>        energy for RTBSE_HAMILTONIAN GW, the SCF eigenvalue at Gamma for KS; no first-peak shift
-!> \param rtbse_env RT-BSE environment, for the reference Hamiltonian and bs_env
-!> \param mo_index absolute MO index
-!> \param ispin spin index
-!> \return the eigenvalue in Hartree
-!> \author Maximilian Graml
-! **************************************************************************************************
-   FUNCTION bare_reference_eigenvalue(rtbse_env, mo_index, ispin) RESULT(eps)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      INTEGER, INTENT(IN)                                :: mo_index, ispin
-      REAL(kind=dp)                                      :: eps
-
-      IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-         eps = rtbse_env%bs_env%eigenval_GW(mo_index, 1, ispin)
-      ELSE
-         eps = rtbse_env%bs_env%eigenval_scf_Gamma(mo_index, ispin)
-      END IF
-   END FUNCTION bare_reference_eigenvalue
-
-! **************************************************************************************************
 !> \brief Single-spin Liouvillian matvec: apply L^sigma_sigma to one spin's Delta rho_MO and return
 !>        L * Delta rho_MO in MO basis, OV+VO blocks populated. Drives the n_spin=1 TDA diagnostic
 !>        and the (n_spin=1) ABBA diagnostic; the open-shell TDA path uses the array routine
@@ -1454,6 +1417,7 @@ CONTAINS
                                                             nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL                                            :: use_hartree, use_sex
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
       CALL timeset(routineN, handle)
 
@@ -1493,14 +1457,14 @@ CONTAINS
                           nrow_local=nrow_local, ncol_local=ncol_local, &
                           row_indices=row_indices, col_indices=col_indices)
       CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
+      eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
       DO ii = 1, nrow_local
          i_row_global = row_indices(ii)
          DO jj = 1, ncol_local
             j_col_global = col_indices(jj)
             IF (i_row_global == j_col_global) THEN
                abs_mo_idx = i_row_global + rtbse_env%first_active_mo - 1
-               rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = &
-                  bare_reference_eigenvalue(rtbse_env, abs_mo_idx, ispin)
+               rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = eps_s(abs_mo_idx)
             END IF
          END DO
       END DO
@@ -1617,6 +1581,7 @@ CONTAINS
                                                             ncol_local, nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL                                            :: use_hartree, use_sex
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
       CALL timeset(routineN, handle)
 
@@ -1637,14 +1602,14 @@ CONTAINS
                           row_indices=row_indices, col_indices=col_indices)
       DO isp = 1, rtbse_env%n_spin
          CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
+         eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, isp)
          DO ii = 1, nrow_local
             i_row_global = row_indices(ii)
             DO jj = 1, ncol_local
                j_col_global = col_indices(jj)
                IF (i_row_global == j_col_global) THEN
                   abs_mo_idx = i_row_global + rtbse_env%first_active_mo - 1
-                  rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = &
-                     bare_reference_eigenvalue(rtbse_env, abs_mo_idx, isp)
+                  rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = eps_s(abs_mo_idx)
                END IF
             END DO
          END DO

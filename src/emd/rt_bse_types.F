@@ -80,7 +80,8 @@ MODULE rt_bse_types
              multiply_cfm_fm, &
              multiply_fm_cfm, &
              create_hartree_ri_3c, &
-             create_sigma_workspace_qs_only
+             create_sigma_workspace_qs_only, &
+             reference_eigenvalues
 
    ! ! Created so that we can have an array of pointers to arrays
    ! TYPE series_real_type
@@ -972,6 +973,7 @@ CONTAINS
 
       INTEGER                                            :: homo, ispin
       REAL(KIND=dp)                                      :: gap, gap_scf
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
 
       IF (rtbse_env%ham_reference_type /= rtp_bse_ham_gw) RETURN
 
@@ -979,8 +981,8 @@ CONTAINS
          homo = rtbse_env%n_occ(ispin)
          IF (homo < 1 .OR. homo >= rtbse_env%n_ao) CYCLE
 
-         gap = MINVAL(bs_env%eigenval_GW(homo + 1:rtbse_env%n_ao, 1, ispin)) - &
-               MAXVAL(bs_env%eigenval_GW(1:homo, 1, ispin))
+         eps_s => reference_eigenvalues(bs_env, rtbse_env%ham_reference_type, ispin)
+         gap = MINVAL(eps_s(homo + 1:rtbse_env%n_ao)) - MAXVAL(eps_s(1:homo))
          gap_scf = MINVAL(bs_env%eigenval_scf_Gamma(homo + 1:rtbse_env%n_ao, ispin)) - &
                    MAXVAL(bs_env%eigenval_scf_Gamma(1:homo, ispin))
 
@@ -1002,6 +1004,27 @@ CONTAINS
       END DO
 
    END SUBROUTINE check_qp_gap_sanity
+
+! **************************************************************************************************
+!> \brief The reference Hamiltonian's eigenvalues of one spin at k = 1: the G0W0 energies for
+!>        RTBSE_HAMILTONIAN GW, the SCF energies for KS; never shifted by TDA_SHIFT_TO_FIRST_PEAK.
+!> \param bs_env bandstructure environment holding both sets of eigenvalues
+!> \param ham_reference_type rtp_bse_ham_gw or rtp_bse_ham_ks, from RTBSE_HAMILTONIAN
+!> \param ispin spin channel
+!> \return pointer to the eigenvalues of that spin, indexed by MO
+!> \author Maximilian Graml
+! **************************************************************************************************
+   FUNCTION reference_eigenvalues(bs_env, ham_reference_type, ispin) RESULT(eps)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: ham_reference_type, ispin
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps
+
+      IF (ham_reference_type == rtp_bse_ham_gw) THEN
+         eps => bs_env%eigenval_GW(:, 1, ispin)
+      ELSE
+         eps => bs_env%eigenval_scf_Gamma(:, ispin)
+      END IF
+   END FUNCTION reference_eigenvalues
 
 ! **************************************************************************************************
 !> \brief Determine the combined active MO window for linearized RT-BSE truncation.
