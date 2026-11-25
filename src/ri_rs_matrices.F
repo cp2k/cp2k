@@ -66,7 +66,8 @@ CONTAINS
 !> \param unit_nr output unit
 !> \param periodic_images select neighbouring-image summation for Gamma
 !> \param cutoff_radius_w0 W0 truncation radius of the linearized RT-BSE (bohr), read from
-!>        DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0; a positive value builds the centroids
+!>        DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0; a positive value builds the grid-block
+!>        centroids when periodic_images is false
 ! **************************************************************************************************
    SUBROUTINE atomic_basis_at_grid_point(ri_rs, basis_set_AO, matrix_template, &
                                          para_env, eps_filter, msg_elem_limit, unit_nr, periodic_images, &
