@@ -1,7 +1,9 @@
 "h2_linrtbse_tda_open_shell_restart.inp"           = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 11.5023},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 17.448},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 24.0428}
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 24.0428},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.1139443500},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-03, ref = 0.2278886999}
 ]
 "h2_linrtbse_tda_open_shell_restart_cont.inp"      = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 11.5023},

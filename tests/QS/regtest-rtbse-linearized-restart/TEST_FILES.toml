@@ -14,7 +14,8 @@
 "h2_linrtbse_abba_restart.inp"                      = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 16.8474},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.0421},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.2083}
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.2083},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.1684000132}
 ]
 "h2_linrtbse_abba_restart_cont.inp"                 = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 16.8474},
