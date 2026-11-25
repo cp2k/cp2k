@@ -120,7 +120,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Build W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q (statically screened W on the grid).
 !>        Needed by RT-BSE RI-RS SEX. Reuses rtbse_env%bs_env%fm_W_MIC_freq_zero, which must
-!>        already hold M^-1 W^c(ω=0) M^-1 (built by either GW path under the BSE rtp_method gate).
+!>        already hold M^-1 W^c(ω=0) M^-1, built by either GW path of PROPERTIES%BANDSTRUCTURE%GW
+!>        for an RT-BSE run.
 !>        W^0 enters only through the Hadamard ρ^grid ∘ W^0 -- its elements are needed, so it is
 !>        the one persistent grid×grid object of the kernel layer.
 !>        RTBSE%CUTOFF_RADIUS_W0 > 0 keeps only block pairs whose grid centroids lie within that
@@ -149,13 +150,13 @@ CONTAINS
          RETURN
       END IF
 
-      ! W(w=0) is built by the GW step only under its RTBSE rtp_method gate; reaching this consumer
-      ! without it means gate and consumer disagree. Abort rather than read a never-created cp_fm.
+      ! no input reaches this: only the linearized driver calls it, and read_rtp_section refuses
+      ! &RTBSE TDDFT with LINEARIZED_BSE_PROPAGATION
       IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT-BSE RI-RS kernel needs the screened interaction W(w=0), which the GW "// &
-                       "step did not build. Select the RT-BSE propagator with '&RTBSE' or "// &
-                       "'&RTBSE RTBSE', not '&RTBSE TDDFT'.")
+                       "Linearized RT-BSE with DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL_RI RS needs "// &
+                       "the screened interaction W(omega=0) of PROPERTIES%BANDSTRUCTURE%GW, which "// &
+                       "was not built; this is an internal inconsistency, please report it")
       END IF
 
       CALL ensure_ri_rs_representation(qs_env, rtbse_env%bs_env)
