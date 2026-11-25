@@ -86,8 +86,9 @@ MODULE rt_bse_linearized
                                               rho_metric
    USE rt_bse_io,                       ONLY: &
         check_restart_eps_consistency, check_restart_files_before_scf, output_field, &
-        output_moments, output_mos_contravariant, output_restart_linearized, print_timestep_info, &
-        read_restart_C, read_restart_density, read_restart_info, read_restart_trace
+        output_moments, output_mos_contravariant, output_restart_linearized, &
+        print_rk4_timestep_info, read_restart_C, read_restart_density, read_restart_info, &
+        read_restart_trace
    USE rt_bse_ri_rs,                    ONLY: compute_hartree_ri_rs,&
                                               compute_hartree_ri_rs_complex,&
                                               compute_hartree_ri_rs_from_diag,&
@@ -245,7 +246,7 @@ CONTAINS
          CALL get_electron_number_MO(rtbse_env, rtbse_env%rho_new, &
                                      enum_re(1:rtbse_env%n_spin), enum_im(1:rtbse_env%n_spin))
          timestep_walltime = m_walltime() - timestep_walltime_start
-         CALL print_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), step_walltime=timestep_walltime)
+         CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
          CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1))
 
          ! Update rho

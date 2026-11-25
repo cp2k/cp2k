@@ -85,6 +85,7 @@ MODULE rt_bse_io
              print_etrs_info_header, &
              print_etrs_info, &
              print_timestep_info, &
+             print_rk4_timestep_info, &
              print_rtbse_header_info
 
 CONTAINS
@@ -175,90 +176,82 @@ CONTAINS
 
    END SUBROUTINE print_etrs_info_header
 ! **************************************************************************************************
-!> \brief Writes the summary line of a completed propagation timestep
+!> \brief Writes the summary line of a completed ETRS timestep of the full RT-BSE
 !> \param rtbse_env Entry point - rtbse environment
 !> \param step Index of the completed timestep
-!> \param electron_num_re Real part of the electron number, one entry per spin channel
-!> \param convergence Optional convergence metric reached by the ETRS iteration
-!> \param etrs_num Optional number of ETRS iterations used in this timestep
-!> \param step_walltime Optional wall time of this timestep, in seconds
+!> \param electron_num_re Real part of the electron number; the first entry is printed
+!> \param convergence Convergence metric reached by the ETRS iteration
+!> \param etrs_num Number of ETRS iterations used in this timestep
 ! **************************************************************************************************
-   SUBROUTINE print_timestep_info(rtbse_env, step, electron_num_re, convergence, etrs_num, &
-                                  step_walltime)
+   SUBROUTINE print_timestep_info(rtbse_env, step, electron_num_re, convergence, etrs_num)
       TYPE(rtbse_env_type)                               :: rtbse_env
       INTEGER                                            :: step
       REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
-      REAL(kind=dp), OPTIONAL                            :: convergence
-      INTEGER, OPTIONAL                                  :: etrs_num
-      REAL(kind=dp), OPTIONAL                            :: step_walltime
+      REAL(kind=dp)                                      :: convergence
+      INTEGER                                            :: etrs_num
       TYPE(cp_logger_type), POINTER                      :: logger
-      LOGICAL                                          :: flag_lrrtbse
-      INTEGER                                            :: nch
 
       logger => cp_get_default_logger()
-      ! one electron-number column per spin channel (1 = closed shell, 2 = open shell alpha/beta)
-      nch = SIZE(electron_num_re)
-
-      IF (.NOT. PRESENT(convergence) .OR. .NOT. PRESENT(etrs_num)) THEN
-         flag_lrrtbse = .TRUE.
-      ELSE
-         flag_lrrtbse = .FALSE.
-      END IF
 
       IF (logger%iter_info%print_level > low_print_level .AND. rtbse_env%unit_nr > 0) THEN
-         IF (flag_lrrtbse) THEN
-            IF (step == 0) THEN
-               IF (PRESENT(step_walltime)) THEN
-                  WRITE (rtbse_env%unit_nr, '(A45,T70,F11.3)') &
-                     " RTBSE| Estimated runtime for propagation [s]", &
-                     step_walltime*REAL(rtbse_env%sim_nsteps, dp)
-                  WRITE (rtbse_env%unit_nr, '(A)') &
-                     " RTBSE|"
-                  IF (nch == 1) THEN
-                     WRITE (rtbse_env%unit_nr, '(A23,T27,A13,T66,A15)') &
-                        " RTBSE| Simulation step", "Step time [s]", "Electron number"
-                  ELSE
-                     ! T67/T88 (not T66/T86): each α/β is 2 bytes but 1 display col, so the byte
-                     ! anchor is +1 per unicode char to right-align ')' under the value's last digit.
-                     ! T anchors carry +1 byte per α/β before the ')' (α col → +1, β col → +2),
-                     ! since each is 2 bytes but 1 display col; right-aligns ')' on the last digit.
-                     WRITE (rtbse_env%unit_nr, '(A23,T27,A13,T47,A15,T68,A15)') &
-                        " RTBSE| Simulation step", "Step time [s]", "El. number (α)", "El. number (β)"
-                  END IF
-               ELSE
-                  IF (nch == 1) THEN
-                     WRITE (rtbse_env%unit_nr, '(A23,T66,A15)') " RTBSE| Simulation step", "Electron number"
-                  ELSE
-                     WRITE (rtbse_env%unit_nr, '(A23,T47,A15,T68,A15)') &
-                        " RTBSE| Simulation step", "El. number (α)", "El. number (β)"
-                  END IF
-               END IF
-            END IF
-            IF (PRESENT(step_walltime)) THEN
-               IF (nch == 1) THEN
-                  WRITE (rtbse_env%unit_nr, '(A7,I16,T30,F10.3,T69,E12.3E3)') &
-                     ' RTBSE|', step, step_walltime, electron_num_re(1)
-               ELSE
-                  WRITE (rtbse_env%unit_nr, '(A7,I16,T30,F10.3,T49,E12.3E3,T69,E12.3E3)') &
-                     ' RTBSE|', step, step_walltime, electron_num_re(1), electron_num_re(2)
-               END IF
-            ELSE
-               IF (nch == 1) THEN
-                  WRITE (rtbse_env%unit_nr, '(A7,I16,T61,E20.8E3)') ' RTBSE|', step, electron_num_re(1)
-               ELSE
-                  WRITE (rtbse_env%unit_nr, '(A7,I16,T49,E12.3E3,T69,E12.3E3)') &
-                     ' RTBSE|', step, electron_num_re(1), electron_num_re(2)
-               END IF
-            END IF
-         ELSE
-            WRITE (rtbse_env%unit_nr, '(A23,A20,A20,A17)') " RTBSE| Simulation step", "Convergence", &
-               "Electron number", "ETRS Iterations"
-            WRITE (rtbse_env%unit_nr, '(A7,I16,E20.8E3,E20.8E3,I17)') ' RTBSE|', step, convergence, &
-               electron_num_re(1), etrs_num
-         END IF
+         WRITE (rtbse_env%unit_nr, '(A23,A20,A20,A17)') " RTBSE| Simulation step", "Convergence", &
+            "Electron number", "ETRS Iterations"
+         WRITE (rtbse_env%unit_nr, '(A7,I16,E20.8E3,E20.8E3,I17)') ' RTBSE|', step, convergence, &
+            electron_num_re(1), etrs_num
       END IF
 
    END SUBROUTINE print_timestep_info
+! **************************************************************************************************
+!> \brief Writes the summary line of a completed RK4 timestep of the linearized RT-BSE; at step 0
+!>        the runtime estimate and the column header precede it
+!> \param rtbse_env Entry point - rtbse environment
+!> \param step Index of the completed timestep
+!> \param electron_num_re Real part of the electron number, one entry per spin channel
+!> \param step_walltime Wall time of this timestep, in seconds
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE print_rk4_timestep_info(rtbse_env, step, electron_num_re, step_walltime)
+      TYPE(rtbse_env_type)                               :: rtbse_env
+      INTEGER, INTENT(IN)                                :: step
+      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
+      REAL(kind=dp), INTENT(IN)                          :: step_walltime
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'print_rk4_timestep_info'
+
+      INTEGER                                            :: handle
+      TYPE(cp_logger_type), POINTER                      :: logger
+
+      CALL timeset(routineN, handle)
+      logger => cp_get_default_logger()
+
+      IF (logger%iter_info%print_level > low_print_level .AND. rtbse_env%unit_nr > 0) THEN
+         ! one electron-number column per spin channel (1 = closed shell, 2 = open shell alpha/beta)
+         IF (step == 0) THEN
+            WRITE (rtbse_env%unit_nr, '(A45,T70,F11.3)') &
+               " RTBSE| Estimated runtime for propagation [s]", &
+               step_walltime*REAL(rtbse_env%sim_nsteps, dp)
+            WRITE (rtbse_env%unit_nr, '(A)') &
+               " RTBSE|"
+            IF (SIZE(electron_num_re) == 1) THEN
+               WRITE (rtbse_env%unit_nr, '(A23,T27,A13,T66,A15)') &
+                  " RTBSE| Simulation step", "Step time [s]", "Electron number"
+            ELSE
+               ! T counts bytes, and α and β take two bytes each but one column
+               WRITE (rtbse_env%unit_nr, '(A23,T27,A13,T47,A15,T68,A15)') &
+                  " RTBSE| Simulation step", "Step time [s]", "El. number (α)", "El. number (β)"
+            END IF
+         END IF
+         IF (SIZE(electron_num_re) == 1) THEN
+            WRITE (rtbse_env%unit_nr, '(A7,I16,T30,F10.3,T69,E12.3E3)') &
+               ' RTBSE|', step, step_walltime, electron_num_re(1)
+         ELSE
+            WRITE (rtbse_env%unit_nr, '(A7,I16,T30,F10.3,T49,E12.3E3,T69,E12.3E3)') &
+               ' RTBSE|', step, step_walltime, electron_num_re(1), electron_num_re(2)
+         END IF
+      END IF
+
+      CALL timestop(handle)
+   END SUBROUTINE print_rk4_timestep_info
 
 ! **************************************************************************************************
 !> \brief Outputs the matrix in MO basis for matrix coefficients corresponding to contravariant
