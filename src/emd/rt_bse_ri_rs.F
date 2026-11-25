@@ -642,7 +642,9 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: transposed
 
-      INTEGER                                            :: col_blk, col_off, ic, ir, &
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matvec_replicated'
+
+      INTEGER                                            :: col_blk, col_off, handle, i_col, i_row, &
                                                             nblkcols_total, nblkrows_total, &
                                                             row_blk, row_off
       INTEGER, ALLOCATABLE                               :: col_offset(:), row_offset(:)
@@ -650,6 +652,8 @@ CONTAINS
       LOGICAL                                            :: my_trans
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(dbcsr_iterator_type)                          :: iter
+
+      CALL timeset(routineN, handle)
 
       my_trans = .FALSE.
       IF (PRESENT(transposed)) my_trans = transposed
@@ -660,12 +664,12 @@ CONTAINS
 
       ALLOCATE (row_offset(nblkrows_total + 1), col_offset(nblkcols_total + 1))
       row_offset(1) = 0
-      DO ir = 1, nblkrows_total
-         row_offset(ir + 1) = row_offset(ir) + row_blk_size(ir)
+      DO i_row = 1, nblkrows_total
+         row_offset(i_row + 1) = row_offset(i_row) + row_blk_size(i_row)
       END DO
       col_offset(1) = 0
-      DO ic = 1, nblkcols_total
-         col_offset(ic + 1) = col_offset(ic) + col_blk_size(ic)
+      DO i_col = 1, nblkcols_total
+         col_offset(i_col + 1) = col_offset(i_col) + col_blk_size(i_col)
       END DO
 
       vec_out(:) = 0.0_dp
@@ -676,17 +680,17 @@ CONTAINS
          row_off = row_offset(row_blk)
          col_off = col_offset(col_blk)
          IF (my_trans) THEN
-            DO ic = 1, SIZE(block, 2)
-               DO ir = 1, SIZE(block, 1)
-                  vec_out(col_off + ic) = vec_out(col_off + ic) + &
-                                          block(ir, ic)*vec_in(row_off + ir)
+            DO i_col = 1, SIZE(block, 2)
+               DO i_row = 1, SIZE(block, 1)
+                  vec_out(col_off + i_col) = vec_out(col_off + i_col) + &
+                                             block(i_row, i_col)*vec_in(row_off + i_row)
                END DO
             END DO
          ELSE
-            DO ic = 1, SIZE(block, 2)
-               DO ir = 1, SIZE(block, 1)
-                  vec_out(row_off + ir) = vec_out(row_off + ir) + &
-                                          block(ir, ic)*vec_in(col_off + ic)
+            DO i_col = 1, SIZE(block, 2)
+               DO i_row = 1, SIZE(block, 1)
+                  vec_out(row_off + i_row) = vec_out(row_off + i_row) + &
+                                             block(i_row, i_col)*vec_in(col_off + i_col)
                END DO
             END DO
          END IF
@@ -696,6 +700,8 @@ CONTAINS
       DEALLOCATE (row_offset, col_offset)
 
       CALL para_env%sum(vec_out)
+
+      CALL timestop(handle)
 
    END SUBROUTINE matvec_replicated
 
