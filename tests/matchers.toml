@@ -1450,16 +1450,17 @@ pattern = '^ RTBSE\| {35}3 {25}([ \d]{7}\.\d{4})$'
 col     = 3
 regex   = true
 
-# Step a linRTBSE continuation starts from; a continuation that falls back to a fresh
-# run prints no such line. The line is (A31,I25,A24), so the number carries a comma.
+# Step an RT-BSE continuation starts from, printed by the full and the linearized restart
+# readers alike; a continuation that falls back to a fresh run prints no such line. The
+# line is (A31,I25,A24), so a whitespace split reads '10,'; the group takes the digits.
 [LinRTBSE_restart_step]
 class   = 'GenericMatcher'
 pattern = ' RTBSE\| Starting from timestep\s+(\d+), delta kick NOT applied'
 col     = 4
 regex   = true
 
-# Rotating-frame shift of a TDA_SHIFT_TO_FIRST_PEAK run [eV]; a shift silently left at 0
-# fails the match.
+# Rotating-frame shift of a TDA_SHIFT_TO_FIRST_PEAK run [eV]; a run that applies no shift
+# prints no such line and fails as 'Result not found'.
 [LinRTBSE_first_peak_shift]
 class   = 'GenericMatcher'
 pattern = ' TDA first-peak shift Omega_0 \[eV\]:\s+(-?\d+\.\d+)$'
