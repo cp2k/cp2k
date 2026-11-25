@@ -29,6 +29,7 @@ MODULE rt_bse_io
    USE cp_output_handling, ONLY: cp_print_key_unit_nr, &
                                  cp_print_key_finished_output, &
                                  cp_print_key_generate_filename, &
+                                 cp_printkey_is_on, &
                                  low_print_level, &
                                  medium_print_level
    USE force_env_types, ONLY: force_env_type
@@ -669,7 +670,8 @@ CONTAINS
 !>        output_field write (both drivers bump sim_step inside the propagation call before the
 !>        output calls run). On the first call of a run the file is rewritten from memory (header +
 !>        records 1..n_slot), truncating leftovers from an aborted run; subsequent calls append one
-!>        record. Ionode writes; layout matches read_restart_trace verbatim.
+!>        record. Ionode writes; layout matches read_restart_trace verbatim. Nothing is written
+!>        while the restart print key is off.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE write_restart_trace(rtbse_env)
@@ -679,6 +681,8 @@ CONTAINS
       INTEGER                                            :: trace_unit, n, n_eps, n_slot
 
       logger => cp_get_default_logger()
+      ! the key's EACH is not consulted: a continuation needs every record of the trace
+      IF (.NOT. cp_printkey_is_on(logger%iter_info, rtbse_env%restart_section)) RETURN
       save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
 
       IF (rtbse_env%unit_nr > 0) THEN
