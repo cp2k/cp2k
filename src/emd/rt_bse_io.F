@@ -146,6 +146,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Writes the update after single etrs iteration - only for log level > medium
 !> \param rtbse_env Entry point - rtbse environment
+!> \param step Index of the ETRS iteration
+!> \param metric Convergence metric of the iteration
 ! **************************************************************************************************
    SUBROUTINE print_etrs_info(rtbse_env, step, metric)
       TYPE(rtbse_env_type), POINTER                               :: rtbse_env
@@ -256,9 +258,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Outputs the matrix in MO basis for matrix coefficients corresponding to contravariant
 !>        operator, i.e. density matrix
-!> \param rtbse_env Entry point - gwbse environment
-!> \param rho Density matrix in AO basis
-!> \param rtp_section RTP input section
+!> \param rtbse_env Entry point - rtbse environment
+!> \param rho Density matrix, in the AO basis (full RT-BSE) or the active-MO basis (linearized)
+!> \param print_key_section Print key section of the output files
 ! **************************************************************************************************
    SUBROUTINE output_mos_contravariant(rtbse_env, rho, print_key_section)
       TYPE(rtbse_env_type), POINTER                               :: rtbse_env
@@ -322,9 +324,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Outputs the matrix in MO basis for matrix components corresponding to covariant representation,
 !>        i.e. the Hamiltonian matrix
-!> \param rtbse_env Entry point - gwbse environment
-!> \param cohsex cohsex matrix in AO basis, covariant representation
-!> \param rtp_section RTP input section
+!> \param rtbse_env Entry point - rtbse environment
+!> \param ham Operator in the AO basis, covariant representation (e.g. the COHSEX self-energy)
+!> \param print_key_section Print key section of the output files
 ! **************************************************************************************************
    SUBROUTINE output_mos_covariant(rtbse_env, ham, print_key_section)
       TYPE(rtbse_env_type), POINTER                               :: rtbse_env
@@ -361,7 +363,7 @@ CONTAINS
    END SUBROUTINE output_mos_covariant
 ! **************************************************************************************************
 !> \brief Prints the current field components into a file provided by input
-!> \param rtbse_env Entry point - gwbse environment
+!> \param rtbse_env Entry point - rtbse environment
 !> \param append_opt .FALSE. writes the column header before the record; absent or .TRUE. appends
 !>        the record alone
 ! **************************************************************************************************
@@ -407,8 +409,7 @@ CONTAINS
    END SUBROUTINE output_field
 ! **************************************************************************************************
 !> \brief Reads the field from the files provided by input - useful for the continuation run
-!> \param rtbse_env Entry point - gwbse environment
-!> \param rtp_section RTP input section
+!> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE read_field(rtbse_env)
       TYPE(rtbse_env_type), POINTER                               :: rtbse_env
@@ -443,10 +444,10 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Outputs the expectation value of moments from a given density matrix
-!> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
-!> \param rtbse_env Entry point - gwbse environment
-!> \param rho Density matrix in AO basis
-!> \param rtp_section RTP section of the input parameters, where moments destination may be present
+!> \note  Moments matrix is provided by the rtbse_env, uses real_workspace(2), or real_workspace_mo(2)
+!>        in the linearized propagation
+!> \param rtbse_env Entry point - rtbse environment
+!> \param rho Density matrix, in the AO basis (full RT-BSE) or the active-MO basis (linearized)
 ! **************************************************************************************************
    SUBROUTINE output_moments(rtbse_env, rho)
       TYPE(rtbse_env_type), POINTER                               :: rtbse_env
@@ -487,8 +488,8 @@ CONTAINS
                          rtbse_env%sim_time, .TRUE., append_opt=(rtbse_env%sim_step /= rtbse_env%sim_start_orig))
    END SUBROUTINE output_moments
 ! **************************************************************************************************
-!> \brief Outputs the restart info (last finished iteration step) + restard density matrix
-!> \param restart_section Print key section for the restart files
+!> \brief Outputs the restart info (last finished iteration step) + restart density matrix
+!> \param rtbse_env Entry point - rtbse environment, holding the restart print key section
 !> \param rho Density matrix in AO basis
 !> \param time_index Time index to be written into the info file
 ! **************************************************************************************************
@@ -532,9 +533,7 @@ CONTAINS
    END SUBROUTINE output_restart
 ! **************************************************************************************************
 !> \brief Reads the density matrix from restart files and updates the starting time
-!> \param restart_section Print key section for the restart files
-!> \param rho Density matrix in AO basis
-!> \param time_index Time index to be written into the info file
+!> \param rtbse_env Entry point - rtbse environment, whose AO-basis rho and sim_start are read
 ! **************************************************************************************************
    SUBROUTINE read_restart(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -640,7 +639,7 @@ CONTAINS
          rtbse_env%restart_C_written = .TRUE.
       END IF
 
-      ! Info last, once per step: its step index names a complete set of restart matrices
+      ! Info last, once per step, at the steps of the density matrices above, whose step it names
       rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=".info", &
                                          file_form="UNFORMATTED", file_position="REWIND")
       IF (rho_unit_nr > 0) WRITE (rho_unit_nr) rtbse_env%sim_step
@@ -1015,7 +1014,7 @@ CONTAINS
       ! check_restart_files_before_scf read this header whole before the SCF
       CPASSERT(ios == 0)
       IF (n_ao_file /= rtbse_env%n_ao) CPABORT("RESTART.trace: n_ao mismatch")
-      ! v1 is strict same-window: the linearized active-MO count must match (D6)
+      ! a continuation keeps the active window: the active-MO count must match
       IF (n_basis_file /= rtbse_env%mo_active) THEN
          CALL cp_abort(__LOCATION__, &
                        "RESTART.trace: active-MO count differs from the original run - same-window continuation only")
@@ -1041,9 +1040,6 @@ CONTAINS
          ! solve_rk4_timestep, so the live loop's first step writes slot sim_start+2 and slot
          ! sim_start+1 must be reloaded here.
          IF (n > rtbse_env%sim_start + 1) EXIT
-         IF (n > SIZE(rtbse_env%time_trace)) THEN
-            CPABORT("RESTART.trace: record index exceeds trace size - increase MOTION%MD%STEPS")
-         END IF
          rtbse_env%time_trace(n) = t_rec
          rtbse_env%field_trace(:, n) = field_rec
          rtbse_env%moments_trace(:, :, n) = mom_rec
