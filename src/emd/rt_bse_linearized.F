@@ -1063,71 +1063,15 @@ CONTAINS
    END SUBROUTINE do_rk4_stage
 
 ! **************************************************************************************************
-!> \brief Builds the spin-summed complex Hartree potential in AO for the open-shell Liouvillian
-!>        diagnostic (AO-RI or RI-RS).
-!>        rho_total = spin_degeneracy * sum_sigma (OV-masked rho^sigma -> AO); hartree_total_ao =
-!>        V_H[rho_total]. apply_liouvillian_to_drho back-transforms it with each spin's C, so this
-!>        single call feeds every spin block - the cross-spin Hartree coupling of open shell.
-!>        Side effect: leaves rho_ao_scratch(sigma) = OV-masked AO density, which SEX reads.
-!>        With Hartree off (debug_disable_hartree) only this projection runs.
-!> \param rtbse_env RT-BSE environment
-!> \param drho_in Per-spin MO density the diagnostic applies the Liouvillian to
-!> \param keep_ovvo .FALSE. = OV source mask; .TRUE. = OV+VO (see mask_mo_block_cfm)
-!> \author Maximilian Graml
-! **************************************************************************************************
-   SUBROUTINE build_shared_hartree_ao(rtbse_env, drho_in, keep_ovvo)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: drho_in
-      LOGICAL, INTENT(IN)                                :: keep_ovvo
-
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_shared_hartree_ao'
-
-      INTEGER                                            :: handle, isp
-
-      CALL timeset(routineN, handle)
-      ! Per spin: mask the density and project to AO.
-      DO isp = 1, rtbse_env%n_spin
-         CALL cp_cfm_to_cfm(drho_in(isp), rtbse_env%rho_delta_mo(isp))
-         CALL mask_mo_block_cfm(rtbse_env, rtbse_env%rho_delta_mo(isp), isp, &
-                                keep_OV=.TRUE., keep_ovvo=keep_ovvo)
-         CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo(isp), &
-                                                   rtbse_env%rho_ao_scratch(isp), isp)
-      END DO
-      ! with Hartree off the two Hartree buffers are not allocated, and only SEX reads the projection
-      IF (.NOT. rtbse_env%debug_disable_hartree) THEN
-         ! Sum: rho_total = spin_degeneracy * sum_isp rho_ao_scratch(isp).
-         CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-         DO isp = 1, rtbse_env%n_spin
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_total_ao_scratch, &
-                                      CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), &
-                                      rtbse_env%rho_ao_scratch(isp))
-         END DO
-         ! One complex Hartree contraction on the summed density. RI backend = kernel choice: both
-         ! get_hartree_complex and compute_hartree_ri_rs_complex take AO x AO in/out and are spin-blind,
-         ! so the spin-summed cross-spin density feeds whichever kernel is active.
-         IF (rtbse_env%rirs_kernel) THEN
-            ! V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' n_l'[ρ^total]  (RI-RS)
-            CALL compute_hartree_ri_rs_complex(rtbse_env%bs_env, rtbse_env%rho_total_ao_scratch, &
-                                               rtbse_env%hartree_total_ao)
-         ELSE
-            ! V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) ρ^total_µν]  (AO-RI)
-            CALL get_hartree_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
-                                     rtbse_env%hartree_total_ao, 1)
-         END IF
-      END IF
-      CALL timestop(handle)
-   END SUBROUTINE build_shared_hartree_ao
-
-! **************************************************************************************************
-!> \brief Builds each spin's screened exchange of its stage density, once per RK4 stage for every
-!>        shell: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ] into sigma_SEX_ao(isp),
+!> \brief Builds each spin's screened exchange of its input density (an RK4 stage or a diagnostic
+!>        probe): Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ] into sigma_SEX_ao(isp),
 !>        with ρ the AO image of rho_stage(isp) under mask_mode, staged in rho_ao_scratch(isp).
 !>        mask_mode selects the source-density convention (OV / OV+VO / full-ρ). On RI-RS with SEX
 !>        and Hartree on, it sums the grid density n_l = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l) over spins
 !>        for build_shared_hartree: Re(n_l) into hartree_diag_re, for non-Hermitian input Im(n_l)
 !>        into hartree_diag_im. With SEX off (debug_disable_sex) only the staging runs.
 !> \param rtbse_env RT-BSE environment
-!> \param rho_stage Per-spin MO density at the current RK4 stage
+!> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
 !> \param mask_mode Input-convention selector: kernel_input_ov / kernel_input_ovvo / kernel_input_full
 !> \param input_hermitian Whether the masked input is Hermitian; .FALSE. also harvests Im(n_l)
 !> \author Maximilian Graml
@@ -1146,7 +1090,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
-      ! Im channel iff the masked input is non-Hermitian (OV-only, TDA). For Hermitian input (OV+VO
+      ! Im channel iff the masked input is non-Hermitian (OV only). For Hermitian input (OV+VO
       ! or full ρ) Im(ρ) is antisymmetric and Coulomb factors are symmetric, so V_H[Im] ≡ 0.
       harvest_im = .NOT. input_hermitian
 
@@ -1190,7 +1134,7 @@ CONTAINS
    END SUBROUTINE build_shared_sex
 
 ! **************************************************************************************************
-!> \brief Builds the bare cross-spin Hartree potential of the stage density, once per RK4 stage:
+!> \brief Builds the bare cross-spin Hartree potential, for an RK4 stage or a diagnostic probe:
 !>        hartree_total_ao = V^H[ρ^total], ρ^total_µν = sum_isp ρ_µν without spin_degeneracy (the
 !>        consumer applies it), ρ the per-spin AO density build_shared_sex staged, so it is called
 !>        after build_shared_sex.
@@ -1602,31 +1546,27 @@ CONTAINS
                           CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out(isp))
       END DO
 
-      ! Project per-spin OV-masked rho_ao(sigma) (consumed by SX) and build the single cross-spin
-      ! Hartree V_H[spin_degeneracy * sum_sigma rho_ao(sigma)] (Coulomb is spin-blind).
-      ! build_shared_hartree_ao does both; skip only when neither kernel is active.
-      IF (use_hartree .OR. use_sex) THEN
-         CALL build_shared_hartree_ao(rtbse_env, drho_in, keep_ovvo=.FALSE.)
-      END IF
+      ! The probe is a pure-OV, hence non-Hermitian, input: per-spin SEX into sigma_SEX_ao(sigma),
+      ! then the single cross-spin bare Hartree V_H[sum_sigma rho_ao(sigma)] (Coulomb is spin-blind).
+      CALL build_shared_sex(rtbse_env, drho_in, kernel_input_ov, input_hermitian=.FALSE.)
+      CALL build_shared_hartree(rtbse_env, input_hermitian=.FALSE.)
 
       ! Hartree: the one shared V_H read back with each output spin's C fills the diagonal
-      ! A^{sigma,sigma} AND the off-diagonal A^{sigma',sigma}. Coeff 1.0 (spin_degeneracy lives in
-      ! the summed density); no (f_n - f_m) factor (Casida +K convention).
+      ! A^{sigma,sigma} AND the off-diagonal A^{sigma',sigma}. Coeff spin_degeneracy (the builder's
+      ! V_H is bare); no (f_n - f_m) factor (Casida +K convention).
       IF (use_hartree) THEN
          DO isp_out = 1, rtbse_env%n_spin
             CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%hartree_total_ao, &
                                                   rtbse_env%ham_workspace(1), isp_out)
             CALL add_K_MO_to_L_drho(rtbse_env, rtbse_env%ham_workspace(1), L_drho_out(isp_out), &
-                                    CMPLX(1.0_dp, 0.0_dp, kind=dp), isp_out)
+                                    CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), isp_out)
          END DO
       END IF
 
-      ! Screened exchange: spin-diagonal (W^sigma acts only within spin sigma). get_sigma builds
-      ! -W; add raw +1 (no occupation-factor flip), giving K^SX = -W.
+      ! Screened exchange: spin-diagonal (W^sigma acts only within spin sigma). build_shared_sex left
+      ! -W in sigma_SEX_ao; add raw +1 (no occupation-factor flip), giving K^SX = -W.
       IF (use_sex) THEN
          DO isp = 1, rtbse_env%n_spin
-            ! Σ^SX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]  (per spin)
-            CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(isp), -1.0_dp, rtbse_env%rho_ao_scratch(isp))
             CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(isp), &
                                                   rtbse_env%sigma_SEX(isp), isp)
             CALL add_K_MO_to_L_drho(rtbse_env, rtbse_env%sigma_SEX(isp), L_drho_out(isp), &

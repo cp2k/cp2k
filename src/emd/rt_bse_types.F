@@ -267,13 +267,13 @@ MODULE rt_bse_types
       ! fm_struct_mo_active. Only allocated when linearized=.TRUE..
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: hartree_curr_ao => NULL()
-      ! Open-shell cross-spin Hartree (TDA AO-RI), single shared AO buffers built once per
-      ! RK4 stage: rho_total_ao_scratch (fm_s struct, matches rho_ao_scratch for the spin sum);
-      ! hartree_total_ao = V_H[sum] (fm_ks struct, matches sigma_SEX_ao as the Hartree output).
+      ! Shared AO Hartree buffers for every shell and kernel: rho_total_ao_scratch (fm_s struct,
+      ! matches rho_ao_scratch for the spin sum); hartree_total_ao = V_H[sum] (fm_ks struct,
+      ! matches sigma_SEX_ao as the Hartree output).
       TYPE(cp_cfm_type)                                         :: rho_total_ao_scratch = cp_cfm_type(), &
                                                                    hartree_total_ao = cp_cfm_type()
       ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested
-      ! from the SEX rho_grid (before its Hadamard, scaled by spin_degeneracy) and consumed by
+      ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
       ! compute_hartree_ri_rs_from_diag so Hartree never rebuilds the grid product. Re/Im; sized
       ! n_grid; allocated in initialize_hartree_potential when rirs_kernel. rtbse_env-owned (not
       ! bs_env%ri_rs) to avoid aliasing bs_env when passed through get_sigma_complex.
