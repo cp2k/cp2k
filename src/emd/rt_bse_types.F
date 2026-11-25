@@ -497,17 +497,6 @@ CONTAINS
       IF (.NOT. rtbse_env%tda_active) rtbse_env%tda_shift_to_first_peak = .FALSE.
       rtbse_env%omega_shift = 0.0_dp
 
-      IF (rtbse_env%tda_active .AND. .NOT. rtbse_env%linearized) THEN
-         CPABORT("RTBSE TDA keyword requires LINEARIZED_BSE_PROPAGATION=.TRUE.")
-      END IF
-      ! Open shell: omega_shift would be referenced to a non-physical cross-spin
-      ! pseudo-gap (global MIN/MAX over both spins); abort until made per-spin.
-      IF (rtbse_env%tda_shift_to_first_peak .AND. rtbse_env%n_spin > 1) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "TDA_SHIFT_TO_FIRST_PEAK is not implemented for open-shell (n_spin>1) "// &
-                       "systems - the first-peak gap estimate would mix spin channels. "// &
-                       "Set TDA_SHIFT_TO_FIRST_PEAK=.FALSE. for open-shell runs.")
-      END IF
       CALL check_qp_gap_sanity(rtbse_env, bs_env)
       CALL determine_active_mo_window(rtbse_env, bs_env)
       ! Owned active-MO matrix structure (currently identical to the full n_ao x n_ao struct

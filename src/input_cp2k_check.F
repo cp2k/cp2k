@@ -240,9 +240,10 @@ CONTAINS
    END SUBROUTINE check_properties_bse
 
 ! **************************************************************************************************
-!> \brief Refuses, before the SCF, the input combinations linearized RT-BSE cannot run:
-!>        MAT_EXP EXACT, a DFT%EFIELD, a nonzero MOTION%MD%STEP_START_VAL, a run without the
-!>        electric delta kick or with the magnetic one
+!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA on the full
+!>        RT-BSE; on the linearized one MAT_EXP EXACT, a DFT%EFIELD, a nonzero
+!>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
+!>        one, and TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run
 !> \param input_file the parsed input, for GLOBAL%RUN_TYPE and MOTION%MD
 !> \param force_env_sections the FORCE_EVAL sections
 !> \param iforce_eval the repetition checked
@@ -257,12 +258,14 @@ CONTAINS
       INTEGER                                            :: handle, mat_exp, rtp_method, run_type, &
                                                             step_start
       LOGICAL                                            :: efield, kick, kick_mag, linearized, &
-                                                            linearized_keyword
+                                                            linearized_keyword, roks, tda, &
+                                                            tda_shift, uks
       TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, rtp_sec
 
       CALL timeset(routineN, handle)
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
       linearized = .FALSE.
+      tda = .FALSE.
       IF (run_type == real_time_propagation) THEN
          dft_sec => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=iforce_eval)
          rtp_sec => section_vals_get_subs_vals(dft_sec, "REAL_TIME_PROPAGATION")
@@ -270,6 +273,14 @@ CONTAINS
          CALL section_vals_val_get(rtp_sec, "RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
          CALL section_vals_val_get(rtp_sec, "RTBSE%LINEARIZED_BSE_PROPAGATION", l_val=linearized_keyword)
          linearized = rtp_method == rtp_method_bse .AND. linearized_keyword
+         ! the full RT-BSE propagator has no Tamm-Dancoff branch
+         CALL section_vals_val_get(rtp_sec, "RTBSE%TDA", l_val=tda)
+         IF (rtp_method == rtp_method_bse .AND. tda .AND. .NOT. linearized_keyword) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA requires "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
+                          "propagates without the Tamm-Dancoff approximation")
+         END IF
       END IF
       IF (.NOT. linearized) THEN
          CALL timestop(handle)
@@ -303,6 +314,15 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "Linearized RT-BSE propagates from the electric delta kick only: set "// &
                        "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE T and APPLY_DELTA_PULSE_MAG F")
+      END IF
+      ! the shift takes its gap from one minimum and maximum over both spins
+      CALL section_vals_val_get(rtp_sec, "RTBSE%TDA_SHIFT_TO_FIRST_PEAK", l_val=tda_shift)
+      CALL section_vals_val_get(dft_sec, "UKS", l_val=uks)
+      CALL section_vals_val_get(dft_sec, "ROKS", l_val=roks)
+      IF (tda .AND. tda_shift .AND. (uks .OR. roks)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK is not implemented for an "// &
+                       "open-shell (UKS or ROKS) run, whose first-peak gap would mix the spin channels: set it to F")
       END IF
 
       CALL timestop(handle)
