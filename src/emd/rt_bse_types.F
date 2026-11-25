@@ -1156,7 +1156,6 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_hartree_ri_workspace(rtbse_env)
       TYPE(rtbse_env_type)                              :: rtbse_env
-      TYPE(post_scf_bandstructure_type), POINTER        :: bs_env
 
       ! Skip the AO-RI Hartree scratch when the RT-BSE Hartree path is fully RI-RS.
       ! In that case rho_dbcsr / v_ao_dbcsr / int_3c_array are never read.
@@ -1166,14 +1165,13 @@ CONTAINS
       ! Hartree only, as its name suggests.
       IF (rtbse_env%rirs_kernel) RETURN
 
-      CALL get_qs_env(rtbse_env%qs_env, bs_env=bs_env)
-
-      CALL dbcsr_create(rtbse_env%rho_dbcsr, name="Sparse density", template=bs_env%mat_ao_ao%matrix)
-      CALL dbcsr_create(rtbse_env%v_ao_dbcsr, name="Sparse Hartree", template=bs_env%mat_ao_ao%matrix)
+      CALL dbcsr_create(rtbse_env%rho_dbcsr, name="Sparse density", template=rtbse_env%bs_env%mat_ao_ao%matrix)
+      CALL dbcsr_create(rtbse_env%v_ao_dbcsr, name="Sparse Hartree", template=rtbse_env%bs_env%mat_ao_ao%matrix)
 
       CALL create_hartree_ri_3c(rtbse_env%rho_dbcsr, rtbse_env%int_3c_array, rtbse_env%n_ao, rtbse_env%n_RI, &
-                                bs_env%basis_set_AO, bs_env%basis_set_RI, bs_env%i_RI_start_from_atom, &
-                                bs_env%ri_metric, rtbse_env%qs_env, rtbse_env%unit_nr)
+                                rtbse_env%bs_env%basis_set_AO, rtbse_env%bs_env%basis_set_RI, &
+                                rtbse_env%bs_env%i_RI_start_from_atom, rtbse_env%bs_env%ri_metric, &
+                                rtbse_env%qs_env, rtbse_env%unit_nr)
    END SUBROUTINE create_hartree_ri_workspace
 ! **************************************************************************************************
 !> \brief Separated method for allocating the 3c integrals for RI Hartree

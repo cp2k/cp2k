@@ -76,7 +76,6 @@ MODULE rt_bse_linearized
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: evolt,&
                                               seconds
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env
    USE qs_moments,                      ONLY: build_local_moment_matrix
    USE rt_bse,                          ONLY: get_hartree,&
@@ -638,14 +637,13 @@ CONTAINS
       REAL(kind=dp), DIMENSION(3)                        :: rpoint
       TYPE(cp_fm_type)                                   :: tmp_ao
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments_dbcsr_p
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
       ! Get pointers to parameters from qs_env
-      CALL get_qs_env(rtbse_env%qs_env, bs_env=bs_env, matrix_s=matrix_s)
+      CALL get_qs_env(rtbse_env%qs_env, matrix_s=matrix_s)
 
       ! AO-sized scratch buffer for moment matrices before transform to MO basis
-      CALL cp_fm_create(tmp_ao, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(tmp_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
       ! ****** START MOMENTS OPERATOR CALCULATION
       ! Construct moments from dbcsr
@@ -760,15 +758,12 @@ CONTAINS
 
       INTEGER                                            :: handle, i, n_occ_active
       REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
-      ! Get pointers to parameters from qs_env
-      CALL get_qs_env(rtbse_env%qs_env, bs_env=bs_env)
 
       ! ****** START SINGLE PARTICLE HAMILTONIAN CALCULATION
       DO i = 1, rtbse_env%n_spin
-         eps_s => reference_eigenvalues(bs_env, rtbse_env%ham_reference_type, i)
+         eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, i)
          rtbse_env%eps_active(:, i) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
          ! First-peak shift (TDA only): rotate the single-particle Hamiltonian
          ! into a frame where the lowest active OV mode oscillates at zero, with
@@ -804,11 +799,8 @@ CONTAINS
 
       INTEGER                                            :: handle, i, n_grid
       LOGICAL                                            :: use_hartree_reference, use_rirs_kernel
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
-      ! Get pointers to parameters from qs_env
-      CALL get_qs_env(rtbse_env%qs_env, bs_env=bs_env)
       use_hartree_reference = (.NOT. rtbse_env%tda_active) .AND. (rtbse_env%n_spin == 1) .AND. &
                               (.NOT. rtbse_env%debug_disable_hartree)
       use_rirs_kernel = rtbse_env%rirs_kernel
@@ -821,7 +813,7 @@ CONTAINS
       ! get_sigma harvest calls (passed unconditionally below) see an absent optional and self-disable on
       ! AO-RI / Hartree-off (F2008 unallocated-allocatable -> absent optional). Sole allocator, runs once.
       IF (use_rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree)) THEN
-         CALL dbcsr_get_info(bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
+         CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
          ! only non-Hermitian input, a TDA stage or a diagnostic probe, has an imaginary grid density
          IF (rtbse_env%tda_active .OR. rtbse_env%diagnose_liouvillian_eig) THEN
