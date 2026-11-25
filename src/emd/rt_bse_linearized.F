@@ -67,7 +67,10 @@ MODULE rt_bse_linearized
                                               use_rt_restart
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: twopi
+   USE mathconstants,                   ONLY: twopi,&
+                                              z_mone,&
+                                              z_one,&
+                                              z_zero
    USE moments_utils,                   ONLY: get_reference_point
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: evolt,&
@@ -1065,8 +1068,9 @@ CONTAINS
          CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rk4_coefficients(i), &
                                    CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_reference(i))
          CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, kind=dp), rtbse_env%rk4_coefficients(i))
+         ! keep the OV/VO response only, so OO/VV orbital-energy spreads stay out of the RK4 bound
          IF (rtbse_env%tda_active .OR. rtbse_env%n_spin > 1) THEN
-            CALL project_drho_to_ov(rtbse_env, rtbse_env%rk4_coefficients(i), i)
+            CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rk4_coefficients(i), i)
          END IF
       END DO
       ! Fold each spin's k into the RK4 result and (unless last stage) form the next stage density.
@@ -1128,11 +1132,9 @@ CONTAINS
          CALL cp_cfm_to_cfm(rho_stage(isp), rtbse_env%rho_delta_mo(isp))
          SELECT CASE (mask_mode)
          CASE (kernel_input_ov)
-            CALL mask_mo_block_cfm(rtbse_env, rtbse_env%rho_delta_mo(isp), isp, &
-                                   keep_OV=.TRUE., keep_ovvo=.FALSE.)
+            CALL mask_mo_block_ov(rtbse_env, rtbse_env%rho_delta_mo(isp), isp)
          CASE (kernel_input_ovvo)
-            CALL mask_mo_block_cfm(rtbse_env, rtbse_env%rho_delta_mo(isp), isp, &
-                                   keep_OV=.TRUE., keep_ovvo=.TRUE.)
+            CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rho_delta_mo(isp), isp)
          CASE (kernel_input_full)
             ! no mask: full ρ (closed-shell ABBA; reference subtracted later via ham_reference)
          CASE DEFAULT
@@ -1343,7 +1345,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       IF (tda_completion) THEN
          ! K <- K_ov + K_ov^†, the VO block from the conjugate transpose (scratch rho_delta_mo)
-         CALL mask_mo_block_cfm(rtbse_env, k_mo, ispin, keep_OV=.TRUE.)
+         CALL mask_mo_block_ov(rtbse_env, k_mo, ispin)
          CALL cp_cfm_transpose(k_mo, 'C', rtbse_env%rho_delta_mo(ispin))
          CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), k_mo, &
                                    CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_delta_mo(ispin))
@@ -1869,6 +1871,59 @@ CONTAINS
    END SUBROUTINE transform_mo_to_ao_contravariant_cfm
 
 ! **************************************************************************************************
+!> \brief Scales each block of an MO-active matrix by its own factor, ρ_mn <- f_b(m,n) ρ_mn, where
+!>        b(m,n) in {OO, OV, VO, VV} and m is occupied iff its MO index first_active_mo - 1 + m
+!>        is at most n_occ(σ)
+!> \param rtbse_env Entry point of the calculation - contains current state of variables
+!> \param cfm MO-active matrix (mo_active x mo_active), scaled in place
+!> \param ispin spin channel σ, whose n_occ(σ) separates occupied from virtual MOs
+!> \param f_oo factor of the block with occupied row and occupied column
+!> \param f_ov factor of the block with occupied row and virtual column
+!> \param f_vo factor of the block with virtual row and occupied column
+!> \param f_vv factor of the block with virtual row and virtual column
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE scale_mo_blocks(rtbse_env, cfm, ispin, f_oo, f_ov, f_vo, f_vv)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(cp_cfm_type), INTENT(IN)                      :: cfm
+      INTEGER, INTENT(IN)                                :: ispin
+      COMPLEX(kind=dp), INTENT(IN)                       :: f_oo, f_ov, f_vo, f_vv
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'scale_mo_blocks'
+
+      COMPLEX(kind=dp)                                   :: factor
+      INTEGER                                            :: handle, i_local, j_local, n_act_occ, &
+                                                            ncol_local, nrow_local
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      LOGICAL                                            :: col_occupied, row_occupied
+
+      CALL timeset(routineN, handle)
+
+      ! the first n_act_occ active MOs are occupied
+      n_act_occ = rtbse_env%n_occ(ispin) - rtbse_env%first_active_mo + 1
+      CALL cp_cfm_get_info(matrix=cfm, nrow_local=nrow_local, ncol_local=ncol_local, &
+                           row_indices=row_indices, col_indices=col_indices)
+      DO j_local = 1, ncol_local
+         col_occupied = col_indices(j_local) <= n_act_occ
+         DO i_local = 1, nrow_local
+            row_occupied = row_indices(i_local) <= n_act_occ
+            IF (row_occupied .AND. col_occupied) THEN
+               factor = f_oo
+            ELSE IF (row_occupied) THEN
+               factor = f_ov
+            ELSE IF (col_occupied) THEN
+               factor = f_vo
+            ELSE
+               factor = f_vv
+            END IF
+            cfm%local_data(i_local, j_local) = factor*cfm%local_data(i_local, j_local)
+         END DO
+      END DO
+
+      CALL timestop(handle)
+   END SUBROUTINE scale_mo_blocks
+
+! **************************************************************************************************
 !> \brief Scales each MO-active element (m,n) by the occupation prefactor (f_n - f_m), f in {0,1}
 !>        (complex): OV -> -1, VO -> +1, OO/VV -> 0. The only trace of "ρ^0 diagonal in MO".
 !>        Applied to whatever kernel the caller passes (Σ^SX, V^H in MO) - bound by the caller.
@@ -1886,24 +1941,13 @@ CONTAINS
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
-
-      CALL cp_cfm_to_fm(msource=cfm, mtargetr=rtbse_env%real_workspace_mo(1), &
-                        mtargeti=rtbse_env%real_workspace_mo(2))
-      ! (f_n - f_m) applied to the real part
-      CALL transform_mo_occupation_factor_diff_fm(rtbse_env, rtbse_env%real_workspace_mo(1), i_spin)
-      ! (f_n - f_m) applied to the imaginary part
-      CALL transform_mo_occupation_factor_diff_fm(rtbse_env, rtbse_env%real_workspace_mo(2), i_spin)
-      ! Copy back to cfm
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), &
-                        msourcei=rtbse_env%real_workspace_mo(2), &
-                        mtarget=cfm)
-
+      CALL scale_mo_blocks(rtbse_env, cfm, i_spin, f_oo=z_zero, f_ov=z_mone, f_vo=z_one, f_vv=z_zero)
       CALL timestop(handle)
    END SUBROUTINE transform_mo_occupation_factor_diff_cfm
 
 ! **************************************************************************************************
 !> \brief Scales each MO-active element (m,n) by the occupation prefactor (f_n - f_m), f in {0,1}
-!>        (real): OV -> -1, VO -> +1, OO/VV -> 0. Real-input worker for the cfm variant; the only
+!>        (real): OV -> -1, VO -> +1, OO/VV -> 0. Real counterpart of the cfm variant; the only
 !>        trace of "ρ^0 diagonal in MO". Bound by the caller to the kernel being scaled.
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param fm MO-active kernel matrix (mo_active x mo_active) fm, scaled in place
@@ -1983,64 +2027,48 @@ CONTAINS
    END SUBROUTINE set_mo_diagonal
 
 ! **************************************************************************************************
-!> \brief Mask an MO-active cfm: keep either OV or VO block, zero everything else.
-!> \param rtbse_env RT-BSE environment
-!> \param cfm MO-active cfm to mask in place
-!> \param i_spin Spin index
-!> \param keep_OV .TRUE. keeps the (occ row, virt col) block; .FALSE. keeps (virt row, occ col)
-!> \param keep_ovvo if present and .TRUE., keep BOTH off-diagonal blocks (OV and VO) and zero
-!>        OO/VV; overrides keep_OV. Absent/false reproduces the keep_OV behaviour.
+!> \brief Keeps the OV block of an MO-active matrix and zeroes OO, VO and VV:
+!>        ρ_mn <- f_b(m,n) ρ_mn with (f_OO, f_OV, f_VO, f_VV) = (0, 1, 0, 0)
+!> \param rtbse_env Entry point of the calculation - contains current state of variables
+!> \param cfm MO-active matrix (mo_active x mo_active), masked in place
+!> \param ispin spin channel σ, whose n_occ(σ) separates occupied from virtual MOs
+!> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE mask_mo_block_cfm(rtbse_env, cfm, i_spin, keep_OV, keep_ovvo)
+   SUBROUTINE mask_mo_block_ov(rtbse_env, cfm, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type)                                  :: cfm
-      INTEGER, INTENT(IN)                                :: i_spin
-      LOGICAL, INTENT(IN)                                :: keep_OV
-      LOGICAL, INTENT(IN), OPTIONAL                      :: keep_ovvo
+      TYPE(cp_cfm_type), INTENT(IN)                      :: cfm
+      INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mask_mo_block_cfm'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'mask_mo_block_ov'
 
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: local_data
-      INTEGER                                            :: handle, i_global, i_global_mo, i_local, &
-                                                            j_global, j_global_mo, j_local, n_occ, &
-                                                            ncol_local, nrow_local, shift
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      LOGICAL                                            :: keep, l_keep_ovvo
+      INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
-
-      l_keep_ovvo = .FALSE.
-      IF (PRESENT(keep_ovvo)) l_keep_ovvo = keep_ovvo
-
-      n_occ = rtbse_env%n_occ(i_spin)
-      shift = rtbse_env%first_active_mo - 1
-
-      CALL cp_cfm_get_info(matrix=cfm, &
-                           nrow_local=nrow_local, ncol_local=ncol_local, &
-                           row_indices=row_indices, col_indices=col_indices)
-
-      local_data => cfm%local_data
-
-      DO i_local = 1, nrow_local
-         i_global = row_indices(i_local)
-         i_global_mo = i_global + shift
-         DO j_local = 1, ncol_local
-            j_global = col_indices(j_local)
-            j_global_mo = j_global + shift
-            IF (l_keep_ovvo) THEN
-               ! keep both off-diagonal blocks (OV and VO); drop OO/VV
-               keep = ((i_global_mo <= n_occ) .NEQV. (j_global_mo <= n_occ))
-            ELSE IF (keep_OV) THEN
-               keep = (i_global_mo <= n_occ .AND. j_global_mo > n_occ)
-            ELSE
-               keep = (i_global_mo > n_occ .AND. j_global_mo <= n_occ)
-            END IF
-            IF (.NOT. keep) local_data(i_local, j_local) = CMPLX(0.0_dp, 0.0_dp, kind=dp)
-         END DO
-      END DO
-
+      CALL scale_mo_blocks(rtbse_env, cfm, ispin, f_oo=z_zero, f_ov=z_one, f_vo=z_zero, f_vv=z_zero)
       CALL timestop(handle)
-   END SUBROUTINE mask_mo_block_cfm
+   END SUBROUTINE mask_mo_block_ov
+
+! **************************************************************************************************
+!> \brief Keeps the OV and VO blocks of an MO-active matrix and zeroes OO and VV:
+!>        ρ_mn <- f_b(m,n) ρ_mn with (f_OO, f_OV, f_VO, f_VV) = (0, 1, 1, 0)
+!> \param rtbse_env Entry point of the calculation - contains current state of variables
+!> \param cfm MO-active matrix (mo_active x mo_active), masked in place
+!> \param ispin spin channel σ, whose n_occ(σ) separates occupied from virtual MOs
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE mask_mo_block_ovvo(rtbse_env, cfm, ispin)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(cp_cfm_type), INTENT(IN)                      :: cfm
+      INTEGER, INTENT(IN)                                :: ispin
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'mask_mo_block_ovvo'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+      CALL scale_mo_blocks(rtbse_env, cfm, ispin, f_oo=z_zero, f_ov=z_one, f_vo=z_one, f_vv=z_zero)
+      CALL timestop(handle)
+   END SUBROUTINE mask_mo_block_ovvo
 
 ! **************************************************************************************************
 !> \brief Mask an MO-active fm: keep either OV or VO block, zero everything else.
@@ -2112,43 +2140,16 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'rotate_rho_phase'
 
-      COMPLEX(kind=dp)                                   :: phase_ov, phase_vo
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: local_data
-      INTEGER                                            :: handle, i_global, i_global_mo, i_local, &
-                                                            j_global, j_global_mo, j_local, n_occ, &
-                                                            ncol_local, nrow_local, shift
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      COMPLEX(kind=dp)                                   :: phase_ov
+      INTEGER                                            :: handle
 
       IF (rtbse_env%omega_shift == 0.0_dp) RETURN
 
       CALL timeset(routineN, handle)
-
-      n_occ = rtbse_env%n_occ(i_spin)
-      shift = rtbse_env%first_active_mo - 1
       phase_ov = CMPLX(COS(phase), SIN(phase), kind=dp)
-      phase_vo = CONJG(phase_ov)
-
-      CALL cp_cfm_get_info(matrix=rho, &
-                           nrow_local=nrow_local, ncol_local=ncol_local, &
-                           row_indices=row_indices, col_indices=col_indices)
-      local_data => rho%local_data
-
-      DO i_local = 1, nrow_local
-         i_global = row_indices(i_local)
-         i_global_mo = i_global + shift
-         DO j_local = 1, ncol_local
-            j_global = col_indices(j_local)
-            j_global_mo = j_global + shift
-            IF (i_global_mo <= n_occ .AND. j_global_mo > n_occ) THEN
-               ! ρ_OV *= e^{+iφ}
-               local_data(i_local, j_local) = phase_ov*local_data(i_local, j_local)
-            ELSE IF (i_global_mo > n_occ .AND. j_global_mo <= n_occ) THEN
-               ! ρ_VO *= e^{-iφ}
-               local_data(i_local, j_local) = phase_vo*local_data(i_local, j_local)
-            END IF
-         END DO
-      END DO
-
+      ! ρ_OV *= e^{+iφ}, ρ_VO *= e^{-iφ}
+      CALL scale_mo_blocks(rtbse_env, rho, i_spin, f_oo=z_one, f_ov=phase_ov, f_vo=CONJG(phase_ov), &
+                           f_vv=z_one)
       CALL timestop(handle)
    END SUBROUTINE rotate_rho_phase
 
@@ -2437,49 +2438,6 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE apply_delta_pulse_MO
-
-! **************************************************************************************************
-!> \brief Zero the OO and VV blocks of an MO-basis derivative cfm in place. Used to enforce
-!>        strict linear response on the RK4 derivatives so that the linearized propagator
-!>        only carries the OV/VO branches and the OO/VV orbital-energy spreads do not enter
-!>        the RK4 stability bound.
-!> \param rtbse_env Entry point - rtbse environment
-!> \param cfm Derivative-like cfm in MO basis for one spin channel (modified in place)
-!> \param i_spin Spin index
-! **************************************************************************************************
-   SUBROUTINE project_drho_to_ov(rtbse_env, cfm, i_spin)
-      TYPE(rtbse_env_type), INTENT(IN)                   :: rtbse_env
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm
-      INTEGER, INTENT(IN)                                :: i_spin
-
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: local_data
-      INTEGER                                            :: i_global, i_global_mo, i_local, &
-                                                            j_global, j_global_mo, j_local, n_occ, &
-                                                            ncol_local, nrow_local, shift
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-
-      n_occ = rtbse_env%n_occ(i_spin)
-      shift = rtbse_env%first_active_mo - 1
-
-      CALL cp_cfm_get_info(matrix=cfm, &
-                           nrow_local=nrow_local, ncol_local=ncol_local, &
-                           row_indices=row_indices, col_indices=col_indices)
-      local_data => cfm%local_data
-
-      ! keep OV/VO, zero OO/VV: project Δρ onto the δ-kick sectors
-      DO j_local = 1, ncol_local
-         j_global = col_indices(j_local)
-         j_global_mo = j_global + shift
-         DO i_local = 1, nrow_local
-            i_global = row_indices(i_local)
-            i_global_mo = i_global + shift
-            IF ((i_global_mo <= n_occ .AND. j_global_mo <= n_occ) .OR. &
-                (i_global_mo > n_occ .AND. j_global_mo > n_occ)) THEN
-               local_data(i_local, j_local) = CMPLX(0.0_dp, 0.0_dp, kind=dp)
-            END IF
-         END DO
-      END DO
-   END SUBROUTINE project_drho_to_ov
 
 ! **************************************************************************************************
 !> \brief Per-spin electron numbers from the MO density: N_e^σ = spin_degeneracy * Re Tr[ρ^σ],
