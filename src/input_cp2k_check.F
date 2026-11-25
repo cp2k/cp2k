@@ -24,11 +24,11 @@ MODULE input_cp2k_check
    USE input_constants,                 ONLY: &
         cohsex_off, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
         do_thermo_nose, do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, &
-        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_kernel_ri_default, &
-        rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, &
-        xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, &
-        xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, &
-        xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, &
+        rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_method_bse, &
+        rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, &
+        xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, &
+        xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -259,7 +259,8 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
       INTEGER                                            :: cohsex, handle, kernel_ri, periodic, &
-                                                            rtp_method, run_type, step_start
+                                                            rtbse_ham, rtp_method, run_type, &
+                                                            step_start
       LOGICAL                                            :: efield, gw_ri_rs, kick, kick_mag, &
                                                             linearized, linearized_keyword, roks, &
                                                             tda, tda_shift, uks
@@ -336,9 +337,11 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 requires a non-periodic cell: set "// &
                        "&CELL PERIODIC NONE, or remove CUTOFF_RADIUS_W0 to propagate with the uncut W0")
       END IF
-      ! without RI_RS the bandstructure GW runs the static COHSEX driver, which keeps no W(omega=0)
+      ! without RI_RS the static COHSEX keeps no W(omega=0), which AO-RI reads for the GW reference, RI-RS always
       CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%COHSEX%_SECTION_PARAMETERS_", i_val=cohsex)
-      IF (cohsex /= cohsex_off .AND. .NOT. gw_ri_rs) THEN
+      CALL section_vals_val_get(rtp_sec, "RTBSE%RTBSE_HAMILTONIAN", i_val=rtbse_ham)
+      IF (cohsex /= cohsex_off .AND. .NOT. gw_ri_rs .AND. &
+          (rtbse_ham == rtp_bse_ham_gw .OR. kernel_ri == rtp_bse_kernel_ri_rs)) THEN
          CALL cp_abort(__LOCATION__, &
                        "Linearized RT-BSE needs the screened interaction W(omega=0) from the GW of "// &
                        "PROPERTIES%BANDSTRUCTURE%GW, which the static COHSEX of "// &
