@@ -2192,8 +2192,8 @@ CONTAINS
                           description="Apply the Tamm-Dancoff approximation to the linearized RT-BSE kernel: "// &
                           "the Hartree and screened-exchange contributions are restricted so that the OV and VO "// &
                           "blocks of the density response remain decoupled (i.e. only A-block coupling is kept, "// &
-                          "B-block coupling is dropped). Only effective when "// &
-                          "LINEARIZED_BSE_PROPAGATION=.TRUE..", &
+                          "B-block coupling is dropped). Requires LINEARIZED_BSE_PROPAGATION=.TRUE.: the full "// &
+                          "RT-BSE refuses TDA=.TRUE..", &
                           usage="TDA", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2202,12 +2202,16 @@ CONTAINS
 
       ! First-peak shift for the TDA path
       CALL keyword_create(keyword, __LOCATION__, name="TDA_SHIFT_TO_FIRST_PEAK", &
-                          description="For the linearized RT-BSE TDA path, shift the active-MO single-particle "// &
-                          "diagonals by +Omega_0/2 (occupied) and -Omega_0/2 (virtual) with "// &
+                          description="With TDA, propagate the linearized RT-BSE in a frame rotating with the "// &
+                          "lowest active occupied-virtual gap. The active-MO single-particle "// &
+                          "diagonals are shifted by +Omega_0/2 (occupied) and -Omega_0/2 (virtual) with "// &
                           "Omega_0 = eps_min_ai, so the lowest active OV mode oscillates at zero frequency "// &
                           "in the rotating frame (RK4-exact for peak 1). omega_max becomes the full active "// &
                           "OV width Delta = eps_max_ai - eps_min_ai. The rotation is undone at I/O so "// &
-                          "observables remain in the lab frame. Only effective when TDA=.TRUE.. "// &
+                          "observables remain in the lab frame. Only effective when TDA=.TRUE.; refused for an "// &
+                          "open-shell (UKS or ROKS) run. No shift is applied, with a warning, when the active "// &
+                          "window holds no occupied-virtual pair, when its lowest such gap is not positive, or "// &
+                          "when all its gaps are equal to within 1e-8 of the lowest. "// &
                           "Use with caution, additional convergence checks w.r.t. dt needed.", &
                           usage="TDA_SHIFT_TO_FIRST_PEAK", &
                           default_l_val=.FALSE., &
@@ -2272,10 +2276,11 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="EPS_FILTER_RHO", &
-                          description="RI-RS linearized RT-BSE: block-filter threshold on the propagated "// &
-                          "response density Delta-rho (AO). Applied upstream of the projection the "// &
+                          description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the "// &
+                          "kernels act on, the propagated response density Delta-rho and the probe density of "// &
+                          "DIAGNOSE_LIOUVILLIAN_EIG. Applied upstream of the projection the "// &
                           "Hartree shares, so it cuts the SEX kernel and the Hartree response alike. "// &
-                          "Absolute, so its strength is the ratio to the Delta-rho scale.", &
+                          "Absolute, so its strength is the ratio to the scale of the filtered density.", &
                           usage="EPS_FILTER_RHO 1.0E-6", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
