@@ -1429,25 +1429,24 @@ class   = 'GenericMatcher'
 pattern = 'POLARIZABILITY_PADE|     0.30450000E+002'
 col     = 4
 
-# Lowest excitation energy from the linRTBSE Liouvillian diagnostic.
-# Tied to the F12.4 eV column of the n=1 row.
+# 1st, 2nd and 3rd excitation energy [eV] of the linRTBSE Liouvillian diagnostic:
+# the F12.4 field of its table rows, written as (A,T40,I4,T69,F12.4), so no other
+# ' RTBSE|' line with an integer and a number matches.
 [LinRTBSE_1st_excit_ener]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\|\s+1\s+\d+\.\d+\s*$'
+pattern = '^ RTBSE\| {35}1 {25}([ \d]{7}\.\d{4})$'
 col     = 3
 regex   = true
 
-# 2nd and 3rd excitation energy on the same table; the '\s+N\s+' boundary
-# uniquely selects each row (e.g. '12' / '20' / '22' never matches '\s+2\s+').
 [LinRTBSE_2nd_excit_ener]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\|\s+2\s+\d+\.\d+\s*$'
+pattern = '^ RTBSE\| {35}2 {25}([ \d]{7}\.\d{4})$'
 col     = 3
 regex   = true
 
 [LinRTBSE_3rd_excit_ener]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\|\s+3\s+\d+\.\d+\s*$'
+pattern = '^ RTBSE\| {35}3 {25}([ \d]{7}\.\d{4})$'
 col     = 3
 regex   = true
 
