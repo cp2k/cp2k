@@ -95,7 +95,7 @@ CONTAINS
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_rtbse_header_info(rtbse_env)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       TYPE(cp_logger_type), POINTER                      :: logger
 
       logger => cp_get_default_logger()
@@ -148,7 +148,7 @@ CONTAINS
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_etrs_info(rtbse_env, step, metric)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       INTEGER                                            :: step
       REAL(kind=dp)                                      :: metric
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -165,7 +165,7 @@ CONTAINS
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_etrs_info_header(rtbse_env)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       TYPE(cp_logger_type), POINTER                      :: logger
 
       logger => cp_get_default_logger()
@@ -184,7 +184,7 @@ CONTAINS
 !> \param etrs_num Number of ETRS iterations used in this timestep
 ! **************************************************************************************************
    SUBROUTINE print_timestep_info(rtbse_env, step, electron_num_re, convergence, etrs_num)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       INTEGER                                            :: step
       REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
       REAL(kind=dp)                                      :: convergence
@@ -211,7 +211,7 @@ CONTAINS
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE print_rk4_timestep_info(rtbse_env, step, electron_num_re, step_walltime)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       INTEGER, INTENT(IN)                                :: step
       REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
       REAL(kind=dp), INTENT(IN)                          :: step_walltime
@@ -261,7 +261,7 @@ CONTAINS
 !> \param rtp_section RTP input section
 ! **************************************************************************************************
    SUBROUTINE output_mos_contravariant(rtbse_env, rho, print_key_section)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
       TYPE(section_vals_type), POINTER                   :: print_key_section
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -327,7 +327,7 @@ CONTAINS
 !> \param rtp_section RTP input section
 ! **************************************************************************************************
    SUBROUTINE output_mos_covariant(rtbse_env, ham, print_key_section)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: ham
       TYPE(section_vals_type), POINTER                   :: print_key_section
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -366,7 +366,7 @@ CONTAINS
 !>        the record alone
 ! **************************************************************************************************
    SUBROUTINE output_field(rtbse_env, append_opt)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       LOGICAL, OPTIONAL                                  :: append_opt
       TYPE(cp_logger_type), POINTER                      :: logger
       INTEGER                                            :: field_unit, n, i
@@ -411,7 +411,7 @@ CONTAINS
 !> \param rtp_section RTP input section
 ! **************************************************************************************************
    SUBROUTINE read_field(rtbse_env)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       TYPE(cp_logger_type), POINTER                      :: logger
       CHARACTER(len=default_path_length)                 :: save_name
       INTEGER                                            :: k, n, field_unit
@@ -449,7 +449,7 @@ CONTAINS
 !> \param rtp_section RTP section of the input parameters, where moments destination may be present
 ! **************************************************************************************************
    SUBROUTINE output_moments(rtbse_env, rho)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
       INTEGER                                            :: i, j, n
       REAL(kind=dp), DIMENSION(3)                        :: moments_re

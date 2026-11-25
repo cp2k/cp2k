@@ -477,7 +477,7 @@ CONTAINS
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_linrtbse_header_info(rtbse_env)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       INTEGER                                            :: ispin, n_steps
       REAL(kind=dp)                                      :: e_first, e_last, fft_resolution, &
@@ -2383,7 +2383,7 @@ CONTAINS
 !> \param electron_n_re Real electron number per spin channel (size n_spin)
 ! **************************************************************************************************
    SUBROUTINE get_electron_number_MO(rtbse_env, rho, electron_n_re)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
       REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: electron_n_re
 

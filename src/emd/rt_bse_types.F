@@ -476,7 +476,7 @@ CONTAINS
                                   rtbse_env%n_ao, rtbse_env%mo_active)
          mo_struct => rtbse_env%fm_struct_mo_active
       ELSE
-         mo_struct => bs_env%fm_ks_Gamma(1)%matrix_struct
+         mo_struct => bs_env%fm_s_Gamma%matrix_struct
       END IF
       ! Output unit number, recovered from the post_scf_bandstructure_type
       rtbse_env%unit_nr = bs_env%unit_nr
@@ -663,12 +663,12 @@ CONTAINS
          END SELECT
       END IF
       DO i = 1, SIZE(rtbse_env%real_workspace)
-         CALL cp_fm_create(rtbse_env%real_workspace(i), rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+         CALL cp_fm_create(rtbse_env%real_workspace(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_fm_set_all(rtbse_env%real_workspace(i), 0.0_dp)
       END DO
       NULLIFY (rtbse_env%sigma_complex_workspace)
       ALLOCATE (rtbse_env%sigma_complex_workspace(1))
-      CALL cp_cfm_create(rtbse_env%sigma_complex_workspace(1), rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_cfm_create(rtbse_env%sigma_complex_workspace(1), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, kind=dp))
       ! The overlap matrix
       CALL cp_fm_create(rtbse_env%S_fm, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
@@ -723,13 +723,13 @@ CONTAINS
       NULLIFY (rtbse_env%sigma_SEX_ao)
       ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+         CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, kind=dp))
       END DO
       ! one real AO Hartree buffer: the closed-shell reference and the shared Hermitian Hartree
-      CALL cp_fm_create(rtbse_env%hartree_curr_ao, rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_fm_create(rtbse_env%hartree_curr_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
-      CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
       ! mo_active x mo_active real workspace pair for MO-side intermediates
       NULLIFY (rtbse_env%real_workspace_mo)
@@ -801,7 +801,7 @@ CONTAINS
       ! Shared AO Hartree buffers: widened from (tda_active .OR. n_spin>1) so n_spin=1 ABBA
       ! (diagnostic + propagator) gets a dedicated buffer instead of aliasing sigma_SEX_ao.
       CALL cp_cfm_create(rtbse_env%rho_total_ao_scratch, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(rtbse_env%hartree_total_ao, rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_cfm_create(rtbse_env%hartree_total_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
       CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
 
@@ -1155,7 +1155,7 @@ CONTAINS
 !> \date 05.2024
 ! **************************************************************************************************
    SUBROUTINE create_hartree_ri_workspace(rtbse_env)
-      TYPE(rtbse_env_type)                              :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                              :: rtbse_env
 
       ! Skip the AO-RI Hartree scratch when the RT-BSE Hartree path is fully RI-RS.
       ! In that case rho_dbcsr / v_ao_dbcsr / int_3c_array are never read.
@@ -1279,7 +1279,7 @@ CONTAINS
 !> \date 09.2024
 ! **************************************************************************************************
    SUBROUTINE release_hartree_ri_workspace(rtbse_env)
-      TYPE(rtbse_env_type)                              :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                              :: rtbse_env
 
       ! Mirror the gate in create_hartree_ri_workspace and the v_dbcsr gate in
       ! initialize_hartree_potential. With one KERNEL_RI switch the AO-RI Hartree
@@ -1298,7 +1298,7 @@ CONTAINS
 !> \date 02.2024
 ! **************************************************************************************************
    SUBROUTINE create_sigma_workspace(rtbse_env)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
 
       ! Skip the AO-RI sigma scratch (W matrix + 3c integrals + work tensors)
       ! when the RT-BSE SEX path is fully RI-RS — these workspaces are read
@@ -1360,7 +1360,7 @@ CONTAINS
 !> \date 02.2024
 ! **************************************************************************************************
    SUBROUTINE release_sigma_workspace(rtbse_env)
-      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
 
       ! Mirror the gate in create_sigma_workspace.
       IF (rtbse_env%rirs_kernel) RETURN
