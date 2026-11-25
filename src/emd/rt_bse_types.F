@@ -155,7 +155,8 @@ MODULE rt_bse_types
       ! with Omega_0 = eps_min_ai so the lowest active OV mode oscillates at zero in the
       ! rotating frame (RK4-exact for peak 1). omega_max becomes the full active OV width
       ! Delta = eps_max_ai - eps_min_ai. The resulting rotating-frame density is undone
-      ! at I/O so observables stay lab-frame.
+      ! at I/O so observables stay lab-frame. Without an active OV pair of positive lowest
+      ! gap no shift is applied and the full window is kept, with a warning.
       LOGICAL                                                   :: tda_shift_to_first_peak = .FALSE.
       REAL(kind=dp)                                             :: omega_shift = 0.0_dp
       ! Debug-only kernel switches shared by initialization and propagation.
@@ -251,16 +252,15 @@ MODULE rt_bse_types
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: sigma_COH => NULL(), &
                                                                    hartree_curr => NULL()
       ! AO-sized scratch buffers used in the linearized RT-BSE path so that the MO-sized
-      ! sigma_COH/sigma_SEX/hartree_curr matrices above can be allocated on
+      ! sigma_SEX/hartree_curr matrices above can be allocated on
       ! fm_struct_mo_active. Only allocated when linearized=.TRUE..
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
       TYPE(cp_fm_type)                                          :: hartree_curr_ao = cp_fm_type()
-      ! Summed AO kernel Σ^SEX + g V^H of one spin (fm_ks struct, as sigma_SEX_ao), rewritten by
+      ! Summed AO kernel Σ^SEX + g V^H of one spin (fm_s struct, as sigma_SEX_ao), rewritten by
       ! apply_liouvillian before its one AO-to-MO transform.
       TYPE(cp_cfm_type)                                         :: kernel_ao = cp_cfm_type()
-      ! Shared AO Hartree buffers for every shell and kernel: rho_total_ao_scratch (fm_s struct,
-      ! matches rho_ao_scratch for the spin sum); hartree_total_ao = V_H[sum] (fm_ks struct,
-      ! matches sigma_SEX_ao as the Hartree output).
+      ! Shared AO Hartree buffers for every shell and kernel, on the fm_s struct of rho_ao_scratch
+      ! and sigma_SEX_ao: rho_total_ao_scratch, the spin sum; hartree_total_ao = V_H[sum].
       TYPE(cp_cfm_type)                                         :: rho_total_ao_scratch = cp_cfm_type(), &
                                                                    hartree_total_ao = cp_cfm_type()
       ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested

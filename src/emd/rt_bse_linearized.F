@@ -295,7 +295,8 @@ CONTAINS
 !> \brief Sets the frequency window the propagation must resolve: Ω_max = max_p ε_p - min_p ε_p over
 !>        the active MOs of all spins, or, with TDA_SHIFT_TO_FIRST_PEAK, the rotating-frame shift
 !>        Ω_0 = ε^ai_min = min_a ε_a - max_i ε_i and Ω_max = ε^ai_max - ε^ai_min over the active OV
-!>        pairs, with the shift diagnostics on stdout.
+!>        pairs, with the shift diagnostics on stdout. Without an active OV pair, or with a lowest
+!>        OV gap that is not positive, no shift is applied: the full window, with a warning.
 !> \param rtbse_env Entry point - rtbse environment
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
