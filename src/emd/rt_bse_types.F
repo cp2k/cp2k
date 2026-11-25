@@ -181,11 +181,10 @@ MODULE rt_bse_types
       ! .TRUE. = RI-RS grid kernels, .FALSE. = AO-RI. The required grid and V_grid/W0_grid
       ! kernels are built on demand and reused across steps.
       LOGICAL                                                   :: rirs_kernel = .FALSE.
-      ! Liouvillian eigenvalue diagnostic (TDA + n_spin=1 only). When .TRUE., at job
-      ! init the linearized RT-BSE assembles the OV-subspace Liouvillian by probing
-      ! apply_liouvillian_to_drho with canonical OV basis vectors and diagonalizes
-      ! via cp_cfm_heevd. In TDA this equals the Casida-A eigenvalue problem.
-      ! Run once, no propagation impact.
+      ! Liouvillian eigenvalue diagnostic (TDA and ABBA, any n_spin). When .TRUE., at job
+      ! init the linearized RT-BSE assembles the Casida blocks by probing apply_liouvillian
+      ! with canonical OV basis vectors (assemble_casida_blocks) and diagonalizes A (TDA) or
+      ! the Furche reduction of A and B (ABBA). Run once, no propagation impact.
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
       ! Whether to enforce max_dt within stability region of rk4
       LOGICAL                                                   :: enforce_max_dt = .FALSE.
@@ -289,7 +288,7 @@ MODULE rt_bse_types
       ! L_pairs / eigvecs_pairs live on fm_struct_ov_pairs (N_OV_joint x N_OV_joint, the spin
       ! blocks stacked). A_mat / B_mat / AmB_scratch / ApB_scratch are ABBA-only blocks holding
       ! A, B, (A-B) -> (A-B)^{1/2}, and (A+B) for the Furche reduction; allocated only
-      ! when .NOT. tda_active (n_spin=1; TDA path uses L_pairs alone).
+      ! when .NOT. tda_active (the TDA path uses L_pairs alone).
       ! eigenvalues_liouvillian holds the N_OV_joint real eigenvalues from cp_cfm_heevd.
       TYPE(cp_cfm_type)                                         :: L_pairs = cp_cfm_type(), &
                                                                    eigvecs_pairs = cp_cfm_type(), &
@@ -790,7 +789,7 @@ CONTAINS
             CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
             CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
          END IF
-         ! Liouvillian-eigenvalue diagnostic state. n_spin=1 enforced upstream.
+         ! Liouvillian-eigenvalue diagnostic state, for any n_spin.
          ! Shared scratch (TDA + ABBA) allocated on diagnose_liouvillian_eig=T;
          ! ABBA-only A/B/A±B blocks added below under .NOT. tda_active. Mirror of the
          ! existing shared-scratch pattern, with the extra tda_active gate as the deviation.

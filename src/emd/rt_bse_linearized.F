@@ -1344,134 +1344,106 @@ CONTAINS
    END SUBROUTINE apply_kernel_readout
 
 ! **************************************************************************************************
-!> \brief Adds the MO-domain kernel contribution K_MO * Delta rho to L_drho_out, branching on
-!>        rtbse_env%tda_active. TDA: masks K_MO to OV in place, adds scale*K_MO on OV, then
-!>        builds the VO contribution as (K_MO_OV)^C and adds it (valid only under the TDA
-!>        assumption Delta rho_VO = (Delta rho_OV)^C). ABBA: adds the full mo_active x mo_active
-!>        K_MO directly - OV+VO blocks are computed naturally from the full OV+VO input.
-!>        K_MO is INTENT(INOUT); in the TDA branch it is masked in place (treat as scratch
-!>        after this call). rho_delta_mo(ispin) is used as the VO-transpose scratch in the TDA
-!>        branch (NOT drho_probe, which the diagnostic keeps as the live probe).
-!> \param rtbse_env RT-BSE environment.
-!> \param K_MO Kernel contribution in MO basis (mo_active x mo_active). Scratched in TDA branch.
-!> \param L_drho_out Accumulator (mo_active x mo_active).
-!> \param scale Complex scale factor (spin_degeneracy for Hartree, 1.0 for SX).
-!> \param ispin Spin index.
-!> \author Maximilian Graml (05.26)
-! **************************************************************************************************
-   SUBROUTINE add_K_MO_to_L_drho(rtbse_env, K_MO, L_drho_out, scale, ispin)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: K_MO, L_drho_out
-      COMPLEX(kind=dp), INTENT(IN)                       :: scale
-      INTEGER, INTENT(IN)                                :: ispin
-
-      CHARACTER(len=*), PARAMETER :: routineN = 'add_K_MO_to_L_drho'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      IF (rtbse_env%tda_active) THEN
-         CALL mask_mo_block_cfm(rtbse_env, K_MO, ispin, keep_OV=.TRUE.)
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out, scale, K_MO)
-         CALL cp_cfm_transpose(K_MO, 'C', rtbse_env%rho_delta_mo(ispin))
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out, scale, rtbse_env%rho_delta_mo(ispin))
-      ELSE
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out, scale, K_MO)
-      END IF
-
-      CALL timestop(handle)
-   END SUBROUTINE add_K_MO_to_L_drho
-
-! **************************************************************************************************
-!> \brief Liouvillian matvec of the diagnostic, for every n_spin, TDA and ABBA: apply the joint
-!>        spin-block L to a per-spin probe and return L * Delta rho on every spin block, on OV the
-!>        Casida A: L_{ia,jb} = (eps_a - eps_i) delta_ij delta_ab + g (ia|jb) - W_{ij,ab}, with
-!>        g = spin_degeneracy and no (f_n - f_m) factor. A probe on spin sigma feeds the diagonal
-!>        block A^{sigma,sigma} (eps + Coulomb + SX) AND the off-diagonal Coulomb block
-!>        A^{sigma',sigma} for every other output spin sigma' (cross-spin Hartree - the term that
-!>        produces the singlet/triplet split). The kernels come from the propagator's builders,
-!>        on AO-RI or RI-RS as KERNEL_RI selects.
-!> \param rtbse_env RT-BSE environment.
-!> \param drho_in Per-spin probe Delta rho_MO (mo_active x mo_active each); zero on non-probed spins.
-!> \param L_drho_out Per-spin output L * Delta rho; OV+VO blocks populated, OO/VV zero.
+!> \brief Assembles the Casida blocks of the linearized RT-BSE Liouvillian by probing it with every
+!>        unit OV vector e_ia of every spin, with M(x) = -L(x) from apply_liouvillian on OV input:
+!>        A_(jb),(ia) = M_jb[e_ia] into a_target and, with build_b, B_(jb),(ia) = -conj(M_bj[e_ia])
+!>        into rtbse_env%B_mat. The spin blocks are stacked, a probe on one spin filling its column
+!>        and every spin's response its row block, and the OV index of a pair (j,b) is column-major,
+!>        k = (b_local - 1)*n_act_occ + j_local. Probe and response are rtbse_env%drho_probe and
+!>        rtbse_env%L_drho; the scratch apply_liouvillian owns is not read here.
+!> \param rtbse_env RT-BSE environment
+!> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
+!> \param a_target Joint N_OV x N_OV matrix that receives A
+!> \param build_b Whether to also pack B into rtbse_env%B_mat (ABBA)
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE apply_liouvillian_to_drho(rtbse_env, drho_in, L_drho_out)
+   SUBROUTINE assemble_casida_blocks(rtbse_env, eps, a_target, build_b)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: drho_in, L_drho_out
+      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: a_target
+      LOGICAL, INTENT(IN)                                :: build_b
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_liouvillian_to_drho'
+      CHARACTER(len=*), PARAMETER :: routineN = 'assemble_casida_blocks'
 
-      INTEGER                                            :: handle, isp, isp_out
-      LOGICAL                                            :: use_hartree, use_sex
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: ov_block, vo_block
+      INTEGER                                            :: b, handle, j, k_col, k_local, &
+                                                            n_ov_joint, sigma_out, sigma_probe
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
 
       CALL timeset(routineN, handle)
 
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
-
-      ! Zero every output spin block before accumulating.
-      DO isp = 1, rtbse_env%n_spin
-         CALL cp_cfm_set_all(L_drho_out(isp), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ! Per-spin OV counts + offsets into the stacked joint blocks. off(1)=0, off(2)=n_ov(1).
+      ALLOCATE (n_act_occ(rtbse_env%n_spin), n_act_virt(rtbse_env%n_spin), &
+                n_ov(rtbse_env%n_spin), off(rtbse_env%n_spin))
+      n_ov_joint = 0
+      DO sigma_probe = 1, rtbse_env%n_spin
+         n_act_occ(sigma_probe) = rtbse_env%n_occ(sigma_probe) - rtbse_env%first_active_mo + 1
+         n_act_virt(sigma_probe) = rtbse_env%last_active_mo - rtbse_env%n_occ(sigma_probe)
+         n_ov(sigma_probe) = n_act_occ(sigma_probe)*n_act_virt(sigma_probe)
+         off(sigma_probe) = n_ov_joint
+         n_ov_joint = n_ov_joint + n_ov(sigma_probe)
       END DO
 
-      ! eps^sigma commutator -> diagonal block only (eps is spin-diagonal). The reference
-      ! Hamiltonian's bare eigenvalues (GW or KS), unshifted, so they compare 1:1 to bse_full_diag.F
-      ! on the same energies and screening.
-      DO isp = 1, rtbse_env%n_spin
-         eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, isp)
-         CALL set_mo_diagonal(rtbse_env%real_workspace_mo(1), &
-                              eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo))
-         CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), &
-                           mtarget=rtbse_env%ham_workspace(1))
-         ! [drho, H_eps] = drho * H_eps - H_eps * drho
-         CALL cp_cfm_gemm('N', 'N', rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%mo_active, &
-                          CMPLX(1.0_dp, 0.0_dp, kind=dp), drho_in(isp), rtbse_env%ham_workspace(1), &
-                          CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out(isp))
-         CALL cp_cfm_gemm('N', 'N', rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%mo_active, &
-                          CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1), drho_in(isp), &
-                          CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out(isp))
+      DO sigma_probe = 1, rtbse_env%n_spin
+         DO b = rtbse_env%n_occ(sigma_probe) + 1, rtbse_env%last_active_mo
+            DO j = rtbse_env%first_active_mo, rtbse_env%n_occ(sigma_probe)
+               k_local = (b - rtbse_env%n_occ(sigma_probe) - 1)*n_act_occ(sigma_probe) + &
+                         (j - rtbse_env%first_active_mo + 1)
+               k_col = off(sigma_probe) + k_local
+
+               DO sigma_out = 1, rtbse_env%n_spin
+                  CALL cp_cfm_set_all(rtbse_env%drho_probe(sigma_out), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+               END DO
+               CALL cp_cfm_set_element(rtbse_env%drho_probe(sigma_probe), &
+                                       j - rtbse_env%first_active_mo + 1, &
+                                       b - rtbse_env%first_active_mo + 1, &
+                                       CMPLX(1.0_dp, 0.0_dp, kind=dp))
+
+               ! The probe is pure OV, hence non-Hermitian; in TDA the readout completes VO
+               CALL apply_liouvillian(rtbse_env, rtbse_env%drho_probe, eps, kernel_input_ov, &
+                                      input_hermitian=.FALSE., tda_completion=rtbse_env%tda_active, &
+                                      l_drho=rtbse_env%L_drho)
+
+               DO sigma_out = 1, rtbse_env%n_spin
+                  ! M = -L
+                  CALL cp_cfm_scale(CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%L_drho(sigma_out))
+                  ! A_(jb),(ia) = M_jb[e_ia]
+                  ALLOCATE (ov_block(n_act_occ(sigma_out), n_act_virt(sigma_out)))
+                  CALL cp_cfm_get_submatrix(rtbse_env%L_drho(sigma_out), ov_block, &
+                                            start_row=1, start_col=n_act_occ(sigma_out) + 1, &
+                                            n_rows=n_act_occ(sigma_out), n_cols=n_act_virt(sigma_out))
+                  CALL cp_cfm_set_submatrix(a_target, RESHAPE(ov_block, [n_ov(sigma_out), 1]), &
+                                            start_row=off(sigma_out) + 1, start_col=k_col, &
+                                            n_rows=n_ov(sigma_out), n_cols=1)
+                  DEALLOCATE (ov_block)
+                  IF (build_b) THEN
+                     ! B_(jb),(ia) = -conj(M_bj[e_ia]); TRANSPOSE puts the VO block in OV layout
+                     ALLOCATE (vo_block(n_act_virt(sigma_out), n_act_occ(sigma_out)))
+                     CALL cp_cfm_get_submatrix(rtbse_env%L_drho(sigma_out), vo_block, &
+                                               start_row=n_act_occ(sigma_out) + 1, start_col=1, &
+                                               n_rows=n_act_virt(sigma_out), n_cols=n_act_occ(sigma_out))
+                     CALL cp_cfm_set_submatrix(rtbse_env%B_mat, &
+                                               RESHAPE(-CONJG(TRANSPOSE(vo_block)), [n_ov(sigma_out), 1]), &
+                                               start_row=off(sigma_out) + 1, start_col=k_col, &
+                                               n_rows=n_ov(sigma_out), n_cols=1)
+                     DEALLOCATE (vo_block)
+                  END IF
+               END DO
+            END DO
+         END DO
       END DO
 
-      ! The probe is a pure-OV, hence non-Hermitian, input: per-spin SEX into sigma_SEX_ao(sigma),
-      ! then the single cross-spin bare Hartree V_H[sum_sigma rho_ao(sigma)] (Coulomb is spin-blind).
-      CALL build_shared_sex(rtbse_env, drho_in, kernel_input_ov, input_hermitian=.FALSE.)
-      CALL build_shared_hartree(rtbse_env, input_hermitian=.FALSE.)
-
-      ! Hartree: the one shared V_H read back with each output spin's C fills the diagonal
-      ! A^{sigma,sigma} AND the off-diagonal A^{sigma',sigma}. Coeff spin_degeneracy (the builder's
-      ! V_H is bare); no (f_n - f_m) factor (Casida +K convention).
-      IF (use_hartree) THEN
-         DO isp_out = 1, rtbse_env%n_spin
-            CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%hartree_total_ao, &
-                                                  rtbse_env%ham_workspace(1), isp_out)
-            CALL add_K_MO_to_L_drho(rtbse_env, rtbse_env%ham_workspace(1), L_drho_out(isp_out), &
-                                    CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), isp_out)
-         END DO
-      END IF
-
-      ! Screened exchange: spin-diagonal (W^sigma acts only within spin sigma). build_shared_sex left
-      ! -W in sigma_SEX_ao; add raw +1 (no occupation-factor flip), giving K^SX = -W.
-      IF (use_sex) THEN
-         DO isp = 1, rtbse_env%n_spin
-            CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(isp), &
-                                                  rtbse_env%sigma_SEX(isp), isp)
-            CALL add_K_MO_to_L_drho(rtbse_env, rtbse_env%sigma_SEX(isp), L_drho_out(isp), &
-                                    CMPLX(1.0_dp, 0.0_dp, kind=dp), isp)
-         END DO
-      END IF
+      DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
 
       CALL timestop(handle)
-   END SUBROUTINE apply_liouvillian_to_drho
+   END SUBROUTINE assemble_casida_blocks
 
 ! **************************************************************************************************
 !> \brief Public entry for the Liouvillian eigenvalue diagnostic.
 !>        Dispatches to the TDA branch (Casida-A via cp_cfm_heevd) or the ABBA branch
-!>        (Furche reduction via cp_cfm_power) based on rtbse_env%tda_active.
+!>        (Furche reduction via cp_cfm_power) based on rtbse_env%tda_active, for any n_spin.
 !>        Called once at job init from run_propagation_linearized_bse, gated on
-!>        rtbse_env%diagnose_liouvillian_eig (n_spin = 1 enforced at env creation).
+!>        rtbse_env%diagnose_liouvillian_eig.
 !> \param rtbse_env RT-BSE environment with diagnostic scratch already allocated.
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
@@ -1480,15 +1452,25 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'diagnose_liouvillian_eigenvalues'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, ispin
+      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
       CALL timeset(routineN, handle)
 
+      ! The reference eigenvalues (GW or KS) of the active window, unshifted, never eps_active with
+      ! its rotating frame, so the spectrum compares 1:1 to bse_full_diag.F
+      ALLOCATE (eps_reference(rtbse_env%mo_active, rtbse_env%n_spin))
+      DO ispin = 1, rtbse_env%n_spin
+         eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
+         eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
+      END DO
       IF (rtbse_env%tda_active) THEN
-         CALL diagnose_TDA_liouvillian(rtbse_env)
+         CALL diagnose_TDA_liouvillian(rtbse_env, eps_reference)
       ELSE
-         CALL diagnose_ABBA_liouvillian(rtbse_env)
+         CALL diagnose_ABBA_liouvillian(rtbse_env, eps_reference)
       END IF
+      DEALLOCATE (eps_reference)
 
       CALL timestop(handle)
    END SUBROUTINE diagnose_liouvillian_eigenvalues
@@ -1499,20 +1481,21 @@ CONTAINS
 !>        (N_OV_joint x N_OV_joint, spin blocks stacked), then diagonalizes via cp_cfm_heevd.
 !>        A probe on spin sigma fills its column block and the response on every output spin lands
 !>        in that spin's row block (the off-diagonal blocks carry the cross-spin Coulomb that
-!>        splits singlet/triplet). The matvec is apply_liouvillian_to_drho for every n_spin.
-!>        Eigenvalues go to stdout (RTBSE|) and to the LIOUVILLIAN_EIG .dat file. Detached from
-!>        RK4 state. Called from the dispatcher when tda_active=.TRUE.
+!>        splits singlet/triplet). assemble_casida_blocks probes the propagator's Liouvillian for
+!>        every n_spin. Eigenvalues go to stdout (RTBSE|) and to the LIOUVILLIAN_EIG .dat file.
+!>        Detached from RK4 state. Called from the dispatcher when tda_active=.TRUE.
 !> \param rtbse_env RT-BSE environment with TDA diagnostic scratch already allocated.
+!> \param eps Unshifted active-MO reference energies per spin, shape (mo_active, n_spin)
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
-   SUBROUTINE diagnose_TDA_liouvillian(rtbse_env)
+   SUBROUTINE diagnose_TDA_liouvillian(rtbse_env, eps)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
 
       CHARACTER(len=*), PARAMETER :: routineN = 'diagnose_TDA_liouvillian'
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: ov_block
-      INTEGER                                            :: b, eig_unit, handle, j, k_col, k_local, &
-                                                            n, n_ov_joint, sigma_out, sigma_probe
+      INTEGER                                            :: eig_unit, handle, n, n_ov_joint, &
+                                                            sigma_probe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
       REAL(kind=dp)                                      :: residual_max
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1557,44 +1540,8 @@ CONTAINS
          END IF
       END IF
 
-      ! Assemble the joint Casida-A matrix. A probe on spin sigma_probe with canonical OV unit
-      ! vector e_{(j,b)} fills column off(sigma_probe)+k_local; the response on each output spin
-      ! sigma_out lands in its row block [off(sigma_out)+1 .. +n_ov(sigma_out)]. Block-level
-      ! transfers keep this at O(N_OV_joint) collective ops. Column-major OV index
-      ! k_local = (b_local-1)*n_act_occ + j_local matches the Fortran layout of ov_block, so
-      ! RESHAPE without padding gives the right (n_ov, 1) column.
-      DO sigma_probe = 1, rtbse_env%n_spin
-         DO b = rtbse_env%n_occ(sigma_probe) + 1, rtbse_env%last_active_mo
-            DO j = rtbse_env%first_active_mo, rtbse_env%n_occ(sigma_probe)
-               k_local = (b - rtbse_env%n_occ(sigma_probe) - 1)*n_act_occ(sigma_probe) + &
-                         (j - rtbse_env%first_active_mo + 1)
-               k_col = off(sigma_probe) + k_local
-
-               DO sigma_out = 1, rtbse_env%n_spin
-                  CALL cp_cfm_set_all(rtbse_env%drho_probe(sigma_out), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-               END DO
-               CALL cp_cfm_set_element(rtbse_env%drho_probe(sigma_probe), &
-                                       j - rtbse_env%first_active_mo + 1, &
-                                       b - rtbse_env%first_active_mo + 1, &
-                                       CMPLX(1.0_dp, 0.0_dp, kind=dp))
-
-               CALL apply_liouvillian_to_drho(rtbse_env, rtbse_env%drho_probe, rtbse_env%L_drho)
-
-               ! Stack each output spin's OV response into the joint column.
-               DO sigma_out = 1, rtbse_env%n_spin
-                  ALLOCATE (ov_block(n_act_occ(sigma_out), n_act_virt(sigma_out)))
-                  CALL cp_cfm_get_submatrix(rtbse_env%L_drho(sigma_out), ov_block, &
-                                            start_row=1, start_col=n_act_occ(sigma_out) + 1, &
-                                            n_rows=n_act_occ(sigma_out), n_cols=n_act_virt(sigma_out))
-                  CALL cp_cfm_set_submatrix(rtbse_env%L_pairs, &
-                                            RESHAPE(ov_block, [n_ov(sigma_out), 1]), &
-                                            start_row=off(sigma_out) + 1, start_col=k_col, &
-                                            n_rows=n_ov(sigma_out), n_cols=1)
-                  DEALLOCATE (ov_block)
-               END DO
-            END DO
-         END DO
-      END DO
+      ! The joint Casida-A matrix (block-level transfers keep it at O(N_OV_joint) collective ops)
+      CALL assemble_casida_blocks(rtbse_env, eps, rtbse_env%L_pairs, build_b=.FALSE.)
 
       ! Hermitian residual on the joint matrix: real-orbital BSE => L real symmetric, so
       ! ||L - L^H||_max should be at the FP floor. D = L^H - L into eigvecs_pairs (idle here;
@@ -1643,28 +1590,25 @@ CONTAINS
    END SUBROUTINE diagnose_TDA_liouvillian
 
 ! **************************************************************************************************
-!> \brief ABBA branch of the Liouvillian eigenvalue diagnostic. Assembles the joint spin-block
-!>        A and B by probing apply_liouvillian_to_drho with canonical OV unit vectors: a probe on
-!>        spin sigma_probe fills joint column off(sigma_probe)+k_local; each output spin's OV
-!>        response -> A, VO response -> -B^* (recovered by sign-flip + conjugation). One joint
-!>        Furche reduction follows: (A-B)>0 gate (independent cp_cfm_heevd), (A-B)^{1/2} via
-!>        cp_cfm_power, C = (A-B)^{1/2}(A+B)(A-B)^{1/2}, cp_cfm_heevd, Ω_n = √(C). The
-!>        matvec is apply_liouvillian_to_drho for every n_spin. For n_spin=1 the joint matrices
-!>        are one block.
+!> \brief ABBA branch of the Liouvillian eigenvalue diagnostic. assemble_casida_blocks probes the
+!>        propagator's Liouvillian with canonical OV unit vectors and packs the joint spin-block A and
+!>        B, B with LR-BSE's sign. One joint Furche reduction follows: (A-B)>0 gate (independent
+!>        cp_cfm_heevd), (A-B)^{1/2} via cp_cfm_power, C = (A-B)^{1/2}(A+B)(A-B)^{1/2},
+!>        cp_cfm_heevd, Ω_n = √(C). For n_spin=1 the joint matrices are one block.
 !>        Output: a single joint spectrum (stdout RTBSE| + LIOUVILLIAN_EIG .dat). All eigenvalues
 !>        are retained, including optically dark triplet modes (the kernel-correctness gate).
 !> \param rtbse_env RT-BSE environment with ABBA diagnostic scratch allocated.
+!> \param eps Unshifted active-MO reference energies per spin, shape (mo_active, n_spin)
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
-   SUBROUTINE diagnose_ABBA_liouvillian(rtbse_env)
+   SUBROUTINE diagnose_ABBA_liouvillian(rtbse_env, eps)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
 
       CHARACTER(len=*), PARAMETER :: routineN = 'diagnose_ABBA_liouvillian'
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: ov_block, vo_block
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: B_local
-      INTEGER                                            :: b, eig_unit, handle, j, k_col, k_local, &
-                                                            n, n_ov_joint, sigma_out, sigma_probe
+      INTEGER                                            :: eig_unit, handle, n, n_ov_joint, &
+                                                            sigma_probe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
       REAL(kind=dp)                                      :: lambda_min_AmB, residual_A, residual_B
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1708,57 +1652,9 @@ CONTAINS
          END IF
       END IF
 
-      ! Assemble joint A and B. Probe on spin sigma_probe, OV pair (j,b) -> joint column
-      ! k_col = off(sigma_probe)+k_local (column-major k_local, as TDA). Each output spin's
-      ! OV response -> A rows [off(sigma_out)+1 ..]; VO response -> B rows (TRANSPOSE to OV
-      ! layout), recovered as -B^* below. The array matvec produces the full OV+VO
-      ! readout (add_K_MO_to_L_drho .NOT.tda_active branch); one cross-spin Hartree fills
-      ! both A^{s,s'} and B^{s,s'} Coulomb; SX stays spin-diagonal.
-      DO sigma_probe = 1, rtbse_env%n_spin
-         DO b = rtbse_env%n_occ(sigma_probe) + 1, rtbse_env%last_active_mo
-            DO j = rtbse_env%first_active_mo, rtbse_env%n_occ(sigma_probe)
-               k_local = (b - rtbse_env%n_occ(sigma_probe) - 1)*n_act_occ(sigma_probe) + &
-                         (j - rtbse_env%first_active_mo + 1)
-               k_col = off(sigma_probe) + k_local
-
-               DO sigma_out = 1, rtbse_env%n_spin
-                  CALL cp_cfm_set_all(rtbse_env%drho_probe(sigma_out), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-               END DO
-               CALL cp_cfm_set_element(rtbse_env%drho_probe(sigma_probe), &
-                                       j - rtbse_env%first_active_mo + 1, &
-                                       b - rtbse_env%first_active_mo + 1, &
-                                       CMPLX(1.0_dp, 0.0_dp, kind=dp))
-
-               CALL apply_liouvillian_to_drho(rtbse_env, rtbse_env%drho_probe, rtbse_env%L_drho)
-
-               DO sigma_out = 1, rtbse_env%n_spin
-                  ALLOCATE (ov_block(n_act_occ(sigma_out), n_act_virt(sigma_out)))
-                  ALLOCATE (vo_block(n_act_virt(sigma_out), n_act_occ(sigma_out)))
-                  CALL cp_cfm_get_submatrix(rtbse_env%L_drho(sigma_out), ov_block, &
-                                            start_row=1, start_col=n_act_occ(sigma_out) + 1, &
-                                            n_rows=n_act_occ(sigma_out), n_cols=n_act_virt(sigma_out))
-                  CALL cp_cfm_set_submatrix(rtbse_env%A_mat, &
-                                            RESHAPE(ov_block, [n_ov(sigma_out), 1]), &
-                                            start_row=off(sigma_out) + 1, start_col=k_col, &
-                                            n_rows=n_ov(sigma_out), n_cols=1)
-                  ! TRANSPOSE puts vo_block in (n_act_occ, n_act_virt) layout, matching the OV pack.
-                  CALL cp_cfm_get_submatrix(rtbse_env%L_drho(sigma_out), vo_block, &
-                                            start_row=n_act_occ(sigma_out) + 1, start_col=1, &
-                                            n_rows=n_act_virt(sigma_out), n_cols=n_act_occ(sigma_out))
-                  CALL cp_cfm_set_submatrix(rtbse_env%B_mat, &
-                                            RESHAPE(TRANSPOSE(vo_block), [n_ov(sigma_out), 1]), &
-                                            start_row=off(sigma_out) + 1, start_col=k_col, &
-                                            n_rows=n_ov(sigma_out), n_cols=1)
-                  DEALLOCATE (ov_block, vo_block)
-               END DO
-            END DO
-         END DO
-      END DO
-
-      ! Recover B from -B^* via rank-local pass on the cfm's MPI-local data (documented
-      ! exception to the fm/cfm-routines-only rule); B_recovered = -CONJG(stored).
-      B_local => rtbse_env%B_mat%local_data
-      B_local = -CONJG(B_local)
+      ! Joint A and B; one cross-spin Hartree fills both A^{s,s'} and B^{s,s'} Coulomb, SEX stays
+      ! spin-diagonal
+      CALL assemble_casida_blocks(rtbse_env, eps, rtbse_env%A_mat, build_b=.TRUE.)
 
       ! Block-symmetry residuals on the JOINT matrices: A Hermitian, B real-symmetric.
       CALL cp_cfm_transpose(rtbse_env%A_mat, 'C', rtbse_env%eigvecs_pairs)
