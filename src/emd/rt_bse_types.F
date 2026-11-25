@@ -278,7 +278,7 @@ MODULE rt_bse_types
       ! sigma_COH/sigma_SEX/hartree_curr matrices above can be allocated on
       ! fm_struct_mo_active. Only allocated when linearized=.TRUE..
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
-      TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: hartree_curr_ao => NULL()
+      TYPE(cp_fm_type)                                          :: hartree_curr_ao = cp_fm_type()
       ! Summed AO kernel Σ^SEX + g V^H of one spin (fm_ks struct, as sigma_SEX_ao), rewritten by
       ! apply_liouvillian before its one AO-to-MO transform.
       TYPE(cp_cfm_type)                                         :: kernel_ao = cp_cfm_type()
@@ -318,9 +318,10 @@ MODULE rt_bse_types
                                                                    rho_M => NULL(), &
                                                                    rho_orig => NULL(), &
                                                                    rho_ao_scratch => NULL(), &
-                                                                   rho_delta_mo => NULL(), &
                                                                    drho_probe => NULL(), &
                                                                    L_drho => NULL()
+      ! MO-side masking and conjugate-transpose scratch, reused by every spin in turn (linearized)
+      TYPE(cp_cfm_type)                                         :: rho_delta_mo = cp_cfm_type()
       ! Workspace for rk4 in linearized RTBSE
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: rk4_coefficients => NULL()
 
@@ -749,16 +750,15 @@ CONTAINS
       END DO
       ! AO-sized scratch buffers used by the linearized RT-BSE path
       IF (rtbse_env%linearized) THEN
-         NULLIFY (rtbse_env%hartree_curr_ao)
          NULLIFY (rtbse_env%sigma_SEX_ao)
-         ALLOCATE (rtbse_env%hartree_curr_ao(rtbse_env%n_spin))
          ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
          DO i = 1, rtbse_env%n_spin
             CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), bs_env%fm_ks_Gamma(1)%matrix_struct)
-            CALL cp_fm_create(rtbse_env%hartree_curr_ao(i), bs_env%fm_ks_Gamma(1)%matrix_struct)
             CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, kind=dp))
-            CALL cp_fm_set_all(rtbse_env%hartree_curr_ao(i), 0.0_dp)
          END DO
+         ! one real AO Hartree buffer: the closed-shell reference and the shared Hermitian Hartree
+         CALL cp_fm_create(rtbse_env%hartree_curr_ao, bs_env%fm_ks_Gamma(1)%matrix_struct)
+         CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
          CALL cp_cfm_create(rtbse_env%kernel_ao, bs_env%fm_ks_Gamma(1)%matrix_struct)
          CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
          ! mo_active x mo_active real workspace pair for MO-side intermediates
@@ -782,12 +782,8 @@ CONTAINS
          END DO
          ! Masked-copy staging scratch for the builder (all propagation paths including closed-shell ABBA).
          ! Also used as conjugate-transpose scratch in the TDA consumer.
-         NULLIFY (rtbse_env%rho_delta_mo)
-         ALLOCATE (rtbse_env%rho_delta_mo(rtbse_env%n_spin))
-         DO i = 1, rtbse_env%n_spin
-            CALL cp_cfm_create(rtbse_env%rho_delta_mo(i), rtbse_env%fm_struct_mo_active)
-            CALL cp_cfm_set_all(rtbse_env%rho_delta_mo(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-         END DO
+         CALL cp_cfm_create(rtbse_env%rho_delta_mo, rtbse_env%fm_struct_mo_active)
+         CALL cp_cfm_set_all(rtbse_env%rho_delta_mo, CMPLX(0.0_dp, 0.0_dp, kind=dp))
          ! Shared AO Hartree buffers: widened from (tda_active .OR. n_spin>1) so n_spin=1 ABBA
          ! (diagnostic + propagator) gets a dedicated buffer instead of aliasing sigma_SEX_ao.
          IF (.NOT. rtbse_env%debug_disable_hartree) THEN
@@ -904,21 +900,21 @@ CONTAINS
       IF (ASSOCIATED(rtbse_env%rho_ao_scratch)) CALL cp_cfm_release_pa1(rtbse_env%rho_ao_scratch)
       IF (ASSOCIATED(rtbse_env%sigma_SEX_ao)) CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
       IF (rtbse_env%linearized) CALL cp_cfm_release(rtbse_env%kernel_ao)
-      IF (ASSOCIATED(rtbse_env%hartree_curr_ao)) CALL cp_fm_release(rtbse_env%hartree_curr_ao)
+      IF (rtbse_env%linearized) CALL cp_fm_release(rtbse_env%hartree_curr_ao)
       IF (ASSOCIATED(rtbse_env%real_workspace_mo)) CALL cp_fm_release(rtbse_env%real_workspace_mo)
       IF (ASSOCIATED(rtbse_env%ao_mo_workspace)) CALL cp_fm_release(rtbse_env%ao_mo_workspace)
       IF (ASSOCIATED(rtbse_env%C_active)) CALL cp_fm_release(rtbse_env%C_active)
-      IF (ASSOCIATED(rtbse_env%rho_delta_mo)) CALL cp_cfm_release_pa1(rtbse_env%rho_delta_mo)
+      IF (rtbse_env%linearized) CALL cp_cfm_release(rtbse_env%rho_delta_mo)
       ! Release shared bare-Hartree scratch. Mirror the alloc gate exactly (linearized .AND.
       ! .NOT. debug_disable_hartree, every shell incl closed-shell ABBA) — the old
       ! (tda_active .OR. n_spin>1) gate leaked both buffers on the closed-shell ABBA path.
       IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
          CALL cp_cfm_release(rtbse_env%rho_total_ao_scratch)
          CALL cp_cfm_release(rtbse_env%hartree_total_ao)
+         ! the RI-RS grid-density accumulators, allocated in initialize_hartree_potential
+         IF (ALLOCATED(rtbse_env%hartree_diag_re)) DEALLOCATE (rtbse_env%hartree_diag_re)
+         IF (ALLOCATED(rtbse_env%hartree_diag_im)) DEALLOCATE (rtbse_env%hartree_diag_im)
       END IF
-      ! Release the RI-RS Hartree diagonal-reuse accumulators (allocated in initialize_hartree_potential).
-      IF (ALLOCATED(rtbse_env%hartree_diag_re)) DEALLOCATE (rtbse_env%hartree_diag_re)
-      IF (ALLOCATED(rtbse_env%hartree_diag_im)) DEALLOCATE (rtbse_env%hartree_diag_im)
       ! Release the RI-RS kernel matrices that rt_bse_ri_rs_ensure_V_grid / _W0_grid built
       IF (rtbse_env%V_aux_built) CALL dbcsr_release(rtbse_env%mat_V_aux)
       IF (rtbse_env%W0_grid_built) CALL dbcsr_release(rtbse_env%mat_W0_grid)

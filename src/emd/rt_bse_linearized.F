@@ -801,7 +801,11 @@ CONTAINS
       ! AO-RI / Hartree-off (F2008 unallocated-allocatable -> absent optional). Sole allocator, runs once.
       IF (use_rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree)) THEN
          CALL dbcsr_get_info(bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
-         ALLOCATE (rtbse_env%hartree_diag_re(n_grid), rtbse_env%hartree_diag_im(n_grid))
+         ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
+         ! only non-Hermitian input, a TDA stage or a diagnostic probe, has an imaginary grid density
+         IF (rtbse_env%tda_active .OR. rtbse_env%diagnose_liouvillian_eig) THEN
+            ALLOCATE (rtbse_env%hartree_diag_im(n_grid))
+         END IF
       END IF
 
       ! The RI-RS Hartree normally reuses the grid density harvested by the SEX kernel. With SEX
@@ -838,15 +842,15 @@ CONTAINS
                CALL cp_cfm_to_fm(msource=rtbse_env%rho_ao_scratch(i), &
                                  mtargetr=rtbse_env%real_workspace(1))
                CALL compute_hartree_ri_rs(rtbse_env, rtbse_env%real_workspace(1), &
-                                          rtbse_env%hartree_curr_ao(i))
+                                          rtbse_env%hartree_curr_ao)
             ELSE
                ! V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) ρ^0_µν]  (AO-RI; reference density)
-               CALL get_hartree(rtbse_env, rtbse_env%rho_ao_scratch(i), rtbse_env%hartree_curr_ao(i))
+               CALL get_hartree(rtbse_env, rtbse_env%rho_ao_scratch(i), rtbse_env%hartree_curr_ao)
             END IF
             ! Scaling by spin degeneracy
-            CALL cp_fm_scale(rtbse_env%spin_degeneracy, rtbse_env%hartree_curr_ao(i))
+            CALL cp_fm_scale(rtbse_env%spin_degeneracy, rtbse_env%hartree_curr_ao)
             ! Transform to MO basis (AO scratch -> MO-active result)
-            CALL transform_ao_to_mo_covariant_fm(rtbse_env, rtbse_env%hartree_curr_ao(i), rtbse_env%hartree_curr(i), i)
+            CALL transform_ao_to_mo_covariant_fm(rtbse_env, rtbse_env%hartree_curr_ao, rtbse_env%hartree_curr(i), i)
             ! Apply occupation factor f_n-f_m
             CALL transform_mo_occupation_factor_diff_fm(rtbse_env, rtbse_env%hartree_curr(i), i)
             ! Subtract the reference from the reference Hamiltonian
@@ -1107,18 +1111,18 @@ CONTAINS
       ! Per spin: stage ρ into AO (masked per mask_mode); SEX (stash sigma_SEX_ao(σ)); RI-RS harvests
       ! the diagonal.
       DO isp = 1, rtbse_env%n_spin
-         CALL cp_cfm_to_cfm(rho_stage(isp), rtbse_env%rho_delta_mo(isp))
+         CALL cp_cfm_to_cfm(rho_stage(isp), rtbse_env%rho_delta_mo)
          SELECT CASE (mask_mode)
          CASE (kernel_input_ov)
-            CALL mask_mo_block_ov(rtbse_env, rtbse_env%rho_delta_mo(isp), isp)
+            CALL mask_mo_block_ov(rtbse_env, rtbse_env%rho_delta_mo, isp)
          CASE (kernel_input_ovvo)
-            CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rho_delta_mo(isp), isp)
+            CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rho_delta_mo, isp)
          CASE (kernel_input_full)
             ! no mask: full ρ (closed-shell ABBA; reference subtracted later via ham_reference)
          CASE DEFAULT
             CPABORT("Unknown mask_mode in build_shared_sex")
          END SELECT
-         CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo(isp), &
+         CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo, &
                                                    rtbse_env%rho_ao_scratch(isp), isp)
          IF (use_sex) THEN
             ! Σ^SX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]. Im accumulator passed only
@@ -1193,8 +1197,8 @@ CONTAINS
                   CALL cp_cfm_to_fm(msource=rtbse_env%rho_total_ao_scratch, &
                                     mtargetr=rtbse_env%real_workspace(1))
                   CALL compute_hartree_ri_rs(rtbse_env, rtbse_env%real_workspace(1), &
-                                             rtbse_env%hartree_curr_ao(1))
-                  CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao(1), &
+                                             rtbse_env%hartree_curr_ao)
+                  CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao, &
                                     mtarget=rtbse_env%hartree_total_ao)
                END IF
             ELSE
@@ -1204,8 +1208,8 @@ CONTAINS
                ELSE
                   ! Hermitian input: real AO-RI on Re(ρ_total) -> cfm with Im ≡ 0.
                   CALL get_hartree(rtbse_env, rtbse_env%rho_total_ao_scratch, &
-                                   rtbse_env%hartree_curr_ao(1))
-                  CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao(1), &
+                                   rtbse_env%hartree_curr_ao)
+                  CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao, &
                                     mtarget=rtbse_env%hartree_total_ao)
                END IF
             END IF
@@ -1322,9 +1326,9 @@ CONTAINS
       IF (tda_completion) THEN
          ! K <- K_ov + K_ov^†, the VO block from the conjugate transpose (scratch rho_delta_mo)
          CALL mask_mo_block_ov(rtbse_env, k_mo, ispin)
-         CALL cp_cfm_transpose(k_mo, 'C', rtbse_env%rho_delta_mo(ispin))
+         CALL cp_cfm_transpose(k_mo, 'C', rtbse_env%rho_delta_mo)
          CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), k_mo, &
-                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_delta_mo(ispin))
+                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_delta_mo)
       END IF
       ! k_mo_mn <- (f_n - f_m) K_mn
       CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, k_mo, ispin)
