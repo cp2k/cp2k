@@ -2030,13 +2030,14 @@ CONTAINS
       CALL keyword_release(keyword)
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
-      ! Liouvillian eigenvalue diagnostic (linearized RT-BSE, TDA only)
+      ! Liouvillian eigenvalue diagnostic (linearized RT-BSE, TDA and ABBA)
       CALL cp_print_key_section_create(print_key, __LOCATION__, "LIOUVILLIAN_EIG", &
                                        description="Prints the eigenvalues of the linearized RT-BSE "// &
                                        "Liouvillian on the OV subspace, computed once at job init from a "// &
                                        "matrix-free probe of the kernel (no time propagation). In TDA this "// &
                                        "equals the Casida-A eigenvalue problem and gives a broadening-free, "// &
-                                       "finite-time-free correctness check against bse_full.F. "// &
+                                       "finite-time-free correctness check against the linear-response BSE of "// &
+                                       "[PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
                                        "Activated by RTBSE%DIAGNOSE_LIOUVILLIAN_EIG. Output lists "// &
                                        "eigenvalues in atomic units and eV.", &
                                        print_level=medium_print_level, common_iter_levels=0, &
@@ -2217,8 +2218,8 @@ CONTAINS
                           "Hartree and screened-exchange kernels (propagation and reference). "// &
                           "DEFAULT infers from the GW flavor: RI-RS if the GW_RI_RS section was active, "// &
                           "AO-RI otherwise. RS/AO force that framework regardless of how GW was run. The "// &
-                          "RI-RS grid (mat_phi_mu_l, mat_Z_lP) and the V_grid/W0_grid kernels are built on "// &
-                          "demand. RI-RS is implemented for linearized RT-BSE only; for full RT-BSE an "// &
+                          "RI-RS grid and its V and W0 kernels are built on demand. RI-RS is implemented "// &
+                          "for linearized RT-BSE only; for full RT-BSE an "// &
                           "explicit RS is overridden to AO with a warning. AO is not available with "// &
                           "AUTO_RI (the run aborts before the GW).", &
                           usage="KERNEL_RI RS", &
@@ -2245,7 +2246,8 @@ CONTAINS
                           description="Diagnostic for linearized RT-BSE: at job initialization, build the "// &
                           "Liouvillian on the OV subspace by probing the kernel routine with canonical OV basis "// &
                           "vectors, then diagonalize. In TDA this equals the Casida-A eigenvalue problem, giving a "// &
-                          "broadening-free, finite-time-free correctness check against bse_full.F. "// &
+                          "broadening-free, finite-time-free correctness check against the linear-response "// &
+                          "BSE of [PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
                           "In ABBA it builds and diagonalizes the full coupled (A, B) Liouvillian via the "// &
                           "Furche reduction. "// &
                           "Output is controlled by the LIOUVILLIAN_EIG print key in the parent "// &
