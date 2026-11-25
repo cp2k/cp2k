@@ -287,8 +287,9 @@ CONTAINS
 !> \brief Sets the frequency window the propagation must resolve: Ω_max = max_p ε_p - min_p ε_p over
 !>        the active MOs of all spins, or, with TDA_SHIFT_TO_FIRST_PEAK, the rotating-frame shift
 !>        Ω_0 = ε^ai_min = min_a ε_a - max_i ε_i and Ω_max = ε^ai_max - ε^ai_min over the active OV
-!>        pairs, with the shift diagnostics on stdout. Without an active OV pair, or with a lowest
-!>        OV gap that is not positive, no shift is applied: the full window, with a warning.
+!>        pairs, with the shift diagnostics on stdout. Without an active OV pair, with a lowest OV gap
+!>        that is not positive, or with every active OV gap equal to within 1e-8 of the lowest, no
+!>        shift is applied: the full window, with a warning.
 !> \param rtbse_env Entry point - rtbse environment
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
@@ -352,6 +353,13 @@ CONTAINS
             CALL cp_warn(__LOCATION__, &
                          "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: the lowest occupied-virtual "// &
                          "gap of the active window is not positive, so no first-peak shift is applied")
+         ELSE IF ((eps_virt_max - eps_occ_min) - (eps_virt_min - eps_occ_max) <= &
+                  1.0E-8_dp*(eps_virt_min - eps_occ_max)) THEN
+            ! a spread at roundoff (below 1e-8 of the lowest gap) sets t* near infinity, AUTO_TIMESTEP one step
+            CALL cp_warn(__LOCATION__, &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: every occupied-virtual gap "// &
+                         "of the active window is equal to within 1e-8 of the lowest gap, so the shifted frame "// &
+                         "leaves no width to bound the time step and no first-peak shift is applied")
          ELSE
             eps_min_ai = eps_virt_min - eps_occ_max
             eps_max_ai = eps_virt_max - eps_occ_min
