@@ -351,7 +351,16 @@ CONTAINS
             END IF
          END DO
 
-         IF (eps_occ_max > -HUGE(0.0_dp) .AND. eps_virt_min < HUGE(0.0_dp)) THEN
+         IF (eps_occ_max <= -HUGE(0.0_dp) .OR. eps_virt_min >= HUGE(0.0_dp)) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: the active MO window holds "// &
+                         "no occupied-virtual pair, so no first-peak shift is applied")
+         ELSE IF (eps_virt_min <= eps_occ_max) THEN
+            ! a degenerate or inverted window has no positive Ω_0 to rotate by; it keeps the full window
+            CALL cp_warn(__LOCATION__, &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: the lowest occupied-virtual "// &
+                         "gap of the active window is not positive, so no first-peak shift is applied")
+         ELSE
             eps_min_ai = eps_virt_min - eps_occ_max
             eps_max_ai = eps_virt_max - eps_occ_min
             rtbse_env%omega_shift = eps_min_ai
@@ -375,10 +384,6 @@ CONTAINS
                WRITE (rtbse_env%unit_nr, '(A)') &
                   " RTBSE| ------------------------------------------------------------------------"
             END IF
-         ELSE
-            CALL cp_warn(__LOCATION__, &
-                         "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: the active MO window holds "// &
-                         "no occupied-virtual pair, so no first-peak shift is applied")
          END IF
       END IF
 
