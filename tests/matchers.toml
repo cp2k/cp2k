@@ -1450,6 +1450,14 @@ pattern = '^ RTBSE\| {35}3 {25}([ \d]{7}\.\d{4})$'
 col     = 3
 regex   = true
 
+# Step a linRTBSE continuation starts from; a continuation that falls back to a fresh
+# run prints no such line. The line is (A31,I25,A24), so the number carries a comma.
+[LinRTBSE_restart_step]
+class   = 'GenericMatcher'
+pattern = ' RTBSE\| Starting from timestep\s+(\d+), delta kick NOT applied'
+col     = 4
+regex   = true
+
 # Static polarizability alpha(0), Re part, spin=1, xx element.
 [LinRTBSE_static_pol_xx]
 class   = 'GenericMatcher'
