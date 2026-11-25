@@ -508,7 +508,7 @@ CONTAINS
          WRITE (rtbse_env%unit_nr, '(A18,L62)') ' Apply delta pulse', &
             rtbse_env%dft_control%rtp_control%apply_delta_pulse
          WRITE (rtbse_env%unit_nr, '(A)') ''
-         WRITE (rtbse_env%unit_nr, '(A18,L62)') ' Use Tamm-Dancoff approximation', &
+         WRITE (rtbse_env%unit_nr, '(A,T71,L10)') ' Use Tamm-Dancoff approximation', &
             rtbse_env%tda_active
          IF (rtbse_env%tda_active) THEN
             WRITE (rtbse_env%unit_nr, '(A,T71,L10)') ' TDA first-peak shift active', &
