@@ -954,7 +954,10 @@ CONTAINS
       CALL cp_fm_release(rtbse_env%moments)
       CALL cp_fm_release(rtbse_env%moments_field)
 
-      IF (ASSOCIATED(rtbse_env%pol_elements)) DEALLOCATE (rtbse_env%pol_elements)
+      ! rtp_control owns the array, as on the TDDFT path; pol_elements only aliases it
+      IF (ASSOCIATED(rtbse_env%dft_control%rtp_control%print_pol_elements)) THEN
+         DEALLOCATE (rtbse_env%dft_control%rtp_control%print_pol_elements)
+      END IF
       IF (ASSOCIATED(rtbse_env%pade_x_eval)) DEALLOCATE (rtbse_env%pade_x_eval)
 
       ! Deallocate the neighbour list that is not deallocated in gw anymore
