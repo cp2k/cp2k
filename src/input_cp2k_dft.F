@@ -2176,7 +2176,11 @@ CONTAINS
                           variants=s2a("ENFORCE_MAX_DT"), &
                           description="For linearized RT-BSE, recompute TIMESTEP and STEPS so the same total "// &
                           "propagation time is covered with the largest timestep that does not exceed the "// &
-                          "estimated RK4 stability limit.", &
+                          "estimated RK4 stability limit. On a continuation, "// &
+                          "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
+                          "RT_RESTART, it keeps the time step stored by the run being continued, rescales "// &
+                          "only STEPS to cover the window STEPS*TIMESTEP, and lets TIMESTEP differ from the "// &
+                          "stored time step, which is refused otherwise.", &
                           usage="AUTO_TIMESTEP", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2224,8 +2228,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="KERNEL_RI", &
                           description="Select the RI framework used to evaluate the linearized RT-BSE "// &
                           "Hartree and screened-exchange kernels (propagation and reference). "// &
-                          "DEFAULT infers from the GW flavor: RI-RS if the GW_RI_RS section was active, "// &
-                          "AO-RI otherwise. RS/AO force that framework regardless of how GW was run. The "// &
+                          "DEFAULT infers from the GW: RI-RS if "// &
+                          "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
+                          "is on, AO-RI otherwise. RS/AO force that framework regardless of how GW was run. The "// &
                           "RI-RS grid and its V and W0 kernels are built on demand. RI-RS is implemented "// &
                           "for linearized RT-BSE only; for full RT-BSE an "// &
                           "explicit RS is overridden to AO with a warning. AO is not available with "// &
@@ -2233,7 +2238,7 @@ CONTAINS
                           usage="KERNEL_RI RS", &
                           enum_c_vals=s2a("DEFAULT", "RS", "AO"), &
                           enum_i_vals=[rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_kernel_ri_ao], &
-                          enum_desc=s2a("Infer from the GW flavor (GW_RI_RS active -> RS, else AO).", &
+                          enum_desc=s2a("Infer from the GW (PROPERTIES%BANDSTRUCTURE%GW%RI_RS on -> RS, else AO).", &
                                         "Real-space RI grid kernels (linearized RT-BSE only).", &
                                         "AO-RI kernels."), &
                           default_i_val=rtp_bse_kernel_ri_default, n_var=1)
