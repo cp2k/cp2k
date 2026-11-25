@@ -55,3 +55,15 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 10.87645389},
   {matcher = "LinRTBSE_final_dipole_x", tol = 2e-05, ref = 2.4832527e-05}
 ]
+"h2o_linrtbse_tda.inp"                            = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 8e-05, ref = 2.5005},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 5e-05, ref = 4.5373},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 4e-05, ref = 5.0307},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 10.125761427}
+]
+"h2o_linrtbse_abba.inp"                           = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 9e-05, ref = 2.4310},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 5e-05, ref = 4.5269},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-05, ref = 4.9155},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 8.5934357961}
+]
