@@ -905,12 +905,12 @@ CONTAINS
       ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. use_rirs_kernel) THEN
          IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-            ! no input reaches this: read_rtp_section refuses &RTBSE TDDFT with LINEARIZED_BSE_PROPAGATION
+            ! only some GW variants keep W(omega=0); the static COHSEX, which does not, is refused before SCF
             IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
                CALL cp_abort(__LOCATION__, &
-                             "Linearized RT-BSE with DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL_RI AO needs "// &
-                             "the screened interaction W(omega=0) of PROPERTIES%BANDSTRUCTURE%GW, which "// &
-                             "was not built; this is an internal inconsistency, please report it")
+                             "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
+                             "interaction W(omega=0), which the GW variant selected in "// &
+                             "PROPERTIES%BANDSTRUCTURE%GW did not build")
             END IF
             ! In a non-HF calculation, copy the actual correlation part of the interaction
             CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, rtbse_env%w_dbcsr)
