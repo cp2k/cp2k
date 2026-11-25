@@ -2,14 +2,16 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4473},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2585},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.559},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.2278830337}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.2278830337},
+  {matcher = "LinRTBSE_first_peak_shift", tol = 1e-04, ref = 24.881277}
 ]
 "h2_linrtbse_tda_static_pol_shift_restart_cont.inp" = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4473},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2585},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.559},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486811494},
-  {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 10}
+  {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 10},
+  {matcher = "LinRTBSE_first_peak_shift", tol = 1e-04, ref = 24.881278}
 ]
 "h2_linrtbse_abba_restart.inp"                      = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 16.8474},

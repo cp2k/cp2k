@@ -1458,6 +1458,14 @@ pattern = ' RTBSE\| Starting from timestep\s+(\d+), delta kick NOT applied'
 col     = 4
 regex   = true
 
+# Rotating-frame shift of a TDA_SHIFT_TO_FIRST_PEAK run [eV]; a shift silently left at 0
+# fails the match.
+[LinRTBSE_first_peak_shift]
+class   = 'GenericMatcher'
+pattern = ' TDA first-peak shift Omega_0 \[eV\]:\s+(-?\d+\.\d+)$'
+col     = 6
+regex   = true
+
 # Static polarizability alpha(0), Re part, spin=1, xx element.
 [LinRTBSE_static_pol_xx]
 class   = 'GenericMatcher'
