@@ -66,7 +66,7 @@ MODULE rt_bse_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = "rt_bse"
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = "rt_bse_types"
 
    #:include "rt_bse_macros.fypp"
 
@@ -75,12 +75,13 @@ MODULE rt_bse_types
              release_rtbse_env, &
              multiply_cfm_fm, &
              multiply_fm_cfm, &
-             create_hartree_ri_3c, &
-             create_sigma_workspace_qs_only, &
              get_ov_layout, &
              reference_eigenvalues
 
 ! **************************************************************************************************
+!> \brief State of an RT-BSE run, full or linearized: the input, the propagated densities, the
+!>        reference Hamiltonian, the kernel workspaces and the traces for the Fourier transform.
+!>        The fields of the linearized propagation are documented where they are declared.
 !> \param n_spin Number of spin channels that are present
 !> \param n_ao Number of atomic orbitals
 !> \param n_RI Number of RI orbitals
@@ -107,17 +108,14 @@ MODULE rt_bse_types
 !>                      exponential propagators etc.
 !> \param rho Density matrix at the current time step
 !> \param rho_new Density matrix - workspace in ETRS
-!> \param rho_last Density matrix - workspace in ETRS
-!> \param rho_new_last Density matrix - workspace in ETRS
+!> \param rho_new_last Density matrix - workspace in ETRS; the lab-frame copy of build_rho_lab in
+!>                     the linearized propagation
 !> \param rho_M Density matrix - workspace in ETRS
 !> \param S_inv_fm Inverse overlap matrix, full matrix
 !> \param S_fm Overlap matrix, full matrix
-!> \param S_inv Inverse overlap matrix, sparse matrix
 !> \param rho_dbcsr Density matrix, sparse matrix
 !> \param rho_workspace Matrices for storage of density matrix at different timesteps for
 !>                      interpolation and self-consistency checks etc.
-!> \param complex_workspace Workspace for complex density (exact diagonalisation)
-!> \param complex_s Complex overlap matrix (exact diagonalisation)
 !> \param v_dbcsr Sparse matrix with bare Coulomb in RI basis
 !> \param w_dbcsr Sparse matrix with correlation part of dressed Coulomb in RI basis (without bare Coulomb)
 !> \param screened_dbt Tensor for screened Coulomb interaction
@@ -165,7 +163,7 @@ MODULE rt_bse_types
                                                                    debug_disable_sex = .FALSE.
       ! RI framework for the linRTBSE Hartree + screened-exchange kernels, set by the KERNEL_RI
       ! input keyword (DEFAULT inherits bs_env%do_gw_ri_rs; RS/AO force; full RT-BSE forced AO).
-      ! .TRUE. = RI-RS grid kernels, .FALSE. = AO-RI. The required grid and V_grid/W0_grid
+      ! .TRUE. = RI-RS grid kernels, .FALSE. = AO-RI. The required grid and the V^aux and W^0
       ! kernels are built on demand and reused across steps.
       LOGICAL                                                   :: rirs_kernel = .FALSE.
       ! RI-RS Hartree kernel V^aux_PQ = [M^-1 V^tr M^-1]_PQ, applied as Z V^aux Z^T, never formed
@@ -212,8 +210,8 @@ MODULE rt_bse_types
                                                                    ! Default reference point type for output moments
                                                                    ! Field moments always use zero reference
                                                                    moment_ref_type = use_mom_ref_coac
-      ! Restart output bookkeeping: RESTART.trace header+prefix and (linearized) C_active are
-      ! (re)written on the first output_restart call of a run, then .trace is appended per step.
+      ! Restart output bookkeeping: RESTART.trace is rewritten (header + prefix) at the first step with
+      ! the restart key on, then appended; C_active only at the first output_restart_linearized call
       LOGICAL                                                   :: restart_trace_written = .FALSE., &
                                                                    restart_C_written = .FALSE.
       REAL(kind=dp), DIMENSION(:), POINTER                      :: user_moment_ref_point => NULL()
@@ -227,7 +225,7 @@ MODULE rt_bse_types
                                                                    etrs_threshold = 1.0e-7_dp, &
                                                                    exp_accuracy = 1.0e-10_dp
       TYPE(dft_control_type), POINTER                           :: dft_control => NULL()
-      ! DEBUG : Trying keeping the reference to previous environments inside this one
+      ! The SCF and GW environments the run starts from
       TYPE(qs_environment_type), POINTER                        :: qs_env => NULL()
       TYPE(post_scf_bandstructure_type), POINTER                :: bs_env => NULL()
       ! Stores data needed for reading/writing to the restart files
@@ -268,7 +266,8 @@ MODULE rt_bse_types
       ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested
       ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
       ! compute_hartree_ri_rs_from_diag so Hartree never rebuilds the grid product. Re/Im; sized
-      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel. Passed as accumulators
+      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel and the Hartree kernel is
+      ! on, the Im part only for TDA or the diagnostic. Passed as accumulators
       ! beside rtbse_env; no routine that takes both reads them through rtbse_env.
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)                 :: hartree_diag_re, hartree_diag_im
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
@@ -316,13 +315,12 @@ MODULE rt_bse_types
       ! AO-sized complex scratch used to stage the real part in get_sigma_complex.
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_complex_workspace => NULL()
       ! Workspace for saving the values for FT
-      ! TODO : Change back to multi-dimensional arrays
       ! Index 1 : spin, Index 2 : direction, Index 3 : time point
       COMPLEX(kind=dp), DIMENSION(:, :, :), POINTER               :: moments_trace => NULL()
       REAL(kind=dp), DIMENSION(:), POINTER                      :: time_trace => NULL()
       ! Index 1 : direction, Index 2 : time point
       COMPLEX(kind=dp), DIMENSION(:, :), POINTER                 :: field_trace => NULL()
-      ! Workspace required for hartree_pw
+      ! RI-basis Coulomb matrices of the AO-RI kernels: v_dbcsr = V, w_dbcsr = W^c, then V + W^c
       TYPE(dbcsr_type)                                          :: v_dbcsr = dbcsr_type(), &
                                                                    w_dbcsr = dbcsr_type()
 #if defined(FTN_NO_DEFAULT_INIT)
@@ -338,10 +336,9 @@ MODULE rt_bse_types
                                                                    t_3c_work_RI_AO__AO = dbt_type(), &
                                                                    t_3c_work2_RI_AO__AO = dbt_type()
 #endif
-      ! These matrices are always real
       INTEGER                                                   :: etrs_max_iter = 10
-      INTEGER                                                   :: ham_reference_type = 2
-      INTEGER                                                   :: mat_exp_method = 4
+      INTEGER                                                   :: ham_reference_type = rtp_bse_ham_gw
+      INTEGER                                                   :: mat_exp_method = do_bch
       INTEGER                                                   :: unit_nr = -1
       REAL(kind=dp), DIMENSION(:, :, :), POINTER                :: int_3c_array => NULL()
 
@@ -370,7 +367,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                          :: mo_struct
 
       CALL timeset(routineN, handle)
-      ! Allocate the storage for the gwbse environment
+      ! Allocate the storage for the RT-BSE environment
       NULLIFY (rtbse_env, mo_struct)
       ALLOCATE (rtbse_env)
       IF (PRESENT(linearized)) rtbse_env%linearized = linearized
@@ -556,7 +553,7 @@ CONTAINS
       END DO
       ! Now onto the Hamiltonian itself
       ! full RTBSE: Contains energy differences and Hartree/COHSEX ρ_0 parts
-      ! linearised RTBSE: Contains only the Hartree/SEX ρ_0 parts as Δε * Δρ(t) need to be updated
+      ! linearized RT-BSE: Contains only the Hartree/SEX ρ_0 parts as Δε * Δρ(t) need to be updated
       NULLIFY (rtbse_env%ham_reference)
       ALLOCATE (rtbse_env%ham_reference(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
@@ -701,13 +698,13 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Allocate additional space for AO density matrix
-      ! in linearised RTBSE, where default is MO
+      ! in linearized RT-BSE, where the density is MO-active
       NULLIFY (rtbse_env%rho_ao_scratch)
       ALLOCATE (rtbse_env%rho_ao_scratch(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%rho_ao_scratch(i), matrix_struct=rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       END DO
-      ! Single-particle energies (Δε * Δρ(t)) for updates during timesteps in LR-RTBSE
+      ! Single-particle energies (Δε * Δρ(t)) for updates during timesteps in linearized RT-BSE
       NULLIFY (rtbse_env%eps_active)
       ALLOCATE (rtbse_env%eps_active(rtbse_env%mo_active, rtbse_env%n_spin))
       rtbse_env%eps_active(:, :) = 0.0_dp
@@ -744,7 +741,7 @@ CONTAINS
       CALL cp_fm_create(rtbse_env%ao_mo_workspace(1), rtbse_env%fm_struct_ao_mo_active)
       CALL cp_fm_set_all(rtbse_env%ao_mo_workspace(1), 0.0_dp)
       ! Truncated MO coefficient slabs C_active (n_ao x mo_active) for each spin.
-      ! Filled in initialize_rtbse_env from bs_env%fm_mo_coeff_Gamma via submatrix copy.
+      ! Filled by populate_C_active from bs_env%fm_mo_coeff_Gamma via submatrix copy.
       NULLIFY (rtbse_env%C_active)
       ALLOCATE (rtbse_env%C_active(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
@@ -799,8 +796,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! Shared AO Hartree buffers: widened from (tda_active .OR. n_spin>1) so n_spin=1 ABBA
-      ! (diagnostic + propagator) gets a dedicated buffer instead of aliasing sigma_SEX_ao.
+      ! Shared AO Hartree buffers of every shell and mode, apart from sigma_SEX_ao
       CALL cp_cfm_create(rtbse_env%rho_total_ao_scratch, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_create(rtbse_env%hartree_total_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
@@ -829,7 +825,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Releases the environment allocated structures
-!> \param rtbse_env
+!> \param rtbse_env RT-BSE environment, deallocated and nullified on return
 !> \author Stepan Marek
 !> \date 02.2024
 ! **************************************************************************************************
@@ -880,9 +876,9 @@ CONTAINS
          DEALLOCATE (rtbse_env%dft_control%rtp_control%print_pol_elements)
       END IF
 
-      ! Deallocate the neighbour list that is not deallocated in gw anymore
+      ! The GW step leaves its 3c neighbour list allocated; release it here
       IF (ASSOCIATED(rtbse_env%bs_env%nl_3c%ij_list)) CALL neighbor_list_3c_destroy(rtbse_env%bs_env%nl_3c)
-      ! Release the RI-RS kernel matrices that rt_bse_ri_rs_ensure_V_grid / _W0_grid built
+      ! Release the RI-RS kernel matrices mat_V_aux and mat_W0_grid where they were built
       IF (rtbse_env%V_aux_built) CALL dbcsr_release(rtbse_env%mat_V_aux)
       IF (rtbse_env%W0_grid_built) CALL dbcsr_release(rtbse_env%mat_W0_grid)
       ! Release owned active-MO matrix structures, after every matrix built on them
@@ -982,9 +978,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Abort if the quasiparticle spectrum handed to the propagator is inverted or has diverged.
 !>
-!> Tests the fundamental gap per spin channel - not E(HOMO+1) - E(HOMO), since G0W0 reorders levels -
+!> Tests the fundamental gap per spin channel - not E(HOMO+1) - E(HOMO), since GW reorders levels -
 !> on the very array the propagator consumes. Under RTBSE_HAMILTONIAN KS the quasiparticle energies
-!> never enter the propagator, so a broken G0W0 spectrum is irrelevant there and does not abort.
+!> never enter the propagator, so a broken GW spectrum is irrelevant there and does not abort.
 !> \param rtbse_env RT-BSE environment with n_ao, n_occ, n_spin, ham_reference_type populated.
 !> \param bs_env Bandstructure environment providing the eigenvalues.
 ! **************************************************************************************************
@@ -1088,13 +1084,12 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Determine the combined active MO window for linearized RT-BSE truncation.
 !>
-!> Evaluates BSE-like cutoff indices per spin from the requested single-particle spectrum
-!> (G0W0 or KS Gamma-point eigenvalues) and collapses them into a single combined window
+!> Evaluates BSE-like cutoff indices per spin on the KS Gamma-point eigenvalues, whatever
+!> RTBSE_HAMILTONIAN selects, and collapses them into a single combined window
 !> covering both spin channels by choosing the most inclusive bounds. Issues a CPWARN if the
 !> spin-resolved cutoff candidates differ. When cutoffs are disabled (or the run is not
 !> linearized RT-BSE), the window is set to the full MO range.
-!> \param rtbse_env RT-BSE environment with cutoff values, n_ao, n_occ, n_spin, ham_reference_type
-!>                  already populated.
+!> \param rtbse_env RT-BSE environment with cutoff values, n_ao, n_occ, n_spin already populated.
 !> \param bs_env Bandstructure environment providing the eigenvalues.
 ! **************************************************************************************************
    SUBROUTINE determine_active_mo_window(rtbse_env, bs_env)
@@ -1153,19 +1148,14 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Allocates the workspaces for Hartree RI method
 !> \note RI method calculates the Hartree contraction without the use of DBT, as it cannot emulate vectors
-!> \param rtbse_env
+!> \param rtbse_env RT-BSE environment that receives the AO-RI Hartree scratch
 !> \author Stepan Marek
 !> \date 05.2024
 ! **************************************************************************************************
    SUBROUTINE create_hartree_ri_workspace(rtbse_env)
       TYPE(rtbse_env_type), POINTER                              :: rtbse_env
 
-      ! Skip the AO-RI Hartree scratch when the RT-BSE Hartree path is fully RI-RS.
-      ! In that case rho_dbcsr / v_ao_dbcsr / int_3c_array are never read.
-      ! get_sigma_real (AO-RI SX) used to borrow rho_dbcsr as a workspace; that
-      ! cross-dependency was removed by giving get_sigma_real its own local
-      ! dbcsr scratch (see rt_bse.F::get_sigma_real). rho_dbcsr is now AO-RI
-      ! Hartree only, as its name suggests.
+      ! rho_dbcsr, v_ao_dbcsr and int_3c_array serve only the AO-RI Hartree, so RI-RS skips them
       IF (rtbse_env%rirs_kernel) RETURN
 
       CALL dbcsr_create(rtbse_env%rho_dbcsr, name="Sparse density", template=rtbse_env%bs_env%mat_ao_ao%matrix)
@@ -1186,6 +1176,8 @@ CONTAINS
 !> \param basis_set_AO AO basis set
 !> \param basis_set_RI RI auxiliary basis set
 !> \param i_RI_start_from_atom Array of indices where functions of a given atom in RI basis start
+!> \param ri_metric Operator of the RI metric the 3c integrals are computed with
+!> \param qs_env Quickstep environment, for the integral routine
 !> \param unit_nr Unit number used for printing information about the size of int_3c
 !> \author Stepan Marek
 !> \date 01.2025
@@ -1316,8 +1308,13 @@ CONTAINS
 !> \brief Allocates the workspaces for self-energy determination routine
 !> \note Does so without referencing the rtbse_env
 !> \note References bs_env
-!> \param rtbse_env Structure for holding information and workspace structures
 !> \param qs_env Quickstep environment - entry point of calculation
+!> \param screened_dbt Tensor of the screened interaction W in the RI basis, created here
+!> \param screened_dbcsr Matrix of W in the RI basis, created here as the template of screened_dbt
+!> \param int_3c_dbt 3c integral tensor (RI | AO AO), created and computed here
+!> \param work_dbt_3c_1 First 3c work tensor of the self-energy contraction, created here
+!> \param work_dbt_3c_2 Second 3c work tensor of the self-energy contraction, created here
+!> \param work_dbt_2c AO x AO work tensor for the density (Green's function), created here
 !> \author Stepan Marek
 !> \date 02.2024
 ! **************************************************************************************************
@@ -1358,7 +1355,7 @@ CONTAINS
    END SUBROUTINE create_sigma_workspace_qs_only
 ! **************************************************************************************************
 !> \brief Releases the workspaces for self-energy determination
-!> \param rtbse_env
+!> \param rtbse_env RT-BSE environment holding the AO-RI self-energy workspaces
 !> \author Stepan Marek
 !> \date 02.2024
 ! **************************************************************************************************
@@ -1377,8 +1374,17 @@ CONTAINS
    END SUBROUTINE release_sigma_workspace
 ! **************************************************************************************************
 !> \brief Multiplies real matrix by a complex matrix from the right
-!> \note So far only converts the real matrix to complex one, potentially doubling the work
-!> \param rtbse_env
+!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
+!> \param trans_r op of matrix_r, as in parallel_gemm
+!> \param trans_c op of matrix_c: N, T or C
+!> \param na rows of the result
+!> \param nb columns of the result
+!> \param nc inner dimension of the product
+!> \param alpha factor of the product
+!> \param matrix_r real left factor
+!> \param matrix_c complex right factor
+!> \param beta parallel_gemm's beta, applied to the real and imaginary result scratch created here
+!> \param res complex result, overwritten
 !> \author Stepan Marek
 !> \date 09.2024
 ! **************************************************************************************************
@@ -1426,8 +1432,17 @@ CONTAINS
    END SUBROUTINE multiply_fm_cfm
 ! **************************************************************************************************
 !> \brief Multiplies complex matrix by a real matrix from the right
-!> \note So far only converts the real matrix to complex one, potentially doubling the work
-!> \param rtbse_env
+!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
+!> \param trans_c op of matrix_c: N, T or C
+!> \param trans_r op of matrix_r, as in parallel_gemm
+!> \param na rows of the result
+!> \param nb columns of the result
+!> \param nc inner dimension of the product
+!> \param alpha factor of the product
+!> \param matrix_c complex left factor
+!> \param matrix_r real right factor
+!> \param beta parallel_gemm's beta, applied to the real and imaginary result scratch created here
+!> \param res complex result, overwritten
 !> \author Stepan Marek
 !> \date 09.2024
 ! **************************************************************************************************
