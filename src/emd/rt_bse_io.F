@@ -609,7 +609,6 @@ CONTAINS
    SUBROUTINE output_restart_linearized(rtbse_env, rho)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: workspace
       CHARACTER(len=17), DIMENSION(4)                    :: file_labels
       CHARACTER(len=16), DIMENSION(2)                    :: c_file_labels
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -625,29 +624,23 @@ CONTAINS
 
       logger => cp_get_default_logger()
 
-      ! In linearized RT-BSE rho is MO-active sized; otherwise AO sized.
-      IF (ASSOCIATED(rtbse_env%real_workspace_mo)) THEN
-         workspace => rtbse_env%real_workspace_mo
-      ELSE
-         workspace => rtbse_env%real_workspace
-      END IF
-
+      ! rho is MO-active sized
       DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_to_fm(rho(i), workspace(1), workspace(2))
+         CALL cp_cfm_to_fm(rho(i), rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
          ! Real part
          rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=file_labels(2*i - 1), &
                                             file_form="UNFORMATTED", file_position="REWIND")
-         CALL cp_fm_write_unformatted(workspace(1), rho_unit_nr)
+         CALL cp_fm_write_unformatted(rtbse_env%real_workspace_mo(1), rho_unit_nr)
          CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
          ! Imag part
          rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=file_labels(2*i), &
                                             file_form="UNFORMATTED", file_position="REWIND")
-         CALL cp_fm_write_unformatted(workspace(2), rho_unit_nr)
+         CALL cp_fm_write_unformatted(rtbse_env%real_workspace_mo(2), rho_unit_nr)
          CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
       END DO
 
-      ! Once-per-run C_active dump (linearized only): gauge reference for the restart basis bridge
-      IF (ASSOCIATED(rtbse_env%real_workspace_mo) .AND. .NOT. rtbse_env%restart_C_written) THEN
+      ! Once-per-run C_active dump: gauge reference for the restart basis bridge
+      IF (.NOT. rtbse_env%restart_C_written) THEN
          DO i = 1, rtbse_env%n_spin
             rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=c_file_labels(i), &
                                                file_form="UNFORMATTED", file_position="REWIND")
@@ -668,8 +661,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Appends the current observable-trace record to RESTART.trace. Records are keyed by the
 !>        observable slot n_slot = sim_step - sim_start_orig + 1 - the SAME index output_moments/
-!>        output_field write (both drivers bump sim_step inside the propagation call before the
-!>        output calls run). On the first call of a run the file is rewritten from memory (header +
+!>        output_field write (the linearized driver bumps sim_step inside solve_rk4_timestep, before
+!>        the output calls run). On the first call of a run the file is rewritten from memory (header +
 !>        records 1..n_slot), truncating leftovers from an aborted run; subsequent calls append one
 !>        record. Ionode writes; layout matches read_restart_trace verbatim. Nothing is written
 !>        while the restart print key is off.
@@ -688,22 +681,14 @@ CONTAINS
 
       IF (rtbse_env%unit_nr > 0) THEN
          n_slot = rtbse_env%sim_step - rtbse_env%sim_start_orig + 1
-         IF (ASSOCIATED(rtbse_env%real_workspace_mo)) THEN
-            ! scalar row count is safe: determine_active_mo_window takes the union window across
-            ! spins, so eps_active is rectangular (mo_active, n_spin) by construction
-            n_eps = SIZE(rtbse_env%eps_active, 1)
-         ELSE
-            n_eps = 0
-         END IF
+         ! scalar row count is safe: determine_active_mo_window takes the union window across
+         ! spins, so eps_active is rectangular (mo_active, n_spin) by construction
+         n_eps = SIZE(rtbse_env%eps_active, 1)
          IF (.NOT. rtbse_env%restart_trace_written) THEN
             CALL open_file(save_name, file_status="UNKNOWN", file_form="UNFORMATTED", file_action="WRITE", &
                            file_position="REWIND", unit_number=trace_unit)
             WRITE (trace_unit) restart_trace_version
-            IF (ASSOCIATED(rtbse_env%real_workspace_mo)) THEN
-               WRITE (trace_unit) rtbse_env%n_spin, rtbse_env%mo_active, rtbse_env%n_ao
-            ELSE
-               WRITE (trace_unit) rtbse_env%n_spin, rtbse_env%n_ao, rtbse_env%n_ao
-            END IF
+            WRITE (trace_unit) rtbse_env%n_spin, rtbse_env%mo_active, rtbse_env%n_ao
             WRITE (trace_unit) rtbse_env%sim_dt
             WRITE (trace_unit) REAL(rtbse_env%dft_control%rtp_control%delta_pulse_direction, dp), &
                rtbse_env%dft_control%rtp_control%delta_pulse_scale
@@ -1030,22 +1015,20 @@ CONTAINS
       CPASSERT(ios == 0)
       IF (n_ao_file /= rtbse_env%n_ao) CPABORT("RESTART.trace: n_ao mismatch")
       ! v1 is strict same-window: the linearized active-MO count must match (D6)
-      IF (ASSOCIATED(rtbse_env%real_workspace_mo) .AND. n_basis_file /= rtbse_env%mo_active) THEN
+      IF (n_basis_file /= rtbse_env%mo_active) THEN
          CALL cp_abort(__LOCATION__, &
                        "RESTART.trace: active-MO count differs from the original run - same-window continuation only")
       END IF
       IF (n_eps > 0) THEN
          ALLOCATE (eps_file(n_eps, rtbse_env%n_spin))
          READ (trace_unit) eps_file
-         IF (ASSOCIATED(rtbse_env%real_workspace_mo)) THEN
-            IF (n_eps /= SIZE(rtbse_env%eps_active, 1)) THEN
-               CALL cp_abort(__LOCATION__, "RESTART.trace: active-window size mismatch")
-            END IF
-            ! eps_active is not populated yet (built later in the Hamiltonian init); stash for the
-            ! post-Hamiltonian consistency check in check_restart_eps_consistency.
-            ALLOCATE (rtbse_env%eps_active_restart(n_eps, rtbse_env%n_spin))
-            rtbse_env%eps_active_restart(:, :) = eps_file
+         IF (n_eps /= SIZE(rtbse_env%eps_active, 1)) THEN
+            CALL cp_abort(__LOCATION__, "RESTART.trace: active-window size mismatch")
          END IF
+         ! eps_active is not populated yet (built later in the Hamiltonian init); stash for the
+         ! post-Hamiltonian consistency check in check_restart_eps_consistency.
+         ALLOCATE (rtbse_env%eps_active_restart(n_eps, rtbse_env%n_spin))
+         rtbse_env%eps_active_restart(:, :) = eps_file
          DEALLOCATE (eps_file)
       END IF
 
@@ -1053,9 +1036,9 @@ CONTAINS
       DO
          READ (trace_unit, IOSTAT=ios) n, t_rec, field_rec, mom_rec
          IF (ios /= 0) EXIT
-         ! Fill through slot sim_start+1: both drivers bump sim_step inside the propagation call
-         ! (etrs_scf_loop / solve_rk4_timestep), so the live loop's first step writes slot
-         ! sim_start+2 and slot sim_start+1 must be reloaded here.
+         ! Fill through slot sim_start+1: the linearized driver bumps sim_step inside
+         ! solve_rk4_timestep, so the live loop's first step writes slot sim_start+2 and slot
+         ! sim_start+1 must be reloaded here.
          IF (n > rtbse_env%sim_start + 1) EXIT
          IF (n > SIZE(rtbse_env%time_trace)) THEN
             CPABORT("RESTART.trace: record index exceeds trace size - increase MOTION%MD%STEPS")
@@ -1095,7 +1078,7 @@ CONTAINS
    END SUBROUTINE check_restart_eps_consistency
 ! **************************************************************************************************
 !> \brief Late phase of the restart read: overwrites rho from the lab-frame restart matrices and
-!>        sets restart_extracted. MO-active for the linearized path, AO otherwise
+!>        sets restart_extracted. The matrices are MO-active
 !>        (cp_fm_read_unformatted aborts on a size mismatch, guarding a changed active window).
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
@@ -1105,17 +1088,10 @@ CONTAINS
       CHARACTER(len=default_path_length)                 :: save_name, save_name_2
       INTEGER                                            :: rho_unit_nr, j
       CHARACTER(len=17), DIMENSION(4)                    :: file_labels
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ws
 
       ! a loaded density makes the driver skip the delta kick and the moments at time 0
       rtbse_env%restart_extracted = .FALSE.
       logger => cp_get_default_logger()
-
-      IF (ASSOCIATED(rtbse_env%real_workspace_mo)) THEN
-         ws => rtbse_env%real_workspace_mo
-      ELSE
-         ws => rtbse_env%real_workspace
-      END IF
 
       ! Default labels distinguishing up to two spin species and real/imaginary parts
       file_labels(1) = "_SPIN_A_RE.matrix"
@@ -1130,13 +1106,13 @@ CONTAINS
          ! check_restart_files_before_scf found both files before the SCF
          CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                         unit_number=rho_unit_nr)
-         CALL cp_fm_read_unformatted(ws(1), rho_unit_nr)
+         CALL cp_fm_read_unformatted(rtbse_env%real_workspace_mo(1), rho_unit_nr)
          CALL close_file(rho_unit_nr)
          CALL open_file(save_name_2, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                         unit_number=rho_unit_nr)
-         CALL cp_fm_read_unformatted(ws(2), rho_unit_nr)
+         CALL cp_fm_read_unformatted(rtbse_env%real_workspace_mo(2), rho_unit_nr)
          CALL close_file(rho_unit_nr)
-         CALL cp_fm_to_cfm(ws(1), ws(2), &
+         CALL cp_fm_to_cfm(rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2), &
                            rtbse_env%rho(j))
          rtbse_env%restart_extracted = .TRUE.
       END DO
