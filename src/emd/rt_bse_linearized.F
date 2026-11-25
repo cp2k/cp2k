@@ -1280,7 +1280,7 @@ CONTAINS
             ! Σ^SX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]
             CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), &
                                                   rtbse_env%sigma_SEX(ispin), ispin)
-            CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, rtbse_env%sigma_SEX(ispin), ispin)
+            CALL apply_kernel_readout(rtbse_env, rtbse_env%sigma_SEX(ispin), ispin, tda_completion=.FALSE.)
             CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
                                       CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%sigma_SEX(ispin))
          END IF
@@ -1288,45 +1288,36 @@ CONTAINS
             ! Builder emits bare V_H (no spin_degeneracy); fold g here (post-occ-factor).
             CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%hartree_total_ao, &
                                                   rtbse_env%ham_workspace(1), ispin)
-            CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, rtbse_env%ham_workspace(1), ispin)
+            CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, tda_completion=.FALSE.)
             CALL cp_cfm_scale(CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
             CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
                                       CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
          END IF
       ELSE
          ! ----- TDA: drop B-coupling. Consume the OV-input kernels prebuilt by build_shared_sex and
-         ! build_shared_hartree. K_MO[Δρ_VO] = (K_MO[Δρ_OV])^C (real C + symmetric AO kernels),
-         ! so evaluate on OV, mask MO to OV, add VO as conjugate transpose.
-         ! Signs: (f_n - f_m) = -1 on OV, +1 on VO; applied explicitly. -----
+         ! build_shared_hartree; apply_kernel_readout completes each OV result with its conjugate
+         ! transpose on VO and applies (f_n - f_m). -----
 
-         ! SEX: AO->MO, mask OV, stash (assembled after Hartree).
+         ! SEX: AO->MO and readout, stashed (assembled after Hartree).
          IF (use_sex) THEN
             CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), &
                                                   rtbse_env%sigma_SEX(ispin), ispin)
-            CALL mask_mo_block_cfm(rtbse_env, rtbse_env%sigma_SEX(ispin), ispin, keep_OV=.TRUE.)
+            CALL apply_kernel_readout(rtbse_env, rtbse_env%sigma_SEX(ispin), ispin, tda_completion=.TRUE.)
          END IF
 
-         ! Hartree: hartree_total_ao is bare (no spin_degeneracy); fold g here (post-mask).
-         ! VO = (OV)^C; rho_delta_mo(ispin) is idle scratch.
+         ! Hartree: hartree_total_ao is bare (no spin_degeneracy); fold g here (post-readout).
          IF (use_hartree) THEN
             CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%hartree_total_ao, &
                                                   rtbse_env%ham_workspace(1), ispin)
-            CALL mask_mo_block_cfm(rtbse_env, rtbse_env%ham_workspace(1), ispin, keep_OV=.TRUE.)
+            CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, tda_completion=.TRUE.)
             CALL cp_cfm_scale(CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
             CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
-            CALL cp_cfm_transpose(rtbse_env%ham_workspace(1), 'C', rtbse_env%rho_delta_mo(ispin))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_delta_mo(ispin))
+                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
          END IF
 
-         ! SEX assembled (stashed sigma_SEX, OV-masked). OV sign -1; VO = (OV)^C sign +1.
          IF (use_sex) THEN
             CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%sigma_SEX(ispin))
-            CALL cp_cfm_transpose(rtbse_env%sigma_SEX(ispin), 'C', rtbse_env%rho_delta_mo(ispin))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_delta_mo(ispin))
+                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%sigma_SEX(ispin))
          END IF
 
          ! Restore rho_ao_scratch to the AO image of the current full rho, so any
@@ -1338,6 +1329,42 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE update_effective_ham_MO
+
+! **************************************************************************************************
+!> \brief Reads a kernel K (Σ^SEX[Δρ] or V^H[Δρ] in the MO basis) out in place:
+!>        k_mo_mn <- (f_n - f_m) K_mn, f in {0, 1}, so OV gets -1, VO +1 and OO/VV 0.
+!>        With tda_completion, K is first replaced by K_ov + K_ov^† (OV block plus its conjugate
+!>        transpose on VO), giving -K_ov + K_ov^†: the TDA takes K[Δρ_VO] = (K[Δρ_OV])^†, which
+!>        holds for real C and AO-pair-symmetric kernels.
+!> \param rtbse_env RT-BSE environment
+!> \param k_mo Kernel in the MO basis (mo_active x mo_active), overwritten by its readout
+!> \param ispin Spin channel; n_occ(ispin) sets the OV/VO boundary
+!> \param tda_completion Whether to complete the OV block by its conjugate transpose first; an
+!>        argument because each caller sets it from its own mode (TDA or ABBA)
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE apply_kernel_readout(rtbse_env, k_mo, ispin, tda_completion)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: k_mo
+      INTEGER, INTENT(IN)                                :: ispin
+      LOGICAL, INTENT(IN)                                :: tda_completion
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'apply_kernel_readout'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+      IF (tda_completion) THEN
+         ! K <- K_ov + K_ov^†, the VO block from the conjugate transpose (scratch rho_delta_mo)
+         CALL mask_mo_block_cfm(rtbse_env, k_mo, ispin, keep_OV=.TRUE.)
+         CALL cp_cfm_transpose(k_mo, 'C', rtbse_env%rho_delta_mo(ispin))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), k_mo, &
+                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_delta_mo(ispin))
+      END IF
+      ! k_mo_mn <- (f_n - f_m) K_mn
+      CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, k_mo, ispin)
+      CALL timestop(handle)
+   END SUBROUTINE apply_kernel_readout
 
 ! **************************************************************************************************
 !> \brief Adds the MO-domain kernel contribution K_MO * Delta rho to L_drho_out, branching on
