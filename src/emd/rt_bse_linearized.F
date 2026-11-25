@@ -1339,126 +1339,6 @@ CONTAINS
    END SUBROUTINE update_effective_ham_MO
 
 ! **************************************************************************************************
-!> \brief Single-spin Liouvillian matvec: apply L^sigma_sigma to one spin's Delta rho_MO and return
-!>        L * Delta rho_MO in MO basis, OV+VO blocks populated. Drives the n_spin=1 TDA diagnostic
-!>        and the (n_spin=1) ABBA diagnostic; the open-shell TDA path uses the array routine
-!>        apply_liouvillian_to_drho instead. Detached from the propagator (does NOT touch
-!>        rho / rho_orig / ham_effective / ham_reference); only env scratches drho_probe(ispin),
-!>        rho_ao_scratch, sigma_SEX_ao, hartree_total_ao, ham_workspace(1), sigma_SEX,
-!>        rho_delta_mo(ispin), real_workspace_mo(1) are used.
-!>
-!>        Matrix elements correspond to the Casida-A matrix:
-!>            L_{ia,jb} = (eps_a - eps_i) delta_{ij} delta_{ab} + (ia|jb) - W_{ij,ab}
-!>        with no (f_n - f_m) factor (the propagator path applies -1 on OV; we want raw +K).
-!>        Honors rtbse_env%rirs_kernel to dispatch Hartree to the RI-RS grid kernel
-!>        (compute_hartree_ri_rs_complex); the SX RI-RS dispatch also reads rirs_kernel inside get_sigma.
-!>        AO-RI path: get_hartree_complex / get_sigma.
-!>
-!> \param rtbse_env RT-BSE environment (TDA, n_spin=1).
-!> \param drho_in Input Delta rho_MO (mo_active x mo_active complex).
-!> \param L_drho_out Output L * Delta rho_MO; OV+VO blocks populated; OO/VV zero.
-!> \param ispin Spin index.
-!> \author Maximilian Graml (05.26)
-! **************************************************************************************************
-   SUBROUTINE apply_liouvillian_to_drho_spin(rtbse_env, drho_in, L_drho_out, ispin)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), INTENT(IN)                      :: drho_in
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: L_drho_out
-      INTEGER, INTENT(IN)                                :: ispin
-
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_liouvillian_to_drho_spin'
-
-      INTEGER                                            :: handle
-      LOGICAL                                            :: use_hartree, use_sex
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
-
-      CALL timeset(routineN, handle)
-
-      ! Mirror update_effective_ham_MO kernel gating: only Hartree + SX are gated
-      ! (no COH kernel in linRTBSE).
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
-      ! RI-RS dispatch reads rtbse_env%rirs_kernel directly below.
-      ! V_grid / W0_grid are populated by initialize_hartree_potential /
-      ! initialize_sex_selfenergy, which run before this diagnostic.
-
-      ! 1. Stage drho_in into drho_probe. TDA: mask to OV (propagator carries only OV
-      !    and the VO contribution is recovered later via the (.)^C shortcut). ABBA: keep
-      !    the full OV+VO content - drho_in carries both blocks independently.
-      CALL cp_cfm_to_cfm(drho_in, rtbse_env%drho_probe(ispin))
-      IF (rtbse_env%tda_active) THEN
-         CALL mask_mo_block_cfm(rtbse_env, rtbse_env%drho_probe(ispin), ispin, keep_OV=.TRUE.)
-      END IF
-
-      ! 2. Project Delta rho_OV (MO -> AO, contravariant).
-      CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%drho_probe(ispin), &
-                                                rtbse_env%rho_ao_scratch(ispin), ispin)
-
-      ! 3. Initialize the output accumulator.
-      CALL cp_cfm_set_all(L_drho_out, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-
-      ! 4. eps_{ai} diagonal contribution, kept before the kernel steps (5/6). drho_in aliases
-      !    rtbse_env%drho_probe(ispin) at the caller; the kernels' VO Hermitian-conjugate scratch
-      !    is rho_delta_mo(ispin) (NOT drho_probe), so they no longer corrupt drho_in - but eps
-      !    first is the clean ordering. Build H_eps as a real diagonal fm in real_workspace_mo(1),
-      !    convert to cfm in ham_workspace(1), accumulate [drho_in, H_eps] = drho * H - H * drho.
-      !    On OV: ([drho, H])_{ia} = (eps_a - eps_i) * drho_{ia} = +eps_{ai} * drho_{ia}.
-      !    On VO: -eps_{ai} * drho_{ai} (sign flips); irrelevant - driver only reads OV.
-      !    The reference Hamiltonian's bare eigenvalues (GW or KS), unshifted, so eigenvalues compare
-      !    1:1 to bse_full_diag.F on the same energies and screening.
-      eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
-      CALL set_mo_diagonal(rtbse_env%real_workspace_mo(1), &
-                           eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo))
-      CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), &
-                        mtarget=rtbse_env%ham_workspace(1))
-      ! drho * H_eps
-      CALL cp_cfm_gemm('N', 'N', rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%mo_active, &
-                       CMPLX(1.0_dp, 0.0_dp, kind=dp), drho_in, rtbse_env%ham_workspace(1), &
-                       CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out)
-      ! -H_eps * drho
-      CALL cp_cfm_gemm('N', 'N', rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%mo_active, &
-                       CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1), drho_in, &
-                       CMPLX(1.0_dp, 0.0_dp, kind=dp), L_drho_out)
-
-      ! 5. Hartree contribution: get_hartree_complex (Re/Im split) on AO Delta rho, then
-      !    AO->MO covariant, mask OV+VO, accumulate +spin_degeneracy on OV and on VO.
-      !    No (f_n - f_m) factor: we want raw +K (Casida convention), not the propagator's -K_OV.
-      !    VO contribution comes from the Hermitian conjugate of the OV result (P2 in
-      !    rt_bse_pitfalls_physics.md): for real C_active + AO-pair-symmetric kernel,
-      !    K_MO[Delta rho_VO] = (K_MO[Delta rho_OV])^C.
-      IF (use_hartree) THEN
-         IF (rtbse_env%rirs_kernel) THEN
-            ! V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' n_l'  (RI-RS)
-            CALL compute_hartree_ri_rs_complex(rtbse_env%bs_env, rtbse_env%rho_ao_scratch(ispin), &
-                                               rtbse_env%hartree_total_ao)
-         ELSE
-            ! V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) Δρ_µν]  (AO-RI)
-            CALL get_hartree_complex(rtbse_env, rtbse_env%rho_ao_scratch(ispin), &
-                                     rtbse_env%hartree_total_ao, ispin)
-         END IF
-         CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%hartree_total_ao, &
-                                               rtbse_env%ham_workspace(1), ispin)
-         CALL add_K_MO_to_L_drho(rtbse_env, rtbse_env%ham_workspace(1), L_drho_out, &
-                                 CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), ispin)
-      END IF
-
-      ! 6. Screened-exchange contribution: get_sigma is already complex-aware. The
-      !    -1.0_dp factor passed to get_sigma builds the -W contribution; we then add
-      !    +1.0 here (no occupation-factor flip), giving raw K^SX = -W as required by
-      !    K = (ia|jb) - W_{ij,ab} (Casida convention with +K).
-      IF (use_sex) THEN
-         ! Σ^SX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]
-         CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), -1.0_dp, rtbse_env%rho_ao_scratch(ispin))
-         CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), &
-                                               rtbse_env%sigma_SEX(ispin), ispin)
-         CALL add_K_MO_to_L_drho(rtbse_env, rtbse_env%sigma_SEX(ispin), L_drho_out, &
-                                 CMPLX(1.0_dp, 0.0_dp, kind=dp), ispin)
-      END IF
-
-      CALL timestop(handle)
-   END SUBROUTINE apply_liouvillian_to_drho_spin
-
-! **************************************************************************************************
 !> \brief Adds the MO-domain kernel contribution K_MO * Delta rho to L_drho_out, branching on
 !>        rtbse_env%tda_active. TDA: masks K_MO to OV in place, adds scale*K_MO on OV, then
 !>        builds the VO contribution as (K_MO_OV)^C and adds it (valid only under the TDA
@@ -1466,7 +1346,7 @@ CONTAINS
 !>        K_MO directly - OV+VO blocks are computed naturally from the full OV+VO input.
 !>        K_MO is INTENT(INOUT); in the TDA branch it is masked in place (treat as scratch
 !>        after this call). rho_delta_mo(ispin) is used as the VO-transpose scratch in the TDA
-!>        branch (NOT drho_probe, which the open-shell array driver keeps as the live probe).
+!>        branch (NOT drho_probe, which the diagnostic keeps as the live probe).
 !> \param rtbse_env RT-BSE environment.
 !> \param K_MO Kernel contribution in MO basis (mo_active x mo_active). Scratched in TDA branch.
 !> \param L_drho_out Accumulator (mo_active x mo_active).
@@ -1499,14 +1379,15 @@ CONTAINS
    END SUBROUTINE add_K_MO_to_L_drho
 
 ! **************************************************************************************************
-!> \brief Open-shell TDA Liouvillian matvec: apply the joint spin-block L_TDA to a per-spin probe
-!>        and return L * Delta rho on every spin block. A probe on spin sigma feeds the diagonal
+!> \brief Liouvillian matvec of the diagnostic, for every n_spin, TDA and ABBA: apply the joint
+!>        spin-block L to a per-spin probe and return L * Delta rho on every spin block, on OV the
+!>        Casida A: L_{ia,jb} = (eps_a - eps_i) delta_ij delta_ab + g (ia|jb) - W_{ij,ab}, with
+!>        g = spin_degeneracy and no (f_n - f_m) factor. A probe on spin sigma feeds the diagonal
 !>        block A^{sigma,sigma} (eps + Coulomb + SX) AND the off-diagonal Coulomb block
 !>        A^{sigma',sigma} for every other output spin sigma' (cross-spin Hartree - the term that
-!>        produces the singlet/triplet split). AO-RI only: the Phase-D guard forbids RIRS
-!>        for n_spin>1, so there is no RIRS branch here; the n_spin=1 diagnostic routes
-!>        through apply_liouvillian_to_drho_spin instead (which keeps the RIRS path).
-!> \param rtbse_env RT-BSE environment (TDA).
+!>        produces the singlet/triplet split). The kernels come from the propagator's builders,
+!>        on AO-RI or RI-RS as KERNEL_RI selects.
+!> \param rtbse_env RT-BSE environment.
 !> \param drho_in Per-spin probe Delta rho_MO (mo_active x mo_active each); zero on non-probed spins.
 !> \param L_drho_out Per-spin output L * Delta rho; OV+VO blocks populated, OO/VV zero.
 !> \author Maximilian Graml
@@ -1614,9 +1495,7 @@ CONTAINS
 !>        (N_OV_joint x N_OV_joint, spin blocks stacked), then diagonalizes via cp_cfm_heevd.
 !>        A probe on spin sigma fills its column block and the response on every output spin lands
 !>        in that spin's row block (the off-diagonal blocks carry the cross-spin Coulomb that
-!>        splits singlet/triplet). The matvec is dispatched on n_spin: n_spin=1 uses the
-!>        single-spin apply_liouvillian_to_drho_spin (keeps the RIRS path, bit-identical to the
-!>        closed-shell baseline); n_spin=2 uses the AO-RI array apply_liouvillian_to_drho.
+!>        splits singlet/triplet). The matvec is apply_liouvillian_to_drho for every n_spin.
 !>        Eigenvalues go to stdout (RTBSE|) and to the LIOUVILLIAN_EIG .dat file. Detached from
 !>        RK4 state. Called from the dispatcher when tda_active=.TRUE.
 !> \param rtbse_env RT-BSE environment with TDA diagnostic scratch already allocated.
@@ -1695,14 +1574,7 @@ CONTAINS
                                        b - rtbse_env%first_active_mo + 1, &
                                        CMPLX(1.0_dp, 0.0_dp, kind=dp))
 
-               ! n_spin=1 keeps the single-spin matvec (RIRS-capable, bit-identical baseline);
-               ! n_spin=2 is AO-RI-only (Phase-D guard) -> cross-spin array matvec.
-               IF (rtbse_env%n_spin == 1) THEN
-                  CALL apply_liouvillian_to_drho_spin(rtbse_env, rtbse_env%drho_probe(1), &
-                                                      rtbse_env%L_drho(1), 1)
-               ELSE
-                  CALL apply_liouvillian_to_drho(rtbse_env, rtbse_env%drho_probe, rtbse_env%L_drho)
-               END IF
+               CALL apply_liouvillian_to_drho(rtbse_env, rtbse_env%drho_probe, rtbse_env%L_drho)
 
                ! Stack each output spin's OV response into the joint column.
                DO sigma_out = 1, rtbse_env%n_spin
@@ -1773,9 +1645,8 @@ CONTAINS
 !>        response -> A, VO response -> -B^* (recovered by sign-flip + conjugation). One joint
 !>        Furche reduction follows: (A-B)>0 gate (independent cp_cfm_heevd), (A-B)^{1/2} via
 !>        cp_cfm_power, C = (A-B)^{1/2}(A+B)(A-B)^{1/2}, cp_cfm_heevd, Ω_n = √(C). The
-!>        matvec is dispatched on n_spin: n_spin=1 -> apply_liouvillian_to_drho_spin (RIRS-capable,
-!>        bit-identical to the closed-shell baseline); n_spin=2 -> the AO-RI cross-spin array
-!>        apply_liouvillian_to_drho. For n_spin=1 the routine reduces to the single-block path.
+!>        matvec is apply_liouvillian_to_drho for every n_spin. For n_spin=1 the routine reduces
+!>        to the single-block path.
 !>        Output: a single joint spectrum (stdout RTBSE| + LIOUVILLIAN_EIG .dat). All eigenvalues
 !>        are retained, including optically dark triplet modes (the kernel-correctness gate).
 !> \param rtbse_env RT-BSE environment with ABBA diagnostic scratch allocated.
@@ -1836,7 +1707,7 @@ CONTAINS
       ! Assemble joint A and B. Probe on spin sigma_probe, OV pair (j,b) -> joint column
       ! k_col = off(sigma_probe)+k_local (column-major k_local, as TDA). Each output spin's
       ! OV response -> A rows [off(sigma_out)+1 ..]; VO response -> B rows (TRANSPOSE to OV
-      ! layout), recovered as -B^* below. The n_spin=2 array matvec produces the full OV+VO
+      ! layout), recovered as -B^* below. The array matvec produces the full OV+VO
       ! readout (add_K_MO_to_L_drho .NOT.tda_active branch); one cross-spin Hartree fills
       ! both A^{s,s'} and B^{s,s'} Coulomb; SX stays spin-diagonal.
       DO sigma_probe = 1, rtbse_env%n_spin
@@ -1854,12 +1725,7 @@ CONTAINS
                                        b - rtbse_env%first_active_mo + 1, &
                                        CMPLX(1.0_dp, 0.0_dp, kind=dp))
 
-               IF (rtbse_env%n_spin == 1) THEN
-                  CALL apply_liouvillian_to_drho_spin(rtbse_env, rtbse_env%drho_probe(1), &
-                                                      rtbse_env%L_drho(1), 1)
-               ELSE
-                  CALL apply_liouvillian_to_drho(rtbse_env, rtbse_env%drho_probe, rtbse_env%L_drho)
-               END IF
+               CALL apply_liouvillian_to_drho(rtbse_env, rtbse_env%drho_probe, rtbse_env%L_drho)
 
                DO sigma_out = 1, rtbse_env%n_spin
                   ALLOCATE (ov_block(n_act_occ(sigma_out), n_act_virt(sigma_out)))
