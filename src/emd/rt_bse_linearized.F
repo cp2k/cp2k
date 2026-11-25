@@ -87,7 +87,7 @@ MODULE rt_bse_linearized
         check_restart_eps_consistency, check_restart_files_before_scf, output_field, &
         output_moments, output_mos_contravariant, output_restart_linearized, &
         print_rk4_timestep_info, read_restart_C, read_restart_density, read_restart_info, &
-        read_restart_trace
+        read_restart_trace, restart_step_count
    USE rt_bse_ri_rs,                    ONLY: compute_hartree_ri_rs,&
                                               compute_hartree_ri_rs_complex,&
                                               compute_hartree_ri_rs_from_diag_complex,&
@@ -442,8 +442,9 @@ CONTAINS
             ! Continuation: dt is frozen in the trace, so inherit it and only rescale the step count
             ! to the requested window. Recomputing dt from the (longer) window would desync the trace
             ! time-grid.
+            n_steps_new = restart_step_count(rtbse_env%sim_nsteps, rtbse_env%sim_dt, &
+                                             rtbse_env%sim_dt_restart)
             rtbse_env%sim_dt = rtbse_env%sim_dt_restart
-            n_steps_new = MAX(1, NINT(total_time/rtbse_env%sim_dt))
             rtbse_env%sim_nsteps = n_steps_new
             sim_dt_as = rtbse_env%sim_dt*seconds*1e18_dp
             WRITE (hint_msg, '(A,F16.4,A,I0,A)') &

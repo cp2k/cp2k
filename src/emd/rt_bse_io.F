@@ -82,6 +82,7 @@ MODULE rt_bse_io
              read_restart_density, &
              read_restart_C, &
              check_restart_eps_consistency, &
+             restart_step_count, &
              print_etrs_info_header, &
              print_etrs_info, &
              print_timestep_info, &
@@ -896,7 +897,7 @@ CONTAINS
       ! with ENFORCE_MAX_DT, initialize_timestep keeps the window STEPS*TIMESTEP at the stored step
       n_steps = n_steps_input
       IF (enforce_max_dt .AND. dt_file > 0.0_dp .AND. dt_input > 0.0_dp) THEN
-         n_steps = MAX(1, NINT(REAL(MAX(0, n_steps_input), dp)*dt_input/dt_file))
+         n_steps = restart_step_count(n_steps_input, dt_input, dt_file)
       END IF
       IF (sim_start >= n_steps) THEN
          CALL cp_abort(__LOCATION__, &
@@ -928,6 +929,24 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE check_restart_files_before_scf
+! **************************************************************************************************
+!> \brief The step count of a continuation under ENFORCE_MAX_DT, which keeps the input window
+!>        STEPS*TIMESTEP at the stored time step: n = max(1, nint(max(0, STEPS)*TIMESTEP/dt_file)),
+!>        the product taken before the division, so the pre-SCF check and initialize_timestep
+!>        obtain the same integer.
+!> \param n_steps_input STEPS of the input
+!> \param dt_input TIMESTEP of the input, in atomic units
+!> \param dt_file time step stored by the run being continued, in atomic units, positive
+!> \return the number of steps of the continuation, at least 1
+!> \author Maximilian Graml (11.26)
+! **************************************************************************************************
+   PURE FUNCTION restart_step_count(n_steps_input, dt_input, dt_file) RESULT(n_steps)
+      INTEGER, INTENT(IN)                                :: n_steps_input
+      REAL(KIND=dp), INTENT(IN)                          :: dt_input, dt_file
+      INTEGER                                            :: n_steps
+
+      n_steps = MAX(1, NINT(REAL(MAX(0, n_steps_input), dp)*dt_input/dt_file))
+   END FUNCTION restart_step_count
 ! **************************************************************************************************
 !> \brief Early phase of the restart read: the starting step index from the .info file, the original
 !>        run's dt peeked from the RESTART.trace header (so ENFORCE_MAX_DT can inherit it), and an
