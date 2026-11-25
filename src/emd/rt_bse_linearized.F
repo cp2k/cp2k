@@ -162,7 +162,8 @@ CONTAINS
          CALL read_restart_info(rtbse_env)
       END IF
 
-      CALL initialize_maximum_timestep(rtbse_env)
+      CALL initialize_frequency_window(rtbse_env)
+      CALL initialize_timestep(rtbse_env)
 
       ! the FT traces hold one entry per step, so they wait until ENFORCE_MAX_DT has fixed STEPS
       ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), &
@@ -293,23 +294,21 @@ CONTAINS
    END SUBROUTINE run_propagation_linearized_bse
 
 ! **************************************************************************************************
-!> \brief Computes the analytic RK4 stability bound t* = 2√2 / Ω_max (a.u.) from the largest active
-!>        GW/KS gap, and (TDA + first-peak) the rotating-frame shift Ω_0 = ε^ai_min.
-!>        Writes the timestep diagnostics to stdout; optionally rewrites TIMESTEP/STEPS under
-!>        ENFORCE_MAX_DT; on restart it inherits the original dt from the trace and only rescales STEPS.
+!> \brief Sets the frequency window the propagation must resolve: Ω_max = max_p ε_p - min_p ε_p over
+!>        the active MOs of all spins, or, with TDA_SHIFT_TO_FIRST_PEAK, the rotating-frame shift
+!>        Ω_0 = ε^ai_min = min_a ε_a - max_i ε_i and Ω_max = ε^ai_max - ε^ai_min over the active OV
+!>        pairs, with the shift diagnostics on stdout.
 !> \param rtbse_env Entry point - rtbse environment
+!> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE initialize_maximum_timestep(rtbse_env)
+   SUBROUTINE initialize_frequency_window(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_maximum_timestep'
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_frequency_window'
 
-      CHARACTER(len=256)                                 :: hint_msg
-      INTEGER                                            :: handle, i_first, i_last, ispin, &
-                                                            n_steps_new, n_steps_old
+      INTEGER                                            :: handle, i_first, i_last, ispin
       REAL(kind=dp) :: eps_max_ai, eps_min_ai, eps_occ_max, eps_occ_min, eps_virt_max, &
-         eps_virt_min, eps_window_max, eps_window_min, grace_factor, omega_max, sim_dt_as, &
-         total_time
+         eps_virt_min, eps_window_max, eps_window_min, omega_max
       REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
       CALL timeset(routineN, handle)
@@ -386,9 +385,31 @@ CONTAINS
 
       rtbse_env%omega_max = omega_max
 
-      IF (omega_max > 0.0_dp) THEN
+      CALL timestop(handle)
+   END SUBROUTINE initialize_frequency_window
+
+! **************************************************************************************************
+!> \brief Sets the time step: the analytic RK4 stability bound t* = 2√2 / Ω_max (a.u.) from the
+!>        window of initialize_frequency_window, and under ENFORCE_MAX_DT the TIMESTEP and STEPS
+!>        that cover the input window STEPS*TIMESTEP within t*/g (grace factor g = 1 for TDA, 4
+!>        without); on restart it inherits the original dt from the trace and only rescales STEPS.
+!> \param rtbse_env Entry point - rtbse environment, with omega_max set
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE initialize_timestep(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_timestep'
+
+      CHARACTER(len=256)                                 :: hint_msg
+      INTEGER                                            :: handle, n_steps_new, n_steps_old
+      REAL(kind=dp)                                      :: grace_factor, sim_dt_as, total_time
+
+      CALL timeset(routineN, handle)
+
+      IF (rtbse_env%omega_max > 0.0_dp) THEN
          ! t* = 2√2 / Ω_max  (a.u.; imaginary-axis RK4 bound |R(iy)| ≤ 1 at y = 2√2)
-         rtbse_env%maximum_timestep = 2.0_dp*SQRT(2.0_dp)/omega_max
+         rtbse_env%maximum_timestep = 2.0_dp*SQRT(2.0_dp)/rtbse_env%omega_max
       ELSE
          CALL cp_abort(__LOCATION__, &
                        "Error in estimating maximum timestep: largest KS/GW gap is "// &
@@ -445,7 +466,7 @@ CONTAINS
       END IF
 
       CALL timestop(handle)
-   END SUBROUTINE initialize_maximum_timestep
+   END SUBROUTINE initialize_timestep
 
 ! **************************************************************************************************
 !> \brief Prints the linRTBSE run header to stdout: active-MO window (first/last/count) and the
