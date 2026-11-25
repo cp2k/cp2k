@@ -267,6 +267,9 @@ MODULE rt_bse_types
       ! fm_struct_mo_active. Only allocated when linearized=.TRUE..
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: hartree_curr_ao => NULL()
+      ! Summed AO kernel Σ^SEX + g V^H of one spin and RK4 stage (fm_ks struct, as sigma_SEX_ao),
+      ! rewritten before its one AO-to-MO transform.
+      TYPE(cp_cfm_type)                                         :: kernel_ao = cp_cfm_type()
       ! Shared AO Hartree buffers for every shell and kernel: rho_total_ao_scratch (fm_s struct,
       ! matches rho_ao_scratch for the spin sum); hartree_total_ao = V_H[sum] (fm_ks struct,
       ! matches sigma_SEX_ao as the Hartree output).
@@ -750,6 +753,8 @@ CONTAINS
             CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, kind=dp))
             CALL cp_fm_set_all(rtbse_env%hartree_curr_ao(i), 0.0_dp)
          END DO
+         CALL cp_cfm_create(rtbse_env%kernel_ao, bs_env%fm_ks_Gamma(1)%matrix_struct)
+         CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
          ! mo_active x mo_active real workspace pair for MO-side intermediates
          NULLIFY (rtbse_env%real_workspace_mo)
          ALLOCATE (rtbse_env%real_workspace_mo(2))
@@ -912,6 +917,7 @@ CONTAINS
       ! Release linearized-only AO scratches and MO-side workspaces
       IF (ASSOCIATED(rtbse_env%rho_ao_scratch)) CALL cp_cfm_release_pa1(rtbse_env%rho_ao_scratch)
       IF (ASSOCIATED(rtbse_env%sigma_SEX_ao)) CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
+      IF (rtbse_env%linearized) CALL cp_cfm_release(rtbse_env%kernel_ao)
       IF (ASSOCIATED(rtbse_env%hartree_curr_ao)) CALL cp_fm_release(rtbse_env%hartree_curr_ao)
       IF (ASSOCIATED(rtbse_env%real_workspace_mo)) CALL cp_fm_release(rtbse_env%real_workspace_mo)
       IF (ASSOCIATED(rtbse_env%ao_mo_workspace)) CALL cp_fm_release(rtbse_env%ao_mo_workspace)

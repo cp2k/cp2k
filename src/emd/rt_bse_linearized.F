@@ -1272,54 +1272,29 @@ CONTAINS
          ! No field
          rtbse_env%field(:) = 0.0_dp
       END IF
-      IF (.NOT. rtbse_env%tda_active) THEN
-         ! ===== ABBA: consume the prebuilt per-spin SEX (sigma_SEX_ao(σ)) and shared bare Hartree
-         ! (hartree_total_ao). (f_n-f_m) zeros OO/VV and sets OV/VO signs.  Closed shell uses full-ρ
-         ! input (no mask, reference subtracted via ham_reference); open shell uses OV+VO mask. =====
-         IF (use_sex) THEN
-            ! Σ^SX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]
-            CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), &
-                                                  rtbse_env%sigma_SEX(ispin), ispin)
-            CALL apply_kernel_readout(rtbse_env, rtbse_env%sigma_SEX(ispin), ispin, tda_completion=.FALSE.)
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%sigma_SEX(ispin))
-         END IF
-         IF (use_hartree) THEN
-            ! Builder emits bare V_H (no spin_degeneracy); fold g here (post-occ-factor).
-            CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%hartree_total_ao, &
-                                                  rtbse_env%ham_workspace(1), ispin)
-            CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, tda_completion=.FALSE.)
-            CALL cp_cfm_scale(CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
-         END IF
+      ! Kernel of the prebuilt per-spin SEX (sigma_SEX_ao(σ)) and shared bare Hartree
+      ! (hartree_total_ao), summed in AO before one transform: K_µν = Σ^SEX_µν + g V^H_µν, with
+      ! g = spin_degeneracy applied here only. Closed-shell ABBA takes full-ρ input (reference
+      ! subtracted via ham_reference), open-shell ABBA OV+VO, TDA OV.
+      IF (use_sex) THEN
+         CALL cp_cfm_to_cfm(rtbse_env%sigma_SEX_ao(ispin), rtbse_env%kernel_ao)
       ELSE
-         ! ----- TDA: drop B-coupling. Consume the OV-input kernels prebuilt by build_shared_sex and
-         ! build_shared_hartree; apply_kernel_readout completes each OV result with its conjugate
-         ! transpose on VO and applies (f_n - f_m). -----
-
-         ! SEX: AO->MO and readout, stashed (assembled after Hartree).
-         IF (use_sex) THEN
-            CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), &
-                                                  rtbse_env%sigma_SEX(ispin), ispin)
-            CALL apply_kernel_readout(rtbse_env, rtbse_env%sigma_SEX(ispin), ispin, tda_completion=.TRUE.)
-         END IF
-
-         ! Hartree: hartree_total_ao is bare (no spin_degeneracy); fold g here (post-readout).
-         IF (use_hartree) THEN
-            CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%hartree_total_ao, &
-                                                  rtbse_env%ham_workspace(1), ispin)
-            CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, tda_completion=.TRUE.)
-            CALL cp_cfm_scale(CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
-         END IF
-
-         IF (use_sex) THEN
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                      CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%sigma_SEX(ispin))
-         END IF
-
+         CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      END IF
+      IF (use_hartree) THEN
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%kernel_ao, &
+                                   CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), &
+                                   rtbse_env%hartree_total_ao)
+      END IF
+      ! K_mn = sum_µν C_µm K_µν C_νn; the readout applies (f_n - f_m), which zeros OO/VV, and in TDA
+      ! (B-coupling dropped) first completes the OV result with its conjugate transpose on VO.
+      CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%kernel_ao, &
+                                            rtbse_env%ham_workspace(1), ispin)
+      CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, &
+                                tda_completion=rtbse_env%tda_active)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
+                                CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
+      IF (rtbse_env%tda_active) THEN
          ! Restore rho_ao_scratch to the AO image of the current full rho, so any
          ! post-routine consumer (output_mos) sees the same invariant.
          CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rho, rtbse_env%rho_ao_scratch(ispin), ispin)
