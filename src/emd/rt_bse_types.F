@@ -251,9 +251,8 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: sigma_COH => NULL(), &
                                                                    hartree_curr => NULL()
-      ! AO-sized scratch buffers used in the linearized RT-BSE path so that the MO-sized
-      ! sigma_SEX/hartree_curr matrices above can be allocated on
-      ! fm_struct_mo_active. Only allocated when linearized=.TRUE..
+      ! AO-sized SEX and Hartree buffers of the linearized RT-BSE kernels; the MO-sized sigma_SEX and
+      ! hartree_curr above serve full RT-BSE only. Only allocated when linearized=.TRUE..
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
       TYPE(cp_fm_type)                                          :: hartree_curr_ao = cp_fm_type()
       ! Summed AO kernel Σ^SEX + g V^H of one spin (fm_s struct, as sigma_SEX_ao), rewritten by
@@ -555,41 +554,28 @@ CONTAINS
       ! Create the matrices and workspaces for ETRS propagation
       NULLIFY (rtbse_env%rho_new)
       NULLIFY (rtbse_env%rho_new_last)
-      NULLIFY (rtbse_env%rho_orig)
       ALLOCATE (rtbse_env%rho_new(rtbse_env%n_spin))
       ALLOCATE (rtbse_env%rho_new_last(rtbse_env%n_spin))
-      ALLOCATE (rtbse_env%rho_orig(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%rho_new(i), mo_struct)
          CALL cp_cfm_set_all(rtbse_env%rho_new(i), CMPLX(0.0, 0.0, kind=dp))
          CALL cp_cfm_create(rtbse_env%rho_new_last(i), mo_struct)
          CALL cp_cfm_set_all(rtbse_env%rho_new_last(i), CMPLX(0.0, 0.0, kind=dp))
-         CALL cp_cfm_create(rtbse_env%rho_orig(i), mo_struct)
       END DO
 
-      ! Allocate self-energy parts and dynamic Hartree potential.
-      ! In linearized RT-BSE these matrices hold the MO-active-sized result of the
-      ! AO->MO transform; the AO-sized buffer is allocated as sigma_*_ao below.
-      NULLIFY (rtbse_env%hartree_curr)
-      NULLIFY (rtbse_env%sigma_SEX)
-      ALLOCATE (rtbse_env%hartree_curr(rtbse_env%n_spin))
-      ALLOCATE (rtbse_env%sigma_SEX(rtbse_env%n_spin))
-      DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_create(rtbse_env%sigma_SEX(i), mo_struct)
-         CALL cp_fm_create(rtbse_env%hartree_curr(i), mo_struct)
-         CALL cp_cfm_set_all(rtbse_env%sigma_SEX(i), CMPLX(0.0, 0.0, kind=dp))
-         CALL cp_fm_set_all(rtbse_env%hartree_curr(i), 0.0_dp)
-      END DO
-
-      ! The inverse and complex overlap, the reference and effective Hamiltonians, the ETRS midpoint
-      ! density, the Coulomb hole and the FT traces serve only the full propagator
+      ! The inverse and complex overlap, the reference density and Hamiltonian, the effective
+      ! Hamiltonian, the ETRS midpoint density, the SEX, Coulomb-hole and Hartree matrices and the
+      ! FT traces serve only the full propagator
       IF (.NOT. rtbse_env%linearized) THEN
          CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
          NULLIFY (rtbse_env%ham_reference)
+         NULLIFY (rtbse_env%rho_orig)
          ALLOCATE (rtbse_env%ham_reference(rtbse_env%n_spin))
+         ALLOCATE (rtbse_env%rho_orig(rtbse_env%n_spin))
          DO i = 1, rtbse_env%n_spin
             CALL cp_cfm_create(rtbse_env%ham_reference(i), mo_struct)
+            CALL cp_cfm_create(rtbse_env%rho_orig(i), mo_struct)
          END DO
          NULLIFY (rtbse_env%ham_effective)
          NULLIFY (rtbse_env%rho_M)
@@ -602,10 +588,18 @@ CONTAINS
             CALL cp_cfm_set_all(rtbse_env%rho_M(i), CMPLX(0.0, 0.0, kind=dp))
          END DO
          NULLIFY (rtbse_env%sigma_COH)
+         NULLIFY (rtbse_env%sigma_SEX)
+         NULLIFY (rtbse_env%hartree_curr)
          ALLOCATE (rtbse_env%sigma_COH(rtbse_env%n_spin))
+         ALLOCATE (rtbse_env%sigma_SEX(rtbse_env%n_spin))
+         ALLOCATE (rtbse_env%hartree_curr(rtbse_env%n_spin))
          DO i = 1, rtbse_env%n_spin
             CALL cp_fm_create(rtbse_env%sigma_COH(i), mo_struct)
             CALL cp_fm_set_all(rtbse_env%sigma_COH(i), 0.0_dp)
+            CALL cp_cfm_create(rtbse_env%sigma_SEX(i), mo_struct)
+            CALL cp_cfm_set_all(rtbse_env%sigma_SEX(i), CMPLX(0.0, 0.0, kind=dp))
+            CALL cp_fm_create(rtbse_env%hartree_curr(i), mo_struct)
+            CALL cp_fm_set_all(rtbse_env%hartree_curr(i), 0.0_dp)
          END DO
          ! Workspace for FT - includes (in principle) the zeroth step and the extra last step; the
          ! linearized driver allocates it once AUTO_TIMESTEP has fixed the step count

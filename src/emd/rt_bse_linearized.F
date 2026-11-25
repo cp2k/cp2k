@@ -189,7 +189,7 @@ CONTAINS
       CALL get_qs_env(rtbse_env%qs_env, matrix_s=matrix_s)
       CALL copy_dbcsr_to_fm(matrix_s(1)%matrix, rtbse_env%S_fm)
 
-      !  - populates the fresh SCF density matrix rho^0 (and the rho_orig reference for delta rho)
+      !  - populates the fresh SCF density matrix rho^0
       CALL initialize_density_matrix(rtbse_env)
 
       ! Restart phase 2: overwrite rho from the lab-frame restart files, bridge into this run's MO
@@ -687,8 +687,8 @@ CONTAINS
    END SUBROUTINE initialize_moments
 
 ! **************************************************************************************************
-!> \brief Initial MO density ρ^0_mn = f_m δ_mn (f_m = 1 on active occupied, 0 on virtual), copied to
-!>        rho_orig as the reference of every Δρ = ρ - ρ^0. Imaginary part zero.
+!> \brief Initial MO density ρ^0_mn = f_m δ_mn (f_m = 1 on active occupied, 0 on virtual) into rho.
+!>        Imaginary part zero.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26) - adapted to the linearized active-MO path
@@ -726,11 +726,8 @@ CONTAINS
          END DO
          ! Sets imaginary part to zero
          CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), mtarget=rtbse_env%rho(i))
-         ! Save ρ^0, the reference of every Δρ
-         CALL cp_cfm_to_cfm(rtbse_env%rho(i), rtbse_env%rho_orig(i))
       END DO
-      ! rho_orig stays the SCF reference for delta rho; a restart overwrites only rho, downstream in
-      ! the driver (read_restart_density + apply_restart_basis_bridge + rotate_rho_phase).
+      ! a restart overwrites rho later in the driver (read_restart_density, apply_restart_basis_bridge)
 
       CALL timestop(handle)
    END SUBROUTINE initialize_density_matrix
