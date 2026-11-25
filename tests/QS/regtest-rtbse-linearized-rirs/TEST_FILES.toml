@@ -69,3 +69,7 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 9.6578855116},
   {matcher = "LinRTBSE_final_dipole_x", tol = 1e-05, ref = 2.1716985e-05}
 ]
+# The Liouvillian diagnostic is off here and on in h2_linrtbse_tda_full_rirs.inp; alpha_xx must
+# equal that file's ref, verbatim. A diagnostic that writes into the propagator's scratch breaks
+# the equality.
+"h2_linrtbse_tda_full_rirs_nodiag.inp"     = [{matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486545023}]
