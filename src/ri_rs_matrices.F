@@ -65,9 +65,12 @@ CONTAINS
 !> \param msg_elem_limit maximum number of elements per DBCSR message
 !> \param unit_nr output unit
 !> \param periodic_images select neighbouring-image summation for Gamma
+!> \param cutoff_radius_w0 W0 truncation radius of the linearized RT-BSE (bohr), read from
+!>        DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0; a positive value builds the centroids
 ! **************************************************************************************************
    SUBROUTINE atomic_basis_at_grid_point(ri_rs, basis_set_AO, matrix_template, &
-                                         para_env, eps_filter, msg_elem_limit, unit_nr, periodic_images)
+                                         para_env, eps_filter, msg_elem_limit, unit_nr, periodic_images, &
+                                         cutoff_radius_w0)
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_template
@@ -76,6 +79,7 @@ CONTAINS
       INTEGER(KIND=int_8), INTENT(IN)                    :: msg_elem_limit
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN)                                :: periodic_images
+      REAL(KIND=dp), INTENT(IN)                          :: cutoff_radius_w0
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'atomic_basis_at_grid_point'
       INTEGER, PARAMETER                                 :: grid_panel_size = 4096
@@ -140,7 +144,7 @@ CONTAINS
             WRITE (unit_nr, '(T2,A,T71,I12)') 'RI-RS grid row-blocks of ϕ_μ(r_l)', num_grid_chunks
             WRITE (unit_nr, '(T2,A,T69,I12)') 'RI-RS grid points per block (max)', bs_eff
          END IF
-         IF (ri_rs%cutoff_radius_v_w > 0.0_dp .OR. ri_rs%cutoff_radius_w0 > 0.0_dp) THEN
+         IF (ri_rs%cutoff_radius_v_w > 0.0_dp .OR. cutoff_radius_w0 > 0.0_dp) THEN
             IF (ALLOCATED(ri_rs%chunk_centroids)) DEALLOCATE (ri_rs%chunk_centroids)
             ALLOCATE (ri_rs%chunk_centroids(3, num_grid_chunks))
             DO i_blk = 1, num_grid_chunks

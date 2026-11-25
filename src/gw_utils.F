@@ -280,13 +280,8 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      TYPE(section_vals_type), POINTER                   :: input, rtbse_sec
-
-      NULLIFY (input, rtbse_sec)
       CALL get_qs_env(qs_env, atomic_kind_set=bs_env%ri_rs%atomic_kind_set, &
-                      cell=bs_env%ri_rs%cell, particle_set=bs_env%ri_rs%particle_set, input=input)
-      rtbse_sec => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%RTBSE")
-      CALL section_vals_val_get(rtbse_sec, "CUTOFF_RADIUS_W0", r_val=bs_env%ri_rs%cutoff_radius_w0)
+                      cell=bs_env%ri_rs%cell, particle_set=bs_env%ri_rs%particle_set)
 
    END SUBROUTINE get_parameters_from_qs_env
 
