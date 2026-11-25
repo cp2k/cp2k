@@ -822,7 +822,7 @@ CONTAINS
             NULLIFY (rtbse_env%eigenvalues_liouvillian)
             ALLOCATE (rtbse_env%eigenvalues_liouvillian(n_ov_joint))
             rtbse_env%eigenvalues_liouvillian = 0.0_dp
-            ! ABBA-only Furche-reduction scratch (A, B, A-B->sqrt, A+B).
+            ! ABBA-only Furche-reduction scratch (A, B, A-B then its Cholesky factor, A+B then C).
             IF (.NOT. rtbse_env%tda_active) THEN
                CALL cp_cfm_create(rtbse_env%A_mat, rtbse_env%fm_struct_ov_pairs)
                CALL cp_cfm_create(rtbse_env%B_mat, rtbse_env%fm_struct_ov_pairs)

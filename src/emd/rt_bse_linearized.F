@@ -1725,8 +1725,6 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%DIAGNOSE_LIOUVILLIAN_EIG needs it "// &
                        "positive, DFT%REAL_TIME_PROPAGATION%RTBSE%TDA does not use B")
       END IF
-      ! The factor U is the upper triangle of AmB_scratch; its strict lower part keeps A-B values,
-      ! which the triangular multiplies below never read (uplo 'U').
 
       ! Each |U_II|^2 is a Schur complement of A-B, so min_I |U_II|^2 >= smallest eigenvalue of A-B
       ALLOCATE (chol_pivot(n_ov_joint))
@@ -1739,6 +1737,7 @@ CONTAINS
       DEALLOCATE (chol_pivot)
 
       ! In place on ApB_scratch: T_IL = sum_K U_IK (A+B)_KL, then C_IJ = sum_L T_IL conj(U_JL)
+      ! uplo 'U': the multiplies read only U, not the A-B left in the strict lower part
       CALL cp_cfm_triangular_multiply(rtbse_env%AmB_scratch, rtbse_env%ApB_scratch, side='L', &
                                       transa_tr='N', uplo_tr='U')
       CALL cp_cfm_triangular_multiply(rtbse_env%AmB_scratch, rtbse_env%ApB_scratch, side='R', &
