@@ -109,8 +109,8 @@ CONTAINS
       rtbse_env%V_aux_built = .TRUE.
 
       IF (rtbse_env%bs_env%unit_nr > 0) THEN
-         WRITE (rtbse_env%bs_env%unit_nr, '(T2,A,T57,A,F7.1,A)') &
-            'Precomputed RT-BSE RI-RS V_aux kernel,', ' Execution time', &
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T57,A,F7.1,A)') &
+            ' RTBSE| Precomputed RT-BSE RI-RS V_aux kernel,', ' Execution time', &
             m_walltime() - t1, ' s'
          WRITE (rtbse_env%bs_env%unit_nr, '(A)') ' '
       END IF
@@ -210,21 +210,26 @@ CONTAINS
 
       rtbse_env%W0_grid_built = .TRUE.
 
-      ! Occupancy is a storage statistic with no magnitude, so pair it with the retained Frobenius
-      ! weight -- the two together are the x-axis of a CUTOFF_RADIUS_W0 convergence scan. Both
-      ! reduce over all ranks; occupancy saturates at 1.000 and says nothing about magnitude.
-      occ_w0 = dbcsr_get_occupation(rtbse_env%mat_W0_grid)
-      fnorm_w0 = dbcsr_frobenius_norm(rtbse_env%mat_W0_grid)
+      IF (use_cutoff_w0) THEN
+         ! Occupancy is a storage statistic with no magnitude, so pair it with the retained
+         ! Frobenius weight -- the two together are the x-axis of a CUTOFF_RADIUS_W0 convergence
+         ! scan. Both reduce over all ranks; occupancy saturates at 1.000 and says nothing about
+         ! magnitude.
+         occ_w0 = dbcsr_get_occupation(rtbse_env%mat_W0_grid)
+         fnorm_w0 = dbcsr_frobenius_norm(rtbse_env%mat_W0_grid)
+         IF (rtbse_env%bs_env%unit_nr > 0) THEN
+            WRITE (rtbse_env%bs_env%unit_nr, '(A,T67,F14.4)') &
+               ' RTBSE| W0 cutoff radius [angstrom]', rtbse_env%cutoff_radius_w0*angstrom
+            WRITE (rtbse_env%bs_env%unit_nr, '(A,T67,F14.6)') &
+               ' RTBSE| W0 retained block fraction', occ_w0
+            WRITE (rtbse_env%bs_env%unit_nr, '(A,T59,ES22.8)') &
+               ' RTBSE| W0 retained Frobenius norm', fnorm_w0
+         END IF
+      END IF
 
       IF (rtbse_env%bs_env%unit_nr > 0) THEN
-         WRITE (rtbse_env%bs_env%unit_nr, '(T2,A,T67,F14.4)') &
-            'W0CUT| Cutoff radius, negative = off [angstrom]', rtbse_env%cutoff_radius_w0*angstrom
-         WRITE (rtbse_env%bs_env%unit_nr, '(T2,A,T67,F14.6)') &
-            'W0CUT| Retained block fraction', occ_w0
-         WRITE (rtbse_env%bs_env%unit_nr, '(T2,A,T59,ES22.8)') &
-            'W0CUT| Retained Frobenius norm', fnorm_w0
-         WRITE (rtbse_env%bs_env%unit_nr, '(T2,A,T57,A,F7.1,A)') &
-            'Precomputed RT-BSE RI-RS W0_grid kernel,', ' Execution time', &
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T57,A,F7.1,A)') &
+            ' RTBSE| Precomputed RT-BSE RI-RS W0_grid kernel,', ' Execution time', &
             m_walltime() - t1, ' s'
          WRITE (rtbse_env%bs_env%unit_nr, '(A)') ' '
       END IF
