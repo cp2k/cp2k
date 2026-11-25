@@ -184,8 +184,8 @@ MODULE rt_bse_types
       ! get_ov_layout) and diagonalizes A (TDA) or the Furche reduction of A and B (ABBA);
       ! print_liouvillian_spectrum prints the result. Run once, no propagation impact.
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
-      ! Whether to enforce max_dt within stability region of rk4
-      LOGICAL                                                   :: enforce_max_dt = .FALSE.
+      ! AUTO_TIMESTEP: rewrite TIMESTEP and STEPS to fit the RK4 stability bound
+      LOGICAL                                                   :: auto_timestep = .FALSE.
       ! Owned fm structures sized to the active MO window. Equal to the full n_ao x n_ao
       ! when no truncation is active.
       TYPE(cp_fm_struct_type), POINTER                          :: fm_struct_mo_active => NULL()
@@ -219,7 +219,7 @@ MODULE rt_bse_types
       REAL(kind=dp)                                             :: sim_time = 0.0_dp, &
                                                                    sim_dt = 0.1_dp, &
                                                                    ! Original-run dt from the trace header on restart (< 0 when not
-                                                                   ! a restart); ENFORCE_MAX_DT reuses it instead of recomputing dt
+                                                                   ! a restart); AUTO_TIMESTEP reuses it instead of recomputing dt
                                                                    sim_dt_restart = -1.0_dp, &
                                                                    maximum_timestep = -1.0_dp, &
                                                                    omega_max = -1.0_dp, &
@@ -421,8 +421,8 @@ CONTAINS
                                 l_val=rtbse_env%tda_active)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK", &
                                 l_val=rtbse_env%tda_shift_to_first_peak)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%ENFORCE_MAX_DT", &
-                                l_val=rtbse_env%enforce_max_dt)
+      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP", &
+                                l_val=rtbse_env%auto_timestep)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_HARTREE", &
                                 l_val=rtbse_env%debug_disable_hartree)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_SEX", &
@@ -441,7 +441,7 @@ CONTAINS
       IF (.NOT. rtbse_env%linearized) THEN
          rtbse_env%rtbse_energy_cutoff_occ = -1.0_dp
          rtbse_env%rtbse_energy_cutoff_empty = -1.0_dp
-         rtbse_env%enforce_max_dt = .FALSE.
+         rtbse_env%auto_timestep = .FALSE.
          rtbse_env%debug_disable_hartree = .FALSE.
          rtbse_env%debug_disable_sex = .FALSE.
          rtbse_env%tda_shift_to_first_peak = .FALSE.
@@ -611,7 +611,7 @@ CONTAINS
             CALL cp_fm_set_all(rtbse_env%sigma_COH(i), 0.0_dp)
          END DO
          ! Workspace for FT - includes (in principle) the zeroth step and the extra last step; the
-         ! linearized driver allocates it once ENFORCE_MAX_DT has fixed the step count
+         ! linearized driver allocates it once AUTO_TIMESTEP has fixed the step count
          NULLIFY (rtbse_env%moments_trace)
          ! TODO : Unite the number of steps with TD-DFT
          ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), source=z_zero)

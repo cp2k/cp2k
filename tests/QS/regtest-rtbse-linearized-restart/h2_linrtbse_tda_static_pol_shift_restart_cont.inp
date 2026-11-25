@@ -4,7 +4,7 @@
 &END GLOBAL
 
 ! Continues h2_linrtbse_tda_static_pol_shift_restart.inp: INITIAL_WFN RT_RESTART
-! resumes at its step 10, at the same TIMESTEP (no ENFORCE_MAX_DT), and runs to
+! resumes at its step 10, at the same TIMESTEP (no AUTO_TIMESTEP), and runs to
 ! step 20 in the rotating frame of TDA_SHIFT_TO_FIRST_PEAK. The matchers pin the
 ! restart step, the excitation energies, the shift and alpha(0).
 &MOTION

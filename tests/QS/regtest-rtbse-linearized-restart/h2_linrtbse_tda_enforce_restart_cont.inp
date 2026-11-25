@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ENFORCE_MAX_DT + restart (cont): 3x window; ENFORCE inherits the trace dt and only rescales STEPS.
+! AUTO_TIMESTEP + restart (cont): 3x window; AUTO_TIMESTEP inherits the trace dt and only rescales STEPS.
 &MOTION
   &MD
     ENSEMBLE NVE
@@ -46,8 +46,8 @@
         &END RESTART
       &END PRINT
       &RTBSE
+        AUTO_TIMESTEP T
         DIAGNOSE_LIOUVILLIAN_EIG T
-        ENFORCE_MAX_DT T
         LRRTBSE T
         TDA T
       &END RTBSE

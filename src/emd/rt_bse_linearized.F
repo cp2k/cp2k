@@ -156,7 +156,7 @@ CONTAINS
       CALL create_rtbse_env(rtbse_env, force_env, linearized=.TRUE.)
 
       ! Restart phase 1a: read sim_start + the original run's dt (from the trace header) BEFORE
-      ! ENFORCE_MAX_DT, so the continuation inherits that dt instead of a window-dependent one.
+      ! AUTO_TIMESTEP, so the continuation inherits that dt instead of a window-dependent one.
       IF (restart_found) THEN
          CALL read_restart_info(rtbse_env)
       END IF
@@ -164,13 +164,13 @@ CONTAINS
       CALL initialize_frequency_window(rtbse_env)
       CALL initialize_timestep(rtbse_env)
 
-      ! the FT traces hold one entry per step, so they wait until ENFORCE_MAX_DT has fixed STEPS
+      ! the FT traces hold one entry per step, so they wait until AUTO_TIMESTEP has fixed STEPS
       ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), &
                 source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
       ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
       ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
 
-      ! Restart phase 1b: load the trace prefix now that ENFORCE_MAX_DT has sized the trace arrays.
+      ! Restart phase 1b: load the trace prefix now that AUTO_TIMESTEP has sized the trace arrays.
       IF (restart_found) THEN
          CALL read_restart_trace(rtbse_env)
       END IF
@@ -226,7 +226,7 @@ CONTAINS
       END IF
 
       ! Setup the time based on the starting step
-      ! dt equals the continued run's: enforced before the SCF, or inherited under ENFORCE_MAX_DT
+      ! dt equals the continued run's: enforced before the SCF, or inherited under AUTO_TIMESTEP
       rtbse_env%sim_time = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
       NULLIFY (rho_lab)
       ! Output 0 time moments and field
@@ -394,7 +394,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Sets the time step: the analytic RK4 stability bound t* = 2√2 / Ω_max (a.u.) from the
-!>        window of initialize_frequency_window, and under ENFORCE_MAX_DT the TIMESTEP and STEPS
+!>        window of initialize_frequency_window, and under AUTO_TIMESTEP the TIMESTEP and STEPS
 !>        that cover the input window STEPS*TIMESTEP within t*/g (grace factor g = 1 for TDA, 4
 !>        without); on restart it inherits the original dt from the trace and only rescales STEPS.
 !> \param rtbse_env Entry point - rtbse environment, with omega_max set
@@ -423,13 +423,14 @@ CONTAINS
 
       IF (rtbse_env%sim_dt <= 0.0_dp) THEN
          CALL cp_abort(__LOCATION__, &
-                       "TIMESTEP must be positive for linearized RT-BSE. Use RTBSE%ENFORCE_MAX_DT "// &
-                       "with a positive TIMESTEP to automatically rewrite TIMESTEP and STEPS.")
+                       "TIMESTEP must be positive for linearized RT-BSE. Use "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP with a positive TIMESTEP to "// &
+                       "automatically rewrite TIMESTEP and STEPS.")
       END IF
 
       n_steps_old = MAX(0, rtbse_env%sim_nsteps)
 
-      IF (rtbse_env%enforce_max_dt) THEN
+      IF (rtbse_env%auto_timestep) THEN
          total_time = REAL(n_steps_old, dp)*rtbse_env%sim_dt
          ! ABBA needs a grace factor of 4
          IF (rtbse_env%tda_active) THEN
@@ -448,14 +449,14 @@ CONTAINS
             rtbse_env%sim_nsteps = n_steps_new
             sim_dt_as = rtbse_env%sim_dt*seconds*1e18_dp
             WRITE (hint_msg, '(A,F16.4,A,I0,A)') &
-               'ENFORCE_MAX_DT on restart: inheriting original TIMESTEP ', sim_dt_as, &
+               'AUTO_TIMESTEP on restart: inheriting original TIMESTEP ', sim_dt_as, &
                ' as and setting STEPS to ', n_steps_new, '.'
             CALL cp_hint(__LOCATION__, TRIM(hint_msg))
             ! The inherited dt was stable in the original run; warn only if this run's stability
             ! window shrank below it (e.g. the recomputed GW eigenvalues shifted the gap).
             IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor) THEN
                CALL cp_warn(__LOCATION__, &
-                            "ENFORCE_MAX_DT restart: inherited dt exceeds this run's stability "// &
+                            "AUTO_TIMESTEP restart: inherited dt exceeds this run's stability "// &
                             "limit - the recomputed Hamiltonian may make the propagation unstable.")
             END IF
          ELSE
@@ -464,7 +465,7 @@ CONTAINS
             rtbse_env%sim_nsteps = n_steps_new
             sim_dt_as = rtbse_env%sim_dt*seconds*1e18_dp
             WRITE (hint_msg, '(A,F16.4,A,I0,A)') &
-               'ENFORCE_MAX_DT enabled. Resetting TIMESTEP to ', sim_dt_as, &
+               'AUTO_TIMESTEP enabled. Resetting TIMESTEP to ', sim_dt_as, &
                ' as and STEPS to ', n_steps_new, '.'
             CALL cp_hint(__LOCATION__, TRIM(hint_msg))
          END IF

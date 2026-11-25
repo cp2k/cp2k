@@ -772,7 +772,7 @@ CONTAINS
       INTEGER :: handle, i_file, i_missing, i_spin, info_unit, ios, n_ao_file, n_basis_file, n_eps, &
                  n_files, n_missing, n_records, n_spin, n_spin_file, n_steps, n_steps_input, record_index, &
                  sim_start, trace_unit, version
-      LOGICAL                                            :: enforce_max_dt
+      LOGICAL                                            :: auto_timestep
       REAL(kind=dp)                                      :: dt_file, dt_input, kick_scale_file, &
                                                             time_record
       REAL(kind=dp), DIMENSION(3)                        :: kick_dir_file
@@ -876,13 +876,13 @@ CONTAINS
       md_section => section_vals_get_subs_vals(force_env%root_section, "MOTION%MD")
       CALL section_vals_val_get(md_section, "TIMESTEP", r_val=dt_input)
       CALL section_vals_val_get(md_section, "STEPS", i_val=n_steps_input)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%ENFORCE_MAX_DT", l_val=enforce_max_dt)
-      ! ENFORCE_MAX_DT inherits the stored time step instead
-      IF (.NOT. enforce_max_dt .AND. ABS(dt_file - dt_input) > 1.0e-12_dp*MAX(1.0_dp, ABS(dt_input))) THEN
+      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP", l_val=auto_timestep)
+      ! AUTO_TIMESTEP inherits the stored time step instead
+      IF (.NOT. auto_timestep .AND. ABS(dt_file - dt_input) > 1.0e-12_dp*MAX(1.0_dp, ABS(dt_input))) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: MOTION%MD%TIMESTEP differs from the run being continued; set it to "// &
                        TRIM(ADJUSTL(cp_to_string(dt_file*femtoseconds, '(ES20.12)')))//" fs, or enable "// &
-                       "DFT%REAL_TIME_PROPAGATION%RTBSE%ENFORCE_MAX_DT to inherit it")
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP to inherit it")
       END IF
       IF (MAXVAL(ABS(kick_dir_file - REAL(dft_control%rtp_control%delta_pulse_direction, dp))) > 1.0e-12_dp .OR. &
           ABS(kick_scale_file - dft_control%rtp_control%delta_pulse_scale) > 1.0e-12_dp) THEN
@@ -894,9 +894,9 @@ CONTAINS
                        TRIM(ADJUSTL(cp_to_string(NINT(kick_dir_file(3)))))//" and DELTA_PULSE_SCALE to "// &
                        TRIM(ADJUSTL(cp_to_string(kick_scale_file, '(ES20.12)')))//", the stored values")
       END IF
-      ! with ENFORCE_MAX_DT, initialize_timestep keeps the window STEPS*TIMESTEP at the stored step
+      ! with AUTO_TIMESTEP, initialize_timestep keeps the window STEPS*TIMESTEP at the stored step
       n_steps = n_steps_input
-      IF (enforce_max_dt .AND. dt_file > 0.0_dp .AND. dt_input > 0.0_dp) THEN
+      IF (auto_timestep .AND. dt_file > 0.0_dp .AND. dt_input > 0.0_dp) THEN
          n_steps = restart_step_count(n_steps_input, dt_input, dt_file)
       END IF
       IF (sim_start >= n_steps) THEN
@@ -904,7 +904,7 @@ CONTAINS
                        "RT_RESTART: the restart step is not below MOTION%MD%STEPS: the restart files hold step "// &
                        TRIM(ADJUSTL(cp_to_string(sim_start)))//", and this run ends after "// &
                        TRIM(ADJUSTL(cp_to_string(n_steps)))//" steps (MOTION%MD%STEPS, or under "// &
-                       "ENFORCE_MAX_DT the window STEPS*TIMESTEP in stored time steps); raise MOTION%MD%STEPS")
+                       "AUTO_TIMESTEP the window STEPS*TIMESTEP in stored time steps); raise MOTION%MD%STEPS")
       END IF
 
       ! the continuation reloads records 1 to sim_start + 1, each read with the reader's item list
@@ -930,7 +930,7 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE check_restart_files_before_scf
 ! **************************************************************************************************
-!> \brief The step count of a continuation under ENFORCE_MAX_DT, which keeps the input window
+!> \brief The step count of a continuation under AUTO_TIMESTEP, which keeps the input window
 !>        STEPS*TIMESTEP at the stored time step: n = max(1, nint(max(0, STEPS)*TIMESTEP/dt_file)),
 !>        the product taken before the division, so the pre-SCF check and initialize_timestep
 !>        obtain the same integer.
@@ -949,7 +949,7 @@ CONTAINS
    END FUNCTION restart_step_count
 ! **************************************************************************************************
 !> \brief Early phase of the restart read: the starting step index from the .info file, the original
-!>        run's dt peeked from the RESTART.trace header (so ENFORCE_MAX_DT can inherit it), and an
+!>        run's dt peeked from the RESTART.trace header (so AUTO_TIMESTEP can inherit it), and an
 !>        SCF_GUESS hygiene check. Runs BEFORE initialize_timestep; the trace prefix records
 !>        are loaded separately by read_restart_trace once the trace arrays are sized.
 !> \param rtbse_env RT-BSE environment
@@ -980,7 +980,7 @@ CONTAINS
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
          rtbse_env%sim_start, ", delta kick NOT applied"
 
-      ! the original run's dt, which ENFORCE_MAX_DT inherits rather than recompute a window-dependent dt
+      ! the original run's dt, which AUTO_TIMESTEP inherits rather than recompute a window-dependent dt
       save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
       CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=trace_unit)

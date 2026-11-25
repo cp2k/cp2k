@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA with TDA_SHIFT_TO_FIRST_PEAK and ENFORCE_MAX_DT: ENFORCE_MAX_DT rewrites
+! TDA with TDA_SHIFT_TO_FIRST_PEAK and AUTO_TIMESTEP: AUTO_TIMESTEP rewrites
 ! TIMESTEP and STEPS so that the window STEPS*TIMESTEP is covered within the
 ! RK4 bound of the rotating frame. The matchers pin the TDA excitation energies
 ! of DIAGNOSE_LIOUVILLIAN_EIG, the first-peak shift and alpha(0) at that dt.
@@ -46,8 +46,8 @@
         &END RESTART
       &END PRINT
       &RTBSE
+        AUTO_TIMESTEP T
         DIAGNOSE_LIOUVILLIAN_EIG T
-        ENFORCE_MAX_DT T
         LRRTBSE T
         TDA T
         TDA_SHIFT_TO_FIRST_PEAK T

@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ENFORCE_MAX_DT + restart (dump): rewrites TIMESTEP/STEPS to the max-stable dt, dumps the trace.
+! AUTO_TIMESTEP + restart (dump): rewrites TIMESTEP/STEPS to the max-stable dt, dumps the trace.
 &MOTION
   &MD
     ENSEMBLE NVE
@@ -46,8 +46,8 @@
         &END RESTART
       &END PRINT
       &RTBSE
+        AUTO_TIMESTEP T
         DIAGNOSE_LIOUVILLIAN_EIG T
-        ENFORCE_MAX_DT T
         LRRTBSE T
         TDA T
       &END RTBSE
