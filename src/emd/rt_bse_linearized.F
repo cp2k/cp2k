@@ -906,13 +906,12 @@ CONTAINS
       ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. use_rirs_kernel) THEN
          IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-            ! W(w=0) is built by the GW step only under its RTBSE rtp_method gate; reaching this
-            ! consumer without it means gate and consumer disagree. The HF branch below needs no W.
+            ! no input reaches this: read_rtp_section refuses &RTBSE TDDFT with LINEARIZED_BSE_PROPAGATION
             IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
                CALL cp_abort(__LOCATION__, &
-                             "RT-BSE AO-RI kernel needs the screened interaction W(w=0), which the "// &
-                             "GW step did not build. Select the RT-BSE propagator with '&RTBSE' or "// &
-                             "'&RTBSE RTBSE', not '&RTBSE TDDFT'.")
+                             "Linearized RT-BSE with DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL_RI AO needs "// &
+                             "the screened interaction W(omega=0) of PROPERTIES%BANDSTRUCTURE%GW, which "// &
+                             "was not built; this is an internal inconsistency, please report it")
             END IF
             ! In a non-HF calculation, copy the actual correlation part of the interaction
             CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, rtbse_env%w_dbcsr)

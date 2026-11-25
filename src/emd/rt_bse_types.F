@@ -389,8 +389,9 @@ CONTAINS
       IF (rtbse_env%n_spin > 1 .AND. .NOT. rtbse_env%linearized) THEN
          CALL cp_abort(__LOCATION__, &
                        "Open-shell (n_spin>1) RT-BSE is only implemented and tested for the "// &
-                       "linearized propagation. Set DFT%REAL_TIME_PROPAGATION%RTBSE%LRRTBSE "// &
-                       ".TRUE.; the full (non-linearized) open-shell RT-BSE path is untested.")
+                       "linearized propagation. Set "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.; the full "// &
+                       "(non-linearized) open-shell RT-BSE path is untested.")
       END IF
       ! Number of atomic orbitals
       rtbse_env%n_ao = bs_env%n_ao
@@ -1009,17 +1010,19 @@ CONTAINS
          ! requiring a healthy SCF gap keeps the inversion test from firing on a genuine metal
          IF (gap < -eps_qp_gap .AND. gap_scf > eps_qp_gap) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RTBSE: G0W0 gap of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))// &
-                          " is negative ("//TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
+                          "RTBSE: the quasiparticle gap of PROPERTIES%BANDSTRUCTURE%GW for spin "// &
+                          TRIM(ADJUSTL(cp_to_string(ispin)))//" is negative ("// &
+                          TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
                           " eV): propagating an inverted spectrum is meaningless. Check the GW "// &
-                          "numerical parameters, or use RTBSE_HAMILTONIAN KS.")
+                          "numerical parameters, or set "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS")
          ELSE IF (ABS(gap) > max_qp_gap) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RTBSE: G0W0 gap of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))// &
-                          " is implausibly large ("// &
-                          TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))//" eV): the GW step "// &
-                          "has likely diverged. Check the GW numerical parameters, or use "// &
-                          "RTBSE_HAMILTONIAN KS.")
+                          "RTBSE: the quasiparticle gap of PROPERTIES%BANDSTRUCTURE%GW for spin "// &
+                          TRIM(ADJUSTL(cp_to_string(ispin)))//" is implausibly large ("// &
+                          TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
+                          " eV): the GW step has likely diverged. Check the GW numerical parameters, "// &
+                          "or set DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS")
          END IF
       END DO
 
