@@ -4,7 +4,7 @@
 &END GLOBAL
 
 ! ABBA linRTBSE on KS energies with the AO-RI kernel, whose SEX term is then the bare V (no W).
-! Pins the Liouvillian peaks, alpha(0) and the final x dipole after 60 steps of 2.5 as.
+! Pins the Liouvillian peaks, alpha(0) and the x dipole response after 60 steps of 2.5 as.
 &MOTION
   &MD
     ENSEMBLE NVE

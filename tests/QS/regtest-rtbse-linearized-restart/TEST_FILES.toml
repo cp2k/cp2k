@@ -72,7 +72,6 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 7.002208507},
   {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 7}
 ]
-#EOF
 "h2_linrtbse_abba_rirs_restart.inp"                 = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 16.8474},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.16840015277}
@@ -82,3 +81,4 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.62960811868},
   {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 10}
 ]
+#EOF

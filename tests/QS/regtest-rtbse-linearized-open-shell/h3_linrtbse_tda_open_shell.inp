@@ -5,8 +5,8 @@
 
 ! Linear H3 doublet (LSD, MULTIPLICITY 2), TDA AO-RI linRTBSE on GW energies. With
 ! ENERGY_CUTOFF_EMPTY 20 eV the two spins have different active windows; the run warns and uses
-! the combined window. The final x dipole is the last MOMENTS_TRACE_RE line, spin B's, the
-! minority spin.
+! the combined window. The x dipole response is spin B's (last minus t = 0 trace
+! line), the minority spin.
 &MOTION
   &MD
     ENSEMBLE NVE

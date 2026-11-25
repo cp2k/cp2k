@@ -4,7 +4,7 @@
 &END GLOBAL
 
 ! TDA linRTBSE on KS energies with KERNEL_RI RS, whose SEX term keeps the screened W of the GW step.
-! Pins the Liouvillian peaks, alpha(0) and the final x dipole after 60 steps of 2.5 as.
+! Pins the Liouvillian peaks, alpha(0) and the x dipole response after 60 steps of 2.5 as.
 &MOTION
   &MD
     ENSEMBLE NVE

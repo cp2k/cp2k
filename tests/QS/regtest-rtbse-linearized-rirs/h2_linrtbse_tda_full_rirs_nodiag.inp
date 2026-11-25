@@ -4,7 +4,7 @@
 &END GLOBAL
 
 ! Full RI-RS TDA with the Liouvillian diagnostic off (DIAGNOSE_LIOUVILLIAN_EIG F), the production
-! setting: alpha(0) must equal that of h2_linrtbse_tda_full_rirs.inp, which runs the diagnostic.
+! setting: alpha(0) matches that of h2_linrtbse_tda_full_rirs.inp, which runs the diagnostic.
 &MOTION
   &MD
     ENSEMBLE NVE

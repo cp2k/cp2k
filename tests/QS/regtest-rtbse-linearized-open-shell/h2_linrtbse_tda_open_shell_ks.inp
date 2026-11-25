@@ -4,8 +4,8 @@
 &END GLOBAL
 
 ! Forced-LSD singlet H2, TDA linRTBSE on KS energies with the AO-RI kernel (SEX term: the bare V).
-! Pins the joint Liouvillian peaks, alpha(0) of spin A and TOT, and the final x dipole. That dipole
-! is the last MOMENTS_TRACE_RE line, spin B's, equal to spin A's in this singlet.
+! Pins the joint Liouvillian peaks, alpha(0) of spin A and TOT, and the x dipole response. That
+! response is spin B's (last minus t = 0 trace line), equal to spin A's in this singlet.
 &MOTION
   &MD
     ENSEMBLE NVE
