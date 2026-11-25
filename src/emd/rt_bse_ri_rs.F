@@ -62,12 +62,10 @@ MODULE rt_bse_ri_rs
 
    PUBLIC :: rt_bse_ri_rs_ensure_V_grid, &
              rt_bse_ri_rs_ensure_W0_grid, &
-             compute_sigma_ri_rs, &
              compute_sigma_ri_rs_complex, &
              compute_hartree_ri_rs, &
              compute_hartree_ri_rs_complex, &
-             compute_hartree_ri_rs_from_diag, &
-             hartree_potential_from_diag_ri_rs
+             compute_hartree_ri_rs_from_diag
 
 CONTAINS
 
@@ -78,7 +76,7 @@ CONTAINS
 !>          v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'
 !>        Needed by RT-BSE RI-RS Hartree.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
-!> \param qs_env ...
+!> \param qs_env Quickstep environment, for the RI-RS grid and the RI 2c integrals
 ! **************************************************************************************************
    SUBROUTINE rt_bse_ri_rs_ensure_V_grid(rtbse_env, qs_env)
 
@@ -121,14 +119,14 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Build W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q (statically screened W on the grid).
-!>        Needed by RT-BSE RI-RS SEX/COH. Reuses rtbse_env%bs_env%fm_W_MIC_freq_zero, which must
+!>        Needed by RT-BSE RI-RS SEX. Reuses rtbse_env%bs_env%fm_W_MIC_freq_zero, which must
 !>        already hold M^-1 W^c(ω=0) M^-1 (built by either GW path under the BSE rtp_method gate).
 !>        W^0 enters only through the Hadamard ρ^grid ∘ W^0 -- its elements are needed, so it is
 !>        the one persistent grid×grid object of the kernel layer.
 !>        RTBSE%CUTOFF_RADIUS_W0 > 0 keeps only block pairs whose grid centroids lie within that
 !>        radius; the per-step ρ^grid inherits the pattern, so both grid×grid objects shrink.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
-!> \param qs_env ...
+!> \param qs_env Quickstep environment, for the RI-RS grid and the RI 2c integrals
 ! **************************************************************************************************
    SUBROUTINE rt_bse_ri_rs_ensure_W0_grid(rtbse_env, qs_env)
 
@@ -179,8 +177,7 @@ CONTAINS
                         dbcsr_type_no_symmetry, blk_grid, blk_grid)
 
       ! CUTOFF_RADIUS_W0: pre-seed only the in-radius block pairs, then let retain_sparsity confine
-      ! the contraction to them. Gate on the value, never on ALLOCATED alone -- .AND. does not
-      ! short-circuit in Fortran.
+      ! the contraction to them. Gate on the value: the GW's own grid cutoff builds the centroids too.
       use_cutoff_w0 = rtbse_env%cutoff_radius_w0 > 0.0_dp
 
       IF (use_cutoff_w0) THEN
@@ -191,8 +188,9 @@ CONTAINS
          CALL reserve_blocks_within_radius(rtbse_env%mat_W0_grid, &
                                            rtbse_env%bs_env%ri_rs%chunk_centroids, &
                                            rtbse_env%cutoff_radius_w0)
-         ! TODO: eps_filter is INERT here -- DBCSR skips multrec_filtering whenever
-         ! keep_sparsity is set (dbcsr_mm_multrec.F: "IF (use_eps .AND. .NOT. keep_sparsity)").
+         ! TODO: eps_filter is inert in the second multiply of dbcsr_contract_ABA -- DBCSR skips
+         ! multrec_filtering whenever keep_sparsity is set (dbcsr_mm_multrec.F: "IF (use_eps .AND.
+         ! .NOT. keep_sparsity)") -- while the first still filters Z (V + W^c) at eps_filter.
          ! So a radius wider than the cell equals the uncut build only while eps_filter prunes
          ! nothing on W0, which holds for every system measured so far but is not guaranteed.
          CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
@@ -241,13 +239,13 @@ CONTAINS
 !>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no
 !>        factorized application exists (unlike the Hartree V_ll'). Real input, real output;
-!>        used for COH (input S^-1) and the init reference (ρ^0); dynamic Δρ goes through the
-!>        complex variant. Mirrors the AO-RI get_sigma(rtbse_env, sigma_fm, prefactor, rho_fm) API.
+!>        the Re/Im worker of compute_sigma_ri_rs_complex, its only caller.
+!>        Mirrors the AO-RI get_sigma(rtbse_env, sigma_fm, prefactor, rho_fm) API.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param sigma_AO_fm result, AO x AO
 !> \param prefactor scaling applied to the final result
 !> \param rho_AO_fm input density-like matrix, AO x AO
-!> \param grid_diag_accum ...
+!> \param grid_diag_accum optional: accumulate diag(ρ^grid) = n_l (bare; for the Hartree reuse)
 ! **************************************************************************************************
    SUBROUTINE compute_sigma_ri_rs(rtbse_env, sigma_AO_fm, prefactor, rho_AO_fm, &
                                   grid_diag_accum)
@@ -302,9 +300,8 @@ CONTAINS
 
       ! Harvest n_l = diag(ρ^grid) BEFORE the in-place Hadamard destroys it; the Hartree reuses it
       ! (compute_hartree_ri_rs_from_diag) instead of rebuilding φρφ^T. Bare accumulate (caller
-      ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and spin_degeneracy is
-      ! applied to the V_H OUTPUT (post-filter, bit-identical) -- never to the diagonal, which would
-      ! shift the stage-3 eps_filter cut (coarse-filter sensitivity).
+      ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and the consumer
+      ! applies spin_degeneracy to the V_H output, as on the AO-RI path.
       IF (PRESENT(grid_diag_accum)) THEN
          n_grid = SIZE(grid_diag_accum)
          ALLOCATE (diag_local(n_grid))
@@ -321,7 +318,7 @@ CONTAINS
 
       ! Σ_µν = sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
       CALL dbcsr_create(matrix_Sigma_AO, template=matrix_rho_AO)
-      ! Unfiltered for self-adjointness (see the forward projection above; PERF note there).
+      ! Unfiltered for self-adjointness, as the forward projection above.
       CALL dbcsr_contract_ABA("T", "N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
                               matrix_Sigma_AO, 0.0_dp)
 
@@ -338,8 +335,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Complex-input AO SEX via Re/Im split: the kernel is real, so complex linearity holds as
-!>        Σ[Δρ] = Σ[Re Δρ] + i Σ[Im Δρ].  Required for non-Hermitian Δρ inputs
-!>        (TDA OV-only / ABBA OV+VO).
+!>        Σ[Δρ] = Σ[Re Δρ] + i Σ[Im Δρ].  Required for any Δρ with an imaginary part,
+!>        Hermitian (ABBA OV+VO) or not (TDA OV-only).
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param sigma_AO_cfm result, AO x AO (complex)
 !> \param prefactor scaling applied to the final result
@@ -442,8 +439,8 @@ CONTAINS
                         dbcsr_type_no_symmetry, blk_grid, blk_grid)
       ! No eps_filter: a Δρ-dependent diagonal-block drop zeroes n_l inconsistently between OV
       ! pairs and breaks Hartree self-adjointness (L non-Hermitian).
-      ! PERF(rirs-selfadjoint): this full grid×grid is built only for its diagonal n_l; a
-      ! diagonal-only build would avoid it. NOT YET APPLIED, needs a perf test.
+      ! TODO: this full grid×grid is built only for its diagonal n_l; a diagonal-only build would
+      ! avoid it, once a performance test confirms the gain.
       CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
                               matrix_rho_grid, 0.0_dp)
       n_vec = 0.0_dp
@@ -633,7 +630,7 @@ CONTAINS
 !> \param matrix distributed dbcsr matrix (may be rectangular)
 !> \param vec_in full input vector, replicated on all ranks (column length, or row length if transposed)
 !> \param vec_out full output vector, replicated on all ranks (zeroed on entry; sum-reduced on exit)
-!> \param para_env ...
+!> \param para_env parallel environment of matrix, over which vec_out is sum-reduced
 !> \param transposed if .TRUE. compute vec_out = matrix^T * vec_in
 ! **************************************************************************************************
    SUBROUTINE dbcsr_matvec_replicated(matrix, vec_in, vec_out, para_env, transposed)
