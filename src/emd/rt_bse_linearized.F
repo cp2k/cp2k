@@ -1064,12 +1064,15 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Builds each spin's screened exchange of its input density (an RK4 stage or a diagnostic
-!>        probe): Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ] into sigma_SEX_ao(isp),
-!>        with ρ the AO image of rho_stage(isp) under mask_mode, staged in rho_ao_scratch(isp).
+!>        probe) into sigma_SEX_ao(isp), with ρ the AO image of rho_stage(isp) under mask_mode,
+!>        staged in rho_ao_scratch(isp).
+!>        AO-RI: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ].
+!>        RI-RS: Σ^SEX_λσ = -sum_ll' φ_λ(r_l) [ρ^grid ∘ W^0]_ll' φ_σ(r_l'),
+!>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l').
 !>        mask_mode selects the source-density convention (OV / OV+VO / full-ρ). On RI-RS with SEX
-!>        and Hartree on, it sums the grid density n_l = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l) over spins
-!>        for build_shared_hartree: Re(n_l) into hartree_diag_re, for non-Hermitian input Im(n_l)
-!>        into hartree_diag_im. With SEX off (debug_disable_sex) only the staging runs.
+!>        and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
+!>        build_shared_hartree: Re(n_l) into hartree_diag_re, for non-Hermitian input Im(n_l) into
+!>        hartree_diag_im. With SEX off (debug_disable_sex) only the staging runs.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
 !> \param mask_mode Input-convention selector: kernel_input_ov / kernel_input_ovvo / kernel_input_full
@@ -1090,8 +1093,8 @@ CONTAINS
       CALL timeset(routineN, handle)
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
-      ! Im channel iff the masked input is non-Hermitian (OV only). For Hermitian input (OV+VO
-      ! or full ρ) Im(ρ) is antisymmetric and Coulomb factors are symmetric, so V_H[Im] ≡ 0.
+      ! Im channel iff the input is non-Hermitian. For Hermitian input Im(ρ) is antisymmetric and
+      ! the Coulomb factors are symmetric, so V_H[Im] ≡ 0.
       harvest_im = .NOT. input_hermitian
 
       ! Pre-zero the RI-RS spin-summed grid-diagonal accumulators (the SEX harvest target).
@@ -1145,7 +1148,8 @@ CONTAINS
 !>        antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
 !>        With Hartree off (debug_disable_hartree) it writes nothing.
 !> \param rtbse_env RT-BSE environment
-!> \param input_hermitian Whether the staged density is Hermitian; .FALSE. adds the Im channel
+!> \param input_hermitian The input_hermitian build_shared_sex got for this density (.FALSE. adds
+!>        the Im channel): on RI-RS with SEX on, that channel reads the hartree_diag_im it harvested
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE build_shared_hartree(rtbse_env, input_hermitian)
