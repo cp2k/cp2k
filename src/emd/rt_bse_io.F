@@ -362,7 +362,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Prints the current field components into a file provided by input
 !> \param rtbse_env Entry point - gwbse environment
-!> \param rtp_section RTP input section
+!> \param append_opt .FALSE. writes the column header before the record; absent or .TRUE. appends
+!>        the record alone
 ! **************************************************************************************************
    SUBROUTINE output_field(rtbse_env, append_opt)
       TYPE(rtbse_env_type)                               :: rtbse_env
@@ -373,7 +374,7 @@ CONTAINS
 
       ! Figure out whether we are appending or not, true by default
       append = .TRUE.
-      IF (PRESENT(append_opt)) append = .FALSE.
+      IF (PRESENT(append_opt)) append = append_opt
 
       ! First, write the current field to memory
       ! Need the absolute index

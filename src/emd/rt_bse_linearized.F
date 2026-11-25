@@ -223,7 +223,7 @@ CONTAINS
       NULLIFY (rho_lab)
       ! Output 0 time moments and field
       IF (.NOT. rtbse_env%restart_extracted) THEN
-         CALL output_field(rtbse_env)
+         CALL output_field(rtbse_env, append_opt=.FALSE.)
          CALL build_rho_lab(rtbse_env, rtbse_env%rho, rtbse_env%sim_time, rho_lab)
          CALL output_moments(rtbse_env, rho_lab)
       END IF
