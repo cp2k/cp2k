@@ -718,14 +718,17 @@ CONTAINS
       ALLOCATE (rtbse_env%exp_eigvals(rtbse_env%n_ao))
       rtbse_env%exp_eigvals(:) = CMPLX(0.0, 0.0, kind=dp)
 
-      ! Workspace for FT - includes (in principle) the zeroth step and the extra last step
-      NULLIFY (rtbse_env%moments_trace)
-      ! TODO : Unite the number of steps with TD-DFT
-      ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), source=z_zero)
-      NULLIFY (rtbse_env%field_trace)
-      ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=z_zero)
-      NULLIFY (rtbse_env%time_trace)
-      ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
+      ! Workspace for FT - includes (in principle) the zeroth step and the extra last step; the
+      ! linearized driver allocates it once ENFORCE_MAX_DT has fixed the step count
+      IF (.NOT. rtbse_env%linearized) THEN
+         NULLIFY (rtbse_env%moments_trace)
+         ! TODO : Unite the number of steps with TD-DFT
+         ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), source=z_zero)
+         NULLIFY (rtbse_env%field_trace)
+         ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=z_zero)
+         NULLIFY (rtbse_env%time_trace)
+         ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
+      END IF
 
       ! Allocate self-energy parts and dynamic Hartree potential.
       ! In linearized RT-BSE these matrices hold the MO-active-sized result of the

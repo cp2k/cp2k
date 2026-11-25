@@ -164,6 +164,12 @@ CONTAINS
 
       CALL initialize_maximum_timestep(rtbse_env)
 
+      ! the FT traces hold one entry per step, so they wait until ENFORCE_MAX_DT has fixed STEPS
+      ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), &
+                source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
+
       ! Restart phase 1b: load the trace prefix now that ENFORCE_MAX_DT has sized the trace arrays.
       IF (restart_found) THEN
          CALL read_restart_trace(rtbse_env)
@@ -437,38 +443,8 @@ CONTAINS
          END IF
       END IF
 
-      IF (rtbse_env%sim_nsteps /= n_steps_old) THEN
-         CALL reallocate_ft_traces(rtbse_env)
-      END IF
-
       CALL timestop(handle)
    END SUBROUTINE initialize_maximum_timestep
-
-! **************************************************************************************************
-!> \brief Reallocate FT trace buffers after ENFORCE_MAX_DT rewrites the step count.
-!> \param rtbse_env Entry point - rtbse environment
-! **************************************************************************************************
-   SUBROUTINE reallocate_ft_traces(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-
-      CHARACTER(len=*), PARAMETER :: routineN = 'reallocate_ft_traces'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      IF (ASSOCIATED(rtbse_env%moments_trace)) DEALLOCATE (rtbse_env%moments_trace)
-      IF (ASSOCIATED(rtbse_env%field_trace)) DEALLOCATE (rtbse_env%field_trace)
-      IF (ASSOCIATED(rtbse_env%time_trace)) DEALLOCATE (rtbse_env%time_trace)
-
-      ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), &
-                source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
-      ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), &
-                source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
-      ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
-
-      CALL timestop(handle)
-   END SUBROUTINE reallocate_ft_traces
 
 ! **************************************************************************************************
 !> \brief Prints the linRTBSE run header to stdout: active-MO window (first/last/count) and the
