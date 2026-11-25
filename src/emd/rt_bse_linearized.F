@@ -2071,57 +2071,6 @@ CONTAINS
    END SUBROUTINE mask_mo_block_ovvo
 
 ! **************************************************************************************************
-!> \brief Mask an MO-active fm: keep either OV or VO block, zero everything else.
-!> \param rtbse_env RT-BSE environment
-!> \param fm MO-active fm to mask in place
-!> \param i_spin Spin index
-!> \param keep_OV .TRUE. keeps the (occ row, virt col) block; .FALSE. keeps (virt row, occ col)
-! **************************************************************************************************
-   SUBROUTINE mask_mo_block_fm(rtbse_env, fm, i_spin, keep_OV)
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_fm_type)                                   :: fm
-      INTEGER, INTENT(IN)                                :: i_spin
-      LOGICAL, INTENT(IN)                                :: keep_OV
-
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mask_mo_block_fm'
-
-      INTEGER                                            :: handle, i_global, i_global_mo, i_local, &
-                                                            j_global, j_global_mo, j_local, n_occ, &
-                                                            ncol_local, nrow_local, shift
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      LOGICAL                                            :: keep
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: local_data
-
-      CALL timeset(routineN, handle)
-
-      n_occ = rtbse_env%n_occ(i_spin)
-      shift = rtbse_env%first_active_mo - 1
-
-      CALL cp_fm_get_info(matrix=fm, &
-                          nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
-
-      local_data => fm%local_data
-
-      DO i_local = 1, nrow_local
-         i_global = row_indices(i_local)
-         i_global_mo = i_global + shift
-         DO j_local = 1, ncol_local
-            j_global = col_indices(j_local)
-            j_global_mo = j_global + shift
-            IF (keep_OV) THEN
-               keep = (i_global_mo <= n_occ .AND. j_global_mo > n_occ)
-            ELSE
-               keep = (i_global_mo > n_occ .AND. j_global_mo <= n_occ)
-            END IF
-            IF (.NOT. keep) local_data(i_local, j_local) = 0.0_dp
-         END DO
-      END DO
-
-      CALL timestop(handle)
-   END SUBROUTINE mask_mo_block_fm
-
-! **************************************************************************************************
 !> \brief Multiply a MO-active cfm rho by the TDA symmetric-shift rotation:
 !>        rho_OV *= exp(i * phase),  rho_VO *= exp(-i * phase).
 !>        OO/VV blocks are left untouched. For direction='to_lab' pass phase = -Ω_0*t;
