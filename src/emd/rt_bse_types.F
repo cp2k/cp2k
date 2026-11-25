@@ -267,8 +267,8 @@ MODULE rt_bse_types
       ! fm_struct_mo_active. Only allocated when linearized=.TRUE..
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX_ao => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: hartree_curr_ao => NULL()
-      ! Summed AO kernel Σ^SEX + g V^H of one spin and RK4 stage (fm_ks struct, as sigma_SEX_ao),
-      ! rewritten before its one AO-to-MO transform.
+      ! Summed AO kernel Σ^SEX + g V^H of one spin (fm_ks struct, as sigma_SEX_ao), rewritten by
+      ! apply_liouvillian before its one AO-to-MO transform.
       TYPE(cp_cfm_type)                                         :: kernel_ao = cp_cfm_type()
       ! Shared AO Hartree buffers for every shell and kernel: rho_total_ao_scratch (fm_s struct,
       ! matches rho_ao_scratch for the spin sum); hartree_total_ao = V_H[sum] (fm_ks struct,

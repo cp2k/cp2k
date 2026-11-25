@@ -948,8 +948,10 @@ CONTAINS
    END SUBROUTINE initialize_sex_selfenergy
 
 ! **************************************************************************************************
-!> \brief Propagates the density one timestep by RK4 for ∂_t ρ = f(t,ρ) =
-!>        -i( Δε Δρ + (f_n - f_m) V_Hartree(Δρ) + ΔΣ(Δρ) ); see body for the 4-stage scheme.
+!> \brief Propagates the density one timestep by RK4 for
+!>        ∂_t ρ = f(t,ρ) = -i( ham_reference + L(ρ) ),
+!>        L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ], K = Σ^SEX + g V^H; see body for the
+!>        4-stage scheme.
 !>        Spin loop is inner to each stage (cross-spin Hartree coupling).
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho_start Initial density matrix
@@ -966,15 +968,14 @@ CONTAINS
       CALL timeset(routineN, handle)
       ! RK4 follows the typical scheme
       ! d/dt ρ = f(t, ρ)
-      ! f(t,ρ) = -i( Δε Δρ + (f_n-f_m) V_Hartree(Δρ) + ΔΣ(Δρ) )
+      ! f(t,ρ) = -i( ham_reference + L(ρ) ), L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ]
       ! i.e. RK4 reads
       ! k_1 = f(t, ρ_start)
       ! k_2 = f(t + dt/2, ρ_start + dt/2 * k_1)
       ! k_3 = f(t + dt/2, ρ_start + dt/2 * k_2)
       ! k_4 = f(t + dt, ρ_start + dt * k_3)
       ! ρ_end = ρ_start + dt/6 * (k_1 + 2*k_2 + 2*k_3 + k_4)
-      ! Note that the effective Hamiltonian needs to be updated for each evaluation of f,
-      ! as it depends on the density matrix at the respective time
+      ! The kernels K depend on the stage density, so each evaluation of f rebuilds them.
 
       ! Spin loop is INNER to each RK4 stage (inside do_rk4_stage): cross-spin-coupled kernels (Hartree in
       ! open shell) need every spin's stage density before any spin advances. rk4_coefficients(i) holds
@@ -1011,10 +1012,11 @@ CONTAINS
 !> \brief Takes one RK4 stage. Evaluates k = f(t, rho_eval) for every spin into
 !>        rtbse_env%rk4_coefficients, accumulates it into the running result (rho_end += result_weight*dt*k)
 !>        and - unless this is the last stage - forms the next stage density
-!>        (rho_workspace = rho_base + advance_weight*dt*k). Builds the stage's shared kernels first: the
-!>        cross-spin Hartree is built once per stage and consumed by every spin in update_effective_ham_MO.
-!>        All shell/kernel combinations go through build_shared_sex and build_shared_hartree
-!>        (mask_mode selects the input convention); update_effective_ham_MO is then a pure consumer.
+!>        (rho_workspace = rho_base + advance_weight*dt*k). The slope is
+!>        k = -i (ham_reference + L(rho_eval)), with L from apply_liouvillian on the rotating-frame
+!>        energies eps_active (mask_mode selects the input convention). ham_reference is an offset,
+!>        not a Hamiltonian: -(f_n - f_m)(Σ^SEX[ρ^0] + g V^H[ρ^0]) for the closed-shell ABBA full-ρ
+!>        input, which carries the reference density ρ^0, and zero otherwise.
 !>        No timeset/timestop: the callees are individually timed and this runs 4x per RK4 timestep.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_eval Per-spin MO density f is evaluated at (rho_start for k_1, rho_workspace otherwise)
@@ -1032,7 +1034,16 @@ CONTAINS
 
       INTEGER                                            :: i, mask_mode
 
-      ! Input convention for this stage's shared kernel build:
+      ! Only the delta kick is implemented, so no field acts during the propagation
+      IF (rtbse_env%dft_control%apply_efield_field .OR. rtbse_env%dft_control%apply_vector_potential) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Continuous/pulsed E(t) field coupling is not implemented for linearized "// &
+                       "RT-BSE. Only the delta-kick (impulsive) absorption spectrum is supported; "// &
+                       "use APPLY_DELTA_PULSE.")
+      ELSE
+         rtbse_env%field(:) = 0.0_dp
+      END IF
+      ! Input convention for this stage's kernels:
       IF (rtbse_env%tda_active) THEN
          mask_mode = kernel_input_ov          ! TDA (any shell): OV only, non-Hermitian
       ELSE IF (rtbse_env%n_spin > 1) THEN
@@ -1040,11 +1051,15 @@ CONTAINS
       ELSE
          mask_mode = kernel_input_full        ! closed-shell ABBA: full ρ, Hermitian
       END IF
-      ! Build this stage's shared SEX + bare Hartree; consumers are per-spin in update_effective_ham_MO.
-      CALL build_shared_sex(rtbse_env, rho_eval, mask_mode, input_hermitian=.NOT. rtbse_env%tda_active)
-      CALL build_shared_hartree(rtbse_env, input_hermitian=.NOT. rtbse_env%tda_active)
+      ! L(rho_eval); TDA's readout completes the OV kernel with its conjugate transpose on VO
+      CALL apply_liouvillian(rtbse_env, rho_eval, rtbse_env%eps_active, mask_mode, &
+                             input_hermitian=.NOT. rtbse_env%tda_active, &
+                             tda_completion=rtbse_env%tda_active, l_drho=rtbse_env%rk4_coefficients)
       DO i = 1, rtbse_env%n_spin
-         CALL update_effective_ham_MO(rtbse_env, rho_eval(i), rtbse_env%rk4_coefficients(i), i)
+         ! k = -i (ham_reference + L(rho_eval))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rk4_coefficients(i), &
+                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_reference(i))
+         CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, kind=dp), rtbse_env%rk4_coefficients(i))
          IF (rtbse_env%tda_active .OR. rtbse_env%n_spin > 1) THEN
             CALL project_drho_to_ov(rtbse_env, rtbse_env%rk4_coefficients(i), i)
          END IF
@@ -1216,94 +1231,81 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE build_shared_hartree
 
-   ! **************************************************************************************************
-!> \brief Assembles the linearized RT-BSE right-hand side in the MO basis and returns it scaled by -i:
-!>        ham_effective <- -i( [H^0, ρ] + (f_n - f_m)(ΔΣ^SX[Δρ] + ΔV^H[Δρ]) ), i.e. the
-!>        f(t,ρ) of ∂_t Δρ_mn = -i( (ε_m - ε_n)Δρ_mn + (f_n - f_m)(V^H_mn + Σ^SX_mn) ).
-!>        ham_reference already carries KS+G0W0 minus the reference SEX/Hartree, so the kernels
-!>        enter as differences vs the reference. Forks: tda_active (drop B-coupling: one OV kernel
-!>        pass + VO conjugate) vs full ABBA (OV+VO); n_spin and the KERNEL_RI (rirs_kernel) flag
-!>        select the AO-RI or RI-RS backend per term.
-!> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param rho Real and imaginary parts ( + spin) of the density at current time
-!> \param ham_effective Effective Hamiltonian in the MO basis that is updated in this routine
-!> \param ispin Spin channel σ being assembled
 ! **************************************************************************************************
-   SUBROUTINE update_effective_ham_MO(rtbse_env, rho, ham_effective, ispin)
+!> \brief Applies the linearized RT-BSE Liouvillian to a per-spin MO density, without the -i:
+!>        l_drho_mn = (ε_m - ε_n) drho_mn + (f_n - f_m) K_mn, f in {0, 1},
+!>        K_mn = sum_µν C_µm (Σ^SEX[drho]_µν + g V^H[drho]_µν) C_νn, g = spin_degeneracy,
+!>        Σ^SEX per spin and V^H the cross-spin Hartree of the spin sum, both on the input masked
+!>        per mask_mode. The ε term acts on the whole input; the kernel term is zero on OO and VV.
+!> \param rtbse_env RT-BSE environment
+!> \param drho Per-spin MO density (mo_active x mo_active each) the Liouvillian acts on
+!> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
+!> \param mask_mode Kernels' input convention: kernel_input_ov / kernel_input_ovvo / kernel_input_full
+!> \param input_hermitian Whether the masked input is Hermitian; .FALSE. adds the Hartree Im channel
+!> \param tda_completion Whether the readout completes the OV kernel with its conjugate transpose
+!>        on VO; an argument because the propagator and the diagnostic set it from their own mode
+!> \param l_drho Per-spin result (mo_active x mo_active each); aliases neither drho nor the
+!>        scratch the action owns (rho_delta_mo, sigma_SEX_ao, hartree_total_ao, kernel_ao,
+!>        ham_workspace)
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE apply_liouvillian(rtbse_env, drho, eps, mask_mode, input_hermitian, tda_completion, l_drho)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type)                                  :: rho, ham_effective
-      INTEGER                                            :: ispin
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: drho
+      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
+      INTEGER, INTENT(IN)                                :: mask_mode
+      LOGICAL, INTENT(IN)                                :: input_hermitian, tda_completion
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: l_drho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_effective_ham_MO'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_liouvillian'
 
-      INTEGER                                            :: handle, i_global, i_loc, j_global, &
-                                                            j_loc, ncl, nrl
-      INTEGER, DIMENSION(:), POINTER                     :: c_idx, r_idx
+      INTEGER                                            :: col_global, handle, i_local, ispin, &
+                                                            j_local, ncol_local, nrow_local, &
+                                                            row_global
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL                                            :: use_hartree, use_sex
 
       CALL timeset(routineN, handle)
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
 
-      ! Reset the effective Hamiltonian to KS Hamiltonian + G0W0 - reference SEX - reference Hartree
-      ! Sets the imaginary part to zero
-      CALL cp_cfm_to_cfm(rtbse_env%ham_reference(ispin), ham_effective)
-      ! [H^0, ρ]_mn = (ε_m - ε_n) ρ_mn exactly (H^0 diagonal in active-MO basis). Element-wise
-      ! local pass replacing the two gemms; ham_effective and rho share fm_struct_mo_active so
-      ! their local layouts coincide. Covers all (m,n) (OO/VV retained for closed-shell ABBA).
-      CALL cp_cfm_get_info(matrix=ham_effective, nrow_local=nrl, ncol_local=ncl, &
-                           row_indices=r_idx, col_indices=c_idx)
-      DO j_loc = 1, ncl
-         j_global = c_idx(j_loc)
-         DO i_loc = 1, nrl
-            i_global = r_idx(i_loc)
-            ham_effective%local_data(i_loc, j_loc) = ham_effective%local_data(i_loc, j_loc) &
-                                            + CMPLX(rtbse_env%eps_active(i_global, ispin) - rtbse_env%eps_active(j_global, ispin), &
-                                                             0.0_dp, kind=dp)*rho%local_data(i_loc, j_loc)
+      ! Per-spin SEX and the shared cross-spin bare Hartree of the masked input
+      CALL build_shared_sex(rtbse_env, drho, mask_mode, input_hermitian)
+      CALL build_shared_hartree(rtbse_env, input_hermitian)
+      DO ispin = 1, rtbse_env%n_spin
+         ! l_drho_mn = (ε_m - ε_n) drho_mn, element-wise since H^0 is diagonal in the active-MO
+         ! basis; l_drho and drho share fm_struct_mo_active, so their local layouts coincide
+         CALL cp_cfm_get_info(matrix=l_drho(ispin), nrow_local=nrow_local, ncol_local=ncol_local, &
+                              row_indices=row_indices, col_indices=col_indices)
+         DO j_local = 1, ncol_local
+            col_global = col_indices(j_local)
+            DO i_local = 1, nrow_local
+               row_global = row_indices(i_local)
+               l_drho(ispin)%local_data(i_local, j_local) = &
+                  CMPLX(eps(row_global, ispin) - eps(col_global, ispin), 0.0_dp, kind=dp)* &
+                  drho(ispin)%local_data(i_local, j_local)
+            END DO
          END DO
+         ! K_µν = Σ^SEX_µν + g V^H_µν, summed in AO before one transform; g applied here only
+         IF (use_sex) THEN
+            CALL cp_cfm_to_cfm(rtbse_env%sigma_SEX_ao(ispin), rtbse_env%kernel_ao)
+         ELSE
+            CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+         END IF
+         IF (use_hartree) THEN
+            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%kernel_ao, &
+                                      CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), &
+                                      rtbse_env%hartree_total_ao)
+         END IF
+         ! K_mn = sum_µν C_µm K_µν C_νn, then (f_n - f_m) K_mn, which zeros OO/VV
+         CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%kernel_ao, &
+                                               rtbse_env%ham_workspace(1), ispin)
+         CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, tda_completion)
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), l_drho(ispin), &
+                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
       END DO
-      ! Determine the field at current time
-      IF (rtbse_env%dft_control%apply_efield_field .OR. rtbse_env%dft_control%apply_vector_potential) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "Continuous/pulsed E(t) field coupling is not implemented for linearized "// &
-                       "RT-BSE. Only the delta-kick (impulsive) absorption spectrum is supported; "// &
-                       "use APPLY_DELTA_PULSE.")
-      ELSE
-         ! No field
-         rtbse_env%field(:) = 0.0_dp
-      END IF
-      ! Kernel of the prebuilt per-spin SEX (sigma_SEX_ao(σ)) and shared bare Hartree
-      ! (hartree_total_ao), summed in AO before one transform: K_µν = Σ^SEX_µν + g V^H_µν, with
-      ! g = spin_degeneracy applied here only. Closed-shell ABBA takes full-ρ input (reference
-      ! subtracted via ham_reference), open-shell ABBA OV+VO, TDA OV.
-      IF (use_sex) THEN
-         CALL cp_cfm_to_cfm(rtbse_env%sigma_SEX_ao(ispin), rtbse_env%kernel_ao)
-      ELSE
-         CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-      END IF
-      IF (use_hartree) THEN
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%kernel_ao, &
-                                   CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), &
-                                   rtbse_env%hartree_total_ao)
-      END IF
-      ! K_mn = sum_µν C_µm K_µν C_νn; the readout applies (f_n - f_m), which zeros OO/VV, and in TDA
-      ! (B-coupling dropped) first completes the OV result with its conjugate transpose on VO.
-      CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%kernel_ao, &
-                                            rtbse_env%ham_workspace(1), ispin)
-      CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, &
-                                tda_completion=rtbse_env%tda_active)
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), ham_effective, &
-                                CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
-      IF (rtbse_env%tda_active) THEN
-         ! Restore rho_ao_scratch to the AO image of the current full rho, so any
-         ! post-routine consumer (output_mos) sees the same invariant.
-         CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rho, rtbse_env%rho_ao_scratch(ispin), ispin)
-      END IF
-      ! Return the actual RHS f(t,rho) = -i * A(rho) for RK4
-      CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, kind=dp), ham_effective)
-
       CALL timestop(handle)
-   END SUBROUTINE update_effective_ham_MO
+   END SUBROUTINE apply_liouvillian
 
 ! **************************************************************************************************
 !> \brief Reads a kernel K (Σ^SEX[Δρ] or V^H[Δρ] in the MO basis) out in place:
