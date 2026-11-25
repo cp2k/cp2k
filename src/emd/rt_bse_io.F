@@ -1066,6 +1066,11 @@ CONTAINS
          ! solve_rk4_timestep, so the live loop's first step writes slot sim_start+2 and slot
          ! sim_start+1 must be reloaded here.
          IF (n > rtbse_env%sim_start + 1) EXIT
+         ! a corrupt header can ask for more records than the trace holds
+         IF (n > SIZE(rtbse_env%time_trace)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "RESTART.trace: record index exceeds trace size - increase MOTION%MD%STEPS")
+         END IF
          rtbse_env%time_trace(n) = t_rec
          rtbse_env%field_trace(:, n) = field_rec
          rtbse_env%moments_trace(:, :, n) = mom_rec
