@@ -30,8 +30,9 @@ MODULE rt_bse_linearized
    USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
    USE cp_cfm_types,                    ONLY: &
-        cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_set_all, cp_cfm_set_element, &
-        cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
+        cp_cfm_create, cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_release, cp_cfm_set_all, &
+        cp_cfm_set_element, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, &
+        cp_fm_to_cfm
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_copy,&
                                               dbcsr_get_info,&
@@ -1519,8 +1520,9 @@ CONTAINS
 !>        Dispatches to the TDA branch (Casida-A via cp_cfm_heevd) or the ABBA branch
 !>        (Furche reduction by a Cholesky factor of A-B) on rtbse_env%tda_active, for any n_spin.
 !>        Called once at job init from run_propagation_linearized_bse, gated on
-!>        rtbse_env%diagnose_liouvillian_eig.
-!> \param rtbse_env RT-BSE environment with diagnostic scratch already allocated.
+!>        rtbse_env%diagnose_liouvillian_eig. Creates the N_OV_joint x N_OV_joint matrices of the
+!>        branch it runs and releases them on return.
+!> \param rtbse_env RT-BSE environment with the diagnostic's probe scratch already allocated.
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
    SUBROUTINE diagnose_liouvillian_eigenvalues(rtbse_env)
@@ -1540,11 +1542,30 @@ CONTAINS
          eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
          eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
       END DO
+      ! eigvecs_pairs receives the eigenvectors and the symmetry residuals of both branches
+      CALL cp_cfm_create(rtbse_env%eigvecs_pairs, rtbse_env%fm_struct_ov_pairs)
+      CALL cp_cfm_set_all(rtbse_env%eigvecs_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
       IF (rtbse_env%tda_active) THEN
+         CALL cp_cfm_create(rtbse_env%L_pairs, rtbse_env%fm_struct_ov_pairs)
+         CALL cp_cfm_set_all(rtbse_env%L_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
          CALL diagnose_TDA_liouvillian(rtbse_env, eps_reference)
+         CALL cp_cfm_release(rtbse_env%L_pairs)
       ELSE
+         CALL cp_cfm_create(rtbse_env%A_mat, rtbse_env%fm_struct_ov_pairs)
+         CALL cp_cfm_create(rtbse_env%B_mat, rtbse_env%fm_struct_ov_pairs)
+         CALL cp_cfm_create(rtbse_env%AmB_scratch, rtbse_env%fm_struct_ov_pairs)
+         CALL cp_cfm_create(rtbse_env%ApB_scratch, rtbse_env%fm_struct_ov_pairs)
+         CALL cp_cfm_set_all(rtbse_env%A_mat, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%B_mat, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%AmB_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%ApB_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
          CALL diagnose_ABBA_liouvillian(rtbse_env, eps_reference)
+         CALL cp_cfm_release(rtbse_env%A_mat)
+         CALL cp_cfm_release(rtbse_env%B_mat)
+         CALL cp_cfm_release(rtbse_env%AmB_scratch)
+         CALL cp_cfm_release(rtbse_env%ApB_scratch)
       END IF
+      CALL cp_cfm_release(rtbse_env%eigvecs_pairs)
       DEALLOCATE (eps_reference)
 
       CALL timestop(handle)

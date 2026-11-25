@@ -301,8 +301,8 @@ MODULE rt_bse_types
       ! L_pairs / eigvecs_pairs live on fm_struct_ov_pairs (N_OV_joint x N_OV_joint, the spin
       ! blocks stacked). A_mat / B_mat / AmB_scratch / ApB_scratch are ABBA-only blocks holding
       ! A, B, A-B (then its Cholesky factor U in the upper triangle) and A+B (then
-      ! C = U(A+B)U^H) for the Furche reduction in diagonalize_abba; allocated only
-      ! when .NOT. tda_active (the TDA path uses L_pairs alone).
+      ! C = U(A+B)U^H) for the Furche reduction in diagonalize_abba; the TDA path uses L_pairs
+      ! instead. These six exist only while diagnose_liouvillian_eigenvalues runs.
       ! eigenvalues_liouvillian holds the N_OV_joint real eigenvalues from cp_cfm_heevd.
       TYPE(cp_cfm_type)                                         :: L_pairs = cp_cfm_type(), &
                                                                    eigvecs_pairs = cp_cfm_type(), &
@@ -793,10 +793,8 @@ CONTAINS
             CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
             CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
          END IF
-         ! Liouvillian-eigenvalue diagnostic state, for any n_spin.
-         ! Shared scratch (TDA + ABBA) allocated on diagnose_liouvillian_eig=T;
-         ! ABBA-only A/B/A±B blocks added below under .NOT. tda_active. Mirror of the
-         ! existing shared-scratch pattern, with the extra tda_active gate as the deviation.
+         ! Liouvillian-eigenvalue diagnostic state, for any n_spin; its N_OV_joint x N_OV_joint
+         ! matrices are created by diagnose_liouvillian_eigenvalues itself.
          IF (rtbse_env%diagnose_liouvillian_eig) THEN
             ! Joint OV dimension: the spin blocks are stacked (n_spin=1: one block).
             ! drho_probe/L_drho stay mo_active-sized per spin; L_pairs is N_OV_joint.
@@ -815,24 +813,9 @@ CONTAINS
                CALL cp_cfm_set_all(rtbse_env%drho_probe(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
                CALL cp_cfm_set_all(rtbse_env%L_drho(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
             END DO
-            CALL cp_cfm_create(rtbse_env%L_pairs, rtbse_env%fm_struct_ov_pairs)
-            CALL cp_cfm_create(rtbse_env%eigvecs_pairs, rtbse_env%fm_struct_ov_pairs)
-            CALL cp_cfm_set_all(rtbse_env%L_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-            CALL cp_cfm_set_all(rtbse_env%eigvecs_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
             NULLIFY (rtbse_env%eigenvalues_liouvillian)
             ALLOCATE (rtbse_env%eigenvalues_liouvillian(n_ov_joint))
             rtbse_env%eigenvalues_liouvillian = 0.0_dp
-            ! ABBA-only Furche-reduction scratch (A, B, A-B then its Cholesky factor, A+B then C).
-            IF (.NOT. rtbse_env%tda_active) THEN
-               CALL cp_cfm_create(rtbse_env%A_mat, rtbse_env%fm_struct_ov_pairs)
-               CALL cp_cfm_create(rtbse_env%B_mat, rtbse_env%fm_struct_ov_pairs)
-               CALL cp_cfm_create(rtbse_env%AmB_scratch, rtbse_env%fm_struct_ov_pairs)
-               CALL cp_cfm_create(rtbse_env%ApB_scratch, rtbse_env%fm_struct_ov_pairs)
-               CALL cp_cfm_set_all(rtbse_env%A_mat, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-               CALL cp_cfm_set_all(rtbse_env%B_mat, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-               CALL cp_cfm_set_all(rtbse_env%AmB_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-               CALL cp_cfm_set_all(rtbse_env%ApB_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-            END IF
          END IF
       END IF
 
@@ -940,15 +923,7 @@ CONTAINS
       IF (rtbse_env%diagnose_liouvillian_eig) THEN
          IF (ASSOCIATED(rtbse_env%drho_probe)) CALL cp_cfm_release_pa1(rtbse_env%drho_probe)
          IF (ASSOCIATED(rtbse_env%L_drho)) CALL cp_cfm_release_pa1(rtbse_env%L_drho)
-         CALL cp_cfm_release(rtbse_env%L_pairs)
-         CALL cp_cfm_release(rtbse_env%eigvecs_pairs)
          IF (ASSOCIATED(rtbse_env%eigenvalues_liouvillian)) DEALLOCATE (rtbse_env%eigenvalues_liouvillian)
-         IF (.NOT. rtbse_env%tda_active) THEN
-            CALL cp_cfm_release(rtbse_env%A_mat)
-            CALL cp_cfm_release(rtbse_env%B_mat)
-            CALL cp_cfm_release(rtbse_env%AmB_scratch)
-            CALL cp_cfm_release(rtbse_env%ApB_scratch)
-         END IF
          IF (ASSOCIATED(rtbse_env%fm_struct_ov_pairs)) THEN
             CALL cp_fm_struct_release(rtbse_env%fm_struct_ov_pairs)
          END IF
