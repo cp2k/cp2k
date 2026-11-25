@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! RI-RS ABBA with the diagnostic off, the one RI-RS mode run without the Hartree Im grid accumulator
+! RI-RS ABBA with the diagnostic off: the one mode running SEX and Hartree without the Hartree Im grid accumulator
 &MOTION
   &MD
     ENSEMBLE NVE
