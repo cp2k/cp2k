@@ -51,8 +51,7 @@ MODULE rt_bse_types
    USE input_constants, ONLY: use_mom_ref_coac, &
                               do_bch, &
                               do_exact, &
-                              rtp_bse_ham_gw, &
-                              rtp_method_bse_linearized
+                              rtp_bse_ham_gw
    USE cp_log_handling, ONLY: cp_to_string
    USE physcon, ONLY: evolt
    USE mathconstants, ONLY: z_zero
@@ -413,12 +412,9 @@ CONTAINS
       rtbse_env%etrs_threshold = rtbse_env%dft_control%rtp_control%eps_ener
       rtbse_env%exp_accuracy = rtbse_env%dft_control%rtp_control%eps_exp
       ! Recover custom options
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN", &
-                                i_val=rtbse_env%ham_reference_type)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%MAX_ITER", &
-                                i_val=rtbse_env%etrs_max_iter)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%MAT_EXP", &
-                                i_val=rtbse_env%mat_exp_method)
+      rtbse_env%ham_reference_type = rtbse_env%dft_control%rtp_control%rtbse_ham
+      rtbse_env%etrs_max_iter = rtbse_env%dft_control%rtp_control%max_iter
+      rtbse_env%mat_exp_method = rtbse_env%dft_control%rtp_control%mat_exp
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%ENERGY_CUTOFF_OCC", &
                                 r_val=rtbse_env%rtbse_energy_cutoff_occ)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%ENERGY_CUTOFF_EMPTY", &
@@ -444,7 +440,7 @@ CONTAINS
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0", &
                                 r_val=rtbse_env%cutoff_radius_w0)
 
-      IF (.NOT. rtbse_env%dft_control%rtp_control%rtp_method == rtp_method_bse_linearized) THEN
+      IF (.NOT. rtbse_env%linearized) THEN
          rtbse_env%rtbse_energy_cutoff_occ = -1.0_dp
          rtbse_env%rtbse_energy_cutoff_empty = -1.0_dp
          rtbse_env%enforce_max_dt = .FALSE.

@@ -277,7 +277,7 @@ CONTAINS
       ! In the linearized RT-BSE active-MO path, rho is already in the MO basis
       ! restricted to the active window (sized mo_active x mo_active).  Dump it
       ! directly without the AO-side C^T S * rho * S C transformation.
-      IF (ASSOCIATED(rtbse_env%real_workspace_mo)) THEN
+      IF (rtbse_env%linearized) THEN
          DO j = 1, rtbse_env%n_spin
             rho_unit_re = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j - 1))
             rho_unit_im = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j))
@@ -458,7 +458,7 @@ CONTAINS
       n = rtbse_env%sim_step - rtbse_env%sim_start_orig + 1
 
       ! In linearized RT-BSE rho and moments are MO-active sized; otherwise AO sized.
-      IF (ASSOCIATED(rtbse_env%real_workspace_mo)) THEN
+      IF (rtbse_env%linearized) THEN
          ws => rtbse_env%real_workspace_mo
       ELSE
          ws => rtbse_env%real_workspace
