@@ -72,3 +72,9 @@
   {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-05, ref = 9.6578841322},
   {matcher = "LinRTBSE_final_dipole_x", tol = 1e-05, ref = 1.0879203e-05}
 ]
+"h3_linrtbse_tda_open_shell.inp"                   = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 7.7363},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 18.475714409},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-03, ref = 31.446524098},
+  {matcher = "LinRTBSE_final_dipole_x", tol = 1e-03, ref = 1.4882622e-05}
+]
