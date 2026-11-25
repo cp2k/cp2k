@@ -1911,20 +1911,12 @@ CONTAINS
       ! Decompose into real/imag AO-sized parts
       CALL cp_cfm_to_fm(msource=fm_ao, mtargetr=rtbse_env%real_workspace(1), &
                         mtargeti=rtbse_env%real_workspace(2))
-      ! Re(M^MO)_mn = sum_µν C_µm Re(M^AO)_µν C_νn  (two gemms via ao_mo_workspace)
-      CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%mo_active, rtbse_env%n_ao, &
-                         1.0_dp, rtbse_env%real_workspace(1), rtbse_env%C_active(i_spin), &
-                         0.0_dp, rtbse_env%ao_mo_workspace(1))
-      CALL parallel_gemm("T", "N", rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%n_ao, &
-                         1.0_dp, rtbse_env%C_active(i_spin), rtbse_env%ao_mo_workspace(1), &
-                         0.0_dp, rtbse_env%real_workspace_mo(1))
+      ! Re(M^MO)_mn = sum_µν C_µm Re(M^AO)_µν C_νn
+      CALL transform_ao_to_mo_covariant_fm(rtbse_env, rtbse_env%real_workspace(1), &
+                                           rtbse_env%real_workspace_mo(1), i_spin)
       ! Im(M^MO)_mn = sum_µν C_µm Im(M^AO)_µν C_νn
-      CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%mo_active, rtbse_env%n_ao, &
-                         1.0_dp, rtbse_env%real_workspace(2), rtbse_env%C_active(i_spin), &
-                         0.0_dp, rtbse_env%ao_mo_workspace(1))
-      CALL parallel_gemm("T", "N", rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%n_ao, &
-                         1.0_dp, rtbse_env%C_active(i_spin), rtbse_env%ao_mo_workspace(1), &
-                         0.0_dp, rtbse_env%real_workspace_mo(2))
+      CALL transform_ao_to_mo_covariant_fm(rtbse_env, rtbse_env%real_workspace(2), &
+                                           rtbse_env%real_workspace_mo(2), i_spin)
       ! Reassemble into MO-sized cfm
       CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), &
                         msourcei=rtbse_env%real_workspace_mo(2), &
