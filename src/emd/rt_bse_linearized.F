@@ -129,7 +129,7 @@ CONTAINS
       LOGICAL                                            :: restart_found
       REAL(kind=dp)                                      :: t_phys, t_start, timestep_walltime, &
                                                             timestep_walltime_start
-      REAL(kind=dp), DIMENSION(2)                        :: enum_im, enum_re
+      REAL(kind=dp), DIMENSION(2)                        :: enum_re
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -252,8 +252,7 @@ CONTAINS
          rtbse_env%sim_step = i
 
          CALL solve_rk4_timestep(rtbse_env, rtbse_env%rho, rtbse_env%rho_new)
-         CALL get_electron_number_MO(rtbse_env, rtbse_env%rho_new, &
-                                     enum_re(1:rtbse_env%n_spin), enum_im(1:rtbse_env%n_spin))
+         CALL get_electron_number_MO(rtbse_env, rtbse_env%rho_new, enum_re(1:rtbse_env%n_spin))
          timestep_walltime = m_walltime() - timestep_walltime_start
          CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
          CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1))
@@ -480,9 +479,7 @@ CONTAINS
       REAL(kind=dp)                                      :: e_first, e_last, fft_resolution, &
                                                             nyquist_frequency, total_time
       REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
-      TYPE(cp_logger_type), POINTER                      :: logger
 
-      logger => cp_get_default_logger()
       n_steps = MAX(0, rtbse_env%sim_nsteps)
       total_time = REAL(n_steps, dp)*rtbse_env%sim_dt
       fft_resolution = 0.0_dp
@@ -707,15 +704,14 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'initialize_density_matrix'
 
       INTEGER                                            :: handle, i, i_row_global, ii, &
-                                                            j_col_global, jj, ncol_global, &
-                                                            ncol_local, nrow_global, nrow_local
+                                                            j_col_global, jj, ncol_local, &
+                                                            nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
 
       CALL timeset(routineN, handle)
 
       ! Get distribution of MO-active workspace
       CALL cp_fm_get_info(rtbse_env%real_workspace_mo(1), &
-                          nrow_global=nrow_global, ncol_global=ncol_global, &
                           nrow_local=nrow_local, ncol_local=ncol_local, &
                           row_indices=row_indices, col_indices=col_indices)
 
@@ -782,8 +778,6 @@ CONTAINS
             rtbse_env%eps_active(n_occ_active + 1:, i) = &
                rtbse_env%eps_active(n_occ_active + 1:, i) - 0.5_dp*rtbse_env%omega_shift
          END IF
-         CALL set_mo_diagonal(rtbse_env%real_workspace_mo(1), rtbse_env%eps_active(:, i))
-         CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), mtarget=rtbse_env%ham_reference_singleparticle(i))
       END DO
       ! ****** END SINGLE PARTICLE HAMILTONIAN CALCULATION
 
@@ -2024,31 +2018,6 @@ CONTAINS
    END SUBROUTINE transform_mo_occupation_factor_diff_fm
 
 ! **************************************************************************************************
-!> \brief Sets an MO-active matrix to diag(values): values(m) on (m, m), zero off the diagonal.
-!> \param mo_matrix MO-active real matrix, overwritten
-!> \param values one value per active MO, in the order of mo_matrix's rows
-!> \author Maximilian Graml
-! **************************************************************************************************
-   SUBROUTINE set_mo_diagonal(mo_matrix, values)
-      TYPE(cp_fm_type), INTENT(IN)                       :: mo_matrix
-      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: values
-
-      INTEGER                                            :: i_local, j_local, ncol_local, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-
-      CALL cp_fm_get_info(mo_matrix, nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
-      CALL cp_fm_set_all(mo_matrix, 0.0_dp)
-      DO j_local = 1, ncol_local
-         DO i_local = 1, nrow_local
-            IF (row_indices(i_local) == col_indices(j_local)) THEN
-               mo_matrix%local_data(i_local, j_local) = values(row_indices(i_local))
-            END IF
-         END DO
-      END DO
-   END SUBROUTINE set_mo_diagonal
-
-! **************************************************************************************************
 !> \brief Keeps the OV block of an MO-active matrix and zeroes OO, VO and VV:
 !>        ρ_mn <- f_b(m,n) ρ_mn with (f_OO, f_OV, f_VO, f_VV) = (0, 1, 0, 0)
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
@@ -2411,17 +2380,15 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Per-spin electron numbers from the MO density: N_e^σ = spin_degeneracy * Re Tr[ρ^σ],
 !>        returned as one entry per spin channel (alpha/beta). cp_cfm_get_diag collects the
-!>        diagonal on every rank before the sum; the imaginary trace is a non-Hermiticity
-!>        diagnostic.
+!>        diagonal on every rank before the sum.
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho Density matrix in MO basis (per spin)
 !> \param electron_n_re Real electron number per spin channel (size n_spin)
-!> \param electron_n_im Imaginary electron number per spin channel (numerical non-hermiticity)
 ! **************************************************************************************************
-   SUBROUTINE get_electron_number_MO(rtbse_env, rho, electron_n_re, electron_n_im)
+   SUBROUTINE get_electron_number_MO(rtbse_env, rho, electron_n_re)
       TYPE(rtbse_env_type)                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
-      REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: electron_n_re, electron_n_im
+      REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: electron_n_re
 
       CHARACTER(len=*), PARAMETER :: routineN = 'get_electron_number_MO'
 
@@ -2434,7 +2401,6 @@ CONTAINS
          CALL cp_cfm_get_diag(rho(j), rho_diag)
          ! N_e^σ = spin_degeneracy * Tr[ρ^σ] (g=2 closed shell; 1 per channel open shell)
          electron_n_re(j) = SUM(REAL(rho_diag, kind=dp))*rtbse_env%spin_degeneracy
-         electron_n_im(j) = SUM(AIMAG(rho_diag))*rtbse_env%spin_degeneracy
       END DO
       DEALLOCATE (rho_diag)
 

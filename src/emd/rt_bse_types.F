@@ -27,7 +27,6 @@ MODULE rt_bse_types
                            cp_cfm_to_fm, &
                            cp_cfm_release
    USE cp_dbcsr_api, ONLY: dbcsr_type, &
-                           dbcsr_p_type, &
                            dbcsr_create, &
                            dbcsr_release, &
                            dbcsr_get_info
@@ -35,7 +34,6 @@ MODULE rt_bse_types
    USE dbt_api, ONLY: dbt_type, &
                       dbt_create, &
                       dbt_destroy
-   USE qs_mo_types, ONLY: mo_set_type
    USE basis_set_types, ONLY: gto_basis_set_p_type
    USE cp_control_types, ONLY: dft_control_type
    USE qs_environment_types, ONLY: qs_environment_type, &
@@ -44,7 +42,6 @@ MODULE rt_bse_types
    USE post_scf_bandstructure_types, ONLY: post_scf_bandstructure_type, &
                                            eps_qp_gap, &
                                            max_qp_gap
-   USE rt_propagation_types, ONLY: rt_prop_type
    USE rt_propagation_utils, ONLY: warn_section_unused
    USE gw_utils_compute_integrals, ONLY: build_3c_integral_block
    USE gw_tensor_large_cell_Gamma, ONLY: compute_3c_integrals
@@ -84,14 +81,6 @@ MODULE rt_bse_types
              get_ov_layout, &
              reference_eigenvalues
 
-   ! ! Created so that we can have an array of pointers to arrays
-   ! TYPE series_real_type
-   !    REAL(kind=dp), DIMENSION(:), POINTER                      :: series => NULL()
-   ! END TYPE series_real_type
-   ! TYPE series_complex_type
-   !    COMPLEX(kind=dp), DIMENSION(:), POINTER                   :: series => NULL()
-   ! END TYPE series_complex_type
-
 ! **************************************************************************************************
 !> \param n_spin Number of spin channels that are present
 !> \param n_ao Number of atomic orbitals
@@ -130,8 +119,6 @@ MODULE rt_bse_types
 !>                      interpolation and self-consistency checks etc.
 !> \param complex_workspace Workspace for complex density (exact diagonalisation)
 !> \param complex_s Complex overlap matrix (exact diagonalisation)
-!> \param real_eigvals Eigenvalues of hermitian matrix (exact diagonalisation)
-!> \param exp_eigvals Exponentiated eigenvalues (exact diagonalisation)
 !> \param v_dbcsr Sparse matrix with bare Coulomb in RI basis
 !> \param w_dbcsr Sparse matrix with correlation part of dressed Coulomb in RI basis (without bare Coulomb)
 !> \param screened_dbt Tensor for screened Coulomb interaction
@@ -239,11 +226,7 @@ MODULE rt_bse_types
                                                                    maximum_timestep = -1.0_dp, &
                                                                    omega_max = -1.0_dp, &
                                                                    etrs_threshold = 1.0e-7_dp, &
-                                                                   exp_accuracy = 1.0e-10_dp, &
-                                                                   ft_damping = 0.0_dp, &
-                                                                   ft_start = 0.0_dp
-      ! Which element of polarizability to print out
-      INTEGER, DIMENSION(:, :), POINTER                         :: pol_elements => NULL()
+                                                                   exp_accuracy = 1.0e-10_dp
       TYPE(dft_control_type), POINTER                           :: dft_control => NULL()
       ! DEBUG : Trying keeping the reference to previous environments inside this one
       TYPE(qs_environment_type), POINTER                        :: qs_env => NULL()
@@ -252,8 +235,6 @@ MODULE rt_bse_types
       TYPE(section_vals_type), POINTER                          :: restart_section => NULL(), &
                                                                    field_section => NULL(), &
                                                                    rho_section => NULL(), &
-                                                                   ft_section => NULL(), &
-                                                                   pol_section => NULL(), &
                                                                    eig_section => NULL(), &
                                                                    moments_section => NULL(), &
                                                                    rtp_section => NULL()
@@ -262,10 +243,8 @@ MODULE rt_bse_types
       ! Different indices signify different spins
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: ham_effective => NULL()
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: ham_reference => NULL()
-      !Only for linearised RTBSE
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: ham_reference_singleparticle => NULL()
-      ! Active single-particle energies = diag(ham_reference_singleparticle), replicated over all
-      ! ranks. Drives the [H^0,rho]_mn = (eps_m - eps_n) rho_mn element-wise commutator (mo_active x n_spin).
+      ! Linearized RT-BSE: the active single-particle energies, the diagonal of H^0, replicated over
+      ! all ranks. Drives the [H^0,rho]_mn = (eps_m - eps_n) rho_mn element-wise commutator (mo_active x n_spin).
       REAL(kind=dp), DIMENSION(:, :), POINTER                  :: eps_active => NULL()
       ! Original run's active eigenvalues stashed from RESTART.trace at read time; compared against
       ! the recomputed eps_active once the Hamiltonian is built (consistency heads-up), then freed.
@@ -337,9 +316,6 @@ MODULE rt_bse_types
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace => NULL()
       ! AO-sized complex scratch used to stage the real part in get_sigma_complex.
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_complex_workspace => NULL()
-      ! Workspace required for exact matrix exponentiation
-      REAL(kind=dp), DIMENSION(:), POINTER                      :: real_eigvals => NULL()
-      COMPLEX(kind=dp), DIMENSION(:), POINTER                   :: exp_eigvals => NULL()
       ! Workspace for saving the values for FT
       ! TODO : Change back to multi-dimensional arrays
       ! Index 1 : spin, Index 2 : direction, Index 3 : time point
@@ -369,15 +345,6 @@ MODULE rt_bse_types
       INTEGER                                                   :: mat_exp_method = 4
       INTEGER                                                   :: unit_nr = -1
       REAL(kind=dp), DIMENSION(:, :, :), POINTER                :: int_3c_array => NULL()
-      ! Parameters for Padé refinement
-      REAL(kind=dp)                                             :: pade_e_min = 0.0_dp, &
-                                                                   pade_e_max = 100.0_dp, &
-                                                                   pade_e_step = 0.05_dp, &
-                                                                   pade_fit_e_min = 0.0_dp, &
-                                                                   pade_fit_e_max = -1.0_dp
-      INTEGER                                                   :: pade_npoints = 0
-      LOGICAL                                                   :: pade_requested = .FALSE.
-      COMPLEX(kind=dp), DIMENSION(:), POINTER                   :: pade_x_eval => NULL()
 
    END TYPE rtbse_env_type
 
@@ -399,11 +366,8 @@ CONTAINS
       CHARACTER(len=*), PARAMETER                               :: routineN = 'create_rtbse_env'
 
       TYPE(post_scf_bandstructure_type), POINTER                :: bs_env
-      TYPE(rt_prop_type), POINTER                               :: rtp
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER                 :: matrix_s
-      TYPE(mo_set_type), DIMENSION(:), POINTER                  :: mos
       INTEGER                                                   :: handle, i, k, i_spin
-      TYPE(section_vals_type), POINTER                          :: input, bs_sec, md_sec
+      TYPE(section_vals_type), POINTER                          :: input, md_sec
       TYPE(cp_fm_struct_type), POINTER                          :: mo_struct
 
       CALL timeset(routineN, handle)
@@ -414,12 +378,8 @@ CONTAINS
       ! Extract the other types first
       CALL get_qs_env(force_env%qs_env, &
                       bs_env=bs_env, &
-                      rtp=rtp, &
-                      matrix_s=matrix_s, &
-                      mos=mos, &
                       dft_control=rtbse_env%dft_control, &
                       input=input)
-      bs_sec => section_vals_get_subs_vals(input, "PROPERTIES%BANDSTRUCTURE")
       IF (.NOT. ASSOCIATED(bs_env)) THEN
          CPABORT("Cannot run RT-BSE without running GW calculation (PROPERTIES) before")
       END IF
@@ -446,10 +406,9 @@ CONTAINS
       ! Default time is zero
       rtbse_env%sim_step = 0
       rtbse_env%sim_time = 0
-      ! Time step is taken from rtp
+      ! Time step is taken from MOTION%MD
       md_sec => section_vals_get_subs_vals(force_env%root_section, "MOTION%MD")
       CALL section_vals_val_get(md_sec, "TIMESTEP", r_val=rtbse_env%sim_dt)
-      ! rtbse_env%sim_dt = rtp%dt
       ! Threshold for etrs is taken from the eps_energy from RT propagation
       rtbse_env%etrs_threshold = rtbse_env%dft_control%rtp_control%eps_ener
       rtbse_env%exp_accuracy = rtbse_env%dft_control%rtp_control%eps_exp
@@ -530,10 +489,6 @@ CONTAINS
       ! Copy this value to sim_start_orig for continuation runs
       rtbse_env%sim_start_orig = rtbse_env%sim_start
       CALL section_vals_val_get(md_sec, "STEPS", i_val=rtbse_env%sim_nsteps)
-      ! Get the values for the FT
-      rtbse_env%ft_damping = rtbse_env%dft_control%rtp_control%ft_damping
-      rtbse_env%ft_damping = rtbse_env%dft_control%rtp_control%ft_t0
-      rtbse_env%pol_elements => rtbse_env%dft_control%rtp_control%print_pol_elements
 
       rtbse_env%rtp_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION")
       ! Get the restart section
@@ -547,8 +502,6 @@ CONTAINS
       CALL section_vals_val_get(rtbse_env%rtp_section, "PRINT%MOMENTS%REFERENCE_POINT", &
                                 r_vals=rtbse_env%user_moment_ref_point)
       rtbse_env%rho_section => section_vals_get_subs_vals(rtbse_env%rtp_section, "PRINT%DENSITY_MATRIX")
-      rtbse_env%ft_section => section_vals_get_subs_vals(rtbse_env%rtp_section, "PRINT%MOMENTS_FT")
-      rtbse_env%pol_section => section_vals_get_subs_vals(rtbse_env%rtp_section, "PRINT%POLARIZABILITY")
       rtbse_env%eig_section => section_vals_get_subs_vals(rtbse_env%rtp_section, "PRINT%LIOUVILLIAN_EIG")
       ! Warn the user about print sections which are not yet implemented in the RTBSE run
       CALL warn_section_unused(rtbse_env%rtp_section, "PRINT%CURRENT", &
@@ -564,22 +517,6 @@ CONTAINS
       ! References to the parent qs_env / bs_env
       rtbse_env%qs_env => force_env%qs_env
       rtbse_env%bs_env => bs_env
-      ! Padé refinement
-      rtbse_env%pade_requested = rtbse_env%dft_control%rtp_control%pade_requested
-      rtbse_env%pade_e_min = rtbse_env%dft_control%rtp_control%pade_e_min
-      rtbse_env%pade_e_step = rtbse_env%dft_control%rtp_control%pade_e_step
-      rtbse_env%pade_e_max = rtbse_env%dft_control%rtp_control%pade_e_max
-      rtbse_env%pade_fit_e_min = rtbse_env%dft_control%rtp_control%pade_fit_e_min
-      rtbse_env%pade_fit_e_max = rtbse_env%dft_control%rtp_control%pade_fit_e_max
-      rtbse_env%pade_npoints = INT((rtbse_env%pade_e_max - rtbse_env%pade_e_min)/rtbse_env%pade_e_step)
-      ! Evaluate the evaluation grid
-      IF (rtbse_env%pade_requested) THEN
-         NULLIFY (rtbse_env%pade_x_eval)
-         ALLOCATE (rtbse_env%pade_x_eval(rtbse_env%pade_npoints))
-         DO i = 1, rtbse_env%pade_npoints
-            rtbse_env%pade_x_eval(i) = CMPLX(rtbse_env%pade_e_step*REAL(i - 1, kind=dp), 0.0, kind=dp)
-         END DO
-      END IF
 
       ! Allocate moments matrices.
       ! In linearized RT-BSE these store the MO-active transformed dipole moments;
@@ -701,8 +638,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Allocates the AO-sized workspaces of every RT-BSE run: the real and complex AO scratch,
-!>        the overlap, the eigenvalue fields and, unless the kernels are RI-RS, the AO-RI
-!>        self-energy and Hartree workspaces; released by release_ao_workspaces
+!>        the overlap and, unless the kernels are RI-RS, the AO-RI self-energy and Hartree
+!>        workspaces; released by release_ao_workspaces
 !> \param rtbse_env RT-BSE environment, with qs_env and bs_env attached
 !> \author Maximilian Graml
 ! **************************************************************************************************
@@ -740,14 +677,6 @@ CONTAINS
       ! The overlap matrix
       CALL cp_fm_create(rtbse_env%S_fm, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
-      ! Fields for exact diagonalisation
-      NULLIFY (rtbse_env%real_eigvals)
-      ALLOCATE (rtbse_env%real_eigvals(rtbse_env%n_ao))
-      rtbse_env%real_eigvals(:) = 0.0_dp
-      NULLIFY (rtbse_env%exp_eigvals)
-      ALLOCATE (rtbse_env%exp_eigvals(rtbse_env%n_ao))
-      rtbse_env%exp_eigvals(:) = CMPLX(0.0, 0.0, kind=dp)
-
       ! Allocate workspaces for get_sigma
       CALL create_sigma_workspace(rtbse_env)
 
@@ -781,12 +710,7 @@ CONTAINS
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%rho_ao_scratch(i), matrix_struct=rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       END DO
-      ! Single particle Hamiltonian (Δε * Δρ(t)) for updates during timesteps in LR-RTBSE
-      NULLIFY (rtbse_env%ham_reference_singleparticle)
-      ALLOCATE (rtbse_env%ham_reference_singleparticle(rtbse_env%n_spin))
-      DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_create(rtbse_env%ham_reference_singleparticle(i), rtbse_env%fm_struct_mo_active)
-      END DO
+      ! Single-particle energies (Δε * Δρ(t)) for updates during timesteps in LR-RTBSE
       NULLIFY (rtbse_env%eps_active)
       ALLOCATE (rtbse_env%eps_active(rtbse_env%mo_active, rtbse_env%n_spin))
       rtbse_env%eps_active(:, :) = 0.0_dp
@@ -954,11 +878,10 @@ CONTAINS
       CALL cp_fm_release(rtbse_env%moments)
       CALL cp_fm_release(rtbse_env%moments_field)
 
-      ! rtp_control owns the array, as on the TDDFT path; pol_elements only aliases it
+      ! rtp_control owns the array, released here as on the TDDFT path
       IF (ASSOCIATED(rtbse_env%dft_control%rtp_control%print_pol_elements)) THEN
          DEALLOCATE (rtbse_env%dft_control%rtp_control%print_pol_elements)
       END IF
-      IF (ASSOCIATED(rtbse_env%pade_x_eval)) DEALLOCATE (rtbse_env%pade_x_eval)
 
       ! Deallocate the neighbour list that is not deallocated in gw anymore
       IF (ASSOCIATED(rtbse_env%bs_env%nl_3c%ij_list)) CALL neighbor_list_3c_destroy(rtbse_env%bs_env%nl_3c)
@@ -995,8 +918,6 @@ CONTAINS
       CALL cp_fm_release(rtbse_env%real_workspace)
       CALL cp_cfm_release_pa1(rtbse_env%sigma_complex_workspace)
       CALL cp_fm_release(rtbse_env%S_fm)
-      DEALLOCATE (rtbse_env%real_eigvals)
-      DEALLOCATE (rtbse_env%exp_eigvals)
       CALL release_sigma_workspace(rtbse_env)
       CALL release_hartree_ri_workspace(rtbse_env)
 
@@ -1018,7 +939,6 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL cp_cfm_release_pa1(rtbse_env%rho_ao_scratch)
-      CALL cp_cfm_release_pa1(rtbse_env%ham_reference_singleparticle)
       DEALLOCATE (rtbse_env%eps_active)
       CALL cp_cfm_release_pa1(rtbse_env%rk4_coefficients)
       CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
