@@ -82,7 +82,6 @@ MODULE rt_bse_linearized
    USE rt_bse,                          ONLY: get_hartree,&
                                               get_sigma,&
                                               init_hartree,&
-                                              initialize_rtbse_env,&
                                               propagate_density,&
                                               rho_metric
    USE rt_bse_io,                       ONLY: &
@@ -133,6 +132,7 @@ CONTAINS
       REAL(kind=dp), DIMENSION(2)                        :: enum_im, enum_re
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       ! Per-spin (alpha/beta) electron numbers; only 1:n_spin entries are used.
@@ -186,8 +186,9 @@ CONTAINS
       ! Initialize non-trivial values
       !  - calculates the moment operators
       CALL initialize_moments(rtbse_env)
-      !  - populates overlap and inverse overlap matrices
-      CALL initialize_rtbse_env(rtbse_env)
+      !  - the AO overlap, the one overlap matrix the linearized path reads
+      CALL get_qs_env(rtbse_env%qs_env, matrix_s=matrix_s)
+      CALL copy_dbcsr_to_fm(matrix_s(1)%matrix, rtbse_env%S_fm)
 
       !  - populates the fresh SCF density matrix rho^0 (and the rho_orig reference for delta rho)
       CALL initialize_density_matrix(rtbse_env)

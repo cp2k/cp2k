@@ -500,22 +500,22 @@ CONTAINS
 
       CALL check_qp_gap_sanity(rtbse_env, bs_env)
       CALL determine_active_mo_window(rtbse_env, bs_env)
-      ! Owned active-MO matrix structure (currently identical to the full n_ao x n_ao struct
-      ! when no truncation is active; will be used by the linearized RT-BSE allocation path).
-      NULLIFY (rtbse_env%fm_struct_mo_active)
-      CALL cp_fm_struct_create(rtbse_env%fm_struct_mo_active, &
-                               bs_env%fm_ks_Gamma(1)%matrix_struct%para_env, &
-                               bs_env%fm_ks_Gamma(1)%matrix_struct%context, &
-                               rtbse_env%mo_active, rtbse_env%mo_active)
-      ! Rectangular n_ao x mo_active struct used for C_active and AO<->MO intermediates
-      NULLIFY (rtbse_env%fm_struct_ao_mo_active)
-      CALL cp_fm_struct_create(rtbse_env%fm_struct_ao_mo_active, &
-                               bs_env%fm_ks_Gamma(1)%matrix_struct%para_env, &
-                               bs_env%fm_ks_Gamma(1)%matrix_struct%context, &
-                               rtbse_env%n_ao, rtbse_env%mo_active)
       ! Choose the matrix struct used for MO-side persistent matrices.
       ! Linearized RT-BSE: mo_active x mo_active. Full RT-BSE: full AO struct (unchanged).
       IF (rtbse_env%linearized) THEN
+         ! Owned active-MO matrix structure (identical to the full n_ao x n_ao struct when no
+         ! truncation is active)
+         NULLIFY (rtbse_env%fm_struct_mo_active)
+         CALL cp_fm_struct_create(rtbse_env%fm_struct_mo_active, &
+                                  bs_env%fm_ks_Gamma(1)%matrix_struct%para_env, &
+                                  bs_env%fm_ks_Gamma(1)%matrix_struct%context, &
+                                  rtbse_env%mo_active, rtbse_env%mo_active)
+         ! Rectangular n_ao x mo_active struct used for C_active and AO<->MO intermediates
+         NULLIFY (rtbse_env%fm_struct_ao_mo_active)
+         CALL cp_fm_struct_create(rtbse_env%fm_struct_ao_mo_active, &
+                                  bs_env%fm_ks_Gamma(1)%matrix_struct%para_env, &
+                                  bs_env%fm_ks_Gamma(1)%matrix_struct%context, &
+                                  rtbse_env%n_ao, rtbse_env%mo_active)
          mo_struct => rtbse_env%fm_struct_mo_active
       ELSE
          mo_struct => bs_env%fm_ks_Gamma(1)%matrix_struct
@@ -644,8 +644,11 @@ CONTAINS
       ! Create the inverse overlap matrix, for use in density propagation
       ! Start by creating the actual overlap matrix
       CALL cp_fm_create(rtbse_env%S_fm, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
+      ! the linearized path reads the overlap only, never its inverse or complex copy
+      IF (.NOT. rtbse_env%linearized) THEN
+         CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
+         CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
+      END IF
 
       ! Create the single particle hamiltonian
       ! Allocate workspace (MO-active sized in linearized RT-BSE; AO sized otherwise)
@@ -676,27 +679,32 @@ CONTAINS
       END IF
 
       ! Create the matrices and workspaces for ETRS propagation
-      NULLIFY (rtbse_env%ham_effective)
       NULLIFY (rtbse_env%rho_new)
       NULLIFY (rtbse_env%rho_new_last)
-      NULLIFY (rtbse_env%rho_M)
       NULLIFY (rtbse_env%rho_orig)
-      ALLOCATE (rtbse_env%ham_effective(rtbse_env%n_spin))
       ALLOCATE (rtbse_env%rho_new(rtbse_env%n_spin))
       ALLOCATE (rtbse_env%rho_new_last(rtbse_env%n_spin))
-      ALLOCATE (rtbse_env%rho_M(rtbse_env%n_spin))
       ALLOCATE (rtbse_env%rho_orig(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_create(rtbse_env%ham_effective(i), mo_struct)
-         CALL cp_cfm_set_all(rtbse_env%ham_effective(i), CMPLX(0.0, 0.0, kind=dp))
          CALL cp_cfm_create(rtbse_env%rho_new(i), mo_struct)
          CALL cp_cfm_set_all(rtbse_env%rho_new(i), CMPLX(0.0, 0.0, kind=dp))
          CALL cp_cfm_create(rtbse_env%rho_new_last(i), mo_struct)
          CALL cp_cfm_set_all(rtbse_env%rho_new_last(i), CMPLX(0.0, 0.0, kind=dp))
-         CALL cp_cfm_create(rtbse_env%rho_M(i), mo_struct)
-         CALL cp_cfm_set_all(rtbse_env%rho_M(i), CMPLX(0.0, 0.0, kind=dp))
          CALL cp_cfm_create(rtbse_env%rho_orig(i), mo_struct)
       END DO
+      ! the effective Hamiltonian and the ETRS midpoint density of the full propagator
+      IF (.NOT. rtbse_env%linearized) THEN
+         NULLIFY (rtbse_env%ham_effective)
+         NULLIFY (rtbse_env%rho_M)
+         ALLOCATE (rtbse_env%ham_effective(rtbse_env%n_spin))
+         ALLOCATE (rtbse_env%rho_M(rtbse_env%n_spin))
+         DO i = 1, rtbse_env%n_spin
+            CALL cp_cfm_create(rtbse_env%ham_effective(i), mo_struct)
+            CALL cp_cfm_set_all(rtbse_env%ham_effective(i), CMPLX(0.0, 0.0, kind=dp))
+            CALL cp_cfm_create(rtbse_env%rho_M(i), mo_struct)
+            CALL cp_cfm_set_all(rtbse_env%rho_M(i), CMPLX(0.0, 0.0, kind=dp))
+         END DO
+      END IF
 
       !For LR-RTBSE we need RK4 coefficients - create new workspace
       IF (rtbse_env%linearized) THEN
@@ -736,18 +744,23 @@ CONTAINS
       ! AO->MO transform; the AO-sized buffer is allocated as sigma_*_ao below.
       NULLIFY (rtbse_env%hartree_curr)
       NULLIFY (rtbse_env%sigma_SEX)
-      NULLIFY (rtbse_env%sigma_COH)
       ALLOCATE (rtbse_env%hartree_curr(rtbse_env%n_spin))
       ALLOCATE (rtbse_env%sigma_SEX(rtbse_env%n_spin))
-      ALLOCATE (rtbse_env%sigma_COH(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
-         CALL cp_fm_create(rtbse_env%sigma_COH(i), mo_struct)
          CALL cp_cfm_create(rtbse_env%sigma_SEX(i), mo_struct)
          CALL cp_fm_create(rtbse_env%hartree_curr(i), mo_struct)
-         CALL cp_fm_set_all(rtbse_env%sigma_COH(i), 0.0_dp)
          CALL cp_cfm_set_all(rtbse_env%sigma_SEX(i), CMPLX(0.0, 0.0, kind=dp))
          CALL cp_fm_set_all(rtbse_env%hartree_curr(i), 0.0_dp)
       END DO
+      ! the Coulomb hole enters only the full propagator's COHSEX
+      IF (.NOT. rtbse_env%linearized) THEN
+         NULLIFY (rtbse_env%sigma_COH)
+         ALLOCATE (rtbse_env%sigma_COH(rtbse_env%n_spin))
+         DO i = 1, rtbse_env%n_spin
+            CALL cp_fm_create(rtbse_env%sigma_COH(i), mo_struct)
+            CALL cp_fm_set_all(rtbse_env%sigma_COH(i), 0.0_dp)
+         END DO
+      END IF
       ! AO-sized scratch buffers used by the linearized RT-BSE path
       IF (rtbse_env%linearized) THEN
          NULLIFY (rtbse_env%sigma_SEX_ao)
@@ -836,6 +849,7 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: matrices
       INTEGER                                                   :: i
 
+      IF (.NOT. ASSOCIATED(matrices)) RETURN
       DO i = 1, SIZE(matrices)
          CALL cp_cfm_release(matrices(i))
       END DO
@@ -874,9 +888,11 @@ CONTAINS
       END IF
       CALL cp_fm_release(rtbse_env%real_workspace)
       IF (ASSOCIATED(rtbse_env%sigma_complex_workspace)) CALL cp_cfm_release_pa1(rtbse_env%sigma_complex_workspace)
-      CALL cp_fm_release(rtbse_env%S_inv_fm)
       CALL cp_fm_release(rtbse_env%S_fm)
-      CALL cp_cfm_release(rtbse_env%S_cfm)
+      IF (.NOT. rtbse_env%linearized) THEN
+         CALL cp_fm_release(rtbse_env%S_inv_fm)
+         CALL cp_cfm_release(rtbse_env%S_cfm)
+      END IF
 
       CALL cp_fm_release(rtbse_env%moments)
       CALL cp_fm_release(rtbse_env%moments_field)
