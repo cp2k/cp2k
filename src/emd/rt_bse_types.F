@@ -265,7 +265,7 @@ MODULE rt_bse_types
                                                                    hartree_total_ao = cp_cfm_type()
       ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested
       ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
-      ! compute_hartree_ri_rs_from_diag so Hartree never rebuilds the grid product. Re/Im; sized
+      ! compute_hartree_ri_rs_from_diag_complex so Hartree never rebuilds the grid product. Re/Im; sized
       ! n_grid; allocated in initialize_hartree_potential when rirs_kernel and the Hartree kernel is
       ! on, the Im part only for TDA or the diagnostic. Passed as accumulators
       ! beside rtbse_env; no routine that takes both reads them through rtbse_env.

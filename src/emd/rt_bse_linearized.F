@@ -90,8 +90,8 @@ MODULE rt_bse_linearized
         read_restart_trace
    USE rt_bse_ri_rs,                    ONLY: compute_hartree_ri_rs,&
                                               compute_hartree_ri_rs_complex,&
-                                              compute_hartree_ri_rs_from_diag,&
-                                              rt_bse_ri_rs_ensure_V_grid,&
+                                              compute_hartree_ri_rs_from_diag_complex,&
+                                              rt_bse_ri_rs_ensure_V_aux,&
                                               rt_bse_ri_rs_ensure_W0_grid
    USE rt_bse_types,                    ONLY: create_rtbse_env,&
                                               get_ov_layout,&
@@ -805,7 +805,7 @@ CONTAINS
       use_rirs_kernel = rtbse_env%rirs_kernel
 
       ! Make sure the RI-RS V^aux kernel is available if we need it for Hartree.
-      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_V_grid(rtbse_env, rtbse_env%qs_env)
+      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_V_aux(rtbse_env, rtbse_env%qs_env)
 
       ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
       ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree, so the
@@ -1181,11 +1181,11 @@ CONTAINS
       IF (use_hartree) THEN
          IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
             IF (harvest_im) THEN
-               CALL compute_hartree_ri_rs_from_diag(rtbse_env, rtbse_env%hartree_diag_re, &
-                                                    rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
+               CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
+                                                            rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
             ELSE
-               CALL compute_hartree_ri_rs_from_diag(rtbse_env, rtbse_env%hartree_diag_re, &
-                                                    rtbse_env%hartree_total_ao)
+               CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
+                                                            rtbse_env%hartree_total_ao)
             END IF
          ELSE
             CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))

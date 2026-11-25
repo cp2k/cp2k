@@ -60,12 +60,12 @@ MODULE rt_bse_ri_rs
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_ri_rs'
 
-   PUBLIC :: rt_bse_ri_rs_ensure_V_grid, &
+   PUBLIC :: rt_bse_ri_rs_ensure_V_aux, &
              rt_bse_ri_rs_ensure_W0_grid, &
              compute_sigma_ri_rs_complex, &
              compute_hartree_ri_rs, &
              compute_hartree_ri_rs_complex, &
-             compute_hartree_ri_rs_from_diag
+             compute_hartree_ri_rs_from_diag_complex
 
 CONTAINS
 
@@ -78,12 +78,12 @@ CONTAINS
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param qs_env Quickstep environment, for the RI-RS grid and the RI 2c integrals
 ! **************************************************************************************************
-   SUBROUTINE rt_bse_ri_rs_ensure_V_grid(rtbse_env, qs_env)
+   SUBROUTINE rt_bse_ri_rs_ensure_V_aux(rtbse_env, qs_env)
 
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_bse_ri_rs_ensure_V_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_bse_ri_rs_ensure_V_aux'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: t1
@@ -115,7 +115,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE rt_bse_ri_rs_ensure_V_grid
+   END SUBROUTINE rt_bse_ri_rs_ensure_V_aux
 
 ! **************************************************************************************************
 !> \brief Build W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q (statically screened W on the grid).
@@ -299,7 +299,7 @@ CONTAINS
                               matrix_rho_grid, 0.0_dp, retain_sparsity=.TRUE.)
 
       ! Harvest n_l = diag(ρ^grid) BEFORE the in-place Hadamard destroys it; the Hartree reuses it
-      ! (compute_hartree_ri_rs_from_diag) instead of rebuilding φρφ^T. Bare accumulate (caller
+      ! (compute_hartree_ri_rs_from_diag_complex) instead of rebuilding φρφ^T. Bare accumulate (caller
       ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and the consumer
       ! applies spin_degeneracy to the V_H output, as on the AO-RI path.
       IF (PRESENT(grid_diag_accum)) THEN
@@ -415,7 +415,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! rt_bse_ri_rs_ensure_V_grid builds V^aux during initialization, before any Hartree call
+      ! rt_bse_ri_rs_ensure_V_aux builds V^aux during initialization, before any Hartree call
       IF (.NOT. rtbse_env%V_aux_built) THEN
          CPABORT("RI-RS Hartree: the V_aux kernel is not built; please report")
       END IF
@@ -452,7 +452,7 @@ CONTAINS
                                                m1=matrix_rho_AO)
 
       ! stages 2-3: factorized Coulomb v = Z V^aux Z^T n, then V^H = φ^T diag(v) φ.
-      CALL hartree_potential_from_diag_ri_rs(rtbse_env, n_vec, V_H_AO_fm)
+      CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_vec, V_H_AO_fm)
 
       DEALLOCATE (n_vec)
 
@@ -470,13 +470,13 @@ CONTAINS
 !> \param n_vec grid density n_l (length n_grid, replicated)
 !> \param V_H_AO_fm output AO x AO Hartree potential
 ! **************************************************************************************************
-   SUBROUTINE hartree_potential_from_diag_ri_rs(rtbse_env, n_vec, V_H_AO_fm)
+   SUBROUTINE compute_hartree_ri_rs_from_diag_real(rtbse_env, n_vec, V_H_AO_fm)
 
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       REAL(KIND=dp), INTENT(IN)                          :: n_vec(:)
       TYPE(cp_fm_type), INTENT(INOUT)                    :: V_H_AO_fm
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'hartree_potential_from_diag_ri_rs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_from_diag_real'
 
       INTEGER                                            :: handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_ao, dist_row_ao
@@ -486,7 +486,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! rt_bse_ri_rs_ensure_V_grid builds V^aux during initialization, before any grid-density use
+      ! rt_bse_ri_rs_ensure_V_aux builds V^aux during initialization, before any grid-density use
       IF (.NOT. rtbse_env%V_aux_built) THEN
          CPABORT("Grid-density Hartree: V_aux kernel not built; please report")
       END IF
@@ -498,13 +498,13 @@ CONTAINS
       ! stage 2: v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'  (factorized; helper zeroes each output)
       ALLOCATE (w_ri(rtbse_env%bs_env%n_RI), u_ri(rtbse_env%bs_env%n_RI))
       ! w_Q = sum_l Z_lQ n_l
-      CALL dbcsr_matvec_replicated(rtbse_env%bs_env%ri_rs%mat_Z_lP, n_vec, w_ri, &
-                                   rtbse_env%bs_env%para_env, transposed=.TRUE.)
+      CALL matvec_replicated(rtbse_env%bs_env%ri_rs%mat_Z_lP, n_vec, w_ri, &
+                             rtbse_env%bs_env%para_env, transposed=.TRUE.)
       ! u_P = sum_Q V^aux_PQ w_Q
-      CALL dbcsr_matvec_replicated(rtbse_env%mat_V_aux, w_ri, u_ri, rtbse_env%bs_env%para_env)
+      CALL matvec_replicated(rtbse_env%mat_V_aux, w_ri, u_ri, rtbse_env%bs_env%para_env)
       ! v_l = sum_P Z_lP u_P
-      CALL dbcsr_matvec_replicated(rtbse_env%bs_env%ri_rs%mat_Z_lP, u_ri, v_vec, &
-                                   rtbse_env%bs_env%para_env)
+      CALL matvec_replicated(rtbse_env%bs_env%ri_rs%mat_Z_lP, u_ri, v_vec, &
+                             rtbse_env%bs_env%para_env)
       DEALLOCATE (w_ri, u_ri)
 
       ! stage 3: V^H_µν = sum_l φ_lµ v_l φ_lν  (Φ_lν = v_l φ_lν rowscale, then V^H = φ^T Φ)
@@ -529,11 +529,11 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE hartree_potential_from_diag_ri_rs
+   END SUBROUTINE compute_hartree_ri_rs_from_diag_real
 
 ! **************************************************************************************************
 !> \brief Complex Hartree from precomputed grid diagonals: V^H = V^H[n_re] + i V^H[n_im], each via
-!>        hartree_potential_from_diag_ri_rs (stages 2-3 only). n_re/n_im are the spin-summed grid
+!>        compute_hartree_ri_rs_from_diag_real (stages 2-3 only). n_re/n_im are the spin-summed grid
 !>        densities harvested in the SEX kernel; this is the cross-spin / TDA complex consumer that
 !>        replaces compute_hartree_ri_rs_complex when SEX already built the grid. n_im optional: when
 !>        absent the result is purely real (matches the Re-only real-input Hartree).
@@ -542,14 +542,14 @@ CONTAINS
 !> \param V_H_AO_cfm output AO x AO complex Hartree potential
 !> \param n_im optional grid density Im part (length n_grid, replicated)
 ! **************************************************************************************************
-   SUBROUTINE compute_hartree_ri_rs_from_diag(rtbse_env, n_re, V_H_AO_cfm, n_im)
+   SUBROUTINE compute_hartree_ri_rs_from_diag_complex(rtbse_env, n_re, V_H_AO_cfm, n_im)
 
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       REAL(KIND=dp), INTENT(IN)                          :: n_re(:)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: V_H_AO_cfm
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: n_im(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_from_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_from_diag_complex'
 
       INTEGER                                            :: handle
       TYPE(cp_cfm_type)                                  :: cfm_real_part
@@ -559,11 +559,11 @@ CONTAINS
 
       CALL cp_fm_create(fm_v, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
-      CALL hartree_potential_from_diag_ri_rs(rtbse_env, n_re, fm_v)
+      CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_re, fm_v)
       IF (PRESENT(n_im)) THEN
          CALL cp_cfm_create(cfm_real_part, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=cfm_real_part)
-         CALL hartree_potential_from_diag_ri_rs(rtbse_env, n_im, fm_v)
+         CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_im, fm_v)
          CALL cp_fm_to_cfm(msourcei=fm_v, mtarget=V_H_AO_cfm)
          CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), V_H_AO_cfm, &
                                    CMPLX(1.0_dp, 0.0_dp, kind=dp), cfm_real_part)
@@ -576,7 +576,7 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_hartree_ri_rs_from_diag
+   END SUBROUTINE compute_hartree_ri_rs_from_diag_complex
 
 ! **************************************************************************************************
 !> \brief Complex-input Hartree potential via RI-RS. Re/Im split: feed each part to the real
@@ -633,7 +633,7 @@ CONTAINS
 !> \param para_env parallel environment of matrix, over which vec_out is sum-reduced
 !> \param transposed if .TRUE. compute vec_out = matrix^T * vec_in
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_matvec_replicated(matrix, vec_in, vec_out, para_env, transposed)
+   SUBROUTINE matvec_replicated(matrix, vec_in, vec_out, para_env, transposed)
 
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
       REAL(KIND=dp), INTENT(IN)                          :: vec_in(:)
@@ -696,6 +696,6 @@ CONTAINS
 
       CALL para_env%sum(vec_out)
 
-   END SUBROUTINE dbcsr_matvec_replicated
+   END SUBROUTINE matvec_replicated
 
 END MODULE rt_bse_ri_rs
