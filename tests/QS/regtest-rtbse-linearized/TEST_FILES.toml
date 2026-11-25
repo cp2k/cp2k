@@ -8,7 +8,8 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 8.6363},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 19.9550},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 29.9832},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.4317370517}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 15.738825398},
+  {matcher = "LinRTBSE_final_dipole_x", tol = 1e-05, ref = 3.3720722e-05}
 ]
 "h2_linrtbse_abba.inp"                            = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 16.8474},

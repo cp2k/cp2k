@@ -1480,6 +1480,14 @@ pattern = ' STATIC_POL\|\s+TOT\s+1,\s*1\s+'
 col     = 5
 regex   = true
 
+# x dipole [a.u.] on the last MOMENTS_TRACE_RE| line (columns: time, x, y, z), i.e. at
+# the final step; on open shell that line is spin B's. Needs &MOMENTS ON in the RTP
+# print section.
+[LinRTBSE_final_dipole_x]
+class   = 'GenericMatcher'
+pattern = ' MOMENTS_TRACE_RE|'
+col     = 3
+
 [M126]
 class   = 'GenericMatcher'
 pattern = ' # Total charge '
