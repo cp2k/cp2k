@@ -894,7 +894,7 @@ CONTAINS
                        TRIM(ADJUSTL(cp_to_string(NINT(kick_dir_file(3)))))//" and DELTA_PULSE_SCALE to "// &
                        TRIM(ADJUSTL(cp_to_string(kick_scale_file, '(ES20.12)')))//", the stored values")
       END IF
-      ! with ENFORCE_MAX_DT, initialize_maximum_timestep keeps the window STEPS*TIMESTEP at the stored step
+      ! with ENFORCE_MAX_DT, initialize_timestep keeps the window STEPS*TIMESTEP at the stored step
       n_steps = n_steps_input
       IF (enforce_max_dt .AND. dt_file > 0.0_dp .AND. dt_input > 0.0_dp) THEN
          n_steps = MAX(1, NINT(REAL(MAX(0, n_steps_input), dp)*dt_input/dt_file))
@@ -932,20 +932,25 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Early phase of the restart read: the starting step index from the .info file, the original
 !>        run's dt peeked from the RESTART.trace header (so ENFORCE_MAX_DT can inherit it), and an
-!>        SCF_GUESS hygiene check. Runs BEFORE initialize_maximum_timestep; the trace prefix records
+!>        SCF_GUESS hygiene check. Runs BEFORE initialize_timestep; the trace prefix records
 !>        are loaded separately by read_restart_trace once the trace arrays are sized.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE read_restart_info(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_restart_info'
+
       TYPE(cp_logger_type), POINTER                      :: logger
       CHARACTER(len=default_path_length)                 :: save_name
-      INTEGER                                            :: info_unit, ios, n_ao_file, n_basis_file, &
-                                                            n_eps, n_spin_file, trace_unit, version
+      INTEGER                                            :: handle, info_unit, ios, n_ao_file, &
+                                                            n_basis_file, n_eps, n_spin_file, &
+                                                            trace_unit, version
       REAL(kind=dp)                                      :: dt_file, kick_scale_file
       REAL(kind=dp), DIMENSION(3)                        :: kick_dir_file
       TYPE(scf_control_type), POINTER                    :: scf_control
 
+      CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
 
       ! check_restart_files_before_scf found both files readable before the SCF
@@ -974,6 +979,8 @@ CONTAINS
       IF (scf_control%density_guess /= restart_guess) THEN
          CPWARN("RT_RESTART without SCF_GUESS RESTART - SCF may reconverge to a gauge-rotated MO basis.")
       END IF
+
+      CALL timestop(handle)
    END SUBROUTINE read_restart_info
 ! **************************************************************************************************
 !> \brief Reads the RESTART.trace prefix (records 1..sim_start) into the in-memory moment/field/
@@ -985,9 +992,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_restart_trace(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_restart_trace'
+
       TYPE(cp_logger_type), POINTER                      :: logger
       CHARACTER(len=default_path_length)                 :: save_name
-      INTEGER                                            :: trace_unit, version, n_spin_file, &
+      INTEGER                                            :: handle, trace_unit, version, n_spin_file, &
                                                             n_basis_file, n_ao_file, n_eps, n, ios
       REAL(kind=dp)                                      :: dt_file, kick_scale_file, t_rec
       REAL(kind=dp), DIMENSION(3)                        :: kick_dir_file
@@ -995,6 +1005,7 @@ CONTAINS
       COMPLEX(kind=dp), DIMENSION(3)                     :: field_rec
       COMPLEX(kind=dp), DIMENSION(:, :), ALLOCATABLE     :: mom_rec
 
+      CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
       save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
       CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
@@ -1039,6 +1050,8 @@ CONTAINS
       END DO
       DEALLOCATE (mom_rec)
       CALL close_file(trace_unit)
+
+      CALL timestop(handle)
    END SUBROUTINE read_restart_trace
 ! **************************************************************************************************
 !> \brief Compares the original run's active eigenvalues (stashed by read_restart_trace) against
@@ -1049,10 +1062,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE check_restart_eps_consistency(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'check_restart_eps_consistency'
+
+      INTEGER                                            :: handle
       REAL(kind=dp)                                      :: eps_dev
 
       IF (.NOT. ASSOCIATED(rtbse_env%eps_active_restart)) RETURN
 
+      CALL timeset(routineN, handle)
       eps_dev = MAXVAL(ABS(rtbse_env%eps_active_restart - rtbse_env%eps_active))
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,ES12.3,A)') &
          " RTBSE| Restart eps_active max deviation vs original run ", eps_dev, " Ha"
@@ -1065,6 +1083,8 @@ CONTAINS
 
       DEALLOCATE (rtbse_env%eps_active_restart)
       NULLIFY (rtbse_env%eps_active_restart)
+
+      CALL timestop(handle)
    END SUBROUTINE check_restart_eps_consistency
 ! **************************************************************************************************
 !> \brief Late phase of the restart read: overwrites rho from the lab-frame restart matrices and
@@ -1074,11 +1094,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_restart_density(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_restart_density'
+
       TYPE(cp_logger_type), POINTER                      :: logger
       CHARACTER(len=default_path_length)                 :: save_name, save_name_2
-      INTEGER                                            :: rho_unit_nr, j
+      INTEGER                                            :: handle, rho_unit_nr, j
       CHARACTER(len=17), DIMENSION(4)                    :: file_labels
 
+      CALL timeset(routineN, handle)
       ! a loaded density makes the driver skip the delta kick and the moments at time 0
       rtbse_env%restart_extracted = .FALSE.
       logger => cp_get_default_logger()
@@ -1106,6 +1130,8 @@ CONTAINS
                            rtbse_env%rho(j))
          rtbse_env%restart_extracted = .TRUE.
       END DO
+
+      CALL timestop(handle)
    END SUBROUTINE read_restart_density
 ! **************************************************************************************************
 !> \brief Reads the previous run's C_active slabs (gauge reference for the restart basis bridge).
