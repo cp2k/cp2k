@@ -1216,7 +1216,6 @@ CONTAINS
                                     mtargetr=rtbse_env%real_workspace(1))
                   CALL compute_hartree_ri_rs(rtbse_env%bs_env, rtbse_env%real_workspace(1), &
                                              rtbse_env%hartree_curr_ao(1))
-                  CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
                   CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao(1), &
                                     mtarget=rtbse_env%hartree_total_ao)
                END IF
@@ -1228,7 +1227,6 @@ CONTAINS
                   ! Hermitian input: real AO-RI on Re(ρ_total) -> cfm with Im ≡ 0.
                   CALL get_hartree(rtbse_env, rtbse_env%rho_total_ao_scratch, &
                                    rtbse_env%hartree_curr_ao(1))
-                  CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
                   CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao(1), &
                                     mtarget=rtbse_env%hartree_total_ao)
                END IF
@@ -2312,7 +2310,6 @@ CONTAINS
 
       ! V^H[Re(Δρ^AO)] -> real_workspace(1)
       CALL cp_cfm_to_fm(msource=rho_cfm, mtargetr=rtbse_env%real_workspace(1))
-      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, kind=dp))
       CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(1), &
                         mtarget=rtbse_env%sigma_complex_workspace(1))
       CALL get_hartree(rtbse_env, rtbse_env%sigma_complex_workspace(1), &
@@ -2320,7 +2317,6 @@ CONTAINS
 
       ! Imaginary part: extract Im(rho_cfm) into real_workspace(2)
       CALL cp_cfm_to_fm(msource=rho_cfm, mtargeti=rtbse_env%real_workspace(2))
-      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, kind=dp))
       CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(2), &
                         mtarget=rtbse_env%sigma_complex_workspace(1))
       CALL get_hartree(rtbse_env, rtbse_env%sigma_complex_workspace(1), &
