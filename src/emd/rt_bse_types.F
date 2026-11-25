@@ -244,8 +244,8 @@ MODULE rt_bse_types
       ! Linearized RT-BSE: the active single-particle energies, the diagonal of H^0, replicated over
       ! all ranks. Drives the [H^0,rho]_mn = (eps_m - eps_n) rho_mn element-wise commutator (mo_active x n_spin).
       REAL(kind=dp), DIMENSION(:, :), POINTER                  :: eps_active => NULL()
-      ! Original run's active eigenvalues stashed from RESTART.trace at read time; compared against
-      ! the recomputed eps_active once the Hamiltonian is built (consistency heads-up), then freed.
+      ! Original run's unshifted active reference eigenvalues stashed from RESTART.trace at read time;
+      ! compared against this run's once the Hamiltonian is built (consistency heads-up), then freed.
       REAL(kind=dp), DIMENSION(:, :), POINTER                  :: eps_active_restart => NULL()
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: ham_workspace => NULL()
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX => NULL()
