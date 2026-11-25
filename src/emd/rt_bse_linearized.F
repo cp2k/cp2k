@@ -749,10 +749,7 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'initialize_singleparticle_hamiltonian'
 
-      INTEGER                                            :: abs_mo_idx, handle, i, i_row_global, ii, &
-                                                            j_col_global, jj, ncol_global, &
-                                                            ncol_local, nrow_global, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      INTEGER                                            :: handle, i, n_occ_active
       REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
@@ -760,48 +757,26 @@ CONTAINS
       ! Get pointers to parameters from qs_env
       CALL get_qs_env(rtbse_env%qs_env, bs_env=bs_env)
 
-      ! Get distribution of MO-active workspace
-      CALL cp_fm_get_info(rtbse_env%real_workspace_mo(1), &
-                          nrow_global=nrow_global, ncol_global=ncol_global, &
-                          nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
-
-      !Ensure that workspace is set to 0
-      CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
-      rtbse_env%eps_active(:, :) = 0.0_dp
       ! ****** START SINGLE PARTICLE HAMILTONIAN CALCULATION
       DO i = 1, rtbse_env%n_spin
          eps_s => reference_eigenvalues(bs_env, rtbse_env%ham_reference_type, i)
-         DO ii = 1, nrow_local
-            i_row_global = row_indices(ii)
-            DO jj = 1, ncol_local
-               j_col_global = col_indices(jj)
-               IF (i_row_global == j_col_global) THEN
-                  abs_mo_idx = i_row_global + rtbse_env%first_active_mo - 1
-                  rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = eps_s(abs_mo_idx)
-                  ! First-peak shift (TDA only): rotate the single-particle Hamiltonian
-                  ! into a frame where the lowest active OV mode oscillates at zero, with
-                  ! Ω_0 = eps_min_ai. Adds +Ω_0/2 on active occupied diagonals and
-                  ! -Ω_0/2 on active virtual diagonals so that [h', rho]_OV picks up an
-                  ! overall (- eps_ai + Ω_0) and OO/VV blocks remain commutator-free.
-                  IF (rtbse_env%tda_active .AND. rtbse_env%tda_shift_to_first_peak) THEN
-                     IF (abs_mo_idx <= rtbse_env%n_occ(i)) THEN
-                        rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = &
-                           rtbse_env%real_workspace_mo(1)%local_data(ii, jj) + 0.5_dp*rtbse_env%omega_shift
-                     ELSE
-                        rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = &
-                           rtbse_env%real_workspace_mo(1)%local_data(ii, jj) - 0.5_dp*rtbse_env%omega_shift
-                     END IF
-                  END IF
-                  ! Mirror the finalized diagonal into the replicated active-energy array
-                  rtbse_env%eps_active(i_row_global, i) = rtbse_env%real_workspace_mo(1)%local_data(ii, jj)
-               END IF
-            END DO
-         END DO
+         rtbse_env%eps_active(:, i) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
+         ! First-peak shift (TDA only): rotate the single-particle Hamiltonian
+         ! into a frame where the lowest active OV mode oscillates at zero, with
+         ! Ω_0 = eps_min_ai. Adds +Ω_0/2 on active occupied diagonals and
+         ! -Ω_0/2 on active virtual diagonals so that [h', rho]_OV picks up an
+         ! overall (- eps_ai + Ω_0) and OO/VV blocks remain commutator-free.
+         IF (rtbse_env%tda_active .AND. rtbse_env%tda_shift_to_first_peak) THEN
+            n_occ_active = MIN(MAX(rtbse_env%n_occ(i) - rtbse_env%first_active_mo + 1, 0), &
+                               rtbse_env%mo_active)
+            rtbse_env%eps_active(1:n_occ_active, i) = &
+               rtbse_env%eps_active(1:n_occ_active, i) + 0.5_dp*rtbse_env%omega_shift
+            rtbse_env%eps_active(n_occ_active + 1:, i) = &
+               rtbse_env%eps_active(n_occ_active + 1:, i) - 0.5_dp*rtbse_env%omega_shift
+         END IF
+         CALL set_mo_diagonal(rtbse_env%real_workspace_mo(1), rtbse_env%eps_active(:, i))
          CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), mtarget=rtbse_env%ham_reference_singleparticle(i))
       END DO
-      ! Each diagonal element was set on its single owner rank; sum to replicate eps_active.
-      CALL rtbse_env%real_workspace_mo(1)%matrix_struct%para_env%sum(rtbse_env%eps_active)
       ! ****** END SINGLE PARTICLE HAMILTONIAN CALCULATION
 
       CALL timestop(handle)
@@ -1412,10 +1387,7 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'apply_liouvillian_to_drho_spin'
 
-      INTEGER                                            :: abs_mo_idx, handle, i_row_global, ii, &
-                                                            j_col_global, jj, ncol_local, &
-                                                            nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      INTEGER                                            :: handle
       LOGICAL                                            :: use_hartree, use_sex
       REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
@@ -1453,21 +1425,9 @@ CONTAINS
       !    On VO: -eps_{ai} * drho_{ai} (sign flips); irrelevant - driver only reads OV.
       !    The reference Hamiltonian's bare eigenvalues (GW or KS), unshifted, so eigenvalues compare
       !    1:1 to bse_full_diag.F on the same energies and screening.
-      CALL cp_fm_get_info(rtbse_env%real_workspace_mo(1), &
-                          nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
-      CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
       eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
-      DO ii = 1, nrow_local
-         i_row_global = row_indices(ii)
-         DO jj = 1, ncol_local
-            j_col_global = col_indices(jj)
-            IF (i_row_global == j_col_global) THEN
-               abs_mo_idx = i_row_global + rtbse_env%first_active_mo - 1
-               rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = eps_s(abs_mo_idx)
-            END IF
-         END DO
-      END DO
+      CALL set_mo_diagonal(rtbse_env%real_workspace_mo(1), &
+                           eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo))
       CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), &
                         mtarget=rtbse_env%ham_workspace(1))
       ! drho * H_eps
@@ -1576,10 +1536,7 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'apply_liouvillian_to_drho'
 
-      INTEGER                                            :: abs_mo_idx, handle, i_row_global, ii, &
-                                                            isp, isp_out, j_col_global, jj, &
-                                                            ncol_local, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      INTEGER                                            :: handle, isp, isp_out
       LOGICAL                                            :: use_hartree, use_sex
       REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
@@ -1597,22 +1554,10 @@ CONTAINS
       ! kernel steps (add_K_MO_to_L_drho scratches MO buffers). The reference Hamiltonian's bare
       ! eigenvalues (GW or KS), unshifted, so they compare 1:1 to bse_full_diag.F on the same
       ! energies and screening.
-      CALL cp_fm_get_info(rtbse_env%real_workspace_mo(1), &
-                          nrow_local=nrow_local, ncol_local=ncol_local, &
-                          row_indices=row_indices, col_indices=col_indices)
       DO isp = 1, rtbse_env%n_spin
-         CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
          eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, isp)
-         DO ii = 1, nrow_local
-            i_row_global = row_indices(ii)
-            DO jj = 1, ncol_local
-               j_col_global = col_indices(jj)
-               IF (i_row_global == j_col_global) THEN
-                  abs_mo_idx = i_row_global + rtbse_env%first_active_mo - 1
-                  rtbse_env%real_workspace_mo(1)%local_data(ii, jj) = eps_s(abs_mo_idx)
-               END IF
-            END DO
-         END DO
+         CALL set_mo_diagonal(rtbse_env%real_workspace_mo(1), &
+                              eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo))
          CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), &
                            mtarget=rtbse_env%ham_workspace(1))
          ! [drho, H_eps] = drho * H_eps - H_eps * drho
@@ -2274,6 +2219,31 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE transform_mo_occupation_factor_diff_fm
+
+! **************************************************************************************************
+!> \brief Sets an MO-active matrix to diag(values): values(m) on (m, m), zero off the diagonal.
+!> \param mo_matrix MO-active real matrix, overwritten
+!> \param values one value per active MO, in the order of mo_matrix's rows
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE set_mo_diagonal(mo_matrix, values)
+      TYPE(cp_fm_type), INTENT(IN)                       :: mo_matrix
+      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: values
+
+      INTEGER                                            :: i_local, j_local, ncol_local, nrow_local
+      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+
+      CALL cp_fm_get_info(mo_matrix, nrow_local=nrow_local, ncol_local=ncol_local, &
+                          row_indices=row_indices, col_indices=col_indices)
+      CALL cp_fm_set_all(mo_matrix, 0.0_dp)
+      DO j_local = 1, ncol_local
+         DO i_local = 1, nrow_local
+            IF (row_indices(i_local) == col_indices(j_local)) THEN
+               mo_matrix%local_data(i_local, j_local) = values(row_indices(i_local))
+            END IF
+         END DO
+      END DO
+   END SUBROUTINE set_mo_diagonal
 
 ! **************************************************************************************************
 !> \brief Mask an MO-active cfm: keep either OV or VO block, zero everything else.
