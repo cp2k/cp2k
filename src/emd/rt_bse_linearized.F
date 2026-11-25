@@ -226,7 +226,7 @@ CONTAINS
       END IF
 
       ! Setup the time based on the starting step
-      ! Assumes identical dt between two runs
+      ! dt equals the continued run's: enforced before the SCF, or inherited under ENFORCE_MAX_DT
       rtbse_env%sim_time = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
       NULLIFY (rho_lab)
       ! Output 0 time moments and field
@@ -238,7 +238,7 @@ CONTAINS
 
       ! Do not apply the delta kick if we are doing a restart calculation
       IF (rtbse_env%dft_control%rtp_control%apply_delta_pulse .AND. (.NOT. rtbse_env%restart_extracted)) THEN
-         CALL apply_delta_pulse_MO(rtbse_env)
+         CALL apply_delta_pulse_mo(rtbse_env)
       END IF
 
       ! ********************** Start the time loop **********************
@@ -251,7 +251,7 @@ CONTAINS
          rtbse_env%sim_step = i
 
          CALL solve_rk4_timestep(rtbse_env, rtbse_env%rho, rtbse_env%rho_new)
-         CALL get_electron_number_MO(rtbse_env, rtbse_env%rho_new, enum_re(1:rtbse_env%n_spin))
+         CALL get_electron_number_mo(rtbse_env, rtbse_env%rho_new, enum_re(1:rtbse_env%n_spin))
          timestep_walltime = m_walltime() - timestep_walltime_start
          CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
          CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1))
@@ -297,7 +297,7 @@ CONTAINS
 !>        Ω_0 = ε^ai_min = min_a ε_a - max_i ε_i and Ω_max = ε^ai_max - ε^ai_min over the active OV
 !>        pairs, with the shift diagnostics on stdout.
 !> \param rtbse_env Entry point - rtbse environment
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE initialize_frequency_window(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -397,7 +397,7 @@ CONTAINS
 !>        that cover the input window STEPS*TIMESTEP within t*/g (grace factor g = 1 for TDA, 4
 !>        without); on restart it inherits the original dt from the trace and only rescales STEPS.
 !> \param rtbse_env Entry point - rtbse environment, with omega_max set
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE initialize_timestep(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -430,7 +430,7 @@ CONTAINS
 
       IF (rtbse_env%enforce_max_dt) THEN
          total_time = REAL(n_steps_old, dp)*rtbse_env%sim_dt
-         ! Full code needs a grace factor of 4
+         ! ABBA needs a grace factor of 4
          IF (rtbse_env%tda_active) THEN
             grace_factor = 1.0_dp
          ELSE
@@ -594,8 +594,8 @@ CONTAINS
    END SUBROUTINE print_linrtbse_header_info
 
 ! **************************************************************************************************
-!> \brief Populates rtbse_env%C_active(i_spin) (n_ao x mo_active) by extracting columns
-!>        first_active_mo..last_active_mo from bs_env%fm_mo_coeff_Gamma(i_spin).
+!> \brief Populates rtbse_env%C_active(ispin) (n_ao x mo_active) by extracting columns
+!>        first_active_mo..last_active_mo from bs_env%fm_mo_coeff_Gamma(ispin).
 !> \param rtbse_env RT-BSE environment
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
@@ -633,7 +633,7 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'initialize_moments'
 
-      INTEGER                                            :: handle, i_spin, k
+      INTEGER                                            :: handle, ispin, k
       REAL(kind=dp), DIMENSION(3)                        :: rpoint
       TYPE(cp_fm_type)                                   :: tmp_ao
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments_dbcsr_p
@@ -658,7 +658,6 @@ CONTAINS
          CALL dbcsr_copy(moments_dbcsr_p(k)%matrix, matrix_s(1)%matrix)
       END DO
       ! Run the moment calculation
-      ! check for presence to prevent memory errors
       rpoint(:) = 0.0_dp
       CALL get_reference_point(rpoint, qs_env=rtbse_env%qs_env, &
                                reference=rtbse_env%moment_ref_type, ref_point=rtbse_env%user_moment_ref_point)
@@ -666,19 +665,19 @@ CONTAINS
       ! Copy to AO scratch then transform to MO-active
       DO k = 1, 3
          CALL copy_dbcsr_to_fm(moments_dbcsr_p(k)%matrix, tmp_ao)
-         DO i_spin = 1, rtbse_env%n_spin
-            CALL transform_ao_to_mo_covariant_fm(rtbse_env, tmp_ao, rtbse_env%moments(k, i_spin), i_spin)
+         DO ispin = 1, rtbse_env%n_spin
+            CALL transform_ao_to_mo_covariant_fm(rtbse_env, tmp_ao, rtbse_env%moments(k, ispin), ispin)
          END DO
       END DO
-      ! TODO: remove moments_field (only needed for the TDDFT comparison)
+      ! moments_field, referenced to the origin, is the dipole operator the delta kick applies
       ! Now, repeat without reference point to get the moments for field
       CALL get_reference_point(rpoint, qs_env=rtbse_env%qs_env, &
                                reference=use_mom_ref_zero)
       CALL build_local_moment_matrix(rtbse_env%qs_env, moments_dbcsr_p, 1, rpoint)
       DO k = 1, 3
          CALL copy_dbcsr_to_fm(moments_dbcsr_p(k)%matrix, tmp_ao)
-         DO i_spin = 1, rtbse_env%n_spin
-            CALL transform_ao_to_mo_covariant_fm(rtbse_env, tmp_ao, rtbse_env%moments_field(k, i_spin), i_spin)
+         DO ispin = 1, rtbse_env%n_spin
+            CALL transform_ao_to_mo_covariant_fm(rtbse_env, tmp_ao, rtbse_env%moments_field(k, ispin), ispin)
          END DO
       END DO
 
@@ -696,7 +695,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Initial MO density ρ^0_mn = f_m δ_mn (f_m = 1 on active occupied, 0 on virtual), copied to
-!>        rho_orig as the reference for the δ-kick. Imaginary part zero.
+!>        rho_orig as the reference of every Δρ = ρ - ρ^0. Imaginary part zero.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26) - adapted to the linearized active-MO path
@@ -734,7 +733,7 @@ CONTAINS
          END DO
          ! Sets imaginary part to zero
          CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), mtarget=rtbse_env%rho(i))
-         ! Save the reference value for the case of delta kick
+         ! Save ρ^0, the reference of every Δρ
          CALL cp_cfm_to_cfm(rtbse_env%rho(i), rtbse_env%rho_orig(i))
       END DO
       ! rho_orig stays the SCF reference for delta rho; a restart overwrites only rho, downstream in
@@ -805,7 +804,7 @@ CONTAINS
                               (.NOT. rtbse_env%debug_disable_hartree)
       use_rirs_kernel = rtbse_env%rirs_kernel
 
-      ! Make sure the RI-RS V_grid kernel is available if we need it for Hartree.
+      ! Make sure the RI-RS V^aux kernel is available if we need it for Hartree.
       IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_V_grid(rtbse_env, rtbse_env%qs_env)
 
       ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
@@ -843,10 +842,7 @@ CONTAINS
          CALL cp_cfm_set_all(rtbse_env%ham_reference(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
       END DO
       ! Calculate the original Hartree potential
-      ! Uses rho_orig - same as rho for initial run but different for continued run
-      ! In TDA the propagator evaluates separate OV/VO-projected kernel passes.
-      ! rho_orig is OO-diagonal in the MO basis, so its OV/VO projections vanish
-      ! and the corresponding Hartree reference is identically zero.
+      ! rho_orig stays the SCF density ρ^0; only the full-ρ input of closed-shell ABBA carries it
       IF (use_hartree_reference) THEN
          DO i = 1, rtbse_env%n_spin
             IF (use_rirs_kernel) THEN
@@ -869,8 +865,8 @@ CONTAINS
             ! Subtract the reference from the reference Hamiltonian
             ! following H_eff = ... + V_Hartree(rho) - V_Hartree(rho_0),
             CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr(i), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_reference(i), &
+                                      CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
          END DO
       END IF
       ! ****** END HARTREE POTENTIAL REFERENCE CALCULATION
@@ -880,7 +876,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Reference SEX self-energy subtraction into ham_reference (non-TDA, n_spin=1). Assembles
-!>        W = V + W^c, then Σ^SX = -W ρ^0, (f_n - f_m)-weighted, subtracted.
+!>        W = V + W^c, then Σ^SEX = -W ρ^0, (f_n - f_m)-weighted, subtracted.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26) - add transform to MO
@@ -919,28 +915,25 @@ CONTAINS
             ! In HF, correlation is set to zero
             CALL dbcsr_set(rtbse_env%w_dbcsr, 0.0_dp)
          END IF
-         ! Add the Hartree to the screened_dbt tensor - now W = V + W^c
+         ! W = V + W^c: add the bare Coulomb V, then copy W into screened_dbt
          CALL dbcsr_add(rtbse_env%w_dbcsr, rtbse_env%v_dbcsr, 1.0_dp, 1.0_dp)
          CALL dbt_copy_matrix_to_tensor(rtbse_env%w_dbcsr, rtbse_env%screened_dbt)
       END IF
       ! Calculate the SEX starting energies
       DO i = 1, rtbse_env%n_spin
          ! Calculate the exchange (SEX) part for this spin channel
-         ! Uses rho_orig - same as rho for initial run but different for continued run
          ! For KS reference this is the time-dependent Fock exchange (w_dbcsr = v only).
-         ! In TDA the propagator evaluates separate OV/VO-projected kernel passes.
-         ! rho_orig is OO-diagonal in the MO basis, so its OV/VO projections
-         ! vanish and the SEX reference must remain zero in TDA.
+         ! rho_orig stays the SCF density ρ^0; only the full-ρ input of closed-shell ABBA carries it
          IF (use_sex_reference) THEN
-            ! Σ^SX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ^0_µν][sum_P (νσ|P) W_PQ]  (reference)
+            ! Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ^0_µν][sum_P (νσ|P) W_PQ]  (reference)
             CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(i), -1.0_dp, rtbse_env%rho_ao_scratch(i))
             ! Transform to MO basis (AO scratch -> MO-active result)
             CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%sigma_SEX_ao(i), rtbse_env%sigma_SEX(i), i)
             ! Apply occupation factor f_n-f_m
             CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, rtbse_env%sigma_SEX(i), i)
             ! Subtract from the complex reference Hamiltonian
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0, 0.0, kind=dp), rtbse_env%sigma_SEX(i))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_reference(i), &
+                                      CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%sigma_SEX(i))
          END IF
       END DO
       ! ****** END SEX REFERENCE CALCULATION
@@ -980,8 +973,8 @@ CONTAINS
 
       ! Spin loop is INNER to each RK4 stage (inside do_rk4_stage): cross-spin-coupled kernels (Hartree in
       ! open shell) need every spin's stage density before any spin advances. rk4_coefficients(i) holds
-      ! spin i's CURRENT-stage k (indexed by spin, not stage - see its allocation in create_rtbse_env),
-      ! reused across stages; rho_workspace(i) holds spin i's stage density. Bit-identical for n_spin=1.
+      ! spin i's CURRENT-stage k (indexed by spin, not stage - see its allocation in create_mo_workspaces),
+      ! reused across stages; rho_workspace(i) holds spin i's stage density.
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_to_cfm(rho_start(i), rho_end(i))
       END DO
@@ -1025,7 +1018,7 @@ CONTAINS
 !> \param rho_end Per-spin RK4 result accumulator (= rho_start + dt/6*(k1+2k2+2k3+k4) after all 4 stages)
 !> \param result_weight RK4 Butcher weight b (dt factor applied inside) for accumulating k into rho_end
 !> \param advance_weight RK4 node c (dt factor applied inside) for the next stage density; ABSENT on the last stage
-!> \author Maximilian Graml
+!> \author Maximilian Graml (06.26)
 ! **************************************************************************************************
    SUBROUTINE do_rk4_stage(rtbse_env, rho_eval, rho_base, rho_end, result_weight, advance_weight)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1082,8 +1075,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Builds each spin's screened exchange of its input density (an RK4 stage or a diagnostic
-!>        probe) into sigma_SEX_ao(isp), with ρ the AO image of rho_stage(isp) under mask_mode,
-!>        staged in rho_ao_scratch(isp).
+!>        probe) into sigma_SEX_ao(ispin), with ρ the AO image of rho_stage(ispin) under mask_mode,
+!>        staged in rho_ao_scratch(ispin).
 !>        AO-RI: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ].
 !>        RI-RS: Σ^SEX_λσ = -sum_ll' φ_λ(r_l) [ρ^grid ∘ W^0]_ll' φ_σ(r_l'),
 !>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l'), ρ taken after EPS_FILTER_RHO's block filter.
@@ -1095,7 +1088,7 @@ CONTAINS
 !> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
 !> \param mask_mode Input-convention selector: kernel_input_ov / kernel_input_ovvo / kernel_input_full
 !> \param input_hermitian Whether the masked input is Hermitian; .FALSE. also harvests Im(n_l)
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE build_shared_sex(rtbse_env, rho_stage, mask_mode, input_hermitian)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1105,7 +1098,7 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'build_shared_sex'
 
-      INTEGER                                            :: handle, isp
+      INTEGER                                            :: handle, ispin
       LOGICAL                                            :: harvest_im, use_hartree, use_sex
 
       CALL timeset(routineN, handle)
@@ -1122,29 +1115,29 @@ CONTAINS
       END IF
       ! Per spin: stage ρ into AO (masked per mask_mode); SEX (stash sigma_SEX_ao(σ)); RI-RS harvests
       ! the diagonal.
-      DO isp = 1, rtbse_env%n_spin
-         CALL cp_cfm_to_cfm(rho_stage(isp), rtbse_env%rho_delta_mo)
+      DO ispin = 1, rtbse_env%n_spin
+         CALL cp_cfm_to_cfm(rho_stage(ispin), rtbse_env%rho_delta_mo)
          SELECT CASE (mask_mode)
          CASE (kernel_input_ov)
-            CALL mask_mo_block_ov(rtbse_env, rtbse_env%rho_delta_mo, isp)
+            CALL mask_mo_block_ov(rtbse_env, rtbse_env%rho_delta_mo, ispin)
          CASE (kernel_input_ovvo)
-            CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rho_delta_mo, isp)
+            CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rho_delta_mo, ispin)
          CASE (kernel_input_full)
             ! no mask: full ρ (closed-shell ABBA; reference subtracted later via ham_reference)
          CASE DEFAULT
             CPABORT("Unknown mask_mode in build_shared_sex")
          END SELECT
          CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo, &
-                                                   rtbse_env%rho_ao_scratch(isp), isp)
+                                                   rtbse_env%rho_ao_scratch(ispin), ispin)
          IF (use_sex) THEN
-            ! Σ^SX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]. Im accumulator passed only
+            ! Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]. Im accumulator passed only
             ! when harvesting; absent (unallocated optional) on AO-RI / Hartree-off / Hermitian.
             IF (harvest_im) THEN
-               CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(isp), -1.0_dp, rtbse_env%rho_ao_scratch(isp), &
+               CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), -1.0_dp, rtbse_env%rho_ao_scratch(ispin), &
                               grid_diag_re_accum=rtbse_env%hartree_diag_re, &
                               grid_diag_im_accum=rtbse_env%hartree_diag_im)
             ELSE
-               CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(isp), -1.0_dp, rtbse_env%rho_ao_scratch(isp), &
+               CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), -1.0_dp, rtbse_env%rho_ao_scratch(ispin), &
                               grid_diag_re_accum=rtbse_env%hartree_diag_re)
             END IF
          END IF
@@ -1167,7 +1160,7 @@ CONTAINS
 !> \param rtbse_env RT-BSE environment
 !> \param input_hermitian The input_hermitian build_shared_sex got for this density (.FALSE. adds
 !>        the Im channel): on RI-RS with SEX on, that channel reads the hartree_diag_im it harvested
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE build_shared_hartree(rtbse_env, input_hermitian)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1175,7 +1168,7 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'build_shared_hartree'
 
-      INTEGER                                            :: handle, isp
+      INTEGER                                            :: handle, ispin
       LOGICAL                                            :: harvest_im, use_hartree, use_sex
 
       CALL timeset(routineN, handle)
@@ -1196,9 +1189,9 @@ CONTAINS
             END IF
          ELSE
             CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-            DO isp = 1, rtbse_env%n_spin
+            DO ispin = 1, rtbse_env%n_spin
                CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_total_ao_scratch, &
-                                         CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_ao_scratch(isp))
+                                         CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_ao_scratch(ispin))
             END DO
             IF (rtbse_env%rirs_kernel) THEN
                IF (harvest_im) THEN
@@ -1216,7 +1209,7 @@ CONTAINS
             ELSE
                IF (harvest_im) THEN
                   CALL get_hartree_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
-                                           rtbse_env%hartree_total_ao, 1)
+                                           rtbse_env%hartree_total_ao)
                ELSE
                   ! Hermitian input: real AO-RI on Re(ρ_total) -> cfm with Im ≡ 0.
                   CALL get_hartree(rtbse_env, rtbse_env%rho_total_ao_scratch, &
@@ -1251,7 +1244,7 @@ CONTAINS
 !> \param l_drho Per-spin result (mo_active x mo_active each); aliases neither drho nor the
 !>        scratch the action owns (rho_delta_mo, sigma_SEX_ao, hartree_total_ao, kernel_ao,
 !>        ham_workspace)
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE apply_liouvillian(rtbse_env, drho, eps, mask_mode, &
                                 input_hermitian, tda_completion, l_drho)
@@ -1322,7 +1315,7 @@ CONTAINS
 !> \param ispin Spin channel; n_occ(ispin) sets the OV/VO boundary
 !> \param tda_completion Whether to complete the OV block by its conjugate transpose first; an
 !>        argument because each caller sets it from its own mode (TDA or ABBA)
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE apply_kernel_readout(rtbse_env, k_mo, ispin, tda_completion)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1361,7 +1354,7 @@ CONTAINS
 !> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
 !> \param a_target Joint N_OV x N_OV matrix that receives A
 !> \param build_b Whether to also pack B into rtbse_env%B_mat (ABBA)
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE assemble_casida_blocks(rtbse_env, eps, a_target, build_b)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1474,7 +1467,7 @@ CONTAINS
 !> \param rtbse_env RT-BSE environment
 !> \param eig_unit Unit of the LIOUVILLIAN_EIG .dat file, positive on the rank that writes it
 !> \param n_ov_joint Number of excitation energies, the size of the joint OV space
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE print_liouvillian_spectrum(rtbse_env, eig_unit, n_ov_joint)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1485,7 +1478,7 @@ CONTAINS
       INTEGER                                            :: handle, n
 
       CALL timeset(routineN, handle)
-      ! Stdout table (eV, F12.4 right-aligned to col 80, L-7) + .dat (a.u. + eV).
+      ! Stdout table (eV, F12.4 right-aligned to col 80) + .dat (a.u. + eV).
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|'
          WRITE (rtbse_env%unit_nr, '(A,T26,A,T59,A)') &
@@ -1708,7 +1701,7 @@ CONTAINS
 !> \param rtbse_env RT-BSE environment holding A in A_mat and B in B_mat; AmB_scratch, ApB_scratch
 !>        and eigvecs_pairs are overwritten
 !> \param n_ov_joint Size of the joint OV space
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE diagonalize_abba(rtbse_env, n_ov_joint)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1774,16 +1767,16 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Covariant AO->MO transform of an operator (real): M^MO_mn = sum_µν C_µm M^AO_µν C_νn.
-!>        For operator-like kernels (Σ^SX, V^H); the density uses the contravariant routine.
+!>        For operator-like kernels (Σ^SEX, V^H); the density uses the contravariant routine.
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param fm_ao operator in the AO basis (n_ao x n_ao), input
 !> \param fm_mo operator in the active-MO basis (mo_active x mo_active), output
-!> \param i_spin spin channel σ; selects C_active(σ)
+!> \param ispin spin channel σ; selects C_active(σ)
 ! **************************************************************************************************
-   SUBROUTINE transform_ao_to_mo_covariant_fm(rtbse_env, fm_ao, fm_mo, i_spin)
+   SUBROUTINE transform_ao_to_mo_covariant_fm(rtbse_env, fm_ao, fm_mo, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type)                                   :: fm_ao, fm_mo
-      INTEGER, INTENT(IN)                                :: i_spin
+      INTEGER, INTENT(IN)                                :: ispin
 
       CHARACTER(len=*), PARAMETER :: routineN = 'transform_ao_to_mo_covariant_fm'
 
@@ -1793,11 +1786,11 @@ CONTAINS
 
       ! step 1: T_µn = sum_ν M^AO_µν C_νn  (n_ao x mo_active)
       CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%mo_active, rtbse_env%n_ao, &
-                         1.0_dp, fm_ao, rtbse_env%C_active(i_spin), &
+                         1.0_dp, fm_ao, rtbse_env%C_active(ispin), &
                          0.0_dp, rtbse_env%ao_mo_workspace(1))
       ! step 2: M^MO_mn = sum_µ C_µm T_µn  (mo_active x mo_active)
       CALL parallel_gemm("T", "N", rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%n_ao, &
-                         1.0_dp, rtbse_env%C_active(i_spin), rtbse_env%ao_mo_workspace(1), &
+                         1.0_dp, rtbse_env%C_active(ispin), rtbse_env%ao_mo_workspace(1), &
                          0.0_dp, fm_mo)
 
       CALL timestop(handle)
@@ -1807,14 +1800,14 @@ CONTAINS
 !> \brief Covariant AO->MO transform (complex): M^MO_mn = sum_µν C_µm M^AO_µν C_νn, applied to the
 !>        real and imaginary AO parts separately (2x the real cost).
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param fm_ao operator in the AO basis (n_ao x n_ao) cfm, input
-!> \param fm_mo operator in the active-MO basis (mo_active x mo_active) cfm, output
-!> \param i_spin spin channel σ; selects C_active(σ)
+!> \param cfm_ao operator in the AO basis (n_ao x n_ao) cfm, input
+!> \param cfm_mo operator in the active-MO basis (mo_active x mo_active) cfm, output
+!> \param ispin spin channel σ; selects C_active(σ)
 ! **************************************************************************************************
-   SUBROUTINE transform_ao_to_mo_covariant_cfm(rtbse_env, fm_ao, fm_mo, i_spin)
+   SUBROUTINE transform_ao_to_mo_covariant_cfm(rtbse_env, cfm_ao, cfm_mo, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type)                                  :: fm_ao, fm_mo
-      INTEGER, INTENT(IN)                                :: i_spin
+      TYPE(cp_cfm_type)                                  :: cfm_ao, cfm_mo
+      INTEGER, INTENT(IN)                                :: ispin
 
       CHARACTER(len=*), PARAMETER :: routineN = 'transform_ao_to_mo_covariant_cfm'
 
@@ -1823,18 +1816,18 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Decompose into real/imag AO-sized parts
-      CALL cp_cfm_to_fm(msource=fm_ao, mtargetr=rtbse_env%real_workspace(1), &
+      CALL cp_cfm_to_fm(msource=cfm_ao, mtargetr=rtbse_env%real_workspace(1), &
                         mtargeti=rtbse_env%real_workspace(2))
       ! Re(M^MO)_mn = sum_µν C_µm Re(M^AO)_µν C_νn
       CALL transform_ao_to_mo_covariant_fm(rtbse_env, rtbse_env%real_workspace(1), &
-                                           rtbse_env%real_workspace_mo(1), i_spin)
+                                           rtbse_env%real_workspace_mo(1), ispin)
       ! Im(M^MO)_mn = sum_µν C_µm Im(M^AO)_µν C_νn
       CALL transform_ao_to_mo_covariant_fm(rtbse_env, rtbse_env%real_workspace(2), &
-                                           rtbse_env%real_workspace_mo(2), i_spin)
+                                           rtbse_env%real_workspace_mo(2), ispin)
       ! Reassemble into MO-sized cfm
       CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), &
                         msourcei=rtbse_env%real_workspace_mo(2), &
-                        mtarget=fm_mo)
+                        mtarget=cfm_mo)
 
       CALL timestop(handle)
    END SUBROUTINE transform_ao_to_mo_covariant_cfm
@@ -1843,14 +1836,14 @@ CONTAINS
 !> \brief Contravariant MO->AO transform of the density (complex): Δρ^AO_µν = sum_mn C_µm Δρ^MO_mn C_νn.
 !>        Density-like (expands MO indices), unlike the covariant operator transform.
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param fm_mo density in the active-MO basis (mo_active x mo_active) cfm, input
-!> \param fm_ao density in the AO basis (n_ao x n_ao) cfm, output
-!> \param i_spin spin channel σ; selects C_active(σ)
+!> \param cfm_mo density in the active-MO basis (mo_active x mo_active) cfm, input
+!> \param cfm_ao density in the AO basis (n_ao x n_ao) cfm, output
+!> \param ispin spin channel σ; selects C_active(σ)
 ! **************************************************************************************************
-   SUBROUTINE transform_mo_to_ao_contravariant_cfm(rtbse_env, fm_mo, fm_ao, i_spin)
+   SUBROUTINE transform_mo_to_ao_contravariant_cfm(rtbse_env, cfm_mo, cfm_ao, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type)                                  :: fm_mo, fm_ao
-      INTEGER, INTENT(IN)                                :: i_spin
+      TYPE(cp_cfm_type)                                  :: cfm_mo, cfm_ao
+      INTEGER, INTENT(IN)                                :: ispin
 
       CHARACTER(len=*), PARAMETER :: routineN = 'transform_mo_to_ao_contravariant_cfm'
 
@@ -1859,25 +1852,25 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Re/Im split of Δρ^MO (mo_active x mo_active) into persistent MO-sized scratch
-      CALL cp_cfm_to_fm(msource=fm_mo, mtargetr=rtbse_env%real_workspace_mo(1), &
+      CALL cp_cfm_to_fm(msource=cfm_mo, mtargetr=rtbse_env%real_workspace_mo(1), &
                         mtargeti=rtbse_env%real_workspace_mo(2))
       ! Re(Δρ^AO)_µν = sum_mn C_µm Re(Δρ^MO)_mn C_νn  (C·ρ via ao_mo_workspace, then ·C^T)
       CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%mo_active, rtbse_env%mo_active, &
-                         1.0_dp, rtbse_env%C_active(i_spin), rtbse_env%real_workspace_mo(1), &
+                         1.0_dp, rtbse_env%C_active(ispin), rtbse_env%real_workspace_mo(1), &
                          0.0_dp, rtbse_env%ao_mo_workspace(1))
       CALL parallel_gemm("N", "T", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%mo_active, &
-                         1.0_dp, rtbse_env%ao_mo_workspace(1), rtbse_env%C_active(i_spin), &
+                         1.0_dp, rtbse_env%ao_mo_workspace(1), rtbse_env%C_active(ispin), &
                          0.0_dp, rtbse_env%real_workspace(1))
       ! Im(Δρ^AO)_µν = sum_mn C_µm Im(Δρ^MO)_mn C_νn
       CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%mo_active, rtbse_env%mo_active, &
-                         1.0_dp, rtbse_env%C_active(i_spin), rtbse_env%real_workspace_mo(2), &
+                         1.0_dp, rtbse_env%C_active(ispin), rtbse_env%real_workspace_mo(2), &
                          0.0_dp, rtbse_env%ao_mo_workspace(1))
       CALL parallel_gemm("N", "T", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%mo_active, &
-                         1.0_dp, rtbse_env%ao_mo_workspace(1), rtbse_env%C_active(i_spin), &
+                         1.0_dp, rtbse_env%ao_mo_workspace(1), rtbse_env%C_active(ispin), &
                          0.0_dp, rtbse_env%real_workspace(2))
       ! Reassemble into AO-sized cfm
       CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(1), &
-                        msourcei=rtbse_env%real_workspace(2), mtarget=fm_ao)
+                        msourcei=rtbse_env%real_workspace(2), mtarget=cfm_ao)
 
       CALL timestop(handle)
    END SUBROUTINE transform_mo_to_ao_contravariant_cfm
@@ -1893,7 +1886,7 @@ CONTAINS
 !> \param f_ov factor of the block with occupied row and virtual column
 !> \param f_vo factor of the block with virtual row and occupied column
 !> \param f_vv factor of the block with virtual row and virtual column
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE scale_mo_blocks(rtbse_env, cfm, ispin, f_oo, f_ov, f_vo, f_vv)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1938,22 +1931,22 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Scales each MO-active element (m,n) by the occupation prefactor (f_n - f_m), f in {0,1}
 !>        (complex): OV -> -1, VO -> +1, OO/VV -> 0. The only trace of "ρ^0 diagonal in MO".
-!>        Applied to whatever kernel the caller passes (Σ^SX, V^H in MO) - bound by the caller.
+!>        Applied to whatever kernel the caller passes (Σ^SEX, V^H in MO) - bound by the caller.
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param cfm MO-active kernel matrix (mo_active x mo_active) cfm, scaled in place
-!> \param i_spin spin channel σ; OV/VO boundary set by n_occ(σ)
+!> \param ispin spin channel σ; OV/VO boundary set by n_occ(σ)
 ! **************************************************************************************************
-   SUBROUTINE transform_mo_occupation_factor_diff_cfm(rtbse_env, cfm, i_spin)
+   SUBROUTINE transform_mo_occupation_factor_diff_cfm(rtbse_env, cfm, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type)                                  :: cfm
-      INTEGER                                            :: i_spin
+      INTEGER                                            :: ispin
 
       CHARACTER(len=*), PARAMETER :: routineN = 'transform_mo_occupation_factor_diff_cfm'
 
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
-      CALL scale_mo_blocks(rtbse_env, cfm, i_spin, f_oo=z_zero, f_ov=z_mone, f_vo=z_one, f_vv=z_zero)
+      CALL scale_mo_blocks(rtbse_env, cfm, ispin, f_oo=z_zero, f_ov=z_mone, f_vo=z_one, f_vv=z_zero)
       CALL timestop(handle)
    END SUBROUTINE transform_mo_occupation_factor_diff_cfm
 
@@ -1963,12 +1956,12 @@ CONTAINS
 !>        trace of "ρ^0 diagonal in MO". Bound by the caller to the kernel being scaled.
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param fm MO-active kernel matrix (mo_active x mo_active) fm, scaled in place
-!> \param i_spin spin channel σ; OV/VO boundary set by n_occ(σ)
+!> \param ispin spin channel σ; OV/VO boundary set by n_occ(σ)
 ! **************************************************************************************************
-   SUBROUTINE transform_mo_occupation_factor_diff_fm(rtbse_env, fm, i_spin)
+   SUBROUTINE transform_mo_occupation_factor_diff_fm(rtbse_env, fm, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type)                                   :: fm
-      INTEGER                                            :: i_spin
+      INTEGER                                            :: ispin
 
       CHARACTER(len=*), PARAMETER :: routineN = 'transform_mo_occupation_factor_diff_fm'
 
@@ -1981,7 +1974,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      n_occ = rtbse_env%n_occ(i_spin)
+      n_occ = rtbse_env%n_occ(ispin)
       ! Shift mapping local active-window index to absolute MO index
       shift = rtbse_env%first_active_mo - 1
 
@@ -2019,7 +2012,7 @@ CONTAINS
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param cfm MO-active matrix (mo_active x mo_active), masked in place
 !> \param ispin spin channel σ, whose n_occ(σ) separates occupied from virtual MOs
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE mask_mo_block_ov(rtbse_env, cfm, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -2041,7 +2034,7 @@ CONTAINS
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param cfm MO-active matrix (mo_active x mo_active), masked in place
 !> \param ispin spin channel σ, whose n_occ(σ) separates occupied from virtual MOs
-!> \author Maximilian Graml
+!> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE mask_mo_block_ovvo(rtbse_env, cfm, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -2060,18 +2053,18 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Multiply a MO-active cfm rho by the TDA symmetric-shift rotation:
 !>        rho_OV *= exp(i * phase),  rho_VO *= exp(-i * phase).
-!>        OO/VV blocks are left untouched. For direction='to_lab' pass phase = -Ω_0*t;
-!>        for direction='to_rotating' pass phase = +Ω_0*t. No-op when omega_shift = 0.
+!>        OO/VV blocks are left untouched. To the lab frame pass phase = +Ω_0*t, to the
+!>        rotating frame phase = -Ω_0*t. No-op when omega_shift = 0.
 !>        Preserves Hermiticity since the two phases are complex conjugates of each other.
 !> \param rtbse_env RT-BSE environment
 !> \param rho MO-active cfm rotated in place
-!> \param i_spin Spin index
+!> \param ispin Spin index
 !> \param phase Real phase argument (radians); typically +/- Ω_0 * t
 ! **************************************************************************************************
-   SUBROUTINE rotate_rho_phase(rtbse_env, rho, i_spin, phase)
+   SUBROUTINE rotate_rho_phase(rtbse_env, rho, ispin, phase)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type)                                  :: rho
-      INTEGER, INTENT(IN)                                :: i_spin
+      INTEGER, INTENT(IN)                                :: ispin
       REAL(kind=dp), INTENT(IN)                          :: phase
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'rotate_rho_phase'
@@ -2084,17 +2077,16 @@ CONTAINS
       CALL timeset(routineN, handle)
       phase_ov = CMPLX(COS(phase), SIN(phase), kind=dp)
       ! ρ_OV *= e^{+iφ}, ρ_VO *= e^{-iφ}
-      CALL scale_mo_blocks(rtbse_env, rho, i_spin, f_oo=z_one, f_ov=phase_ov, f_vo=CONJG(phase_ov), &
+      CALL scale_mo_blocks(rtbse_env, rho, ispin, f_oo=z_one, f_ov=phase_ov, f_vo=CONJG(phase_ov), &
                            f_vv=z_one)
       CALL timestop(handle)
    END SUBROUTINE rotate_rho_phase
 
 ! **************************************************************************************************
 !> \brief Build a lab-frame copy of the (possibly rotating-frame) density rho for I/O.
-!>        On the TDA + symmetric-shift path returns rho_lab(t) by multiplying OV/VO by
-!>        exp(-/+ i Ω_0 t). Otherwise returns a plain copy. Writes into rho_new_last
-!>        (mo_struct-sized, idle outside ETRS) and returns a pointer to it; falls back to
-!>        the input rho when no scratch is available.
+!>        With the first-peak shift (omega_shift > 0) it copies rho into rho_new_last, the
+!>        lab-frame copy, multiplies OV by exp(+i Ω_0 t) and VO by exp(-i Ω_0 t), and points
+!>        rho_lab at it; otherwise rho_lab points at rho_in.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_in Rotating-frame density (per spin)
 !> \param t_phys Physical time associated with rho_in
@@ -2110,7 +2102,7 @@ CONTAINS
 
       INTEGER                                            :: handle, i
 
-      IF (rtbse_env%omega_shift <= 0.0_dp .OR. .NOT. ASSOCIATED(rtbse_env%rho_new_last)) THEN
+      IF (rtbse_env%omega_shift <= 0.0_dp) THEN
          rho_lab => rho_in
          RETURN
       END IF
@@ -2267,25 +2259,22 @@ CONTAINS
 !> \brief Complex-linear Hartree contraction. Calls the real-input get_hartree on
 !>        Re(rho_AO) and on Im(rho_AO) separately and assembles
 !>           v_AO = V_H[Re(rho_AO)] + i * V_H[Im(rho_AO)] .
-!>        Required by the TDA propagator where the per-pass input Delta rho_OV (or
-!>        Delta rho_VO) is non-Hermitian, so the imaginary part must be carried.
+!>        Required for non-Hermitian input, which carries an imaginary part: the OV-only density of
+!>        a TDA stage, whose VO kernel is the conjugate transpose of the OV one, and the
+!>        diagnostic's OV probes.
 !>        The real kernel get_hartree realises V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) Δρ_µν].
 !> \param rtbse_env RT-BSE environment
 !> \param rho_cfm AO complex input density
 !> \param v_cfm AO complex Hartree output (overwritten)
-!> \param ispin Spin index (selects scratch slots in rtbse_env)
 ! **************************************************************************************************
-   SUBROUTINE get_hartree_complex(rtbse_env, rho_cfm, v_cfm, ispin)
+   SUBROUTINE get_hartree_complex(rtbse_env, rho_cfm, v_cfm)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), INTENT(IN)                      :: rho_cfm
       TYPE(cp_cfm_type)                                  :: v_cfm
-      INTEGER, INTENT(IN)                                :: ispin
 
       CHARACTER(len=*), PARAMETER :: routineN = 'get_hartree_complex'
 
       INTEGER                                            :: handle
-
-      MARK_USED(ispin)
 
       CALL timeset(routineN, handle)
 
@@ -2327,10 +2316,10 @@ CONTAINS
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml - trafo to MO and linearized version following 10.1021/acs.jctc.2c00644 (03.26)
 ! **************************************************************************************************
-   SUBROUTINE apply_delta_pulse_MO(rtbse_env)
+   SUBROUTINE apply_delta_pulse_mo(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_delta_pulse_MO'
+      CHARACTER(len=*), PARAMETER :: routineN = 'apply_delta_pulse_mo'
 
       INTEGER                                            :: handle, i, k
       REAL(kind=dp)                                      :: intensity, metric
@@ -2346,14 +2335,14 @@ CONTAINS
       kvec(:) = rtbse_env%dft_control%rtp_control%delta_pulse_direction(:)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A38,E14.4E3,E14.4E3,E14.4E3)') &
          " RTBSE| Delta pulse elements (a.u.) : ", intensity*kvec(:)
-      ! Per-spin kick: each spin uses its own MO-active dipole operator (C_active(i_spin) basis)
+      ! Per-spin kick: each spin uses its own MO-active dipole operator (C_active(ispin) basis)
       DO i = 1, rtbse_env%n_spin
          CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
          DO k = 1, 3
             CALL cp_fm_scale_and_add(1.0_dp, rtbse_env%real_workspace_mo(1), &
                                      kvec(k), rtbse_env%moments_field(k, i))
          END DO
-         ! enforce hermiticity of the effective Hamiltonian
+         ! enforce hermiticity of the kick operator
          CALL cp_fm_transpose(rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
          CALL cp_fm_scale_and_add(0.5_dp, rtbse_env%real_workspace_mo(1), &
                                   0.5_dp, rtbse_env%real_workspace_mo(2))
@@ -2371,7 +2360,7 @@ CONTAINS
       END DO
 
       CALL timestop(handle)
-   END SUBROUTINE apply_delta_pulse_MO
+   END SUBROUTINE apply_delta_pulse_mo
 
 ! **************************************************************************************************
 !> \brief Per-spin electron numbers from the MO density: N_e^σ = spin_degeneracy * Re Tr[ρ^σ],
@@ -2381,12 +2370,12 @@ CONTAINS
 !> \param rho Density matrix in MO basis (per spin)
 !> \param electron_n_re Real electron number per spin channel (size n_spin)
 ! **************************************************************************************************
-   SUBROUTINE get_electron_number_MO(rtbse_env, rho, electron_n_re)
+   SUBROUTINE get_electron_number_mo(rtbse_env, rho, electron_n_re)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
       REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: electron_n_re
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_electron_number_MO'
+      CHARACTER(len=*), PARAMETER :: routineN = 'get_electron_number_mo'
 
       COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: rho_diag
       INTEGER                                            :: handle, j
@@ -2401,6 +2390,6 @@ CONTAINS
       DEALLOCATE (rho_diag)
 
       CALL timestop(handle)
-   END SUBROUTINE get_electron_number_MO
+   END SUBROUTINE get_electron_number_mo
 
 END MODULE rt_bse_linearized
