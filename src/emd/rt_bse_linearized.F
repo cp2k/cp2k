@@ -100,7 +100,7 @@ MODULE rt_bse_linearized
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_linearized'
 
-   ! build_shared_sex_and_hartree input-convention selector. The mask choice also fixes the input
+   ! build_shared_sex input-convention selector. The mask choice also fixes the input
    ! Hermiticity, which gates the Hartree imaginary channel (Im computed iff non-Hermitian = OV only).
    INTEGER, PARAMETER, PRIVATE :: kernel_input_ov = 1, kernel_input_ovvo = 2, kernel_input_full = 3
 
@@ -1013,8 +1013,8 @@ CONTAINS
 !>        and - unless this is the last stage - forms the next stage density
 !>        (rho_workspace = rho_base + advance_weight*dt*k). Builds the stage's shared kernels first: the
 !>        cross-spin Hartree is built once per stage and consumed by every spin in update_effective_ham_MO.
-!>        All shell/kernel combinations go through build_shared_sex_and_hartree (mask_mode selects the
-!>        input convention); update_effective_ham_MO is then a pure consumer.
+!>        All shell/kernel combinations go through build_shared_sex and build_shared_hartree
+!>        (mask_mode selects the input convention); update_effective_ham_MO is then a pure consumer.
 !>        No timeset/timestop: the callees are individually timed and this runs 4x per RK4 timestep.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_eval Per-spin MO density f is evaluated at (rho_start for k_1, rho_workspace otherwise)
@@ -1041,7 +1041,8 @@ CONTAINS
          mask_mode = kernel_input_full        ! closed-shell ABBA: full ρ, Hermitian
       END IF
       ! Build this stage's shared SEX + bare Hartree; consumers are per-spin in update_effective_ham_MO.
-      CALL build_shared_sex_and_hartree(rtbse_env, rho_eval, mask_mode)
+      CALL build_shared_sex(rtbse_env, rho_eval, mask_mode)
+      CALL build_shared_hartree(rtbse_env, mask_mode)
       DO i = 1, rtbse_env%n_spin
          CALL update_effective_ham_MO(rtbse_env, rho_eval(i), rtbse_env%rk4_coefficients(i), i)
          IF (rtbse_env%tda_active .OR. rtbse_env%n_spin > 1) THEN
@@ -1118,24 +1119,24 @@ CONTAINS
    END SUBROUTINE build_shared_hartree_ao
 
 ! **************************************************************************************************
-!> \brief Unified cross-spin kernel builder, once per RK4 stage for every shell. Computes the
-!>        per-spin SEX self-energy (stashed in sigma_SEX_ao(σ)) and the single shared bare Hartree
-!>        (hartree_total_ao), so update_effective_ham_MO only consumes them.
-!>        mask_mode selects the source-density convention (OV / OV+VO / full-ρ); it also determines
-!>        the input Hermiticity, which gates the Hartree imaginary channel: Im computed only when
-!>        mask_mode = kernel_input_ov (non-Hermitian TDA input); for Hermitian input Im ≡ 0 analytically
-!>        and is skipped. Hartree emitted BARE (no spin_degeneracy); consumer scales g on the MO output.
+!> \brief Builds each spin's screened exchange of its stage density, once per RK4 stage for every
+!>        shell: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ] into sigma_SEX_ao(isp),
+!>        with ρ the AO image of rho_stage(isp) under mask_mode, staged in rho_ao_scratch(isp).
+!>        mask_mode selects the source-density convention (OV / OV+VO / full-ρ). On RI-RS with SEX
+!>        and Hartree on, it sums the grid density n_l = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l) over spins
+!>        for build_shared_hartree: Re(n_l) into hartree_diag_re, for OV input Im(n_l) into
+!>        hartree_diag_im. With SEX off (debug_disable_sex) only the staging runs.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_stage Per-spin MO density at the current RK4 stage
 !> \param mask_mode Input-convention selector: kernel_input_ov / kernel_input_ovvo / kernel_input_full
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE build_shared_sex_and_hartree(rtbse_env, rho_stage, mask_mode)
+   SUBROUTINE build_shared_sex(rtbse_env, rho_stage, mask_mode)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_stage
       INTEGER, INTENT(IN)                                :: mask_mode
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_shared_sex_and_hartree'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_shared_sex'
 
       INTEGER                                            :: handle, isp
       LOGICAL                                            :: harvest_im, use_hartree, &
@@ -1168,7 +1169,7 @@ CONTAINS
          CASE (kernel_input_full)
             ! no mask: full ρ (closed-shell ABBA; reference subtracted later via ham_reference)
          CASE DEFAULT
-            CPABORT("Unknown mask_mode in build_shared_sex_and_hartree")
+            CPABORT("Unknown mask_mode in build_shared_sex")
          END SELECT
          CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo(isp), &
                                                    rtbse_env%rho_ao_scratch(isp), isp)
@@ -1185,6 +1186,39 @@ CONTAINS
             END IF
          END IF
       END DO
+      CALL timestop(handle)
+   END SUBROUTINE build_shared_sex
+
+! **************************************************************************************************
+!> \brief Builds the bare cross-spin Hartree potential of the stage density, once per RK4 stage:
+!>        hartree_total_ao = V^H[ρ^total], ρ^total_µν = sum_isp ρ_µν without spin_degeneracy (the
+!>        consumer applies it), ρ the per-spin AO density build_shared_sex staged, so it is called
+!>        after build_shared_sex.
+!>        AO-RI: V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) ρ^total_µν] from rho_ao_scratch.
+!>        RI-RS: V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' n_l', with n_l the grid
+!>        density build_shared_sex harvested when SEX is on, else rebuilt from rho_ao_scratch.
+!>        The imaginary channel runs only for OV input: for Hermitian input Im(ρ) is antisymmetric
+!>        and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
+!>        With Hartree off (debug_disable_hartree) it writes nothing.
+!> \param rtbse_env RT-BSE environment
+!> \param mask_mode Input convention of the staged density; kernel_input_ov adds the Im channel
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE build_shared_hartree(rtbse_env, mask_mode)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, INTENT(IN)                                :: mask_mode
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'build_shared_hartree'
+
+      INTEGER                                            :: handle, isp
+      LOGICAL                                            :: harvest_im, use_hartree, &
+                                                            use_rirs_kernel, use_sex
+
+      CALL timeset(routineN, handle)
+      use_hartree = .NOT. rtbse_env%debug_disable_hartree
+      use_sex = .NOT. rtbse_env%debug_disable_sex
+      use_rirs_kernel = rtbse_env%rirs_kernel
+      harvest_im = (mask_mode == kernel_input_ov)
       ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
       ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
       ! Hermitian input: real Hartree path (Im ≡ 0); non-Hermitian: complex.
@@ -1233,7 +1267,7 @@ CONTAINS
          END IF
       END IF
       CALL timestop(handle)
-   END SUBROUTINE build_shared_sex_and_hartree
+   END SUBROUTINE build_shared_hartree
 
    ! **************************************************************************************************
 !> \brief Assembles the linearized RT-BSE right-hand side in the MO basis and returns it scaled by -i:
@@ -1313,8 +1347,8 @@ CONTAINS
                                       CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
          END IF
       ELSE
-         ! ----- TDA: drop B-coupling. Consume the OV-input kernels prebuilt by
-         ! build_shared_sex_and_hartree. K_MO[Δρ_VO] = (K_MO[Δρ_OV])^C (real C + symmetric AO kernels),
+         ! ----- TDA: drop B-coupling. Consume the OV-input kernels prebuilt by build_shared_sex and
+         ! build_shared_hartree. K_MO[Δρ_VO] = (K_MO[Δρ_OV])^C (real C + symmetric AO kernels),
          ! so evaluate on OV, mask MO to OV, add VO as conjugate transpose.
          ! Signs: (f_n - f_m) = -1 on OV, +1 on VO; applied explicitly. -----
 
