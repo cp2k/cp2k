@@ -779,7 +779,7 @@ CONTAINS
 !>        AO-RI screened exchange also reads (W = V + W^c).
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
-!> \author Maximilian Graml (03.26) - add transform to MO
+!> \author Maximilian Graml (03.26)
 ! **************************************************************************************************
    SUBROUTINE initialize_hartree_potential(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -830,7 +830,7 @@ CONTAINS
 !>        the W^0 grid kernel, on AO-RI W = V + W^c(ω=0) in w_dbcsr and its copy screened_dbt.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
-!> \author Maximilian Graml (03.26) - add transform to MO
+!> \author Maximilian Graml (03.26)
 ! **************************************************************************************************
    SUBROUTINE initialize_sex_selfenergy(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1847,9 +1847,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Scales each MO-active element (m,n) by the occupation prefactor (f_n - f_m), f in {0,1}
 !>        (complex): OV -> -1, VO -> +1, OO/VV -> 0. The only trace of "ρ^0 diagonal in MO".
-!>        Applied to whatever kernel the caller passes (Σ^SEX, V^H in MO) - bound by the caller.
+!>        Applied to an MO-active matrix: a kernel or the dipole source.
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param cfm MO-active kernel matrix (mo_active x mo_active) cfm, scaled in place
+!> \param cfm MO-active matrix (mo_active x mo_active), a kernel or the dipole source, scaled in place
 !> \param ispin spin channel σ; OV/VO boundary set by n_occ(σ)
 ! **************************************************************************************************
    SUBROUTINE transform_mo_occupation_factor_diff_cfm(rtbse_env, cfm, ispin)
@@ -2171,7 +2171,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Builds the dipole source of the linearized EOM on the MO-active block of spin σ,
 !>        source_mn = (f_n - f_m) sum_k e_k D^k_mn, D^k_mn = (d^k_mn + d^k_nm)/2,
-!>        with d^k_mn = moments_field(k, σ) the dipole matrix along k and f_m in {0,1} the occupation
+!>        with d^k_mn = moments_field(k, σ) the dipole matrix along k and f_m in {0,1} the occupation.
+!>        It overwrites real_workspace_mo(1:2) as scratch.
 !> \param rtbse_env RT-BSE environment
 !> \param field_vec field vector e_k along the three Cartesian directions (a.u.)
 !> \param source MO-active (mo_active x mo_active) matrix, overwritten with source_mn

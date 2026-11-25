@@ -739,7 +739,7 @@ CONTAINS
          CALL cp_fm_create(rtbse_env%C_active(i), rtbse_env%fm_struct_ao_mo_active)
          CALL cp_fm_set_all(rtbse_env%C_active(i), 0.0_dp)
       END DO
-      ! Masked-copy staging scratch for the builder (all propagation paths including closed-shell ABBA).
+      ! Masked-copy staging scratch for the builder (all propagation paths).
       ! Also used as conjugate-transpose scratch in the TDA consumer.
       CALL cp_cfm_create(rtbse_env%rho_delta_mo, rtbse_env%fm_struct_mo_active)
       CALL cp_cfm_set_all(rtbse_env%rho_delta_mo, CMPLX(0.0_dp, 0.0_dp, kind=dp))
