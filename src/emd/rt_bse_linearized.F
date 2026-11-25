@@ -334,7 +334,7 @@ CONTAINS
       ! over the active OV pairs only (i in active occupied, a in active
       ! virtual).
       rtbse_env%omega_shift = 0.0_dp
-      IF (rtbse_env%tda_active .AND. rtbse_env%tda_shift_to_first_peak) THEN
+      IF (rtbse_env%tda_shift_to_first_peak) THEN
          eps_occ_min = HUGE(0.0_dp)
          eps_occ_max = -HUGE(0.0_dp)
          eps_virt_min = HUGE(0.0_dp)
@@ -378,9 +378,9 @@ CONTAINS
                   " RTBSE| ------------------------------------------------------------------------"
             END IF
          ELSE
-            ! Active window has no genuine OV pair - fall back to no shift
-            rtbse_env%omega_shift = 0.0_dp
-            rtbse_env%tda_shift_to_first_peak = .FALSE.
+            CALL cp_warn(__LOCATION__, &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: the active MO window holds "// &
+                         "no occupied-virtual pair, so no first-peak shift is applied")
          END IF
       END IF
 
@@ -490,8 +490,8 @@ CONTAINS
             rtbse_env%tda_active
          IF (rtbse_env%tda_active) THEN
             WRITE (rtbse_env%unit_nr, '(A,T71,L10)') ' TDA first-peak shift active', &
-               rtbse_env%tda_shift_to_first_peak
-            IF (rtbse_env%tda_shift_to_first_peak) THEN
+               rtbse_env%omega_shift > 0.0_dp
+            IF (rtbse_env%omega_shift > 0.0_dp) THEN
                WRITE (rtbse_env%unit_nr, '(A,T65,F16.6)') ' TDA first-peak shift Omega_0 [eV]:', &
                   rtbse_env%omega_shift*evolt
             END IF
@@ -753,7 +753,7 @@ CONTAINS
          ! Ω_0 = eps_min_ai. Adds +Ω_0/2 on active occupied diagonals and
          ! -Ω_0/2 on active virtual diagonals so that [h', rho]_OV picks up an
          ! overall (- eps_ai + Ω_0) and OO/VV blocks remain commutator-free.
-         IF (rtbse_env%tda_active .AND. rtbse_env%tda_shift_to_first_peak) THEN
+         IF (rtbse_env%omega_shift > 0.0_dp) THEN
             n_occ_active = MIN(MAX(rtbse_env%n_occ(i) - rtbse_env%first_active_mo + 1, 0), &
                                rtbse_env%mo_active)
             rtbse_env%eps_active(1:n_occ_active, i) = &
@@ -2093,7 +2093,7 @@ CONTAINS
       COMPLEX(kind=dp)                                   :: phase_ov
       INTEGER                                            :: handle
 
-      IF (rtbse_env%omega_shift == 0.0_dp) RETURN
+      IF (rtbse_env%omega_shift <= 0.0_dp) RETURN
 
       CALL timeset(routineN, handle)
       phase_ov = CMPLX(COS(phase), SIN(phase), kind=dp)
@@ -2124,7 +2124,7 @@ CONTAINS
 
       INTEGER                                            :: handle, i
 
-      IF (rtbse_env%omega_shift == 0.0_dp .OR. .NOT. ASSOCIATED(rtbse_env%rho_new_last)) THEN
+      IF (rtbse_env%omega_shift <= 0.0_dp .OR. .NOT. ASSOCIATED(rtbse_env%rho_new_last)) THEN
          rho_lab => rho_in
          RETURN
       END IF
