@@ -32,7 +32,8 @@ MODULE rt_bse_ri_rs
         dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
         dbcsr_multiply, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_frobenius_norm,&
-                                              dbcsr_get_diag
+                                              dbcsr_get_diag,&
+                                              dbcsr_scale_by_vector
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -496,7 +497,7 @@ CONTAINS
       ! stage 3: V^H_µν = sum_l φ_lµ v_l φ_lν  (Φ_lν = v_l φ_lν rowscale, then V^H = φ^T Φ)
       CALL dbcsr_create(matrix_Phi, template=bs_env%ri_rs%mat_phi_mu_l)
       CALL dbcsr_copy(matrix_Phi, bs_env%ri_rs%mat_phi_mu_l)
-      CALL dbcsr_scale_rows_replicated(matrix_Phi, v_vec)
+      CALL dbcsr_scale_by_vector(matrix_Phi, v_vec, side='left')
 
       CALL dbcsr_create(matrix_V_H_AO, "V_H_AO_hartree", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
@@ -607,47 +608,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_hartree_ri_rs_complex
-
-! **************************************************************************************************
-!> \brief Scale each row of a dbcsr matrix by a replicated full-length vector:
-!>        block(ir,ic) <- vec(global_row(ir)) * block(ir,ic). Value mutation only.
-!> \param matrix ...
-!> \param vec full-length replicated row-scaling vector
-! **************************************************************************************************
-   SUBROUTINE dbcsr_scale_rows_replicated(matrix, vec)
-
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      REAL(KIND=dp), INTENT(IN)                          :: vec(:)
-
-      INTEGER                                            :: col_blk, ic, ir, nblkrows_total, &
-                                                            row_blk, row_off
-      INTEGER, ALLOCATABLE                               :: row_offset(:)
-      INTEGER, DIMENSION(:), POINTER                     :: row_blk_size
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blk
-      TYPE(dbcsr_iterator_type)                          :: iter
-
-      CALL dbcsr_get_info(matrix, nblkrows_total=nblkrows_total, row_blk_size=row_blk_size)
-      ALLOCATE (row_offset(nblkrows_total + 1))
-      row_offset(1) = 0
-      DO ir = 1, nblkrows_total
-         row_offset(ir + 1) = row_offset(ir) + row_blk_size(ir)
-      END DO
-
-      CALL dbcsr_iterator_start(iter, matrix)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, row_blk, col_blk, blk)
-         row_off = row_offset(row_blk)
-         DO ic = 1, SIZE(blk, 2)
-            DO ir = 1, SIZE(blk, 1)
-               blk(ir, ic) = vec(row_off + ir)*blk(ir, ic)
-            END DO
-         END DO
-      END DO
-      CALL dbcsr_iterator_stop(iter)
-
-      DEALLOCATE (row_offset)
-
-   END SUBROUTINE dbcsr_scale_rows_replicated
 
 ! **************************************************************************************************
 !> \brief Replicated matvec: vec_out = matrix * vec_in (or matrix^T * vec_in if transposed) for a
