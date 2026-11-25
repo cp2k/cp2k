@@ -1137,11 +1137,15 @@ CONTAINS
    SUBROUTINE read_restart_C(rtbse_env, C_old)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: C_old
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_restart_C'
+
       TYPE(cp_logger_type), POINTER                      :: logger
       CHARACTER(len=default_path_length)                 :: save_name
       CHARACTER(len=16), DIMENSION(2)                    :: c_file_labels
-      INTEGER                                            :: c_unit, j
+      INTEGER                                            :: c_unit, handle, j
 
+      CALL timeset(routineN, handle)
       c_file_labels(1) = "_SPIN_A_C.matrix"
       c_file_labels(2) = "_SPIN_B_C.matrix"
       logger => cp_get_default_logger()
@@ -1154,5 +1158,6 @@ CONTAINS
          CALL cp_fm_read_unformatted(C_old(j), c_unit)
          CALL close_file(c_unit)
       END DO
+      CALL timestop(handle)
    END SUBROUTINE read_restart_C
 END MODULE rt_bse_io
