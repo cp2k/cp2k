@@ -644,11 +644,6 @@ CONTAINS
                                             file_form="UNFORMATTED", file_position="REWIND")
          CALL cp_fm_write_unformatted(workspace(2), rho_unit_nr)
          CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
-         ! Info
-         rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=".info", &
-                                            file_form="UNFORMATTED", file_position="REWIND")
-         IF (rho_unit_nr > 0) WRITE (rho_unit_nr) rtbse_env%sim_step
-         CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
       END DO
 
       ! Once-per-run C_active dump (linearized only): gauge reference for the restart basis bridge
@@ -661,6 +656,12 @@ CONTAINS
          END DO
          rtbse_env%restart_C_written = .TRUE.
       END IF
+
+      ! Info last, once per step: its step index names a complete set of restart matrices
+      rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=".info", &
+                                         file_form="UNFORMATTED", file_position="REWIND")
+      IF (rho_unit_nr > 0) WRITE (rho_unit_nr) rtbse_env%sim_step
+      CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
 
       CALL write_restart_trace(rtbse_env)
    END SUBROUTINE output_restart_linearized
