@@ -1006,8 +1006,8 @@ CONTAINS
    END SUBROUTINE check_qp_gap_sanity
 
 ! **************************************************************************************************
-!> \brief The reference Hamiltonian's eigenvalues of one spin at k = 1: the G0W0 energies for
-!>        RTBSE_HAMILTONIAN GW, the SCF energies for KS; never shifted by TDA_SHIFT_TO_FIRST_PEAK.
+!> \brief The reference Hamiltonian's eigenvalues of one spin at k = 1: the GW quasiparticle energies
+!>        for RTBSE_HAMILTONIAN GW, the SCF energies for KS; never shifted by TDA_SHIFT_TO_FIRST_PEAK.
 !> \param bs_env bandstructure environment holding both sets of eigenvalues
 !> \param ham_reference_type rtp_bse_ham_gw or rtp_bse_ham_ks, from RTBSE_HAMILTONIAN
 !> \param ispin spin channel

@@ -301,7 +301,7 @@ CONTAINS
       i_first = rtbse_env%first_active_mo
       i_last = rtbse_env%last_active_mo
 
-      ! the active window's full width over both spins
+      ! the active window's full width over all spins
       eps_window_max = -HUGE(0.0_dp)
       eps_window_min = HUGE(0.0_dp)
       DO ispin = 1, rtbse_env%n_spin
@@ -740,6 +740,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Single-particle reference Hamiltonian in the active-MO basis: H^0_mn = ε^GW_m δ_mn (or KS
 !>        ε^scf), diagonal. TDA first-peak adds +Ω_0/2 on occupied, -Ω_0/2 on virtual diagonals.
+!>        Its diagonal is kept, replicated on every rank, in eps_active, which the propagator reads.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26) - refactor in prep. of linearized propagation
