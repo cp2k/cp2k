@@ -36,6 +36,7 @@ MODULE rt_bse_io
                                   section_vals_type, &
                                   section_vals_val_get
    USE rt_bse_types, ONLY: rtbse_env_type, &
+                           reference_eigenvalues, &
                            multiply_cfm_fm, &
                            multiply_fm_cfm
    USE cp_files, ONLY: open_file, &
@@ -662,7 +663,9 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_logger_type), POINTER                      :: logger
       CHARACTER(len=default_path_length)                 :: save_name
-      INTEGER                                            :: trace_unit, n, n_eps, n_slot
+      INTEGER                                            :: trace_unit, ispin, n, n_eps, n_slot
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(kind=dp), DIMENSION(:, :), ALLOCATABLE        :: eps_reference
 
       logger => cp_get_default_logger()
       ! the key's EACH is not consulted: a continuation needs every record of the trace
@@ -671,10 +674,14 @@ CONTAINS
 
       IF (rtbse_env%unit_nr > 0) THEN
          n_slot = rtbse_env%sim_step - rtbse_env%sim_start_orig + 1
-         ! scalar row count is safe: determine_active_mo_window takes the union window across
-         ! spins, so eps_active is rectangular (mo_active, n_spin) by construction
-         n_eps = SIZE(rtbse_env%eps_active, 1)
          IF (.NOT. rtbse_env%restart_trace_written) THEN
+            ! unshifted, so that a continuation may set TDA_SHIFT_TO_FIRST_PEAK differently
+            n_eps = rtbse_env%mo_active
+            ALLOCATE (eps_reference(n_eps, rtbse_env%n_spin))
+            DO ispin = 1, rtbse_env%n_spin
+               eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
+               eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
+            END DO
             CALL open_file(save_name, file_status="UNKNOWN", file_form="UNFORMATTED", file_action="WRITE", &
                            file_position="REWIND", unit_number=trace_unit)
             WRITE (trace_unit) restart_trace_version
@@ -683,7 +690,8 @@ CONTAINS
             WRITE (trace_unit) REAL(rtbse_env%dft_control%rtp_control%delta_pulse_direction, dp), &
                rtbse_env%dft_control%rtp_control%delta_pulse_scale
             WRITE (trace_unit) n_eps
-            IF (n_eps > 0) WRITE (trace_unit) rtbse_env%eps_active
+            IF (n_eps > 0) WRITE (trace_unit) eps_reference
+            DEALLOCATE (eps_reference)
             DO n = 1, n_slot
                WRITE (trace_unit) n, rtbse_env%time_trace(n), rtbse_env%field_trace(:, n), &
                   rtbse_env%moments_trace(:, :, n)
@@ -1004,7 +1012,7 @@ CONTAINS
 !> \brief Reads the RESTART.trace prefix (records 1..sim_start) into the in-memory moment/field/
 !>        time traces so the continuation FT covers the full history. check_restart_files_before_scf
 !>        checked the header against the input and the record count before the SCF; this reader
-!>        checks what needs the SCF: the AO and active-MO counts, and eps_active > 0.1 meV (warn).
+!>        checks what needs the SCF: the AO and active-MO counts, and stashes the active eigenvalues.
 !>        All ranks read (the traces are replicated). Record layout matches write_restart_trace verbatim.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
@@ -1041,11 +1049,10 @@ CONTAINS
       IF (n_eps > 0) THEN
          ALLOCATE (eps_file(n_eps, rtbse_env%n_spin))
          READ (trace_unit) eps_file
-         IF (n_eps /= SIZE(rtbse_env%eps_active, 1)) THEN
+         IF (n_eps /= rtbse_env%mo_active) THEN
             CALL cp_abort(__LOCATION__, "RESTART.trace: active-window size mismatch")
          END IF
-         ! eps_active is not populated yet (built later in the Hamiltonian init); stash for the
-         ! post-Hamiltonian consistency check in check_restart_eps_consistency.
+         ! stashed for check_restart_eps_consistency, which compares the same array of this run
          ALLOCATE (rtbse_env%eps_active_restart(n_eps, rtbse_env%n_spin))
          rtbse_env%eps_active_restart(:, :) = eps_file
          DEALLOCATE (eps_file)
@@ -1069,10 +1076,11 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE read_restart_trace
 ! **************************************************************************************************
-!> \brief Compares the original run's active eigenvalues (stashed by read_restart_trace) against
-!>        the recomputed eps_active, once the Hamiltonian is built. Prints the max deviation and
-!>        warns above 0.1 meV (GW analytic continuation gives run-to-run QP noise above FP, so the
-!>        threshold is deliberately loose). Frees the stash. No-op if nothing was stashed.
+!> \brief Compares the original run's active eigenvalues (stashed by read_restart_trace) with this
+!>        run's, both unshifted by TDA_SHIFT_TO_FIRST_PEAK, as write_restart_trace stores them:
+!>        max_mσ |ε^stored_mσ - ε_mσ| over the active MOs m and the spins σ. Prints it and warns above
+!>        0.1 meV (GW analytic continuation gives run-to-run QP noise above FP, so the threshold is
+!>        deliberately loose). Frees the stash. No-op if nothing was stashed.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE check_restart_eps_consistency(rtbse_env)
@@ -1080,15 +1088,24 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'check_restart_eps_consistency'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, ispin
       REAL(kind=dp)                                      :: eps_dev
+      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(kind=dp), DIMENSION(:, :), ALLOCATABLE        :: eps_reference
 
       IF (.NOT. ASSOCIATED(rtbse_env%eps_active_restart)) RETURN
 
       CALL timeset(routineN, handle)
-      eps_dev = MAXVAL(ABS(rtbse_env%eps_active_restart - rtbse_env%eps_active))
-      IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,ES12.3,A)') &
-         " RTBSE| Restart eps_active max deviation vs original run ", eps_dev, " Ha"
+      ! the array write_restart_trace stores, built from this run's reference Hamiltonian
+      ALLOCATE (eps_reference(rtbse_env%mo_active, rtbse_env%n_spin))
+      DO ispin = 1, rtbse_env%n_spin
+         eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
+         eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
+      END DO
+      eps_dev = MAXVAL(ABS(rtbse_env%eps_active_restart - eps_reference))
+      DEALLOCATE (eps_reference)
+      IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,T59,ES22.3)') &
+         " RTBSE| Restart: largest active eigenvalue deviation [Ha]", eps_dev
       ! 0.1 meV = 1.0e-4 eV, converted to Ha via evolt (Ha -> eV factor)
       IF (eps_dev > 1.0e-4_dp/evolt) THEN
          CALL cp_warn(__LOCATION__, &

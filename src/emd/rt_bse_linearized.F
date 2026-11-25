@@ -205,7 +205,7 @@ CONTAINS
       END IF
       !  - calculates/populates the G0W0/KS Hamiltonian, respectively
       CALL initialize_singleparticle_hamiltonian(rtbse_env)
-      ! Restart Hamiltonian-consistency heads-up: eps_active exists only now, so compare here
+      ! Restart Hamiltonian-consistency heads-up: the stored active eigenvalues against this run's
       CALL check_restart_eps_consistency(rtbse_env)
       ! Transform initial density matrix to AO basis for use in Hartree and self-energy calculations
       DO i = 1, rtbse_env%n_spin
