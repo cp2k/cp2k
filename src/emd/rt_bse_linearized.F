@@ -2387,9 +2387,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Per-spin electron numbers from the MO density: N_e^σ = spin_degeneracy * Re Tr[ρ^σ],
-!>        returned as one entry per spin channel (alpha/beta). The node-local diagonal partial
-!>        sums are reduced over the BLACS grid before scaling; the imaginary trace is a
-!>        non-Hermiticity diagnostic.
+!>        returned as one entry per spin channel (alpha/beta). cp_cfm_get_diag collects the
+!>        diagonal on every rank before the sum; the imaginary trace is a non-Hermiticity
+!>        diagnostic.
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho Density matrix in MO basis (per spin)
 !> \param electron_n_re Real electron number per spin channel (size n_spin)
@@ -2402,42 +2402,18 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'get_electron_number_MO'
 
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: local_data
-      INTEGER                                            :: handle, i_global, i_local, j, j_global, &
-                                                            j_local, ncol_local, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
+      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: rho_diag
+      INTEGER                                            :: handle, j
 
       CALL timeset(routineN, handle)
-      electron_n_re(:) = 0.0_dp
-      electron_n_im(:) = 0.0_dp
+      ALLOCATE (rho_diag(rtbse_env%mo_active))
       DO j = 1, rtbse_env%n_spin
-         CALL cp_cfm_get_info(matrix=rho(j), &
-                              nrow_local=nrow_local, &
-                              ncol_local=ncol_local, &
-                              row_indices=row_indices, &
-                              col_indices=col_indices)
-         local_data => rho(j)%local_data
-         ! accumulate Tr[ρ^σ] = sum_m ρ^σ_mm (real and imaginary parts separately)
-         DO i_local = 1, nrow_local
-            i_global = row_indices(i_local)
-            ! Search column indices for the diagonal position
-            DO j_local = 1, ncol_local
-               j_global = col_indices(j_local)
-               IF (j_global == i_global) THEN
-                  ! Found diagonal element
-                  electron_n_re(j) = electron_n_re(j) + REAL(local_data(i_local, j_local), kind=dp)
-                  electron_n_im(j) = electron_n_im(j) + AIMAG(local_data(i_local, j_local))
-                  EXIT
-               END IF
-            END DO
-         END DO
-         ! reduce the per-rank partial traces over the process grid (the MO diagonal is distributed)
-         CALL rho(j)%matrix_struct%para_env%sum(electron_n_re(j))
-         CALL rho(j)%matrix_struct%para_env%sum(electron_n_im(j))
+         CALL cp_cfm_get_diag(rho(j), rho_diag)
          ! N_e^σ = spin_degeneracy * Tr[ρ^σ] (g=2 closed shell; 1 per channel open shell)
-         electron_n_re(j) = electron_n_re(j)*rtbse_env%spin_degeneracy
-         electron_n_im(j) = electron_n_im(j)*rtbse_env%spin_degeneracy
+         electron_n_re(j) = SUM(REAL(rho_diag, kind=dp))*rtbse_env%spin_degeneracy
+         electron_n_im(j) = SUM(AIMAG(rho_diag))*rtbse_env%spin_degeneracy
       END DO
+      DEALLOCATE (rho_diag)
 
       CALL timestop(handle)
    END SUBROUTINE get_electron_number_MO
