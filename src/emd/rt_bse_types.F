@@ -395,15 +395,18 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                             :: rtbse_env
       TYPE(force_env_type), POINTER                             :: force_env
       LOGICAL, OPTIONAL                                        :: linearized
+
+      CHARACTER(len=*), PARAMETER                               :: routineN = 'create_rtbse_env'
+
       TYPE(post_scf_bandstructure_type), POINTER                :: bs_env
       TYPE(rt_prop_type), POINTER                               :: rtp
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER                 :: matrix_s
       TYPE(mo_set_type), DIMENSION(:), POINTER                  :: mos
-      INTEGER                                                   :: i, k, n_ov_joint, i_spin
-      INTEGER, ALLOCATABLE, DIMENSION(:)                        :: n_act_occ, n_act_virt, n_ov, off
+      INTEGER                                                   :: handle, i, k, i_spin
       TYPE(section_vals_type), POINTER                          :: input, bs_sec, md_sec
       TYPE(cp_fm_struct_type), POINTER                          :: mo_struct
 
+      CALL timeset(routineN, handle)
       ! Allocate the storage for the gwbse environment
       NULLIFY (rtbse_env, mo_struct)
       ALLOCATE (rtbse_env)
@@ -602,53 +605,12 @@ CONTAINS
          CALL cp_cfm_set_all(rtbse_env%rho_workspace(i), CMPLX(0.0, 0.0, kind=dp))
       END DO
 
-      ! TODO: gate workspace allocation so methods skip workspaces they don't need
-
-      ! Allocate real workspace
-      NULLIFY (rtbse_env%real_workspace)
-      IF (rtbse_env%linearized) THEN
-         ALLOCATE (rtbse_env%real_workspace(2))
-      ELSE
-         SELECT CASE (rtbse_env%mat_exp_method)
-         CASE (do_exact)
-            ALLOCATE (rtbse_env%real_workspace(4))
-         CASE (do_bch)
-            ALLOCATE (rtbse_env%real_workspace(2))
-         CASE DEFAULT
-            CPABORT("Only exact and BCH matrix propagation implemented in RT-BSE")
-         END SELECT
-      END IF
-      DO i = 1, SIZE(rtbse_env%real_workspace)
-         CALL cp_fm_create(rtbse_env%real_workspace(i), bs_env%fm_ks_Gamma(1)%matrix_struct)
-         CALL cp_fm_set_all(rtbse_env%real_workspace(i), 0.0_dp)
-      END DO
-      NULLIFY (rtbse_env%sigma_complex_workspace)
-      ALLOCATE (rtbse_env%sigma_complex_workspace(1))
-      CALL cp_cfm_create(rtbse_env%sigma_complex_workspace(1), bs_env%fm_ks_Gamma(1)%matrix_struct)
-      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, kind=dp))
       ! Allocate density matrix (MO-active sized when linearized; AO-sized otherwise)
       NULLIFY (rtbse_env%rho)
       ALLOCATE (rtbse_env%rho(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%rho(i), matrix_struct=mo_struct)
       END DO
-      ! Allocate additional space for AO density matrix
-      ! in linearised RTBSE, where default is MO
-      IF (rtbse_env%linearized) THEN
-         NULLIFY (rtbse_env%rho_ao_scratch)
-         ALLOCATE (rtbse_env%rho_ao_scratch(rtbse_env%n_spin))
-         DO i = 1, rtbse_env%n_spin
-            CALL cp_cfm_create(rtbse_env%rho_ao_scratch(i), matrix_struct=bs_env%fm_s_Gamma%matrix_struct)
-         END DO
-      END IF
-      ! Create the inverse overlap matrix, for use in density propagation
-      ! Start by creating the actual overlap matrix
-      CALL cp_fm_create(rtbse_env%S_fm, bs_env%fm_s_Gamma%matrix_struct)
-      ! the linearized path reads the overlap only, never its inverse or complex copy
-      IF (.NOT. rtbse_env%linearized) THEN
-         CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
-         CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
-      END IF
 
       ! Create the single particle hamiltonian
       ! Allocate workspace (MO-active sized in linearized RT-BSE; AO sized otherwise)
@@ -666,17 +628,6 @@ CONTAINS
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%ham_reference(i), mo_struct)
       END DO
-      ! Single particle Hamiltonian (Δε * Δρ(t)) for updates during timesteps in LR-RTBSE
-      IF (rtbse_env%linearized) THEN
-         NULLIFY (rtbse_env%ham_reference_singleparticle)
-         ALLOCATE (rtbse_env%ham_reference_singleparticle(rtbse_env%n_spin))
-         DO i = 1, rtbse_env%n_spin
-            CALL cp_cfm_create(rtbse_env%ham_reference_singleparticle(i), mo_struct)
-         END DO
-         NULLIFY (rtbse_env%eps_active)
-         ALLOCATE (rtbse_env%eps_active(rtbse_env%mo_active, rtbse_env%n_spin))
-         rtbse_env%eps_active(:, :) = 0.0_dp
-      END IF
 
       ! Create the matrices and workspaces for ETRS propagation
       NULLIFY (rtbse_env%rho_new)
@@ -692,52 +643,6 @@ CONTAINS
          CALL cp_cfm_set_all(rtbse_env%rho_new_last(i), CMPLX(0.0, 0.0, kind=dp))
          CALL cp_cfm_create(rtbse_env%rho_orig(i), mo_struct)
       END DO
-      ! the effective Hamiltonian and the ETRS midpoint density of the full propagator
-      IF (.NOT. rtbse_env%linearized) THEN
-         NULLIFY (rtbse_env%ham_effective)
-         NULLIFY (rtbse_env%rho_M)
-         ALLOCATE (rtbse_env%ham_effective(rtbse_env%n_spin))
-         ALLOCATE (rtbse_env%rho_M(rtbse_env%n_spin))
-         DO i = 1, rtbse_env%n_spin
-            CALL cp_cfm_create(rtbse_env%ham_effective(i), mo_struct)
-            CALL cp_cfm_set_all(rtbse_env%ham_effective(i), CMPLX(0.0, 0.0, kind=dp))
-            CALL cp_cfm_create(rtbse_env%rho_M(i), mo_struct)
-            CALL cp_cfm_set_all(rtbse_env%rho_M(i), CMPLX(0.0, 0.0, kind=dp))
-         END DO
-      END IF
-
-      !For LR-RTBSE we need RK4 coefficients - create new workspace
-      IF (rtbse_env%linearized) THEN
-         ! Indexed by SPIN, not by RK4 stage: the spin loop is inner to each stage (do_rk4_stage), so every
-         ! spin's current-stage k must be live at once, but only one stage's k per spin - each is folded
-         ! into rho_end and the next stage density before the next stage overwrites it. Hence size n_spin.
-         NULLIFY (rtbse_env%rk4_coefficients)
-         ALLOCATE (rtbse_env%rk4_coefficients(rtbse_env%n_spin))
-         DO i = 1, rtbse_env%n_spin
-            CALL cp_cfm_create(rtbse_env%rk4_coefficients(i), mo_struct)
-            CALL cp_cfm_set_all(rtbse_env%rk4_coefficients(i), CMPLX(0.0, 0.0, kind=dp))
-         END DO
-      END IF
-
-      ! Fields for exact diagonalisation
-      NULLIFY (rtbse_env%real_eigvals)
-      ALLOCATE (rtbse_env%real_eigvals(rtbse_env%n_ao))
-      rtbse_env%real_eigvals(:) = 0.0_dp
-      NULLIFY (rtbse_env%exp_eigvals)
-      ALLOCATE (rtbse_env%exp_eigvals(rtbse_env%n_ao))
-      rtbse_env%exp_eigvals(:) = CMPLX(0.0, 0.0, kind=dp)
-
-      ! Workspace for FT - includes (in principle) the zeroth step and the extra last step; the
-      ! linearized driver allocates it once ENFORCE_MAX_DT has fixed the step count
-      IF (.NOT. rtbse_env%linearized) THEN
-         NULLIFY (rtbse_env%moments_trace)
-         ! TODO : Unite the number of steps with TD-DFT
-         ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), source=z_zero)
-         NULLIFY (rtbse_env%field_trace)
-         ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=z_zero)
-         NULLIFY (rtbse_env%time_trace)
-         ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
-      END IF
 
       ! Allocate self-energy parts and dynamic Hartree potential.
       ! In linearized RT-BSE these matrices hold the MO-active-sized result of the
@@ -752,84 +657,96 @@ CONTAINS
          CALL cp_cfm_set_all(rtbse_env%sigma_SEX(i), CMPLX(0.0, 0.0, kind=dp))
          CALL cp_fm_set_all(rtbse_env%hartree_curr(i), 0.0_dp)
       END DO
-      ! the Coulomb hole enters only the full propagator's COHSEX
+
+      ! The inverse and complex overlap, the effective Hamiltonian, the ETRS midpoint density, the
+      ! Coulomb hole and the FT traces serve only the full propagator
       IF (.NOT. rtbse_env%linearized) THEN
+         CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
+         CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
+         NULLIFY (rtbse_env%ham_effective)
+         NULLIFY (rtbse_env%rho_M)
+         ALLOCATE (rtbse_env%ham_effective(rtbse_env%n_spin))
+         ALLOCATE (rtbse_env%rho_M(rtbse_env%n_spin))
+         DO i = 1, rtbse_env%n_spin
+            CALL cp_cfm_create(rtbse_env%ham_effective(i), mo_struct)
+            CALL cp_cfm_set_all(rtbse_env%ham_effective(i), CMPLX(0.0, 0.0, kind=dp))
+            CALL cp_cfm_create(rtbse_env%rho_M(i), mo_struct)
+            CALL cp_cfm_set_all(rtbse_env%rho_M(i), CMPLX(0.0, 0.0, kind=dp))
+         END DO
          NULLIFY (rtbse_env%sigma_COH)
          ALLOCATE (rtbse_env%sigma_COH(rtbse_env%n_spin))
          DO i = 1, rtbse_env%n_spin
             CALL cp_fm_create(rtbse_env%sigma_COH(i), mo_struct)
             CALL cp_fm_set_all(rtbse_env%sigma_COH(i), 0.0_dp)
          END DO
+         ! Workspace for FT - includes (in principle) the zeroth step and the extra last step; the
+         ! linearized driver allocates it once ENFORCE_MAX_DT has fixed the step count
+         NULLIFY (rtbse_env%moments_trace)
+         ! TODO : Unite the number of steps with TD-DFT
+         ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), source=z_zero)
+         NULLIFY (rtbse_env%field_trace)
+         ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=z_zero)
+         NULLIFY (rtbse_env%time_trace)
+         ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
       END IF
-      ! AO-sized scratch buffers used by the linearized RT-BSE path
+
+      IF (rtbse_env%linearized) CALL create_mo_workspaces(rtbse_env)
+      IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
+         CALL create_kernel_workspaces(rtbse_env)
+      END IF
+      CALL create_ao_workspaces(rtbse_env)
+
+      CALL timestop(handle)
+   END SUBROUTINE create_rtbse_env
+
+! **************************************************************************************************
+!> \brief Allocates the AO-sized workspaces of every RT-BSE run: the real and complex AO scratch,
+!>        the overlap, the eigenvalue fields and, unless the kernels are RI-RS, the AO-RI
+!>        self-energy and Hartree workspaces; released by release_ao_workspaces
+!> \param rtbse_env RT-BSE environment, with qs_env and bs_env attached
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE create_ao_workspaces(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_ao_workspaces'
+
+      INTEGER                                            :: handle, i
+
+      CALL timeset(routineN, handle)
+
+      ! Allocate real workspace
+      NULLIFY (rtbse_env%real_workspace)
       IF (rtbse_env%linearized) THEN
-         NULLIFY (rtbse_env%sigma_SEX_ao)
-         ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
-         DO i = 1, rtbse_env%n_spin
-            CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), bs_env%fm_ks_Gamma(1)%matrix_struct)
-            CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, kind=dp))
-         END DO
-         ! one real AO Hartree buffer: the closed-shell reference and the shared Hermitian Hartree
-         CALL cp_fm_create(rtbse_env%hartree_curr_ao, bs_env%fm_ks_Gamma(1)%matrix_struct)
-         CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
-         CALL cp_cfm_create(rtbse_env%kernel_ao, bs_env%fm_ks_Gamma(1)%matrix_struct)
-         CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-         ! mo_active x mo_active real workspace pair for MO-side intermediates
-         NULLIFY (rtbse_env%real_workspace_mo)
-         ALLOCATE (rtbse_env%real_workspace_mo(2))
-         DO i = 1, SIZE(rtbse_env%real_workspace_mo)
-            CALL cp_fm_create(rtbse_env%real_workspace_mo(i), rtbse_env%fm_struct_mo_active)
-            CALL cp_fm_set_all(rtbse_env%real_workspace_mo(i), 0.0_dp)
-         END DO
-         NULLIFY (rtbse_env%ao_mo_workspace)
-         ALLOCATE (rtbse_env%ao_mo_workspace(1))
-         CALL cp_fm_create(rtbse_env%ao_mo_workspace(1), rtbse_env%fm_struct_ao_mo_active)
-         CALL cp_fm_set_all(rtbse_env%ao_mo_workspace(1), 0.0_dp)
-         ! Truncated MO coefficient slabs C_active (n_ao x mo_active) for each spin.
-         ! Filled in initialize_rtbse_env from bs_env%fm_mo_coeff_Gamma via submatrix copy.
-         NULLIFY (rtbse_env%C_active)
-         ALLOCATE (rtbse_env%C_active(rtbse_env%n_spin))
-         DO i = 1, rtbse_env%n_spin
-            CALL cp_fm_create(rtbse_env%C_active(i), rtbse_env%fm_struct_ao_mo_active)
-            CALL cp_fm_set_all(rtbse_env%C_active(i), 0.0_dp)
-         END DO
-         ! Masked-copy staging scratch for the builder (all propagation paths including closed-shell ABBA).
-         ! Also used as conjugate-transpose scratch in the TDA consumer.
-         CALL cp_cfm_create(rtbse_env%rho_delta_mo, rtbse_env%fm_struct_mo_active)
-         CALL cp_cfm_set_all(rtbse_env%rho_delta_mo, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-         ! Shared AO Hartree buffers: widened from (tda_active .OR. n_spin>1) so n_spin=1 ABBA
-         ! (diagnostic + propagator) gets a dedicated buffer instead of aliasing sigma_SEX_ao.
-         IF (.NOT. rtbse_env%debug_disable_hartree) THEN
-            CALL cp_cfm_create(rtbse_env%rho_total_ao_scratch, bs_env%fm_s_Gamma%matrix_struct)
-            CALL cp_cfm_create(rtbse_env%hartree_total_ao, bs_env%fm_ks_Gamma(1)%matrix_struct)
-            CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-            CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-         END IF
-         ! Liouvillian-eigenvalue diagnostic state, for any n_spin; its N_OV_joint x N_OV_joint
-         ! matrices are created by diagnose_liouvillian_eigenvalues itself.
-         IF (rtbse_env%diagnose_liouvillian_eig) THEN
-            ! Joint OV dimension: the spin blocks are stacked (n_spin=1: one block).
-            ! drho_probe/L_drho stay mo_active-sized per spin; L_pairs is N_OV_joint.
-            CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
-            DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
-            NULLIFY (rtbse_env%fm_struct_ov_pairs)
-            CALL cp_fm_struct_create(rtbse_env%fm_struct_ov_pairs, &
-                                     bs_env%fm_ks_Gamma(1)%matrix_struct%para_env, &
-                                     bs_env%fm_ks_Gamma(1)%matrix_struct%context, &
-                                     n_ov_joint, n_ov_joint)
-            ALLOCATE (rtbse_env%drho_probe(rtbse_env%n_spin))
-            ALLOCATE (rtbse_env%L_drho(rtbse_env%n_spin))
-            DO i = 1, rtbse_env%n_spin
-               CALL cp_cfm_create(rtbse_env%drho_probe(i), rtbse_env%fm_struct_mo_active)
-               CALL cp_cfm_create(rtbse_env%L_drho(i), rtbse_env%fm_struct_mo_active)
-               CALL cp_cfm_set_all(rtbse_env%drho_probe(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-               CALL cp_cfm_set_all(rtbse_env%L_drho(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-            END DO
-            NULLIFY (rtbse_env%eigenvalues_liouvillian)
-            ALLOCATE (rtbse_env%eigenvalues_liouvillian(n_ov_joint))
-            rtbse_env%eigenvalues_liouvillian = 0.0_dp
-         END IF
+         ALLOCATE (rtbse_env%real_workspace(2))
+      ELSE
+         SELECT CASE (rtbse_env%mat_exp_method)
+         CASE (do_exact)
+            ALLOCATE (rtbse_env%real_workspace(4))
+         CASE (do_bch)
+            ALLOCATE (rtbse_env%real_workspace(2))
+         CASE DEFAULT
+            CPABORT("Only exact and BCH matrix propagation implemented in RT-BSE")
+         END SELECT
       END IF
+      DO i = 1, SIZE(rtbse_env%real_workspace)
+         CALL cp_fm_create(rtbse_env%real_workspace(i), rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+         CALL cp_fm_set_all(rtbse_env%real_workspace(i), 0.0_dp)
+      END DO
+      NULLIFY (rtbse_env%sigma_complex_workspace)
+      ALLOCATE (rtbse_env%sigma_complex_workspace(1))
+      CALL cp_cfm_create(rtbse_env%sigma_complex_workspace(1), rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ! The overlap matrix
+      CALL cp_fm_create(rtbse_env%S_fm, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
+
+      ! Fields for exact diagonalisation
+      NULLIFY (rtbse_env%real_eigvals)
+      ALLOCATE (rtbse_env%real_eigvals(rtbse_env%n_ao))
+      rtbse_env%real_eigvals(:) = 0.0_dp
+      NULLIFY (rtbse_env%exp_eigvals)
+      ALLOCATE (rtbse_env%exp_eigvals(rtbse_env%n_ao))
+      rtbse_env%exp_eigvals(:) = CMPLX(0.0, 0.0, kind=dp)
 
       ! Allocate workspaces for get_sigma
       CALL create_sigma_workspace(rtbse_env)
@@ -837,7 +754,139 @@ CONTAINS
       ! Depending on the chosen methods, allocate extra workspace
       CALL create_hartree_ri_workspace(rtbse_env)
 
-   END SUBROUTINE create_rtbse_env
+      CALL timestop(handle)
+   END SUBROUTINE create_ao_workspaces
+
+! **************************************************************************************************
+!> \brief Allocates the workspaces only the linearized propagation reads: the AO staging and kernel
+!>        buffers, the MO-side scratch, the active-MO coefficients, the RK4 coefficients and, with
+!>        DIAGNOSE_LIOUVILLIAN_EIG, the diagnostic's probe scratch; released by release_mo_workspaces
+!> \param rtbse_env RT-BSE environment of a linearized run, with the active-MO structs and bs_env
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE create_mo_workspaces(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_mo_workspaces'
+
+      INTEGER                                            :: handle, i, n_ov_joint
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
+
+      CALL timeset(routineN, handle)
+
+      ! Allocate additional space for AO density matrix
+      ! in linearised RTBSE, where default is MO
+      NULLIFY (rtbse_env%rho_ao_scratch)
+      ALLOCATE (rtbse_env%rho_ao_scratch(rtbse_env%n_spin))
+      DO i = 1, rtbse_env%n_spin
+         CALL cp_cfm_create(rtbse_env%rho_ao_scratch(i), matrix_struct=rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
+      END DO
+      ! Single particle Hamiltonian (Δε * Δρ(t)) for updates during timesteps in LR-RTBSE
+      NULLIFY (rtbse_env%ham_reference_singleparticle)
+      ALLOCATE (rtbse_env%ham_reference_singleparticle(rtbse_env%n_spin))
+      DO i = 1, rtbse_env%n_spin
+         CALL cp_cfm_create(rtbse_env%ham_reference_singleparticle(i), rtbse_env%fm_struct_mo_active)
+      END DO
+      NULLIFY (rtbse_env%eps_active)
+      ALLOCATE (rtbse_env%eps_active(rtbse_env%mo_active, rtbse_env%n_spin))
+      rtbse_env%eps_active(:, :) = 0.0_dp
+      ! Indexed by SPIN, not by RK4 stage: the spin loop is inner to each stage (do_rk4_stage), so every
+      ! spin's current-stage k must be live at once, but only one stage's k per spin - each is folded
+      ! into rho_end and the next stage density before the next stage overwrites it. Hence size n_spin.
+      NULLIFY (rtbse_env%rk4_coefficients)
+      ALLOCATE (rtbse_env%rk4_coefficients(rtbse_env%n_spin))
+      DO i = 1, rtbse_env%n_spin
+         CALL cp_cfm_create(rtbse_env%rk4_coefficients(i), rtbse_env%fm_struct_mo_active)
+         CALL cp_cfm_set_all(rtbse_env%rk4_coefficients(i), CMPLX(0.0, 0.0, kind=dp))
+      END DO
+      ! AO-sized scratch buffers
+      NULLIFY (rtbse_env%sigma_SEX_ao)
+      ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
+      DO i = 1, rtbse_env%n_spin
+         CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+         CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, kind=dp))
+      END DO
+      ! one real AO Hartree buffer: the closed-shell reference and the shared Hermitian Hartree
+      CALL cp_fm_create(rtbse_env%hartree_curr_ao, rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
+      CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ! mo_active x mo_active real workspace pair for MO-side intermediates
+      NULLIFY (rtbse_env%real_workspace_mo)
+      ALLOCATE (rtbse_env%real_workspace_mo(2))
+      DO i = 1, SIZE(rtbse_env%real_workspace_mo)
+         CALL cp_fm_create(rtbse_env%real_workspace_mo(i), rtbse_env%fm_struct_mo_active)
+         CALL cp_fm_set_all(rtbse_env%real_workspace_mo(i), 0.0_dp)
+      END DO
+      NULLIFY (rtbse_env%ao_mo_workspace)
+      ALLOCATE (rtbse_env%ao_mo_workspace(1))
+      CALL cp_fm_create(rtbse_env%ao_mo_workspace(1), rtbse_env%fm_struct_ao_mo_active)
+      CALL cp_fm_set_all(rtbse_env%ao_mo_workspace(1), 0.0_dp)
+      ! Truncated MO coefficient slabs C_active (n_ao x mo_active) for each spin.
+      ! Filled in initialize_rtbse_env from bs_env%fm_mo_coeff_Gamma via submatrix copy.
+      NULLIFY (rtbse_env%C_active)
+      ALLOCATE (rtbse_env%C_active(rtbse_env%n_spin))
+      DO i = 1, rtbse_env%n_spin
+         CALL cp_fm_create(rtbse_env%C_active(i), rtbse_env%fm_struct_ao_mo_active)
+         CALL cp_fm_set_all(rtbse_env%C_active(i), 0.0_dp)
+      END DO
+      ! Masked-copy staging scratch for the builder (all propagation paths including closed-shell ABBA).
+      ! Also used as conjugate-transpose scratch in the TDA consumer.
+      CALL cp_cfm_create(rtbse_env%rho_delta_mo, rtbse_env%fm_struct_mo_active)
+      CALL cp_cfm_set_all(rtbse_env%rho_delta_mo, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ! Liouvillian-eigenvalue diagnostic state, for any n_spin; its N_OV_joint x N_OV_joint
+      ! matrices are created by diagnose_liouvillian_eigenvalues itself.
+      IF (rtbse_env%diagnose_liouvillian_eig) THEN
+         ! Joint OV dimension: the spin blocks are stacked (n_spin=1: one block).
+         ! drho_probe/L_drho stay mo_active-sized per spin; L_pairs is N_OV_joint.
+         CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
+         DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
+         NULLIFY (rtbse_env%fm_struct_ov_pairs)
+         CALL cp_fm_struct_create(rtbse_env%fm_struct_ov_pairs, &
+                                  rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct%para_env, &
+                                  rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct%context, &
+                                  n_ov_joint, n_ov_joint)
+         ALLOCATE (rtbse_env%drho_probe(rtbse_env%n_spin))
+         ALLOCATE (rtbse_env%L_drho(rtbse_env%n_spin))
+         DO i = 1, rtbse_env%n_spin
+            CALL cp_cfm_create(rtbse_env%drho_probe(i), rtbse_env%fm_struct_mo_active)
+            CALL cp_cfm_create(rtbse_env%L_drho(i), rtbse_env%fm_struct_mo_active)
+            CALL cp_cfm_set_all(rtbse_env%drho_probe(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+            CALL cp_cfm_set_all(rtbse_env%L_drho(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+         END DO
+         NULLIFY (rtbse_env%eigenvalues_liouvillian)
+         ALLOCATE (rtbse_env%eigenvalues_liouvillian(n_ov_joint))
+         rtbse_env%eigenvalues_liouvillian = 0.0_dp
+      END IF
+
+      CALL timestop(handle)
+   END SUBROUTINE create_mo_workspaces
+
+! **************************************************************************************************
+!> \brief Allocates the shared Hartree buffers of a linearized run with the Hartree kernel on: the
+!>        spin-summed AO density and its bare Hartree potential; released, with the RI-RS grid
+!>        accumulators of initialize_hartree_potential, by release_kernel_workspaces
+!> \param rtbse_env RT-BSE environment of a linearized run without DEBUG_DISABLE_HARTREE
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE create_kernel_workspaces(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_kernel_workspaces'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+
+      ! Shared AO Hartree buffers: widened from (tda_active .OR. n_spin>1) so n_spin=1 ABBA
+      ! (diagnostic + propagator) gets a dedicated buffer instead of aliasing sigma_SEX_ao.
+      CALL cp_cfm_create(rtbse_env%rho_total_ao_scratch, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_cfm_create(rtbse_env%hartree_total_ao, rtbse_env%bs_env%fm_ks_Gamma(1)%matrix_struct)
+      CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+
+      CALL timestop(handle)
+   END SUBROUTINE create_kernel_workspaces
 
 ! **************************************************************************************************
 !> \brief Simple reimplementation of cp_fm_release_pp1 for complex matrices
@@ -866,88 +915,56 @@ CONTAINS
    SUBROUTINE release_rtbse_env(rtbse_env)
       TYPE(rtbse_env_type), POINTER                             :: rtbse_env
 
-      CALL cp_cfm_release_pa1(rtbse_env%ham_effective)
+      CHARACTER(len=*), PARAMETER                               :: routineN = 'release_rtbse_env'
+
+      INTEGER                                                   :: handle
+
+      CALL timeset(routineN, handle)
+
+      ! each sibling under the gate create_rtbse_env created it under
+      IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
+         CALL release_kernel_workspaces(rtbse_env)
+      END IF
+      IF (rtbse_env%linearized) CALL release_mo_workspaces(rtbse_env)
+      CALL release_ao_workspaces(rtbse_env)
+
+      IF (.NOT. rtbse_env%linearized) THEN
+         CALL cp_fm_release(rtbse_env%S_inv_fm)
+         CALL cp_cfm_release(rtbse_env%S_cfm)
+         CALL cp_cfm_release_pa1(rtbse_env%ham_effective)
+         CALL cp_cfm_release_pa1(rtbse_env%rho_M)
+         CALL cp_fm_release(rtbse_env%sigma_COH)
+      END IF
+      ! allocated by create_rtbse_env on the full path, by the linearized driver otherwise
+      DEALLOCATE (rtbse_env%moments_trace)
+      DEALLOCATE (rtbse_env%field_trace)
+      DEALLOCATE (rtbse_env%time_trace)
+
       CALL cp_cfm_release_pa1(rtbse_env%ham_workspace)
-      CALL cp_fm_release(rtbse_env%sigma_COH)
       CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX)
       CALL cp_fm_release(rtbse_env%hartree_curr)
       CALL cp_cfm_release_pa1(rtbse_env%ham_reference)
-      IF (ASSOCIATED(rtbse_env%ham_reference_singleparticle)) THEN
-         CALL cp_cfm_release_pa1(rtbse_env%ham_reference_singleparticle)
-      END IF
-      IF (ASSOCIATED(rtbse_env%eps_active)) DEALLOCATE (rtbse_env%eps_active)
       IF (ASSOCIATED(rtbse_env%eps_active_restart)) DEALLOCATE (rtbse_env%eps_active_restart)
       CALL cp_cfm_release_pa1(rtbse_env%rho)
       CALL cp_cfm_release_pa1(rtbse_env%rho_workspace)
       CALL cp_cfm_release_pa1(rtbse_env%rho_new)
       CALL cp_cfm_release_pa1(rtbse_env%rho_new_last)
-      CALL cp_cfm_release_pa1(rtbse_env%rho_M)
       CALL cp_cfm_release_pa1(rtbse_env%rho_orig)
-      IF (ASSOCIATED(rtbse_env%rk4_coefficients)) THEN
-         CALL cp_cfm_release_pa1(rtbse_env%rk4_coefficients)
-      END IF
-      CALL cp_fm_release(rtbse_env%real_workspace)
-      IF (ASSOCIATED(rtbse_env%sigma_complex_workspace)) CALL cp_cfm_release_pa1(rtbse_env%sigma_complex_workspace)
-      CALL cp_fm_release(rtbse_env%S_fm)
-      IF (.NOT. rtbse_env%linearized) THEN
-         CALL cp_fm_release(rtbse_env%S_inv_fm)
-         CALL cp_cfm_release(rtbse_env%S_cfm)
-      END IF
 
       CALL cp_fm_release(rtbse_env%moments)
       CALL cp_fm_release(rtbse_env%moments_field)
-
-      CALL release_sigma_workspace(rtbse_env)
-
-      CALL release_hartree_ri_workspace(rtbse_env)
-
-      DEALLOCATE (rtbse_env%real_eigvals)
-      DEALLOCATE (rtbse_env%exp_eigvals)
-      DEALLOCATE (rtbse_env%moments_trace)
-      DEALLOCATE (rtbse_env%field_trace)
-      DEALLOCATE (rtbse_env%time_trace)
 
       IF (ASSOCIATED(rtbse_env%pol_elements)) DEALLOCATE (rtbse_env%pol_elements)
       IF (ASSOCIATED(rtbse_env%pade_x_eval)) DEALLOCATE (rtbse_env%pade_x_eval)
 
       ! Deallocate the neighbour list that is not deallocated in gw anymore
       IF (ASSOCIATED(rtbse_env%bs_env%nl_3c%ij_list)) CALL neighbor_list_3c_destroy(rtbse_env%bs_env%nl_3c)
-      ! Release linearized-only AO scratches and MO-side workspaces
-      IF (ASSOCIATED(rtbse_env%rho_ao_scratch)) CALL cp_cfm_release_pa1(rtbse_env%rho_ao_scratch)
-      IF (ASSOCIATED(rtbse_env%sigma_SEX_ao)) CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
-      IF (rtbse_env%linearized) CALL cp_cfm_release(rtbse_env%kernel_ao)
-      IF (rtbse_env%linearized) CALL cp_fm_release(rtbse_env%hartree_curr_ao)
-      IF (ASSOCIATED(rtbse_env%real_workspace_mo)) CALL cp_fm_release(rtbse_env%real_workspace_mo)
-      IF (ASSOCIATED(rtbse_env%ao_mo_workspace)) CALL cp_fm_release(rtbse_env%ao_mo_workspace)
-      IF (ASSOCIATED(rtbse_env%C_active)) CALL cp_fm_release(rtbse_env%C_active)
-      IF (rtbse_env%linearized) CALL cp_cfm_release(rtbse_env%rho_delta_mo)
-      ! Release shared bare-Hartree scratch. Mirror the alloc gate exactly (linearized .AND.
-      ! .NOT. debug_disable_hartree, every shell incl closed-shell ABBA) — the old
-      ! (tda_active .OR. n_spin>1) gate leaked both buffers on the closed-shell ABBA path.
-      IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
-         CALL cp_cfm_release(rtbse_env%rho_total_ao_scratch)
-         CALL cp_cfm_release(rtbse_env%hartree_total_ao)
-         ! the RI-RS grid-density accumulators, allocated in initialize_hartree_potential
-         IF (ALLOCATED(rtbse_env%hartree_diag_re)) DEALLOCATE (rtbse_env%hartree_diag_re)
-         IF (ALLOCATED(rtbse_env%hartree_diag_im)) DEALLOCATE (rtbse_env%hartree_diag_im)
-      END IF
       ! Release the RI-RS kernel matrices that rt_bse_ri_rs_ensure_V_grid / _W0_grid built
       IF (rtbse_env%V_aux_built) CALL dbcsr_release(rtbse_env%mat_V_aux)
       IF (rtbse_env%W0_grid_built) CALL dbcsr_release(rtbse_env%mat_W0_grid)
-      ! Release Liouvillian-diagnostic scratch (only when the diagnostic was requested).
-      IF (rtbse_env%diagnose_liouvillian_eig) THEN
-         IF (ASSOCIATED(rtbse_env%drho_probe)) CALL cp_cfm_release_pa1(rtbse_env%drho_probe)
-         IF (ASSOCIATED(rtbse_env%L_drho)) CALL cp_cfm_release_pa1(rtbse_env%L_drho)
-         IF (ASSOCIATED(rtbse_env%eigenvalues_liouvillian)) DEALLOCATE (rtbse_env%eigenvalues_liouvillian)
-         IF (ASSOCIATED(rtbse_env%fm_struct_ov_pairs)) THEN
-            CALL cp_fm_struct_release(rtbse_env%fm_struct_ov_pairs)
-         END IF
-      END IF
-      ! Release owned active-MO matrix structures
-      IF (ASSOCIATED(rtbse_env%fm_struct_mo_active)) THEN
+      ! Release owned active-MO matrix structures, after every matrix built on them
+      IF (rtbse_env%linearized) THEN
          CALL cp_fm_struct_release(rtbse_env%fm_struct_mo_active)
-      END IF
-      IF (ASSOCIATED(rtbse_env%fm_struct_ao_mo_active)) THEN
          CALL cp_fm_struct_release(rtbse_env%fm_struct_ao_mo_active)
       END IF
       ! Deallocate the storage for the environment itself
@@ -955,7 +972,92 @@ CONTAINS
       ! Nullify to make sure it is not used again
       NULLIFY (rtbse_env)
 
+      CALL timestop(handle)
    END SUBROUTINE release_rtbse_env
+
+! **************************************************************************************************
+!> \brief Releases what create_ao_workspaces allocated
+!> \param rtbse_env RT-BSE environment
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE release_ao_workspaces(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_ao_workspaces'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_fm_release(rtbse_env%real_workspace)
+      CALL cp_cfm_release_pa1(rtbse_env%sigma_complex_workspace)
+      CALL cp_fm_release(rtbse_env%S_fm)
+      DEALLOCATE (rtbse_env%real_eigvals)
+      DEALLOCATE (rtbse_env%exp_eigvals)
+      CALL release_sigma_workspace(rtbse_env)
+      CALL release_hartree_ri_workspace(rtbse_env)
+
+      CALL timestop(handle)
+   END SUBROUTINE release_ao_workspaces
+
+! **************************************************************************************************
+!> \brief Releases what create_mo_workspaces allocated
+!> \param rtbse_env RT-BSE environment of a linearized run
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE release_mo_workspaces(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_mo_workspaces'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_cfm_release_pa1(rtbse_env%rho_ao_scratch)
+      CALL cp_cfm_release_pa1(rtbse_env%ham_reference_singleparticle)
+      DEALLOCATE (rtbse_env%eps_active)
+      CALL cp_cfm_release_pa1(rtbse_env%rk4_coefficients)
+      CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
+      CALL cp_fm_release(rtbse_env%hartree_curr_ao)
+      CALL cp_cfm_release(rtbse_env%kernel_ao)
+      CALL cp_fm_release(rtbse_env%real_workspace_mo)
+      CALL cp_fm_release(rtbse_env%ao_mo_workspace)
+      CALL cp_fm_release(rtbse_env%C_active)
+      CALL cp_cfm_release(rtbse_env%rho_delta_mo)
+      IF (rtbse_env%diagnose_liouvillian_eig) THEN
+         CALL cp_cfm_release_pa1(rtbse_env%drho_probe)
+         CALL cp_cfm_release_pa1(rtbse_env%L_drho)
+         DEALLOCATE (rtbse_env%eigenvalues_liouvillian)
+         CALL cp_fm_struct_release(rtbse_env%fm_struct_ov_pairs)
+      END IF
+
+      CALL timestop(handle)
+   END SUBROUTINE release_mo_workspaces
+
+! **************************************************************************************************
+!> \brief Releases what create_kernel_workspaces allocated and the RI-RS grid-density accumulators
+!>        initialize_hartree_potential allocates on the RI-RS kernel
+!> \param rtbse_env RT-BSE environment of a linearized run without DEBUG_DISABLE_HARTREE
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE release_kernel_workspaces(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_kernel_workspaces'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
+
+      CALL cp_cfm_release(rtbse_env%rho_total_ao_scratch)
+      CALL cp_cfm_release(rtbse_env%hartree_total_ao)
+      ! allocated only on the RI-RS kernel, the imaginary one only for TDA or the diagnostic
+      IF (ALLOCATED(rtbse_env%hartree_diag_re)) DEALLOCATE (rtbse_env%hartree_diag_re)
+      IF (ALLOCATED(rtbse_env%hartree_diag_im)) DEALLOCATE (rtbse_env%hartree_diag_im)
+
+      CALL timestop(handle)
+   END SUBROUTINE release_kernel_workspaces
 
 ! **************************************************************************************************
 !> \brief Abort if the quasiparticle spectrum handed to the propagator is inverted or has diverged.
@@ -1196,6 +1298,12 @@ CONTAINS
                                                            local_blk_cols, &
                                                            row_blk_size, &
                                                            col_blk_size
+
+      CHARACTER(len=*), PARAMETER                       :: routineN = 'create_hartree_ri_3c'
+
+      INTEGER                                           :: handle
+
+      CALL timeset(routineN, handle)
       ! TODO : Implement option/decision to not precompute all the 3c integrals
       size_mb = REAL(n_ao, kind=dp)*REAL(n_ao, kind=dp)*REAL(n_RI, kind=dp)* &
                 REAL(STORAGE_SIZE(size_mb), kind=dp)/8.0_dp/1024.0_dp/1024.0_dp
@@ -1244,6 +1352,8 @@ CONTAINS
          END DO
          row_local_offset = row_local_offset + row_blk_size(local_blk_rows(i_blk_local))
       END DO
+
+      CALL timestop(handle)
    END SUBROUTINE create_hartree_ri_3c
 ! **************************************************************************************************
 !> \brief Releases the workspace for the Hartree RI method
@@ -1302,6 +1412,11 @@ CONTAINS
                                                             work_dbt_2c
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_sigma_workspace_qs_only'
+
+      INTEGER                                            :: handle
+
+      CALL timeset(routineN, handle)
       CALL get_qs_env(qs_env, bs_env=bs_env)
 
       ! t_3c_w
@@ -1318,6 +1433,8 @@ CONTAINS
       CALL dbt_create(screened_dbcsr, screened_dbt)
       ! greens_dbt
       CALL dbt_create(bs_env%mat_ao_ao%matrix, work_dbt_2c)
+
+      CALL timestop(handle)
    END SUBROUTINE create_sigma_workspace_qs_only
 ! **************************************************************************************************
 !> \brief Releases the workspaces for self-energy determination
