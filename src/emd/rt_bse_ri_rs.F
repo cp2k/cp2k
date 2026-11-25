@@ -183,16 +183,11 @@ CONTAINS
       ! short-circuit in Fortran.
       use_cutoff_w0 = rtbse_env%cutoff_radius_w0 > 0.0_dp
 
-      ! chunk_centroids is built only by the non-periodic RI-RS GW driver, so on a periodic cell
-      ! the cut would silently fall through to the exact path while the log reports it as active.
-      IF (use_cutoff_w0 .AND. .NOT. ALLOCATED(rtbse_env%bs_env%ri_rs%chunk_centroids)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RTBSE%CUTOFF_RADIUS_W0 needs the per-grid-block centroids, which only the "// &
-                       "non-periodic RI-RS GW driver builds; this cell is periodic. Use '&CELL "// &
-                       "PERIODIC NONE', or drop CUTOFF_RADIUS_W0 to propagate with the exact W0.")
-      END IF
-
       IF (use_cutoff_w0) THEN
+         ! the cut uses grid-block centroids, which exist only without periodic images
+         IF (.NOT. ALLOCATED(rtbse_env%bs_env%ri_rs%chunk_centroids)) THEN
+            CPABORT("RI-RS W0 cut: grid-block centroids not built; please report")
+         END IF
          CALL reserve_blocks_within_radius(rtbse_env%mat_W0_grid, &
                                            rtbse_env%bs_env%ri_rs%chunk_centroids, &
                                            rtbse_env%cutoff_radius_w0)

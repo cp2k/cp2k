@@ -24,10 +24,11 @@ MODULE input_cp2k_check
    USE input_constants,                 ONLY: &
         do_exact, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
         do_thermo_nose, do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, &
-        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_method_bse, &
-        rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, &
-        xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, &
-        xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_kernel_ri_default, &
+        rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, &
+        xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, &
+        xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, &
+        xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -243,7 +244,8 @@ CONTAINS
 !> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA on the full
 !>        RT-BSE; on the linearized one MAT_EXP EXACT, a DFT%EFIELD, a nonzero
 !>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
-!>        one, and TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run
+!>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, and CUTOFF_RADIUS_W0
+!>        with the RI-RS kernel on a periodic cell
 !> \param input_file the parsed input, for GLOBAL%RUN_TYPE and MOTION%MD
 !> \param force_env_sections the FORCE_EVAL sections
 !> \param iforce_eval the repetition checked
@@ -255,12 +257,14 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
-      INTEGER                                            :: handle, mat_exp, rtp_method, run_type, &
-                                                            step_start
-      LOGICAL                                            :: efield, kick, kick_mag, linearized, &
-                                                            linearized_keyword, roks, tda, &
-                                                            tda_shift, uks
-      TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, rtp_sec
+      INTEGER                                            :: handle, kernel_ri, mat_exp, periodic, &
+                                                            rtp_method, run_type, step_start
+      LOGICAL                                            :: efield, gw_ri_rs, kick, kick_mag, &
+                                                            linearized, linearized_keyword, roks, &
+                                                            tda, tda_shift, uks
+      REAL(KIND=dp)                                      :: cutoff_radius_w0
+      TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, properties_sec, &
+                                                            rtp_sec, subsys_sec
 
       CALL timeset(routineN, handle)
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
@@ -323,6 +327,19 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK is not implemented for an "// &
                        "open-shell (UKS or ROKS) run, whose first-peak gap would mix the spin channels: set it to F")
+      END IF
+      ! the W0 cut measures distances between grid-block centroids, which exist only without periodic images
+      CALL section_vals_val_get(rtp_sec, "RTBSE%CUTOFF_RADIUS_W0", r_val=cutoff_radius_w0)
+      CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL_RI", i_val=kernel_ri)
+      properties_sec => section_vals_get_subs_vals3(force_env_sections, "PROPERTIES", i_rep_section=iforce_eval)
+      CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%RI_RS%_SECTION_PARAMETERS_", l_val=gw_ri_rs)
+      subsys_sec => section_vals_get_subs_vals3(force_env_sections, "SUBSYS", i_rep_section=iforce_eval)
+      CALL section_vals_val_get(subsys_sec, "CELL%PERIODIC", i_val=periodic)
+      IF (cutoff_radius_w0 > 0.0_dp .AND. periodic /= use_perd_none .AND. &
+          (kernel_ri == rtp_bse_kernel_ri_rs .OR. (kernel_ri == rtp_bse_kernel_ri_default .AND. gw_ri_rs))) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 requires a non-periodic cell: set "// &
+                       "&CELL PERIODIC NONE, or remove CUTOFF_RADIUS_W0 to propagate with the uncut W0")
       END IF
 
       CALL timestop(handle)
