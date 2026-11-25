@@ -1068,7 +1068,7 @@ CONTAINS
 !>        staged in rho_ao_scratch(isp).
 !>        AO-RI: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ].
 !>        RI-RS: Σ^SEX_λσ = -sum_ll' φ_λ(r_l) [ρ^grid ∘ W^0]_ll' φ_σ(r_l'),
-!>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l').
+!>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l'), ρ taken after EPS_FILTER_RHO's block filter.
 !>        mask_mode selects the source-density convention (OV / OV+VO / full-ρ). On RI-RS with SEX
 !>        and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
 !>        build_shared_hartree: Re(n_l) into hartree_diag_re, for non-Hermitian input Im(n_l) into
@@ -1143,7 +1143,8 @@ CONTAINS
 !>        after build_shared_sex.
 !>        AO-RI: V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) ρ^total_µν] from rho_ao_scratch.
 !>        RI-RS: V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' n_l', with n_l the grid
-!>        density build_shared_sex harvested when SEX is on, else rebuilt from rho_ao_scratch.
+!>        density build_shared_sex harvested when SEX is on, else rebuilt from rho_ao_scratch; the
+!>        harvest sees ρ after EPS_FILTER_RHO's block filter, the rebuild the unfiltered ρ.
 !>        The imaginary channel runs only for non-Hermitian input: for Hermitian input Im(ρ) is
 !>        antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
 !>        With Hartree off (debug_disable_hartree) it writes nothing.
@@ -1412,10 +1413,9 @@ CONTAINS
          CALL cp_cfm_set_all(L_drho_out(isp), CMPLX(0.0_dp, 0.0_dp, kind=dp))
       END DO
 
-      ! eps^sigma commutator -> diagonal block only (eps is spin-diagonal). MUST precede the
-      ! kernel steps (add_K_MO_to_L_drho scratches MO buffers). The reference Hamiltonian's bare
-      ! eigenvalues (GW or KS), unshifted, so they compare 1:1 to bse_full_diag.F on the same
-      ! energies and screening.
+      ! eps^sigma commutator -> diagonal block only (eps is spin-diagonal). The reference
+      ! Hamiltonian's bare eigenvalues (GW or KS), unshifted, so they compare 1:1 to bse_full_diag.F
+      ! on the same energies and screening.
       DO isp = 1, rtbse_env%n_spin
          eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, isp)
          CALL set_mo_diagonal(rtbse_env%real_workspace_mo(1), &
@@ -1645,8 +1645,8 @@ CONTAINS
 !>        response -> A, VO response -> -B^* (recovered by sign-flip + conjugation). One joint
 !>        Furche reduction follows: (A-B)>0 gate (independent cp_cfm_heevd), (A-B)^{1/2} via
 !>        cp_cfm_power, C = (A-B)^{1/2}(A+B)(A-B)^{1/2}, cp_cfm_heevd, Ω_n = √(C). The
-!>        matvec is apply_liouvillian_to_drho for every n_spin. For n_spin=1 the routine reduces
-!>        to the single-block path.
+!>        matvec is apply_liouvillian_to_drho for every n_spin. For n_spin=1 the joint matrices
+!>        are one block.
 !>        Output: a single joint spectrum (stdout RTBSE| + LIOUVILLIAN_EIG .dat). All eigenvalues
 !>        are retained, including optically dark triplet modes (the kernel-correctness gate).
 !> \param rtbse_env RT-BSE environment with ABBA diagnostic scratch allocated.
@@ -1669,8 +1669,8 @@ CONTAINS
       logger => cp_get_default_logger()
 
       ! Per-spin OV counts + offsets into the stacked joint A/B (same layout as the TDA
-      ! diagnostic). off(1)=0, off(2)=n_ov(1); n_ov_joint = sum_sigma n_ov(sigma). For
-      ! n_spin=1 this is the single block, bit-identical to the closed-shell ABBA path.
+      ! diagnostic). off(1)=0, off(2)=n_ov(1); n_ov_joint = sum_sigma n_ov(sigma); n_spin=1 is one
+      ! block.
       ALLOCATE (n_act_occ(rtbse_env%n_spin), n_act_virt(rtbse_env%n_spin), &
                 n_ov(rtbse_env%n_spin), off(rtbse_env%n_spin))
       n_ov_joint = 0

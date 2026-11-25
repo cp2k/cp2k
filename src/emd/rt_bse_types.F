@@ -790,8 +790,8 @@ CONTAINS
          ! ABBA-only A/B/A±B blocks added below under .NOT. tda_active. Mirror of the
          ! existing shared-scratch pattern, with the extra tda_active gate as the deviation.
          IF (rtbse_env%diagnose_liouvillian_eig) THEN
-            ! Joint OV dimension: the spin blocks are stacked (n_spin=1 -> the old single-spin
-            ! size). drho_probe/L_drho stay mo_active-sized per spin; L_pairs is N_OV_joint.
+            ! Joint OV dimension: the spin blocks are stacked (n_spin=1: one block).
+            ! drho_probe/L_drho stay mo_active-sized per spin; L_pairs is N_OV_joint.
             n_ov = 0
             DO i = 1, rtbse_env%n_spin
                n_ov = n_ov + (rtbse_env%n_occ(i) - rtbse_env%first_active_mo + 1)* &
