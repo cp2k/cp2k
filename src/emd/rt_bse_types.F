@@ -182,6 +182,17 @@ MODULE rt_bse_types
       ! .TRUE. = RI-RS grid kernels, .FALSE. = AO-RI. The required grid and V_grid/W0_grid
       ! kernels are built on demand and reused across steps.
       LOGICAL                                                   :: rirs_kernel = .FALSE.
+      ! RI-RS Hartree kernel V^aux_PQ = [M^-1 V^tr M^-1]_PQ, applied as Z V^aux Z^T, never formed
+      TYPE(dbcsr_type)                                          :: mat_V_aux = dbcsr_type()
+      ! RI-RS SEX kernel on the grid, W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q
+      TYPE(dbcsr_type)                                          :: mat_W0_grid = dbcsr_type()
+      ! .TRUE. once the matrix of the same name is built; release_rtbse_env releases only those
+      LOGICAL                                                   :: V_aux_built = .FALSE., &
+                                                                   W0_grid_built = .FALSE.
+      ! EPS_FILTER_RHO: filters Δρ_AO before the RI-RS grid projection that SEX and Hartree share
+      REAL(kind=dp)                                             :: eps_filter_rho = -1.0_dp
+      ! CUTOFF_RADIUS_W0 (bohr): W^0 grid block pairs whose centroids lie further apart are dropped
+      REAL(kind=dp)                                             :: cutoff_radius_w0 = -1.0_dp
       ! Liouvillian eigenvalue diagnostic (TDA and ABBA, any n_spin). When .TRUE., at job
       ! init the linearized RT-BSE assembles the Casida blocks by probing apply_liouvillian
       ! with canonical OV basis vectors (assemble_casida_blocks, on the joint OV layout of
@@ -279,8 +290,8 @@ MODULE rt_bse_types
       ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested
       ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
       ! compute_hartree_ri_rs_from_diag so Hartree never rebuilds the grid product. Re/Im; sized
-      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel. rtbse_env-owned (not
-      ! bs_env%ri_rs) to avoid aliasing bs_env when passed through get_sigma_complex.
+      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel. Passed as accumulators
+      ! beside rtbse_env; no routine that takes both reads them through rtbse_env.
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)                 :: hartree_diag_re, hartree_diag_im
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace_mo => NULL()
@@ -466,9 +477,9 @@ CONTAINS
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DIAGNOSE_LIOUVILLIAN_EIG", &
                                 l_val=rtbse_env%diagnose_liouvillian_eig)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%EPS_FILTER_RHO", &
-                                r_val=bs_env%ri_rs%eps_filter_rho)
+                                r_val=rtbse_env%eps_filter_rho)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0", &
-                                r_val=bs_env%ri_rs%cutoff_radius_w0)
+                                r_val=rtbse_env%cutoff_radius_w0)
 
       IF (.NOT. rtbse_env%dft_control%rtp_control%rtp_method == rtp_method_bse_linearized) THEN
          rtbse_env%rtbse_energy_cutoff_occ = -1.0_dp
@@ -479,8 +490,8 @@ CONTAINS
          rtbse_env%tda_shift_to_first_peak = .FALSE.
          ! rirs_kernel is already forced .FALSE. here by rtbse_resolve_rirs_flag.
          rtbse_env%diagnose_liouvillian_eig = .FALSE.
-         bs_env%ri_rs%eps_filter_rho = -1.0_dp
-         bs_env%ri_rs%cutoff_radius_w0 = -1.0_dp
+         rtbse_env%eps_filter_rho = -1.0_dp
+         rtbse_env%cutoff_radius_w0 = -1.0_dp
       END IF
       ! First-peak shift only makes sense within TDA; force-disable otherwise.
       IF (.NOT. rtbse_env%tda_active) rtbse_env%tda_shift_to_first_peak = .FALSE.
@@ -933,6 +944,9 @@ CONTAINS
       ! Release the RI-RS Hartree diagonal-reuse accumulators (allocated in initialize_hartree_potential).
       IF (ALLOCATED(rtbse_env%hartree_diag_re)) DEALLOCATE (rtbse_env%hartree_diag_re)
       IF (ALLOCATED(rtbse_env%hartree_diag_im)) DEALLOCATE (rtbse_env%hartree_diag_im)
+      ! Release the RI-RS kernel matrices that rt_bse_ri_rs_ensure_V_grid / _W0_grid built
+      IF (rtbse_env%V_aux_built) CALL dbcsr_release(rtbse_env%mat_V_aux)
+      IF (rtbse_env%W0_grid_built) CALL dbcsr_release(rtbse_env%mat_W0_grid)
       ! Release Liouvillian-diagnostic scratch (only when the diagnostic was requested).
       IF (rtbse_env%diagnose_liouvillian_eig) THEN
          IF (ASSOCIATED(rtbse_env%drho_probe)) CALL cp_cfm_release_pa1(rtbse_env%drho_probe)

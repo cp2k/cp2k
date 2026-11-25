@@ -1062,7 +1062,7 @@ CONTAINS
       ! The optional grid_diag_* accumulators harvest diag(φρφ^T) for the Hartree reuse (RI-RS only;
       ! absent on AO-RI calls, which build no grid).
       IF (rtbse_env%rirs_kernel) THEN
-         CALL compute_sigma_ri_rs_complex(rtbse_env%bs_env, sigma_cfm, prefactor, greens_cfm, &
+         CALL compute_sigma_ri_rs_complex(rtbse_env, sigma_cfm, prefactor, greens_cfm, &
                                           grid_diag_re_accum=grid_diag_re_accum, &
                                           grid_diag_im_accum=grid_diag_im_accum)
          RETURN

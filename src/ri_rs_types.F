@@ -78,27 +78,9 @@ MODULE ri_rs_types
       REAL(KIND=dp), ALLOCATABLE                       :: radius_ao_per_atom(:)
       REAL(KIND=dp), ALLOCATABLE                       :: radius_ri_per_atom(:)
 
-      ! Precomputed grid-basis kernels for RT-BSE
-      ! mat_V_aux_rtbse(P, Q) = truncated-Coulomb V_PQ with M^-1 sandwich (RI x RI);
-      ! the Hartree grid kernel Z V Z^T is applied factorized, never materialized
-      ! mat_W0_grid_rtbse(l, l') = sum_PQ  Z_lP W^{w=0}_PQ Z_l'Q
-      TYPE(dbcsr_type)                                 :: mat_V_aux_rtbse = dbcsr_type()
-      TYPE(dbcsr_type)                                 :: mat_W0_grid_rtbse = dbcsr_type()
-
-      ! RTBSE%EPS_FILTER_RHO: cuts Delta-rho_AO in compute_sigma_ri_rs, also cuts SEX and Hartree
-      REAL(KIND=dp)                                    :: eps_filter_rho = -1.0_dp
-
-      ! RTBSE%CUTOFF_RADIUS_W0 (bohr): drops grid block pairs of W0 beyond this distance.
-      ! BSE-only: the GW quasiparticle energies use their own &GW CUTOFF_RADIUS_* family.
-      REAL(KIND=dp)                                    :: cutoff_radius_w0 = -1.0_dp
-
       ! Set TRUE once mat_phi_mu_l and mat_Z_lP have been populated in memory (by GW RI-RS
       ! or on-demand by the RT-BSE RI-RS kernel path).
       LOGICAL                                          :: grid_built = .FALSE.
-
-      ! Independent toggles for auxiliary Coulomb / grid W0 availability
-      LOGICAL                                          :: V_grid_built = .FALSE.
-      LOGICAL                                          :: W0_grid_built = .FALSE.
 
    END TYPE ri_rs_env
 
@@ -119,8 +101,6 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      IF (ri_rs%W0_grid_built) CALL dbcsr_release(ri_rs%mat_W0_grid_rtbse)
-      IF (ri_rs%V_grid_built) CALL dbcsr_release(ri_rs%mat_V_aux_rtbse)
       IF (ri_rs%grid_built) THEN
          CALL dbcsr_release(ri_rs%mat_phi_mu_l)
          CALL dbcsr_release(ri_rs%mat_Z_lP)
@@ -139,8 +119,6 @@ CONTAINS
       ri_rs%fit_peak_bytes = 0.0_dp
       ri_rs%n_grid_points = 0
       ri_rs%grid_built = .FALSE.
-      ri_rs%V_grid_built = .FALSE.
-      ri_rs%W0_grid_built = .FALSE.
 
       CALL timestop(handle)
 

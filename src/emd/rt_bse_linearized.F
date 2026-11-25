@@ -815,7 +815,7 @@ CONTAINS
       use_rirs_kernel = rtbse_env%rirs_kernel
 
       ! Make sure the RI-RS V_grid kernel is available if we need it for Hartree.
-      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_V_grid(bs_env, rtbse_env%qs_env)
+      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_V_grid(rtbse_env, rtbse_env%qs_env)
 
       ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
       ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree, so the
@@ -859,7 +859,7 @@ CONTAINS
                ! AO-RI get_hartree uses only Re(rho); mirror that on the RI-RS path.
                CALL cp_cfm_to_fm(msource=rtbse_env%rho_ao_scratch(i), &
                                  mtargetr=rtbse_env%real_workspace(1))
-               CALL compute_hartree_ri_rs(bs_env, rtbse_env%real_workspace(1), &
+               CALL compute_hartree_ri_rs(rtbse_env, rtbse_env%real_workspace(1), &
                                           rtbse_env%hartree_curr_ao(i))
             ELSE
                ! V^H_λσ = sum_PQ (λσ|P) V_PQ [sum_µν (µν|Q) ρ^0_µν]  (AO-RI; reference density)
@@ -904,11 +904,11 @@ CONTAINS
       use_rirs_kernel = rtbse_env%rirs_kernel
 
       ! Make sure the RI-RS W0_grid kernel is available if we need it for SEX.
-      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env%bs_env, rtbse_env%qs_env)
+      IF (use_rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
       ! ****** START SEX REFERENCE CALCULATION
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
-      ! For RI-RS the W = V + W^c kernel is on the real-space grid in mat_W0_grid_rtbse.
+      ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. use_rirs_kernel) THEN
          IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
             ! W(w=0) is built by the GW step only under its RTBSE rtp_method gate; reaching this
@@ -1194,10 +1194,10 @@ CONTAINS
       IF (use_hartree) THEN
          IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
             IF (harvest_im) THEN
-               CALL compute_hartree_ri_rs_from_diag(rtbse_env%bs_env, rtbse_env%hartree_diag_re, &
+               CALL compute_hartree_ri_rs_from_diag(rtbse_env, rtbse_env%hartree_diag_re, &
                                                     rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
             ELSE
-               CALL compute_hartree_ri_rs_from_diag(rtbse_env%bs_env, rtbse_env%hartree_diag_re, &
+               CALL compute_hartree_ri_rs_from_diag(rtbse_env, rtbse_env%hartree_diag_re, &
                                                     rtbse_env%hartree_total_ao)
             END IF
          ELSE
@@ -1208,13 +1208,13 @@ CONTAINS
             END DO
             IF (rtbse_env%rirs_kernel) THEN
                IF (harvest_im) THEN
-                  CALL compute_hartree_ri_rs_complex(rtbse_env%bs_env, rtbse_env%rho_total_ao_scratch, &
+                  CALL compute_hartree_ri_rs_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
                                                      rtbse_env%hartree_total_ao)
                ELSE
                   ! Hermitian input: real RI-RS on Re(ρ_total) -> cfm with Im ≡ 0.
                   CALL cp_cfm_to_fm(msource=rtbse_env%rho_total_ao_scratch, &
                                     mtargetr=rtbse_env%real_workspace(1))
-                  CALL compute_hartree_ri_rs(rtbse_env%bs_env, rtbse_env%real_workspace(1), &
+                  CALL compute_hartree_ri_rs(rtbse_env, rtbse_env%real_workspace(1), &
                                              rtbse_env%hartree_curr_ao(1))
                   CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr_ao(1), &
                                     mtarget=rtbse_env%hartree_total_ao)
