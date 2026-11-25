@@ -423,9 +423,7 @@ CONTAINS
 
       IF (rtbse_env%sim_dt <= 0.0_dp) THEN
          CALL cp_abort(__LOCATION__, &
-                       "TIMESTEP must be positive for linearized RT-BSE. Use "// &
-                       "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP with a positive TIMESTEP to "// &
-                       "automatically rewrite TIMESTEP and STEPS.")
+                       "Linearized RT-BSE needs a positive MOTION%MD%TIMESTEP")
       END IF
 
       n_steps_old = MAX(0, rtbse_env%sim_nsteps)
