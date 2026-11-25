@@ -289,7 +289,8 @@ MODULE rt_bse_types
       ! probes one spin and reads the response, negated to M = -L, on every spin block (any mode).
       ! L_pairs / eigvecs_pairs live on fm_struct_ov_pairs (N_OV_joint x N_OV_joint, the spin
       ! blocks stacked). A_mat / B_mat / AmB_scratch / ApB_scratch are ABBA-only blocks holding
-      ! A, B, (A-B) -> (A-B)^{1/2}, and (A+B) for the Furche reduction; allocated only
+      ! A, B, A-B (then its Cholesky factor U in the upper triangle) and A+B (then
+      ! C = U(A+B)U^H) for the Furche reduction in diagonalize_abba; allocated only
       ! when .NOT. tda_active (the TDA path uses L_pairs alone).
       ! eigenvalues_liouvillian holds the N_OV_joint real eigenvalues from cp_cfm_heevd.
       TYPE(cp_cfm_type)                                         :: L_pairs = cp_cfm_type(), &

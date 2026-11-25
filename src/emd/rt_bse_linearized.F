@@ -21,12 +21,14 @@
 
 MODULE rt_bse_linearized
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
+                                              cp_cfm_get_diag,&
                                               cp_cfm_norm,&
                                               cp_cfm_scale,&
                                               cp_cfm_scale_and_add,&
-                                              cp_cfm_transpose
-   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd,&
-                                              cp_cfm_power
+                                              cp_cfm_transpose,&
+                                              cp_cfm_triangular_multiply
+   USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose
+   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
    USE cp_cfm_types,                    ONLY: &
         cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_set_all, cp_cfm_set_element, &
         cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
@@ -1514,7 +1516,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Public entry for the Liouvillian eigenvalue diagnostic.
 !>        Dispatches to the TDA branch (Casida-A via cp_cfm_heevd) or the ABBA branch
-!>        (Furche reduction via cp_cfm_power) based on rtbse_env%tda_active, for any n_spin.
+!>        (Furche reduction by a Cholesky factor of A-B) on rtbse_env%tda_active, for any n_spin.
 !>        Called once at job init from run_propagation_linearized_bse, gated on
 !>        rtbse_env%diagnose_liouvillian_eig.
 !> \param rtbse_env RT-BSE environment with diagnostic scratch already allocated.
@@ -1618,9 +1620,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ABBA branch of the Liouvillian eigenvalue diagnostic. assemble_casida_blocks probes the
 !>        propagator's Liouvillian with canonical OV unit vectors and packs the joint spin-block A and
-!>        B, B with LR-BSE's sign. One joint Furche reduction follows: (A-B)>0 gate (independent
-!>        cp_cfm_heevd), (A-B)^{1/2} via cp_cfm_power, C = (A-B)^{1/2}(A+B)(A-B)^{1/2},
-!>        cp_cfm_heevd, Ω_n = √(C). For n_spin=1 the joint matrices are one block.
+!>        B, B with LR-BSE's sign; diagonalize_abba reduces them by a Cholesky factor of A-B, as
+!>        LR-BSE does, to the excitation energies Ω_n. For n_spin=1 the joint matrices are one
+!>        block.
 !>        Output: a single joint spectrum (stdout RTBSE| + LIOUVILLIAN_EIG .dat). All eigenvalues
 !>        are retained, including optically dark triplet modes (the kernel-correctness gate).
 !> \param rtbse_env RT-BSE environment with ABBA diagnostic scratch allocated.
@@ -1633,9 +1635,8 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'diagnose_ABBA_liouvillian'
 
-      INTEGER                                            :: eig_unit, handle, n, n_ov_joint
+      INTEGER                                            :: eig_unit, handle, n_ov_joint
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
-      REAL(kind=dp)                                      :: lambda_min_AmB
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
@@ -1669,55 +1670,7 @@ CONTAINS
       ! One cross-spin Hartree fills the A^{s,s'} and B^{s,s'} Coulomb; SEX stays spin-diagonal
       CALL assemble_casida_blocks(rtbse_env, eps, rtbse_env%A_mat, build_b=.TRUE.)
 
-      ! A +/- B in scratches (both Hermitian).
-      CALL cp_cfm_to_cfm(rtbse_env%A_mat, rtbse_env%AmB_scratch)
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%AmB_scratch, &
-                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%B_mat)
-      CALL cp_cfm_to_cfm(rtbse_env%A_mat, rtbse_env%ApB_scratch)
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ApB_scratch, &
-                                CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%B_mat)
-
-      ! (A-B) positivity gate on the joint matrix: heevd on a copy; abort if lambda_min < 0.
-      CALL cp_cfm_to_cfm(rtbse_env%AmB_scratch, rtbse_env%L_pairs)
-      CALL cp_cfm_heevd(rtbse_env%L_pairs, rtbse_env%eigvecs_pairs, rtbse_env%eigenvalues_liouvillian)
-      lambda_min_AmB = rtbse_env%eigenvalues_liouvillian(1)
-      IF (rtbse_env%unit_nr > 0) THEN
-         WRITE (rtbse_env%unit_nr, '(A,ES16.6,A,F12.6,A)') &
-            ' RTBSE| lambda_min(A - B)                       = ', &
-            lambda_min_AmB, '  a.u.  (', lambda_min_AmB*evolt, ' eV)'
-      END IF
-      ! Hard abort by design: a non-positive (A-B) breaks the Furche reduction.
-      IF (lambda_min_AmB < 0.0_dp) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "(A - B) not positive definite - this may hint at a triplet or "// &
-                       "charge-transfer instability of the reference state.")
-      END IF
-
-      ! In-place AmB_scratch -> (A-B)^{1/2} via cp_cfm_power. threshold=0 substitution
-      ! codepath is unreachable here (lambda_min_AmB > 0 already enforced above).
-      CALL cp_cfm_power(rtbse_env%AmB_scratch, threshold=0.0_dp, exponent=0.5_dp)
-
-      ! C = (A-B)^{1/2}(A+B)(A-B)^{1/2}. B_mat free after step "A+/-B" -> reuse as T scratch.
-      CALL cp_cfm_gemm('N', 'N', n_ov_joint, n_ov_joint, n_ov_joint, &
-                       CMPLX(1.0_dp, 0.0_dp, kind=dp), &
-                       rtbse_env%AmB_scratch, rtbse_env%ApB_scratch, &
-                       CMPLX(0.0_dp, 0.0_dp, kind=dp), &
-                       rtbse_env%B_mat)
-      CALL cp_cfm_gemm('N', 'N', n_ov_joint, n_ov_joint, n_ov_joint, &
-                       CMPLX(1.0_dp, 0.0_dp, kind=dp), &
-                       rtbse_env%B_mat, rtbse_env%AmB_scratch, &
-                       CMPLX(0.0_dp, 0.0_dp, kind=dp), &
-                       rtbse_env%L_pairs)
-
-      ! Diagonalize C -> Ω_n^2; take +√. Safety clamp on tiny-negative noise.
-      CALL cp_cfm_heevd(rtbse_env%L_pairs, rtbse_env%eigvecs_pairs, rtbse_env%eigenvalues_liouvillian)
-      DO n = 1, n_ov_joint
-         IF (rtbse_env%eigenvalues_liouvillian(n) < 0.0_dp) THEN
-            rtbse_env%eigenvalues_liouvillian(n) = 0.0_dp
-         ELSE
-            rtbse_env%eigenvalues_liouvillian(n) = SQRT(rtbse_env%eigenvalues_liouvillian(n))
-         END IF
-      END DO
+      CALL diagonalize_abba(rtbse_env, n_ov_joint)
       CALL print_liouvillian_spectrum(rtbse_env, eig_unit, n_ov_joint)
 
       CALL cp_print_key_finished_output(eig_unit, logger, rtbse_env%eig_section)
@@ -1726,6 +1679,85 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE diagnose_ABBA_liouvillian
+
+! **************************************************************************************************
+!> \brief Reduces the diagnostic's ABBA problem by a Cholesky factor of A-B to a Hermitian one
+!>        (F. Furche, J. Chem. Phys. 114, 5982 (2001), Eq. (A7)) and returns the energies Ω_n:
+!>        (A-B)_IJ = sum_K conj(U_KI) U_KJ with U upper triangular (cp_cfm_cholesky_decompose),
+!>        C_IJ = sum_KL U_IK (A+B)_KL conj(U_JL) (two cp_cfm_triangular_multiply), C z_n = Ω_n^2 z_n
+!>        (cp_cfm_heevd), and Ω_n = sqrt(Ω_n^2) into rtbse_env%eigenvalues_liouvillian; C is similar
+!>        to (A-B)(A+B). Mirrors create_hermitian_form_of_ABBA of bse_full_diag.F on complex
+!>        matrices; that routine takes real matrices and bse_env, and copies U's triangle out to
+!>        multiply it by gemm, where this one multiplies with the factor in place, reading only its
+!>        upper triangle. It prints LR-BSE's upper bound min_I |U_II|^2 to the smallest eigenvalue of
+!>        A-B, and aborts on every rank when A-B or A+B is not positive definite.
+!> \param rtbse_env RT-BSE environment holding A in A_mat and B in B_mat; AmB_scratch, ApB_scratch
+!>        and eigvecs_pairs are overwritten
+!> \param n_ov_joint Size of the joint OV space
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE diagonalize_abba(rtbse_env, n_ov_joint)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, INTENT(IN)                                :: n_ov_joint
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'diagonalize_abba'
+
+      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: chol_pivot
+      INTEGER                                            :: chol_info, handle
+
+      CALL timeset(routineN, handle)
+
+      ! A+B into ApB_scratch, A-B into AmB_scratch, both Hermitian
+      CALL cp_cfm_to_cfm(rtbse_env%A_mat, rtbse_env%ApB_scratch)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ApB_scratch, &
+                                CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%B_mat)
+      CALL cp_cfm_to_cfm(rtbse_env%A_mat, rtbse_env%AmB_scratch)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%AmB_scratch, &
+                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%B_mat)
+
+      ! A-B = U^H U; the factorization fails when A-B is not positive definite
+      CALL cp_cfm_cholesky_decompose(rtbse_env%AmB_scratch, info_out=chol_info)
+      IF (chol_info /= 0) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Matrix (A-B) of the linearized RT-BSE Liouvillian is not "// &
+                       "positive definite, which may hint at a triplet or charge-transfer "// &
+                       "instability of the ground state; "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%DIAGNOSE_LIOUVILLIAN_EIG needs it "// &
+                       "positive, DFT%REAL_TIME_PROPAGATION%RTBSE%TDA does not use B")
+      END IF
+      ! The factor U is the upper triangle of AmB_scratch; its strict lower part keeps A-B values,
+      ! which the triangular multiplies below never read (uplo 'U').
+
+      ! Each |U_II|^2 is a Schur complement of A-B, so min_I |U_II|^2 >= smallest eigenvalue of A-B
+      ALLOCATE (chol_pivot(n_ov_joint))
+      CALL cp_cfm_get_diag(rtbse_env%AmB_scratch, chol_pivot)
+      IF (rtbse_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%unit_nr, '(A,T65,F16.6)') &
+            ' RTBSE| Upper bound to smallest eigenvalue of A-B (eV)', &
+            MINVAL(ABS(chol_pivot)**2)*evolt
+      END IF
+      DEALLOCATE (chol_pivot)
+
+      ! In place on ApB_scratch: T_IL = sum_K U_IK (A+B)_KL, then C_IJ = sum_L T_IL conj(U_JL)
+      CALL cp_cfm_triangular_multiply(rtbse_env%AmB_scratch, rtbse_env%ApB_scratch, side='L', &
+                                      transa_tr='N', uplo_tr='U')
+      CALL cp_cfm_triangular_multiply(rtbse_env%AmB_scratch, rtbse_env%ApB_scratch, side='R', &
+                                      transa_tr='C', uplo_tr='U')
+
+      ! C z_n = Ω_n^2 z_n, ascending; a negative Ω_n^2 means A+B is not positive definite
+      CALL cp_cfm_heevd(rtbse_env%ApB_scratch, rtbse_env%eigvecs_pairs, &
+                        rtbse_env%eigenvalues_liouvillian)
+      IF (rtbse_env%eigenvalues_liouvillian(1) < 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Matrix (A+B) of the linearized RT-BSE Liouvillian is not "// &
+                       "positive definite (the reduced ABBA eigenvalue problem has a "// &
+                       "negative eigenvalue); use DFT%REAL_TIME_PROPAGATION%RTBSE%TDA or "// &
+                       "check the ground state")
+      END IF
+      rtbse_env%eigenvalues_liouvillian(:) = SQRT(rtbse_env%eigenvalues_liouvillian(:))
+
+      CALL timestop(handle)
+   END SUBROUTINE diagonalize_abba
 
 ! **************************************************************************************************
 !> \brief Covariant AO->MO transform of an operator (real): M^MO_mn = sum_µν C_µm M^AO_µν C_νn.
