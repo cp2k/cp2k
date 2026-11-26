@@ -2250,12 +2250,16 @@ CONTAINS
    END SUBROUTINE build_dipole_source
 
 ! **************************************************************************************************
-!> \brief δ-kick (Marek2025) seeding the linearized EOM at first order in the kick strength κ,
+!> \brief δ-kick seeding the linearized EOM at first order in the kick strength κ,
 !>        Δρ_mn(0+) = i (f_n - f_m) A_mn, A_mn = -κ sum_k n_k D^k_mn, with n the kick direction and
-!>        D^k the symmetrized dipole matrix of build_dipole_source; only the OV and VO blocks move
+!>        D^k the symmetrized dipole matrix of build_dipole_source; only the OV and VO blocks move.
+!>        Adapted from apply_delta_pulse of rt_bse.F (Marek2025), which kicks the AO density to all
+!>        orders in κ. The first order is the linearized length-gauge kick of Mattiat2022 (eq. 51),
+!>        which RT-TDDFT applies to the MO coefficients (LEN_REP, rt_delta_pulse.F). The physics is
+!>        shared, the code is not: linRTBSE propagates the MO-active density matrix, which neither
+!>        of those routines holds.
 !> \param rtbse_env RT-BSE environment
-!> \author Stepan Marek (09.24)
-!> \author Maximilian Graml - trafo to MO and linearized version following 10.1021/acs.jctc.2c00644 (03.26)
+!> \author Maximilian Graml (03.26)
 ! **************************************************************************************************
    SUBROUTINE apply_delta_pulse_mo(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
