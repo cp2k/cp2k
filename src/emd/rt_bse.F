@@ -1191,7 +1191,8 @@ CONTAINS
       TYPE(dbt_type)                                     :: screened_dbt, int_3c_dbt, work_dbt_3c_1, &
                                                             work_dbt_3c_2, work_dbt_2c
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sigma_noenv'
+      ! timed under the interface name get_sigma on purpose; the precommit formatter would rename it
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sigma'
 
       INTEGER                                            :: handle
       REAL(kind=dp)                                      :: prefactor
@@ -1382,7 +1383,8 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_type)                                   :: rho_dbcsr, v_ao_dbcsr
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hartree_noenv'
+      ! timed under the interface name get_hartree on purpose; the precommit formatter would rename it
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hartree'
 
       INTEGER :: col_offset, col_size, handle, i, i_n_RI, ind_1, ind_2, ind_i, j, j_blk, j_n_AO, &
                  j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
