@@ -6,8 +6,8 @@
 [ "${BASH_SOURCE[0]}" ] && SCRIPT_NAME="${BASH_SOURCE[0]}" || SCRIPT_NAME=$0
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_NAME")/.." && pwd -P)"
 
-hdf5_ver="2.2.0"
-hdf5_sha256="1a1ab8209b35586fbc1aa279ba76d102130b95badcb20ca329587219112d8c16"
+hdf5_ver="2.3.0"
+hdf5_sha256="cd462ef0578927ae75f9e010a806b0dd28f19152db2abf6919cb94f9d5b9b8b0"
 
 source "${SCRIPT_DIR}"/common_vars.sh
 source "${SCRIPT_DIR}"/tool_kit.sh
@@ -33,8 +33,6 @@ case "$with_hdf5" in
       [ -d hdf5-${hdf5_ver} ] && rm -rf hdf5-${hdf5_ver}
       tar xf hdf5-${hdf5_ver}.tar.gz
       cd hdf5-${hdf5_ver}
-      mkdir build
-      cd build
       # Add "-DHDF5_ENABLE_ZLIB_SUPPORT=ON" because HDF5 2.x doesn't enable ZLIB support by default
       CMAKE_OPTIONS="-DBUILD_TESTING=OFF -DHDF5_BUILD_FORTRAN=ON"
       if [ "$(find_in_paths "libz.*" $LIB_PATHS)" != "__FALSE__" ]; then
@@ -43,12 +41,11 @@ case "$with_hdf5" in
       if [ "$(find_in_paths "libsz.*" $LIB_PATHS)" != "__FALSE__" ]; then
         CMAKE_OPTIONS="${CMAKE_OPTIONS} -DHDF5_ENABLE_SZIP_SUPPORT=ON"
       fi
-      cmake .. \
+      cmake -Bbuild \
         -DCMAKE_INSTALL_PREFIX="${pkg_install_dir}" \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
-        ${CMAKE_OPTIONS} > configure.log 2>&1 || tail_excerpt configure.log
-      make install -j $(get_nprocs) > make.log 2>&1 || tail_excerpt make.log
-      cd ..
+        ${CMAKE_OPTIONS} > cmake.log 2>&1 || tail_excerpt cmake.log
+      cmake --build build -t install -j $(get_nprocs) > build.log 2>&1 || tail_excerpt build.log
       write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage7/$(basename ${SCRIPT_NAME})"
     fi
     ;;
