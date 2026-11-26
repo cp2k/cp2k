@@ -1879,8 +1879,9 @@ CONTAINS
    END SUBROUTINE scale_mo_blocks
 
 ! **************************************************************************************************
-!> \brief Scales each MO-active element (m,n) by the occupation prefactor (f_n - f_m), f in {0,1}
-!>        (complex): OV -> -1, VO -> +1, OO/VV -> 0. The only trace of "ρ^0 diagonal in MO".
+!> \brief Scales each MO-active element by its occupation prefactor, cfm_mn <- (f_n - f_m) cfm_mn,
+!>        f_m in {0,1} the occupation of MO m in spin σ (complex): OV -> -1, VO -> +1,
+!>        OO/VV -> 0. The only trace of "ρ^0 diagonal in MO".
 !>        Applied to an MO-active matrix: a kernel or the dipole source.
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param cfm MO-active matrix (mo_active x mo_active), a kernel or the dipole source, scaled in place

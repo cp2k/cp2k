@@ -579,7 +579,8 @@ CONTAINS
    END SUBROUTINE compute_hartree_ri_rs_from_diag_complex
 
 ! **************************************************************************************************
-!> \brief Complex-input Hartree potential via RI-RS. Re/Im split: feed each part to the real
+!> \brief Complex-input Hartree potential via RI-RS, V^H[Δρ]_µν = V^H[Re Δρ]_µν + i V^H[Im Δρ]_µν
+!>        with Δρ = rho_AO_cfm and V^H = V_H_AO_cfm. Re/Im split: feed each part to the real
 !>        compute_hartree_ri_rs and reassemble. Real-input Hartree on a non-Hermitian input
 !>        would silently drop Im and break Hermitian conjugacy of OV+VO contributions in TDA.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
