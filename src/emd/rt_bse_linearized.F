@@ -1273,7 +1273,8 @@ CONTAINS
 !>        k = (b_local - 1)*n_act_occ + j_local. Probe and response are rtbse_env%drho_probe and
 !>        rtbse_env%L_drho; the scratch apply_liouvillian owns is not read here.
 !>        Real orbitals and AO-pair-symmetric kernels make A Hermitian and B symmetric; both are
-!>        checked and their residuals printed.
+!>        checked and their residuals printed. With build_b, A and B are also checked to be real,
+!>        which the Cholesky reduction of diagonalize_abba assumes.
 !> \param rtbse_env RT-BSE environment
 !> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
 !> \param a_target Joint N_OV x N_OV matrix that receives A
@@ -1292,7 +1293,8 @@ CONTAINS
       INTEGER                                            :: b, handle, j, k_col, k_local, &
                                                             n_ov_joint, sigma_out, sigma_probe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
-      REAL(kind=dp)                                      :: residual_a, residual_b
+      REAL(kind=dp)                                      :: reality_a, reality_b, residual_a, &
+                                                            residual_b
 
       CALL timeset(routineN, handle)
 
@@ -1378,6 +1380,26 @@ CONTAINS
             CALL cp_abort(__LOCATION__, &
                           "Internal consistency check of the linearized RT-BSE diagnostic failed: "// &
                           "B is not symmetric; please report")
+         END IF
+         ! the ABBA reduction needs real A and B; given A = A^H, B = B^T: ||A - A^T|| = 2 max|Im A|, likewise B
+         CALL cp_cfm_transpose(a_target, 'T', rtbse_env%eigvecs_pairs)
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
+                                   CMPLX(-1.0_dp, 0.0_dp, kind=dp), a_target)
+         reality_a = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
+         CALL cp_cfm_transpose(rtbse_env%B_mat, 'C', rtbse_env%eigvecs_pairs)
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
+                                   CMPLX(-1.0_dp, 0.0_dp, kind=dp), rtbse_env%B_mat)
+         reality_b = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
+         IF (rtbse_env%unit_nr > 0) THEN
+            WRITE (rtbse_env%unit_nr, '(A,ES16.6)') &
+               ' RTBSE| Reality residual   ||A - A^T||_max = ', reality_a
+            WRITE (rtbse_env%unit_nr, '(A,ES16.6)') &
+               ' RTBSE| Reality residual   ||B - B^H||_max = ', reality_b
+         END IF
+         IF (MAX(reality_a, reality_b) > 1.0E-6_dp) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Internal consistency check of the linearized RT-BSE diagnostic failed: "// &
+                          "A or B is not real, which the ABBA reduction assumes; please report")
          END IF
       END IF
 
@@ -1621,7 +1643,8 @@ CONTAINS
 !>        matrices; that routine takes real matrices and bse_env, and copies U's triangle out to
 !>        multiply it by gemm, where this one multiplies with the factor in place, reading only its
 !>        upper triangle. It prints LR-BSE's upper bound min_I |U_II|^2 to the smallest eigenvalue of
-!>        A-B, and aborts on every rank when A-B or A+B is not positive definite.
+!>        A-B, and aborts on every rank when A-B or A+B is not positive definite. The reduction holds
+!>        for real A and B, which assemble_casida_blocks checks.
 !> \param rtbse_env RT-BSE environment holding A in A_mat and B in B_mat; AmB_scratch, ApB_scratch
 !>        and eigvecs_pairs are overwritten
 !> \param n_ov_joint Size of the joint OV space
