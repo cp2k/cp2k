@@ -1836,7 +1836,7 @@ CONTAINS
 !>        b(m,n) in {OO, OV, VO, VV} and m is occupied iff its MO index first_active_mo - 1 + m
 !>        is at most n_occ(σ)
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param cfm MO-active matrix (mo_active x mo_active), scaled in place
+!> \param mo_matrix MO-active matrix (mo_active x mo_active), scaled in place
 !> \param ispin spin channel σ, whose n_occ(σ) separates occupied from virtual MOs
 !> \param f_oo factor of the block with occupied row and occupied column
 !> \param f_ov factor of the block with occupied row and virtual column
@@ -1844,9 +1844,9 @@ CONTAINS
 !> \param f_vv factor of the block with virtual row and virtual column
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
-   SUBROUTINE scale_mo_blocks(rtbse_env, cfm, ispin, f_oo, f_ov, f_vo, f_vv)
+   SUBROUTINE scale_mo_blocks(rtbse_env, mo_matrix, ispin, f_oo, f_ov, f_vo, f_vv)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), INTENT(IN)                      :: cfm
+      TYPE(cp_cfm_type), INTENT(IN)                      :: mo_matrix
       INTEGER, INTENT(IN)                                :: ispin
       COMPLEX(kind=dp), INTENT(IN)                       :: f_oo, f_ov, f_vo, f_vv
 
@@ -1862,7 +1862,7 @@ CONTAINS
 
       ! the first n_act_occ active MOs are occupied
       n_act_occ = rtbse_env%n_occ(ispin) - rtbse_env%first_active_mo + 1
-      CALL cp_cfm_get_info(matrix=cfm, nrow_local=nrow_local, ncol_local=ncol_local, &
+      CALL cp_cfm_get_info(matrix=mo_matrix, nrow_local=nrow_local, ncol_local=ncol_local, &
                            row_indices=row_indices, col_indices=col_indices)
       DO j_local = 1, ncol_local
          col_occupied = col_indices(j_local) <= n_act_occ
@@ -1877,7 +1877,7 @@ CONTAINS
             ELSE
                factor = f_vv
             END IF
-            cfm%local_data(i_local, j_local) = factor*cfm%local_data(i_local, j_local)
+            mo_matrix%local_data(i_local, j_local) = factor*mo_matrix%local_data(i_local, j_local)
          END DO
       END DO
 
