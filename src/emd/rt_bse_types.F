@@ -12,61 +12,62 @@
 
 MODULE rt_bse_types
 
-   USE kinds, ONLY: dp
-   USE cp_fm_types, ONLY: cp_fm_type, &
-                          cp_fm_release, &
-                          cp_fm_create, &
-                          cp_fm_set_all
-   USE cp_fm_struct, ONLY: cp_fm_struct_type, &
-                           cp_fm_struct_create, &
-                           cp_fm_struct_release
-   USE cp_cfm_types, ONLY: cp_cfm_type, &
-                           cp_cfm_set_all, &
-                           cp_cfm_create, &
-                           cp_fm_to_cfm, &
-                           cp_cfm_to_fm, &
-                           cp_cfm_release
-   USE cp_dbcsr_api, ONLY: dbcsr_type, &
-                           dbcsr_create, &
-                           dbcsr_release, &
-                           dbcsr_get_info
-   USE parallel_gemm_api, ONLY: parallel_gemm
-   USE dbt_api, ONLY: dbt_type, &
-                      dbt_create, &
-                      dbt_destroy
    USE basis_set_types, ONLY: gto_basis_set_p_type
+   USE cp_cfm_types, ONLY: cp_cfm_create, &
+                           cp_cfm_release, &
+                           cp_cfm_set_all, &
+                           cp_cfm_to_fm, &
+                           cp_cfm_type, &
+                           cp_fm_to_cfm
    USE cp_control_types, ONLY: dft_control_type
-   USE qs_environment_types, ONLY: qs_environment_type, &
-                                   get_qs_env
+   USE cp_dbcsr_api, ONLY: dbcsr_create, &
+                           dbcsr_get_info, &
+                           dbcsr_release, &
+                           dbcsr_type
+   USE cp_fm_struct, ONLY: cp_fm_struct_create, &
+                           cp_fm_struct_release, &
+                           cp_fm_struct_type
+   USE cp_fm_types, ONLY: cp_fm_create, &
+                          cp_fm_release, &
+                          cp_fm_set_all, &
+                          cp_fm_type
+   USE cp_log_handling, ONLY: cp_to_string
+   USE dbt_api, ONLY: dbt_create, &
+                      dbt_destroy, &
+                      dbt_type
    USE force_env_types, ONLY: force_env_type
-   USE post_scf_bandstructure_types, ONLY: post_scf_bandstructure_type, &
-                                           eps_qp_gap, &
-                                           max_qp_gap
-   USE rt_propagation_utils, ONLY: warn_section_unused
-   USE gw_utils_compute_integrals, ONLY: build_3c_integral_block
    USE gw_tensor_large_cell_Gamma, ONLY: compute_3c_integrals
    USE gw_utils, ONLY: rtbse_resolve_rirs_flag
-   USE qs_tensors, ONLY: neighbor_list_3c_destroy
-   USE integral_library_types, ONLY: coulomb_operator_type
-   USE input_constants, ONLY: use_mom_ref_coac, &
-                              do_bch, &
+   USE gw_utils_compute_integrals, ONLY: build_3c_integral_block
+   USE input_constants, ONLY: do_bch, &
                               do_exact, &
-                              rtp_bse_ham_gw
-   USE cp_log_handling, ONLY: cp_to_string
-   USE physcon, ONLY: evolt
+                              rtp_bse_ham_gw, &
+                              use_mom_ref_coac
+   USE input_section_types, ONLY: section_vals_get_subs_vals, &
+                                  section_vals_type, &
+                                  section_vals_val_get
+   USE integral_library_types, ONLY: coulomb_operator_type
+   USE kinds, ONLY: dp
    USE mathconstants, ONLY: z_zero
-   USE mo_window, ONLY: combine_mo_windows, determine_mo_window, mo_window_type
-   USE input_section_types, ONLY: section_vals_type, &
-                                  section_vals_val_get, &
-                                  section_vals_get_subs_vals
-
+   USE mo_window, ONLY: combine_mo_windows, &
+                        determine_mo_window, &
+                        mo_window_type
+   USE parallel_gemm_api, ONLY: parallel_gemm
+   USE physcon, ONLY: evolt
+   USE post_scf_bandstructure_types, ONLY: eps_qp_gap, &
+                                           max_qp_gap, &
+                                           post_scf_bandstructure_type
+   USE qs_environment_types, ONLY: get_qs_env, &
+                                   qs_environment_type
+   USE qs_tensors, ONLY: neighbor_list_3c_destroy
+   USE rt_propagation_utils, ONLY: warn_section_unused
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = "rt_bse_types"
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_types'
 
    #:include "rt_bse_macros.fypp"
 
@@ -350,20 +351,20 @@ CONTAINS
 !> \param rtbse_env rtbse_env_type that is initialised
 !> \param force_env Force environment - entry point of the calculation
 !> \param linearized Optional; when present and .TRUE., configure the environment for the linearized RT-BSE path
-!> \author Stepan Marek
 !> \date 02.2024
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE create_rtbse_env(rtbse_env, force_env, linearized)
-      TYPE(rtbse_env_type), POINTER                             :: rtbse_env
-      TYPE(force_env_type), POINTER                             :: force_env
-      LOGICAL, OPTIONAL                                        :: linearized
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(force_env_type), POINTER                      :: force_env
+      LOGICAL, OPTIONAL                                  :: linearized
 
-      CHARACTER(len=*), PARAMETER                               :: routineN = 'create_rtbse_env'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_rtbse_env'
 
-      TYPE(post_scf_bandstructure_type), POINTER                :: bs_env
-      INTEGER                                                   :: handle, i, k, i_spin
-      TYPE(section_vals_type), POINTER                          :: input, md_sec
-      TYPE(cp_fm_struct_type), POINTER                          :: mo_struct
+      INTEGER                                            :: handle, i, i_spin, k
+      TYPE(cp_fm_struct_type), POINTER                   :: mo_struct
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(section_vals_type), POINTER                   :: input, md_sec
 
       CALL timeset(routineN, handle)
       ! Allocate the storage for the RT-BSE environment
@@ -631,7 +632,7 @@ CONTAINS
    SUBROUTINE create_ao_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_ao_workspaces'
+      CHARACTER(len=*), PARAMETER :: routineN = 'create_ao_workspaces'
 
       INTEGER                                            :: handle, i
 
@@ -681,7 +682,7 @@ CONTAINS
    SUBROUTINE create_mo_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_mo_workspaces'
+      CHARACTER(len=*), PARAMETER :: routineN = 'create_mo_workspaces'
 
       INTEGER                                            :: handle, i, n_ov_joint
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
@@ -781,7 +782,7 @@ CONTAINS
    SUBROUTINE create_kernel_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_kernel_workspaces'
+      CHARACTER(len=*), PARAMETER :: routineN = 'create_kernel_workspaces'
 
       INTEGER                                            :: handle
 
@@ -799,12 +800,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Simple reimplementation of cp_fm_release_pp1 for complex matrices
 !> \param matrices cp_cfm_type(:)
-!> \author Stepan Marek
 !> \date 02.2024
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_release_pa1(matrices)
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: matrices
-      INTEGER                                                   :: i
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: matrices
+
+      INTEGER                                            :: i
 
       IF (.NOT. ASSOCIATED(matrices)) RETURN
       DO i = 1, SIZE(matrices)
@@ -817,15 +819,15 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Releases the environment allocated structures
 !> \param rtbse_env RT-BSE environment, deallocated and nullified on return
-!> \author Stepan Marek
 !> \date 02.2024
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE release_rtbse_env(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                             :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                               :: routineN = 'release_rtbse_env'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_rtbse_env'
 
-      INTEGER                                                   :: handle
+      INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
 
@@ -893,7 +895,7 @@ CONTAINS
    SUBROUTINE release_ao_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_ao_workspaces'
+      CHARACTER(len=*), PARAMETER :: routineN = 'release_ao_workspaces'
 
       INTEGER                                            :: handle
 
@@ -916,7 +918,7 @@ CONTAINS
    SUBROUTINE release_mo_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_mo_workspaces'
+      CHARACTER(len=*), PARAMETER :: routineN = 'release_mo_workspaces'
 
       INTEGER                                            :: handle
 
@@ -951,7 +953,7 @@ CONTAINS
    SUBROUTINE release_kernel_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_kernel_workspaces'
+      CHARACTER(len=*), PARAMETER :: routineN = 'release_kernel_workspaces'
 
       INTEGER                                            :: handle
 
@@ -1084,15 +1086,16 @@ CONTAINS
 !> \param bs_env Bandstructure environment providing the eigenvalues.
 ! **************************************************************************************************
    SUBROUTINE determine_active_mo_window(rtbse_env, bs_env)
-      TYPE(rtbse_env_type), POINTER                       :: rtbse_env
-      TYPE(post_scf_bandstructure_type), POINTER          :: bs_env
-      CHARACTER(LEN=*), PARAMETER                         :: routineN = "determine_active_mo_window"
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      INTEGER                                             :: handle, ispin, n_ao_full
-      LOGICAL                                             :: spins_differ, do_truncation
-      REAL(KIND=dp)                                       :: cutoff_occ, cutoff_empty
-      TYPE(mo_window_type), ALLOCATABLE, DIMENSION(:)     :: spin_windows
-      TYPE(mo_window_type)                                :: combined_window
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'determine_active_mo_window'
+
+      INTEGER                                            :: handle, ispin, n_ao_full
+      LOGICAL                                            :: do_truncation, spins_differ
+      REAL(KIND=dp)                                      :: cutoff_empty, cutoff_occ
+      TYPE(mo_window_type)                               :: combined_window
+      TYPE(mo_window_type), ALLOCATABLE, DIMENSION(:)    :: spin_windows
 
       CALL timeset(routineN, handle)
 
@@ -1138,13 +1141,13 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Allocates the workspaces for Hartree RI method
-!> \note RI method calculates the Hartree contraction without the use of DBT, as it cannot emulate vectors
 !> \param rtbse_env RT-BSE environment that receives the AO-RI Hartree scratch
-!> \author Stepan Marek
 !> \date 05.2024
+!> \author Stepan Marek
+!> \note RI method calculates the Hartree contraction without the use of DBT, as it cannot emulate vectors
 ! **************************************************************************************************
    SUBROUTINE create_hartree_ri_workspace(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                              :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       ! rho_dbcsr, v_ao_dbcsr and int_3c_array serve only the AO-RI Hartree, so RI-RS skips them
       IF (rtbse_env%rirs_kernel) RETURN
@@ -1159,7 +1162,6 @@ CONTAINS
    END SUBROUTINE create_hartree_ri_workspace
 ! **************************************************************************************************
 !> \brief Separated method for allocating the 3c integrals for RI Hartree
-!> \note RI method calculates the Hartree contraction without the use of DBT, as it cannot emulate vectors
 !> \param rho_dbcsr matrix used for the description of shape of 3c array
 !> \param int_3c 3-center integral array to be allocated and filled
 !> \param n_ao Number of atomic orbitals
@@ -1170,41 +1172,29 @@ CONTAINS
 !> \param ri_metric Operator of the RI metric the 3c integrals are computed with
 !> \param qs_env Quickstep environment, for the integral routine
 !> \param unit_nr Unit number used for printing information about the size of int_3c
-!> \author Stepan Marek
 !> \date 01.2025
+!> \author Stepan Marek
+!> \note RI method calculates the Hartree contraction without the use of DBT, as it cannot emulate vectors
 ! **************************************************************************************************
    SUBROUTINE create_hartree_ri_3c(rho_dbcsr, int_3c, n_ao, n_RI, basis_set_AO, basis_set_RI, &
                                    i_RI_start_from_atom, ri_metric, qs_env, unit_nr)
-      TYPE(dbcsr_type)                                  :: rho_dbcsr
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER          :: int_3c
-      INTEGER                                           :: n_ao, n_RI
-      TYPE(gto_basis_set_p_type), DIMENSION(:)          :: basis_set_AO, &
-                                                           basis_set_RI
-      INTEGER, DIMENSION(:)                             :: i_RI_start_from_atom
-      TYPE(coulomb_operator_type)                       :: ri_metric
-      TYPE(qs_environment_type), POINTER                :: qs_env
-      INTEGER                                           :: unit_nr
-      REAL(kind=dp)                                     :: size_mb
-      INTEGER                                           :: nblkrows_local, &
-                                                           nblkcols_local, &
-                                                           i_blk_local, &
-                                                           j_blk_local, &
-                                                           nrows_local, &
-                                                           ncols_local, &
-                                                           col_local_offset, &
-                                                           row_local_offset, &
-                                                           start_col_index, &
-                                                           end_col_index, &
-                                                           start_row_index, &
-                                                           end_row_index
-      INTEGER, DIMENSION(:), POINTER                    :: local_blk_rows, &
-                                                           local_blk_cols, &
-                                                           row_blk_size, &
-                                                           col_blk_size
+      TYPE(dbcsr_type)                                   :: rho_dbcsr
+      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: int_3c
+      INTEGER                                            :: n_ao, n_RI
+      TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_set_AO, basis_set_RI
+      INTEGER, DIMENSION(:)                              :: i_RI_start_from_atom
+      TYPE(coulomb_operator_type)                        :: ri_metric
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      INTEGER                                            :: unit_nr
 
-      CHARACTER(len=*), PARAMETER                       :: routineN = 'create_hartree_ri_3c'
+      CHARACTER(len=*), PARAMETER :: routineN = 'create_hartree_ri_3c'
 
-      INTEGER                                           :: handle
+      INTEGER :: col_local_offset, end_col_index, end_row_index, handle, i_blk_local, j_blk_local, &
+                 nblkcols_local, nblkrows_local, ncols_local, nrows_local, row_local_offset, &
+                 start_col_index, start_row_index
+      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, local_blk_cols, &
+                                                            local_blk_rows, row_blk_size
+      REAL(kind=dp)                                      :: size_mb
 
       CALL timeset(routineN, handle)
       ! TODO : Implement option/decision to not precompute all the 3c integrals
@@ -1261,11 +1251,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Releases the workspace for the Hartree RI method
 !> \param rtbse_env RT-BSE Environment, containing specific RI Hartree storage
-!> \author Stepan Marek
 !> \date 09.2024
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE release_hartree_ri_workspace(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                              :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       ! Mirror the gate in create_hartree_ri_workspace and the v_dbcsr gate in
       ! initialize_hartree_potential. With one KERNEL_RI switch the AO-RI Hartree
@@ -1280,11 +1270,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Allocates the workspaces for self-energy determination routine
 !> \param rtbse_env Structure for holding information and workspace structures
-!> \author Stepan Marek
 !> \date 02.2024
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE create_sigma_workspace(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       ! Skip the AO-RI sigma scratch (W matrix + 3c integrals + work tensors)
       ! when the RT-BSE SEX path is fully RI-RS — these workspaces are read
@@ -1297,8 +1287,6 @@ CONTAINS
    END SUBROUTINE create_sigma_workspace
 ! **************************************************************************************************
 !> \brief Allocates the workspaces for self-energy determination routine
-!> \note Does so without referencing the rtbse_env
-!> \note References bs_env
 !> \param qs_env Quickstep environment - entry point of calculation
 !> \param screened_dbt Tensor of the screened interaction W in the RI basis, created here
 !> \param screened_dbcsr Matrix of W in the RI basis, created here as the template of screened_dbt
@@ -1306,23 +1294,23 @@ CONTAINS
 !> \param work_dbt_3c_1 First 3c work tensor of the self-energy contraction, created here
 !> \param work_dbt_3c_2 Second 3c work tensor of the self-energy contraction, created here
 !> \param work_dbt_2c AO x AO work tensor for the density (Green's function), created here
-!> \author Stepan Marek
 !> \date 02.2024
+!> \author Stepan Marek
+!> \note Does so without referencing the rtbse_env
+!> \note References bs_env
 ! **************************************************************************************************
    SUBROUTINE create_sigma_workspace_qs_only(qs_env, screened_dbt, screened_dbcsr, int_3c_dbt, &
                                              work_dbt_3c_1, work_dbt_3c_2, work_dbt_2c)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dbt_type)                                     :: screened_dbt
       TYPE(dbcsr_type)                                   :: screened_dbcsr
-      TYPE(dbt_type)                                     :: screened_dbt, &
-                                                            int_3c_dbt, &
-                                                            work_dbt_3c_1, &
-                                                            work_dbt_3c_2, &
-                                                            work_dbt_2c
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(dbt_type)                                     :: int_3c_dbt, work_dbt_3c_1, &
+                                                            work_dbt_3c_2, work_dbt_2c
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_sigma_workspace_qs_only'
+      CHARACTER(len=*), PARAMETER :: routineN = 'create_sigma_workspace_qs_only'
 
       INTEGER                                            :: handle
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
       CALL get_qs_env(qs_env, bs_env=bs_env)
@@ -1347,11 +1335,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Releases the workspaces for self-energy determination
 !> \param rtbse_env RT-BSE environment holding the AO-RI self-energy workspaces
-!> \author Stepan Marek
 !> \date 02.2024
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE release_sigma_workspace(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                               :: rtbse_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       ! Mirror the gate in create_sigma_workspace.
       IF (rtbse_env%rirs_kernel) RETURN
@@ -1365,7 +1353,6 @@ CONTAINS
    END SUBROUTINE release_sigma_workspace
 ! **************************************************************************************************
 !> \brief Multiplies real matrix by a complex matrix from the right
-!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
 !> \param trans_r op of matrix_r, as in parallel_gemm
 !> \param trans_c op of matrix_c: N, T or C
 !> \param na rows of the result
@@ -1376,22 +1363,27 @@ CONTAINS
 !> \param matrix_c complex right factor
 !> \param beta parallel_gemm's beta, applied to the real and imaginary result scratch created here
 !> \param res complex result, overwritten
-!> \author Stepan Marek
 !> \date 09.2024
+!> \author Stepan Marek
+!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
 ! **************************************************************************************************
    SUBROUTINE multiply_fm_cfm(trans_r, trans_c, na, nb, nc, &
                               alpha, matrix_r, matrix_c, beta, res)
       ! Transposition
       CHARACTER(len=1)                                   :: trans_r, trans_c
       INTEGER                                            :: na, nb, nc
-      ! accept real numbers
-      ! TODO : Just use complex numbers and import z_one, z_zero etc.
-      REAL(kind=dp)                                      :: alpha, beta
+      REAL(kind=dp)                                      :: alpha
       TYPE(cp_fm_type)                                   :: matrix_r
-      TYPE(cp_cfm_type)                                  :: matrix_c, res
-      TYPE(cp_fm_type)                                   :: work_re, work_im, res_re, res_im
-      REAL(kind=dp)                                      :: i_unit
+      TYPE(cp_cfm_type)                                  :: matrix_c
+      REAL(kind=dp)                                      :: beta
+      TYPE(cp_cfm_type)                                  :: res
+
       CHARACTER(len=1)                                   :: trans_cr
+      REAL(kind=dp)                                      :: i_unit
+      TYPE(cp_fm_type)                                   :: res_im, res_re, work_im, work_re
+
+! accept real numbers
+! TODO : Just use complex numbers and import z_one, z_zero etc.
 
       CALL cp_fm_create(work_re, matrix_c%matrix_struct)
       CALL cp_fm_create(work_im, matrix_c%matrix_struct)
@@ -1423,7 +1415,6 @@ CONTAINS
    END SUBROUTINE multiply_fm_cfm
 ! **************************************************************************************************
 !> \brief Multiplies complex matrix by a real matrix from the right
-!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
 !> \param trans_c op of matrix_c: N, T or C
 !> \param trans_r op of matrix_r, as in parallel_gemm
 !> \param na rows of the result
@@ -1434,22 +1425,27 @@ CONTAINS
 !> \param matrix_r real right factor
 !> \param beta parallel_gemm's beta, applied to the real and imaginary result scratch created here
 !> \param res complex result, overwritten
-!> \author Stepan Marek
 !> \date 09.2024
+!> \author Stepan Marek
+!> \note Splits the complex matrix into real and imaginary parts and runs one real gemm on each
 ! **************************************************************************************************
    SUBROUTINE multiply_cfm_fm(trans_c, trans_r, na, nb, nc, &
                               alpha, matrix_c, matrix_r, beta, res)
       ! Transposition
       CHARACTER(len=1)                                   :: trans_c, trans_r
       INTEGER                                            :: na, nb, nc
-      ! accept real numbers
-      ! TODO : complex number support via interface?
-      REAL(kind=dp)                                      :: alpha, beta
-      TYPE(cp_cfm_type)                                  :: matrix_c, res
+      REAL(kind=dp)                                      :: alpha
+      TYPE(cp_cfm_type)                                  :: matrix_c
       TYPE(cp_fm_type)                                   :: matrix_r
-      TYPE(cp_fm_type)                                   :: work_re, work_im, res_re, res_im
-      REAL(kind=dp)                                      :: i_unit
+      REAL(kind=dp)                                      :: beta
+      TYPE(cp_cfm_type)                                  :: res
+
       CHARACTER(len=1)                                   :: trans_cr
+      REAL(kind=dp)                                      :: i_unit
+      TYPE(cp_fm_type)                                   :: res_im, res_re, work_im, work_re
+
+! accept real numbers
+! TODO : complex number support via interface?
 
       CALL cp_fm_create(work_re, matrix_c%matrix_struct)
       CALL cp_fm_create(work_im, matrix_c%matrix_struct)
