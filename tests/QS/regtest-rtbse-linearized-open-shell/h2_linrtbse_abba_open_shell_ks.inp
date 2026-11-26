@@ -5,7 +5,8 @@
 
 ! Forced-LSD singlet H2, ABBA linRTBSE on KS energies with the AO-RI kernel (SEX term: the bare V).
 ! The Liouvillian diagnostic is off: under the bare V the triplet A+B is not positive definite. The
-! spin-symmetric kick excites no triplet mode, so alpha(0) of spin A and TOT are what this pins.
+! spin-symmetric kick excites no triplet mode, so alpha(0) of spin A and TOT are what this pins, with
+! the x dipole response (spin B's last minus t = 0 trace line, equal to spin A's in this singlet).
 &MOTION
   &MD
     ENSEMBLE NVE
