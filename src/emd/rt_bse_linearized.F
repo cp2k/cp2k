@@ -109,10 +109,6 @@ MODULE rt_bse_linearized
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_linearized'
 
-   ! build_shared_sex input-convention selector (OV, OV+VO). The input's Hermiticity, which
-   ! gates the imaginary Hartree channel, is the stage builders' separate input_hermitian argument.
-   INTEGER, PARAMETER, PRIVATE :: kernel_input_ov = 1, kernel_input_ovvo = 2
-
    PUBLIC :: run_propagation_linearized_bse
 
 CONTAINS
@@ -949,8 +945,8 @@ CONTAINS
 !>        rtbse_env%rk4_coefficients, accumulates it into the running result (rho_end += result_weight*dt*k)
 !>        and - unless this is the last stage - forms the next stage density
 !>        (rho_workspace = rho_base + advance_weight*dt*k). The slope is k = -i L(rho_eval), with L
-!>        from apply_liouvillian on the rotating-frame energies eps_active (mask_mode selects the
-!>        input convention), kept on the OV and VO blocks.
+!>        from apply_liouvillian on the rotating-frame energies eps_active in the run's mode (TDA or
+!>        ABBA), kept on the OV and VO blocks.
 !>        No timeset/timestop: the callees are individually timed and this runs 4x per RK4 timestep.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_eval Per-spin MO density f is evaluated at (rho_start for k_1, rho_workspace otherwise)
@@ -966,7 +962,7 @@ CONTAINS
       REAL(kind=dp), INTENT(IN)                          :: result_weight
       REAL(kind=dp), INTENT(IN), OPTIONAL                :: advance_weight
 
-      INTEGER                                            :: i, mask_mode
+      INTEGER                                            :: i
 
       ! Only the delta kick is implemented, so no field acts during the propagation
       IF (rtbse_env%dft_control%apply_efield_field .OR. &
@@ -978,16 +974,8 @@ CONTAINS
       ELSE
          rtbse_env%field(:) = 0.0_dp
       END IF
-      ! Input convention for this stage's kernels:
-      IF (rtbse_env%tda_active) THEN
-         mask_mode = kernel_input_ov          ! TDA (any shell): OV only, non-Hermitian
-      ELSE
-         mask_mode = kernel_input_ovvo        ! ABBA (any shell): OV+VO, Hermitian
-      END IF
       ! L(rho_eval); TDA's readout completes the OV kernel with its conjugate transpose on VO
-      CALL apply_liouvillian(rtbse_env, rho_eval, rtbse_env%eps_active, mask_mode, &
-                             input_hermitian=.NOT. rtbse_env%tda_active, &
-                             tda_completion=rtbse_env%tda_active, l_drho=rtbse_env%rk4_coefficients)
+      CALL apply_liouvillian(rtbse_env, rho_eval, rtbse_env%eps_active, rtbse_env%rk4_coefficients)
       DO i = 1, rtbse_env%n_spin
          ! k = -i L(rho_eval)
          CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, kind=dp), rtbse_env%rk4_coefficients(i))
@@ -1009,26 +997,22 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Builds each spin's screened exchange of its input density (an RK4 stage or a diagnostic
-!>        probe) into sigma_SEX_ao(ispin), with ρ the AO image of rho_stage(ispin) under mask_mode,
-!>        staged in rho_ao_scratch(ispin).
+!>        probe) into sigma_SEX_ao(ispin), with ρ the AO image of rho_stage(ispin) masked to the OV
+!>        block in TDA and to OV+VO in ABBA, staged in rho_ao_scratch(ispin).
 !>        AO-RI: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ].
 !>        RI-RS: Σ^SEX_λσ = -sum_ll' φ_λ(r_l) [ρ^grid ∘ W^0]_ll' φ_σ(r_l'),
 !>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l'), ρ taken after EPS_FILTER_RHO's block filter.
-!>        mask_mode selects the source-density convention (OV / OV+VO). On RI-RS with SEX
-!>        and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
-!>        build_shared_hartree: Re(n_l) into hartree_diag_re, for non-Hermitian input Im(n_l) into
-!>        hartree_diag_im. With SEX off (debug_disable_sex) only the staging runs.
-!> \param rtbse_env RT-BSE environment
+!>        On RI-RS with SEX and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
+!>        build_shared_hartree: Re(n_l) into hartree_diag_re and, in TDA, whose OV-only input is
+!>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (debug_disable_sex) only the
+!>        staging runs.
+!> \param rtbse_env RT-BSE environment; tda_active selects the mask and the Im harvest
 !> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
-!> \param mask_mode Input-convention selector: kernel_input_ov / kernel_input_ovvo
-!> \param input_hermitian Whether the masked input is Hermitian; .FALSE. also harvests Im(n_l)
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
-   SUBROUTINE build_shared_sex(rtbse_env, rho_stage, mask_mode, input_hermitian)
+   SUBROUTINE build_shared_sex(rtbse_env, rho_stage)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_stage
-      INTEGER, INTENT(IN)                                :: mask_mode
-      LOGICAL, INTENT(IN)                                :: input_hermitian
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'build_shared_sex'
 
@@ -1038,27 +1022,24 @@ CONTAINS
       CALL timeset(routineN, handle)
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
-      ! Im channel iff the input is non-Hermitian. For Hermitian input Im(ρ) is antisymmetric and
-      ! the Coulomb factors are symmetric, so V_H[Im] ≡ 0.
-      harvest_im = .NOT. input_hermitian
+      ! Im channel iff the input is non-Hermitian, TDA's OV-only input. For ABBA's Hermitian input
+      ! Im(ρ) is antisymmetric and the Coulomb factors are symmetric, so V_H[Im] ≡ 0.
+      harvest_im = rtbse_env%tda_active
 
       ! Pre-zero the RI-RS spin-summed grid-diagonal accumulators (the SEX harvest target).
       IF (rtbse_env%rirs_kernel .AND. use_sex .AND. use_hartree) THEN
          rtbse_env%hartree_diag_re(:) = 0.0_dp
          IF (harvest_im) rtbse_env%hartree_diag_im(:) = 0.0_dp
       END IF
-      ! Per spin: stage ρ into AO (masked per mask_mode); SEX (stash sigma_SEX_ao(σ)); RI-RS harvests
-      ! the diagonal.
+      ! Per spin: stage ρ into AO (masked to OV in TDA, OV+VO in ABBA); SEX (stash sigma_SEX_ao(σ));
+      ! RI-RS harvests the diagonal.
       DO ispin = 1, rtbse_env%n_spin
          CALL cp_cfm_to_cfm(rho_stage(ispin), rtbse_env%rho_delta_mo)
-         SELECT CASE (mask_mode)
-         CASE (kernel_input_ov)
+         IF (rtbse_env%tda_active) THEN
             CALL mask_mo_block_ov(rtbse_env, rtbse_env%rho_delta_mo, ispin)
-         CASE (kernel_input_ovvo)
+         ELSE
             CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rho_delta_mo, ispin)
-         CASE DEFAULT
-            CPABORT("Unknown mask_mode in build_shared_sex")
-         END SELECT
+         END IF
          CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo, &
                                                    rtbse_env%rho_ao_scratch(ispin), ispin)
          IF (use_sex) THEN
@@ -1086,17 +1067,15 @@ CONTAINS
 !>        RI-RS: V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' n_l', with n_l the grid
 !>        density build_shared_sex harvested when SEX is on, else rebuilt from rho_ao_scratch; the
 !>        harvest sees ρ after EPS_FILTER_RHO's block filter, the rebuild the unfiltered ρ.
-!>        The imaginary channel runs only for non-Hermitian input: for Hermitian input Im(ρ) is
-!>        antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
+!>        The imaginary channel runs only in TDA, whose OV-only input is non-Hermitian; on RI-RS
+!>        with SEX on it reads the hartree_diag_im build_shared_sex harvested. For ABBA's Hermitian
+!>        input Im(ρ) is antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
 !>        With Hartree off (debug_disable_hartree) it writes nothing.
-!> \param rtbse_env RT-BSE environment
-!> \param input_hermitian The input_hermitian build_shared_sex got for this density (.FALSE. adds
-!>        the Im channel): on RI-RS with SEX on, that channel reads the hartree_diag_im it harvested
+!> \param rtbse_env RT-BSE environment; tda_active selects the imaginary channel
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
-   SUBROUTINE build_shared_hartree(rtbse_env, input_hermitian)
+   SUBROUTINE build_shared_hartree(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      LOGICAL, INTENT(IN)                                :: input_hermitian
 
       CHARACTER(len=*), PARAMETER :: routineN = 'build_shared_hartree'
 
@@ -1108,10 +1087,10 @@ CONTAINS
       use_sex = .NOT. rtbse_env%debug_disable_sex
       ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
       ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
-      ! Hermitian input: real Hartree path (Im ≡ 0); non-Hermitian: complex.
+      ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
       IF (use_hartree) THEN
          IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
-            IF (.NOT. input_hermitian) THEN
+            IF (rtbse_env%tda_active) THEN
                CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
                                                             rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
             ELSE
@@ -1125,7 +1104,7 @@ CONTAINS
                                          CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_ao_scratch(ispin))
             END DO
             IF (rtbse_env%rirs_kernel) THEN
-               IF (.NOT. input_hermitian) THEN
+               IF (rtbse_env%tda_active) THEN
                   CALL compute_hartree_ri_rs_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
                                                      rtbse_env%hartree_total_ao)
                ELSE
@@ -1138,7 +1117,7 @@ CONTAINS
                                     mtarget=rtbse_env%hartree_total_ao)
                END IF
             ELSE
-               IF (.NOT. input_hermitian) THEN
+               IF (rtbse_env%tda_active) THEN
                   CALL get_hartree_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
                                            rtbse_env%hartree_total_ao)
                ELSE
@@ -1158,8 +1137,10 @@ CONTAINS
 !> \brief Applies the linearized RT-BSE Liouvillian to a per-spin MO density, without the -i:
 !>        l_drho_mn = (ε_m - ε_n) drho_mn + (f_n - f_m) K_mn, f in {0, 1},
 !>        K_mn = sum_µν C_µm (Σ^SEX[drho]_µν + g V^H[drho]_µν) C_νn, g = spin_degeneracy,
-!>        Σ^SEX per spin and V^H the cross-spin Hartree of the spin sum, both on the input masked
-!>        per mask_mode. The ε term acts on the whole input; the kernel term is zero on OO and VV.
+!>        Σ^SEX per spin and V^H the cross-spin Hartree of the spin sum, both on the masked input.
+!>        rtbse_env%tda_active sets the mode: TDA masks the input to OV, takes it as non-Hermitian
+!>        and completes the readout on VO; ABBA masks it to OV+VO, Hermitian, without completion.
+!>        The ε term acts on the whole input; the kernel term is zero on OO and VV.
 !>        Besides the scratch named at l_drho it overwrites the AO staging (rho_ao_scratch,
 !>        rho_total_ao_scratch), the RI-RS grid accumulators (hartree_diag_re/_im) and the AO/MO
 !>        transform workspaces (real_workspace, real_workspace_mo, ao_mo_workspace, hartree_curr_ao).
@@ -1167,22 +1148,15 @@ CONTAINS
 !> \param rtbse_env RT-BSE environment
 !> \param drho Per-spin MO density (mo_active x mo_active each) the Liouvillian acts on
 !> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
-!> \param mask_mode Kernels' input convention: kernel_input_ov / kernel_input_ovvo
-!> \param input_hermitian Whether the masked input is Hermitian; .FALSE. adds the Hartree Im channel
-!> \param tda_completion Whether the readout completes the OV kernel with its conjugate transpose
-!>        on VO; an argument because the propagator and the diagnostic set it from their own mode
 !> \param l_drho Per-spin result (mo_active x mo_active each); aliases neither drho nor the
 !>        scratch the action owns (rho_delta_mo, sigma_SEX_ao, hartree_total_ao, kernel_ao,
 !>        ham_workspace)
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
-   SUBROUTINE apply_liouvillian(rtbse_env, drho, eps, mask_mode, &
-                                input_hermitian, tda_completion, l_drho)
+   SUBROUTINE apply_liouvillian(rtbse_env, drho, eps, l_drho)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: drho
       REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
-      INTEGER, INTENT(IN)                                :: mask_mode
-      LOGICAL, INTENT(IN)                                :: input_hermitian, tda_completion
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: l_drho
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_liouvillian'
@@ -1198,8 +1172,8 @@ CONTAINS
       use_sex = .NOT. rtbse_env%debug_disable_sex
 
       ! Per-spin SEX and the shared cross-spin bare Hartree of the masked input
-      CALL build_shared_sex(rtbse_env, drho, mask_mode, input_hermitian)
-      CALL build_shared_hartree(rtbse_env, input_hermitian)
+      CALL build_shared_sex(rtbse_env, drho)
+      CALL build_shared_hartree(rtbse_env)
       DO ispin = 1, rtbse_env%n_spin
          ! (ε_m - ε_n) drho_mn element-wise: H^0 is diagonal, l_drho and drho share one layout
          CALL cp_cfm_get_info(matrix=l_drho(ispin), nrow_local=nrow_local, ncol_local=ncol_local, &
@@ -1227,7 +1201,7 @@ CONTAINS
          ! K_mn = sum_µν C_µm K_µν C_νn, then (f_n - f_m) K_mn, which zeros OO/VV
          CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%kernel_ao, &
                                                rtbse_env%ham_workspace(1), ispin)
-         CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin, tda_completion)
+         CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin)
          CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), l_drho(ispin), &
                                    CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
       END DO
@@ -1237,28 +1211,25 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reads the MO kernel K = Σ^SEX[Δρ] + g V^H[Δρ] out in place:
 !>        k_mo_mn <- (f_n - f_m) K_mn, f in {0, 1}, so OV gets -1, VO +1 and OO/VV 0.
-!>        With tda_completion, K is first replaced by K_ov + K_ov^† (OV block plus its conjugate
+!>        In TDA, K is first replaced by K_ov + K_ov^† (OV block plus its conjugate
 !>        transpose on VO), giving -K_ov + K_ov^†: the TDA takes K[Δρ_VO] = (K[Δρ_OV])^†, which
 !>        holds for real C and AO-pair-symmetric kernels.
-!> \param rtbse_env RT-BSE environment
+!> \param rtbse_env RT-BSE environment; tda_active selects the completion
 !> \param k_mo Kernel in the MO basis (mo_active x mo_active), overwritten by its readout
 !> \param ispin Spin channel; n_occ(ispin) sets the OV/VO boundary
-!> \param tda_completion Whether to complete the OV block by its conjugate transpose first; an
-!>        argument because each caller sets it from its own mode (TDA or ABBA)
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
-   SUBROUTINE apply_kernel_readout(rtbse_env, k_mo, ispin, tda_completion)
+   SUBROUTINE apply_kernel_readout(rtbse_env, k_mo, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: k_mo
       INTEGER, INTENT(IN)                                :: ispin
-      LOGICAL, INTENT(IN)                                :: tda_completion
 
       CHARACTER(len=*), PARAMETER :: routineN = 'apply_kernel_readout'
 
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
-      IF (tda_completion) THEN
+      IF (rtbse_env%tda_active) THEN
          ! K <- K_ov + K_ov^†, the VO block from the conjugate transpose (scratch rho_delta_mo)
          CALL mask_mo_block_ov(rtbse_env, k_mo, ispin)
          CALL cp_cfm_transpose(k_mo, 'C', rtbse_env%rho_delta_mo)
@@ -1299,8 +1270,8 @@ CONTAINS
       COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: ov_block
       COMPLEX(kind=dp), DIMENSION(2)                     :: probe_ov
       INTEGER                                            :: b, handle, i_probe, j, k_col, k_local, &
-                                                            mask_mode, n_ov_joint, n_probes, &
-                                                            sigma_out, sigma_probe
+                                                            n_ov_joint, n_probes, sigma_out, &
+                                                            sigma_probe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
 
       CALL timeset(routineN, handle)
@@ -1309,10 +1280,8 @@ CONTAINS
       probe_ov = [CMPLX(1.0_dp, 0.0_dp, kind=dp), CMPLX(0.0_dp, 1.0_dp, kind=dp)]
       IF (rtbse_env%tda_active) THEN
          n_probes = 1
-         mask_mode = kernel_input_ov
       ELSE
          n_probes = 2
-         mask_mode = kernel_input_ovvo
       END IF
 
       CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
@@ -1337,9 +1306,7 @@ CONTAINS
                   END IF
 
                   ! TDA: pure OV probe, non-Hermitian, readout completes VO; ABBA: Hermitian OV+VO probe
-                  CALL apply_liouvillian(rtbse_env, rtbse_env%drho_probe, eps, mask_mode, &
-                                         input_hermitian=.NOT. rtbse_env%tda_active, &
-                                         tda_completion=rtbse_env%tda_active, l_drho=rtbse_env%L_drho)
+                  CALL apply_liouvillian(rtbse_env, rtbse_env%drho_probe, eps, rtbse_env%L_drho)
 
                   DO sigma_out = 1, rtbse_env%n_spin
                      ! M = -L, and -i M for Q, whose readout is i(A-B): together -conj(probe_ov) L
