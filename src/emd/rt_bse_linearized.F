@@ -20,6 +20,9 @@
 ! **************************************************************************************************
 
 MODULE rt_bse_linearized
+   USE bibliography,                    ONLY: Graml2026b,&
+                                              Marek2025,&
+                                              cite_reference
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_gemm,&
                                               cp_cfm_get_diag,&
                                               cp_cfm_norm,&
@@ -136,6 +139,9 @@ CONTAINS
       ! Per-spin (alpha/beta) electron numbers; only 1:n_spin entries are used.
 
       CALL timeset(routineN, handle)
+
+      CALL cite_reference(Marek2025)
+      CALL cite_reference(Graml2026b)
 
       ! the restart files are checked against the input before the SCF and GW
       CALL check_restart_files_before_scf(force_env, restart_found)
