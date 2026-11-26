@@ -705,7 +705,6 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Updates the effective Hamiltonian, given a density matrix rho
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param qs_env QS env
 !> \param rho Real and imaginary parts ( + spin) of the density at current time
 ! **************************************************************************************************
    SUBROUTINE update_effective_ham(rtbse_env, rho)
@@ -997,8 +996,7 @@ CONTAINS
 !> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho Density matrix in AO basis
-!> \param electron_n_re Real number of electrons
-!> \param electron_n_im Imaginary number of electrons, which can arise from numerical non-hermiticity
+!> \param deviation_metric sqrt(sum_spin |Tr(S rho S rho)|^2) - sqrt(sum_spin |Tr(S rho)|^2), zero for an idempotent rho
 ! **************************************************************************************************
    SUBROUTINE get_idempotence_deviation(rtbse_env, rho, deviation_metric)
       TYPE(rtbse_env_type)                              :: rtbse_env
@@ -1120,8 +1118,10 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Calculates the self-energy by contraction of screened potential
 !> \note Can be used for both the Coulomb hole part and screened exchange part
-!> \param greens_fm Pointer to the Green's function matrix, which is used as input data
+!> \param rtbse_env RT-BSE environment, holding the screened interaction and the three-centre tensors
 !> \param sigma_fm Pointer to the self-energy full matrix, which is overwritten by this routine
+!> \param prefactor_opt Optional scaling factor applied to the contraction, defaults to 1.0
+!> \param greens_dbcsr Matrix storing the lesser Green's function elements, used as input data
 !> \author Stepan Marek
 !> \date 01.2024
 ! **************************************************************************************************
@@ -1229,7 +1229,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Creates the RI matrix and populates it with correct values
 !> \note Tensor contains Hartree elements in the auxiliary basis
-!> \param qs_env Quickstep environment - entry point of calculation
+!> \param rtbse_env RT-BSE environment, entry point of the calculation
+!> \param v_dbcsr Created here and filled with the Hartree matrix in the auxiliary basis
 !> \author Stepan Marek
 !> \date 01.2024
 ! **************************************************************************************************
@@ -1310,10 +1311,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Calculates the Hartree matrix in the atomic orbital basis, given a density matrix, in local arrays
 !>        Calculates the values for single spin species present in given rho
-!> \param qs_env Entry point
 !> \param rtbse_env Entry point of GWBSE - uses rho_dbcsr and some complex_workspace
-!> \param rho_ao Density matrix in ao basis
-!> \param v_ao Overwritten by the Hartree matrix in the atomic orbital basis
+!> \param rho_fm Density matrix in ao basis
+!> \param v_fm Overwritten by the Hartree matrix in the atomic orbital basis
 !> \author Stepan Marek
 !> \date 01.2025
 ! **************************************************************************************************
