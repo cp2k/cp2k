@@ -1652,9 +1652,10 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "Matrix (A-B) of the linearized RT-BSE Liouvillian is not "// &
                        "positive definite, which may hint at a triplet or charge-transfer "// &
-                       "instability of the ground state; "// &
-                       "DFT%REAL_TIME_PROPAGATION%RTBSE%DIAGNOSE_LIOUVILLIAN_EIG needs it "// &
-                       "positive, DFT%REAL_TIME_PROPAGATION%RTBSE%TDA does not use B")
+                       "instability of the ground state; the ABBA propagation can then grow "// &
+                       "without bound, also with DFT%REAL_TIME_PROPAGATION%RTBSE%DIAGNOSE_LIOUVILLIAN_EIG, "// &
+                       "which found it, switched off: use DFT%REAL_TIME_PROPAGATION%RTBSE%TDA, "// &
+                       "which does not use B")
       END IF
 
       ! Each |U_II|^2 is a Schur complement of A-B, so min_I |U_II|^2 >= smallest eigenvalue of A-B
@@ -1680,9 +1681,11 @@ CONTAINS
       IF (rtbse_env%eigenvalues_liouvillian(1) < 0.0_dp) THEN
          CALL cp_abort(__LOCATION__, &
                        "Matrix (A+B) of the linearized RT-BSE Liouvillian is not "// &
-                       "positive definite (the reduced ABBA eigenvalue problem has a "// &
-                       "negative eigenvalue); use DFT%REAL_TIME_PROPAGATION%RTBSE%TDA or "// &
-                       "check the ground state")
+                       "positive definite (the reduced ABBA eigenvalue problem of "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%DIAGNOSE_LIOUVILLIAN_EIG has a "// &
+                       "negative eigenvalue); the ABBA propagation can then grow without bound, "// &
+                       "also with the diagnostic switched off: use "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA or check the ground state")
       END IF
       rtbse_env%eigenvalues_liouvillian(:) = SQRT(rtbse_env%eigenvalues_liouvillian(:))
 
