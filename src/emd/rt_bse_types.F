@@ -267,7 +267,7 @@ MODULE rt_bse_types
       ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
       ! compute_hartree_ri_rs_from_diag_complex so Hartree never rebuilds the grid product. Re/Im; sized
       ! n_grid; allocated in initialize_hartree_potential when rirs_kernel and the Hartree kernel is
-      ! on, the Im part only for TDA or the diagnostic. Passed as accumulators
+      ! on, the Im part only for TDA. Passed as accumulators
       ! beside rtbse_env; no routine that takes both reads them through rtbse_env.
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)                 :: hartree_diag_re, hartree_diag_im
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
@@ -276,15 +276,13 @@ MODULE rt_bse_types
       ! drho_probe(:) / L_drho(:) are per-spin arrays on fm_struct_mo_active: assemble_casida_blocks
       ! probes one spin and reads the response, negated to M = -L, on every spin block (any mode).
       ! L_pairs / eigvecs_pairs live on fm_struct_ov_pairs (N_OV_joint x N_OV_joint, the spin
-      ! blocks stacked). A_mat / B_mat / AmB_scratch / ApB_scratch are ABBA-only blocks holding
-      ! A, B, A-B (then its Cholesky factor U in the upper triangle) and A+B (then
-      ! C = U(A+B)U^H) for the Furche reduction in diagonalize_abba; the TDA path uses L_pairs
-      ! instead. These six exist only while diagnose_liouvillian_eigenvalues runs.
+      ! blocks stacked). AmB_scratch / ApB_scratch are ABBA-only blocks holding A-B (then its
+      ! Cholesky factor U in the upper triangle) and A+B (then C = U(A+B)U^H) for the Furche
+      ! reduction in diagonalize_abba; the TDA path uses L_pairs instead. These four exist only
+      ! while diagnose_liouvillian_eigenvalues runs.
       ! eigenvalues_liouvillian holds the N_OV_joint real eigenvalues from cp_cfm_heevd.
       TYPE(cp_cfm_type)                                         :: L_pairs = cp_cfm_type(), &
                                                                    eigvecs_pairs = cp_cfm_type(), &
-                                                                   A_mat = cp_cfm_type(), &
-                                                                   B_mat = cp_cfm_type(), &
                                                                    AmB_scratch = cp_cfm_type(), &
                                                                    ApB_scratch = cp_cfm_type()
       REAL(kind=dp), DIMENSION(:), POINTER                      :: eigenvalues_liouvillian => NULL()
