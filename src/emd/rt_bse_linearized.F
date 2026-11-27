@@ -146,8 +146,6 @@ CONTAINS
                    "Linearized RT-BSE is under active development. Make sure you understand "// &
                    "the method and validate results before using it for production calculations.")
 
-      ! To Do: Bibliography information
-
       logger => cp_get_default_logger()
 
       ! Run the initial SCF calculation / read SCF restart information
@@ -432,7 +430,7 @@ CONTAINS
 
       IF (rtbse_env%auto_timestep) THEN
          total_time = REAL(n_steps_old, dp)*rtbse_env%sim_dt
-         ! ABBA needs a grace factor of 4
+         ! ABBA steps at a quarter of t*, an empirical margin with no derivation behind the 4; TDA at t*
          IF (rtbse_env%tda_active) THEN
             grace_factor = 1.0_dp
          ELSE
@@ -1543,12 +1541,13 @@ CONTAINS
 !>        (A-B)_IJ = sum_K conj(U_KI) U_KJ with U upper triangular (cp_cfm_cholesky_decompose),
 !>        C_IJ = sum_KL U_IK (A+B)_KL conj(U_JL) (two cp_cfm_triangular_multiply), C z_n = Ω_n^2 z_n
 !>        (cp_cfm_heevd), and Ω_n = sqrt(Ω_n^2) into rtbse_env%eigenvalues_liouvillian; C is similar
-!>        to (A-B)(A+B). Mirrors create_hermitian_form_of_ABBA of bse_full_diag.F on complex
-!>        matrices; that routine takes real matrices and bse_env, and copies U's triangle out to
-!>        multiply it by gemm, where this one multiplies with the factor in place, reading only its
-!>        upper triangle. It prints LR-BSE's upper bound min_I |U_II|^2 to the smallest eigenvalue of
-!>        A-B, and aborts on every rank when A-B or A+B is not positive definite. The reduction holds
-!>        for real A+B and A-B, which assemble_casida_blocks checks.
+!>        to (A-B)(A+B). Mirrors create_hermitian_form_of_ABBA of bse_full_diag.F, which takes
+!>        cp_fm matrices and bse_env; here A+B and A-B stay in the cp_cfm type the probes fill, real
+!>        valued as checked, and the factor multiplies in place, reading only its upper triangle,
+!>        where that routine copies U's triangle out to multiply it by gemm. It prints LR-BSE's upper
+!>        bound min_I |U_II|^2 to the smallest eigenvalue of A-B, and aborts on every rank when A-B
+!>        or A+B is not positive definite. The reduction holds for real A+B and A-B, which
+!>        assemble_casida_blocks checks.
 !> \param rtbse_env RT-BSE environment holding A+B in ApB_scratch and A-B in AmB_scratch, both
 !>        overwritten, as is eigvecs_pairs
 !> \param n_ov_joint Size of the joint OV space
