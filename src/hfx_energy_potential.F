@@ -1596,7 +1596,7 @@ CONTAINS
                                             basis_parameter(kkind)%contraction(:, kset), &
                                             basis_parameter(lkind)%contraction(:, lset), &
                                             ee_work2, ee_buffer1, ee_buffer2, &
-                                            nimages, do_periodic)
+                                            nimages, do_periodic, use_hermite=.NOT. use_libgint)
 
                               nints = nsgfa(iset)*nsgfb(jset)*nsgfc(kset)*nsgfd(lset)
                               neris_total = neris_total + nints
