@@ -1191,7 +1191,7 @@ CONTAINS
       TYPE(dbt_type)                                     :: screened_dbt, int_3c_dbt, work_dbt_3c_1, &
                                                             work_dbt_3c_2, work_dbt_2c
 
-      ! timed under the interface name get_sigma on purpose; the precommit formatter would rename it
+      ! the timer keeps the interface name get_sigma, under which timing reports list this work
       CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sigma'
 
       INTEGER                                            :: handle
@@ -1383,7 +1383,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_type)                                   :: rho_dbcsr, v_ao_dbcsr
 
-      ! timed under the interface name get_hartree on purpose; the precommit formatter would rename it
+      ! the timer keeps the interface name get_hartree, under which timing reports list this work
       CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hartree'
 
       INTEGER :: col_offset, col_size, handle, i, i_n_RI, ind_1, ind_2, ind_i, j, j_blk, j_n_AO, &

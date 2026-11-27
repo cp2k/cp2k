@@ -950,7 +950,7 @@ CONTAINS
 
       CALL cp_cfm_release(rtbse_env%rho_total_ao_scratch)
       CALL cp_cfm_release(rtbse_env%hartree_total_ao)
-      ! allocated only on the RI-RS kernel, the imaginary one only for TDA or the diagnostic
+      ! allocated only on the RI-RS kernel, the imaginary one only for TDA
       IF (ALLOCATED(rtbse_env%hartree_diag_re)) DEALLOCATE (rtbse_env%hartree_diag_re)
       IF (ALLOCATED(rtbse_env%hartree_diag_im)) DEALLOCATE (rtbse_env%hartree_diag_im)
 

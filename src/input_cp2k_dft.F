@@ -2176,7 +2176,7 @@ CONTAINS
                           variants=s2a("ENFORCE_MAX_DT"), &
                           description="For linearized RT-BSE, recompute TIMESTEP and STEPS so the same total "// &
                           "propagation time is covered with the largest timestep that does not exceed the "// &
-                          "estimated RK4 stability limit. On a continuation, "// &
+                          "estimated RK4 stability limit, or a quarter of that limit without TDA. On a continuation, "// &
                           "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
                           "RT_RESTART, it keeps the time step stored by the run being continued, rescales "// &
                           "only STEPS to cover the window STEPS*TIMESTEP, and lets TIMESTEP differ from the "// &

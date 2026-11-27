@@ -211,7 +211,7 @@ CONTAINS
       !  - sets up the screened-exchange kernel
       CALL initialize_sex_selfenergy(rtbse_env)
 
-      ! Liouvillian eigenvalue diagnostic (one-shot at init, TDA or ABBA via dispatcher).
+      ! Liouvillian eigenvalue diagnostic (one-shot at init, TDA or ABBA).
       ! Detached from the propagator; safe to call once the kernels are set up.
       IF (rtbse_env%diagnose_liouvillian_eig) THEN
          CALL diagnose_liouvillian_eigenvalues(rtbse_env)
@@ -288,7 +288,7 @@ CONTAINS
 !>        the active MOs of all spins, or, with TDA_SHIFT_TO_FIRST_PEAK, the rotating-frame shift
 !>        Ω_0 = ε^ai_min = min_a ε_a - max_i ε_i and Ω_max = ε^ai_max - ε^ai_min over the active OV
 !>        pairs, with the shift diagnostics on stdout. Without an active OV pair, with a lowest OV gap
-!>        that is not positive, or with every active OV gap equal to within 1e-8 of the lowest, no
+!>        that is not positive, or with a spread of the active OV gaps of at most 1e-8 times the lowest, no
 !>        shift is applied: the full window, with a warning.
 !> \param rtbse_env Entry point - rtbse environment
 !> \author Maximilian Graml (11.26)
@@ -355,10 +355,10 @@ CONTAINS
                          "gap of the active window is not positive, so no first-peak shift is applied")
          ELSE IF ((eps_virt_max - eps_occ_min) - (eps_virt_min - eps_occ_max) <= &
                   1.0E-8_dp*(eps_virt_min - eps_occ_max)) THEN
-            ! a spread at roundoff (below 1e-8 of the lowest gap) sets t* near infinity, AUTO_TIMESTEP one step
+            ! a spread at roundoff (at most 1e-8 times the lowest gap) sets t* near infinity, AUTO_TIMESTEP one step
             CALL cp_warn(__LOCATION__, &
-                         "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: every occupied-virtual gap "// &
-                         "of the active window is equal to within 1e-8 of the lowest gap, so the shifted frame "// &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: the occupied-virtual gaps of "// &
+                         "the active window spread by at most 1e-8 times the lowest gap, so the shifted frame "// &
                          "leaves no width to bound the time step and no first-peak shift is applied")
          ELSE
             eps_min_ai = eps_virt_min - eps_occ_max
