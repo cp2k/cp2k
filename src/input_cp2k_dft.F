@@ -2234,7 +2234,8 @@ CONTAINS
                           "Hartree and screened-exchange kernels. "// &
                           "DEFAULT infers from the GW: RI-RS if "// &
                           "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
-                          "is on, AO-RI otherwise. RS/AO force that framework regardless of how GW was run. The "// &
+                          "is on, else the conventional three-center RI integrals $(\mu\nu|P)$ over atomic orbitals. "// &
+                          "RS and AO force that framework regardless of how GW was run. The "// &
                           "RI-RS grid and its V and W0 kernels are built on demand. RI-RS is implemented "// &
                           "for linearized RT-BSE only; for full RT-BSE an "// &
                           "explicit RS is overridden to AO with a warning. AO is not available with "// &
@@ -2244,7 +2245,7 @@ CONTAINS
                           enum_i_vals=[rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_kernel_ri_ao], &
                           enum_desc=s2a("Infer from the GW (PROPERTIES%BANDSTRUCTURE%GW%RI_RS on -> RS, else AO).", &
                                         "Real-space RI grid kernels (linearized RT-BSE only).", &
-                                        "AO-RI kernels."), &
+                                        "Kernels from the conventional three-center RI integrals over atomic orbitals."), &
                           default_i_val=rtp_bse_kernel_ri_default, n_var=1)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -2260,15 +2261,17 @@ CONTAINS
 
       ! Liouvillian eigenvalue diagnostic (matrix-free probe at init; TDA + ABBA)
       CALL keyword_create(keyword, __LOCATION__, name="DIAGNOSE_LIOUVILLIAN_EIG", &
-                          description="Diagnostic for linearized RT-BSE: at job initialization, build the "// &
-                          "Liouvillian on the OV subspace by probing the kernel routine with canonical OV basis "// &
-                          "vectors, then diagonalize. In TDA this equals the Casida-A eigenvalue problem, giving a "// &
-                          "broadening-free, finite-time-free correctness check against the linear-response "// &
-                          "BSE of [PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
-                          "In ABBA it builds and diagonalizes the full coupled (A, B) Liouvillian via the "// &
-                          "Furche reduction. "// &
-                          "Output is controlled by the LIOUVILLIAN_EIG print key in the parent "// &
-                          "&REAL_TIME_PROPAGATION%&PRINT section.", &
+                          description="Diagnostic for linearized RT-BSE: at initialization, build the Casida "// &
+                          "matrices of the propagated Liouvillian on the active occupied-virtual (OV) pairs and "// &
+                          "print its excitation energies. TDA applies the Liouvillian to one unit density per "// &
+                          "pair and diagonalizes A; ABBA applies it to two Hermitian densities per pair, builds "// &
+                          "A+B and A-B, and takes the square roots of the eigenvalues of (A-B)(A+B) by a "// &
+                          "Cholesky reduction. In TDA the energies are a broadening-free, finite-time-free check "// &
+                          "against the linear-response BSE of [PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
+                          "In ABBA the run stops when A-B or A+B is not positive definite, since the ABBA "// &
+                          "propagation would then grow without bound. Cost: one or two Liouvillian applications "// &
+                          "per OV pair and one diagonalization of the OV dimension. Output is controlled by the "// &
+                          "LIOUVILLIAN_EIG print key in the parent &REAL_TIME_PROPAGATION%&PRINT section.", &
                           usage="DIAGNOSE_LIOUVILLIAN_EIG", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
