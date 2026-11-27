@@ -180,9 +180,9 @@ MODULE rt_bse_types
       ! CUTOFF_RADIUS_W0 (bohr): W^0 grid block pairs whose centroids lie further apart are dropped
       REAL(kind=dp)                                             :: cutoff_radius_w0 = -1.0_dp
       ! Liouvillian eigenvalue diagnostic (TDA and ABBA, any n_spin). When .TRUE., at job
-      ! init the linearized RT-BSE assembles the Casida blocks by probing apply_liouvillian
-      ! with canonical OV basis vectors (assemble_casida_blocks, on the joint OV layout of
-      ! get_ov_layout) and diagonalizes A (TDA) or the Furche reduction of A and B (ABBA);
+      ! init the linearized RT-BSE assembles the Casida blocks by probing apply_liouvillian once
+      ! per OV pair in TDA (e_ia) and twice in ABBA (P and Q; assemble_casida_blocks, on the joint
+      ! OV layout of get_ov_layout) and diagonalizes A (TDA) or the Furche reduction of A+B and A-B (ABBA);
       ! print_liouvillian_spectrum prints the result. Run once, no propagation impact.
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
       ! AUTO_TIMESTEP: rewrite TIMESTEP and STEPS to fit the RK4 stability bound

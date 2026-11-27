@@ -2235,7 +2235,8 @@ CONTAINS
                           "DEFAULT infers from the GW: RI-RS if "// &
                           "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
                           "is on, else the conventional three-center RI integrals $(\mu\nu|P)$ over atomic orbitals. "// &
-                          "RS and AO force that framework regardless of how GW was run. The "// &
+                          "RS and AO select their framework whatever GW was run, except that RS needs a GW that "// &
+                          "keeps W(omega=0): a static COHSEX without RI_RS is refused. The "// &
                           "RI-RS grid and its V and W0 kernels are built on demand. RI-RS is implemented "// &
                           "for linearized RT-BSE only; for full RT-BSE an "// &
                           "explicit RS is overridden to AO with a warning. AO is not available with "// &
@@ -2263,15 +2264,18 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="DIAGNOSE_LIOUVILLIAN_EIG", &
                           description="Diagnostic for linearized RT-BSE: at initialization, build the Casida "// &
                           "matrices of the propagated Liouvillian on the active occupied-virtual (OV) pairs and "// &
-                          "print its excitation energies. TDA applies the Liouvillian to one unit density per "// &
-                          "pair and diagonalizes A; ABBA applies it to two Hermitian densities per pair, builds "// &
-                          "A+B and A-B, and takes the square roots of the eigenvalues of (A-B)(A+B) by a "// &
-                          "Cholesky reduction. In TDA the energies are a broadening-free, finite-time-free check "// &
-                          "against the linear-response BSE of [PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
-                          "In ABBA the run stops when A-B or A+B is not positive definite, since the ABBA "// &
+                          "print its excitation energies. With TDA it applies the Liouvillian to one unit density "// &
+                          "per pair and diagonalizes A; without TDA it applies it to two Hermitian densities per "// &
+                          "pair, builds A+B and A-B, and takes the square roots of the eigenvalues of (A-B)(A+B) "// &
+                          "by a Cholesky reduction. With TDA the energies are a broadening-free, finite-time-free "// &
+                          "check against the linear-response BSE of "// &
+                          "[PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
+                          "The run stops when an assembled matrix is not Hermitian, which a large EPS_FILTER_RHO "// &
+                          "causes, and, without TDA, when A-B or A+B is not positive definite, since the "// &
                           "propagation would then grow without bound. Cost: one or two Liouvillian applications "// &
-                          "per OV pair and one diagonalization of the OV dimension. Output is controlled by the "// &
-                          "LIOUVILLIAN_EIG print key in the parent &REAL_TIME_PROPAGATION%&PRINT section.", &
+                          "per OV pair and one diagonalization of the OV dimension. The energies are printed to "// &
+                          "the output; the LIOUVILLIAN_EIG print key of &REAL_TIME_PROPAGATION%&PRINT controls "// &
+                          "the .dat file.", &
                           usage="DIAGNOSE_LIOUVILLIAN_EIG", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)

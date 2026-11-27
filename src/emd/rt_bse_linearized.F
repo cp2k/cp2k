@@ -10,8 +10,8 @@
 !>        Propagates the first-order density matrix response Δρ within the active MO window,
 !>        in the Tamm-Dancoff approximation or with the full (A, B) coupling, instead of the
 !>        lesser Green's function propagated by rt_bse. Also provides the Liouvillian eigenvalue
-!>        diagnostic, which builds the Liouvillian by probing the kernel with canonical basis
-!>        vectors and diagonalizes it.
+!>        diagnostic, which assembles the Casida matrices by probing the propagator's Liouvillian
+!>        and diagonalizes A (TDA) or reduces A+B and A-B (ABBA).
 !> \note  The control is handed directly from cp2k_runs
 !>        The initialization and delta-kick routines are adapted from the full RT-BSE
 !>        propagator in rt_bse.F.
@@ -288,8 +288,8 @@ CONTAINS
 !>        the active MOs of all spins, or, with TDA_SHIFT_TO_FIRST_PEAK, the rotating-frame shift
 !>        Ω_0 = ε^ai_min = min_a ε_a - max_i ε_i and Ω_max = ε^ai_max - ε^ai_min over the active OV
 !>        pairs, with the shift diagnostics on stdout. Without an active OV pair, with a lowest OV gap
-!>        that is not positive, or with a spread of the active OV gaps of at most 1e-8 times the lowest, no
-!>        shift is applied: the full window, with a warning.
+!>        that is not positive, or with a spread of the active OV gaps of at most 1e-8 times the
+!>        lowest, no shift is applied: the full window, with a warning.
 !> \param rtbse_env Entry point - rtbse environment
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
@@ -430,7 +430,7 @@ CONTAINS
 
       IF (rtbse_env%auto_timestep) THEN
          total_time = REAL(n_steps_old, dp)*rtbse_env%sim_dt
-         ! ABBA steps at a quarter of t*, an empirical margin with no derivation behind the 4; TDA at t*
+         ! ABBA takes a quarter of t*, a margin chosen by hand; TDA takes t*
          IF (rtbse_env%tda_active) THEN
             grace_factor = 1.0_dp
          ELSE
@@ -450,12 +450,13 @@ CONTAINS
                'AUTO_TIMESTEP on restart: inheriting original TIMESTEP ', sim_dt_as, &
                ' as and setting STEPS to ', n_steps_new, '.'
             CALL cp_hint(__LOCATION__, TRIM(hint_msg))
-            ! The inherited dt was stable in the original run; warn only if this run's stability
-            ! window shrank below it (e.g. the recomputed GW eigenvalues shifted the gap).
+            ! The inherited dt kept the original run's bound; warn only if this run's bound t*/g shrank
+            ! below it (e.g. the recomputed GW eigenvalues shifted the gap).
             IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor) THEN
                CALL cp_warn(__LOCATION__, &
-                            "AUTO_TIMESTEP restart: inherited dt exceeds this run's stability "// &
-                            "limit - the recomputed Hamiltonian may make the propagation unstable.")
+                            "AUTO_TIMESTEP restart: inherited dt exceeds this run's AUTO_TIMESTEP bound (the "// &
+                            "estimated RK4 stability limit, a quarter of it without TDA), which the "// &
+                            "recomputed Hamiltonian lowered.")
             END IF
          ELSE
             n_steps_new = MAX(1, CEILING(total_time/(rtbse_env%maximum_timestep/grace_factor)))
@@ -804,7 +805,8 @@ CONTAINS
       ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
       ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree, so the
       ! get_sigma harvest calls (passed unconditionally below) see an absent optional and self-disable on
-      ! AO-RI / Hartree-off (F2008 unallocated-allocatable -> absent optional). Sole allocator, runs once.
+      ! AO-RI / Hartree-off, the imaginary one also for ABBA (F2008 unallocated-allocatable -> absent
+      ! optional). Sole allocator, runs once.
       IF (rtbse_env%rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree)) THEN
          CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
@@ -1044,8 +1046,8 @@ CONTAINS
          CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo, &
                                                    rtbse_env%rho_ao_scratch(ispin), ispin)
          IF (use_sex) THEN
-            ! Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]. An accumulator that is not
-            ! allocated arrives as an absent optional: AO-RI, Hartree off, and Im for ABBA.
+            ! AO-RI: Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) ρ_µν][sum_P (νσ|P) W_PQ]
+            ! RI-RS: Σ^SEX_λσ = -sum_ll' φ_λ(r_l) [ρ^grid ∘ W^0]_ll' φ_σ(r_l'), harvesting n_l = ρ^grid_ll
             CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), -1.0_dp, rtbse_env%rho_ao_scratch(ispin), &
                            grid_diag_re_accum=rtbse_env%hartree_diag_re, &
                            grid_diag_im_accum=rtbse_env%hartree_diag_im)
@@ -1067,7 +1069,8 @@ CONTAINS
 !>        with SEX on it reads the hartree_diag_im build_shared_sex harvested. For ABBA's Hermitian
 !>        input Im(ρ) is antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
 !>        With Hartree off (debug_disable_hartree) it writes nothing.
-!> \param rtbse_env RT-BSE environment; tda_active selects the imaginary channel
+!> \param rtbse_env RT-BSE environment; tda_active selects the imaginary channel, on the RI-RS
+!>        harvest arm through hartree_diag_im, allocated in TDA only
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE build_shared_hartree(rtbse_env)
@@ -1086,7 +1089,8 @@ CONTAINS
       ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
       IF (use_hartree) THEN
          IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
-            ! hartree_diag_im is allocated for TDA only, so ABBA passes an absent n_im
+            ! V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' (n^re_l' + i n^im_l');
+            ! hartree_diag_im (n^im) is allocated for TDA only, so ABBA passes an absent n_im
             CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
                                                          rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
          ELSE
@@ -1541,10 +1545,11 @@ CONTAINS
 !>        (A-B)_IJ = sum_K conj(U_KI) U_KJ with U upper triangular (cp_cfm_cholesky_decompose),
 !>        C_IJ = sum_KL U_IK (A+B)_KL conj(U_JL) (two cp_cfm_triangular_multiply), C z_n = Ω_n^2 z_n
 !>        (cp_cfm_heevd), and Ω_n = sqrt(Ω_n^2) into rtbse_env%eigenvalues_liouvillian; C is similar
-!>        to (A-B)(A+B). Mirrors create_hermitian_form_of_ABBA of bse_full_diag.F, which takes
-!>        cp_fm matrices and bse_env; here A+B and A-B stay in the cp_cfm type the probes fill, real
-!>        valued as checked, and the factor multiplies in place, reading only its upper triangle,
-!>        where that routine copies U's triangle out to multiply it by gemm. It prints LR-BSE's upper
+!>        to (A-B)(A+B). Mirrors create_hermitian_form_of_ABBA of bse_full_diag.F, which takes A
+!>        and B as cp_fm matrices and bse_env and returns U and A+B for its eigenvectors; here the
+!>        probes produce A+B and A-B in cp_cfm, real valued as checked, only the energies are
+!>        needed, and the factor multiplies in place, reading only its upper triangle, where that
+!>        routine copies U's triangle out to multiply it by gemm. It prints LR-BSE's upper
 !>        bound min_I |U_II|^2 to the smallest eigenvalue of A-B, and aborts on every rank when A-B
 !>        or A+B is not positive definite. The reduction holds for real A+B and A-B, which
 !>        assemble_casida_blocks checks.

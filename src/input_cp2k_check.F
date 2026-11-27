@@ -288,14 +288,14 @@ CONTAINS
                           "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
                           "propagates without the Tamm-Dancoff approximation")
          END IF
-         ! the full RT-BSE propagator is implemented and tested for closed shells only
+         ! the full RT-BSE propagator is tested for closed shells only
          CALL section_vals_val_get(dft_sec, "UKS", l_val=uks)
          CALL section_vals_val_get(dft_sec, "ROKS", l_val=roks)
          IF (rtp_method == rtp_method_bse .AND. (uks .OR. roks) .AND. .NOT. linearized_keyword) THEN
             CALL cp_abort(__LOCATION__, &
                           "DFT%UKS and DFT%ROKS require "// &
                           "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
-                          "is implemented and tested for closed shells only")
+                          "is tested for closed shells only")
          END IF
       END IF
       IF (.NOT. linearized) THEN

@@ -181,7 +181,7 @@ CONTAINS
          CALL reserve_blocks_within_radius(rtbse_env%mat_W0_grid, &
                                            rtbse_env%bs_env%ri_rs%chunk_centroids, &
                                            rtbse_env%cutoff_radius_w0)
-         ! TODO: under retain_sparsity DBCSR does not filter the second multiply (dbcsr_mm_multrec.F),
+         ! under retain_sparsity DBCSR does not filter the second multiply (dbcsr_mm_multrec.F),
          ! so a radius wider than the cell equals the uncut build only while eps_filter prunes nothing on W0
          CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
                                  rtbse_env%mat_W0_grid, rtbse_env%bs_env%eps_filter, &
