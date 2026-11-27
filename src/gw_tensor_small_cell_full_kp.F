@@ -30,15 +30,15 @@ MODULE gw_tensor_small_cell_full_kp
                                               dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_fm,&
                                               cp_fm_to_dbt
-   USE gw_compute_V_and_W,              ONLY: get_V_tr_R
-   USE gw_nevanlinna,                   ONLY: gw_qp_summary_type
    USE gw_utils,                        ONLY: add_R,&
                                               analyt_conti_and_print,&
                                               de_init_bs_env,&
                                               is_cell_in_index_to_cell
+   USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R
    USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
                                               local_add_on_diag,&
                                               local_complex_power
+   USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_coulomb_2c,               ONLY: build_2c_coulomb_matrix_kp_dense
