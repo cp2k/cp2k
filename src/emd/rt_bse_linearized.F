@@ -1010,7 +1010,8 @@ CONTAINS
 !>        build_shared_hartree: Re(n_l) into hartree_diag_re and, in TDA, whose OV-only input is
 !>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (debug_disable_sex) only the
 !>        staging runs.
-!> \param rtbse_env RT-BSE environment; tda_active selects the mask and the Im harvest
+!> \param rtbse_env RT-BSE environment; tda_active selects the mask, and hartree_diag_im, allocated
+!>        in TDA only, the Im harvest
 !> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
@@ -1021,19 +1022,17 @@ CONTAINS
       CHARACTER(len=*), PARAMETER                        :: routineN = 'build_shared_sex'
 
       INTEGER                                            :: handle, ispin
-      LOGICAL                                            :: harvest_im, use_hartree, use_sex
+      LOGICAL                                            :: use_hartree, use_sex
 
       CALL timeset(routineN, handle)
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
-      ! Im channel iff the input is non-Hermitian, TDA's OV-only input. For ABBA's Hermitian input
-      ! Im(ρ) is antisymmetric and the Coulomb factors are symmetric, so V_H[Im] ≡ 0.
-      harvest_im = rtbse_env%tda_active
 
-      ! Pre-zero the RI-RS spin-summed grid-diagonal accumulators (the SEX harvest target).
+      ! Pre-zero the RI-RS spin-summed grid-diagonal accumulators (the SEX harvest target);
+      ! the imaginary one exists only for TDA's non-Hermitian input.
       IF (rtbse_env%rirs_kernel .AND. use_sex .AND. use_hartree) THEN
          rtbse_env%hartree_diag_re(:) = 0.0_dp
-         IF (harvest_im) rtbse_env%hartree_diag_im(:) = 0.0_dp
+         IF (ALLOCATED(rtbse_env%hartree_diag_im)) rtbse_env%hartree_diag_im(:) = 0.0_dp
       END IF
       ! Per spin: stage ρ into AO (masked to OV in TDA, OV+VO in ABBA); SEX (stash sigma_SEX_ao(σ));
       ! RI-RS harvests the diagonal.
@@ -1047,16 +1046,11 @@ CONTAINS
          CALL transform_mo_to_ao_contravariant_cfm(rtbse_env, rtbse_env%rho_delta_mo, &
                                                    rtbse_env%rho_ao_scratch(ispin), ispin)
          IF (use_sex) THEN
-            ! Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]. Im accumulator passed only
-            ! when harvesting; absent (unallocated optional) on AO-RI / Hartree-off / Hermitian.
-            IF (harvest_im) THEN
-               CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), -1.0_dp, rtbse_env%rho_ao_scratch(ispin), &
-                              grid_diag_re_accum=rtbse_env%hartree_diag_re, &
-                              grid_diag_im_accum=rtbse_env%hartree_diag_im)
-            ELSE
-               CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), -1.0_dp, rtbse_env%rho_ao_scratch(ispin), &
-                              grid_diag_re_accum=rtbse_env%hartree_diag_re)
-            END IF
+            ! Σ^SEX_λσ = -sum_νQ [sum_µ (λµ|Q) Δρ_µν][sum_P (νσ|P) W_PQ]. An accumulator that is not
+            ! allocated arrives as an absent optional: AO-RI, Hartree off, and Im for ABBA.
+            CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX_ao(ispin), -1.0_dp, rtbse_env%rho_ao_scratch(ispin), &
+                           grid_diag_re_accum=rtbse_env%hartree_diag_re, &
+                           grid_diag_im_accum=rtbse_env%hartree_diag_im)
          END IF
       END DO
       CALL timestop(handle)
@@ -1094,13 +1088,9 @@ CONTAINS
       ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
       IF (use_hartree) THEN
          IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
-            IF (rtbse_env%tda_active) THEN
-               CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
-                                                            rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
-            ELSE
-               CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
-                                                            rtbse_env%hartree_total_ao)
-            END IF
+            ! hartree_diag_im is allocated for TDA only, so ABBA passes an absent n_im
+            CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
+                                                         rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
          ELSE
             CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
             DO ispin = 1, rtbse_env%n_spin
