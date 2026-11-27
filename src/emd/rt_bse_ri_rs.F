@@ -121,7 +121,8 @@ CONTAINS
 !> \brief Build W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q (statically screened W on the grid).
 !>        Needed by RT-BSE RI-RS SEX. Reuses rtbse_env%bs_env%fm_W_MIC_freq_zero, which must
 !>        already hold M^-1 W^c(ω=0) M^-1, kept for an RT-BSE run by the GW variants of
-!>        PROPERTIES%BANDSTRUCTURE%GW that build it; the static COHSEX does not.
+!>        PROPERTIES%BANDSTRUCTURE%GW that build it; the static COHSEX does not, and the caller
+!>        initialize_sex_selfenergy refuses a run without it.
 !>        W^0 enters only through the Hadamard ρ^grid ∘ W^0 -- its elements are needed, so it is
 !>        the one persistent grid×grid object of the kernel layer.
 !>        RTBSE%CUTOFF_RADIUS_W0 > 0 keeps only block pairs whose grid centroids lie within that
@@ -148,14 +149,6 @@ CONTAINS
       IF (rtbse_env%W0_grid_built) THEN
          CALL timestop(handle)
          RETURN
-      END IF
-
-      ! only some GW variants keep W(omega=0); the static COHSEX, which does not, is refused before SCF
-      IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
-                       "interaction W(omega=0), which the GW variant selected in "// &
-                       "PROPERTIES%BANDSTRUCTURE%GW did not build")
       END IF
 
       CALL ensure_ri_rs_representation(qs_env, rtbse_env%bs_env)

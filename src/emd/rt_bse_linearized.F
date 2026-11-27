@@ -851,6 +851,17 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! W(omega=0) feeds the RI-RS W^0 grid and the AO-RI W of a GW reference; only some GW variants
+      ! keep it, and the static COHSEX, which does not, is refused before SCF
+      IF (rtbse_env%rirs_kernel .OR. rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
+         IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
+                          "interaction W(omega=0), which the GW variant selected in "// &
+                          "PROPERTIES%BANDSTRUCTURE%GW did not build")
+         END IF
+      END IF
+
       ! Make sure the RI-RS W0_grid kernel is available if we need it for SEX.
       IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
@@ -858,13 +869,6 @@ CONTAINS
       ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. rtbse_env%rirs_kernel) THEN
          IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-            ! only some GW variants keep W(omega=0); the static COHSEX, which does not, is refused before SCF
-            IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
-                             "interaction W(omega=0), which the GW variant selected in "// &
-                             "PROPERTIES%BANDSTRUCTURE%GW did not build")
-            END IF
             ! In a non-HF calculation, copy the actual correlation part of the interaction
             CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, rtbse_env%w_dbcsr)
          ELSE
