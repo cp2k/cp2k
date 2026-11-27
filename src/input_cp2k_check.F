@@ -241,8 +241,8 @@ CONTAINS
    END SUBROUTINE check_properties_bse
 
 ! **************************************************************************************************
-!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA on the full
-!>        RT-BSE; on the linearized one a DFT%EFIELD, a nonzero
+!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA or an open-shell
+!>        (UKS or ROKS) run on the full RT-BSE; on the linearized one a DFT%EFIELD, a nonzero
 !>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
 !>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, CUTOFF_RADIUS_W0
 !>        with the RI-RS kernel on a periodic cell, and the static COHSEX of
@@ -288,6 +288,15 @@ CONTAINS
                           "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
                           "propagates without the Tamm-Dancoff approximation")
          END IF
+         ! the full RT-BSE propagator is implemented and tested for closed shells only
+         CALL section_vals_val_get(dft_sec, "UKS", l_val=uks)
+         CALL section_vals_val_get(dft_sec, "ROKS", l_val=roks)
+         IF (rtp_method == rtp_method_bse .AND. (uks .OR. roks) .AND. .NOT. linearized_keyword) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "DFT%UKS and DFT%ROKS require "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
+                          "is implemented and tested for closed shells only")
+         END IF
       END IF
       IF (.NOT. linearized) THEN
          CALL timestop(handle)
@@ -318,8 +327,6 @@ CONTAINS
       END IF
       ! the shift takes its gap from one minimum and maximum over both spins
       CALL section_vals_val_get(rtp_sec, "RTBSE%TDA_SHIFT_TO_FIRST_PEAK", l_val=tda_shift)
-      CALL section_vals_val_get(dft_sec, "UKS", l_val=uks)
-      CALL section_vals_val_get(dft_sec, "ROKS", l_val=roks)
       IF (tda .AND. tda_shift .AND. (uks .OR. roks)) THEN
          CALL cp_abort(__LOCATION__, &
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK is not implemented for an "// &
