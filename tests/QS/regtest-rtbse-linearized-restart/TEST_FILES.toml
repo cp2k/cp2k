@@ -19,7 +19,7 @@
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.559},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 1.8076006785},
   {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 20},
-  {matcher = "NO_TEXT", text = "RESTART.trace:"}
+  {matcher = "TEXT", present = false, text = "RESTART.trace:"}
 ]
 "h2_linrtbse_abba_restart.inp"                                = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 16.8474},
@@ -100,6 +100,6 @@
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2585},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.559},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486733786},
-  {matcher = "NO_TEXT", text = "delta kick NOT applied"}
+  {matcher = "TEXT", present = false, text = "delta kick NOT applied"}
 ]
 #EOF

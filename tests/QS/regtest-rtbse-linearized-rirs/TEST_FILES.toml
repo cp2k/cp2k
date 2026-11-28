@@ -86,5 +86,5 @@
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.258},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.5585},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486545023},
-  {matcher = "NO_TEXT", text = "RTBSE| Approximate size of the 3c integrals"}
+  {matcher = "TEXT", present = false, text = "RTBSE| Approximate size of the 3c integrals"}
 ]
