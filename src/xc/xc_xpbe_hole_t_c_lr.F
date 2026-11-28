@@ -409,7 +409,7 @@ CONTAINS
       DO ip = 1, npoints
          my_rho = MAX(2.0_dp*rho(ip), 0.0_dp)
          IF (my_rho > epsilon_rho) THEN
-            my_ndrho = MAX(2.0_dp*norm_drho(ip), 0.0_dp)
+            my_ndrho = MAX(2.0_dp*norm_drho(ip), EPSILON(0.0_dp)*1.e4_dp)
 
             ! *** Do some precalculation in order to catch the correct branch afterwards
             sscale = 1.0_dp

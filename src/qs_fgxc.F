@@ -484,7 +484,7 @@ CONTAINS
       CALL xc_rho_set_update(rho1_set, rho1_r, rho1_g, tau1_r, needs, &
                              section_get_ival(xc_section, "XC_GRID%XC_DERIV"), &
                              section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO"), &
-                             pw_pool, spinflip=do_sf)
+                             pw_pool, spinflip=do_sf, ground_state_rho_set=rho0_set)
 
       ! Calculate exchange correlation kernel
       ! Needs

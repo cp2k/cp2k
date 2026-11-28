@@ -9,7 +9,7 @@
   {matcher = "N_special_kpoints", tol = 0.0, ref = 2}
 ]
 "RPA_kpoints_H2O_batched.inp"         = [{matcher = "M011", tol = 5e-07, ref = -17.383890113270212}]
-"Cubic_RPA_H2O_admm.inp"              = [{matcher = "M011", tol = 1e-08, ref = -17.147065793237985}]
+"Cubic_RPA_H2O_admm.inp"              = [{matcher = "M011", tol = 1e-08, ref = -17.147070733858808}]
 "Cubic_RPA_CH3_ri-hfx.inp"            = [{matcher = "M011", tol = 2e-08, ref = -7.414775787676669}]
 "Cubic_RPA_H2O_ri-hfx.inp"            = [{matcher = "M011", tol = 1e-08, ref = -17.159865017693086}]
 #EOF

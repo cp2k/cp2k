@@ -15,6 +15,6 @@
 "h2o_f09.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.21975280565217}]
 "h2o_f10.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.02954820220558}]
 "h2o_f10b.inp"           = [{matcher = "E_total", tol = 1.0E-11, ref = -17.08503577625986}]
-"h2o_tddfpt_newtonx.inp" = [{matcher = "E_total", tol = 1.0E-11, ref = -17.22207883865284}]
+"h2o_tddfpt_newtonx.inp" = [{matcher = "E_total", tol = 1.0E-11, ref = -17.22207696218184}]
 "h2o_statefollow.inp"    = [{matcher = "E_total", tol = 1.0E-11, ref = -17.23201551909958}]
 #EOF

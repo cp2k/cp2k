@@ -188,10 +188,10 @@ CONTAINS
          gamma_cab = 0.006_dp, gamma_css = 0.200_dp, gamma_xss = 0.004_dp
 
       INTEGER                                            :: ii
-      REAL(KIND=dp) :: cx_vwn_e, cx_vwn_v, dgcabddrho, dgcabdrho, dgcabds, dgcssddrho, dgcssdrho, &
-         dgcssds, dgdrs, dgxssddrho, dgxssdrho, dgxssds, drho, drhos, drsdrho, ecab, ecss, exss, &
-         g, gcab, gcss, gs2, gxss, my_rho, p, q, rho13, rho43, rhos, rhos13, rhos43, rs, rs12, &
-         rsfac, s, s2, two13, u, vcab, vcss, vxss, x, y
+      REAL(KIND=dp) :: cx_vwn_e, cx_vwn_v, dgcabddrho, dgcabdrho, dgcabds, dgcabdu, dgcssddrho, &
+         dgcssdrho, dgcssds, dgcssdu, dgdrs, dgxssddrho, dgxssdrho, dgxssds, dgxssdu, drho, drhos, &
+         drsdrho, ecab, ecss, exss, g, gcab, gcss, gs2, gxss, my_rho, p, q, rho13, rho43, rhos, &
+         rhos13, rhos43, rs, rs12, rsfac, s, s2, two13, u, vcab, vcss, vxss, x, y
       REAL(KIND=dp), DIMENSION(0:4)                      :: ccab, ccss, cxss
 
       cx_vwn_e = -0.75_dp*(3.0_dp/pi)**f13
@@ -294,8 +294,8 @@ CONTAINS
 !$OMP     PARALLEL DO DEFAULT(NONE) SHARED(rho,norm_drho,cxss,ccss,&
 !$OMP             ccab,cx_vwn_e, cx_vwn_v, rsfac, two13,epsilon_rho,npoints, &
 !$OMP             e_0,e_rho,e_ndrho)&
-!$OMP           PRIVATE(ii, dgcabddrho, dgcabdrho, dgcabds, dgcssddrho, &
-!$OMP             dgcssdrho, dgcssds, dgdrs, dgxssddrho, dgxssdrho, dgxssds,&
+!$OMP           PRIVATE(ii, dgcabddrho, dgcabdrho, dgcabds, dgcabdu, dgcssddrho, &
+!$OMP             dgcssdrho, dgcssds, dgcssdu, dgdrs, dgxssddrho, dgxssdrho, dgxssds, dgxssdu,&
 !$OMP             drhos, drsdrho, ecab, ecss, exss, g, gcab, gcss, gs2, &
 !$OMP             gxss, p, q, rho13, rho43, rhos, rhos13, rhos43, rs, rs12,&
 !$OMP             s, s2, u, vcab, vcss, vxss, x, y, my_rho, drho)
@@ -360,7 +360,9 @@ CONTAINS
             s = drhos/rhos43
             s2 = s*s
             x = -f83/my_rho
-            y = 2.0_dp/(drho*drho)
+            ! y = 2 s^2/|nabla rho|^2, written without the gradient, so that the derivatives with respect to
+            ! |nabla rho| stay finite where the gradient is zero
+            y = 0.5_dp/(rhos43*rhos43)
 
             !     *** g_x(rho_sigma,rho_sigma) ***
 
@@ -368,10 +370,10 @@ CONTAINS
             q = 1.0_dp/(1.0_dp + gs2)
             u = gs2*q
             gxss = cxss(0) + (cxss(1) + (cxss(2) + (cxss(3) + cxss(4)*u)*u)*u)*u
-            dgxssds = q*(cxss(1) + (2.0_dp*cxss(2) + (3.0_dp*cxss(3) + &
-                                                      4.0_dp*cxss(4)*u)*u)*u)*u
+            dgxssdu = cxss(1) + (2.0_dp*cxss(2) + (3.0_dp*cxss(3) + 4.0_dp*cxss(4)*u)*u)*u
+            dgxssds = q*u*dgxssdu
             dgxssdrho = x*dgxssds
-            dgxssddrho = y*dgxssds
+            dgxssddrho = y*gamma_xss*q*q*dgxssdu
 
             !     *** g_c(rho_sigma,rho_sigma) ***
 
@@ -379,10 +381,10 @@ CONTAINS
             q = 1.0_dp/(1.0_dp + gs2)
             u = gs2*q
             gcss = ccss(0) + (ccss(1) + (ccss(2) + (ccss(3) + ccss(4)*u)*u)*u)*u
-            dgcssds = q*(ccss(1) + (2.0_dp*ccss(2) + (3.0_dp*ccss(3) + &
-                                                      4.0_dp*ccss(4)*u)*u)*u)*u
+            dgcssdu = ccss(1) + (2.0_dp*ccss(2) + (3.0_dp*ccss(3) + 4.0_dp*ccss(4)*u)*u)*u
+            dgcssds = q*u*dgcssdu
             dgcssdrho = x*dgcssds
-            dgcssddrho = y*dgcssds
+            dgcssddrho = y*gamma_css*q*q*dgcssdu
 
             !     *** g_c(rho_alpha,rho_beta) ***
 
@@ -390,10 +392,10 @@ CONTAINS
             q = 1.0_dp/(1.0_dp + gs2)
             u = gs2*q
             gcab = ccab(0) + (ccab(1) + (ccab(2) + (ccab(3) + ccab(4)*u)*u)*u)*u
-            dgcabds = q*(ccab(1) + (2.0_dp*ccab(2) + (3.0_dp*ccab(3) + &
-                                                      4.0_dp*ccab(4)*u)*u)*u)*u
+            dgcabdu = ccab(1) + (2.0_dp*ccab(2) + (3.0_dp*ccab(3) + 4.0_dp*ccab(4)*u)*u)*u
+            dgcabds = q*u*dgcabdu
             dgcabdrho = x*dgcabds
-            dgcabddrho = y*dgcabds
+            dgcabddrho = y*gamma_cab*q*q*dgcabdu
 
             !     *** Finally collect all contributions ***
 

@@ -11,7 +11,7 @@
 # PBE - PBE
 "N2_t04.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.919507649230656}]
 # NONE - PBE 
-"N2_t05.inp"  = [{matcher = "M011", tol = 5e-11, ref = -19.921963323828781}]
+"N2_t05.inp"  = [{matcher = "M011", tol = 5e-11, ref = -19.921961217116298}]
 # PBE0 - PADE 
 "N2_t06.inp"  = [{matcher = "M011", tol = 5e-11, ref = -19.812023408522769}]
 # PADE - PADE w/ Harris basis
