@@ -368,7 +368,10 @@ CONTAINS
          keyword, __LOCATION__, name="CUTOFF_ATOMIC_CLUSTER", &
          description="Radius of the atom-centred cluster used to optimize the grid points. "// &
          "All atoms within this distance of the centre atom are included. "// &
-         "A negative value selects 1.4 times the distance to the nearest neighbouring atom.", &
+         "A negative value selects the automatic cluster: the centre atom and its whole first shell "// &
+         "of nearest neighbours; further whole shells of equidistant atoms within 1.4 times the "// &
+         "nearest-neighbour distance are added in order of distance as long as the cluster has at "// &
+         "most 8 atoms, centre atom included.", &
          usage="CUTOFF_ATOMIC_CLUSTER -1", type_of_var=real_t, &
          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
          unit_str="angstrom")
