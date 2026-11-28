@@ -176,7 +176,7 @@ if [[ ! -f "${SPACK_BUILD_PATH}/BUILD_DEPENDENCIES_COMPLETED" ]]; then
     sed -E \
       -e "0,/~cuda/s//+cuda cuda_arch=${CUDA_SM_CODE}/" \
       -e 's/"~cuda\s+~gpu_direct"/"\+cuda ~gpu_direct"/' \
-      -e '/\s*#\s*-\s+"fabrics=efa,ucx"/ s/#/ /' \
+      -e '/\s*#\s*-\s+"fabrics=ucx"/ s/#/ /' \
       -e "/^[[:space:]]+libxc:/{n; n; s/- \"~cuda\"/- \"+cuda cuda_arch=${CUDA_SM_CODE}\"/}" \
       -i "${CP2K_CONFIG_FILE}"
     # Building libfabric with CUDA causes problems
