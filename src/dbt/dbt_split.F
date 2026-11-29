@@ -253,7 +253,7 @@ CONTAINS
                                  CALL dbt_put_block(tensor_out, bi_split(1:${ndim}$), &
                                                     blk_shape, &
                                                     block_${ndim}$d( &
-                                      ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in RANGE(1, ndim+1)])}$))
+                                      ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in range(1, ndim+1)])}$))
 
                                  #:for idim in range(1,ndim+1)
                                     END DO
@@ -459,12 +459,12 @@ CONTAINS
                                           inblock_offset(${idim}$) = inblock_offset_${idim}$(iblk_${idim}$)
                                        #:endfor
 
-                            CALL dbt_get_block(tensor_split_in, [${", ".join(["iblk_"+str(idim) for idim in RANGE(1, ndim+1)])}$], &
+                            CALL dbt_get_block(tensor_split_in, [${", ".join(["iblk_"+str(idim) for idim in range(1, ndim+1)])}$], &
                                                           block_split_${ndim}$d, found)
                                        IF (found) THEN
                                           blk_shape(1:${ndim}$) = SHAPE(block_split_${ndim}$d)
                                           block_${ndim}$d( &
-                     ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in RANGE(1, ndim+1)])}$) = &
+                     ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in range(1, ndim+1)])}$) = &
                                              block_split_${ndim}$d
                                        END IF
 
@@ -686,10 +686,10 @@ CONTAINS
                                     IF (ndims_tensor(tensor_in) == ${ndim}$) THEN
                                        CALL dbt_get_block(tensor_in, blk_index, block_${ndim}$d, found)
 
-                             ALLOCATE (block_put_${ndim}$d(${", ".join(["blk_size("+str(idim)+")" for idim in RANGE(1, ndim+1)])}$))
+                             ALLOCATE (block_put_${ndim}$d(${", ".join(["blk_size("+str(idim)+")" for idim in range(1, ndim+1)])}$))
                                        block_put_${ndim}$d = 0.0_dp
-   block_put_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in RANGE(1, ndim+1)])}$) = &
-           block_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in RANGE(1, ndim+1)])}$)
+   block_put_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in range(1, ndim+1)])}$) = &
+           block_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in range(1, ndim+1)])}$)
                                        CALL dbt_put_block(tensor_out, blk_index, blk_size, block_put_${ndim}$d)
                                        DEALLOCATE (block_${ndim}$d)
                                        DEALLOCATE (block_put_${ndim}$d)

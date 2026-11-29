@@ -2333,14 +2333,14 @@ CONTAINS
       hessian = 0.0_dp
       #:for descs, arr, idx in mgga_deriv_1
          #:set a = mgga_vars.index(descs[0]) + 1
-         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) THEN
+         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
             gradient(${a}$) = w%${arr}$(${idx}$, point)
          END IF
       #:endfor
       IF (grad_deriv >= 2) THEN
          #:for descs, arr, idx in mgga_deriv_2
             #:set a,b = [mgga_vars.index(d)+1 for d in descs]
-            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) THEN
+            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
                hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
             END IF
             hessian(${b}$, ${a}$) = hessian(${a}$, ${b}$)
@@ -2350,7 +2350,7 @@ CONTAINS
       IF (grad_deriv >= 3) THEN
          #:for descs, arr, idx in mgga_deriv_3
             #:set a,b,c = [mgga_vars.index(d)+1 for d in descs]
-            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) THEN
+            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
                third_ratio = (2.0_dp*(dn(${a}$)*dm(${b}$)*dm(${c}$) + &
                                       dn(${b}$)*dm(${a}$)*dm(${c}$) + dn(${c}$)*dm(${a}$)*dm(${b}$)) - &
                               6.0_dp*ratio*dm(${a}$)*dm(${b}$)*dm(${c}$))/m**3
@@ -2367,7 +2367,7 @@ CONTAINS
       IF (grad_deriv >= 2) THEN
          #:for descs, arr, idx in mgga_deriv_2
             #:set a,b = [mgga_vars.index(d)+1 for d in descs]
-            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) w%${arr}$(${idx}$, point) = &
+            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$(${idx}$, point) = &
                ratio*diagonal(${a}$)*diagonal(${b}$)*hessian(${a}$, ${b}$) + &
                first_ratio(${a}$)*diagonal(${b}$)*gradient(${b}$) + &
                first_ratio(${b}$)*diagonal(${a}$)*gradient(${a}$) + second_ratio(${a}$, ${b}$)*functional
@@ -2376,7 +2376,7 @@ CONTAINS
       END IF
       #:for descs, arr, idx in mgga_deriv_1
          #:set a = mgga_vars.index(descs[0])+1
-         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) w%${arr}$(${idx}$, point) = &
+         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$(${idx}$, point) = &
             ratio*diagonal(${a}$)*gradient(${a}$) + first_ratio(${a}$)*functional
 
       #:endfor

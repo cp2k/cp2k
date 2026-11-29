@@ -1014,7 +1014,7 @@ CONTAINS
 #endif
       END FUNCTION mp_${type}$_op_neq
 
-      ELEMENTAL #{IF TYPE=="comm"}#IMPURE #{endif}#SUBROUTINE mp_${type}$_type_set_handle(this, handle #{IF TYPE=="comm"}#, ndims#{endif}#)
+      ELEMENTAL #{if type=="comm"}#IMPURE #{endif}#SUBROUTINE mp_${type}$_type_set_handle(this, handle #{if type=="comm"}#, ndims#{endif}#)
       CLASS(mp_${type}$_type), INTENT(INOUT) :: this
       INTEGER, INTENT(IN) :: handle
       #:if type=="comm"

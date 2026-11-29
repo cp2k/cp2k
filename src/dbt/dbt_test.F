@@ -549,7 +549,7 @@ CONTAINS
                      blk_start(idim) = blk_offset(idim)
                      blk_end(idim) = blk_offset(idim) + blk_size(idim) - 1
                   END DO
-                  array(${", ".join(["blk_start("+str(idim)+"):blk_end("+str(idim)+")" for idim in RANGE(1, ndim + 1)])}$) = &
+                  array(${", ".join(["blk_start("+str(idim)+"):blk_end("+str(idim)+")" for idim in range(1, ndim + 1)])}$) = &
                      block(${shape_colon(ndim)}$)
 
                   DEALLOCATE (block)
@@ -707,8 +707,8 @@ CONTAINS
                         CALL dist_sparse_tensor_to_repl_dense_array(tensor_${i}$, array_${i}$_${ndim}$d_full)
                         CALL allocate_any(array_${i}$_${ndim}$d, shape_spec=SHAPE(array_${i}$_${ndim}$d_full))
                         array_${i}$_${ndim}$d = 0.0_dp
-         array_${i}$_${ndim}$d(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in RANGE(1, ndim+1)])}$) = &
-         array_${i}$_${ndim}$d_full(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in RANGE(1, ndim+1)])}$)
+         array_${i}$_${ndim}$d(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in range(1, ndim+1)])}$) = &
+         array_${i}$_${ndim}$d_full(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in range(1, ndim+1)])}$)
                      #:else
                         CALL dist_sparse_tensor_to_repl_dense_array(tensor_${i}$, array_${i}$_${ndim}$d)
                      #:endif

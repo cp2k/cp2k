@@ -992,10 +992,10 @@ CONTAINS
                   #:if l_tot_max > 0
                      REAL(KIND=dp)                                      :: c1, c2, c3
                   #:endif
-                  REAL(KIND=dp) :: ${", ".join(["S_R_t_{}".FORMAT(t) for t in RANGE(0,l_tot_max+1)])}$
-                  REAL(KIND=dp) :: ${", ".join(["S_R_t2_{}".FORMAT(t) for t in RANGE(0,l_tot_max+1)])}$
-  REAL(KIND=dp) :: ${", ".join([", ".join(["h_to_c_{}_{}".FORMAT(l1,l2) for l1 in RANGE(0,l2+1)]) for l2 in RANGE(0,l_tot_max+1)])}$
-      REAL(KIND=dp) :: ${", ".join([", ".join([", ".join(["E_{}_{}_{}".FORMAT(t,l,m) for t in RANGE(0,l+m+1)]) for l in RANGE(0,l_max+1)]) for m in RANGE(0,m_max+1)])}$
+                  REAL(KIND=dp) :: ${", ".join(["S_R_t_{}".format(t) for t in range(0,l_tot_max+1)])}$
+                  REAL(KIND=dp) :: ${", ".join(["S_R_t2_{}".format(t) for t in range(0,l_tot_max+1)])}$
+  REAL(KIND=dp) :: ${", ".join([", ".join(["h_to_c_{}_{}".format(l1,l2) for l1 in range(0,l2+1)]) for l2 in range(0,l_tot_max+1)])}$
+      REAL(KIND=dp) :: ${", ".join([", ".join([", ".join(["E_{}_{}_{}".format(t,l,m) for t in range(0,l+m+1)]) for l in range(0,l_max+1)]) for m in range(0,m_max+1)])}$
 
                   #:if prop_exp
                      REAL(KIND=dp) :: exp2_2RdR, exp_dRsq, exp_2dRsq !exp_E_dRsq, exp_E_2dRsq, exp_E_2RdR, exp_E_Rsq

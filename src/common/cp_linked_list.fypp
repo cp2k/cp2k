@@ -135,7 +135,7 @@
 ! transorms the list in array
       INTERFACE cp_to_array
          #:for nametype in nametype1
-            module procedure cp_sll_${nametype}$_to_array
+            MODULE PROCEDURE cp_sll_${nametype}$_to_array
          #:endfor
       END INTERFACE
 
@@ -327,7 +327,7 @@
 !>      slow (O(n))
 ! **************************************************************************************************
          FUNCTION cp_sll_${nametype1[i]}$_get_length(sll) RESULT(res)
-            TYPE(cp_sll_${nametype1[i]}$_type), pointer :: sll
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
             INTEGER ::res
 
             TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: iterator
@@ -426,7 +426,7 @@
 
             IF (ASSOCIATED(iterator)) THEN
                res = .TRUE.
-               if (present(el_att)) el_att ${eq[i]}$iterator%first_el
+               IF (PRESENT(el_att)) el_att ${eq[i]}$iterator%first_el
                iterator => iterator%rest
             ELSE
                res = .FALSE.

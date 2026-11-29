@@ -106,26 +106,15 @@ LINE_PARTS_RE = re.compile(
 
 def upcaseStringKeywords(line):
     """Upcases the fortran keywords, operators and intrinsic routines
-    in line, leaving fypp directive lines and inline fypp code unchanged"""
-    if normalizeFortranFile.FYPP_RE.match(line):
-        return line
+    in line"""
     res = ""
     start = 0
     while start < len(line):
         m = LINE_PARTS_RE.match(line[start:])
-        if not m:
+        if not m or m.end() == 0:
             raise SyntaxError("Syntax error, open string")
-        commands = m.group("commands")
-        fortran_end = 0
-        for fypp in normalizeFortranFile.FYPP_RE.finditer(commands):
-            res += TO_UPCASE_RE.sub(
-                lambda match: match.group("toUpcase").upper(),
-                commands[fortran_end : fypp.start()],
-            )
-            res += fypp.group()
-            fortran_end = fypp.end()
         res = res + TO_UPCASE_RE.sub(
-            lambda match: match.group("toUpcase").upper(), commands[fortran_end:]
+            lambda match: match.group("toUpcase").upper(), m.group("commands")
         )
         if m.group("comment"):
             res = res + m.group("comment")
@@ -136,9 +125,20 @@ def upcaseStringKeywords(line):
 
 
 def upcaseKeywords(infile, outfile, upcase_omp):
-    """Writes infile to outfile with all the fortran keywords upcased"""
+    """Writes infile to outfile with all the fortran keywords upcased,
+    leaving preprocessor lines and inline fypp code unchanged"""
 
     for line in infile:
+        if line.lstrip().startswith("#") or (
+            normalizeFortranFile.FYPP_DIRECTIVE_RE.match(line)
+        ):
+            outfile.write(line)
+            continue
+
+        # inline fypp code is Python and may contain quotes: hide it first
+        fypp_inline_code = normalizeFortranFile.FYPP_INLINE_RE.findall(line)
+        line = normalizeFortranFile.FYPP_INLINE_RE.sub("\0", line)
+
         line = upcaseStringKeywords(line)
 
         if upcase_omp and normalizeFortranFile.OMP_DIR_RE.match(line):
@@ -146,6 +146,8 @@ def upcaseKeywords(infile, outfile, upcase_omp):
                 lambda match: match.group("toUpcase").upper(), line
             )
 
+        for code in fypp_inline_code:
+            line = line.replace("\0", code, 1)
         outfile.write(line)
 
 

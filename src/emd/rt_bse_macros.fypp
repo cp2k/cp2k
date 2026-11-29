@@ -15,7 +15,7 @@
 
    #:def SPIN_DO(i, re, im, nspin)
       DO ${i}$ = 1, ${nspin}$
-      ${re}$ = 2*${i}$-1
+      ${re}$ = 2*${i}$ - 1
       ${im}$ = 2*${i}$
    #:enddef
 

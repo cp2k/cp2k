@@ -120,7 +120,7 @@
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
-         DO i = 1, size(hash_map%buckets)
+         DO i = 1, SIZE(hash_map%buckets)
             item => hash_map%buckets(i)%p
             DO WHILE (ASSOCIATED(item))
                prev_item => item
@@ -161,13 +161,13 @@
 ! **************************************************************************************************
       RECURSIVE SUBROUTINE ${prefix}$_set_hashed(hash_map, key, value, hash)
          TYPE(${prefix}$_type), INTENT(inout)               :: hash_map
-         ${key_type}$, intent(in)                              :: key
-         ${value_type}$, intent(in)                              :: value
-         INTEGER(KIND=int_8), intent(in)                         :: hash
+         ${key_type}$, INTENT(in)                              :: key
+         ${value_type}$, INTENT(in)                              :: value
+         INTEGER(KIND=int_8), INTENT(in)                         :: hash
          TYPE(private_item_type), POINTER                        :: item, new_item
          INTEGER(KIND=int_8)                                     :: idx
 
-         idx = MOD(hash, INT(size(hash_map%buckets), KIND=int_8)) + 1
+         idx = MOD(hash, INT(SIZE(hash_map%buckets), KIND=int_8)) + 1
 
          ! if already in hash map just update its value
          item => hash_map%buckets(idx)%p
@@ -182,13 +182,13 @@
          END DO
 
          ! check load-factor
-         IF (4*hash_map%size > 3*size(hash_map%buckets)) THEN ! load-factor > 75%
-            call ${prefix}$_change_capacity(hash_map, 2*size(hash_map%buckets)) !double capacity
-            idx = MOD(hash, INT(size(hash_map%buckets), KIND=int_8)) + 1
+         IF (4*hash_map%size > 3*SIZE(hash_map%buckets)) THEN ! load-factor > 75%
+            CALL ${prefix}$_change_capacity(hash_map, 2*SIZE(hash_map%buckets)) !double capacity
+            idx = MOD(hash, INT(SIZE(hash_map%buckets), KIND=int_8)) + 1
          END IF
 
          ! create a new item
-         allocate (new_item)
+         ALLOCATE (new_item)
          new_item%hash = hash
          new_item%key ${key_assign}$key
          new_item%value ${value_assign}$value
@@ -213,7 +213,7 @@
          new_cap = new_capacity
          ! pre checks
          IF (new_cap > HUGE(i)) THEN
-            IF (size(hash_map%buckets) == HUGE(i)) RETURN ! reached maximum - stay there.
+            IF (SIZE(hash_map%buckets) == HUGE(i)) RETURN ! reached maximum - stay there.
             new_cap = HUGE(i) ! grow as far as possible
          END IF
          CPASSERT(new_cap >= 1)
@@ -223,7 +223,7 @@
          old_buckets => hash_map%buckets
          ALLOCATE (hash_map%buckets(new_capacity))
          hash_map%size = 0
-         DO i = 1, size(old_buckets)
+         DO i = 1, SIZE(old_buckets)
             item => old_buckets(i)%p
             DO WHILE (ASSOCIATED(item))
                CALL ${prefix}$_set_hashed(hash_map, item%key, item%value, item%hash)
@@ -259,7 +259,7 @@
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
          hash = ${prefix}$_hash_function(key)
-         idx = MOD(hash, INT(size(hash_map%buckets), KIND=int_8)) + 1
+         idx = MOD(hash, INT(SIZE(hash_map%buckets), KIND=int_8)) + 1
 
          item => hash_map%buckets(idx)%p
          DO WHILE (ASSOCIATED(item))
@@ -296,7 +296,7 @@
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
          hash = ${prefix}$_hash_function(key)
-         idx = MOD(hash, INT(size(hash_map%buckets), KIND=int_8)) + 1
+         idx = MOD(hash, INT(SIZE(hash_map%buckets), KIND=int_8)) + 1
 
          item => hash_map%buckets(idx)%p
          prev_item => Null()
@@ -354,14 +354,14 @@
          IF (hash_map%size == 0) RETURN
 
          hash = ${prefix}$_hash_function(key)
-         idx = MOD(hash, INT(size(hash_map%buckets), KIND=int_8)) + 1
+         idx = MOD(hash, INT(SIZE(hash_map%buckets), KIND=int_8)) + 1
 
          item => hash_map%buckets(idx)%p
          DO WHILE (ASSOCIATED(item))
             IF (item%hash == hash) THEN
                IF (${prefix}$_keys_equal(item%key, key)) THEN
                   res = .TRUE.
-                  return
+                  RETURN
                END IF
             END IF
             item => item%next
@@ -387,7 +387,7 @@
 
          ALLOCATE (items(hash_map%size))
          j = 1
-         DO i = 1, size(hash_map%buckets)
+         DO i = 1, SIZE(hash_map%buckets)
             item => hash_map%buckets(i)%p
             DO WHILE (ASSOCIATED(item))
                items(j)%key ${key_assign}$item%key
@@ -419,7 +419,7 @@
          CPASSERT(ASSOCIATED(from_hash_map%buckets))
 
          from_items => ${prefix}$_items(from_hash_map)
-         DO i = 1, size(from_items)
+         DO i = 1, SIZE(from_items)
             CALL ${prefix}$_set(hash_map, from_items(i)%key, from_items(i)%value)
          END DO
          DEALLOCATE (from_items)

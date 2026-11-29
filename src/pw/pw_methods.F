@@ -546,7 +546,7 @@ CONTAINS
 !$OMP             PRIVATE(gpt) &
 !$OMP             SHARED(c_1d, pw, scale)
                      DO gpt = 1, ngpts
-                        c_1d(g_hatmap(gpt, 2) + 1) = scale*#{IF kind[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, "c3d")}$)
+                        c_1d(g_hatmap(gpt, 2) + 1) = scale*#{if kind[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, "c3d")}$)
                      END DO
 !$OMP END PARALLEL DO
                   ELSE
@@ -554,7 +554,7 @@ CONTAINS
 !$OMP             PRIVATE(gpt) &
 !$OMP             SHARED(c_1d, pw)
                      DO gpt = 1, ngpts
-                        c_1d(g_hatmap(gpt, 2) + 1) = #{IF kind[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, "c3d")}$)
+                        c_1d(g_hatmap(gpt, 2) + 1) = #{if kind[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, "c3d")}$)
                      END DO
 !$OMP END PARALLEL DO
                   END IF
@@ -1604,13 +1604,13 @@ CONTAINS
                                  IF (PRESENT(scale)) THEN
 !$OMP PARALLEL DO PRIVATE(gpt) DEFAULT(NONE) SHARED(c_1d, pw, scale)
                                     DO gpt = 1, ngpts
-                                       c_1d(g_hatmap(gpt, 2) + 1) = scale*#{IF kind[0]=="c" and kind2[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, kind2)}$)
+                                       c_1d(g_hatmap(gpt, 2) + 1) = scale*#{if kind[0]=="c" and kind2[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, kind2)}$)
                                     END DO
 !$OMP END PARALLEL DO
                                  ELSE
 !$OMP PARALLEL DO PRIVATE(gpt) DEFAULT(NONE) SHARED(c_1d, pw)
                                     DO gpt = 1, ngpts
-                                       c_1d(g_hatmap(gpt, 2) + 1) = #{IF kind[0]=="c" and kind2[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, kind2)}$)
+                                       c_1d(g_hatmap(gpt, 2) + 1) = #{if kind[0]=="c" and kind2[0]=="c"}#CONJG#{endif}#(${type2type("pw%array(gpt)", kind, kind2)}$)
                                     END DO
 !$OMP END PARALLEL DO
                                  END IF

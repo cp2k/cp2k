@@ -414,13 +414,13 @@ CONTAINS
                NULLIFY (${var_long_pw}$)
                ALLOCATE (${var_long_pw}$)
                #:endif
-               CALL xc_rho_set_recover_pw_low(${var_long_pw}$, rho_set%${var_long_rho}$, pw_grid, pw_pool#{IF variable =="drho"}#, rho_set%drhoa(i)%array, rho_set%drhob(i)%array#{endif}#)
+               CALL xc_rho_set_recover_pw_low(${var_long_pw}$, rho_set%${var_long_rho}$, pw_grid, pw_pool#{if variable =="drho"}#, rho_set%drhoa(i)%array, rho_set%drhob(i)%array#{endif}#)
                #:if not variable.startswith("drho")
                   NULLIFY (rho_set%${var_long_rho}$)
                #:else
                   END DO
                #:endif
-               owns_data = #{IF variable =="drho"}#.TRUE.#{else}#rho_set%owns%${var_cflags}$#{endif}#
+               owns_data = #{if variable =="drho"}#.TRUE.#{else}#rho_set%owns%${var_cflags}$#{endif}#
             END IF
             #:enddef
          #:endmute

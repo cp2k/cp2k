@@ -214,7 +214,7 @@ CONTAINS
 
          build_funptr = C_NULL_FUNPTR
          IF (ALL(angular_momenta >= LBOUND(kernels)) .AND. ALL(angular_momenta <= UBOUND(kernels))) THEN
-            build_funptr = kernels(${", ".join("angular_momenta(" + str(i) + ")" for i in RANGE(1, rank + 1))}$)
+            build_funptr = kernels(${", ".join("angular_momenta(" + str(i) + ")" for i in range(1, rank + 1))}$)
          END IF
          IF (.NOT. C_ASSOCIATED(build_funptr)) THEN
             WRITE (error_msg, '(A,${rank}$(I0,1X))') &
