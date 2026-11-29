@@ -1560,7 +1560,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'resolve_grid_panels'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'resolve_grid_panels'
       REAL(KIND=dp), PARAMETER                           :: budget_fraction = 0.8_dp, &
                                                             min_mem_GB = 1.0E-3_dp
 

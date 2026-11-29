@@ -73,7 +73,8 @@ CONTAINS
       TYPE(cdft_point_context_type), INTENT(OUT)         :: context
       LOGICAL, INTENT(IN), OPTIONAL                      :: calculate_derivatives
 
-      INTEGER                                            :: atom, iatom, igroup, ikind, jatom, natom
+      INTEGER                                            :: atom, iatom, igroup, ikind, jatom, &
+                                                            natom
       REAL(KIND=dp)                                      :: chi, ircov, jrcov, uij
       REAL(KIND=dp), DIMENSION(3)                        :: pair_vector
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii, radii_list

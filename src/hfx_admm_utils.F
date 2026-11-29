@@ -1482,7 +1482,7 @@ CONTAINS
 
       LOGICAL, PARAMETER                                 :: debug_functional = .FALSE.
 #if defined (__LIBXC)
-      REAL(KIND=dp), PARAMETER                           :: x_factor_c = 0.930525736349100025_dp
+      REAL(KIND=dp), PARAMETER :: x_factor_c = 0.930525736349100025_dp
 #endif
 
       CHARACTER(LEN=20)                                  :: name_x_func

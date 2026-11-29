@@ -110,7 +110,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: diag
 
 #if defined(__parallel)
-      INTEGER                                            :: myprow, nprow, npcol, nrow_local, nrow_block, irow_local
+      INTEGER                                            :: myprow, nprow, npcol, nrow_local, &
+                                                            nrow_block, irow_local
       INTEGER, DIMENSION(9)                              :: desca
 #endif
 
@@ -390,7 +391,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: almost_determinant
       LOGICAL, INTENT(IN), OPTIONAL                      :: correct_sign
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_lu_decompose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_lu_decompose'
 
       INTEGER                                            :: handle, i, info, n
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipivot
@@ -622,7 +623,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
       REAL(KIND=dp)                                      :: norm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_frobenius_norm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_frobenius_norm'
 
       INTEGER                                            :: handle, size_a
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
@@ -1228,7 +1229,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix, work
       CHARACTER, INTENT(IN), OPTIONAL                    :: uplo
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_uplo_to_full'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_uplo_to_full'
 
       CHARACTER                                          :: myuplo
       INTEGER                                  :: handle, icol_global, irow_global, &
@@ -1374,7 +1375,8 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: matrixa
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: scaling
 
-      INTEGER                                            :: n, m, nrow_global, nrow_local, ncol_local
+      INTEGER                                            :: n, m, nrow_global, nrow_local, &
+                                                            ncol_local
       INTEGER, DIMENSION(:), POINTER                     :: row_indices
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
@@ -1438,7 +1440,8 @@ CONTAINS
 #if defined(__parallel)
       TYPE(cp_fm_type)                                   :: u, vt, sigma, inv_sigma_ut
       TYPE(mp_comm_type)                                 :: group
-      INTEGER                                            :: i, info, liwork, lwork, exponent_of_minus_one
+      INTEGER                                            :: i, info, liwork, lwork, &
+                                                            exponent_of_minus_one
       INTEGER, DIMENSION(9)                              :: desca
       LOGICAL                                            :: quenched
       REAL(KIND=dp)                                      :: alpha, beta
@@ -1604,7 +1607,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
       CHARACTER, INTENT(IN), OPTIONAL                    :: uplo_tr
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_triangular_invert'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_triangular_invert'
 
       CHARACTER                                          :: unit_diag, uplo
       INTEGER                                            :: handle, info, ncol_global
@@ -1653,7 +1656,7 @@ CONTAINS
                                                   first_row, first_col
       CHARACTER, INTENT(IN), OPTIONAL                    :: uplo
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_qr_factorization'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_qr_factorization'
 
       CHARACTER                                          :: myuplo
       INTEGER                                  :: handle, i, icol, info, irow, &
@@ -1975,7 +1978,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_norm'
 
-      INTEGER                                            :: nrows, ncols, handle, lwork, nrows_local, ncols_local
+      INTEGER                                            :: nrows, ncols, handle, lwork, &
+                                                            nrows_local, ncols_local
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: aa
       REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: work
 #if defined(__parallel)
@@ -2576,7 +2580,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: alpha
       INTEGER, INTENT(IN), OPTIONAL                      :: n_active
 
-      INTEGER                                            :: i_global, n_diag, ncol_global, nrow_global
+      INTEGER                                            :: i_global, n_diag, ncol_global, &
+                                                            nrow_global
 #if defined(__parallel)
       INTEGER                                            :: icol_local, ipcol, iprow, irow, irow_local, &
                                                             mypcol, myprow, npcol, nprow, nrow_local

@@ -716,7 +716,7 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: added_mos_auto_grow
       REAL(dp), INTENT(IN), OPTIONAL, TARGET             :: potential(:, :)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'do_general_diag_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'do_general_diag_kp'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: coeffs
       REAL(dp), POINTER                                  :: effective_u(:, :), adiis_u(:, :)

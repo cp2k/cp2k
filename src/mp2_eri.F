@@ -138,7 +138,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: reflection_z_a, reflection_z_b
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_reflection_a, do_reflection_b
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp2_eri_2c_integrate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp2_eri_2c_integrate'
 
       INTEGER :: atom_a, atom_b, atom_end, atom_start, first_set, G_count, handle, iatom, ikind, &
                  iset, jatom, jkind, jset, jset_end, jset_start, last_set, max_am_a, max_am_b, &
@@ -155,7 +155,8 @@ CONTAINS
                                                             my_do_reflection_b
       REAL(KIND=dp)                                      :: dab
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, sphi_a, sphi_b, zeta, zetb
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, sphi_a, sphi_b, zeta, &
+                                                            zetb
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_integral_context_type)                :: integral_context
@@ -640,7 +641,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: first_c, last_c
       TYPE(dbcsr_p_type), DIMENSION(last_c - first_c + 1), &
          INTENT(INOUT)                                   :: mat_ab
-      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_a, basis_type_b, basis_type_c
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_a, basis_type_b, &
+                                                            basis_type_c
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       INTEGER, INTENT(IN), OPTIONAL                      :: eri_method
@@ -652,7 +654,7 @@ CONTAINS
          DIMENSION(3, last_c - first_c + 1), INTENT(INOUT), &
          OPTIONAL                                        :: mat_dabc, mat_adbc, mat_abdc
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp2_eri_3c_integrate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp2_eri_3c_integrate'
 
       INTEGER :: atom_a, atom_b, atom_c, atom_end, atom_start, first_set, GG_count, GR_count, &
                  handle, i_xyz, iatom, ic, icol, ikind, inode, irow, iset, jatom, jkind, jset, katom, &
@@ -667,7 +669,8 @@ CONTAINS
                                                             lc_min, npgfa, npgfb, npgfc, nsgfa, &
                                                             nsgfb, nsgfc
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb, first_sgfc
-      LOGICAL                                            :: calculate_forces, do_symmetric, found, to_be_asserted
+      LOGICAL                                            :: calculate_forces, do_symmetric, found, &
+                                                            to_be_asserted
       REAL(KIND=dp)                                      :: dab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: habc, pabc_block
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: habdc, hadbc, hdabc

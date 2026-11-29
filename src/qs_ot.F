@@ -928,17 +928,20 @@ CONTAINS
    SUBROUTINE qs_ot_rot_mat_derivative(qs_ot_env)
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_rot_mat_derivative'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_rot_mat_derivative'
 
-      INTEGER                                            :: col, handle, i, iblock, j, k, max_blocks, nblocks, row
+      INTEGER                                            :: col, handle, i, iblock, j, k, &
+                                                            max_blocks, nblocks, row
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: cols, rows
-      INTEGER, DIMENSION(:), CONTIGUOUS, POINTER         :: col_blk_offset, col_blk_size, row_blk_offset, row_blk_size
+      INTEGER, DIMENSION(:), CONTIGUOUS, POINTER         :: col_blk_offset, col_blk_size, &
+                                                            row_blk_offset, row_blk_size
       REAL(KIND=dp)                                      :: e1, e2
       TYPE(dbcsr_type)                         :: outer_deriv_re, outer_deriv_im, mat_buf, &
                                                   inner_deriv_re, inner_deriv_im
       TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_iterator_type)                          :: iter
-      REAL(dp), DIMENSION(:, :), POINTER                 :: block_in_re, block_in_im, block_out_re, block_out_im
+      REAL(dp), DIMENSION(:, :), POINTER                 :: block_in_re, block_in_im, &
+                                                            block_out_re, block_out_im
       LOGICAL                                  :: duplicate, found_in_im, found_in_re, found_out_im, &
                                                   found_out_re
       REAL(KIND=dp)                                      :: im_part, re_part

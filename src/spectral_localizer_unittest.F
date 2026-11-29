@@ -21,7 +21,8 @@ CONTAINS
       USE kinds, ONLY: dp
       USE spectral_localizer, ONLY: localizer_evaluate, localizer_periodic_evaluate
       IMPLICIT NONE
-      COMPLEX(dp)                                        :: h0(2, 2), s0(2, 2), r0(2, 2, 2), zero(2, 2, 2)
+      COMPLEX(dp)                                        :: h0(2, 2), s0(2, 2), r0(2, 2, 2), &
+                                                            zero(2, 2, 2)
       COMPLEX(dp), ALLOCATABLE :: h(:, :), s(:, :), r(:, :, :), hs(:, :), ss(:, :), &
                                   rs(:, :, :), cosine(:, :, :), sine(:, :, :)
       INTEGER                                            :: i, j, n, index, status

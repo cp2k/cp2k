@@ -449,11 +449,12 @@ CONTAINS
       TYPE(dbcsr_csr_type), INTENT(INOUT)                :: csr_mat
       TYPE(cp2k_csr_interop_type), INTENT(INOUT)         :: csr_interop_mat
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'convert_dbcsr_to_csr_interop'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'convert_dbcsr_to_csr_interop'
 
       INTEGER                                            :: handle
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nrows_local_all, first_row_all
-      INTEGER(C_INT), DIMENSION(:), POINTER              :: colind_local, rowptr_local, nzerow_local
+      INTEGER(C_INT), DIMENSION(:), POINTER              :: colind_local, rowptr_local, &
+                                                            nzerow_local
       REAL(C_DOUBLE), DIMENSION(:), POINTER              :: nzvals_local
       TYPE(cp_logger_type), POINTER                      :: logger
 

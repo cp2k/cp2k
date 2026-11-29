@@ -707,7 +707,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ncol
       INTEGER, INTENT(IN), OPTIONAL                      :: source_start, target_start
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_to_cfm_columns'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_columns'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, b
       INTEGER                                            :: handle, n, ss, ts
@@ -753,7 +753,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: msource, mtarget
       CHARACTER(LEN=*), INTENT(IN)                       :: uplo
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_to_cfm_triangular'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_triangular'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: aa, bb
       INTEGER                                            :: handle, ncol, nrow

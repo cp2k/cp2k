@@ -63,7 +63,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: n
       INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_cholesky_decompose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_decompose'
 
       INTEGER                                            :: handle, info, my_n
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
@@ -129,7 +129,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: n
       INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_cholesky_solve'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_solve'
 
       INTEGER                                            :: handle, info, my_n, nrhs
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b
@@ -187,7 +187,7 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: work
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_cholesky_invert'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_invert'
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
       INTEGER                                            :: info, handle, my_n
 #if defined(__parallel)
@@ -261,7 +261,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix, matrixb
       INTEGER, OPTIONAL                                  :: itype
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_cholesky_reduce'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_reduce'
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b
       INTEGER                                            :: info, handle
       INTEGER                                            :: n, my_itype
@@ -322,7 +322,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: pos
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: transa
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_cholesky_restore'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_restore'
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b, outm
       REAL(KIND=dp)                                      :: alpha
       INTEGER                                            :: handle, mdim, n

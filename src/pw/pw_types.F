@@ -95,7 +95,7 @@ CONTAINS
             TYPE(pw_grid_type), INTENT(IN), POINTER            :: pw_grid
             ${type}$, CONTIGUOUS, INTENT(IN), OPTIONAL, POINTER :: array_ptr
 
-            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_create_${kind}$'
+            CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_create_${kind}$'
 
             INTEGER                                            :: handle
 

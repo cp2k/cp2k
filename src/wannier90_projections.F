@@ -288,7 +288,8 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: rank_defect
       REAL(KIND=dp)                                      :: min_svalue
 
-      COMPLEX(KIND=dp)                                   :: query(1), unused_u(1, 1), unused_v(1, 1)
+      COMPLEX(KIND=dp)                                   :: query(1), unused_u(1, 1), &
+                                                            unused_v(1, 1)
       COMPLEX(KIND=dp), ALLOCATABLE                      :: matrix(:, :), work(:)
       INTEGER                                            :: ik, info, lwork, nb, nw
       REAL(KIND=dp), ALLOCATABLE                         :: rwork(:), svalues(:)

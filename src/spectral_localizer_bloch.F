@@ -313,12 +313,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE flatten_block(h, s, energy, scale, tolerance, metric_tolerance, flat, gap, bounds, threshold, errors, status)
       COMPLEX(dp), INTENT(IN)                            :: h(:, :), s(:, :)
-      REAL(dp), INTENT(IN)                               :: energy, scale, tolerance, metric_tolerance
+      REAL(dp), INTENT(IN)                               :: energy, scale, tolerance, &
+                                                            metric_tolerance
       COMPLEX(dp), INTENT(OUT)                           :: flat(:, :)
       REAL(dp), INTENT(OUT)                              :: gap, bounds(2), threshold, errors(2)
       INTEGER, INTENT(OUT)                               :: status
 
-      COMPLEX(dp), ALLOCATABLE                           :: a(:, :), b(:, :), work(:), sc(:, :), residual(:, :)
+      COMPLEX(dp), ALLOCATABLE                           :: a(:, :), b(:, :), work(:), sc(:, :), &
+                                                            residual(:, :)
       REAL(dp), ALLOCATABLE                              :: eigenvalues(:), rwork(:)
       INTEGER, ALLOCATABLE                               :: iwork(:)
       REAL(dp)                                           :: hnorm, snorm, herror, serror

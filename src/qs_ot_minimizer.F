@@ -3368,11 +3368,14 @@ CONTAINS
 
       INTEGER                                            :: component, diis_bound, diis_m, handle, i, info, &
                                                             ispin, j, m, nmat, nspin
-      LOGICAL                                            :: do_ener, do_ks, do_ot_sd, local_history
+      LOGICAL                                            :: do_ener, do_ks, do_ot_sd, &
+                                                            local_history
       REAL(KIND=dp)                                      :: nvariables, overlap, tmp, tr_xnew_gx, &
                                                             tr_xold_gx
-      REAL(dp), ALLOCATABLE                              :: coefficients(:), dots(:), dots_new(:), weights(:)
-      TYPE(dbcsr_p_type), ALLOCATABLE                    :: positions(:), gradients(:), history(:, :)
+      REAL(dp), ALLOCATABLE                              :: coefficients(:), dots(:), dots_new(:), &
+                                                            weights(:)
+      TYPE(dbcsr_p_type), ALLOCATABLE                    :: positions(:), gradients(:), &
+                                                            history(:, :)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(mp_comm_type)                                 :: group
 

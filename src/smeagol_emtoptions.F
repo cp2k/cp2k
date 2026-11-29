@@ -166,7 +166,7 @@ MODULE smeagol_emtoptions
          TYPE(cell_type), POINTER                           :: ucell
          LOGICAL, INTENT(IN)                                :: torqueflag, torquelin
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ReadOptionsNEGF_DFT'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'ReadOptionsNEGF_DFT'
 
          INTEGER                                            :: handle
          REAL(KIND=dp), DIMENSION(3)                        :: coord_real, coord_scaled

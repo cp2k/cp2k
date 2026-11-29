@@ -1530,7 +1530,7 @@ CONTAINS
    SUBROUTINE prepare_fragment_constraint(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prepare_fragment_constraint'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_fragment_constraint'
 
       INTEGER                                            :: handle, i, iatom, igroup, natom, &
                                                             nelectron_total, nfrag_spins

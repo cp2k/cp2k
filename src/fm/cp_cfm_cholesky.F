@@ -54,7 +54,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: n
       INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_cholesky_decompose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_cholesky_decompose'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a
       INTEGER                                            :: handle, info, my_n
@@ -125,7 +125,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: n
       INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_cholesky_invert'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_cholesky_invert'
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: aa
       INTEGER                                            :: info, handle
       INTEGER                                            :: my_n

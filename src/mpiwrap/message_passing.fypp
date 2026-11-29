@@ -34,7 +34,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN), OPTIONAL                      :: displ_in
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_shift_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_shift_${nametype1}$m'
 
       INTEGER                                            :: handle, ierror
 #if defined(__parallel)
@@ -90,7 +90,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN), OPTIONAL                      :: displ_in
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_shift_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_shift_${nametype1}$'
 
       INTEGER                                            :: handle, ierror
 #if defined(__parallel)
@@ -156,7 +156,7 @@
       INTEGER, DIMENSION(:), INTENT(IN), CONTIGUOUS      :: rcount, rdispl
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$11v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$11v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -209,7 +209,7 @@
       INTEGER, DIMENSION(:), INTENT(IN), CONTIGUOUS      :: rcount, rdispl
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$22v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$22v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -258,7 +258,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -299,7 +299,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$22'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$22'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -340,7 +340,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$33'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$33'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -383,7 +383,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$44'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$44'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -426,7 +426,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$55'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$55'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -470,7 +470,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$45'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$45'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -514,7 +514,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$34'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$34'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -558,7 +558,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$54'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$54'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -602,7 +602,7 @@
       INTEGER, INTENT(IN)                                :: count
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_alltoall_${nametype1}$54'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_alltoall_${nametype1}$54'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -642,7 +642,7 @@
       INTEGER, INTENT(IN)                                :: dest, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_send_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_send_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -680,7 +680,7 @@
       INTEGER, INTENT(IN)                                :: dest, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_send_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_send_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -718,7 +718,7 @@
       INTEGER, INTENT(IN)                                :: dest, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_send_${nametype1}$m2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_send_${nametype1}$m2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -756,7 +756,7 @@
       INTEGER, INTENT(IN)                                :: dest, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_send_${nametype1}m3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_send_${nametype1}m3'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -795,7 +795,7 @@
       INTEGER, INTENT(INOUT)                             :: source, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_recv_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_recv_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -841,7 +841,7 @@
       INTEGER, INTENT(INOUT)                             :: source, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_recv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_recv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -887,7 +887,7 @@
       INTEGER, INTENT(INOUT)                             :: source, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_recv_${nametype1}$m2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_recv_${nametype1}$m2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -933,7 +933,7 @@
       INTEGER, INTENT(INOUT)                             :: source, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_recv_${nametype1}$m3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_recv_${nametype1}$m3'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -979,7 +979,7 @@
       INTEGER, INTENT(IN)                                :: source
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1012,7 +1012,7 @@
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1047,7 +1047,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_ibcast_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_ibcast_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1082,7 +1082,7 @@
       INTEGER, INTENT(IN)                                :: source
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1114,7 +1114,7 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$v_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$v_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1148,7 +1148,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type)                              :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_ibcast_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_ibcast_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1184,7 +1184,7 @@
       INTEGER, INTENT(IN)                                :: source
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$m'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1217,7 +1217,7 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$m_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$m_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1250,7 +1250,7 @@
       INTEGER, INTENT(IN)                                :: source
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$3'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1283,7 +1283,7 @@
       ${type1}$, CONTIGUOUS                              :: msg(:, :, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_${nametype1}$3_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_bcast_${nametype1}$3_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1315,7 +1315,7 @@
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1350,7 +1350,7 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1387,7 +1387,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isum_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_isum_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1424,12 +1424,13 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$m'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
       INTEGER, PARAMETER                                 :: max_msg = 2**25
-      INTEGER                                            :: ierr, m1, msglen, ncols, step, msglensum
+      INTEGER                                            :: ierr, m1, msglen, ncols, step, &
+                                                            msglensum
       ${type1}$, ALLOCATABLE                             :: msgbuf(:)
 #endif
 
@@ -1469,7 +1470,7 @@
       ${type1}$, INTENT(INOUT), CONTIGUOUS               :: msg(:, :, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_${nametype1}$m3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$m3'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1505,7 +1506,7 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:, :, :, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_${nametype1}$m4'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_${nametype1}$m4'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1546,7 +1547,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_root_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_root_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1660,7 +1661,7 @@
       ${type1}$, CONTIGUOUS, INTENT(OUT)                 :: res(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_partial_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_partial_${nametype1}$m'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1698,7 +1699,7 @@
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_max_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_max_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1736,7 +1737,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_max_root_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_max_root_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1772,7 +1773,7 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_max_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_max_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1810,12 +1811,13 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_max_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_max_${nametype1}$m'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
       INTEGER, PARAMETER                                 :: max_msg = 2**25
-      INTEGER                                            :: ierr, m1, msglen, ncols, step, msglensum
+      INTEGER                                            :: ierr, m1, msglen, ncols, step, &
+                                                            msglensum
       ${type1}$, ALLOCATABLE                             :: msgbuf(:)
 #endif
 
@@ -1858,12 +1860,12 @@
       INTEGER                                            :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_max_root_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_max_root_${nametype1}$m'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
       INTEGER                                            :: ierr, msglen
-      ${type1}$                                          :: res(SIZE(msg, 1), SIZE(msg, 2))
+      ${type1}$ :: res(SIZE(msg, 1), SIZE(msg, 2))
 #endif
 
       CALL mp_timeset(routineN, handle)
@@ -1894,7 +1896,7 @@
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_min_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_min_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1933,7 +1935,7 @@
       ${type1}$, INTENT(INOUT), CONTIGUOUS               :: msg(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_min_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_min_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -1971,12 +1973,13 @@
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_min_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_min_${nametype1}$m'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
       INTEGER, PARAMETER                                 :: max_msg = 2**25
-      INTEGER                                            :: ierr, m1, msglen, ncols, step, msglensum
+      INTEGER                                            :: ierr, m1, msglen, ncols, step, &
+                                                            msglensum
       ${type1}$, ALLOCATABLE                             :: msgbuf(:)
 #endif
 
@@ -2018,7 +2021,7 @@
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_prod_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_prod_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2058,7 +2061,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_scatter_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_scatter_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2096,7 +2099,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iscatter_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iscatter_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2136,7 +2139,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iscatter_${nametype1}$v2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iscatter_${nametype1}$v2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2177,7 +2180,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iscatterv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iscatterv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2222,7 +2225,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gather_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gather_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2258,7 +2261,7 @@
       ${type1}$, CONTIGUOUS, INTENT(OUT)                 :: msg_gather(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gather_${nametype1}$_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gather_${nametype1}$_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2298,7 +2301,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gather_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gather_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2337,7 +2340,7 @@
       ${type1}$, CONTIGUOUS, INTENT(OUT)                 :: msg_gather(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gather_${nametype1}$v_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gather_${nametype1}$v_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2377,7 +2380,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gather_${nametype1}$m'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gather_${nametype1}$m'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2416,7 +2419,7 @@
       ${type1}$, CONTIGUOUS, INTENT(OUT)                 :: msg_gather(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gather_${nametype1}$m_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gather_${nametype1}$m_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2461,7 +2464,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gatherv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gatherv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2509,7 +2512,7 @@
       INTEGER, DIMENSION(:), CONTIGUOUS, INTENT(IN)      :: recvcounts, displs
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gatherv_${nametype1}$v_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gatherv_${nametype1}$v_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2558,7 +2561,7 @@
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gatherv_${nametype1}$m2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gatherv_${nametype1}$m2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2606,7 +2609,7 @@
       INTEGER, DIMENSION(:), CONTIGUOUS, INTENT(IN)      :: recvcounts, displs
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_gatherv_${nametype1}$m2_src'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_gatherv_${nametype1}$m2_src'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2655,7 +2658,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_igatherv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_igatherv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2703,7 +2706,7 @@
       ${type1}$, INTENT(OUT), CONTIGUOUS                 :: msgin(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgather_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgather_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2742,7 +2745,7 @@
       ${type1}$, INTENT(OUT), CONTIGUOUS                 :: msgin(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgather_${nametype1}$2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgather_${nametype1}$2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2782,7 +2785,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgather_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgather_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2825,7 +2828,7 @@
       ${type1}$, INTENT(OUT), CONTIGUOUS                 :: msgin(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgather_${nametype1}$12'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgather_${nametype1}$12'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2861,7 +2864,7 @@
       ${type1}$, INTENT(OUT), CONTIGUOUS                 :: msgin(:, :, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgather_${nametype1}$23'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgather_${nametype1}$23'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2897,7 +2900,7 @@
       ${type1}$, INTENT(OUT), CONTIGUOUS                 :: msgin(:, :, :, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgather_${nametype1}$34'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgather_${nametype1}$34'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2933,7 +2936,7 @@
       ${type1}$, INTENT(OUT), CONTIGUOUS                 :: msgin(:, :)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgather_${nametype1}$22'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgather_${nametype1}$22'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2971,7 +2974,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgather_${nametype1}$11'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgather_${nametype1}$11'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3012,7 +3015,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgather_${nametype1}$13'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgather_${nametype1}$13'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3054,7 +3057,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgather_${nametype1}$22'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgather_${nametype1}$22'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3096,7 +3099,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgather_${nametype1}$24'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgather_${nametype1}$24'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3138,7 +3141,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgather_${nametype1}$33'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgather_${nametype1}$33'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3188,7 +3191,7 @@
       INTEGER, CONTIGUOUS, INTENT(IN)                    :: rcount(:), rdispl(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgatherv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgatherv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3234,7 +3237,7 @@
       INTEGER, CONTIGUOUS, INTENT(IN)                    :: rcount(:), rdispl(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_allgatherv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_allgatherv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3281,7 +3284,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgatherv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgatherv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3335,7 +3338,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_iallgatherv_${nametype1}$v2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_iallgatherv_${nametype1}$v2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3404,7 +3407,7 @@
       INTEGER, CONTIGUOUS, INTENT(IN)                    :: rcount(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_scatter_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sum_scatter_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3445,7 +3448,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sendrecv_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sendrecv_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3496,7 +3499,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sendrecv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sendrecv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3548,7 +3551,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sendrecv_${nametype1}$m2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sendrecv_${nametype1}$m2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3599,7 +3602,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sendrecv_${nametype1}$m3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sendrecv_${nametype1}$m3'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3650,7 +3653,7 @@
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sendrecv_${nametype1}$m4'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_sendrecv_${nametype1}$m4'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3709,7 +3712,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: send_request, recv_request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isendrecv_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_isendrecv_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3770,7 +3773,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: send_request, recv_request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isendrecv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_isendrecv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -3841,7 +3844,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isend_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_isend_${nametype1}$v'
 
       INTEGER                                            :: handle, ierr
 #if defined(__parallel)
@@ -3902,7 +3905,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isend_${nametype1}$m2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_isend_${nametype1}$m2'
 
       INTEGER                                            :: handle, ierr
 #if defined(__parallel)
@@ -3966,7 +3969,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isend_${nametype1}$m3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_isend_${nametype1}$m3'
 
       INTEGER                                            :: handle, ierr
 #if defined(__parallel)
@@ -4027,7 +4030,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isend_${nametype1}$m4'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_isend_${nametype1}$m4'
 
       INTEGER                                            :: handle, ierr
 #if defined(__parallel)
@@ -4088,7 +4091,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_irecv_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_irecv_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4148,7 +4151,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_irecv_${nametype1}$m2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_irecv_${nametype1}$m2'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4209,7 +4212,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_irecv_${nametype1}$m3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_irecv_${nametype1}$m3'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4268,7 +4271,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_irecv_${nametype1}$m4'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_irecv_${nametype1}$m4'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4321,7 +4324,7 @@
       TYPE(mp_comm_type), INTENT(IN)                     :: comm
       CLASS(mp_win_type), INTENT(INOUT)                  :: win
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_win_create_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_win_create_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4371,7 +4374,7 @@
       TYPE(mp_request_type), INTENT(OUT)                 :: request
       TYPE(mp_type_descriptor_type), INTENT(IN), OPTIONAL :: origin_datatype, target_datatype
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_rget_${nametype1}$v'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_rget_${nametype1}$v'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4456,7 +4459,7 @@
       INTEGER, DIMENSION(1:count), INTENT(IN), TARGET    :: lengths, displs
       TYPE(mp_type_descriptor_type)                      :: type_descriptor
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_type_indexed_make_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_type_indexed_make_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4530,7 +4533,7 @@
       ${type1}$, CONTIGUOUS, DIMENSION(:), POINTER       :: DATA
       INTEGER, INTENT(OUT), OPTIONAL                     :: stat
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_deallocate_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_deallocate_${nametype1}$'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4792,7 +4795,7 @@
       TYPE(mp_indexing_meta_type), INTENT(IN), OPTIONAL  :: index_descriptor
       TYPE(mp_type_descriptor_type)                      :: type_descriptor
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_type_make_${nametype1}$'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_type_make_${nametype1}$'
 
 #if defined(__parallel)
       INTEGER                                            :: ierr

@@ -330,7 +330,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: overlap, scratch
       INTEGER, INTENT(IN)                                :: nvec
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_generalized_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_generalized_diag'
 
       CHARACTER(LEN=default_string_length)               :: diag_type_name
       COMPLEX(KIND=dp)                                   :: gold, test
@@ -565,7 +565,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix, bmatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_geeig_scalapack'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_geeig_scalapack'
 
 #if defined(__parallel)
       REAL(KIND=dp), PARAMETER                           :: orfac = -1.0_dp, &
@@ -779,7 +779,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       TYPE(cp_cfm_diag_workspace_type), INTENT(INOUT)    :: ws
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_geeig_local'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_geeig_local'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, b, z
       INTEGER                                            :: handle, info, n, nmo

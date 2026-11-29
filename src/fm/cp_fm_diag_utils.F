@@ -288,7 +288,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(OUT)                      :: matrix_new, eigenvectors_new
       LOGICAL, OPTIONAL, INTENT(IN)                      :: caller_is_elpa
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_redistribute_start'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_redistribute_start'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: is_elpa
@@ -468,7 +468,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: eig
       TYPE(cp_fm_type), INTENT(INOUT)                    :: matrix_new, eigenvectors_new
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_redistribute_end'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_redistribute_end'
 
       INTEGER                                            :: handle
 #if defined(__parallel)
@@ -545,7 +545,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(OUT)                     :: matrix_new, eigenvectors_new
       LOGICAL, OPTIONAL, INTENT(IN)                      :: caller_is_elpa
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_redistribute_start'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_redistribute_start'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: is_elpa
@@ -724,7 +724,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: eig
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_new, eigenvectors_new
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_redistribute_end'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_redistribute_end'
 
       INTEGER                                            :: handle
 #if defined(__parallel)

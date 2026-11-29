@@ -63,7 +63,8 @@ CONTAINS
                                                             natom, nghost, num_update
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ghostidx, listidx
       REAL(KIND=8), ALLOCATABLE                          :: forceunroll(:)
-      REAL(KIND=dp)                                      :: cell_v(3), dv(1:3), energy(1:ace_natom)
+      REAL(KIND=dp)                                      :: cell_v(3), dv(1:3), &
+                                                            energy(1:ace_natom)
       TYPE(fist_neighbor_type), POINTER                  :: nonbonded
       TYPE(neighbor_kind_pairs_type), POINTER            :: neighbor_kind_pair
       TYPE(pos_type), DIMENSION(:), POINTER              :: r_last_update_pbc

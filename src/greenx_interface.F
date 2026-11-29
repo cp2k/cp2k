@@ -152,7 +152,8 @@ CONTAINS
                                  logger, ft_section, bse_unit, omega_series, ft_full_series)
       REAL(KIND=dp), INTENT(IN)                          :: e_min, e_max
       COMPLEX(KIND=dp), DIMENSION(:), POINTER            :: x_eval
-      INTEGER, INTENT(IN)                                :: number_of_simulation_steps, number_of_pade_points
+      INTEGER, INTENT(IN)                                :: number_of_simulation_steps, &
+                                                            number_of_pade_points
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: ft_section
       INTEGER, INTENT(IN)                                :: bse_unit

@@ -742,7 +742,7 @@ CONTAINS
       REAL(dp), DIMENSION(3), INTENT(INOUT), OPTIONAL    :: center_force
       REAL(dp), DIMENSION(3, 3), INTENT(INOUT), OPTIONAL :: strain_virial
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'collocate_pgf_product_gspace'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'collocate_pgf_product_gspace'
 
       COMPLEX(dp)                                        :: plane_product, rag, rbg, shifted_product, &
                                                             tau_product
@@ -756,7 +756,8 @@ CONTAINS
       REAL(dp)                                           :: f, fa, fb, gcoord, pij, potential_term, &
                                                             prefactor, reciprocal_weight, rzetp, &
                                                             twozetp, zetp
-      REAL(dp), DIMENSION(3)                             :: fap, fbp, force_product, gvec, rap, rbp, rp
+      REAL(dp), DIMENSION(3)                             :: fap, fbp, force_product, gvec, rap, &
+                                                            rbp, rp
 
       CALL timeset(routineN, handle)
 

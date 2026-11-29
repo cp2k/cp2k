@@ -112,8 +112,10 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE                           :: pencil(:, :), metric(:, :)
       COMPLEX(dp)                                        :: value
       REAL(dp), ALLOCATABLE                              :: real_block(:, :)
-      REAL(dp)                                           :: residual, scale, metric_scale, error_budget
-      INTEGER                                            :: n, m, q, i, j, pi, pj, si, sj, signature, determinant
+      REAL(dp)                                           :: residual, scale, metric_scale, &
+                                                            error_budget
+      INTEGER                                            :: n, m, q, i, j, pi, pj, si, sj, &
+                                                            signature, determinant
 #if defined(__HAS_IEEE_EXCEPTIONS)
       LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif

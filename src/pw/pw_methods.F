@@ -1040,10 +1040,11 @@ CONTAINS
                    LOGICAL, INTENT(IN), OPTIONAL                      :: just_sum, local_only
                    REAL(KIND=dp)                                      :: integral_value
 
-                   CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_integral_ab_${kind}$_${kind2}$_${space}$'
+                   CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_integral_ab_${kind}$_${kind2}$_${space}$'
 
                    INTEGER                                            :: handle, loc_sumtype
-                   LOGICAL                                            :: my_just_sum, my_local_only
+                     LOGICAL                                            :: my_just_sum, &
+                                                                           my_local_only
 
                      CALL timeset(routineN, handle)
 
@@ -1202,7 +1203,8 @@ CONTAINS
                                  CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_wrap_pw1pw2'
 
                                  COMPLEX(KIND=dp), DIMENSION(:, :), CONTIGUOUS, POINTER :: grays
-                                 COMPLEX(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: c_in, c_out
+                                 COMPLEX(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: c_in, &
+                                                                                              c_out
                                  INTEGER                                            ::  handle, handle2, my_pos, nrays, &
                                                                                        out_unit
                                  #:if (space=="rs" and kind=="r3d" and kind2=="c1d") or (space=="gs" and kind=="c1d" and kind2=="r3d")

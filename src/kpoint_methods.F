@@ -663,7 +663,7 @@ CONTAINS
       TYPE(cp_blacs_env_type), INTENT(IN), TARGET        :: blacs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: with_aux_fit
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kpoint_env_initialize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_env_initialize'
 
       INTEGER                                            :: handle, igr, ngr, niogrp, nkp, &
                                                             nkp_grp, nkp_loc, npe, unit_nr

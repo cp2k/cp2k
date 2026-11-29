@@ -351,7 +351,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_diag'
 
       CHARACTER(LEN=default_string_length)               :: diag_type_name
-      REAL(KIND=dp)                                      :: eps, eps_abort, eps_warning, gold, test
+      REAL(KIND=dp)                                      :: eps, eps_abort, eps_warning, gold, &
+                                                            test
       INTEGER                                            :: handle, i, j, ncol, nrow, output_unit
       LOGICAL                                            :: check_eigenvectors
 #if defined(__parallel)
@@ -451,10 +452,11 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(INOUT)                    :: overlap, scratch
       INTEGER, INTENT(IN)                                :: nvec
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_generalized_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_generalized_diag'
 
       CHARACTER(LEN=default_string_length)               :: diag_type_name
-      REAL(KIND=dp)                                      :: eps, eps_abort, eps_warning, gold, test
+      REAL(KIND=dp)                                      :: eps, eps_abort, eps_warning, gold, &
+                                                            test
       INTEGER                                            :: handle, i, j, ncol, nrow, output_unit
 #if defined(__parallel)
       TYPE(cp_blacs_env_type), POINTER                   :: context
@@ -1168,7 +1170,8 @@ CONTAINS
       TYPE(cp_blacs_env_type), POINTER                   :: context
 
 #if defined(__parallel)
-      INTEGER                                            :: icol_local, ipcol, iprow, irow_global, irow_local
+      INTEGER                                            :: icol_local, ipcol, iprow, irow_global, &
+                                                            irow_local
 #endif
 
       CALL timeset(routineN, handle)
@@ -1317,7 +1320,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: start_sec_block
       REAL(KIND=dp), INTENT(IN)                          :: thresh
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_block_jacobi'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_block_jacobi'
 
       INTEGER                                            :: handle
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, ev
@@ -1600,7 +1603,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: amatrix, bmatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_geeig_scalapack'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_geeig_scalapack'
 
 #if defined(__parallel)
       REAL(KIND=dp), PARAMETER                           :: orfac = -1.0_dp, &

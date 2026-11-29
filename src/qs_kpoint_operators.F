@@ -898,7 +898,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
          POINTER                                         :: matrix_t
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kpoint_operator_store'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_operator_store'
       INTEGER                                            :: handle, ic, ikp, ispin, ncomp, nspin
       LOGICAL                                            :: kinetic, reuse
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct

@@ -186,7 +186,7 @@ CONTAINS
 
 #if defined(__TBLITE)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tblite_init_geometry'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tblite_init_geometry'
 
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -250,7 +250,7 @@ CONTAINS
 
 #if defined(__TBLITE)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tblite_update_geometry'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tblite_update_geometry'
 
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -907,7 +907,7 @@ CONTAINS
 
 #if defined(__TBLITE)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_tblite_matrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_tblite_matrices'
 
       INTEGER                                            :: handle, maxder, maxsgf, nderivatives, nimg, img, nkind, i, &
                                                             ic, iw, iatom, jatom, ikind, jkind, iset, jset, n1, n2, icol, &
@@ -921,21 +921,24 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: cell
       REAL(KIND=dp)                                      :: hij, shpoly
       REAL(KIND=dp), DIMENSION(2)                        :: condnum
-      REAL(KIND=dp), DIMENSION(3)                        :: native_h0_overlap_force, native_radial_force, raw_rij, rij
+      REAL(KIND=dp), DIMENSION(3)                        :: native_h0_overlap_force, &
+                                                            native_radial_force, raw_rij, rij
       REAL(KIND=dp), DIMENSION(3)                        :: pulay_force
       REAL(KIND=dp), DIMENSION(3, 3)                     :: native_radial_dot, pulay_virial
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: owork
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: native_cn_deriv_sum, local_cn_deriv
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: native_radial_force_sum, local_radial_force
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: native_radial_force_sum, &
+                                                            local_radial_force
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: oint, sint, hint
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: radial_hint
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min
       INTEGER, DIMENSION(:), POINTER                     :: npgfa, npgfb, nsgfa, nsgfb
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_a, set_radius_b
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, zeta, zetb, scon_a, scon_b
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, zeta, zetb, scon_a, &
+                                                            scon_b
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: fblock, pblock, sblock, wblock
       TYPE(block_p_type), DIMENSION(3, 3)                :: radial_blocks
 !$    INTEGER                                            :: hash, hash1, lock_num
@@ -1960,8 +1963,10 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
 
 #if defined(__TBLITE)
-      INTEGER                                            :: i, im, ispin, ikind, iatom, jatom, irow, icol, img, slot
-      INTEGER                                            :: nimg, nspin, nsgf, natorb, natom_kind, ndip, nquad
+      INTEGER                                            :: i, im, ispin, ikind, iatom, jatom, &
+                                                            irow, icol, img, slot
+      INTEGER                                            :: nimg, nspin, nsgf, natorb, natom_kind, &
+                                                            ndip, nquad
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(25)                             :: nao
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
@@ -2129,9 +2134,12 @@ CONTAINS
 #if defined(__TBLITE)
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tb_get_multipole'
 
-      INTEGER                                            :: handle, nimg, maxsgf, img, i, idx, slot, ic, im
-      INTEGER                                            :: ikind, jkind, iatom, jatom, irow, icol, ityp, jtyp
-      INTEGER                                            :: iset, jset, inda, indb, ia, ib, ij, ni, nj
+      INTEGER                                            :: handle, nimg, maxsgf, img, i, idx, &
+                                                            slot, ic, im
+      INTEGER                                            :: ikind, jkind, iatom, jatom, irow, &
+                                                            icol, ityp, jtyp
+      INTEGER                                            :: iset, jset, inda, indb, ia, ib, ij, &
+                                                            ni, nj
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       REAL(KIND=dp)                                      :: r2

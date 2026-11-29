@@ -1427,7 +1427,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: omega
       INTEGER, INTENT(OUT)                               :: n_wave
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_ewald_reciprocal_fm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_ewald_reciprocal_fm'
       INTEGER, PARAMETER                                 :: n_block = 128
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: fourier

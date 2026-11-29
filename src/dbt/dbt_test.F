@@ -376,7 +376,8 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("blk_ind")}$
       INTEGER                                            :: mynode
 
-      INTEGER                                            :: i, ib, my_nblks_alloc, nblks_alloc, proc, nze
+      INTEGER                                            :: i, ib, my_nblks_alloc, nblks_alloc, &
+                                                            proc, nze
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ${varlist("my_blk_ind")}$
       INTEGER, DIMENSION(ndims_tensor(tensor))          :: blk_index, blk_offset, blk_size, &
                                                            tensor_dims

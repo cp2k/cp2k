@@ -255,8 +255,10 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: dist
       INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE     :: tas_rowcols_t
       INTEGER, DIMENSION(${maxrank}$)                    :: dist_blk
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("dist")}$, ${varlist("blks")}$, blks_tmp, nd_ind
-      INTEGER                                            :: ${varlist("i")}$, i, iblk, iblk_count, nblks
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("dist")}$, &
+                                                            ${varlist("blks")}$, blks_tmp, nd_ind
+      INTEGER                                            :: ${varlist("i")}$, i, iblk, iblk_count, &
+                                                            nblks
       INTEGER(KIND=int_8)                                :: nrowcols
       TYPE(array_list)                                   :: blks
 
@@ -724,7 +726,7 @@ CONTAINS
             LOGICAL                                            :: need_pgrid_remap
             INTEGER, DIMENSION(ndims_mapping_row(pgrid%nd_index_grid)) :: map1_2d_check
             INTEGER, DIMENSION(ndims_mapping_column(pgrid%nd_index_grid)) :: map2_2d_check
-            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_distribution_new_expert'
+            CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_distribution_new_expert'
 
             CALL timeset(routineN, handle)
             ndims = SIZE(map1_2d) + SIZE(map2_2d)
@@ -940,7 +942,8 @@ CONTAINS
             INTEGER                                            :: ndims
             INTEGER(KIND=int_8), DIMENSION(2)                  :: dims_2d
             INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d))  :: dims, pdims, task_coor
-            TYPE(dbt_tas_blk_size_t)                           :: col_blk_size_obj, row_blk_size_obj
+            TYPE(dbt_tas_blk_size_t)                           :: col_blk_size_obj, &
+                                                                  row_blk_size_obj
             TYPE(dbt_distribution_type)                        :: dist_new
             TYPE(array_list)                                   :: blk_size, blks_local
             TYPE(nd_to_2d_mapping)                             :: map
@@ -1114,7 +1117,7 @@ CONTAINS
             INTEGER, DIMENSION(:), INTENT(IN), &
                OPTIONAL                            :: map1_2d, map2_2d
             INTEGER                                            :: handle
-            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_create_template'
+            CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_create_template'
             INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("bsize")}$
             INTEGER, DIMENSION(:), ALLOCATABLE                 :: map1_2d_prv, map2_2d_prv
             CHARACTER(LEN=default_string_length)               :: name_prv

@@ -512,7 +512,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: relative_error
 
       LOGICAL                                            :: valid_real, valid_imaginary
-      REAL(KIND=dp)                                      :: real_norm, imaginary_norm, real_error, imaginary_error
+      REAL(KIND=dp)                                      :: real_norm, imaginary_norm, real_error, &
+                                                            imaginary_error
 
       CALL check_component(matrix%real_part, -1.0_dp, real_norm, real_error, valid_real)
       CALL check_component(matrix%imaginary_part, 1.0_dp, imaginary_norm, imaginary_error, valid_imaginary)

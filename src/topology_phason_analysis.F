@@ -89,14 +89,19 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: io_unit
       CHARACTER(LEN=256)                                 :: header
       CHARACTER(LEN=default_path_length), ALLOCATABLE    :: files(:)
-      INTEGER                                            :: input, store, stat, dim, rank, nvertex, nframe, nat, vertex, axis, mu, nu, p, i, j, na, nb, nbase, idx
-      INTEGER, ALLOCATABLE                               :: shape(:), extended(:), INDEX(:), next(:), zero(:), points(:), permutation(:, :)
+      INTEGER                                            :: input, store, stat, dim, rank, &
+                                                            nvertex, nframe, nat, vertex, axis, &
+                                                            mu, nu, p, i, j, na, nb, nbase, idx
+      INTEGER, ALLOCATABLE                               :: shape(:), extended(:), INDEX(:), &
+                                                            next(:), zero(:), points(:), &
+                                                            permutation(:, :)
       LOGICAL, ALLOCATABLE                               :: checked(:)
       REAL(KIND=dp), ALLOCATABLE                         :: offsets(:), directions(:, :)
       REAL(KIND=dp) :: origin(3), ka(3), kb(3), tol_metric, tol_gap, tol_sv, phase_limit, minimum, local_min, &
                        max_metric, min_gap, err, gap, value, contribution, max_phase, local_phase, seam_error, &
                        valence_max, conduction_min, energy_shift, compensation, y, t
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: raw(:, :), link(:, :), sewing(:, :), u(:, :, :), pqs(:, :, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: raw(:, :), link(:, :), sewing(:, :), &
+                                                            u(:, :, :), pqs(:, :, :)
       TYPE(snapshot_type), ALLOCATABLE                   :: a, b, base
       LOGICAL                                            :: common_reference, prefix
       INTEGER(KIND=int64)                                :: record_size, record_start, total

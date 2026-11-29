@@ -217,7 +217,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: blk_ind
       INTEGER                                            :: handle, block_range(2)
       LOGICAL                                            :: inside_team
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_reserve_blocks_index_array'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index_array'
 
       CALL timeset(routineN, handle)
       ! The array interface accepts a serial caller and keeps collective team calls intact.
@@ -285,7 +285,7 @@ CONTAINS
       INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
       TYPE(array_list)                                   :: blks
       INTEGER, DIMENSION(ndims_tensor(tensor))           :: iblk_nd, ind_nd, nblk_tmp
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_reserve_blocks_index'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index'
 
       CALL timeset(routineN, handle)
       CPASSERT(tensor%valid)

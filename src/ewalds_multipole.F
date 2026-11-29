@@ -379,7 +379,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ewald_multipole_SR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_SR'
 
       INTEGER :: a, atom_a, atom_b, b, c, d, e, handle, i, iend, igrp, ikind, ilist, ipair, &
                  istart, itype_ij, itype_ji, jkind, k, kind_a, kind_b, kk, nkdamp_ij, nkdamp_ji, nkinds, &
@@ -555,7 +555,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ewald_multipole_bonded'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_bonded'
 
       INTEGER                                            :: a, atom_a, atom_b, b, c, d, e, handle, &
                                                             i, iend, igrp, ilist, ipair, istart, &
@@ -568,7 +568,8 @@ CONTAINS
                        tmp, tmp1, tmp11, tmp12, tmp13, tmp2, tmp21, tmp22, tmp23, tmp31, tmp32, tmp33, tmp_ij, &
                        tmp_ji
       REAL(KIND=dp), DIMENSION(0:5)                      :: f
-      REAL(KIND=dp), DIMENSION(3)                        :: dp_i, dp_j, ef1_i, ef1_j, fr, rab, tij_a
+      REAL(KIND=dp), DIMENSION(3)                        :: dp_i, dp_j, ef1_i, ef1_j, fr, rab, &
+                                                            tij_a
       REAL(KIND=dp), DIMENSION(3, 3)                     :: ef2_i, ef2_j, qp_i, qp_j, tij_ab
       REAL(KIND=dp), DIMENSION(3, 3, 3)                  :: tij_abc
       REAL(KIND=dp), DIMENSION(3, 3, 3, 3)               :: tij_abcd

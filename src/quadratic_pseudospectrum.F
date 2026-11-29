@@ -181,7 +181,8 @@ CONTAINS
                                       max_iter, tolerance, metric_tolerance, RESULT, status, unitary)
       COMPLEX(dp), INTENT(IN), TARGET                    :: operators(:, :, :), metric(:, :)
       COMPLEX(dp), INTENT(IN)                            :: shift(:)
-      REAL(dp), INTENT(IN)                               :: weights(:), tolerance, metric_tolerance
+      REAL(dp), INTENT(IN)                               :: weights(:), tolerance, &
+                                                            metric_tolerance
       INTEGER, INTENT(IN)                                :: nstates, max_subspace, max_iter
       LOGICAL, INTENT(IN)                                :: iterative
       TYPE(quadratic_result_type), INTENT(OUT)           :: result
@@ -407,9 +408,11 @@ CONTAINS
                                   r(:, :), z(:, :), trial(:, :), strial(:, :), work(:, :), invwork(:, :), &
                                   restarted(:, :)
       REAL(dp), ALLOCATABLE                              :: eigenvalues(:)
-      REAL(dp)                                           :: square, scale, norm_before, norm_after, full_square, lost_square
+      REAL(dp)                                           :: square, scale, norm_before, &
+                                                            norm_after, full_square, lost_square
       COMPLEX(dp)                                        :: coefficient
-      INTEGER                                            :: capacity, m, old, first, i, j, p, iteration, seed, initial, pass, keep
+      INTEGER                                            :: capacity, m, old, first, i, j, p, &
+                                                            iteration, seed, initial, pass, keep
       LOGICAL                                            :: accepted
       LOGICAL, ALLOCATABLE                               :: continuum(:)
 

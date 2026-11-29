@@ -458,10 +458,11 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_a
       COMPLEX(KIND=dp), INTENT(OUT)                      :: determinant
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_lu_decompose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_lu_decompose'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a
-      INTEGER                                            :: counter, handle, info, irow, nrow_global
+      INTEGER                                            :: counter, handle, info, irow, &
+                                                            nrow_global
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipivot
 
 #if defined(__parallel)
@@ -738,7 +739,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_solve'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, a_general
-      INTEGER                                            :: counter, handle, info, irow, nrow_global
+      INTEGER                                            :: counter, handle, info, irow, &
+                                                            nrow_global
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipivot
 
 #if defined(__parallel)
@@ -1068,7 +1070,7 @@ CONTAINS
       CHARACTER, INTENT(IN), OPTIONAL                    :: uplo
       INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_triangular_invert'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_triangular_invert'
 
       CHARACTER                                          :: unit_diag, my_uplo
       INTEGER                                            :: handle, info, ncol_global
@@ -1474,7 +1476,8 @@ CONTAINS
       COMPLEX(KIND=dp), INTENT(IN)                       :: alpha
       INTEGER, INTENT(IN), OPTIONAL                      :: n_active
 
-      INTEGER                                            :: i_global, n_diag, ncol_global, nrow_global
+      INTEGER                                            :: i_global, n_diag, ncol_global, &
+                                                            nrow_global
 #if defined(__parallel)
       INTEGER                                            :: icol_local, ipcol, iprow, irow, irow_local, &
                                                             mypcol, myprow, npcol, nprow, nrow_local

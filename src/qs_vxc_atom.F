@@ -2663,7 +2663,8 @@ CONTAINS
       INTEGER, DIMENSION(2)                              :: atom_bounds
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
       LOGICAL                                            :: lsd, paw_atom
-      REAL(KIND=dp)                                      :: delta_density, point_factor, spin_factor
+      REAL(KIND=dp)                                      :: delta_density, point_factor, &
+                                                            spin_factor
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: atomic_weights, group_weights
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: explicit_derivative, &
                                                             group_point_derivative

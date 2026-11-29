@@ -135,7 +135,7 @@ CONTAINS
       TYPE(simpar_type), POINTER                         :: simpar
       INTEGER, INTENT(IN)                                :: itimes
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metadyn_initialise_plumed'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_initialise_plumed'
 
       INTEGER                                            :: handle
 
@@ -240,7 +240,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, &
          POINTER                                :: rand
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metadyn_integrator'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_integrator'
 
       INTEGER                                            :: handle, plumed_itimes
 #if defined (__PLUMED2)

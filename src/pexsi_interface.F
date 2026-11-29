@@ -286,7 +286,7 @@ CONTAINS
       INTEGER(KIND=C_INTPTR_T)                           :: cp_pexsi_plan_initialize
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_pexsi_plan_initialize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_plan_initialize'
       INTEGER                                            :: info, handle
 
       CALL timeset(routineN, handle)
@@ -334,7 +334,7 @@ CONTAINS
       REAL(KIND=real_8), INTENT(IN)                      :: SnzvalLocal(*)
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_pexsi_load_real_symmetric_hs_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_load_real_symmetric_hs_matrix'
       INTEGER                                            :: handle, info
 
       CALL timeset(routineN, handle)
@@ -388,7 +388,7 @@ CONTAINS
                                                   numTotalPEXSIIter
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_pexsi_dft_driver'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_dft_driver'
       INTEGER                                            :: handle, info
 #if defined(__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: halt
@@ -449,7 +449,7 @@ CONTAINS
                                                   totalFreeEnergy
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_pexsi_retrieve_real_symmetric_dft_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_retrieve_real_symmetric_dft_matrix'
       INTEGER                                            :: handle, info
 
       CALL timeset(routineN, handle)
@@ -482,7 +482,7 @@ CONTAINS
       INTEGER(KIND=C_INTPTR_T), INTENT(IN)               :: plan
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_pexsi_plan_finalize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_plan_finalize'
       INTEGER                                            :: info, handle
 
       CALL timeset(routineN, handle)

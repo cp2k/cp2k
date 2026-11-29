@@ -1583,7 +1583,8 @@ CONTAINS
       SUBROUTINE mp_cart_get(comm, dims, task_coor, periods)
 
          CLASS(mp_cart_type), INTENT(IN)                    :: comm
-         INTEGER, INTENT(OUT), OPTIONAL                     :: dims(comm%ndims), task_coor(comm%ndims)
+         INTEGER, INTENT(OUT), OPTIONAL                     :: dims(comm%ndims), &
+                                                               task_coor(comm%ndims)
          LOGICAL, INTENT(OUT), OPTIONAL                     :: periods(comm%ndims)
 
          CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_cart_get'
@@ -1591,7 +1592,8 @@ CONTAINS
          INTEGER                                            :: handle
 #if defined(__parallel)
          INTEGER                                            :: ierr
-         INTEGER                                            :: my_dims(comm%ndims), my_task_coor(comm%ndims)
+         INTEGER                                            :: my_dims(comm%ndims), &
+                                                               my_task_coor(comm%ndims)
          LOGICAL                                            :: my_periods(comm%ndims)
 #endif
 
@@ -2528,7 +2530,7 @@ CONTAINS
          INTEGER, INTENT(IN)                                :: color
          INTEGER, INTENT(IN), OPTIONAL                      :: key
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_comm_split_direct'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_comm_split_direct'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
@@ -2569,7 +2571,7 @@ CONTAINS
          TYPE(mp_split_type), INTENT(IN)                    :: split
          INTEGER, INTENT(IN), OPTIONAL                      :: key
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_comm_split_type'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_comm_split_type'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4329,7 +4331,7 @@ CONTAINS
             INTENT(IN), OPTIONAL                    :: index_descriptor
          TYPE(mp_type_descriptor_type)                      :: type_descriptor
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_type_make_struct'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_type_make_struct'
 
          INTEGER                                            :: i, n
          INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lengths
@@ -4487,7 +4489,7 @@ CONTAINS
          INTEGER(KIND=file_offset), INTENT(IN)              :: offset
          TYPE(mp_file_descriptor_type)                      :: type_descriptor
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_file_set_view_chv'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_file_set_view_chv'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4532,7 +4534,7 @@ CONTAINS
          TYPE(mp_file_descriptor_type), &
             INTENT(IN), OPTIONAL                   :: type_descriptor
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_file_read_all_chv'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_file_read_all_chv'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
@@ -4587,7 +4589,7 @@ CONTAINS
          TYPE(mp_file_descriptor_type), &
             INTENT(IN), OPTIONAL                              :: type_descriptor
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_file_write_all_chv'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_file_write_all_chv'
 
          INTEGER                                            :: handle
 #if defined(__parallel)

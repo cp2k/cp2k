@@ -264,12 +264,14 @@ CONTAINS
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
 
 #if defined(__ELPA)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_elpa_c_kernel_correctness'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_elpa_c_kernel_correctness'
       CHARACTER(LEN=4*default_string_length)             :: message
       INTEGER                                            :: handle, i, is_broken, j
       ! Geometry aligned with the standalone reproducer of marekandreas/elpa#77.
-      INTEGER, PARAMETER                                 :: na_test = 20, nev_test = 18, nblk_test = 8
-      REAL(KIND=dp)                                      :: eps_ortho, eps_residual, rnd_im, rnd_re, test
+      INTEGER, PARAMETER                                 :: na_test = 20, nev_test = 18, &
+                                                            nblk_test = 8
+      REAL(KIND=dp)                                      :: eps_ortho, eps_residual, rnd_im, &
+                                                            rnd_re, test
       REAL(KIND=dp), PARAMETER                           :: th = 1.0E-8_dp
       REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigenvalues
       TYPE(cp_blacs_env_type), POINTER                   :: context
@@ -440,7 +442,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       TYPE(cp_fm_redistribute_info), INTENT(IN)          :: rdinfo
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_diag_elpa_base'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_diag_elpa_base'
 
       INTEGER                                            :: handle
 

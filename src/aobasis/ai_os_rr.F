@@ -186,8 +186,10 @@ CONTAINS
          INTEGER, INTENT(IN)                                :: la_max, lb_max, mmax
          REAL(dp), INTENT(INOUT)                            :: rr(${bounds}$)
 
-         INTEGER                                            :: axis, degree, ia, ia1, ia2, ib, ib1, ib2, ico, iinner, iouter, la, lb, m, power(3)
-         INTEGER                                            :: lowered(3, ncoset(MAX(la_max, lb_max)))
+         INTEGER                                            :: axis, degree, ia, ia1, ia2, ib, &
+                                                               ib1, ib2, ico, iinner, iouter, la, &
+                                                               lb, m, power(3)
+         INTEGER :: lowered(3, ncoset(MAX(la_max, lb_max)))
          REAL(dp)                                           :: g
 
          g = 0.5_dp*zetp

@@ -680,7 +680,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: angular_momenta(4), permutation(4)
       TYPE(eri_primitive_data_type), INTENT(IN)          :: params(:)
       REAL(dp), INTENT(IN)                               :: displacements(3, 2)
-      REAL(dp), INTENT(OUT)                              :: work_forces(PRODUCT(nco(angular_momenta)), 12)
+      REAL(dp), INTENT(OUT) :: work_forces(PRODUCT(nco(angular_momenta)), 12)
 
 #if CP2K_LIBINT_IMAGE_CONTRACTION
       CALL pack_image_group(lib, images, params, permutation, SUM(angular_momenta) + 1, displacements, .TRUE.)

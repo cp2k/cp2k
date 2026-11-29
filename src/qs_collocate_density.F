@@ -798,7 +798,7 @@ CONTAINS
          REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: calpha, ccore
          LOGICAL, INTENT(IN), OPTIONAL                      :: only_nopaw
 
-         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_rho_core'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_core'
 
          INTEGER                                            :: atom_a, handle, iatom, ikind, ithread, &
                                                                j, natom, npme, nthread, &

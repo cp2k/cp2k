@@ -2095,21 +2095,23 @@ CONTAINS
          OPTIONAL                                        :: virial_xc
       LOGICAL, INTENT(IN), OPTIONAL                      :: spinflip
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_calc_2nd_deriv_analytical'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xc_calc_2nd_deriv_analytical'
 
       INTEGER                                            :: handle, i, ia, idir, ir, ispin, j, jdir, &
                                                             k, nspins, xc_deriv_method_id
       INTEGER, DIMENSION(2, 3)                           :: bo
       LOGICAL                                            :: gradient_f, lsd, my_compute_virial, alda0, &
                                                             my_gapw, tau_f, laplace_f, rho_f, do_spinflip
-      REAL(KIND=dp)                                      :: fac, gradient_cut, tmp, factor2, s, S_THRESH
+      REAL(KIND=dp)                                      :: fac, gradient_cut, tmp, factor2, s, &
+                                                            S_THRESH
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dr1dr, dra1dra, drb1drb
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, deriv_data2, &
                                                             e_drhoa, e_drhob, e_drho, norm_drho, norm_drhoa, &
                                                             norm_drhob, rho1, rho1a, rho1b, &
                                                             tau1, tau1a, tau1b, laplace1, laplace1a, laplace1b, &
                                                             rho, rhoa, rhob
-      TYPE(cp_3d_r_cp_type), DIMENSION(3)                :: drho, drho1, drho1a, drho1b, drhoa, drhob
+      TYPE(cp_3d_r_cp_type), DIMENSION(3)                :: drho, drho1, drho1a, drho1b, drhoa, &
+                                                            drhob
       TYPE(pw_r3d_rs_type), DIMENSION(:), ALLOCATABLE    :: v_drhoa, v_drhob, v_drho, v_laplace
       TYPE(pw_r3d_rs_type), DIMENSION(:, :), ALLOCATABLE :: v_drho_r
       TYPE(pw_r3d_rs_type)                               :: virial_pw
@@ -2626,7 +2628,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: gapw
       REAL(KIND=dp), DIMENSION(:, :, :, :), OPTIONAL, POINTER :: vxg
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_calc_3rd_deriv_analytical'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xc_calc_3rd_deriv_analytical'
 
       INTEGER                                            :: handle, i, idir, ispin, j, &
                                                             k, nspins, xc_deriv_method_id

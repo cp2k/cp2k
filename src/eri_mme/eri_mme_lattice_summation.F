@@ -737,7 +737,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pgf_sum_3c_1d(S_G, RA, RB, RC, zeta, zetb, zetc, a_mm, lgth, R_bounds_3)
       REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(OUT)  :: S_G
-      REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, zetc, a_mm, lgth
+      REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, zetc, a_mm, &
+                                                            lgth
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: R_bounds_3
 
       INTEGER                                            :: l_max, m_max, n_max
@@ -983,9 +984,11 @@ CONTAINS
                PURE SUBROUTINE pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$( &
                   S_R, RA, RB, RC, zeta, zetb, zetc, a_mm, lgth, R_c)
                   REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(OUT)  :: S_R
-                  REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, zetc, a_mm, lgth
+                  REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, &
+                                                                        zetc, a_mm, lgth
                   REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: R_c
-                  INTEGER                                            :: rr1, rr2, rr2_l, rr2_r, rr1_l, rr1_r
+                  INTEGER                                            :: rr1, rr2, rr2_l, rr2_r, &
+                                                                        rr1_l, rr1_r
                   REAL(KIND=dp)                                      :: alpha, alpha_E, dR, exp2_Rsq, R, R1, R_offset, &
                                                                         R_pow_t, R_tmp, rr1_delta, rr2_delta
 

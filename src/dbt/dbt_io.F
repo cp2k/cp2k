@@ -52,7 +52,8 @@ CONTAINS
       TYPE(dbt_type), INTENT(IN)                         :: tensor
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, OPTIONAL, INTENT(IN)                      :: full_info
-      INTEGER, DIMENSION(ndims_tensor(tensor))           :: nblks_total, nfull_total, pdims, my_ploc, nblks_local, nfull_local
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: nblks_total, nfull_total, pdims, &
+                                                            my_ploc, nblks_local, nfull_local
 
       #:for idim in range(1, maxdim+1)
          INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)) :: proc_dist_${idim}$

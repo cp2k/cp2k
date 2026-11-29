@@ -605,7 +605,8 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: filename
 
-      CHARACTER(LEN=default_string_length)               :: openpmd_config, outPath, file_extension
+      CHARACTER(LEN=default_string_length)               :: openpmd_config, outPath, &
+                                                            file_extension
       LOGICAL                                            :: found, &
                                                             my_mpi_io, &
                                                             my_should_output, &

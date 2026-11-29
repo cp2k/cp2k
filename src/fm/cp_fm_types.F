@@ -569,7 +569,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: diag
       INTEGER, INTENT(IN), OPTIONAL                      :: n_active
 
-      INTEGER                                            :: i_global, n_diag, ncol_global, nrow_global
+      INTEGER                                            :: i_global, n_diag, ncol_global, &
+                                                            nrow_global
 #if defined(__parallel)
       INTEGER                                            :: icol_local, ipcol, iprow, irow, irow_local, &
                                                             mypcol, myprow, npcol, nprow, nrow_local
@@ -1421,7 +1422,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ncol
       INTEGER, INTENT(IN), OPTIONAL                      :: source_start, target_start
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_to_fm_columns'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_to_fm_columns'
 
       INTEGER                                            :: handle, n, ss, ts
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b
@@ -1470,7 +1471,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: msource, mtarget
       CHARACTER(LEN=1), OPTIONAL, INTENT(IN)             :: uplo
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_to_fm_triangular'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_to_fm_triangular'
 
       CHARACTER(LEN=1)                                   :: myuplo
       INTEGER                                            :: handle, ncol, nrow
@@ -1521,7 +1522,7 @@ CONTAINS
                                                   s_firstcol, t_firstrow, &
                                                   t_firstcol
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_to_fm_submat'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_to_fm_submat'
 
       INTEGER                                            :: handle, i, na, nb, ss, ts
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b
@@ -2053,7 +2054,7 @@ CONTAINS
 
       CLASS(cp_blacs_type), INTENT(IN)                   :: global_context
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_to_fm_submat_general'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_to_fm_submat_general'
 
       LOGICAL                                            :: debug
       INTEGER                                            :: handle
@@ -2197,7 +2198,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit
       INTEGER, INTENT(IN), OPTIONAL                      :: ncol
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_write_unformatted'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_write_unformatted'
 
       INTEGER                                  :: handle, j, max_block, &
                                                   ncol_global, nrow_global
@@ -2307,7 +2308,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: header, value_format
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_write_formatted'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_write_formatted'
 
       CHARACTER(LEN=21)                                  :: my_value_format
       INTEGER                                  :: handle, i, j, max_block, &
@@ -2433,7 +2434,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(INOUT)                    :: fm
       INTEGER, INTENT(IN)                                :: unit
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_read_unformatted'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_read_unformatted'
 
       INTEGER                                  :: handle, j, max_block, &
                                                   ncol_global, nrow_global

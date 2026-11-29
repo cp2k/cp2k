@@ -88,7 +88,8 @@ CONTAINS
       LOGICAL                                            :: do_kpoints, antiunitary
       REAL(dp)                                           :: k(3), rotation(3, 3), residuals(2), errors(3), &
                                                             candidate_errors(3), best_errors(3)
-      REAL(dp), ALLOCATABLE                              :: mesh(:, :), representative_k(:, :), source_energies(:)
+      REAL(dp), ALLOCATABLE                              :: mesh(:, :), representative_k(:, :), &
+                                                            source_energies(:)
       REAL(dp), ALLOCATABLE                              :: ds(:, :, :, :), hs(:, :, :, :), &
                                                             ss(:, :, :, :), vs(:, :, :, :)
       TYPE(cell_type), POINTER                           :: cell

@@ -756,7 +756,8 @@ CONTAINS
             TYPE(pw_pool_type), POINTER                        :: pw_pool
             TYPE(pw_r3d_rs_type)                                      :: &
                rhor, vhartree_rs
-            TYPE(pw_c1d_gs_type)                               :: influence_fn, rhog, rhog_aux, tmpg
+            TYPE(pw_c1d_gs_type)                               :: influence_fn, rhog, rhog_aux, &
+                                                                  tmpg
 
             CALL timeset(routineN, handle)
 

@@ -321,7 +321,7 @@ CONTAINS
 
 #if defined(__LIBVORI)
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'entry_voronoi_or_bqb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'entry_voronoi_or_bqb'
       INTEGER                                            :: handle, iounit, &
                                                             ret, i, tag, &
                                                             nkind, natom, ikind, iat, ord, source, dest, &

@@ -634,7 +634,7 @@ CONTAINS
       TYPE(dbm_type), INTENT(INOUT)                      :: matrix
       TYPE(dbm_type), INTENT(IN)                         :: template
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_reserve_blocks_template'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbm_reserve_blocks_template'
 
       INTEGER                                            :: handle
 #if defined(DBM_VALIDATE_AGAINST_DBCSR)

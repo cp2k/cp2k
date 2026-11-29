@@ -354,7 +354,7 @@ CONTAINS
       TYPE(smeagol_aux_control_type), POINTER            :: smeagol_control
       TYPE(section_vals_type), POINTER                   :: smeagol_section
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_smeagol_aux_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_smeagol_aux_control'
 
       CHARACTER(LEN=default_string_length)               :: nvals_str
       INTEGER                                            :: handle, i, n, nrep, n_unique

@@ -1800,11 +1800,13 @@ CONTAINS
 !> \author Joost VandeVondele
 ! **************************************************************************************************
    FUNCTION cost_model(nsa, nsb, nsc, nsd, npgfa, npgfb, npgfc, npgfd, ratio, p1, p2, p3) RESULT(res)
-      REAL(KIND=dp)                                      :: estimate1, estimate2, estimate, ratio, switch, mu, sigma
+      REAL(KIND=dp)                                      :: estimate1, estimate2, estimate, ratio, &
+                                                            switch, mu, sigma
       INTEGER(KIND=int_8)                                :: res
       REAL(KIND=dp), INTENT(IN)                          :: p1(12), p2(12), p3(2)
 
-      INTEGER                                            :: nsa, nsb, nsc, nsd, npgfa, npgfb, npgfc, npgfd
+      INTEGER                                            :: nsa, nsb, nsc, nsd, npgfa, npgfb, &
+                                                            npgfc, npgfd
 
       estimate1 = estimate_basic(p1)
       estimate2 = estimate_basic(p2)

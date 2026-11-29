@@ -877,24 +877,71 @@ def writeDeclarations(parsedDeclarations, indent, file):
             writeExtendedDeclaration(d, indent, file)
 
 
+def split_at_top_level_commas(text):
+    """Splits text at the commas outside of parentheses, brackets and strings"""
+    parts = []
+    depth = 0
+    quote = ""
+    start = 0
+    for i, char in enumerate(text):
+        if quote:
+            if char == quote:
+                quote = ""
+        elif char in "\"'":
+            quote = char
+        elif char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    parts.append(text[start:].strip())
+    return parts
+
+
 def align_declarations_in_place(routine):
     """Aligns the :: of the one-line declarations of a routine whose declarations
-    cannot be rewritten, without changing their order or content"""
+    cannot be rewritten, without changing their order or content; the names are
+    wrapped at DECL_LINELENGTH"""
     begin_indentation = len(routine["begin"][0]) - len(routine["begin"][0].lstrip())
     decl_indent = begin_indentation + INDENT_SIZE
     for i, statement in enumerate(routine["declarations"]):
         m = DECL_LINE_RE.match(statement)
-        if (
+        if not (
             m
             and statement.count("\n") == 1
             and typeBeginRe.match(
                 replace_fypp_evaluations_by_names(m["left"], []) + " "
             )
         ):
-            left = " " * decl_indent + m["left"]
-            routine["declarations"][i] = (
-                left.ljust(DECL_OFFSET + decl_indent) + " :: " + m["right"]
-            )
+            continue
+        left = " " * decl_indent + m["left"]
+        if "!" in m["right"]:
+            # a trailing comment is not wrapped
+            start = left.ljust(DECL_OFFSET + decl_indent) + " :: "
+            if len(start + m["right"]) <= DECL_LINELENGTH + 1:
+                routine["declarations"][i] = start + m["right"]
+            continue
+        names = split_at_top_level_commas(m["right"])
+        dLine = [name + ", " for name in names[:-1]] + [names[-1]]
+        # same choice between compact and extended form as in writeDeclarations
+        if max(map(len, names)) > 30 or sum(map(len, names)) > DECL_LINELENGTH - 4:
+            start = left + " :: "
+            indent_col = decl_indent + INDENT_SIZE
+        else:
+            start = left.ljust(DECL_OFFSET + decl_indent) + " :: "
+            indent_col = DECL_OFFSET + 4 + decl_indent
+        # wrap only between the names, which may contain fypp code or strings
+        aligned = start
+        column = len(start)
+        for k, name in enumerate(dLine):
+            if k > 0 and column + len(name.rstrip()) + 2 > DECL_LINELENGTH:
+                aligned = aligned.rstrip() + " &\n" + " " * indent_col
+                column = indent_col
+            aligned += name
+            column += len(name)
+        routine["declarations"][i] = aligned.rstrip() + "\n"
 
 
 def cleanDeclarations(routine, logger):

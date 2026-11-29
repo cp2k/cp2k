@@ -2021,7 +2021,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: n_tab
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gamma_corr_tabulate_remainder_2d'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_tabulate_remainder_2d'
       INTEGER, PARAMETER :: n_angle = 512, n_chunk = 32, n_face = 24, n_grid_phi = 4096, &
                             n_radial = 192, n_radial_cell = 32, n_sigma = 3
       REAL(KIND=dp), DIMENSION(n_sigma), PARAMETER :: &
@@ -2589,7 +2589,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: fm_W_folded_time
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gamma_corr_add_folded_to_W'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_add_folded_to_W'
 
       INTEGER :: A_at, B_at, handle, i_atom, i_col, i_row, i_t, I_glob, J_glob, k, l, n_atom, n_ea, &
                  n_RI, n_t, ncol_local, nrow_local

@@ -547,7 +547,8 @@ CONTAINS
                                                             int_exec_requested, &
                                                             lb_exec_space_local, &
                                                             pruning_scheme_local, radial_quad_local
-      LOGICAL                                            :: force_new_runtime_local, use_device_runtime
+      LOGICAL                                            :: force_new_runtime_local, &
+                                                            use_device_runtime
 
       grid_type_local = read_atomic_grid_size(grid_type)
       radial_quad_local = read_radial_quad(radial_quadrature)

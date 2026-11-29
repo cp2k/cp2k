@@ -348,7 +348,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       TYPE(cp_fm_redistribute_info), INTENT(IN)          :: rdinfo
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_diag_elpa_base'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_diag_elpa_base'
 
       INTEGER                                            :: handle
 

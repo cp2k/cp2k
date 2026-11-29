@@ -227,7 +227,7 @@ CONTAINS
       INTEGER                                            :: length
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_get_reference_length'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_get_reference_length'
 
       CHARACTER(LEN=default_string_length)               :: func_name
       INTEGER                                            :: func_id, handle
@@ -269,13 +269,15 @@ CONTAINS
       TYPE(section_type), POINTER, INTENT(IN)            :: section
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_add_sections'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_add_sections'
 
       TYPE(section_type), POINTER                        :: subsection
       TYPE(keyword_type), POINTER                        :: keyword
-      INTEGER                                            :: handle, no_func, len_name, ii, func_id, n_param, iparam
+      INTEGER                                            :: handle, no_func, len_name, ii, &
+                                                            func_id, n_param, iparam
       REAL(KIND=C_DOUBLE)                                :: default_val
-      CHARACTER(LEN=128)                                 :: func_name, param_name, param_descr, description
+      CHARACTER(LEN=128)                                 :: func_name, param_name, param_descr, &
+                                                            description
       CHARACTER(LEN=2*default_string_length)             :: warning
       INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE     :: func_ids
       TYPE(xc_f03_func_t)                                :: xc_func
@@ -893,7 +895,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_spin_unpolarized_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_spin_unpolarized_eval'
 
       CHARACTER(LEN=default_string_length)               :: func_name
       INTEGER                                            :: handle, iw, npoints
@@ -1236,7 +1238,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_spin_polarized_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_spin_polarized_eval'
 
       CHARACTER(LEN=default_string_length)               :: func_name
       INTEGER                                            :: handle, iw, npoints
@@ -2024,11 +2026,13 @@ CONTAINS
                                       epsilon_rho, epsilon_tau)
       TYPE(libxc_worker_type), INTENT(INOUT)             :: w
       INTEGER, INTENT(IN)                                :: point, nspin, grad_deriv
-      REAL(dp), INTENT(IN)                               :: raw_tau(nspin), epsilon_rho, epsilon_tau
+      REAL(dp), INTENT(IN)                               :: raw_tau(nspin), epsilon_rho, &
+                                                            epsilon_tau
       LOGICAL, INTENT(IN)                                :: has_laplace
 
       INTEGER                                            :: channel, i, irho, isigma, itau, nvar
-      REAL(dp)                                           :: projected, tau_first(3), tau_second(3, 3), tau_third(3, 3, 3)
+      REAL(dp)                                           :: projected, tau_first(3), &
+                                                            tau_second(3, 3), tau_third(3, 3, 3)
       INTEGER                                            :: indices(3), j, k
       LOGICAL                                            :: active(2)
       REAL(dp)                                           :: gradient(9), hessian(9, 9), jacobian(9, 9), &
