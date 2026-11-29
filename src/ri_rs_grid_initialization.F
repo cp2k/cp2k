@@ -387,7 +387,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Evaluate ϕ_μ(r_l) needed for D_ll' in Eq. (7), using AO locality. Atom b uses the
 !>        point rows atom_point_offsets(b):atom_point_offsets(b+1)-1. Its column-major block
-!>        ϕ_μ(r_l) has shape (number of point rows, atom_n_ao(b)) and starts at
+!>        ϕ_μ(r_l) has shape (atom_n_ao(b), number of point rows) and starts at
 !>        atom_value_offsets(b) in ao_values.
 !> \param bs_env ...
 !> \param cluster_atoms ...
@@ -475,7 +475,7 @@ CONTAINS
          source_position = 0.0_dp
          CALL evaluate_ao_basis_on_points(atom_values, atom_points, ao, source_position, &
                                           bs_env%ri_rs%cell, minimum_image=.FALSE.)
-         ao_values(first_value:last_value) = RESHAPE(atom_values, [nactive*ao%nsgf])
+         ao_values(first_value:last_value) = RESHAPE(TRANSPOSE(atom_values), [nactive*ao%nsgf])
          DEALLOCATE (atom_points, atom_values)
       END DO
 
@@ -511,14 +511,15 @@ CONTAINS
       INTEGER, PARAMETER                                 :: row_block_size = 64
       REAL(KIND=dp), PARAMETER                           :: tie_tolerance = 1.0E-8_dp
 
-      INTEGER :: capacity, first, first_local, first_point, first_row, first_value, handle, &
-         iblock, icol, igrid_point, irow, last, last_local, last_point, last_row, last_value, &
-         n_ao, new_capacity, nretained, nrows, nselected, selected_point
-      INTEGER, ALLOCATABLE                               :: first_row_local(:), last_row_local(:)
+      INTEGER :: capacity, first, first_local, first_point, first_value, handle, iblock, icol, &
+         igrid_point, irow, itile, last, last_local, last_point, last_value, new_capacity, &
+         nretained, nrows, nselected, ntiles, pivot_row, selected_point
+      INTEGER, ALLOCATABLE                               :: pivot_rows(:), tile_offsets(:, :)
       REAL(KIND=dp)                                      :: projection(row_block_size), &
                                                             rank_tolerance, selected_diagonal
-      REAL(KIND=dp), ALLOCATABLE :: diagonal(:), factor(:, :), grown(:, :), selected_ao_values(:), &
-         selected_factor_values(:), selection_matrix_column(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: diagonal(:), factor(:, :), grown(:, :), &
+                                                            selected_factor_values(:), &
+                                                            selection_matrix_column(:)
       REAL(KIND=dp), POINTER                             :: atom_ao_values(:, :)
 
       CALL timeset(routineN, handle)
@@ -533,10 +534,10 @@ CONTAINS
          first_value = atom_value_offsets(iblock)
          last_value = atom_value_offsets(iblock + 1) - 1
          nrows = last_point - first_point + 1
-         atom_ao_values(1:nrows, 1:atom_n_ao(iblock)) => ao_values(first_value:last_value)
+         atom_ao_values(1:atom_n_ao(iblock), 1:nrows) => ao_values(first_value:last_value)
          DO irow = 1, nrows
             igrid_point = ao_point_indices(first_point + irow - 1)
-            diagonal(igrid_point) = diagonal(igrid_point) + SUM(atom_ao_values(irow, :)**2)
+            diagonal(igrid_point) = diagonal(igrid_point) + SUM(atom_ao_values(:, irow)**2)
          END DO
       END DO
       diagonal(:) = diagonal**2
@@ -545,17 +546,25 @@ CONTAINS
       rank_tolerance = REAL(npoints, dp)*EPSILON(1.0_dp)*MAXVAL(diagonal)
 
       capacity = MIN(32, npoints)
-      ALLOCATE (factor(npoints, capacity), selected_ao_values(MAXVAL(atom_n_ao)), &
-                selected_factor_values(npoints))
+      ALLOCATE (factor(npoints, capacity), selected_factor_values(npoints))
       selected_indices(:) = 0
       first_local = 1 + INT((INT(npoints, int_8)*atom_env%mepos)/atom_env%num_pe)
       last_local = INT((INT(npoints, int_8)*(atom_env%mepos + 1))/atom_env%num_pe)
-      ALLOCATE (first_row_local(SIZE(atom_n_ao)), last_row_local(SIZE(atom_n_ao)))
+      ntiles = (last_local - first_local + row_block_size)/row_block_size
+      ALLOCATE (tile_offsets(ntiles + 1, SIZE(atom_n_ao)), pivot_rows(SIZE(atom_n_ao)))
+      ! Map the dense row tiles to contiguous slices of each atom's sorted active rows.
       DO iblock = 1, SIZE(atom_n_ao)
          first_point = atom_point_offsets(iblock)
          last_point = atom_point_offsets(iblock + 1) - 1
-         first_row_local(iblock) = 1 + COUNT(ao_point_indices(first_point:last_point) < first_local)
-         last_row_local(iblock) = COUNT(ao_point_indices(first_point:last_point) <= last_local)
+         irow = first_point
+         DO itile = 1, ntiles + 1
+            first = MIN(first_local + (itile - 1)*row_block_size, last_local + 1)
+            DO WHILE (irow <= last_point)
+               IF (ao_point_indices(irow) >= first) EXIT
+               irow = irow + 1
+            END DO
+            tile_offsets(itile, iblock) = irow - first_point + 1
+         END DO
       END DO
       nselected = 0
       nretained = 0
@@ -580,34 +589,36 @@ CONTAINS
          DO iblock = 1, SIZE(atom_n_ao)
             first_point = atom_point_offsets(iblock)
             last_point = atom_point_offsets(iblock + 1) - 1
-            nrows = last_point - first_point + 1
-            IF (nrows == 0) CYCLE
-            irow = locate(ao_point_indices(first_point:last_point), selected_point)
-            IF (irow == 0) CYCLE
-            first_value = atom_value_offsets(iblock)
-            last_value = atom_value_offsets(iblock + 1) - 1
-            n_ao = atom_n_ao(iblock)
-            atom_ao_values(1:nrows, 1:n_ao) => ao_values(first_value:last_value)
-            selected_ao_values(:n_ao) = atom_ao_values(irow, :)
-            first_row = first_row_local(iblock)
-            last_row = last_row_local(iblock)
-            ! Sum each row in the same order independently of the MPI row partition.
-            DO irow = first_row, last_row
-               igrid_point = ao_point_indices(first_point + irow - 1)
-               selection_matrix_column(igrid_point) = &
-                  selection_matrix_column(igrid_point) + &
-                  DOT_PRODUCT(atom_ao_values(irow, :), selected_ao_values(:n_ao))
-            END DO
+            pivot_rows(iblock) = 0
+            IF (last_point < first_point) CYCLE
+            pivot_rows(iblock) = locate(ao_point_indices(first_point:last_point), selected_point)
          END DO
-         ! Each rank owns complete rows. Accumulate their projections in pivot order,
-         ! reading consecutive rows of each factor column before sharing the new column.
-         selection_matrix_column(first_local:last_local) = selection_matrix_column(first_local:last_local)**2
          selected_factor_values(:nselected) = factor(selected_point, :nselected)
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
-         !$OMP SHARED(first_local, last_local, nselected, factor, selected_factor_values, selection_matrix_column) &
-         !$OMP PRIVATE(first, last, nrows, icol, projection)
-         DO first = first_local, last_local, row_block_size
+         !$OMP SHARED(first_local, last_local, nselected, factor, selected_factor_values, selection_matrix_column, &
+         !$OMP        ntiles, atom_n_ao, ao_point_indices, atom_point_offsets, atom_value_offsets, ao_values, &
+         !$OMP        pivot_rows, tile_offsets) &
+         !$OMP PRIVATE(first, last, nrows, icol, projection, iblock, pivot_row, first_point, first_value, last_value, &
+         !$OMP         atom_ao_values, irow, igrid_point)
+         DO itile = 1, ntiles
+            first = first_local + (itile - 1)*row_block_size
             last = MIN(first + row_block_size - 1, last_local)
+            DO iblock = 1, SIZE(atom_n_ao)
+               pivot_row = pivot_rows(iblock)
+               IF (pivot_row == 0) CYCLE
+               first_point = atom_point_offsets(iblock)
+               nrows = atom_point_offsets(iblock + 1) - first_point
+               first_value = atom_value_offsets(iblock)
+               last_value = atom_value_offsets(iblock + 1) - 1
+               atom_ao_values(1:atom_n_ao(iblock), 1:nrows) => ao_values(first_value:last_value)
+               DO irow = tile_offsets(itile, iblock), tile_offsets(itile + 1, iblock) - 1
+                  igrid_point = ao_point_indices(first_point + irow - 1)
+                  selection_matrix_column(igrid_point) = selection_matrix_column(igrid_point) + &
+                                                         DOT_PRODUCT(atom_ao_values(:, irow), atom_ao_values(:, pivot_row))
+               END DO
+            END DO
+            ! Accumulate each row's AO products and factor projection in the original order.
+            selection_matrix_column(first:last) = selection_matrix_column(first:last)**2
             nrows = last - first + 1
             projection(:nrows) = 0.0_dp
             DO icol = 1, nselected
