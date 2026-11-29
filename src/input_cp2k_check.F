@@ -27,10 +27,11 @@ MODULE input_cp2k_check
         npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, rtp_bse_ham_ks, &
         rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, &
         rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, &
-        rtp_bse_screening_screened, rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, &
-        xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, &
-        xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, &
-        xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, &
+        xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, &
+        xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, &
+        xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -264,7 +265,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
       INTEGER :: cohsex, energies, handle, kernel_energies, kernel_header, kernel_ri, &
-         kernel_screening, periodic, rtp_method, run_type, step_start
+         kernel_screening, periodic, rtp_method, run_type, screening, step_start
       LOGICAL :: alpha_set, efield, energies_set, gw_ri_rs, kick, kick_mag, linearized, &
          linearized_keyword, roks, screening_set, tda, tda_shift, uks
       REAL(KIND=dp)                                      :: cutoff_radius_w0
@@ -381,7 +382,8 @@ CONTAINS
       rtbse_sec => section_vals_get_subs_vals(rtp_sec, "RTBSE")
       CALL check_rtbse_kernel_section(rtbse_sec)
       ! 6. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
-      ! the energies by the table of rtbse_kernel_defaults, copied since its module cp_control_utils USEs this one
+      ! energies and screening by the table of rtbse_kernel_defaults, copied since its module
+      ! cp_control_utils USEs this one
       IF (energies_set) THEN
          energies = kernel_energies
       ELSE IF (kernel_header == rtp_bse_header_rpa .OR. kernel_header == rtp_bse_header_tdhf) THEN
@@ -389,10 +391,21 @@ CONTAINS
       ELSE
          energies = rtp_bse_ham_gw
       END IF
-      ! without RI_RS the static COHSEX keeps no W(omega=0), which AO-RI reads under GW energies, RI-RS always
+      IF (screening_set) THEN
+         screening = kernel_screening
+      ELSE IF (kernel_header == rtp_bse_header_bse) THEN
+         screening = rtp_bse_screening_screened
+      ELSE IF (kernel_header == rtp_bse_header_tdhf) THEN
+         screening = rtp_bse_screening_bare
+      ELSE
+         screening = rtp_bse_screening_none
+      END IF
+      ! without RI_RS the static COHSEX keeps no W(omega=0), which AO-RI reads under SCREENED (and here,
+      ! wider, under GW energies), RI-RS always
       CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%COHSEX%_SECTION_PARAMETERS_", i_val=cohsex)
       IF (cohsex /= cohsex_off .AND. .NOT. gw_ri_rs .AND. &
-          (energies == rtp_bse_ham_gw .OR. kernel_ri == rtp_bse_kernel_ri_rs)) THEN
+          (energies == rtp_bse_ham_gw .OR. screening == rtp_bse_screening_screened .OR. &
+           kernel_ri == rtp_bse_kernel_ri_rs)) THEN
          CALL cp_abort(__LOCATION__, &
                        "Linearized RT-BSE needs the screened interaction W(omega=0) from the GW of "// &
                        "PROPERTIES%BANDSTRUCTURE%GW, which the static COHSEX of "// &

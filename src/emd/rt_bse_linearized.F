@@ -66,6 +66,8 @@ MODULE rt_bse_linearized
    USE force_env_types,                 ONLY: force_env_type
    USE input_constants,                 ONLY: evGW0,&
                                               rtp_bse_ham_gw,&
+                                              rtp_bse_screening_alpha,&
+                                              rtp_bse_screening_screened,&
                                               use_mom_ref_zero,&
                                               use_rt_restart
    USE kinds,                           ONLY: dp
@@ -894,7 +896,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Sets up the screened-exchange kernel the propagation and the diagnostic apply: on RI-RS
-!>        the W^0 grid kernel, on AO-RI W = V + W^c(ω=0) in w_dbcsr and its copy screened_dbt.
+!>        the W^0 grid kernel when the SEX kernel runs, on AO-RI the W of KERNEL%SCREENING in
+!>        w_dbcsr and its copy screened_dbt, W = V + W^c(ω=0) under SCREENED, V under BARE, αV
+!>        under ALPHA.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26)
@@ -905,12 +909,14 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_sex_selfenergy'
 
       INTEGER                                            :: handle
+      REAL(KIND=dp)                                      :: v_scale
 
       CALL timeset(routineN, handle)
 
-      ! W(omega=0) feeds the RI-RS W^0 grid and the AO-RI W of a GW reference; only some GW variants
-      ! keep it, and the static COHSEX, which does not, is refused before SCF
-      IF (rtbse_env%rirs_kernel .OR. rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
+      ! W(omega=0) feeds the RI-RS W^0 grid of the SEX kernel and the AO-RI W under SCREENED; only
+      ! some GW variants keep it, and the static COHSEX, which does not, is refused before SCF
+      IF ((rtbse_env%rirs_kernel .AND. rtbse_env%kernel_sex) .OR. &
+          (.NOT. rtbse_env%rirs_kernel .AND. rtbse_env%screening == rtp_bse_screening_screened)) THEN
          IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
             CALL cp_abort(__LOCATION__, &
                           "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
@@ -925,15 +931,19 @@ CONTAINS
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
       ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. rtbse_env%rirs_kernel) THEN
-         IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-            ! In a non-HF calculation, copy the actual correlation part of the interaction
+         ! the correlation W^c(omega=0) only under SCREENED; every other SCREENING keeps none
+         IF (rtbse_env%screening == rtp_bse_screening_screened) THEN
             CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, rtbse_env%w_dbcsr)
          ELSE
-            ! In HF, correlation is set to zero
             CALL dbcsr_set(rtbse_env%w_dbcsr, 0.0_dp)
          END IF
-         ! W = V + W^c: add the bare Coulomb V, then copy W into screened_dbt
-         CALL dbcsr_add(rtbse_env%w_dbcsr, rtbse_env%v_dbcsr, 1.0_dp, 1.0_dp)
+         IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
+            v_scale = rtbse_env%alpha_screening
+         ELSE
+            v_scale = 1.0_dp
+         END IF
+         ! add the bare Coulomb V, scaled under ALPHA; v_dbcsr itself is the Hartree's, unscaled
+         CALL dbcsr_add(rtbse_env%w_dbcsr, rtbse_env%v_dbcsr, 1.0_dp, v_scale)
          CALL dbt_copy_matrix_to_tensor(rtbse_env%w_dbcsr, rtbse_env%screened_dbt)
       END IF
 

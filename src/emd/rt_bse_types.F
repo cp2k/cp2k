@@ -44,6 +44,7 @@ MODULE rt_bse_types
                                               rtp_bse_ham_gw,&
                                               rtp_bse_header_ipa,&
                                               rtp_bse_screening_none,&
+                                              rtp_bse_screening_screened,&
                                               use_mom_ref_coac
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -166,6 +167,10 @@ MODULE rt_bse_types
       ! from the KERNEL header, SCREENING and DEBUG_DISABLE_HARTREE; the full one keeps both on.
       LOGICAL                                                   :: kernel_hartree = .TRUE., &
                                                                    kernel_sex = .TRUE.
+      ! Interaction of the exchange kernel, from KERNEL%SCREENING on the linearized path, and the
+      ! factor of the bare V under SCREENING ALPHA; the full RT-BSE keeps the screened W.
+      INTEGER                                                   :: screening = rtp_bse_screening_screened
+      REAL(KIND=dp)                                             :: alpha_screening = 1.0_dp
       ! RI framework for the linRTBSE Hartree + screened-exchange kernels, set by the KERNEL_RI
       ! input keyword (DEFAULT inherits bs_env%do_gw_ri_rs; RS/AO force; full RT-BSE forced AO).
       ! .TRUE. = RI-RS grid kernels, .FALSE. = AO-RI. The required grid and the V^aux and W^0
@@ -431,8 +436,10 @@ CONTAINS
                                    l_val=debug_disable_hartree)
          rtbse_env%kernel_hartree = rtbse_env%dft_control%rtp_control%rtbse_kernel /= rtp_bse_header_ipa &
                                     .AND. .NOT. debug_disable_hartree
+         rtbse_env%screening = rtbse_env%dft_control%rtp_control%rtbse_screening
+         rtbse_env%alpha_screening = rtbse_env%dft_control%rtp_control%rtbse_alpha
          rtbse_env%kernel_sex = rtbse_env%dft_control%rtp_control%rtbse_kernel /= rtp_bse_header_ipa &
-                                .AND. rtbse_env%dft_control%rtp_control%rtbse_screening /= rtp_bse_screening_none
+                                .AND. rtbse_env%screening /= rtp_bse_screening_none
       END IF
       ! RI-RS kernel switch (KERNEL_RI: DEFAULT=do_gw_ri_rs, RS/AO force, full-RTBSE force-off)
       ! is resolved by the shared helper so de_init_bs_env reaches the same verdict when
