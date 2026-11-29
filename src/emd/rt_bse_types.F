@@ -42,12 +42,15 @@ MODULE rt_bse_types
    USE input_constants,                 ONLY: &
         do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
         rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
-        use_mom_ref_coac
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+        use_mom_ref_coac, xc_funct_no_shortcut, xc_none
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_get_subs_vals2,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
    USE mathconstants,                   ONLY: z_zero
    USE mo_window,                       ONLY: combine_mo_windows,&
                                               determine_mo_window,&
@@ -369,8 +372,7 @@ CONTAINS
       !   2. Read the time step and the RTBSE keywords
       !   3. Reset the linearized-only keywords for full RT-BSE, and the shift outside TDA
       !   4. Check the QP gap, fix the active MO window and its matrix structs
-      !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env,
-      !      and compare the SCF energies with Hartree-Fock
+      !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env, check HF
       !   6. Allocate the moments, densities and Hamiltonian workspaces
       !   7. Allocate the matrices of the full propagator
       !   8. Allocate the linearized MO and kernel workspaces and the AO workspaces
@@ -488,8 +490,7 @@ CONTAINS
       ELSE
          mo_struct => bs_env%fm_s_Gamma%matrix_struct
       END IF
-      ! 5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env,
-      !    and compare the SCF energies with Hartree-Fock
+      ! 5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env, check HF
       ! Output unit number, recovered from the post_scf_bandstructure_type
       rtbse_env%unit_nr = bs_env%unit_nr
       ! Sim start index and total number of steps as well
@@ -1064,27 +1065,45 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Prints how far the SCF energies are from Hartree-Fock where the linearized RT-BSE runs the
-!>        bare or no exchange on SCF energies, the TDHF or RPA kernel of a Hartree-Fock SCF.
+!>        bare or no exchange on SCF energies, and warns when the SCF input is not Hartree-Fock.
 !>
 !> delta = max_{s,n} |eps^HF@SCF_{n,s} - eps^SCF_{n,s}| over the active MOs n = first_active_mo ..
 !> last_active_mo and the spins s with occupied and virtual levels; eps^HF@SCF_{n,s} is the
-!> Hartree-Fock energy of SCF orbital n, eigenval_HF of PROPERTIES%BANDSTRUCTURE%GW.
-!> \param rtbse_env RT-BSE environment, with its active MO window and kernel resolved
+!> Hartree-Fock energy of SCF orbital n, eigenval_HF of PROPERTIES%BANDSTRUCTURE%GW. The input is
+!> Hartree-Fock when DFT%XC%HF is explicit with FRACTION 1 and DFT%XC%XC_FUNCTIONAL contributes
+!> nothing: NONE, or no shortcut with every subsection's SCALE keywords at 0; ADMM, the HF potential
+!> and repeated HF sections are not checked.
+!> \param rtbse_env RT-BSE environment, with its active MO window, kernel and qs_env set
 !> \param bs_env Bandstructure environment providing eigenval_HF and eigenval_scf_Gamma
 ! **************************************************************************************************
    SUBROUTINE check_hf_consistency(rtbse_env, bs_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      INTEGER                                            :: ispin, n_first, n_last
-      REAL(KIND=dp)                                      :: delta
+      CHARACTER(LEN=4)                                   :: screening_name
+      CHARACTER(LEN=default_string_length)               :: keyword_name
+      INTEGER                                            :: i_functional, i_keyword, ispin, n_first, &
+                                                            n_last, n_scale, shortcut
+      LOGICAL                                            :: functional_contributes, hf_explicit
+      REAL(KIND=dp)                                      :: delta, hf_fraction
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: scales
+      TYPE(section_vals_type), POINTER                   :: functional, functional_section, &
+                                                            hf_section, input
 
+      ! Steps:
+      !   1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
+      !   2. delta over the active MOs of every spin with occupied and virtual levels
+      !   3. Whether DFT%XC_FUNCTIONAL contributes to the SCF
+      !   4. Warn unless the SCF input is Hartree-Fock
+
+      ! 1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
       IF (rtbse_env%ham_reference_type /= rtp_bse_ham_ks) RETURN
       ! keyed on the header, since DEBUG_DISABLE_HARTREE can switch the Hartree kernel off too
       IF (rtbse_env%dft_control%rtp_control%rtbse_kernel == rtp_bse_header_ipa) RETURN
       IF (rtbse_env%screening /= rtp_bse_screening_bare .AND. &
           rtbse_env%screening /= rtp_bse_screening_none) RETURN
 
+      ! 2. delta over the active MOs of every spin with occupied and virtual levels
       n_first = rtbse_env%first_active_mo
       n_last = rtbse_env%last_active_mo
       delta = 0.0_dp
@@ -1097,6 +1116,55 @@ CONTAINS
       ! in meV, 1000 meV per eV
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
          ' RTBSE| max |eps^HF@SCF - eps^SCF| over the active MOs [meV]', delta*evolt*1000.0_dp
+
+      ! 3. Whether DFT%XC_FUNCTIONAL contributes to the SCF
+      NULLIFY (input)
+      CALL get_qs_env(rtbse_env%qs_env, input=input)
+      functional_section => section_vals_get_subs_vals(input, "DFT%XC%XC_FUNCTIONAL")
+      CALL section_vals_val_get(functional_section, "_SECTION_PARAMETERS_", i_val=shortcut)
+      IF (shortcut == xc_none) THEN
+         functional_contributes = .FALSE.
+      ELSE IF (shortcut /= xc_funct_no_shortcut) THEN
+         functional_contributes = .TRUE.
+      ELSE
+         ! without a shortcut the subsections are the functional; one without a SCALE keyword cannot be off
+         functional_contributes = .FALSE.
+         i_functional = 0
+         DO
+            i_functional = i_functional + 1
+            functional => section_vals_get_subs_vals2(functional_section, i_section=i_functional)
+            IF (.NOT. ASSOCIATED(functional)) EXIT
+            n_scale = 0
+            DO i_keyword = 1, functional%section%n_keywords
+               keyword_name = functional%section%keywords(i_keyword)%keyword%names(1)
+               IF (keyword_name(1:5) /= "SCALE") CYCLE
+               n_scale = n_scale + 1
+               CALL section_vals_val_get(functional, TRIM(keyword_name), r_vals=scales)
+               IF (ANY(scales /= 0.0_dp)) functional_contributes = .TRUE.
+            END DO
+            IF (n_scale == 0) functional_contributes = .TRUE.
+         END DO
+      END IF
+
+      ! 4. Warn unless the SCF input is Hartree-Fock
+      hf_section => section_vals_get_subs_vals(input, "DFT%XC%HF")
+      CALL section_vals_get(hf_section, explicit=hf_explicit)
+      hf_fraction = 0.0_dp
+      IF (hf_explicit) CALL section_vals_val_get(hf_section, "FRACTION", r_val=hf_fraction)
+      IF (rtbse_env%screening == rtp_bse_screening_bare) THEN
+         screening_name = "BARE"
+      ELSE
+         screening_name = "NONE"
+      END IF
+      ! a FRACTION within 1e-12 of 1, as casino_utils.F labels a pure Hartree-Fock reference
+      IF (functional_contributes .OR. ABS(hf_fraction - 1.0_dp) > 1.0E-12_dp) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL runs SCREENING "//TRIM(screening_name)// &
+                      " on ENERGIES SCF, but the SCF is not Hartree-Fock (DFT%XC%HF FRACTION is not 1, "// &
+                      "or DFT%XC%XC_FUNCTIONAL contributes), so the kernel lacks the exchange-correlation "// &
+                      "response of that SCF; the RTBSE| line on eps^HF@SCF gives how far its energies are "// &
+                      "from Hartree-Fock")
+      END IF
 
    END SUBROUTINE check_hf_consistency
 
