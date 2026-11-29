@@ -425,7 +425,7 @@ CONTAINS
                                 l_val=rtbse_env%tda_shift_to_first_peak)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP", &
                                 l_val=rtbse_env%auto_timestep)
-      ! the kernels of the KERNEL header and SCREENING; DEBUG_DISABLE_HARTREE acts as given beside any
+      ! the kernels of the KERNEL header and SCREENING; DEBUG_DISABLE_HARTREE acts as given beside any header
       IF (rtbse_env%linearized) THEN
          CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_HARTREE", &
                                    l_val=debug_disable_hartree)

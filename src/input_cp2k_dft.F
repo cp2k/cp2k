@@ -2256,8 +2256,9 @@ CONTAINS
                           lone_keyword_l_val=.TRUE., &
                           deprecation_notice="the KERNEL section sets the screened exchange: "// &
                           "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA with ENERGIES GW runs the same "// &
-                          "Hartree-only kernel on the GW energies, and KERNEL%SCREENING NONE switches the "// &
-                          "screened exchange off beside another header", &
+                          "Hartree-only kernel on the GW energies, KERNEL IPA replaces it together with "// &
+                          "DEBUG_DISABLE_HARTREE, and KERNEL%SCREENING NONE switches the screened exchange off "// &
+                          "beside another header", &
                           removed=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -2282,9 +2283,10 @@ CONTAINS
                           description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the "// &
                           "kernels act on, the propagated response density Delta-rho and the probe density of "// &
                           "DIAGNOSE_LIOUVILLIAN_EIG. The Hartree reuses the filtered grid density of the SEX "// &
-                          "kernel, so the filter cuts both alike; with the SEX kernel off, under "// &
-                          "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL) "// &
-                          "RPA or SCREENING NONE, the Hartree projects the unfiltered density and nothing is filtered. "// &
+                          "kernel, so the filter cuts both alike; with the SEX kernel off, under SCREENING NONE of "// &
+                          "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL), "// &
+                          "the default of the headers RPA and IPA, the Hartree projects the unfiltered density and "// &
+                          "nothing is filtered. "// &
                           "Absolute, so its strength is the ratio to the scale of the filtered density.", &
                           usage="EPS_FILTER_RHO 1.0E-6", &
                           default_r_val=-1.0_dp)

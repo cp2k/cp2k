@@ -1074,8 +1074,8 @@ CONTAINS
 !>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l'), ρ taken after EPS_FILTER_RHO's block filter.
 !>        On RI-RS with SEX and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
 !>        build_shared_hartree: Re(n_l) into hartree_diag_re and, in TDA, whose OV-only input is
-!>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (kernel_sex false) only the
-!>        staging runs.
+!>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (KERNEL%SCREENING NONE, the
+!>        default of the headers RPA and IPA) only the staging runs.
 !> \param rtbse_env RT-BSE environment; tda_active selects the mask, and hartree_diag_im, allocated
 !>        in TDA only, the Im harvest
 !> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
@@ -1134,7 +1134,7 @@ CONTAINS
 !>        The imaginary channel runs only in TDA, whose OV-only input is non-Hermitian; on RI-RS
 !>        with SEX on it reads the hartree_diag_im build_shared_sex harvested. For ABBA's Hermitian
 !>        input Im(ρ) is antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
-!>        With Hartree off (kernel_hartree false) it writes nothing.
+!>        With Hartree off (KERNEL IPA, or DEBUG_DISABLE_HARTREE) it writes nothing.
 !> \param rtbse_env RT-BSE environment; tda_active selects the imaginary channel, on the RI-RS
 !>        harvest arm through hartree_diag_im, allocated in TDA only
 !> \author Maximilian Graml (11.26)
