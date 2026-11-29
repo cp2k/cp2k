@@ -994,8 +994,9 @@ CONTAINS
 !> \brief Abort if the quasiparticle spectrum handed to the propagator is inverted or has diverged.
 !>
 !> Tests the fundamental gap per spin channel - not E(HOMO+1) - E(HOMO), since GW reorders levels -
-!> on the very array the propagator consumes. Under RTBSE_HAMILTONIAN KS the quasiparticle energies
-!> never enter the propagator, so a broken GW spectrum is irrelevant there and does not abort.
+!> on the very array the propagator consumes. Under SCF energies (KERNEL%ENERGIES SCF, or
+!> RTBSE_HAMILTONIAN KS in the full RT-BSE) the quasiparticle energies never enter the propagator,
+!> so a broken GW spectrum is irrelevant there and does not abort.
 !> \param rtbse_env RT-BSE environment with n_ao, n_occ, n_spin, ham_reference_type populated.
 !> \param bs_env Bandstructure environment providing the eigenvalues.
 ! **************************************************************************************************
@@ -1003,11 +1004,20 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
+      CHARACTER(LEN=160)                                 :: remedy
       INTEGER                                            :: homo, ispin
       REAL(KIND=dp)                                      :: gap, gap_scf
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
 
       IF (rtbse_env%ham_reference_type /= rtp_bse_ham_gw) RETURN
+
+      ! the input that runs without the GW quantities: the KERNEL section linearized, RTBSE_HAMILTONIAN in full
+      IF (rtbse_env%linearized) THEN
+         remedy = "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL TDHF, which runs on the SCF energies with the "// &
+                  "bare exchange in place of the quasiparticle energies and the screened W"
+      ELSE
+         remedy = "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS"
+      END IF
 
       DO ispin = 1, rtbse_env%n_spin
          homo = rtbse_env%n_occ(ispin)
@@ -1025,15 +1035,14 @@ CONTAINS
                           TRIM(ADJUSTL(cp_to_string(ispin)))//" is negative ("// &
                           TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
                           " eV): propagating an inverted spectrum is meaningless. Check the GW "// &
-                          "numerical parameters, or set "// &
-                          "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS")
+                          "numerical parameters, or set "//TRIM(remedy))
          ELSE IF (ABS(gap) > max_qp_gap) THEN
             CALL cp_abort(__LOCATION__, &
                           "RTBSE: the quasiparticle gap of PROPERTIES%BANDSTRUCTURE%GW for spin "// &
                           TRIM(ADJUSTL(cp_to_string(ispin)))//" is implausibly large ("// &
                           TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
                           " eV): the GW step has likely diverged. Check the GW numerical parameters, "// &
-                          "or set DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS")
+                          "or set "//TRIM(remedy))
          END IF
       END DO
 
