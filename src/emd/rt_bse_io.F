@@ -91,6 +91,28 @@ MODULE rt_bse_io
              print_rk4_timestep_info, &
              print_rtbse_header_info
 
+! **************************************************************************************************
+!> \brief The RESTART.trace header and the kernel and frame records after the active eigenvalues,
+!>        as write_restart_trace writes them; zero where a record was not read
+! **************************************************************************************************
+   TYPE restart_trace_header_type
+      ! format version, spin count, active-MO count (linearized) or AO count of the density, AO count
+      INTEGER                                            :: version = 0, n_spin = 0, n_basis = 0, &
+                                                            n_ao = 0
+      ! time step [a.u.], delta-kick direction and scale
+      REAL(KIND=dp)                                      :: dt = 0.0_dp
+      REAL(KIND=dp), DIMENSION(3)                        :: kick_dir = 0.0_dp
+      REAL(KIND=dp)                                      :: kick_scale = 0.0_dp
+      ! active eigenvalues per spin in the record after the header
+      INTEGER                                            :: n_eps = 0
+      ! KERNEL header, ENERGIES and SCREENING, KERNEL%ALPHA, 1 under TDA
+      INTEGER, DIMENSION(3)                              :: kernel = 0
+      REAL(KIND=dp)                                      :: alpha = 0.0_dp
+      INTEGER                                            :: tda = 0
+      ! 1 when the delta kick was applied, number of applied-field records
+      INTEGER                                            :: kick = 0, n_fields = 0
+   END TYPE restart_trace_header_type
+
 CONTAINS
 
 ! **************************************************************************************************
@@ -753,87 +775,55 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reads the RESTART.trace header that write_restart_trace writes, through the n_eps record
 !> \param trace_unit unit of the trace, opened for reading at its start
+!> \param hdr the header; nothing after the version is read when it differs from this binary's,
+!>        and the kernel and frame fields stay zero
 !> \param ios nonzero when a record could not be read
-!> \param version format version of the file; nothing after it is read when it differs from this
-!>        binary's
-!> \param n_spin_file number of spins of the original run
-!> \param n_basis_file active-MO count (linearized) or AO count of the original run's density
-!> \param n_ao_file AO count of the original run
-!> \param dt_file time step of the original run, in atomic units
-!> \param kick_dir_file delta-kick direction of the original run
-!> \param kick_scale_file delta-kick scale of the original run
-!> \param n_eps active eigenvalues per spin in the record that follows; the caller reads it when
-!>        positive
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE read_restart_trace_header(trace_unit, ios, version, n_spin_file, n_basis_file, n_ao_file, &
-                                        dt_file, kick_dir_file, kick_scale_file, n_eps)
+   SUBROUTINE read_restart_trace_header(trace_unit, hdr, ios)
       INTEGER, INTENT(IN)                                :: trace_unit
-      INTEGER, INTENT(OUT)                               :: ios, version, n_spin_file, n_basis_file, &
-                                                            n_ao_file
-      REAL(KIND=dp), INTENT(OUT)                         :: dt_file
-      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: kick_dir_file
-      REAL(KIND=dp), INTENT(OUT)                         :: kick_scale_file
-      INTEGER, INTENT(OUT)                               :: n_eps
+      TYPE(restart_trace_header_type), INTENT(OUT)       :: hdr
+      INTEGER, INTENT(OUT)                               :: ios
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_restart_trace_header'
 
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
-      version = 0
-      n_spin_file = 0
-      n_basis_file = 0
-      n_ao_file = 0
-      dt_file = 0.0_dp
-      kick_dir_file(:) = 0.0_dp
-      kick_scale_file = 0.0_dp
-      n_eps = 0
-      READ (trace_unit, IOSTAT=ios) version
-      IF (ios == 0 .AND. version == restart_trace_version) THEN
-         READ (trace_unit, IOSTAT=ios) n_spin_file, n_basis_file, n_ao_file
-         IF (ios == 0) READ (trace_unit, IOSTAT=ios) dt_file
-         IF (ios == 0) READ (trace_unit, IOSTAT=ios) kick_dir_file, kick_scale_file
-         IF (ios == 0) READ (trace_unit, IOSTAT=ios) n_eps
+      READ (trace_unit, IOSTAT=ios) hdr%version
+      IF (ios == 0 .AND. hdr%version == restart_trace_version) THEN
+         READ (trace_unit, IOSTAT=ios) hdr%n_spin, hdr%n_basis, hdr%n_ao
+         IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%dt
+         IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%kick_dir, hdr%kick_scale
+         IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%n_eps
          ! a failed read leaves n_eps undefined, and the caller reads an eps record when it is positive
-         IF (ios /= 0) n_eps = 0
+         IF (ios /= 0) hdr%n_eps = 0
       END IF
       CALL timestop(handle)
    END SUBROUTINE read_restart_trace_header
 ! **************************************************************************************************
-!> \brief Reads the two records write_restart_trace writes after the active eigenvalues: the kernel
-!>        choice with the TDA/ABBA mode, and the perturbation frame's kick flag and field count.
+!> \brief Reads the two records write_restart_trace writes after the active eigenvalues into hdr:
+!>        the kernel choice with the TDA/ABBA mode, and the perturbation frame's kick flag and
+!>        field count.
 !> \param trace_unit unit of the trace, positioned after the active eigenvalues
-!> \param ios nonzero when a record could not be read; every other output is then zero
-!> \param kernel_file KERNEL header, ENERGIES and SCREENING of the original run
-!> \param alpha_file KERNEL%ALPHA of the original run
-!> \param tda_file 1 when the original run used TDA, else 0
-!> \param kick_file 1 when the original run applied the delta kick, else 0
-!> \param n_fields_file number of applied-field records that follow the frame
+!> \param hdr the header; only its kernel and frame fields are set, zero when ios is nonzero
+!> \param ios nonzero when a record could not be read
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE read_restart_trace_kernel_frame(trace_unit, ios, kernel_file, alpha_file, tda_file, kick_file, &
-                                              n_fields_file)
+   SUBROUTINE read_restart_trace_kernel_frame(trace_unit, hdr, ios)
       INTEGER, INTENT(IN)                                :: trace_unit
+      TYPE(restart_trace_header_type), INTENT(INOUT)     :: hdr
       INTEGER, INTENT(OUT)                               :: ios
-      INTEGER, DIMENSION(3), INTENT(OUT)                 :: kernel_file
-      REAL(KIND=dp), INTENT(OUT)                         :: alpha_file
-      INTEGER, INTENT(OUT)                               :: tda_file, kick_file, n_fields_file
 
-      kernel_file(:) = 0
-      alpha_file = 0.0_dp
-      tda_file = 0
-      kick_file = 0
-      n_fields_file = 0
-      READ (trace_unit, IOSTAT=ios) kernel_file, alpha_file, tda_file
-      IF (ios == 0) READ (trace_unit, IOSTAT=ios) kick_file, n_fields_file
+      READ (trace_unit, IOSTAT=ios) hdr%kernel, hdr%alpha, hdr%tda
+      IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%kick, hdr%n_fields
       ! a failed read leaves its items undefined
       IF (ios /= 0) THEN
-         kernel_file(:) = 0
-         alpha_file = 0.0_dp
-         tda_file = 0
-         kick_file = 0
-         n_fields_file = 0
+         hdr%kernel(:) = 0
+         hdr%alpha = 0.0_dp
+         hdr%tda = 0
+         hdr%kick = 0
+         hdr%n_fields = 0
       END IF
    END SUBROUTINE read_restart_trace_kernel_frame
 ! **************************************************************************************************
@@ -859,16 +849,13 @@ CONTAINS
       CHARACTER(LEN=default_path_length), DIMENSION(8)   :: file_names
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
-      INTEGER :: handle, i_file, i_missing, i_spin, info_unit, ios, kick_file, n_ao_file, &
-         n_basis_file, n_eps, n_fields_file, n_files, n_missing, n_records, n_spin, n_spin_file, &
-         n_steps, n_steps_input, record_index, sim_start, tda_file, trace_unit, version
-      INTEGER, DIMENSION(3)                              :: kernel_file
+      INTEGER :: handle, i_file, i_missing, i_spin, info_unit, ios, n_files, n_missing, n_records, &
+         n_spin, n_steps, n_steps_input, record_index, sim_start, trace_unit
       LOGICAL                                            :: alpha_changed, auto_timestep, tda
-      REAL(KIND=dp)                                      :: alpha_file, dt_file, dt_input, &
-                                                            kick_scale_file, time_record
-      REAL(KIND=dp), DIMENSION(3)                        :: kick_dir_file
+      REAL(KIND=dp)                                      :: dt_input, time_record
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(restart_trace_header_type)                    :: hdr
       TYPE(section_vals_type), POINTER                   :: input, md_section, restart_section
 
       CALL timeset(routineN, handle)
@@ -930,13 +917,11 @@ CONTAINS
       IF (file_exists(file_names(2))) THEN
          CALL open_file(file_names(2), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                         unit_number=trace_unit)
-         CALL read_restart_trace_header(trace_unit, ios, version, n_spin_file, n_basis_file, n_ao_file, &
-                                        dt_file, kick_dir_file, kick_scale_file, n_eps)
+         CALL read_restart_trace_header(trace_unit, hdr, ios)
          ! the active eigenvalues, the kernel choice and the perturbation frame close the header
-         IF (ios == 0 .AND. version == restart_trace_version .AND. n_eps > 0) READ (trace_unit, IOSTAT=ios)
-         IF (ios == 0 .AND. version == restart_trace_version) THEN
-            CALL read_restart_trace_kernel_frame(trace_unit, ios, kernel_file, alpha_file, tda_file, &
-                                                 kick_file, n_fields_file)
+         IF (ios == 0 .AND. hdr%version == restart_trace_version) THEN
+            IF (hdr%n_eps > 0) READ (trace_unit, IOSTAT=ios)
+            IF (ios == 0) CALL read_restart_trace_kernel_frame(trace_unit, hdr, ios)
          END IF
          IF (ios /= 0) THEN
             CALL cp_abort(__LOCATION__, &
@@ -945,17 +930,17 @@ CONTAINS
                           "all files from one step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART "// &
                           "to start again")
          END IF
-         IF (version /= restart_trace_version) THEN
+         IF (hdr%version /= restart_trace_version) THEN
             CALL cp_abort(__LOCATION__, &
                           "RT_RESTART: RESTART.trace format version differs from this binary's ("// &
-                          TRIM(ADJUSTL(cp_to_string(version)))//" against "// &
+                          TRIM(ADJUSTL(cp_to_string(hdr%version)))//" against "// &
                           TRIM(ADJUSTL(cp_to_string(restart_trace_version)))// &
                           "); continue the run with the CP2K version that wrote it")
          END IF
-         IF (n_spin_file /= n_spin) THEN
+         IF (hdr%n_spin /= n_spin) THEN
             CALL cp_abort(__LOCATION__, &
                           "RT_RESTART: RESTART.trace was written for another number of spins ("// &
-                          TRIM(ADJUSTL(cp_to_string(n_spin_file)))//", this input has "// &
+                          TRIM(ADJUSTL(cp_to_string(hdr%n_spin)))//", this input has "// &
                           TRIM(ADJUSTL(cp_to_string(n_spin)))//"); set DFT%UKS as in the run being continued")
          END IF
       END IF
@@ -990,26 +975,26 @@ CONTAINS
       CALL section_vals_val_get(md_section, "STEPS", i_val=n_steps_input)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP", l_val=auto_timestep)
       ! AUTO_TIMESTEP inherits the stored time step instead
-      IF (.NOT. auto_timestep .AND. ABS(dt_file - dt_input) > 1.0e-12_dp*MAX(1.0_dp, ABS(dt_input))) THEN
+      IF (.NOT. auto_timestep .AND. ABS(hdr%dt - dt_input) > 1.0e-12_dp*MAX(1.0_dp, ABS(dt_input))) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: MOTION%MD%TIMESTEP differs from the run being continued; set it to "// &
-                       TRIM(ADJUSTL(cp_to_string(dt_file*femtoseconds, '(ES20.12)')))//" fs, or enable "// &
+                       TRIM(ADJUSTL(cp_to_string(hdr%dt*femtoseconds, '(ES20.12)')))//" fs, or enable "// &
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP to inherit it")
       END IF
-      IF (MAXVAL(ABS(kick_dir_file - REAL(dft_control%rtp_control%delta_pulse_direction, dp))) > 1.0e-12_dp .OR. &
-          ABS(kick_scale_file - dft_control%rtp_control%delta_pulse_scale) > 1.0e-12_dp) THEN
+      IF (MAXVAL(ABS(hdr%kick_dir - REAL(dft_control%rtp_control%delta_pulse_direction, dp))) > 1.0e-12_dp .OR. &
+          ABS(hdr%kick_scale - dft_control%rtp_control%delta_pulse_scale) > 1.0e-12_dp) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: delta kick differs from the stored kick; set "// &
                        "DFT%REAL_TIME_PROPAGATION%DELTA_PULSE_DIRECTION to "// &
-                       TRIM(ADJUSTL(cp_to_string(NINT(kick_dir_file(1)))))//" "// &
-                       TRIM(ADJUSTL(cp_to_string(NINT(kick_dir_file(2)))))//" "// &
-                       TRIM(ADJUSTL(cp_to_string(NINT(kick_dir_file(3)))))//" and DELTA_PULSE_SCALE to "// &
-                       TRIM(ADJUSTL(cp_to_string(kick_scale_file, '(ES20.12)')))//", the stored values")
+                       TRIM(ADJUSTL(cp_to_string(NINT(hdr%kick_dir(1)))))//" "// &
+                       TRIM(ADJUSTL(cp_to_string(NINT(hdr%kick_dir(2)))))//" "// &
+                       TRIM(ADJUSTL(cp_to_string(NINT(hdr%kick_dir(3)))))//" and DELTA_PULSE_SCALE to "// &
+                       TRIM(ADJUSTL(cp_to_string(hdr%kick_scale, '(ES20.12)')))//", the stored values")
       END IF
       ! with AUTO_TIMESTEP, initialize_timestep keeps the window STEPS*TIMESTEP at the stored step
       n_steps = n_steps_input
-      IF (auto_timestep .AND. dt_file > 0.0_dp .AND. dt_input > 0.0_dp) THEN
-         n_steps = restart_step_count(n_steps_input, dt_input, dt_file)
+      IF (auto_timestep .AND. hdr%dt > 0.0_dp .AND. dt_input > 0.0_dp) THEN
+         n_steps = restart_step_count(n_steps_input, dt_input, hdr%dt)
       END IF
       IF (sim_start >= n_steps) THEN
          CALL cp_abort(__LOCATION__, &
@@ -1023,37 +1008,37 @@ CONTAINS
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA", l_val=tda)
       ! ALPHA acts only under SCREENING ALPHA, so only there does a changed ALPHA change the run
       alpha_changed = dft_control%rtp_control%rtbse_screening == rtp_bse_screening_alpha .AND. &
-                      ABS(alpha_file - dft_control%rtp_control%rtbse_alpha) > 1.0e-12_dp
+                      ABS(hdr%alpha - dft_control%rtp_control%rtbse_alpha) > 1.0e-12_dp
       ! the RTBSE| KERNEL lines print ALPHA to four decimals, the comparison is to 1e-12
-      IF (kernel_file(3) == rtp_bse_screening_alpha) THEN
-         stored_alpha = " (that run's ALPHA is "//TRIM(ADJUSTL(cp_to_string(alpha_file, '(ES20.12)')))//")"
+      IF (hdr%kernel(3) == rtp_bse_screening_alpha) THEN
+         stored_alpha = " (that run's ALPHA is "//TRIM(ADJUSTL(cp_to_string(hdr%alpha, '(ES20.12)')))//")"
       ELSE
          stored_alpha = ""
       END IF
-      IF (kernel_file(1) /= dft_control%rtp_control%rtbse_kernel_header .OR. &
-          kernel_file(2) /= dft_control%rtp_control%rtbse_energies .OR. &
-          kernel_file(3) /= dft_control%rtp_control%rtbse_screening .OR. alpha_changed) THEN
+      IF (hdr%kernel(1) /= dft_control%rtp_control%rtbse_kernel_header .OR. &
+          hdr%kernel(2) /= dft_control%rtp_control%rtbse_energies .OR. &
+          hdr%kernel(3) /= dft_control%rtp_control%rtbse_screening .OR. alpha_changed) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL differs from the run being continued "// &
                        "in its header, ENERGIES, SCREENING or, under SCREENING ALPHA, ALPHA; set it as the "// &
                        "RTBSE| KERNEL lines of that run print it"//TRIM(stored_alpha)//", or remove "// &
                        "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
-      IF (tda_file /= MERGE(1, 0, tda)) THEN
+      IF (hdr%tda /= MERGE(1, 0, tda)) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: DFT%REAL_TIME_PROPAGATION%RTBSE%TDA differs from the run being continued; "// &
-                       "set it to "//MERGE("T", "F", tda_file == 1)//" as in that run, or remove "// &
+                       "set it to "//MERGE("T", "F", hdr%tda == 1)//" as in that run, or remove "// &
                        "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
       ! this binary propagates no applied field, so a stored field record belongs to another binary
-      IF (n_fields_file /= 0) THEN
+      IF (hdr%n_fields /= 0) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: RESTART.trace stores "//TRIM(ADJUSTL(cp_to_string(n_fields_file)))// &
+                       "RT_RESTART: RESTART.trace stores "//TRIM(ADJUSTL(cp_to_string(hdr%n_fields)))// &
                        " applied fields, which this CP2K version does not propagate; continue the run with "// &
                        "the CP2K version that wrote it")
       END IF
       ! the input check requires the kick, so a differing flag is a set written without it
-      IF (kick_file /= MERGE(1, 0, dft_control%rtp_control%apply_delta_pulse)) THEN
+      IF (hdr%kick /= MERGE(1, 0, dft_control%rtp_control%apply_delta_pulse)) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: RESTART.trace was written by a run without the delta kick of "// &
                        "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE, which the linearized RT-BSE always applies; "// &
@@ -1115,12 +1100,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_restart_info'
 
       CHARACTER(LEN=default_path_length)                 :: save_name
-      INTEGER                                            :: handle, info_unit, ios, n_ao_file, &
-                                                            n_basis_file, n_eps, n_spin_file, &
-                                                            trace_unit, version
-      REAL(KIND=dp)                                      :: dt_file, kick_scale_file
-      REAL(KIND=dp), DIMENSION(3)                        :: kick_dir_file
+      INTEGER                                            :: handle, info_unit, ios, trace_unit
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(restart_trace_header_type)                    :: hdr
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       CALL timeset(routineN, handle)
@@ -1139,12 +1121,11 @@ CONTAINS
       save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
       CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=trace_unit)
-      CALL read_restart_trace_header(trace_unit, ios, version, n_spin_file, n_basis_file, n_ao_file, &
-                                     dt_file, kick_dir_file, kick_scale_file, n_eps)
+      CALL read_restart_trace_header(trace_unit, hdr, ios)
       CALL close_file(trace_unit)
       ! check_restart_files_before_scf read this header whole before the SCF
       CPASSERT(ios == 0)
-      rtbse_env%sim_dt_restart = dt_file
+      rtbse_env%sim_dt_restart = hdr%dt
 
       ! Hygiene nudge only - correctness is protected by the restart basis bridge (linearized path)
       NULLIFY (scf_control)
@@ -1171,16 +1152,11 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: save_name
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: mom_rec
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_rec
-      INTEGER                                            :: handle, ios, kick_file, n, n_ao_file, &
-                                                            n_basis_file, n_eps, n_fields_file, &
-                                                            n_spin_file, tda_file, trace_unit, &
-                                                            version
-      INTEGER, DIMENSION(3)                              :: kernel_file
-      REAL(KIND=dp)                                      :: alpha_file, dt_file, kick_scale_file, &
-                                                            t_rec
+      INTEGER                                            :: handle, ios, n, trace_unit
+      REAL(KIND=dp)                                      :: t_rec
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_file
-      REAL(KIND=dp), DIMENSION(3)                        :: kick_dir_file
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(restart_trace_header_type)                    :: hdr
 
       CALL timeset(routineN, handle)
 
@@ -1196,35 +1172,33 @@ CONTAINS
       save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
       CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=trace_unit)
-      CALL read_restart_trace_header(trace_unit, ios, version, n_spin_file, n_basis_file, n_ao_file, &
-                                     dt_file, kick_dir_file, kick_scale_file, n_eps)
+      CALL read_restart_trace_header(trace_unit, hdr, ios)
       ! 2. Refuse an n_ao or active-window mismatch
       ! check_restart_files_before_scf read this header whole before the SCF
       CPASSERT(ios == 0)
-      IF (n_ao_file /= rtbse_env%n_ao) CPABORT("RESTART.trace: n_ao mismatch")
+      IF (hdr%n_ao /= rtbse_env%n_ao) CPABORT("RESTART.trace: n_ao mismatch")
       ! a continuation keeps the active window: the active-MO count must match
-      IF (n_basis_file /= rtbse_env%mo_active) THEN
+      IF (hdr%n_basis /= rtbse_env%mo_active) THEN
          CALL cp_abort(__LOCATION__, &
                        "RESTART.trace: active-MO count differs from the original run - same-window continuation only")
       END IF
       ! 3. Stored active eigenvalues, kept for check_restart_eps_consistency
-      IF (n_eps > 0) THEN
-         ALLOCATE (eps_file(n_eps, rtbse_env%n_spin))
+      IF (hdr%n_eps > 0) THEN
+         ALLOCATE (eps_file(hdr%n_eps, rtbse_env%n_spin))
          READ (trace_unit) eps_file
-         IF (n_eps /= rtbse_env%mo_active) THEN
+         IF (hdr%n_eps /= rtbse_env%mo_active) THEN
             CALL cp_abort(__LOCATION__, "RESTART.trace: active-window size mismatch")
          END IF
          ! stashed for check_restart_eps_consistency, which compares the same array of this run
-         ALLOCATE (rtbse_env%eps_active_restart(n_eps, rtbse_env%n_spin))
+         ALLOCATE (rtbse_env%eps_active_restart(hdr%n_eps, rtbse_env%n_spin))
          rtbse_env%eps_active_restart(:, :) = eps_file
          DEALLOCATE (eps_file)
       END IF
 
       ! 4. Kernel choice and perturbation frame, compared before the SCF
-      CALL read_restart_trace_kernel_frame(trace_unit, ios, kernel_file, alpha_file, tda_file, kick_file, &
-                                           n_fields_file)
+      CALL read_restart_trace_kernel_frame(trace_unit, hdr, ios)
       ! check_restart_files_before_scf read these records and refused a stored field record
-      CPASSERT(ios == 0 .AND. n_fields_file == 0)
+      CPASSERT(ios == 0 .AND. hdr%n_fields == 0)
 
       ! 5. Records up to slot sim_start + 1
       ALLOCATE (mom_rec(rtbse_env%n_spin, 3))
