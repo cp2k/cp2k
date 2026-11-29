@@ -383,8 +383,10 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, name="MAX_ITER", &
          description="Maximum number of objective-and-gradient evaluations in the single "// &
-         "cooperative Cartesian grid optimization.", &
-         usage="MAX_ITER 20", default_i_val=20)
+         "cooperative Cartesian grid optimization. The optimization runs until this number; "// &
+         "20 evaluations leave G0W0 gaps of hydrogen-terminated Si nanocrystals up to 0.3 eV off; "// &
+         "with 200 they agree with a dense reference grid to a few meV.", &
+         usage="MAX_ITER 200", default_i_val=200)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

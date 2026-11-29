@@ -34,7 +34,7 @@ MODULE ri_rs_types
       LOGICAL                                          :: enabled = .FALSE.
       REAL(KIND=dp)                                    :: cutoff_atomic_cluster = -1.0_dp
       REAL(KIND=dp)                                    :: rs_ao_ratio = -1.0_dp
-      INTEGER                                          :: max_iter = 20
+      INTEGER                                          :: max_iter = 200
    END TYPE ri_rs_grid_opt_type
 
    TYPE ri_rs_env
