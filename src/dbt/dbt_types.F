@@ -191,14 +191,14 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION new_dbt_tas_dist_t(nd_dist, map_blks, map_grid, which_dim)
-      TYPE(array_list), INTENT(IN)       :: nd_dist
-      TYPE(nd_to_2d_mapping), INTENT(IN) :: map_blks, map_grid
-      INTEGER, INTENT(IN)                :: which_dim
+      TYPE(array_list), INTENT(IN)                       :: nd_dist
+      TYPE(nd_to_2d_mapping), INTENT(IN)                 :: map_blks, map_grid
+      INTEGER, INTENT(IN)                                :: which_dim
+      TYPE(dbt_tas_dist_t)                               :: new_dbt_tas_dist_t
 
-      TYPE(dbt_tas_dist_t)               :: new_dbt_tas_dist_t
-      INTEGER, DIMENSION(2)              :: grid_dims
-      INTEGER(KIND=int_8), DIMENSION(2)  :: matrix_dims
-      INTEGER, DIMENSION(:), ALLOCATABLE :: index_map
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: matrix_dims
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: index_map
+      INTEGER, DIMENSION(2)                              :: grid_dims
 
       IF (which_dim == 1) THEN
          ALLOCATE (new_dbt_tas_dist_t%dims(ndims_mapping_row(map_blks)))
@@ -273,13 +273,13 @@ CONTAINS
             ALLOCATE (blks_tmp(nblks))
             iblk_count = 0
             DO iblk = 1, nblks
-               IF (dist_${idim}$ (iblk) == dist_blk(${idim}$)) THEN
+               IF (dist_${idim}$(iblk) == dist_blk(${idim}$)) THEN
                   iblk_count = iblk_count + 1
                   blks_tmp(iblk_count) = iblk
                END IF
             END DO
-            ALLOCATE (blks_${idim}$ (iblk_count))
-            blks_${idim}$ (:) = blks_tmp(:iblk_count)
+            ALLOCATE (blks_${idim}$(iblk_count))
+            blks_${idim}$(:) = blks_tmp(:iblk_count)
             DEALLOCATE (blks_tmp)
          END IF
       #:endfor
@@ -426,7 +426,7 @@ CONTAINS
             ALLOCATE (dims_store, source=dims)
 
             ! get default process grid dimensions
-            IF (any(dims == 0)) THEN
+            IF (ANY(dims == 0)) THEN
                CALL mp_dims_create(nodes, dims)
             END IF
 
@@ -984,13 +984,13 @@ CONTAINS
             #:for idim in range(1, maxdim+1)
                IF (ndims >= ${idim}$) THEN
                   nblks_local(${idim}$) = COUNT(dist_${idim}$ == task_coor(${idim}$))
-                  ALLOCATE (blks_local_${idim}$ (nblks_local(${idim}$)))
+                  ALLOCATE (blks_local_${idim}$(nblks_local(${idim}$)))
                   iblk_count = 0
                   DO iblk = 1, SIZE(dist_${idim}$)
-                     IF (dist_${idim}$ (iblk) == task_coor(${idim}$)) THEN
+                     IF (dist_${idim}$(iblk) == task_coor(${idim}$)) THEN
                         iblk_count = iblk_count + 1
-                        blks_local_${idim}$ (iblk_count) = iblk
-                        nfull_local(${idim}$) = nfull_local(${idim}$) + blk_size_${idim}$ (iblk)
+                        blks_local_${idim}$(iblk_count) = iblk
+                        nfull_local(${idim}$) = nfull_local(${idim}$) + blk_size_${idim}$(iblk)
                      END IF
                   END DO
                END IF
@@ -1392,7 +1392,7 @@ CONTAINS
             INTEGER                                 :: nsplit, dimsplit
             INTEGER, DIMENSION(ndims_mapping_row(pgrid%nd_index_grid)) :: map1_2d
             INTEGER, DIMENSION(ndims_mapping_column(pgrid%nd_index_grid)) :: map2_2d
-            TYPe(nd_to_2d_mapping)                  :: nd_index_grid
+            TYPE(nd_to_2d_mapping)                  :: nd_index_grid
             INTEGER, DIMENSION(2)                   :: pdims_2d
 
             CPASSERT(ALL(pdims > 0))

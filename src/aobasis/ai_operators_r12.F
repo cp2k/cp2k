@@ -70,10 +70,10 @@ MODULE ai_operators_r12
 ! **************************************************************************************************
       SUBROUTINE ab_sint_os(v, nmax, zetp, zetq, zetw, rho, rac2, omega, r_cutoff)
          USE kinds, ONLY: dp
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v
-      INTEGER, INTENT(IN)                                :: nmax
-      REAL(KIND=dp), INTENT(IN)                          :: zetp, zetq, zetw, rho, rac2, omega, &
-                                                            r_cutoff
+         REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v
+         INTEGER, INTENT(IN)                                :: nmax
+         REAL(KIND=dp), INTENT(IN)                          :: zetp, zetq, zetw, rho, rac2, omega, &
+                                                               r_cutoff
 
       END SUBROUTINE ab_sint_os
    END INTERFACE

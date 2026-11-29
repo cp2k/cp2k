@@ -248,15 +248,15 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE store_shape_functions(environment, particles, numexp, alpha, amplitude, &
                                        include_charge)
-      TYPE(hirshfeld_type), POINTER                      :: environment
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particles
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: numexp
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: alpha, amplitude
-      LOGICAL, INTENT(IN)                                :: include_charge
+         TYPE(hirshfeld_type), POINTER                      :: environment
+         TYPE(particle_type), DIMENSION(:), POINTER         :: particles
+         INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: numexp
+         REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+            INTENT(OUT)                                     :: alpha, amplitude
+         LOGICAL, INTENT(IN)                                :: include_charge
 
-      INTEGER                                            :: atom, iexp, ikind, maxexp
-      REAL(KIND=dp)                                      :: charge
+         INTEGER                                            :: atom, iexp, ikind, maxexp
+         REAL(KIND=dp)                                      :: charge
 
          ALLOCATE (numexp(natom))
          numexp = 0

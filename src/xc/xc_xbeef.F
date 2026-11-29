@@ -211,7 +211,7 @@ CONTAINS
    SUBROUTINE xbeef_lda_calc(rho, rho_1_3, norm_drho, &
                              e_0, e_rho, e_ndrho, &
                              grad_deriv, npoints, epsilon_rho, sx)
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
+      INTEGER, INTENT(in)                                :: grad_deriv, npoints
       REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_ndrho, e_rho, e_0
       REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: norm_drho, rho_1_3, rho
       REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx

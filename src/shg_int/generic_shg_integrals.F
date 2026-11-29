@@ -66,14 +66,14 @@ MODULE generic_shg_integrals
 ! **************************************************************************************************
       SUBROUTINE ab_sint_shg(la_max, npgfa, zeta, lb_max, npgfb, zetb, omega, rab, v, calculate_forces)
          USE kinds, ONLY: dp
-      INTEGER, INTENT(IN)                                :: la_max, npgfa
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zeta
-      INTEGER, INTENT(IN)                                :: lb_max, npgfb
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zetb
-      REAL(KIND=dp), INTENT(IN)                          :: omega
-      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rab
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v
-      LOGICAL, INTENT(IN)                                :: calculate_forces
+         INTEGER, INTENT(IN)                                :: la_max, npgfa
+         REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zeta
+         INTEGER, INTENT(IN)                                :: lb_max, npgfb
+         REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: zetb
+         REAL(KIND=dp), INTENT(IN)                          :: omega
+         REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rab
+         REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v
+         LOGICAL, INTENT(IN)                                :: calculate_forces
 
       END SUBROUTINE ab_sint_shg
    END INTERFACE

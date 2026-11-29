@@ -1039,7 +1039,7 @@ CONTAINS
 !> \param spin ...
 ! **************************************************************************************************
       SUBROUTINE harvest_operators(round, spin)
-      INTEGER, INTENT(IN)                                :: round, spin
+         INTEGER, INTENT(IN)                                :: round, spin
 
          IF (use_real_wfn) THEN
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_ks, fm_re=rksmat)

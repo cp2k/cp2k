@@ -139,8 +139,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE FUNCTION ndims_mapping_row(map)
-      TYPE(nd_to_2d_mapping), INTENT(IN) :: map
-      INTEGER :: ndims_mapping_row
+      TYPE(nd_to_2d_mapping), INTENT(IN)                 :: map
+      INTEGER                                            :: ndims_mapping_row
+
       ndims_mapping_row = map%ndim1_2d
    END FUNCTION ndims_mapping_row
 
@@ -149,8 +150,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE FUNCTION ndims_mapping_column(map)
-      TYPE(nd_to_2d_mapping), INTENT(IN) :: map
-      INTEGER :: ndims_mapping_column
+      TYPE(nd_to_2d_mapping), INTENT(IN)                 :: map
+      INTEGER                                            :: ndims_mapping_column
+
       ndims_mapping_column = map%ndim2_2d
    END FUNCTION ndims_mapping_column
 
@@ -176,18 +178,19 @@ CONTAINS
                                         map1_2d, map2_2d, map_nd, base, col_major)
       TYPE(nd_to_2d_mapping), INTENT(IN)                 :: map
       INTEGER, INTENT(OUT), OPTIONAL                     :: ndim_nd, ndim1_2d, ndim2_2d
-      INTEGER(KIND=int_8), DIMENSION(2), INTENT(OUT), OPTIONAL       :: dims_2d_i8
-      INTEGER, DIMENSION(2), INTENT(OUT), OPTIONAL :: dims_2d
+      INTEGER(KIND=int_8), DIMENSION(2), INTENT(OUT), &
+         OPTIONAL                                        :: dims_2d_i8
+      INTEGER, DIMENSION(2), INTENT(OUT), OPTIONAL       :: dims_2d
       INTEGER, DIMENSION(ndims_mapping(map)), &
          INTENT(OUT), OPTIONAL                           :: dims_nd
-      INTEGER, DIMENSION(ndims_mapping_row(map)), INTENT(OUT), &
-         OPTIONAL                                        :: dims1_2d
-      INTEGER, DIMENSION(ndims_mapping_column(map)), INTENT(OUT), &
-         OPTIONAL                                        :: dims2_2d
-      INTEGER, DIMENSION(ndims_mapping_row(map)), INTENT(OUT), &
-         OPTIONAL                                        :: map1_2d
-      INTEGER, DIMENSION(ndims_mapping_column(map)), INTENT(OUT), &
-         OPTIONAL                                        :: map2_2d
+      INTEGER, DIMENSION(ndims_mapping_row(map)), &
+         INTENT(OUT), OPTIONAL                           :: dims1_2d
+      INTEGER, DIMENSION(ndims_mapping_column(map)), &
+         INTENT(OUT), OPTIONAL                           :: dims2_2d
+      INTEGER, DIMENSION(ndims_mapping_row(map)), &
+         INTENT(OUT), OPTIONAL                           :: map1_2d
+      INTEGER, DIMENSION(ndims_mapping_column(map)), &
+         INTENT(OUT), OPTIONAL                           :: map2_2d
       INTEGER, DIMENSION(ndims_mapping(map)), &
          INTENT(OUT), OPTIONAL                           :: map_nd
       INTEGER, INTENT(OUT), OPTIONAL                     :: base
@@ -235,6 +238,7 @@ CONTAINS
    PURE FUNCTION combine_tensor_index(ind_in, dims) RESULT(ind_out)
       INTEGER, DIMENSION(:), INTENT(IN)                  :: ind_in, dims
       INTEGER(KIND=int_8)                                :: ind_out
+
       INTEGER                                            :: i_dim
 
       ind_out = ind_in(SIZE(dims))
@@ -275,8 +279,8 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: dims
       INTEGER, DIMENSION(SIZE(dims))                     :: ind_out
 
-      INTEGER(KIND=int_8)                                :: tmp
       INTEGER                                            :: i_dim
+      INTEGER(KIND=int_8)                                :: tmp
 
       tmp = ind_in
       DO i_dim = 1, SIZE(dims)
@@ -298,8 +302,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: dims
       INTEGER, DIMENSION(SIZE(dims))                     :: ind_out
 
-      INTEGER                                            :: tmp
-      INTEGER                                            :: i_dim
+      INTEGER                                            :: i_dim, tmp
 
       tmp = ind_in
       DO i_dim = SIZE(dims), 1, -1
@@ -427,8 +430,8 @@ CONTAINS
          INTENT(IN)                                      :: order
 
       INTEGER                                            :: ndim_nd
-      INTEGER, DIMENSION(ndims_mapping_row(map_in))       :: map1_2d, map1_2d_reorder
-      INTEGER, DIMENSION(ndims_mapping_column(map_in))    :: map2_2d, map2_2d_reorder
+      INTEGER, DIMENSION(ndims_mapping_row(map_in))      :: map1_2d, map1_2d_reorder
+      INTEGER, DIMENSION(ndims_mapping_column(map_in))   :: map2_2d, map2_2d_reorder
       INTEGER, DIMENSION(ndims_mapping(map_in))          :: dims_nd, dims_reorder
 
       CALL dbt_get_mapping_info(map_in, ndim_nd, dims_nd=dims_nd, map1_2d=map1_2d, map2_2d=map2_2d)

@@ -7,7 +7,6 @@ import os
 import logging
 import argparse
 import errno
-import contextlib
 from os import path
 from hashlib import md5
 from io import StringIO
@@ -105,25 +104,28 @@ LINE_PARTS_RE = re.compile(
 )
 
 
-@contextlib.contextmanager
-def rewind(fhandle):
-    try:
-        yield fhandle
-    finally:
-        fhandle.seek(0)
-
-
 def upcaseStringKeywords(line):
     """Upcases the fortran keywords, operators and intrinsic routines
-    in line"""
+    in line, leaving fypp directive lines and inline fypp code unchanged"""
+    if normalizeFortranFile.FYPP_RE.match(line):
+        return line
     res = ""
     start = 0
     while start < len(line):
         m = LINE_PARTS_RE.match(line[start:])
         if not m:
             raise SyntaxError("Syntax error, open string")
+        commands = m.group("commands")
+        fortran_end = 0
+        for fypp in normalizeFortranFile.FYPP_RE.finditer(commands):
+            res += TO_UPCASE_RE.sub(
+                lambda match: match.group("toUpcase").upper(),
+                commands[fortran_end : fypp.start()],
+            )
+            res += fypp.group()
+            fortran_end = fypp.end()
         res = res + TO_UPCASE_RE.sub(
-            lambda match: match.group("toUpcase").upper(), m.group("commands")
+            lambda match: match.group("toUpcase").upper(), commands[fortran_end:]
         )
         if m.group("comment"):
             res = res + m.group("comment")
@@ -172,15 +174,6 @@ def prettifyFile(
 
     logger = logging.getLogger("prettify-logger")
 
-    fypp_file = is_fypp(infile)
-    if fypp_file:
-        logger.warning(
-            "fypp file: running only fprettify and the sorting of USE statements",
-            extra={"ffilename": filename},
-        )
-        replace = False
-        upcase_keywords = False
-
     # create a temporary file first as a copy of the input file
     inbuf = StringIO(infile.read())
 
@@ -227,7 +220,6 @@ def prettifyFile(
                     decl_linelength,
                     decl_offset,
                     orig_filename=filename,
-                    uses_only=fypp_file,
                 )
             except normalizeFortranFile.InputStreamError as exc:
                 logger.exception(
@@ -315,22 +307,6 @@ def prettifyInplace(filename, backupdir=None, stdout=False, **kwargs):
     outfile.close()
 
     return changed
-
-
-def is_fypp(infile):
-    FYPP_SYMBOLS = r"(#|\$|@)"
-    FYPP_LINE = r"^\s*" + FYPP_SYMBOLS + r":"
-    FYPP_INLINE = r"(" + FYPP_SYMBOLS + r"{|}" + FYPP_SYMBOLS + r")"
-    FYPP_RE = re.compile(r"(" + FYPP_LINE + r"|" + FYPP_INLINE + r")")
-
-    infile.seek(0)
-
-    with rewind(infile) as fhandle:
-        for line in fhandle.readlines():
-            if FYPP_RE.search(line):
-                return True
-
-        return False
 
 
 # based on https://stackoverflow.com/a/31347222

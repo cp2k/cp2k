@@ -98,9 +98,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION xc_uses_kinetic_energy_density(xc_fun_section, lsd) RESULT(res)
-      TYPE(section_vals_type), POINTER, INTENT(IN) :: xc_fun_section
-      LOGICAL, INTENT(IN) :: lsd
-      LOGICAL :: res
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_fun_section
+      LOGICAL, INTENT(IN)                                :: lsd
+      LOGICAL                                            :: res
 
       TYPE(xc_rho_cflags_type)                           :: needs
 
@@ -118,9 +118,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION xc_uses_norm_drho(xc_fun_section, lsd) RESULT(res)
-      TYPE(section_vals_type), POINTER, INTENT(IN) :: xc_fun_section
-      LOGICAL, INTENT(IN) :: lsd
-      LOGICAL :: res
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_fun_section
+      LOGICAL, INTENT(IN)                                :: lsd
+      LOGICAL                                            :: res
 
       TYPE(xc_rho_cflags_type)                           :: needs
 
@@ -160,8 +160,9 @@ CONTAINS
       TYPE(xc_rho_set_type)                              :: rho_set
       TYPE(xc_derivative_set_type)                       :: deriv_set
       INTEGER, INTENT(in)                                :: deriv_order
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r, tau
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
@@ -171,9 +172,9 @@ CONTAINS
 
       INTEGER                                            :: handle, nspins
       LOGICAL                                            :: lsd
-      TYPE(xc_derivative_type), POINTER                  :: deriv_att
       TYPE(cp_sll_xc_deriv_type), POINTER                :: pos
       TYPE(section_vals_type), POINTER                   :: xc_fun_sections
+      TYPE(xc_derivative_type), POINTER                  :: deriv_att
 
       CALL timeset(routineN, handle)
 
@@ -255,7 +256,7 @@ CONTAINS
       INTEGER                                            :: i, j, k
       INTEGER, DIMENSION(2, 3)                           :: bo
       REAL(kind=dp) :: my_e_0_scale_factor, my_rho, my_rho_n, my_rho_n2, rho_smooth_cutoff, &
-                       rho_smooth_cutoff_2, rho_smooth_cutoff_range_2
+         rho_smooth_cutoff_2, rho_smooth_cutoff_range_2
 
       CPASSERT(ASSOCIATED(pot))
       bo(1, :) = LBOUND(pot)
@@ -405,13 +406,13 @@ CONTAINS
    END SUBROUTINE smooth_cutoff
 
    SUBROUTINE calc_xc_density(pot, rho, rho_cutoff)
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: pot
-      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(INOUT)         :: rho
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pot
+      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(INOUT)  :: rho
       REAL(kind=dp), INTENT(in)                          :: rho_cutoff
 
       INTEGER                                            :: i, j, k, nspins
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: eps1, eps2, my_rho, my_pot
+      REAL(kind=dp)                                      :: eps1, eps2, my_pot, my_rho
 
       bo(1, :) = LBOUND(pot%array)
       bo(2, :) = UBOUND(pot%array)
@@ -479,40 +480,40 @@ CONTAINS
                                pw_pool, compute_virial, virial_xc, exc_r)
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: vxc_rho, vxc_tau
       REAL(KIND=dp), INTENT(out)                         :: exc
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r, tau
-      TYPE(pw_r3d_rs_type), POINTER                      :: weights
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
       TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(pw_r3d_rs_type), POINTER                      :: weights
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       LOGICAL                                            :: compute_virial
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: virial_xc
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: exc_r
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_vxc_pw_create'
-      INTEGER, DIMENSION(2), PARAMETER :: norm_drho_spin_name = [deriv_norm_drhoa, deriv_norm_drhob]
+      INTEGER, DIMENSION(2), PARAMETER :: &
+         norm_drho_spin_name = [deriv_norm_drhoa, deriv_norm_drhob]
 
-      INTEGER                                            :: handle, idir, ispin, jdir, &
-                                                            npoints, nspins, &
-                                                            xc_deriv_method_id, xc_rho_smooth_id, deriv_id
+      INTEGER                                            :: deriv_id, handle, idir, ispin, jdir, &
+                                                            npoints, nspins, xc_deriv_method_id, &
+                                                            xc_rho_smooth_id
       INTEGER, DIMENSION(2, 3)                           :: bo
-      LOGICAL                                            :: dealloc_pw_to_deriv, has_laplace, &
-                                                            has_tau, lsd, use_virial, has_gradient, &
-                                                            has_derivs, has_rho, dealloc_pw_to_deriv_rho
+      LOGICAL :: dealloc_pw_to_deriv, dealloc_pw_to_deriv_rho, has_derivs, has_gradient, &
+         has_laplace, has_rho, has_tau, lsd, use_virial
       REAL(KIND=dp)                                      :: density_smooth_cut_range, drho_cutoff, &
                                                             rho_cutoff
       REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, norm_drho, norm_drho_spin, &
                                                             rho, rhoa, rhob
-      TYPE(cp_sll_xc_deriv_type), POINTER                :: pos
-      TYPE(pw_grid_type), POINTER                        :: pw_grid
-      TYPE(pw_r3d_rs_type), DIMENSION(3)                 :: pw_to_deriv, pw_to_deriv_rho
       TYPE(pw_c1d_gs_type)                               :: tmp_g, vxc_g
+      TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(pw_r3d_rs_type)                               :: v_drho_r, virial_pw
+      TYPE(pw_r3d_rs_type), DIMENSION(3)                 :: pw_to_deriv, pw_to_deriv_rho
       TYPE(xc_derivative_set_type)                       :: deriv_set
       TYPE(xc_derivative_type), POINTER                  :: deriv_att
       TYPE(xc_rho_set_type)                              :: rho_set
 
       CALL timeset(routineN, handle)
-      NULLIFY (norm_drho_spin, norm_drho, pos)
+      NULLIFY (norm_drho_spin, norm_drho)
 
       pw_grid => rho_r(1)%pw_grid
 
@@ -794,8 +795,9 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION xc_exc_calc(rho_r, rho_g, tau, xc_section, weights, pw_pool) &
       RESULT(exc)
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r, tau
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
       TYPE(pw_pool_type), POINTER                        :: pw_pool
@@ -860,8 +862,9 @@ CONTAINS
 !> \author JGH
 ! **************************************************************************************************
    SUBROUTINE xc_exc_pw_create(rho_r, rho_g, tau, xc_section, weights, pw_pool, exc)
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r, tau
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
       TYPE(pw_pool_type), POINTER                        :: pw_pool
@@ -935,20 +938,21 @@ CONTAINS
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_xc, v_xc_tau
       TYPE(xc_derivative_set_type)                       :: deriv_set
       TYPE(xc_rho_set_type)                              :: rho_set
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho1_r, tau1_r
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho1_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho1_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau1_r
       TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL, INTENT(IN)                                :: gapw
       REAL(KIND=dp), DIMENSION(:, :, :, :), OPTIONAL, &
          POINTER                                         :: vxg
-      LOGICAL, INTENT(IN), OPTIONAL                      :: do_excitations, do_sf, &
-                                                            do_triplet, compute_virial
+      LOGICAL, INTENT(IN), OPTIONAL                      :: do_excitations, do_sf, do_triplet, &
+                                                            compute_virial
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
          OPTIONAL                                        :: virial_xc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xc_calc_2nd_deriv'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_calc_2nd_deriv'
 
       INTEGER                                            :: handle, ispin, nspins
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -1066,10 +1070,15 @@ CONTAINS
                                           pw_pool, weights, xc_section, &
                                           do_triplet, calc_virial, virial_xc, deriv_set)
 
-      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), POINTER :: v_xc, v_tau
+      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), &
+         POINTER                                         :: v_xc, v_tau
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
-      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), POINTER   :: rho1_r, tau1_r
-      TYPE(pw_c1d_gs_type), DIMENSION(:), INTENT(IN), POINTER :: rho1_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), &
+         POINTER                                         :: rho1_r
+      TYPE(pw_c1d_gs_type), DIMENSION(:), INTENT(IN), &
+         POINTER                                         :: rho1_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), &
+         POINTER                                         :: tau1_r
       TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
       TYPE(pw_r3d_rs_type), INTENT(IN), POINTER          :: weights
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
@@ -1080,30 +1089,31 @@ CONTAINS
       TYPE(xc_derivative_set_type), OPTIONAL             :: deriv_set
 
       CHARACTER(len=*), PARAMETER :: routineN = 'xc_calc_2nd_deriv_numerical'
-      REAL(KIND=dp), DIMENSION(-4:4, 4), PARAMETER :: &
-         rweights = RESHAPE([0.0_dp, 0.0_dp, 0.0_dp, -0.5_dp, 0.0_dp, 0.5_dp, 0.0_dp, 0.0_dp, 0.0_dp, &
-                           0.0_dp, 0.0_dp, 1.0_dp/12.0_dp, -2.0_dp/3.0_dp, 0.0_dp, 2.0_dp/3.0_dp, -1.0_dp/12.0_dp, 0.0_dp, 0.0_dp, &
-                             0.0_dp, -1.0_dp/60.0_dp, 0.15_dp, -0.75_dp, 0.0_dp, 0.75_dp, -0.15_dp, 1.0_dp/60.0_dp, 0.0_dp, &
-            1.0_dp/280.0_dp, -4.0_dp/105.0_dp, 0.2_dp, -0.8_dp, 0.0_dp, 0.8_dp, -0.2_dp, 4.0_dp/105.0_dp, -1.0_dp/280.0_dp], [9, 4])
+      REAL(KIND=dp), DIMENSION(-4:4, 4), PARAMETER :: rweights = RESHAPE([0.0_dp, 0.0_dp, 0.0_dp, &
+         -0.5_dp, 0.0_dp, 0.5_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp/12.0_dp, -2.0_dp/ &
+         3.0_dp, 0.0_dp, 2.0_dp/3.0_dp, -1.0_dp/12.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp/60.0_dp, &
+         0.15_dp, -0.75_dp, 0.0_dp, 0.75_dp, -0.15_dp, 1.0_dp/60.0_dp, 0.0_dp, 1.0_dp/280.0_dp, &
+         -4.0_dp/105.0_dp, 0.2_dp, -0.8_dp, 0.0_dp, 0.8_dp, -0.2_dp, 4.0_dp/105.0_dp, -1.0_dp/ &
+         280.0_dp], [9, 4])
 
-      INTEGER                                            :: handle, idir, ispin, nspins, istep, nsteps
+      INTEGER                                            :: handle, idir, ispin, istep, nspins, &
+                                                            nsteps
       INTEGER, DIMENSION(2, 3)                           :: bo
-      LOGICAL                                            :: gradient_f, lsd, my_calc_virial, tau_f, laplace_f, rho_f
-      REAL(KIND=dp)                                      :: exc, gradient_cut, h, rweight, step, rho_cutoff
+      LOGICAL                                            :: gradient_f, laplace_f, lsd, &
+                                                            my_calc_virial, rho_f, tau_f
+      REAL(KIND=dp)                                      :: exc, gradient_cut, h, rho_cutoff, &
+                                                            rweight, step
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dr1dr, dra1dra, drb1drb
       REAL(KIND=dp), DIMENSION(3, 3)                     :: virial_dummy
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: norm_drho, norm_drho2, norm_drho2a, &
-                                                            norm_drho2b, norm_drhoa, norm_drhob, &
-                                                            rho, rho1, rho1a, rho1b, rhoa, rhob, &
-                                                            tau_a, tau_b, tau, tau1, tau1a, tau1b, laplace, laplace1, &
-                                                            laplacea, laplaceb, laplace1a, laplace1b, &
-                                                            laplace2, laplace2a, laplace2b, deriv_data
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER :: deriv_data, laplace, laplace1, laplace1a, &
+         laplace1b, laplace2, laplace2a, laplace2b, laplacea, laplaceb, norm_drho, norm_drho2, &
+         norm_drho2a, norm_drho2b, norm_drhoa, norm_drhob, rho, rho1, rho1a, rho1b, rhoa, rhob, &
+         tau, tau1, tau1a, tau1b, tau_a, tau_b
       TYPE(cp_3d_r_cp_type), DIMENSION(3)                :: drho, drho1, drho1a, drho1b, drhoa, drhob
-      TYPE(pw_r3d_rs_type)                                      :: v_drho, v_drhoa, v_drhob
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER             :: vxc_rho, vxc_tau
-      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER :: rho_g
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER               ::  rho_r, tau_r
-      TYPE(pw_r3d_rs_type)                                      :: virial_pw, v_laplace, v_laplacea, v_laplaceb
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type)                               :: v_drho, v_drhoa, v_drhob, v_laplace, &
+                                                            v_laplacea, v_laplaceb, virial_pw
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r, tau_r, vxc_rho, vxc_tau
       TYPE(section_vals_type), POINTER                   :: xc_fun_section
       TYPE(xc_derivative_set_type)                       :: deriv_set1
       TYPE(xc_rho_cflags_type)                           :: needs
@@ -1707,17 +1717,25 @@ CONTAINS
                                            tau_r, tau1_r, tau_a, tau_b, vxc_tau, &
                                            xc_section, weights, pw_pool, step)
 
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER, INTENT(INOUT) :: vxc_rho, vxc_tau
-      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)            :: rho1_r
-      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), POINTER   :: tau1_r
-      TYPE(pw_r3d_rs_type), INTENT(IN), POINTER                 :: weights
-      TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
+      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), &
+         POINTER                                         :: rho_r
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: rho1_r
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
+         POINTER                                         :: rhoa, rhob
+      TYPE(pw_r3d_rs_type), DIMENSION(:), &
+         INTENT(INOUT), POINTER                          :: vxc_rho
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau_r
+      TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), &
+         POINTER                                         :: tau1_r
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
+         POINTER                                         :: tau_a, tau_b
+      TYPE(pw_r3d_rs_type), DIMENSION(:), &
+         INTENT(INOUT), POINTER                          :: vxc_tau
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
+      TYPE(pw_r3d_rs_type), INTENT(IN), POINTER          :: weights
+      TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
       REAL(KIND=dp), INTENT(IN)                          :: step
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER, INTENT(IN) :: rhoa, rhob, tau_a, tau_b
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER, INTENT(IN)   :: rho_r
-      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER :: rho_g
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER               ::  tau_r
 
       CHARACTER(len=*), PARAMETER :: routineN = 'calc_resp_potential_numer_ab'
 
@@ -1776,7 +1794,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: dr1dr
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v_drho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_drho'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_drho'
 
       INTEGER                                            :: handle
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: deriv_data
@@ -1816,14 +1834,14 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(in)                  :: description
       INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bo
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: norm_drho
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: norm_drho
       REAL(KIND=dp), INTENT(IN)                          :: gradient_cut, weight
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: rho1
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: rho1
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v_drho
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v_drho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_deriv_rho'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'update_deriv_rho'
 
       INTEGER                                            :: handle, i, j, k
       REAL(KIND=dp)                                      :: de
@@ -1867,15 +1885,18 @@ CONTAINS
    SUBROUTINE update_deriv(deriv_set1, rho, rho_cutoff, description, bo, weight, rho1, v)
 
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set1
+      REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff
       INTEGER, DIMENSION(:), INTENT(in)                  :: description
       INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bo
-      REAL(KIND=dp), INTENT(IN)                          :: weight, rho_cutoff
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: rho, rho1
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: rho
+      REAL(KIND=dp), INTENT(IN)                          :: weight
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: rho1
+      REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_deriv'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'update_deriv'
 
       INTEGER                                            :: handle, i, j, k
       REAL(KIND=dp)                                      :: de
@@ -1928,12 +1949,12 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(in)                  :: description
       INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bo
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: norm_drhoa
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: norm_drhoa
       REAL(KIND=dp), INTENT(IN)                          :: gradient_cut, weight
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: dra1dra, drb1drb
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: dra1dra, drb1drb
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-                                                     2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v_drhoa, v_drhob
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v_drhoa, v_drhob
 
       CHARACTER(len=*), PARAMETER :: routineN = 'update_deriv_drho_ab'
 
@@ -1987,7 +2008,7 @@ CONTAINS
       TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho2_set
       TYPE(xc_derivative_set_type)                       :: deriv_set1
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_derivs_rho'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_derivs_rho'
 
       INTEGER                                            :: handle
 
@@ -2130,7 +2151,7 @@ CONTAINS
 
       CALL check_for_derivatives(deriv_set, lsd, rho_f, gradient_f, tau_f, laplace_f)
 
-      alda0 = .false.
+      alda0 = .FALSE.
       IF (gradient_f) THEN
          S_THRESH = 1.0E-04_dp
       ELSE
@@ -2622,29 +2643,29 @@ CONTAINS
       REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: tau1, laplace1
       ! open-shell meta-GGA
       REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: tau1a, tau1b, laplace1a, laplace1b
-#:for v in mgga_vars
-      REAL(KIND=dp) :: mp_${v}$, q_${v}$
-#:endfor
-#:for K in mgga_vars[2:5]
-      REAL(KIND=dp) :: mpp_${K}$, nB_${K}$
-#:endfor
-#:for descs, arr, idx in mgga_deriv_2 + mgga_deriv_3
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: n_${'_'.join(descs)}$
-#:endfor
+      #:for v in mgga_vars
+         REAL(KIND=dp) :: mp_${v}$, q_${v}$
+      #:endfor
+      #:for K in mgga_vars[2:5]
+         REAL(KIND=dp) :: mpp_${K}$, nB_${K}$
+      #:endfor
+      #:for descs, arr, idx in mgga_deriv_2 + mgga_deriv_3
+         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: n_${'_'.join(descs)}$
+      #:endfor
       REAL(KIND=dp) :: mp_rho, mp_gamma, mp_laplace_rho, mp_tau, mpp_gamma
       REAL(KIND=dp) :: m_rho, m_gamma, m_laplace_rho, m_tau, m_B
-#:for descs, arr, idx in umgga_deriv_2 + umgga_deriv_3
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: m_${'_'.join(descs)}$
-#:endfor
+      #:for descs, arr, idx in umgga_deriv_2 + umgga_deriv_3
+         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: m_${'_'.join(descs)}$
+      #:endfor
       ! open-shell gamma formulation
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: gaa1, gab1, gbb1, gaa11, gab11, gbb11
       REAL(KIND=dp) :: p_rhoa, p_rhob, p_gamma_aa, p_gamma_ab, p_gamma_bb
       REAL(KIND=dp) :: pp_gamma_aa, pp_gamma_ab, pp_gamma_bb
       REAL(KIND=dp) :: u_a, u_b, A_gamma_aa, A_gamma_ab, A_gamma_bb, &
                        B_gamma_aa, B_gamma_ab, B_gamma_bb
-#:for descs, arr, idx in gamma_deriv_2 + gamma_deriv_3
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: g_${'_'.join(descs)}$
-#:endfor
+      #:for descs, arr, idx in gamma_deriv_2 + gamma_deriv_3
+         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: g_${'_'.join(descs)}$
+      #:endfor
       REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, deriv_data2, e_drhoa, e_drhob, &
                                                             e_drho, norm_drho, norm_drhoa, &
                                                             norm_drhob, rho1a, rho1b, &
@@ -2688,7 +2709,7 @@ CONTAINS
       CALL xc_rho_set_get(rho_set, drho_cutoff=gradient_cut)
       !
       !S_THRESH has to be the same as S_THRESH in xc_calc_2nd_deriv_analytical
-      alda0 = .false.
+      alda0 = .FALSE.
       S_THRESH = 1.0E-04_dp
       S_THRESH2 = 1.0E-07_dp
 
@@ -2827,15 +2848,15 @@ CONTAINS
 
                   ALLOCATE (zero_f(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), bo(1, 3):bo(2, 3)))
                   zero_f = 0.0_dp
-#:for descs, arr, idx in mgga_deriv_2 + mgga_deriv_3
-                  deriv_att => xc_dset_get_derivative(deriv_set, &
-                                                      [${', '.join('deriv_' + d for d in descs)}$])
-                  IF (ASSOCIATED(deriv_att)) THEN
-                     CALL xc_derivative_get(deriv_att, deriv_data=n_${'_'.join(descs)}$)
-                  ELSE
-                     n_${'_'.join(descs)}$ => zero_f
-                  END IF
-#:endfor
+                  #:for descs, arr, idx in mgga_deriv_2 + mgga_deriv_3
+                     deriv_att => xc_dset_get_derivative(deriv_set, &
+                                                         [${', '.join('deriv_' + d for d in descs)}$])
+                     IF (ASSOCIATED(deriv_att)) THEN
+                        CALL xc_derivative_get(deriv_att, deriv_data=n_${'_'.join(descs)}$)
+                     ELSE
+                        n_${'_'.join(descs)}$ => zero_f
+                     END IF
+                  #:endfor
                   IF (laplace_f) THEN
                      ALLOCATE (v_laplace(nspins))
                      DO ispin = 1, nspins
@@ -2845,15 +2866,15 @@ CONTAINS
 
 !$OMP             PARALLEL DO DEFAULT(NONE) COLLAPSE(3) &
 !$OMP                         PRIVATE(k, j, i) &
-#:for v in mgga_vars
+                  #:for v in mgga_vars
 !$OMP                         PRIVATE(mp_${v}$, q_${v}$) &
-#:endfor
-#:for K in mgga_vars[2:5]
+                  #:endfor
+                  #:for K in mgga_vars[2:5]
 !$OMP                         PRIVATE(mpp_${K}$, nB_${K}$) &
-#:endfor
-#:for descs, arr, idx in mgga_deriv_2 + mgga_deriv_3
+                  #:endfor
+                  #:for descs, arr, idx in mgga_deriv_2 + mgga_deriv_3
 !$OMP                         SHARED(n_${'_'.join(descs)}$) &
-#:endfor
+                  #:endfor
 !$OMP                         SHARED(bo,rho1a,rho1b,gaa1,gab1,gbb1,gaa11,gab11,gbb11, &
 !$OMP                                tau_f,tau1a,tau1b,laplace_f,laplace1a,laplace1b, &
 !$OMP                                v_xc,v_xc_tau,v_laplace,v_drho_r,drhoa,drhob,drho1a,drho1b)
@@ -2877,24 +2898,24 @@ CONTAINS
                            IF (laplace_f) mp_laplace_rhoa = laplace1a(i, j, k)
                            IF (laplace_f) mp_laplace_rhob = laplace1b(i, j, k)
 
-#:for Z in mgga_vars
-                           q_${Z}$ = 0.0_dp
-  #:for iX, X in enumerate(mgga_vars)
-    #:for Y in mgga_vars[iX:]
-                           q_${Z}$ = q_${Z}$ + ${1 if X == Y else 2}$.0_dp* &
-                              n_${'_'.join(sorted([Z, X, Y], key=mgga_vars.index))}$ (i, j, k)*mp_${X}$*mp_${Y}$
-    #:endfor
-  #:endfor
-  #:for K in mgga_vars[2:5]
-                           q_${Z}$ = q_${Z}$ + n_${'_'.join(sorted([Z, K], key=mgga_vars.index))}$ (i, j, k)*mpp_${K}$
-  #:endfor
-#:endfor
-#:for K in mgga_vars[2:5]
-                           nB_${K}$ = 0.0_dp
-  #:for Y in mgga_vars
-                           nB_${K}$ = nB_${K}$ + n_${'_'.join(sorted([K, Y], key=mgga_vars.index))}$ (i, j, k)*mp_${Y}$
-  #:endfor
-#:endfor
+                           #:for Z in mgga_vars
+                              q_${Z}$ = 0.0_dp
+                              #:for iX, X in enumerate(mgga_vars)
+                                 #:for Y in mgga_vars[iX:]
+                                    q_${Z}$ = q_${Z}$ + ${1 if X == Y else 2}$.0_dp* &
+                                              n_${'_'.join(sorted([Z, X, Y], key=mgga_vars.index))}$(i, j, k)*mp_${X}$*mp_${Y}$
+                                 #:endfor
+                              #:endfor
+                              #:for K in mgga_vars[2:5]
+                                 q_${Z}$ = q_${Z}$ + n_${'_'.join(sorted([Z, K], key=mgga_vars.index))}$(i, j, k)*mpp_${K}$
+                              #:endfor
+                           #:endfor
+                           #:for K in mgga_vars[2:5]
+                              nB_${K}$ = 0.0_dp
+                              #:for Y in mgga_vars
+                                 nB_${K}$ = nB_${K}$ + n_${'_'.join(sorted([K, Y], key=mgga_vars.index))}$(i, j, k)*mp_${Y}$
+                              #:endfor
+                           #:endfor
 
                            v_xc(1)%array(i, j, k) = v_xc(1)%array(i, j, k) + q_rhoa
                            v_xc(2)%array(i, j, k) = v_xc(2)%array(i, j, k) + q_rhob
@@ -2908,18 +2929,18 @@ CONTAINS
                            END IF
 
                            ! xc_pw_divergence ADDS div(field), and g_xc = u - div(v)
-#:for idir in range(1, 4)
-                           v_drho_r(${idir}$, 1)%array(i, j, k) = &
-                              -(2.0_dp*drhoa(${idir}$)%array(i, j, k)*q_gamma_aa &
-                                + drhob(${idir}$)%array(i, j, k)*q_gamma_ab &
-                                + 2.0_dp*(2.0_dp*drho1a(${idir}$)%array(i, j, k)*nB_gamma_aa &
-                                          + drho1b(${idir}$)%array(i, j, k)*nB_gamma_ab))
-                           v_drho_r(${idir}$, 2)%array(i, j, k) = &
-                              -(2.0_dp*drhob(${idir}$)%array(i, j, k)*q_gamma_bb &
-                                + drhoa(${idir}$)%array(i, j, k)*q_gamma_ab &
-                                + 2.0_dp*(2.0_dp*drho1b(${idir}$)%array(i, j, k)*nB_gamma_bb &
-                                          + drho1a(${idir}$)%array(i, j, k)*nB_gamma_ab))
-#:endfor
+                           #:for idir in range(1, 4)
+                              v_drho_r(${idir}$, 1)%array(i, j, k) = &
+                                 -(2.0_dp*drhoa(${idir}$)%array(i, j, k)*q_gamma_aa &
+                                   + drhob(${idir}$)%array(i, j, k)*q_gamma_ab &
+                                   + 2.0_dp*(2.0_dp*drho1a(${idir}$)%array(i, j, k)*nB_gamma_aa &
+                                             + drho1b(${idir}$)%array(i, j, k)*nB_gamma_ab))
+                              v_drho_r(${idir}$, 2)%array(i, j, k) = &
+                                 -(2.0_dp*drhob(${idir}$)%array(i, j, k)*q_gamma_bb &
+                                   + drhoa(${idir}$)%array(i, j, k)*q_gamma_ab &
+                                   + 2.0_dp*(2.0_dp*drho1b(${idir}$)%array(i, j, k)*nB_gamma_bb &
+                                             + drho1a(${idir}$)%array(i, j, k)*nB_gamma_ab))
+                           #:endfor
                         END DO
                      END DO
                   END DO
@@ -2931,12 +2952,12 @@ CONTAINS
                      END DO
                   ELSE
                      IF (my_gapw) THEN
-               DO idir = 1, 3
-                  vxg(idir, :, :, 1) = -v_drho_r(idir, 1)%array(:, :, 1)
-               END DO
-            ELSE
-               CALL xc_pw_divergence(xc_deriv_method_id, v_drho_r(:, 1), tmp_g, vxc_g, v_xc(1))
-            END IF
+                        DO idir = 1, 3
+                           vxg(idir, :, :, 1) = -v_drho_r(idir, 1)%array(:, :, 1)
+                        END DO
+                     ELSE
+                        CALL xc_pw_divergence(xc_deriv_method_id, v_drho_r(:, 1), tmp_g, vxc_g, v_xc(1))
+                     END IF
                   END IF
                   CALL xc_pw_divergence(xc_deriv_method_id, v_drho_r(:, 2), tmp_g, vxc_g, v_xc(2))
                   IF (laplace_f) THEN
@@ -2951,147 +2972,147 @@ CONTAINS
 
                ELSE
 
-               IF (.NOT. gradient_f) THEN
-                  ! LDA: only the pure-density third derivatives contribute
-#:for descs, arr, idx in rho3_entries
-                  deriv_att => xc_dset_get_derivative(deriv_set, &
-                                                      [${', '.join('deriv_' + d for d in descs)}$])
-                  CPASSERT(ASSOCIATED(deriv_att))
-                  CALL xc_derivative_get(deriv_att, deriv_data=g_${'_'.join(descs)}$)
-#:endfor
+                  IF (.NOT. gradient_f) THEN
+                     ! LDA: only the pure-density third derivatives contribute
+                     #:for descs, arr, idx in rho3_entries
+                        deriv_att => xc_dset_get_derivative(deriv_set, &
+                                                            [${', '.join('deriv_' + d for d in descs)}$])
+                        CPASSERT(ASSOCIATED(deriv_att))
+                        CALL xc_derivative_get(deriv_att, deriv_data=g_${'_'.join(descs)}$)
+                     #:endfor
 !$OMP             PARALLEL DO PRIVATE(k,j,i,p_rhoa,p_rhob,u_a,u_b) DEFAULT(NONE) COLLAPSE(3) &
-#:for descs, arr, idx in rho3_entries
+                     #:for descs, arr, idx in rho3_entries
 !$OMP                         SHARED(g_${'_'.join(descs)}$) &
-#:endfor
+                     #:endfor
 !$OMP                         SHARED(bo,rho1a,rho1b,v_xc)
-                  DO k = bo(1, 3), bo(2, 3)
-                     DO j = bo(1, 2), bo(2, 2)
-                        DO i = bo(1, 1), bo(2, 1)
-                           p_rhoa = rho1a(i, j, k)
-                           p_rhob = rho1b(i, j, k)
-#:for out, first in [("u_a", "rhoa"), ("u_b", "rhob")]
-                           ${out}$ = 0.0_dp
-  #:for X in GVARS[:2]
-    #:for Y in GVARS[:2]
-                           ${out}$ = ${out}$ + g_${'_'.join(sorted([first, X, Y], key=GVARS.index))}$ (i, j, k)*p_${X}$*p_${Y}$
-    #:endfor
-  #:endfor
-#:endfor
-                           v_xc(1)%array(i, j, k) = v_xc(1)%array(i, j, k) + u_a
-                           v_xc(2)%array(i, j, k) = v_xc(2)%array(i, j, k) + u_b
+                     DO k = bo(1, 3), bo(2, 3)
+                        DO j = bo(1, 2), bo(2, 2)
+                           DO i = bo(1, 1), bo(2, 1)
+                              p_rhoa = rho1a(i, j, k)
+                              p_rhob = rho1b(i, j, k)
+                              #:for out, first in [("u_a", "rhoa"), ("u_b", "rhob")]
+                                 ${out}$ = 0.0_dp
+                                 #:for X in GVARS[:2]
+                                    #:for Y in GVARS[:2]
+                                 ${out}$ = ${out}$ + g_${'_'.join(sorted([first, X, Y], key=GVARS.index))}$(i, j, k)*p_${X}$*p_${Y}$
+                                    #:endfor
+                                 #:endfor
+                              #:endfor
+                              v_xc(1)%array(i, j, k) = v_xc(1)%array(i, j, k) + u_a
+                              v_xc(2)%array(i, j, k) = v_xc(2)%array(i, j, k) + u_b
+                           END DO
                         END DO
                      END DO
-                  END DO
 
-               ELSE
+                  ELSE
 
-#:for descs, arr, idx in gamma_deriv_2 + gamma_deriv_3
-               NULLIFY (g_${'_'.join(descs)}$)
-               deriv_att => xc_dset_get_derivative(deriv_set, &
-                                                   [${', '.join('deriv_' + d for d in descs)}$])
-               IF (ASSOCIATED(deriv_att)) THEN
-                  CALL xc_derivative_get(deriv_att, deriv_data=g_${'_'.join(descs)}$)
-               ELSE
-                  CPABORT("Analytic 3rd GGA derivatives need the LibXC gamma derivatives")
-               END IF
-#:endfor
+                     #:for descs, arr, idx in gamma_deriv_2 + gamma_deriv_3
+                        NULLIFY (g_${'_'.join(descs)}$)
+                        deriv_att => xc_dset_get_derivative(deriv_set, &
+                                                            [${', '.join('deriv_' + d for d in descs)}$])
+                        IF (ASSOCIATED(deriv_att)) THEN
+                           CALL xc_derivative_get(deriv_att, deriv_data=g_${'_'.join(descs)}$)
+                        ELSE
+                           CPABORT("Analytic 3rd GGA derivatives need the LibXC gamma derivatives")
+                        END IF
+                     #:endfor
 
-               ! perturbed reduced gradients: first order (gK1) and second (gK11)
-               CALL prepare_dr1dr(gaa1, drhoa, drho1a)
-               CALL prepare_dr1dr(gbb1, drhob, drho1b)
-               CALL prepare_dr1dr(gab1, drhoa, drho1b)
-               CALL prepare_dr1dr(gaa11, drho1a, drho1a)
-               CALL prepare_dr1dr(gbb11, drho1b, drho1b)
-               CALL prepare_dr1dr(gab11, drho1a, drho1b)
-               BLOCK
-                  REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :) :: tmp_ba
-                  CALL prepare_dr1dr(tmp_ba, drhob, drho1a)
-                  gab1(:, :, :) = gab1(:, :, :) + tmp_ba(:, :, :)
-               END BLOCK
+                     ! perturbed reduced gradients: first order (gK1) and second (gK11)
+                     CALL prepare_dr1dr(gaa1, drhoa, drho1a)
+                     CALL prepare_dr1dr(gbb1, drhob, drho1b)
+                     CALL prepare_dr1dr(gab1, drhoa, drho1b)
+                     CALL prepare_dr1dr(gaa11, drho1a, drho1a)
+                     CALL prepare_dr1dr(gbb11, drho1b, drho1b)
+                     CALL prepare_dr1dr(gab11, drho1a, drho1b)
+                     BLOCK
+                        REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :) :: tmp_ba
+                        CALL prepare_dr1dr(tmp_ba, drhob, drho1a)
+                        gab1(:, :, :) = gab1(:, :, :) + tmp_ba(:, :, :)
+                     END BLOCK
 
 !$OMP          PARALLEL DO PRIVATE(k,j,i,p_rhoa,p_rhob,p_gamma_aa,p_gamma_ab,p_gamma_bb, &
 !$OMP                              pp_gamma_aa,pp_gamma_ab,pp_gamma_bb,u_a,u_b, &
 !$OMP                              A_gamma_aa,A_gamma_ab,A_gamma_bb, &
 !$OMP                              B_gamma_aa,B_gamma_ab,B_gamma_bb) DEFAULT(NONE) COLLAPSE(3) &
-#:for descs, arr, idx in gamma_deriv_2 + gamma_deriv_3
+                     #:for descs, arr, idx in gamma_deriv_2 + gamma_deriv_3
 !$OMP                      SHARED(g_${'_'.join(descs)}$) &
-#:endfor
+                     #:endfor
 !$OMP                      SHARED(bo,rho1a,rho1b,gaa1,gab1,gbb1,gaa11,gab11,gbb11, &
 !$OMP                             v_xc,v_drho_r,drhoa,drhob,drho1a,drho1b)
-               DO k = bo(1, 3), bo(2, 3)
-                  DO j = bo(1, 2), bo(2, 2)
-                     DO i = bo(1, 1), bo(2, 1)
-                        p_rhoa = rho1a(i, j, k)
-                        p_rhob = rho1b(i, j, k)
-                        p_gamma_aa = 2.0_dp*gaa1(i, j, k)
-                        p_gamma_ab = gab1(i, j, k)
-                        p_gamma_bb = 2.0_dp*gbb1(i, j, k)
-                        pp_gamma_aa = 2.0_dp*gaa11(i, j, k)
-                        pp_gamma_ab = 2.0_dp*gab11(i, j, k)
-                        pp_gamma_bb = 2.0_dp*gbb11(i, j, k)
+                     DO k = bo(1, 3), bo(2, 3)
+                        DO j = bo(1, 2), bo(2, 2)
+                           DO i = bo(1, 1), bo(2, 1)
+                              p_rhoa = rho1a(i, j, k)
+                              p_rhob = rho1b(i, j, k)
+                              p_gamma_aa = 2.0_dp*gaa1(i, j, k)
+                              p_gamma_ab = gab1(i, j, k)
+                              p_gamma_bb = 2.0_dp*gbb1(i, j, k)
+                              pp_gamma_aa = 2.0_dp*gaa11(i, j, k)
+                              pp_gamma_ab = 2.0_dp*gab11(i, j, k)
+                              pp_gamma_bb = 2.0_dp*gbb11(i, j, k)
 
-#:for out, first in [("u_a", "rhoa"), ("u_b", "rhob"), ("A_gamma_aa", "gamma_aa"), ("A_gamma_ab", "gamma_ab"), ("A_gamma_bb", "gamma_bb")]
-                        ${out}$ = 0.0_dp
-  #:for X in GVARS
-    #:for Y in GVARS
-                        ${out}$ = ${out}$ + g_${'_'.join(sorted([first, X, Y], key=GVARS.index))}$ (i, j, k)*p_${X}$*p_${Y}$
-    #:endfor
-  #:endfor
-  #:for K in GVARS[2:]
-                        ${out}$ = ${out}$ + g_${'_'.join(sorted([first, K], key=GVARS.index))}$ (i, j, k)*pp_${K}$
-  #:endfor
-#:endfor
-#:for K in GVARS[2:]
-                        B_${K}$ = 0.0_dp
-  #:for Y in GVARS
-                        B_${K}$ = B_${K}$ + g_${'_'.join(sorted([K, Y], key=GVARS.index))}$ (i, j, k)*p_${Y}$
-  #:endfor
-#:endfor
+                              #:for out, first in [("u_a", "rhoa"), ("u_b", "rhob"), ("A_gamma_aa", "gamma_aa"), ("A_gamma_ab", "gamma_ab"), ("A_gamma_bb", "gamma_bb")]
+                                 ${out}$ = 0.0_dp
+                                 #:for X in GVARS
+                                    #:for Y in GVARS
+                                 ${out}$ = ${out}$ + g_${'_'.join(sorted([first, X, Y], key=GVARS.index))}$(i, j, k)*p_${X}$*p_${Y}$
+                                    #:endfor
+                                 #:endfor
+                                 #:for K in GVARS[2:]
+                                    ${out}$ = ${out}$ + g_${'_'.join(sorted([first, K], key=GVARS.index))}$(i, j, k)*pp_${K}$
+                                 #:endfor
+                              #:endfor
+                              #:for K in GVARS[2:]
+                                 B_${K}$ = 0.0_dp
+                                 #:for Y in GVARS
+                                    B_${K}$ = B_${K}$ + g_${'_'.join(sorted([K, Y], key=GVARS.index))}$(i, j, k)*p_${Y}$
+                                 #:endfor
+                              #:endfor
 
-                        v_xc(1)%array(i, j, k) = v_xc(1)%array(i, j, k) + u_a
-                        v_xc(2)%array(i, j, k) = v_xc(2)%array(i, j, k) + u_b
+                              v_xc(1)%array(i, j, k) = v_xc(1)%array(i, j, k) + u_a
+                              v_xc(2)%array(i, j, k) = v_xc(2)%array(i, j, k) + u_b
 
-                        ! xc_pw_divergence ADDS div(field); g_xc = u - div(v)
-#:for idir in range(1, 4)
-                        v_drho_r(${idir}$, 1)%array(i, j, k) = &
-                           -(2.0_dp*drhoa(${idir}$)%array(i, j, k)*A_gamma_aa &
-                             + drhob(${idir}$)%array(i, j, k)*A_gamma_ab &
-                             + 2.0_dp*(2.0_dp*drho1a(${idir}$)%array(i, j, k)*B_gamma_aa &
-                                       + drho1b(${idir}$)%array(i, j, k)*B_gamma_ab))
-                        v_drho_r(${idir}$, 2)%array(i, j, k) = &
-                           -(2.0_dp*drhob(${idir}$)%array(i, j, k)*A_gamma_bb &
-                             + drhoa(${idir}$)%array(i, j, k)*A_gamma_ab &
-                             + 2.0_dp*(2.0_dp*drho1b(${idir}$)%array(i, j, k)*B_gamma_bb &
-                                       + drho1a(${idir}$)%array(i, j, k)*B_gamma_ab))
-#:endfor
+                              ! xc_pw_divergence ADDS div(field); g_xc = u - div(v)
+                              #:for idir in range(1, 4)
+                                 v_drho_r(${idir}$, 1)%array(i, j, k) = &
+                                    -(2.0_dp*drhoa(${idir}$)%array(i, j, k)*A_gamma_aa &
+                                      + drhob(${idir}$)%array(i, j, k)*A_gamma_ab &
+                                      + 2.0_dp*(2.0_dp*drho1a(${idir}$)%array(i, j, k)*B_gamma_aa &
+                                                + drho1b(${idir}$)%array(i, j, k)*B_gamma_ab))
+                                 v_drho_r(${idir}$, 2)%array(i, j, k) = &
+                                    -(2.0_dp*drhob(${idir}$)%array(i, j, k)*A_gamma_bb &
+                                      + drhoa(${idir}$)%array(i, j, k)*A_gamma_ab &
+                                      + 2.0_dp*(2.0_dp*drho1b(${idir}$)%array(i, j, k)*B_gamma_bb &
+                                                + drho1a(${idir}$)%array(i, j, k)*B_gamma_ab))
+                              #:endfor
+                           END DO
+                        END DO
                      END DO
-                  END DO
-               END DO
 
-               IF (my_gapw) THEN
-                  DO ispin = 1, nspins
-                     DO idir = 1, 3
-                        vxg(idir, :, :, ispin) = -v_drho_r(idir, ispin)%array(:, :, 1)
-                     END DO
-                  END DO
-               ELSE
-                  IF (my_gapw) THEN
-                     ! vxg carries +V; the plane-wave field above is -V
-                     DO idir = 1, 3
-                        vxg(idir, :, :, 1) = -v_drho_r(idir, 1)%array(:, :, 1)
-                     END DO
-                  ELSE
                      IF (my_gapw) THEN
-               DO idir = 1, 3
-                  vxg(idir, :, :, 1) = -v_drho_r(idir, 1)%array(:, :, 1)
-               END DO
-            ELSE
-               CALL xc_pw_divergence(xc_deriv_method_id, v_drho_r(:, 1), tmp_g, vxc_g, v_xc(1))
-            END IF
+                        DO ispin = 1, nspins
+                           DO idir = 1, 3
+                              vxg(idir, :, :, ispin) = -v_drho_r(idir, ispin)%array(:, :, 1)
+                           END DO
+                        END DO
+                     ELSE
+                        IF (my_gapw) THEN
+                           ! vxg carries +V; the plane-wave field above is -V
+                           DO idir = 1, 3
+                              vxg(idir, :, :, 1) = -v_drho_r(idir, 1)%array(:, :, 1)
+                           END DO
+                        ELSE
+                           IF (my_gapw) THEN
+                              DO idir = 1, 3
+                                 vxg(idir, :, :, 1) = -v_drho_r(idir, 1)%array(:, :, 1)
+                              END DO
+                           ELSE
+                              CALL xc_pw_divergence(xc_deriv_method_id, v_drho_r(:, 1), tmp_g, vxc_g, v_xc(1))
+                           END IF
+                        END IF
+                        CALL xc_pw_divergence(xc_deriv_method_id, v_drho_r(:, 2), tmp_g, vxc_g, v_xc(2))
+                     END IF
                   END IF
-                  CALL xc_pw_divergence(xc_deriv_method_id, v_drho_r(:, 2), tmp_g, vxc_g, v_xc(2))
-               END IF
-               END IF
                END IF
 
             ELSE
@@ -3627,15 +3648,15 @@ CONTAINS
             ! a zero field stands in for derivatives this functional does not have
             ALLOCATE (zero_f(bo(1, 1):bo(2, 1), bo(1, 2):bo(2, 2), bo(1, 3):bo(2, 3)))
             zero_f = 0.0_dp
-#:for descs, arr, idx in umgga_deriv_2 + umgga_deriv_3
-            deriv_att => xc_dset_get_derivative(deriv_set, &
-                                                [${', '.join('deriv_' + d for d in descs)}$])
-            IF (ASSOCIATED(deriv_att)) THEN
-               CALL xc_derivative_get(deriv_att, deriv_data=m_${'_'.join(descs)}$)
-            ELSE
-               m_${'_'.join(descs)}$ => zero_f
-            END IF
-#:endfor
+            #:for descs, arr, idx in umgga_deriv_2 + umgga_deriv_3
+               deriv_att => xc_dset_get_derivative(deriv_set, &
+                                                   [${', '.join('deriv_' + d for d in descs)}$])
+               IF (ASSOCIATED(deriv_att)) THEN
+                  CALL xc_derivative_get(deriv_att, deriv_data=m_${'_'.join(descs)}$)
+               ELSE
+                  m_${'_'.join(descs)}$ => zero_f
+               END IF
+            #:endfor
 
             IF (laplace_f) THEN
                ALLOCATE (v_laplace(nspins))
@@ -3646,9 +3667,9 @@ CONTAINS
 
 !$OMP       PARALLEL DO PRIVATE(k,j,i,mp_rho,mp_gamma,mp_laplace_rho,mp_tau,mpp_gamma, &
 !$OMP                           m_rho,m_gamma,m_laplace_rho,m_tau,m_B) DEFAULT(NONE) COLLAPSE(3) &
-#:for descs, arr, idx in umgga_deriv_2 + umgga_deriv_3
+            #:for descs, arr, idx in umgga_deriv_2 + umgga_deriv_3
 !$OMP                   SHARED(m_${'_'.join(descs)}$) &
-#:endfor
+            #:endfor
 !$OMP                   SHARED(bo,rho1,dr1dr,dr1dr1,tau_f,tau1,laplace_f,laplace1, &
 !$OMP                          v_xc,v_xc_tau,v_laplace,v_drho_r,drho,drho1)
             DO k = bo(1, 3), bo(2, 3)
@@ -3662,20 +3683,20 @@ CONTAINS
                      mp_laplace_rho = 0.0_dp
                      IF (laplace_f) mp_laplace_rho = laplace1(i, j, k)
 
-#:for Z in umgga_vars
-                     m_${Z}$ = 0.0_dp
-  #:for iX, X in enumerate(umgga_vars)
-    #:for Y in umgga_vars[iX:]
-                     m_${Z}$ = m_${Z}$ + ${1 if X == Y else 2}$.0_dp* &
-                        m_${'_'.join(sorted([Z, X, Y], key=umgga_vars.index))}$ (i, j, k)*mp_${X}$*mp_${Y}$
-    #:endfor
-  #:endfor
-                     m_${Z}$ = m_${Z}$ + m_${'_'.join(sorted([Z, "gamma"], key=umgga_vars.index))}$ (i, j, k)*mpp_gamma
-#:endfor
+                     #:for Z in umgga_vars
+                        m_${Z}$ = 0.0_dp
+                        #:for iX, X in enumerate(umgga_vars)
+                           #:for Y in umgga_vars[iX:]
+                              m_${Z}$ = m_${Z}$ + ${1 if X == Y else 2}$.0_dp* &
+                                        m_${'_'.join(sorted([Z, X, Y], key=umgga_vars.index))}$(i, j, k)*mp_${X}$*mp_${Y}$
+                           #:endfor
+                        #:endfor
+                        m_${Z}$ = m_${Z}$ + m_${'_'.join(sorted([Z, "gamma"], key=umgga_vars.index))}$(i, j, k)*mpp_gamma
+                     #:endfor
                      m_B = 0.0_dp
-#:for Y in umgga_vars
-                     m_B = m_B + m_${'_'.join(sorted(["gamma", Y], key=umgga_vars.index))}$ (i, j, k)*mp_${Y}$
-#:endfor
+                     #:for Y in umgga_vars
+                        m_B = m_B + m_${'_'.join(sorted(["gamma", Y], key=umgga_vars.index))}$(i, j, k)*mp_${Y}$
+                     #:endfor
 
                      v_xc(1)%array(i, j, k) = v_xc(1)%array(i, j, k) + m_rho
                      IF (tau_f) v_xc_tau(1)%array(i, j, k) = &
@@ -3684,11 +3705,11 @@ CONTAINS
                         v_laplace(1)%array(i, j, k) + m_laplace_rho
 
                      ! xc_pw_divergence ADDS div(field), and g_xc = u - div(v)
-#:for idir in range(1, 4)
-                     v_drho_r(${idir}$, 1)%array(i, j, k) = &
-                        -(2.0_dp*drho(${idir}$)%array(i, j, k)*m_gamma &
-                          + 4.0_dp*drho1(${idir}$)%array(i, j, k)*m_B)
-#:endfor
+                     #:for idir in range(1, 4)
+                        v_drho_r(${idir}$, 1)%array(i, j, k) = &
+                           -(2.0_dp*drho(${idir}$)%array(i, j, k)*m_gamma &
+                             + 4.0_dp*drho1(${idir}$)%array(i, j, k)*m_B)
+                     #:endfor
                   END DO
                END DO
             END DO
@@ -3797,7 +3818,7 @@ CONTAINS
 !> \param bo ...
 ! **************************************************************************************************
    SUBROUTINE allocate_pw(pw, pw_pool, bo)
-      TYPE(pw_r3d_rs_type), INTENT(OUT)                         :: pw
+      TYPE(pw_r3d_rs_type), INTENT(OUT)                  :: pw
       TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
       INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bo
 
@@ -3817,7 +3838,7 @@ CONTAINS
 !> \param pw_pool ...
 ! **************************************************************************************************
    SUBROUTINE deallocate_pw(pw, pw_pool)
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: pw
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pw
       TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
 
       IF (ASSOCIATED(pw_pool)) THEN
@@ -3898,16 +3919,16 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE virial_laplace(rho_r, pw_pool, virial_xc, deriv_data)
       TYPE(pw_r3d_rs_type), TARGET                       :: rho_r
-      TYPE(pw_pool_type), POINTER, INTENT(IN)            :: pw_pool
+      TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: virial_xc
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: deriv_data
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'virial_laplace'
 
       INTEGER                                            :: handle, idir, jdir
+      INTEGER, DIMENSION(3)                              :: my_deriv
+      TYPE(pw_c1d_gs_type), POINTER                      :: rho_g, tmp_g
       TYPE(pw_r3d_rs_type), POINTER                      :: virial_pw
-      TYPE(pw_c1d_gs_type), POINTER                      :: tmp_g, rho_g
-      INTEGER, DIMENSION(3) :: my_deriv
 
       CALL timeset(routineN, handle)
 
@@ -3964,15 +3985,15 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
       TYPE(section_vals_type), POINTER                   :: xc_section
-      TYPE(pw_r3d_rs_type), DIMENSION(:), &
-         OPTIONAL, POINTER                               :: tau_r
+      TYPE(pw_r3d_rs_type), DIMENSION(:), OPTIONAL, &
+         POINTER                                         :: tau_r
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_prep_2nd_deriv'
 
       INTEGER                                            :: handle, nspins
       LOGICAL                                            :: lsd
-      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER               :: rho_g
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER :: tau
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
 
       CALL timeset(routineN, handle)
 
@@ -4027,8 +4048,8 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
       TYPE(section_vals_type), POINTER                   :: xc_section
-      TYPE(pw_r3d_rs_type), DIMENSION(:), &
-         OPTIONAL, POINTER                               :: tau_r
+      TYPE(pw_r3d_rs_type), DIMENSION(:), OPTIONAL, &
+         POINTER                                         :: tau_r
       LOGICAL, OPTIONAL                                  :: do_sf
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_prep_3rd_deriv'
@@ -4082,12 +4103,12 @@ CONTAINS
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       LOGICAL, INTENT(IN)                                :: lsd
 
-      INTEGER, DIMENSION(:), POINTER                     :: split_desc
       INTEGER                                            :: idesc
       INTEGER, DIMENSION(2, 3)                           :: bo
+      INTEGER, DIMENSION(:), POINTER                     :: split_desc
       REAL(KIND=dp)                                      :: drho_cutoff
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: norm_drho, norm_drhoa, norm_drhob
-      TYPE(cp_3d_r_cp_type), DIMENSION(3)                 :: drho, drhoa, drhob
+      TYPE(cp_3d_r_cp_type), DIMENSION(3)                :: drho, drhoa, drhob
       TYPE(cp_sll_xc_deriv_type), POINTER                :: pos
       TYPE(xc_derivative_type), POINTER                  :: deriv_att
 
@@ -4181,8 +4202,8 @@ CONTAINS
 !> \param drhob ...
 ! **************************************************************************************************
    SUBROUTINE calc_drho_from_ab(drho, drhoa, drhob)
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(OUT)    :: drho
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)     :: drhoa, drhob
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(OUT)   :: drho
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drhoa, drhob
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_drho_from_ab'
 
@@ -4211,8 +4232,8 @@ CONTAINS
 !> \param drhob ...
 ! **************************************************************************************************
    SUBROUTINE calc_drho_from_a(drho, drhoa)
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(OUT)    :: drho
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)     :: drhoa
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(OUT)   :: drho
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drhoa
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_drho_from_a'
 
@@ -4243,7 +4264,7 @@ CONTAINS
    SUBROUTINE prepare_dr1dr(dr1dr, drho, drho1)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
          INTENT(OUT)                                     :: dr1dr
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)     :: drho, drho1
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drho, drho1
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'prepare_dr1dr'
 
@@ -4380,7 +4401,7 @@ CONTAINS
          CALL xc_derivative_get(deriv_att, order=order, &
                                 split_desc=split_desc)
          IF (lsd) THEN
-            DO iorder = 1, size(split_desc)
+            DO iorder = 1, SIZE(split_desc)
                SELECT CASE (split_desc(iorder))
                CASE (deriv_rhoa, deriv_rhob)
                   rho_f = .TRUE.
@@ -4398,7 +4419,7 @@ CONTAINS
                END SELECT
             END DO
          ELSE
-            DO iorder = 1, size(split_desc)
+            DO iorder = 1, SIZE(split_desc)
                SELECT CASE (split_desc(iorder))
                CASE (deriv_rho)
                   rho_f = .TRUE.

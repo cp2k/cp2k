@@ -29,28 +29,28 @@ MODULE base_hooks
    ! the regular subroutines/functions - otherwise prettify.py will screw up.
    INTERFACE
       SUBROUTINE cp_abort_interface(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+         CHARACTER(len=*), INTENT(in)                       :: location, message
 
       END SUBROUTINE cp_abort_interface
 
       SUBROUTINE cp_warn_interface(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+         CHARACTER(len=*), INTENT(in)                       :: location, message
 
       END SUBROUTINE cp_warn_interface
 
       SUBROUTINE cp_hint_interface(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+         CHARACTER(len=*), INTENT(in)                       :: location, message
 
       END SUBROUTINE cp_hint_interface
 
       SUBROUTINE timeset_interface(routineN, handle)
-      CHARACTER(LEN=*), INTENT(IN)                       :: routineN
-      INTEGER, INTENT(OUT)                               :: handle
+         CHARACTER(LEN=*), INTENT(IN)                       :: routineN
+         INTEGER, INTENT(OUT)                               :: handle
 
       END SUBROUTINE timeset_interface
 
       SUBROUTINE timestop_interface(handle)
-      INTEGER, INTENT(IN)                                :: handle
+         INTEGER, INTENT(IN)                                :: handle
 
       END SUBROUTINE timestop_interface
    END INTERFACE

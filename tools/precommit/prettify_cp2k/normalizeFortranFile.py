@@ -126,6 +126,15 @@ MODULE_N_RE = re.compile(
     r".*:: *moduleN *= *(['\"])[a-zA-Z_0-9]+\1", flags=re.IGNORECASE
 )
 
+# fypp directive lines (#:if, $:expr, @:macro, #! comment) and inline fypp code:
+# evaluations ${...}$ and @{...}@, control blocks #{...}#; fypp also evaluates
+# inline code inside Fortran strings and comments
+FYPP_DIRECTIVE_RE = re.compile(r"^\s*(?:[#$@]:|#!)", re.MULTILINE)
+FYPP_INLINE_RE = re.compile(r"\$\{.*?\}\$|@\{.*?\}@|#\{.*?\}#")
+FYPP_RE = re.compile(
+    FYPP_DIRECTIVE_RE.pattern + "|" + FYPP_INLINE_RE.pattern, re.MULTILINE
+)
+
 MODULE_RE = re.compile(
     r" *(?:module|program) +(?P<moduleName>[a-zA-Z_][a-zA-Z_0-9]*) *(?:!.*)?$",
     flags=re.IGNORECASE,
@@ -134,6 +143,15 @@ MODULE_RE = re.compile(
 
 class InputStreamError(Exception):
     pass
+
+
+def mask_fypp_inline(line):
+    """Replaces inline fypp code by a placeholder of the same length, so that the
+    Fortran line structure can be parsed: evaluations by x (they produce text),
+    control blocks by blanks"""
+    return FYPP_INLINE_RE.sub(
+        lambda m: (" " if m.group().startswith("#") else "x") * len(m.group()), line
+    )
 
 
 class CharFilter(object):
@@ -223,31 +241,39 @@ class InputStream(object):
                     omp_indent = len(line) - len(line.lstrip(" "))
                     line = OMP_RE.sub("", line, count=1)
                     is_omp_conditional = True
+                masked = mask_fypp_inline(line)
                 line_start = 0
-                for pos, char in CharFilter(enumerate(line)):
+                for pos, char in CharFilter(enumerate(masked)):
                     if char == ";" or pos + 1 == len(line):
+                        prefix = omp_indent * " " + "!$" * is_omp_conditional
                         self.line_buffer.append(
-                            omp_indent * " "
-                            + "!$" * is_omp_conditional
-                            + line[line_start : pos + 1]
+                            (
+                                prefix + line[line_start : pos + 1],
+                                prefix + masked[line_start : pos + 1],
+                            )
                         )
                         omp_indent = 0
                         is_omp_conditional = False
                         line_start = pos + 1
                 if line_start < len(line):
                     # line + comment
+                    prefix = "!$" * is_omp_conditional
                     self.line_buffer.append(
-                        "!$" * is_omp_conditional + line[line_start:]
+                        (prefix + line[line_start:], prefix + masked[line_start:])
                     )
 
             if self.line_buffer:
-                line = self.line_buffer.popleft()
+                line, masked = self.line_buffer.popleft()
 
             if not line:
                 break
 
             lines.append(line)
-            m = lineRe.match(line)
+            if continuation and FYPP_DIRECTIVE_RE.match(line):
+                # fypp directive between the continuation lines of one statement
+                comments.append("")
+                continue
+            m = lineRe.match(masked)
             if not m or m.span()[1] != len(line):
                 # FIXME: does not handle line continuation of
                 # omp conditional fortran statements
@@ -356,6 +382,8 @@ def parseRoutine(inFile, logger):
         if len(lines) == 0:
             break
         if lines[0].lower().startswith("#include"):
+            break
+        if FYPP_RE.search("".join(lines)):
             break
         if not IGNORE_RE.match(jline):
             if typeBeginRe.match(jline):
@@ -533,13 +561,13 @@ def enforceDeclDependecies(declarations):
     idecl = 0
     ii = 0
     while idecl < len(declarations):
-        typeParam = "".join(declarations[idecl]["attributes"])
-        if declarations[idecl]["parameters"]:
-            typeParam += " " + declarations[idecl]["parameters"]
-        typeParam = typeParam.lower()
-
         ivar = 0
         while ivar < len(declarations[idecl]["vars"]):
+            # recomputed each time: a move puts another declaration at idecl
+            typeParam = "".join(declarations[idecl]["attributes"])
+            if declarations[idecl]["parameters"]:
+                typeParam += " " + declarations[idecl]["parameters"]
+            typeParam = typeParam.lower()
             moved = 0
             m = VAR_RE.match(declarations[idecl]["vars"][ivar])
             if not m:
@@ -779,6 +807,23 @@ def cleanDeclarations(routine, logger):
     if re.search("^#", "".join(routine["declarations"]), re.MULTILINE):
         logger.debug(
             "routine %s declarations contain preprocessor directives, declarations not cleaned"
+            % (routine["name"])
+        )
+        return
+    routine_text = "".join(
+        routine["begin"] + routine["declarations"] + routine["core"] + routine["end"]
+    )
+    if FYPP_RE.search(routine_text):
+        logger.debug(
+            "routine %s contains fypp code, declarations not cleaned"
+            % (routine["name"])
+        )
+        return
+    begin_indentation = len(routine["begin"][0]) - len(routine["begin"][0].lstrip())
+    if begin_indentation > INDENT_SIZE:
+        # declarations are written with the indentation of a module procedure
+        logger.debug(
+            "routine %s is not at module level, declarations not cleaned"
             % (routine["name"])
         )
         return
@@ -1234,18 +1279,10 @@ def resetModuleN(moduleName, lines):
 
 
 def rewriteFortranFile(
-    inFile,
-    outFile,
-    indent,
-    decl_linelength,
-    decl_offset,
-    orig_filename=None,
-    uses_only=False,
+    inFile, outFile, indent, decl_linelength, decl_offset, orig_filename=None
 ):
     """rewrites the use statements and declarations of inFile to outFile.
-    It sorts them and removes the repetitions.
-    With uses_only (fypp files), only the use statements are sorted and aligned,
-    unused imports are kept and the rest of the file is copied unchanged."""
+    It sorts them and removes the repetitions."""
     import os.path
 
     global INDENT_SIZE
@@ -1254,6 +1291,9 @@ def rewriteFortranFile(
     INDENT_SIZE = indent
     DECL_OFFSET = decl_offset
     DECL_LINELENGTH = decl_linelength
+
+    file_contains_fypp = FYPP_RE.search(inFile.read()) is not None
+    inFile.seek(0)
 
     coreLines = []
     while True:
@@ -1277,24 +1317,22 @@ def rewriteFortranFile(
     modulesDict = parseUse(inFile)
     routines = []
     coreLines.append(modulesDict["postLine"])
+    routine = parseRoutine(inFile, logger)
+    coreLines.extend(routine["preRoutine"])
 
-    if not uses_only:
+    if m:
+        resetModuleN(m.group("moduleName"), routine["preRoutine"])
+
+    routines.append(routine)
+
+    while routine["kind"]:
         routine = parseRoutine(inFile, logger)
-        coreLines.extend(routine["preRoutine"])
-
-        if m:
-            resetModuleN(m.group("moduleName"), routine["preRoutine"])
-
         routines.append(routine)
 
-        while routine["kind"]:
-            routine = parseRoutine(inFile, logger)
-            routines.append(routine)
-
-        for routine in routines:
-            cleanDeclarations(routine, logger)  # in-place modification of 'routine'
-            coreLines.extend(routine["declarations"])
-            coreLines.extend(routine["strippedCore"])
+    for routine in routines:
+        cleanDeclarations(routine, logger)  # in-place modification of 'routine'
+        coreLines.extend(routine["declarations"])
+        coreLines.extend(routine["strippedCore"])
 
     rest = "".join(coreLines)
     nonStPrep = 0
@@ -1303,13 +1341,17 @@ def rewriteFortranFile(
         if re.search("^#", line) and not COMMON_USES_RE.match(line):
             logger.debug("noMatch " + repr(line) + "\n")  # what does it mean?
             nonStPrep = 1
+        if FYPP_RE.search(line):
+            nonStPrep = 1
 
     if nonStPrep:
-        logger.debug("use statements contains preprocessor directives, not cleaning")
+        logger.debug(
+            "use statements contain preprocessor directives or fypp code, not cleaning"
+        )
         outFile.writelines(modulesDict["origLines"])
     else:
         implicitUses = None
-        if modulesDict["commonUses"] and not uses_only:
+        if modulesDict["commonUses"]:
             inc_fn = COMMON_USES_RE.match(modulesDict["commonUses"]).group(1)
             inc_absfn = os.path.join(os.path.dirname(orig_filename), inc_fn)
             try:
@@ -1324,7 +1366,8 @@ def rewriteFortranFile(
                 )
                 raise
 
-        if not uses_only:
+        # fypp macros can generate the names of imported symbols
+        if not file_contains_fypp:
             cleanUse(modulesDict, rest, implicitUses, logger)
         normalizeModules(modulesDict["modules"])
         outFile.writelines(modulesDict["preComments"])
@@ -1334,9 +1377,6 @@ def rewriteFortranFile(
             outFile.write("\n")
 
     outFile.write(modulesDict["postLine"])
-
-    if uses_only:
-        outFile.write(inFile.read())
 
     for routine in routines:
         writeRoutine(routine, outFile)

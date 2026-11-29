@@ -108,11 +108,11 @@ CONTAINS
          #:for idim in range(1, maxdim+1)
             IF (idim == ${idim}$) THEN
                ! split block index offset for each normal block index
-               ALLOCATE (index_split_offset_${idim}$ (SIZE(dist_d)))
+               ALLOCATE (index_split_offset_${idim}$(SIZE(dist_d)))
                ! how many split blocks for each normal block index
-               ALLOCATE (blk_nsplit_${idim}$ (SIZE(dist_d)))
+               ALLOCATE (blk_nsplit_${idim}$(SIZE(dist_d)))
                ! data offset of split blocks w.r.t. corresponding normal block
-               ALLOCATE (inblock_offset_${idim}$ (SIZE(blk_size_${idim}$)))
+               ALLOCATE (inblock_offset_${idim}$(SIZE(blk_size_${idim}$)))
                ALLOCATE (blk_size_split_d, source=blk_size_${idim}$)
             END IF
          #:endfor
@@ -128,7 +128,7 @@ CONTAINS
                nsplit = nsplit + 1
                isplit_sum = isplit_sum + 1
                #:for idim in range(1, maxdim+1)
-                  IF (idim == ${idim}$) inblock_offset_${idim}$ (isplit_sum) = splitsum
+                  IF (idim == ${idim}$) inblock_offset_${idim}$(isplit_sum) = splitsum
                #:endfor
                dist_split_d(isplit_sum) = dist_d(i)
                splitsum = splitsum + blk_size_split_d(isplit_sum)
@@ -136,8 +136,8 @@ CONTAINS
             CPASSERT(splitsum == blk_size_d(i))
             #:for idim in range(1, maxdim+1)
                IF (idim == ${idim}$) THEN
-                  blk_nsplit_${idim}$ (i) = nsplit
-                  index_split_offset_${idim}$ (i) = isplit_sum - nsplit
+                  blk_nsplit_${idim}$(i) = nsplit
+                  index_split_offset_${idim}$(i) = isplit_sum - nsplit
                END IF
             #:endfor
          END DO
@@ -190,7 +190,7 @@ CONTAINS
          #:for ndim in ndims
             IF (ndims_tensor(tensor_in) == ${ndim}$) THEN
                #:for idim in range(1,ndim+1)
-                  DO split_blk_${idim}$ = 1, blk_nsplit_${idim}$ (blk_index(${idim}$))
+                  DO split_blk_${idim}$ = 1, blk_nsplit_${idim}$(blk_index(${idim}$))
                      #:endfor
                      bcount = bcount + 1
                      #:for idim in range(1,ndim+1)
@@ -212,8 +212,8 @@ CONTAINS
                #:for ndim in ndims
                   IF (ndims_tensor(tensor_in) == ${ndim}$) THEN
                      #:for idim in range(1,ndim+1)
-                        DO split_blk_${idim}$ = 1, blk_nsplit_${idim}$ (blk_index(${idim}$))
-                           bi_split(${idim}$) = index_split_offset_${idim}$ (blk_index(${idim}$)) + split_blk_${idim}$
+                        DO split_blk_${idim}$ = 1, blk_nsplit_${idim}$(blk_index(${idim}$))
+                           bi_split(${idim}$) = index_split_offset_${idim}$(blk_index(${idim}$)) + split_blk_${idim}$
                            #:endfor
                            bcount = bcount + 1
                            blks_to_allocate(bcount, :) = bi_split(1:ndims_tensor(tensor_in))
@@ -241,19 +241,19 @@ CONTAINS
                      #:for ndim in ndims
                         IF (ndims_tensor(tensor_in) == ${ndim}$) THEN
                            #:for idim in range(1,ndim+1)
-                              DO split_blk_${idim}$ = 1, blk_nsplit_${idim}$ (blk_index(${idim}$))
+                              DO split_blk_${idim}$ = 1, blk_nsplit_${idim}$(blk_index(${idim}$))
                                  ! split block index
-                                 bi_split(${idim}$) = index_split_offset_${idim}$ (blk_index(${idim}$)) + split_blk_${idim}$
-                                 blk_shape(${idim}$) = blk_size_${idim}$ (bi_split(${idim}$))
+                                 bi_split(${idim}$) = index_split_offset_${idim}$(blk_index(${idim}$)) + split_blk_${idim}$
+                                 blk_shape(${idim}$) = blk_size_${idim}$(bi_split(${idim}$))
                                  #:endfor
 
                                  #:for idim in range(1,ndim+1)
-                                    inblock_offset(${idim}$) = inblock_offset_${idim}$ (bi_split(${idim}$))
+                                    inblock_offset(${idim}$) = inblock_offset_${idim}$(bi_split(${idim}$))
                                  #:endfor
                                  CALL dbt_put_block(tensor_out, bi_split(1:${ndim}$), &
                                                     blk_shape, &
                                                     block_${ndim}$d( &
-                                      ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in range(1, ndim+1)])}$))
+                                      ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in RANGE(1, ndim+1)])}$))
 
                                  #:for idim in range(1,ndim+1)
                                     END DO
@@ -380,9 +380,9 @@ CONTAINS
                            #:for idim in range(1, maxdim+1)
                               IF (idim == ${idim}$) THEN
                                  ! data offset of split blocks w.r.t. corresponding normal block
-                                 ALLOCATE (inblock_offset_${idim}$ (SIZE(blk_size_split_d)))
+                                 ALLOCATE (inblock_offset_${idim}$(SIZE(blk_size_split_d)))
                                  ! normal block index for each split block
-                                 ALLOCATE (split_${idim}$ (SIZE(blk_size_split_d)))
+                                 ALLOCATE (split_${idim}$(SIZE(blk_size_split_d)))
                               END IF
                            #:endfor
 
@@ -397,8 +397,8 @@ CONTAINS
                                  isplit_sum = isplit_sum + 1
                                  #:for idim in range(1, maxdim+1)
                                     IF (idim == ${idim}$) THEN
-                                       inblock_offset_${idim}$ (isplit_sum) = splitsum
-                                       split_${idim}$ (isplit_sum) = iblk
+                                       inblock_offset_${idim}$(isplit_sum) = splitsum
+                                       split_${idim}$(isplit_sum) = iblk
                                     END IF
                                  #:endfor
                                  splitsum = splitsum + blk_size_split_d(isplit_sum)
@@ -434,7 +434,7 @@ CONTAINS
                            #:for ndim in ndims
                               IF (ndims_tensor(tensor_out) == ${ndim}$) THEN
                                  #:for idim in range(1,ndim+1)
-                                    blk_index_n(${idim}$) = split_${idim}$ (blk_index(${idim}$))
+                                    blk_index_n(${idim}$) = split_${idim}$(blk_index(${idim}$))
                                  #:endfor
                               END IF
                            #:endfor
@@ -453,18 +453,18 @@ CONTAINS
                                  CALL allocate_any(block_${ndim}$d, blk_size)
                                  block_${ndim}$d = 0.0_dp
                                  #:for idim in range(1,ndim+1)
-                            DO iblk_${idim}$ = first_split_${idim}$ (blk_index(${idim}$)), last_split_${idim}$ (blk_index(${idim}$))
+                              DO iblk_${idim}$ = first_split_${idim}$(blk_index(${idim}$)), last_split_${idim}$(blk_index(${idim}$))
                                        #:endfor
                                        #:for idim in range(1,ndim+1)
-                                          inblock_offset(${idim}$) = inblock_offset_${idim}$ (iblk_${idim}$)
+                                          inblock_offset(${idim}$) = inblock_offset_${idim}$(iblk_${idim}$)
                                        #:endfor
 
-                            CALL dbt_get_block(tensor_split_in, [${", ".join(["iblk_"+str(idim) for idim in range(1, ndim+1)])}$], &
+                            CALL dbt_get_block(tensor_split_in, [${", ".join(["iblk_"+str(idim) for idim in RANGE(1, ndim+1)])}$], &
                                                           block_split_${ndim}$d, found)
                                        IF (found) THEN
                                           blk_shape(1:${ndim}$) = SHAPE(block_split_${ndim}$d)
                                           block_${ndim}$d( &
-                     ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in range(1, ndim+1)])}$) = &
+                     ${", ".join(["inblock_offset("+str(idim)+") + 1:inblock_offset("+str(idim)+") + blk_shape("+str(idim)+")" for idim in RANGE(1, ndim+1)])}$) = &
                                              block_split_${ndim}$d
                                        END IF
 
@@ -686,10 +686,10 @@ CONTAINS
                                     IF (ndims_tensor(tensor_in) == ${ndim}$) THEN
                                        CALL dbt_get_block(tensor_in, blk_index, block_${ndim}$d, found)
 
-                             ALLOCATE (block_put_${ndim}$d(${", ".join(["blk_size("+str(idim)+")" for idim in range(1, ndim+1)])}$))
+                             ALLOCATE (block_put_${ndim}$d(${", ".join(["blk_size("+str(idim)+")" for idim in RANGE(1, ndim+1)])}$))
                                        block_put_${ndim}$d = 0.0_dp
-   block_put_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in range(1, ndim+1)])}$) = &
-           block_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in range(1, ndim+1)])}$)
+   block_put_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in RANGE(1, ndim+1)])}$) = &
+           block_${ndim}$d(${", ".join(["blk_bounds(1, "+str(idim)+"):blk_bounds(2,"+str(idim)+")" for idim in RANGE(1, ndim+1)])}$)
                                        CALL dbt_put_block(tensor_out, blk_index, blk_size, block_put_${ndim}$d)
                                        DEALLOCATE (block_${ndim}$d)
                                        DEALLOCATE (block_put_${ndim}$d)

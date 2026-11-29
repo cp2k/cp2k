@@ -265,8 +265,8 @@ CONTAINS
 !>      09.2002 created [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
-         SUBROUTINE fm_pools_create_fm_m1_${shortname}$_${shortattr}$ (pools, elements, &
-                                                                       name)
+         SUBROUTINE fm_pools_create_fm_m1_${shortname}$_${shortattr}$(pools, elements, &
+                                                                      name)
             TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(IN)  :: pools
             TYPE(${typename}$), DIMENSION(:), ${attr}$          :: elements
             CHARACTER(len=*), INTENT(in), OPTIONAL             :: name
@@ -304,13 +304,13 @@ CONTAINS
 !> \note
 !>      accept unassociated vect?
 ! **************************************************************************************************
-         SUBROUTINE fm_pools_give_back_fm_m1_${shortname}$_${shortattr}$ (pools, elements)
+         SUBROUTINE fm_pools_give_back_fm_m1_${shortname}$_${shortattr}$(pools, elements)
             TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(IN)  :: pools
             TYPE(${typename}$), DIMENSION(:), ${attr}$         :: elements
 
             INTEGER                                            :: i
 
-            IF (${create}$ (elements)) THEN
+            IF (${create}$(elements)) THEN
                CPASSERT(SIZE(pools) == SIZE(elements))
                DO i = 1, SIZE(pools)
                   CALL fm_pool_give_back_fm(pools(i)%pool, &

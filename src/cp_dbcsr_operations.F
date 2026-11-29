@@ -952,9 +952,9 @@ CONTAINS
                                                             col_blk_size_right_out, col_dist, &
                                                             row_blk_size, row_dist
       INTEGER, DIMENSION(:), POINTER                     :: col_indices
-      TYPE(dbcsr_type)                                   :: in, out
-      TYPE(dbcsr_distribution_type)                      :: dist, dist_right_in, product_dist
       REAL(dp)                                           :: my_alpha, my_beta
+      TYPE(dbcsr_distribution_type)                      :: dist, dist_right_in, product_dist
+      TYPE(dbcsr_type)                                   :: in, out
 
       CALL timeset(routineN, timing_handle)
 

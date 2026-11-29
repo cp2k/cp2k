@@ -342,10 +342,10 @@ CONTAINS
 !> \param state Physical frame with selected coefficients
 ! **************************************************************************************************
       SUBROUTINE frame(number, state)
-      INTEGER, INTENT(IN)                                :: number
-      TYPE(snapshot_type), INTENT(OUT)                   :: state
+         INTEGER, INTENT(IN)                                :: number
+         TYPE(snapshot_type), INTENT(OUT)                   :: state
 
-      INTEGER                                            :: iband
+         INTEGER                                            :: iband
 
          CALL read_snapshot(TRIM(files(number)), points(number), state)
          IF (state%rank /= rank .OR. SIZE(state%atoms) /= nat) THEN
@@ -374,10 +374,10 @@ CONTAINS
 !> \param matrix Unitary selected-state link
 ! **************************************************************************************************
       SUBROUTINE read_link(vertex_index, direction, matrix)
-      INTEGER, INTENT(IN)                                :: vertex_index, direction
-      COMPLEX(KIND=dp), INTENT(OUT)                      :: matrix(:, :)
+         INTEGER, INTENT(IN)                                :: vertex_index, direction
+         COMPLEX(KIND=dp), INTENT(OUT)                      :: matrix(:, :)
 
-      INTEGER(KIND=int64)                                :: position
+         INTEGER(KIND=int64)                                :: position
 
          position = (INT(vertex_index - 1, int64)*INT(dim, int64) + INT(direction - 1, int64))*record_size + 1_int64
          READ (store, POS=position, IOSTAT=stat) matrix

@@ -758,9 +758,9 @@ CONTAINS
       TYPE(libxc_worker_type), INTENT(INOUT)             :: worker
       INTEGER, INTENT(IN)                                :: family, nspin, grad_deriv
 
-      INTEGER, PARAMETER                                 :: libxc_block_bytes = 256*1024
-      INTEGER, PARAMETER                                 :: libxc_block_min = 64
-      INTEGER, PARAMETER                                 :: libxc_block_max = 512
+      INTEGER, PARAMETER                                 :: libxc_block_bytes = 256*1024, &
+                                                            libxc_block_max = 512, &
+                                                            libxc_block_min = 64
 
       INTEGER                                            :: nb, ncomp
 
@@ -882,7 +882,7 @@ CONTAINS
          END IF
          IF (grad_deriv >= 3) THEN
             #:for arr in v3_new
-               ALLOCATE (worker%${arr}$ (MERGE(${mgga_ncomp[arr]}$, 1, pol), nb))
+               ALLOCATE (worker%${arr}$(MERGE(${mgga_ncomp[arr]}$, 1, pol), nb))
             #:endfor
          END IF
          ! LibXC leaves vlapl untouched for functionals that do not use the
@@ -1380,7 +1380,7 @@ CONTAINS
             IF (ALLOCATED(worker%${arr}$)) THEN
                IF (SIZE(worker%${arr}$, 2) < npoints) THEN
                   DEALLOCATE (worker%${arr}$)
-                  ALLOCATE (worker%${arr}$ (${dim}$, npoints))
+                  ALLOCATE (worker%${arr}$(${dim}$, npoints))
                END IF
             END IF
          #:endfor
@@ -1392,7 +1392,7 @@ CONTAINS
             IF (ALLOCATED(worker%${arr}$)) THEN
                IF (SIZE(worker%${arr}$, 2) < npoints) THEN
                   DEALLOCATE (worker%${arr}$)
-                  ALLOCATE (worker%${arr}$ (${dim}$, npoints))
+                  ALLOCATE (worker%${arr}$(${dim}$, npoints))
                END IF
             END IF
          #:endfor
@@ -1406,7 +1406,7 @@ CONTAINS
             IF (ALLOCATED(worker%${arr}$)) THEN
                IF (SIZE(worker%${arr}$, 2) < npoints) THEN
                   DEALLOCATE (worker%${arr}$)
-                  ALLOCATE (worker%${arr}$ (${dim}$, npoints))
+                  ALLOCATE (worker%${arr}$(${dim}$, npoints))
                END IF
             END IF
          #:endfor
@@ -1414,7 +1414,7 @@ CONTAINS
             IF (ALLOCATED(worker%${arr}$)) THEN
                IF (SIZE(worker%${arr}$, 2) < npoints) THEN
                   DEALLOCATE (worker%${arr}$)
-                  ALLOCATE (worker%${arr}$ (MERGE(${mgga_ncomp[arr]}$, 1, pol), npoints))
+                  ALLOCATE (worker%${arr}$(MERGE(${mgga_ncomp[arr]}$, 1, pol), npoints))
                END IF
             END IF
          #:endfor
@@ -1790,7 +1790,7 @@ CONTAINS
       INTEGER(KIND=C_SIZE_T), INTENT(IN)                 :: np
 
       REAL(KIND=dp), DIMENSION(:), POINTER :: exc_p, rho_p, sigma_p, v2rho2_p, v2rhosigma_p, &
-                                              v2sigma2_p, v3rho2sigma_p, v3rho3_p, v3rhosigma2_p, v3sigma3_p, vrho_p, vsigma_p
+         v2sigma2_p, v3rho2sigma_p, v3rho3_p, v3rhosigma2_p, v3sigma3_p, vrho_p, vsigma_p
 
       CALL libxc_device_buffer_get_ptr(rho_d, INT(rho_d%size), rho_p)
       CALL libxc_device_buffer_get_ptr(sigma_d, INT(sigma_d%size), sigma_p)
@@ -1839,7 +1839,7 @@ CONTAINS
       INTEGER(KIND=C_SIZE_T), INTENT(IN)                 :: np
 
       REAL(KIND=dp), DIMENSION(:), POINTER :: rho_p, sigma_p, v2rho2_p, v2rhosigma_p, v2sigma2_p, &
-                                              v3rho2sigma_p, v3rho3_p, v3rhosigma2_p, v3sigma3_p, vrho_p, vsigma_p
+         v3rho2sigma_p, v3rho3_p, v3rhosigma2_p, v3sigma3_p, vrho_p, vsigma_p
 
       CALL libxc_device_buffer_get_ptr(rho_d, INT(rho_d%size), rho_p)
       CALL libxc_device_buffer_get_ptr(sigma_d, INT(sigma_d%size), sigma_p)
@@ -1983,13 +1983,13 @@ CONTAINS
       TYPE(xc_f03_func_t), INTENT(IN)                    :: func
       TYPE(libxc_device_buffer_type), INTENT(IN)         :: rho_d, sigma_d, lapl_d, tau_d
       TYPE(libxc_device_buffer_type), INTENT(INOUT) :: exc_d, vrho_d, vsigma_d, vlapl_d, vtau_d, &
-                                         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
-                                                       v2lapl2_d, v2lapltau_d, v2tau2_d
+         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
+         v2lapl2_d, v2lapltau_d, v2tau2_d
       INTEGER(KIND=C_SIZE_T), INTENT(IN)                 :: np
 
       REAL(KIND=dp), DIMENSION(:), POINTER :: exc_p, lapl_p, rho_p, sigma_p, tau_p, v2lapl2_p, &
-                                          v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
-                                              v2sigmatau_p, v2tau2_p, vlapl_p, vrho_p, vsigma_p, vtau_p
+         v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
+         v2sigmatau_p, v2tau2_p, vlapl_p, vrho_p, vsigma_p, vtau_p
 
       CALL libxc_device_buffer_get_ptr(rho_d, INT(rho_d%size), rho_p)
       CALL libxc_device_buffer_get_ptr(sigma_d, INT(sigma_d%size), sigma_p)
@@ -2050,13 +2050,13 @@ CONTAINS
       TYPE(xc_f03_func_t), INTENT(IN)                    :: func
       TYPE(libxc_device_buffer_type), INTENT(IN)         :: rho_d, sigma_d, lapl_d, tau_d
       TYPE(libxc_device_buffer_type), INTENT(INOUT) :: vrho_d, vsigma_d, vlapl_d, vtau_d, &
-                                         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
-                                                       v2lapl2_d, v2lapltau_d, v2tau2_d
+         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
+         v2lapl2_d, v2lapltau_d, v2tau2_d
       INTEGER(KIND=C_SIZE_T), INTENT(IN)                 :: np
 
       REAL(KIND=dp), DIMENSION(:), POINTER :: lapl_p, rho_p, sigma_p, tau_p, v2lapl2_p, &
-                                          v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
-                                              v2sigmatau_p, v2tau2_p, vlapl_p, vrho_p, vsigma_p, vtau_p
+         v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
+         v2sigmatau_p, v2tau2_p, vlapl_p, vrho_p, vsigma_p, vtau_p
 
       CALL libxc_device_buffer_get_ptr(rho_d, INT(rho_d%size), rho_p)
       CALL libxc_device_buffer_get_ptr(sigma_d, INT(sigma_d%size), sigma_p)
@@ -2142,20 +2142,20 @@ CONTAINS
       TYPE(xc_f03_func_t), INTENT(IN)                    :: func
       TYPE(libxc_device_buffer_type), INTENT(IN)         :: rho_d, sigma_d, lapl_d, tau_d
       TYPE(libxc_device_buffer_type), INTENT(INOUT) :: exc_d, vrho_d, vsigma_d, vlapl_d, vtau_d, &
-                                         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
-                                             v2lapl2_d, v2lapltau_d, v2tau2_d, v3rho3_d, v3rho2sigma_d, v3rho2lapl_d, v3rho2tau_d, &
-                                                   v3rhosigma2_d, v3rhosigmalapl_d, v3rhosigmatau_d, v3rholapl2_d, v3rholapltau_d, &
-                                         v3rhotau2_d, v3sigma3_d, v3sigma2lapl_d, v3sigma2tau_d, v3sigmalapl2_d, v3sigmalapltau_d, &
-                                                       v3sigmatau2_d, v3lapl3_d, v3lapl2tau_d, v3lapltau2_d, v3tau3_d
+         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
+         v2lapl2_d, v2lapltau_d, v2tau2_d, v3rho3_d, v3rho2sigma_d, v3rho2lapl_d, v3rho2tau_d, &
+         v3rhosigma2_d, v3rhosigmalapl_d, v3rhosigmatau_d, v3rholapl2_d, v3rholapltau_d, &
+         v3rhotau2_d, v3sigma3_d, v3sigma2lapl_d, v3sigma2tau_d, v3sigmalapl2_d, v3sigmalapltau_d, &
+         v3sigmatau2_d, v3lapl3_d, v3lapl2tau_d, v3lapltau2_d, v3tau3_d
       INTEGER(KIND=C_SIZE_T), INTENT(IN)                 :: np
 
       REAL(KIND=dp), DIMENSION(:), POINTER :: exc_p, lapl_p, rho_p, sigma_p, tau_p, v2lapl2_p, &
-                                          v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
-                                              v2sigmatau_p, v2tau2_p, v3lapl2tau_p, v3lapl3_p, v3lapltau2_p, v3rho2lapl_p, &
-                                              v3rho2sigma_p, v3rho2tau_p, v3rho3_p, v3rholapl2_p, v3rholapltau_p, v3rhosigma2_p, &
-                                              v3rhosigmalapl_p, v3rhosigmatau_p, v3rhotau2_p, v3sigma2lapl_p, v3sigma2tau_p, &
-                                           v3sigma3_p, v3sigmalapl2_p, v3sigmalapltau_p, v3sigmatau2_p, v3tau3_p, vlapl_p, vrho_p, &
-                                              vsigma_p, vtau_p
+         v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
+         v2sigmatau_p, v2tau2_p, v3lapl2tau_p, v3lapl3_p, v3lapltau2_p, v3rho2lapl_p, &
+         v3rho2sigma_p, v3rho2tau_p, v3rho3_p, v3rholapl2_p, v3rholapltau_p, v3rhosigma2_p, &
+         v3rhosigmalapl_p, v3rhosigmatau_p, v3rhotau2_p, v3sigma2lapl_p, v3sigma2tau_p, &
+         v3sigma3_p, v3sigmalapl2_p, v3sigmalapltau_p, v3sigmatau2_p, v3tau3_p, vlapl_p, vrho_p, &
+         vsigma_p, vtau_p
 
       CALL libxc_device_buffer_get_ptr(rho_d, INT(rho_d%size), rho_p)
       CALL libxc_device_buffer_get_ptr(sigma_d, INT(sigma_d%size), sigma_p)
@@ -2267,20 +2267,20 @@ CONTAINS
       TYPE(xc_f03_func_t), INTENT(IN)                    :: func
       TYPE(libxc_device_buffer_type), INTENT(IN)         :: rho_d, sigma_d, lapl_d, tau_d
       TYPE(libxc_device_buffer_type), INTENT(INOUT) :: vrho_d, vsigma_d, vlapl_d, vtau_d, &
-                                         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
-                                             v2lapl2_d, v2lapltau_d, v2tau2_d, v3rho3_d, v3rho2sigma_d, v3rho2lapl_d, v3rho2tau_d, &
-                                                   v3rhosigma2_d, v3rhosigmalapl_d, v3rhosigmatau_d, v3rholapl2_d, v3rholapltau_d, &
-                                         v3rhotau2_d, v3sigma3_d, v3sigma2lapl_d, v3sigma2tau_d, v3sigmalapl2_d, v3sigmalapltau_d, &
-                                                       v3sigmatau2_d, v3lapl3_d, v3lapl2tau_d, v3lapltau2_d, v3tau3_d
+         v2rho2_d, v2rhosigma_d, v2rholapl_d, v2rhotau_d, v2sigma2_d, v2sigmalapl_d, v2sigmatau_d, &
+         v2lapl2_d, v2lapltau_d, v2tau2_d, v3rho3_d, v3rho2sigma_d, v3rho2lapl_d, v3rho2tau_d, &
+         v3rhosigma2_d, v3rhosigmalapl_d, v3rhosigmatau_d, v3rholapl2_d, v3rholapltau_d, &
+         v3rhotau2_d, v3sigma3_d, v3sigma2lapl_d, v3sigma2tau_d, v3sigmalapl2_d, v3sigmalapltau_d, &
+         v3sigmatau2_d, v3lapl3_d, v3lapl2tau_d, v3lapltau2_d, v3tau3_d
       INTEGER(KIND=C_SIZE_T), INTENT(IN)                 :: np
 
       REAL(KIND=dp), DIMENSION(:), POINTER :: lapl_p, rho_p, sigma_p, tau_p, v2lapl2_p, &
-                                          v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
-                                              v2sigmatau_p, v2tau2_p, v3lapl2tau_p, v3lapl3_p, v3lapltau2_p, v3rho2lapl_p, &
-                                              v3rho2sigma_p, v3rho2tau_p, v3rho3_p, v3rholapl2_p, v3rholapltau_p, v3rhosigma2_p, &
-                                              v3rhosigmalapl_p, v3rhosigmatau_p, v3rhotau2_p, v3sigma2lapl_p, v3sigma2tau_p, &
-                                           v3sigma3_p, v3sigmalapl2_p, v3sigmalapltau_p, v3sigmatau2_p, v3tau3_p, vlapl_p, vrho_p, &
-                                              vsigma_p, vtau_p
+         v2lapltau_p, v2rho2_p, v2rholapl_p, v2rhosigma_p, v2rhotau_p, v2sigma2_p, v2sigmalapl_p, &
+         v2sigmatau_p, v2tau2_p, v3lapl2tau_p, v3lapl3_p, v3lapltau2_p, v3rho2lapl_p, &
+         v3rho2sigma_p, v3rho2tau_p, v3rho3_p, v3rholapl2_p, v3rholapltau_p, v3rhosigma2_p, &
+         v3rhosigmalapl_p, v3rhosigmatau_p, v3rhotau2_p, v3sigma2lapl_p, v3sigma2tau_p, &
+         v3sigma3_p, v3sigmalapl2_p, v3sigmalapltau_p, v3sigmatau2_p, v3tau3_p, vlapl_p, vrho_p, &
+         vsigma_p, vtau_p
 
       CALL libxc_device_buffer_get_ptr(rho_d, INT(rho_d%size), rho_p)
       CALL libxc_device_buffer_get_ptr(sigma_d, INT(sigma_d%size), sigma_p)
@@ -2379,8 +2379,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libxc_worker_device_alloc(worker, family, pol, nl, np, ns, n, grow_only)
       TYPE(libxc_worker_type), INTENT(INOUT)             :: worker
-      INTEGER, INTENT(IN)                                :: family, nl, np, ns, n
+      INTEGER, INTENT(IN)                                :: family
       LOGICAL, INTENT(IN)                                :: pol
+      INTEGER, INTENT(IN)                                :: nl, np, ns, n
       LOGICAL, INTENT(IN), OPTIONAL                      :: grow_only
 
       MARK_USED(worker)
@@ -2439,7 +2440,7 @@ CONTAINS
 !> \param is_mgga the family has tau/laplacian components
 !> \param where optional routine name used in the abort message
 ! **************************************************************************************************
-   SUBROUTINE libxc_family_flags(family, is_gga, is_mgga, where)
+   SUBROUTINE libxc_family_flags(family, is_gga, is_mgga, WHERE)
       INTEGER, INTENT(IN)                                :: family
       LOGICAL, INTENT(OUT)                               :: is_gga, is_mgga
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: where
@@ -2457,8 +2458,8 @@ CONTAINS
       CASE default
          is_gga = .FALSE.
          is_mgga = .FALSE.
-         IF (PRESENT(where)) THEN
-            CPABORT(TRIM(where)//": this XC_FAMILY is currently not supported.")
+         IF (PRESENT(WHERE)) THEN
+            CPABORT(TRIM(WHERE)//": this XC_FAMILY is currently not supported.")
          ELSE
             CPABORT("libxc_family_flags: unsupported XC_FAMILY.")
          END IF
@@ -2656,7 +2657,7 @@ CONTAINS
             END IF
             #:for arr in v3_new
                IF (is_mgga) THEN
-                  CALL libxc_worker_d2h_read(worker, libxc_dev_${arr}$, worker%${arr}$ (1, 1), &
+                  CALL libxc_worker_d2h_read(worker, libxc_dev_${arr}$, worker%${arr}$(1, 1), &
                                              MERGE(${mgga_ncomp[arr]}$, 1, pol)*npoints)
                END IF
             #:endfor

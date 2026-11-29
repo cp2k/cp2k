@@ -1996,10 +1996,10 @@ CONTAINS
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
-      TYPE(section_type), POINTER                        :: subsection, subsubsection
+      TYPE(section_type), POINTER                        :: subsection
 
       CPASSERT(.NOT. ASSOCIATED(section))
-      NULLIFY (keyword, subsection, subsubsection)
+      NULLIFY (keyword, subsection)
       CALL section_create(section, __LOCATION__, name="FRAGMENTS", &
                           description="Specify the fragments of a full system.", &
                           n_keywords=1, n_subsections=0, repeats=.FALSE.)

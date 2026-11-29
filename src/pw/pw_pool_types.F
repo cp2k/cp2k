@@ -214,7 +214,7 @@ CONTAINS
 !> \note
 !>      private function
 ! **************************************************************************************************
-      FUNCTION try_pop_${kind}$ (list) RESULT(res)
+      FUNCTION try_pop_${kind}$(list) RESULT(res)
          TYPE(cp_sll_${kind[1:]}$_${kind[0]}$_type), POINTER                    :: list
          ${type}$, CONTIGUOUS, POINTER                                         :: res
 
@@ -235,7 +235,7 @@ CONTAINS
 !>      08.2002 created [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
-         SUBROUTINE pw_pool_create_pw_${kind}$_${space}$ (pool, pw)
+         SUBROUTINE pw_pool_create_pw_${kind}$_${space}$(pool, pw)
             CLASS(pw_pool_type), INTENT(IN)                     :: pool
             TYPE(pw_${kind}$_${space}$_type), INTENT(OUT)                         :: pw
 
@@ -247,7 +247,7 @@ CONTAINS
             CALL timeset(routineN, handle)
             NULLIFY (array_ptr)
 
-            array_ptr => try_pop_${kind}$ (pool%${kind}$_array)
+            array_ptr => try_pop_${kind}$(pool%${kind}$_array)
             CALL pw%create(pool%pw_grid, array_ptr=array_ptr)
 
             CALL timestop(handle)
@@ -262,7 +262,7 @@ CONTAINS
 !>      08.2002 created [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
-         SUBROUTINE pw_pool_give_back_pw_${kind}$_${space}$ (pool, pw)
+         SUBROUTINE pw_pool_give_back_pw_${kind}$_${space}$(pool, pw)
             CLASS(pw_pool_type), INTENT(IN)                     :: pool
             TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw
 
@@ -295,7 +295,7 @@ CONTAINS
 !>      07.2004 created [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
-         SUBROUTINE pw_pools_create_pws_${kind}$_${space}$ (pools, pws)
+         SUBROUTINE pw_pools_create_pws_${kind}$_${space}$(pools, pws)
             TYPE(pw_pool_p_type), DIMENSION(:), INTENT(IN)     :: pools
             TYPE(pw_${kind}$_${space}$_type), ALLOCATABLE, DIMENSION(:), &
                INTENT(OUT)                                     :: pws
@@ -304,7 +304,7 @@ CONTAINS
 
             ALLOCATE (pws(SIZE(pools)))
             DO i = 1, SIZE(pools)
-               CALL pw_pool_create_pw_${kind}$_${space}$ (pools(i)%pool, pws(i))
+               CALL pw_pool_create_pw_${kind}$_${space}$(pools(i)%pool, pws(i))
             END DO
          END SUBROUTINE pw_pools_create_pws_${kind}$_${space}$
 
@@ -316,7 +316,7 @@ CONTAINS
 !>      08.2002 created [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
-         SUBROUTINE pw_pools_give_back_pws_${kind}$_${space}$ (pools, pws)
+         SUBROUTINE pw_pools_give_back_pws_${kind}$_${space}$(pools, pws)
             TYPE(pw_pool_p_type), DIMENSION(:), INTENT(IN)     :: pools
             TYPE(pw_${kind}$_${space}$_type), ALLOCATABLE, DIMENSION(:), &
                INTENT(INOUT)                                   :: pws
@@ -325,7 +325,7 @@ CONTAINS
 
             CPASSERT(SIZE(pws) == SIZE(pools))
             DO i = 1, SIZE(pools)
-               CALL pw_pool_give_back_pw_${kind}$_${space}$ (pools(i)%pool, pws(i))
+               CALL pw_pool_give_back_pw_${kind}$_${space}$(pools(i)%pool, pws(i))
             END DO
             DEALLOCATE (pws)
          END SUBROUTINE pw_pools_give_back_pws_${kind}$_${space}$

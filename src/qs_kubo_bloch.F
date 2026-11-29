@@ -267,7 +267,7 @@ CONTAINS
 !> \brief Fourier-transform the frozen image operators at the current (k,spin).
 ! **************************************************************************************************
       SUBROUTINE operators_at_k()
-      INTEGER                                            :: component, direction
+         INTEGER                                            :: component, direction
 
          CALL rs_to_kp(hs(spin, :, :, :), a, images%index_to_cell, k)
          CALL spin_diagonal(a, h)

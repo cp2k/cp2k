@@ -71,8 +71,8 @@ CONTAINS
 !> \param xc_smooth_id ...
 ! **************************************************************************************************
    SUBROUTINE xc_pw_smooth(pw_in, pw_out, xc_smooth_id)
-      TYPE(pw_r3d_rs_type), INTENT(IN)                          :: pw_in
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: pw_out
+      TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_in
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pw_out
       INTEGER, INTENT(IN)                                :: xc_smooth_id
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_pw_smooth'
@@ -121,9 +121,9 @@ CONTAINS
 !> \param xc_deriv_method_id ...
 ! **************************************************************************************************
    SUBROUTINE xc_pw_gradient(pw_r, pw_g, tmp_g, gradient, xc_deriv_method_id)
-      TYPE(pw_r3d_rs_type), INTENT(IN)                          :: pw_r
-      TYPE(pw_c1d_gs_type), INTENT(INOUT)                   :: pw_g, tmp_g
-      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)         :: gradient
+      TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_r
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw_g, tmp_g
+      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)  :: gradient
       INTEGER, INTENT(IN)                                :: xc_deriv_method_id
 
       INTEGER                                            :: idir, ig
@@ -153,7 +153,7 @@ CONTAINS
 !> \param pw_out if present, save the Laplacian of pw here
 !> \param tmp_g scratch grid in reciprocal space, used instead of the internal grid if given explicitly to save memory
 ! **************************************************************************************************
-      SUBROUTINE xc_pw_laplace_${kind}$ (pw, pw_pool, deriv_method_id, pw_out, tmp_g)
+      SUBROUTINE xc_pw_laplace_${kind}$(pw, pw_pool, deriv_method_id, pw_out, tmp_g)
          TYPE(pw_${kind}$_type), INTENT(INOUT)                       :: pw
          TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
          INTEGER, INTENT(IN)                                :: deriv_method_id
@@ -210,9 +210,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xc_pw_divergence(xc_deriv_method_id, pw_to_deriv, tmp_g, vxc_g, vxc_r)
       INTEGER, INTENT(IN)                                :: xc_deriv_method_id
-      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)         :: pw_to_deriv
-      TYPE(pw_c1d_gs_type), INTENT(INOUT)                   :: tmp_g, vxc_g
-      TYPE(pw_r3d_rs_type), INTENT(INOUT) :: vxc_r
+      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)  :: pw_to_deriv
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: tmp_g, vxc_g
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: vxc_r
 
       CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_pw_divergence'
 
@@ -262,7 +262,7 @@ CONTAINS
 !> \param copy_to_vxcr ...
 !> \param pw_g ...
 ! **************************************************************************************************
-      SUBROUTINE xc_pw_derive_${kind}$ (pw, tmp_g, vxc_r, idir, xc_deriv_method_id, copy_to_vxcr, pw_g)
+      SUBROUTINE xc_pw_derive_${kind}$(pw, tmp_g, vxc_r, idir, xc_deriv_method_id, copy_to_vxcr, pw_g)
          TYPE(pw_${kind}$_type), INTENT(IN)                          :: pw
          TYPE(pw_c1d_gs_type), INTENT(INOUT)                   :: tmp_g
          TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: vxc_r

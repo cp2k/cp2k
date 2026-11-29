@@ -626,14 +626,14 @@ CONTAINS
       CHARACTER(LEN=cube_entry_len)                      :: value
       CHARACTER(LEN=header_len)                          :: header
       CHARACTER(LEN=header_len_z)                        :: header_z
-      INTEGER, DIMENSION(3)                              :: lbounds, lbounds_local, ubounds, &
-                                                            ubounds_local
-      INTEGER, ALLOCATABLE, DIMENSION(:), TARGET         :: blocklengths
-      INTEGER(kind=file_offset), ALLOCATABLE, &
-         DIMENSION(:), TARGET                            :: displacements
-      INTEGER(kind=file_offset)                          :: BOF
       INTEGER                                            :: counter, i, islice, j, k, my_rank, np, &
                                                             nslices
+      INTEGER(kind=file_offset)                          :: BOF
+      INTEGER(kind=file_offset), ALLOCATABLE, &
+         DIMENSION(:), TARGET                            :: displacements
+      INTEGER, ALLOCATABLE, DIMENSION(:), TARGET         :: blocklengths
+      INTEGER, DIMENSION(3)                              :: lbounds, lbounds_local, ubounds, &
+                                                            ubounds_local
       CHARACTER(LEN=msglen), ALLOCATABLE, DIMENSION(:)   :: writebuffer
       CHARACTER(LEN=msglen)                              :: tmp
       LOGICAL                                            :: should_write(2)

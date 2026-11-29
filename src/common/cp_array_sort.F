@@ -38,8 +38,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_s_less_than(a, b) RESULT(res)
-      REAL(kind=sp), INTENT(IN) :: a, b
-      LOGICAL                   :: res
+      REAL(kind=sp), INTENT(IN)                          :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_s_less_than
 
@@ -47,8 +48,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_r_less_than(a, b) RESULT(res)
-      REAL(kind=dp), INTENT(IN) :: a, b
-      LOGICAL                   :: res
+      REAL(kind=dp), INTENT(IN)                          :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_r_less_than
 
@@ -56,8 +58,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_i4_less_than(a, b) RESULT(res)
-      INTEGER(kind=int_4), INTENT(IN) :: a, b
-      LOGICAL                         :: res
+      INTEGER(kind=int_4), INTENT(IN)                    :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_i4_less_than
 
@@ -65,8 +68,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_i8_less_than(a, b) RESULT(res)
-      INTEGER(kind=int_8), INTENT(IN) :: a, b
-      LOGICAL                         :: res
+      INTEGER(kind=int_8), INTENT(IN)                    :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_i8_less_than
 

@@ -171,7 +171,7 @@ CONTAINS
 
       INTEGER, INTENT(in)                                :: n1, n2, n3, m3, nker1, nker2, nker3
       REAL(KIND=dp), INTENT(in)                          :: h1, h2, h3
-      INTEGER, INTENT(in)                                :: itype_scf, nproc, iproc
+      INTEGER, INTENT(in)                                :: itype_scf, iproc, nproc
       REAL(KIND=dp), &
          DIMENSION(nker1, nker2, nker3/nproc), &
          INTENT(out)                                     :: karray

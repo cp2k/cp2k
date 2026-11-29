@@ -457,9 +457,9 @@ CONTAINS
 !> \param x2 ...
 ! **************************************************************************************************
       SUBROUTINE swap(x1, x2)
-      REAL(KIND=dp)                                      :: x1, x2
+         REAL(KIND=dp)                                      :: x1, x2
 
-      REAL(KIND=dp)                                      :: tmp
+         REAL(KIND=dp)                                      :: tmp
 
          IF (x2 > x1) THEN
             tmp = x2

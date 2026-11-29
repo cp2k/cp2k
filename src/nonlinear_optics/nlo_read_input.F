@@ -298,9 +298,8 @@ CONTAINS
       CHARACTER(len=6)                                   :: frequency_name
       CHARACTER(len=default_string_length), POINTER      :: words(:)
       INTEGER                                            :: i_frequency
-      LOGICAL                                            :: common_explicit, t1_explicit, &
-                                                            t2_explicit
       INTEGER, POINTER                                   :: mesh(:)
+      LOGICAL                                            :: common_explicit, t1_explicit, t2_explicit
       TYPE(val_type), POINTER                            :: input_value
 
       nlo_env = nlo_type()

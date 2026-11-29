@@ -2850,9 +2850,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       FUNCTION cdft_spin_factor(constraint_type, channel, lsd) RESULT(factor)
-      INTEGER, INTENT(IN)                                :: constraint_type, channel
-      LOGICAL, INTENT(IN)                                :: lsd
-      REAL(KIND=dp)                                      :: factor
+         INTEGER, INTENT(IN)                                :: constraint_type, channel
+         LOGICAL, INTENT(IN)                                :: lsd
+         REAL(KIND=dp)                                      :: factor
 
          SELECT CASE (constraint_type)
          CASE (cdft_charge_constraint)
@@ -3603,9 +3603,9 @@ CONTAINS
                                                             monomial, radius, solid_derivative, t, &
                                                             x1, x2
       REAL(dp), DIMENSION(3)                             :: direction
-      REAL(dp), DIMENSION(harmonics%max_s_harm)          :: angular_values
       REAL(dp), DIMENSION(4)                             :: curvature_left, curvature_right, &
                                                             slope_left, slope_right
+      REAL(dp), DIMENSION(harmonics%max_s_harm)          :: angular_values
       REAL(dp), DIMENSION(3, harmonics%max_s_harm)       :: angular_value_derivatives
 
       CPASSERT(ASSOCIATED(grid_atom))
@@ -3793,8 +3793,8 @@ CONTAINS
       INTEGER, DIMENSION(4)                              :: radial_indices
       LOGICAL                                            :: active, need_spatial
       REAL(dp)                                           :: derivative_weight, weight
-      REAL(dp), DIMENSION(grid_atom%ng_sphere)           :: angular_weights
       REAL(dp), DIMENSION(4)                             :: radial_derivative_weights, radial_weights
+      REAL(dp), DIMENSION(grid_atom%ng_sphere)           :: angular_weights
       REAL(dp), DIMENSION(3, grid_atom%ng_sphere)        :: angular_derivative_weights
 
       density = 0.0_dp

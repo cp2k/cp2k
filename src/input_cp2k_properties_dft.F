@@ -178,6 +178,7 @@ CONTAINS
 
    SUBROUTINE create_kubo_transport_section(section)
       TYPE(section_type), POINTER                        :: section
+
       TYPE(keyword_type), POINTER                        :: keyword
 
       CPASSERT(.NOT. ASSOCIATED(section))
@@ -334,8 +335,9 @@ CONTAINS
 
    SUBROUTINE create_rixs_section(section)
       TYPE(section_type), POINTER                        :: section
-      TYPE(section_type), POINTER                        :: subsection, print_key
+
       TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: print_key, subsection
 
       CPASSERT(.NOT. ASSOCIATED(section))
 
@@ -409,12 +411,11 @@ CONTAINS
       LOGICAL, INTENT(in)                                :: create_subsections
       LOGICAL, INTENT(IN), OPTIONAL                      :: default_set_tdlr
 
+      CHARACTER(len=256)                                 :: desc
       INTEGER                                            :: def_max_iter, def_precond
       REAL(KIND=DP)                                      :: def_egap, def_eps, def_eps_filter
       TYPE(keyword_type), POINTER                        :: keyword
       TYPE(section_type), POINTER                        :: print_key, subsection
-
-      CHARACTER(len=256)                      :: desc
 
       NULLIFY (keyword, print_key)
 
@@ -3246,8 +3247,9 @@ CONTAINS
 !> \param section New properties section
 ! **************************************************************************************************
    SUBROUTINE create_spectral_localizer_section(section)
-      TYPE(section_type), POINTER :: section
-      TYPE(keyword_type), POINTER :: keyword
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
 
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, name="SPECTRAL_LOCALIZER", &
@@ -3409,8 +3411,11 @@ CONTAINS
 !> \param section New properties section
 ! **************************************************************************************************
    SUBROUTINE create_quadratic_pseudospectrum_section(section)
-      TYPE(section_type), POINTER :: section, print_key
-      TYPE(keyword_type), POINTER :: keyword
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: print_key
+
       NULLIFY (keyword, print_key)
       CALL section_create(section, __LOCATION__, name="QUADRATIC_PSEUDOSPECTRUM", &
                           description="Joint position/energy localization analysis for GPW/GAPW systems. "// &

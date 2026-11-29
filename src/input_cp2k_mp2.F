@@ -13,9 +13,9 @@
 ! **************************************************************************************************
 MODULE input_cp2k_mp2
    USE bibliography,                    ONLY: &
-        Bates2013, Bussy2023, DelBen2012, DelBen2013, DelBen2015, DelBen2015b, Graml2026, &
-        Hedin1965, Hybertsen1986, Rybkin2016, Stein2022, Stein2024, Tyagi2024, Tyagi2026, &
-        Wilhelm2016a, Wilhelm2016b, Wilhelm2017, Wilhelm2018, Wilhelm2021
+        Bussy2023, DelBen2012, DelBen2013, DelBen2015, DelBen2015b, Graml2026, Hedin1965, &
+        Hybertsen1986, Rybkin2016, Stein2022, Stein2024, Tyagi2024, Tyagi2026, Wilhelm2016a, &
+        Wilhelm2016b, Wilhelm2017, Wilhelm2018, Wilhelm2021
    USE cp_eri_mme_interface,            ONLY: create_eri_mme_section
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
@@ -53,8 +53,7 @@ MODULE input_cp2k_mp2
                                               section_create,&
                                               section_release,&
                                               section_type
-   USE input_val_types,                 ONLY: char_t,&
-                                              integer_t,&
+   USE input_val_types,                 ONLY: integer_t,&
                                               logical_t,&
                                               real_t
    USE kinds,                           ONLY: dp
@@ -1112,8 +1111,9 @@ CONTAINS
 !> \brief Input for GW from direct diagonalization of the full singlet RPA problem.
 ! **************************************************************************************************
    SUBROUTINE create_exact_rpa_diag_section(section)
-      TYPE(section_type), POINTER :: section
-      TYPE(keyword_type), POINTER :: keyword
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
 
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, name="EXACT_RPA_DIAG", &
@@ -1413,7 +1413,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_bse_section(section, run_bse_from_band_structure_section)
       TYPE(section_type), POINTER                        :: section
-      LOGICAL, INTENT(IN)                                :: run_bse_from_band_structure_section
+      LOGICAL, INTENT(IN) :: run_bse_from_band_structure_section
 
       CHARACTER(LEN=:), ALLOCATABLE                      :: where_from
       TYPE(keyword_type), POINTER                        :: keyword

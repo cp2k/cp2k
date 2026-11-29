@@ -1108,9 +1108,9 @@ CONTAINS
 !> \param col_new block-column index
 ! **************************************************************************************************
       SUBROUTINE append_union_block(row_new, col_new)
-      INTEGER, INTENT(IN)                                :: row_new, col_new
+         INTEGER, INTENT(IN)                                :: row_new, col_new
 
-      INTEGER                                            :: iblock
+         INTEGER                                            :: iblock
 
          DO iblock = 1, nblocks
             IF (rows(iblock) == row_new .AND. cols(iblock) == col_new) RETURN

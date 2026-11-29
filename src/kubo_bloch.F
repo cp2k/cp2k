@@ -177,9 +177,9 @@ CONTAINS
 !> \return Unit-occupation Fermi function
 ! **************************************************************************************************
       PURE REAL(dp) FUNCTION occupation(e) RESULT(f)
-      REAL(dp), INTENT(IN)                               :: e
+         REAL(dp), INTENT(IN)                               :: e
 
-      REAL(dp)                                           :: x
+         REAL(dp)                                           :: x
 
          x = EXP(-ABS((e - mu)/kt))
          f = x/(1 + x)

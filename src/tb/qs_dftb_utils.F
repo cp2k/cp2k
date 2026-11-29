@@ -550,8 +550,8 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
       SUBROUTINE skss(skpar, mat)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
+         REAL(dp), INTENT(in)                               :: skpar(:)
+         REAL(dp), INTENT(inout)                            :: mat(:, :)
 
          mat(1, 1) = mat(1, 1) + skpar(1)
          !
@@ -566,13 +566,13 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
       SUBROUTINE sksp(skpar, mat, ind, transposed)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
-      LOGICAL, INTENT(in)                                :: transposed
+         REAL(dp), INTENT(in)                               :: skpar(:)
+         REAL(dp), INTENT(inout)                            :: mat(:, :)
+         INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
+         LOGICAL, INTENT(in)                                :: transposed
 
-      INTEGER                                            :: l
-      REAL(dp)                                           :: skp
+         INTEGER                                            :: l
+         REAL(dp)                                           :: skp
 
          skp = skpar(ind(1, 0, 0))
          IF (transposed) THEN
@@ -594,12 +594,12 @@ CONTAINS
 !> \param ind ...
 ! **************************************************************************************************
       SUBROUTINE skpp(skpar, mat, ind)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
+         REAL(dp), INTENT(in)                               :: skpar(:)
+         REAL(dp), INTENT(inout)                            :: mat(:, :)
+         INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
 
-      INTEGER                                            :: ii, ir, is, k, l
-      REAL(dp)                                           :: epp(6), matel(6), skppp, skpps
+         INTEGER                                            :: ii, ir, is, k, l
+         REAL(dp)                                           :: epp(6), matel(6), skppp, skpps
 
          epp(1:3) = rr2(1:3)
          DO l = 1, 3
@@ -634,13 +634,13 @@ CONTAINS
 !> \param transposed ...
 ! **************************************************************************************************
       SUBROUTINE sksd(skpar, mat, ind, transposed)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
-      LOGICAL, INTENT(in)                                :: transposed
+         REAL(dp), INTENT(in)                               :: skpar(:)
+         REAL(dp), INTENT(inout)                            :: mat(:, :)
+         INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
+         LOGICAL, INTENT(in)                                :: transposed
 
-      INTEGER                                            :: l
-      REAL(dp)                                           :: d4, d5, es(5), r3, sksds
+         INTEGER                                            :: l
+         REAL(dp)                                           :: d4, d5, es(5), r3, sksds
 
          sksds = skpar(ind(2, 0, 0))
          r3 = SQRT(3._dp)
@@ -672,14 +672,14 @@ CONTAINS
 !> \param transposed ...
 ! **************************************************************************************************
       SUBROUTINE skpd(skpar, mat, ind, transposed)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
-      LOGICAL, INTENT(in)                                :: transposed
+         REAL(dp), INTENT(in)                               :: skpar(:)
+         REAL(dp), INTENT(inout)                            :: mat(:, :)
+         INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
+         LOGICAL, INTENT(in)                                :: transposed
 
-      INTEGER                                            :: ir, is, k, l, m
-      REAL(dp)                                           :: d3, d4, d5, d6, dm(15), epd(13, 2), r3, &
-                                                            sktmp
+         INTEGER                                            :: ir, is, k, l, m
+         REAL(dp)                                           :: d3, d4, d5, d6, dm(15), epd(13, 2), r3, &
+                                                               sktmp
 
          r3 = SQRT(3.0_dp)
          d3 = rr2(1) + rr2(2)
@@ -748,12 +748,12 @@ CONTAINS
 !> \param ind ...
 ! **************************************************************************************************
       SUBROUTINE skdd(skpar, mat, ind)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
+         REAL(dp), INTENT(in)                               :: skpar(:)
+         REAL(dp), INTENT(inout)                            :: mat(:, :)
+         INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
 
-      INTEGER                                            :: ii, ir, is, k, l, m
-      REAL(dp)                                           :: d3, d4, d5, dd(3), dm(15), e(15, 3), r3
+         INTEGER                                            :: ii, ir, is, k, l, m
+         REAL(dp)                                           :: d3, d4, d5, dd(3), dm(15), e(15, 3), r3
 
          r3 = SQRT(3._dp)
          d3 = rr2(1) + rr2(2)

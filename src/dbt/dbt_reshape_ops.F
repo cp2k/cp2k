@@ -70,13 +70,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbt_reshape(tensor_in, tensor_out, summation, move_data, bounds, index_map, group_mask, group_dim)
 
-      TYPE(dbt_type), TARGET, INTENT(INOUT) :: tensor_in
-      TYPE(dbt_type), INTENT(INOUT) :: tensor_out
-      LOGICAL, INTENT(IN), OPTIONAL :: summation, move_data
-      INTEGER, INTENT(IN), OPTIONAL :: bounds(:, :), index_map(:, :), group_dim
-      LOGICAL, INTENT(IN), OPTIONAL :: group_mask(:, :)
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_in
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation, move_data
+      INTEGER, INTENT(IN), OPTIONAL                      :: bounds(:, :), index_map(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: group_mask(:, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: group_dim
 
-      TYPE(tensor_source_type) :: sources(1)
+      TYPE(tensor_source_type)                           :: sources(1)
 
       sources(1)%tensor => tensor_in
       CALL dbt_reshape_sources(sources, tensor_out, tensor_in%pgrid%mp_comm_2d, summation, move_data, bounds, &
@@ -95,12 +96,12 @@ CONTAINS
 !> \param stack_dim dimension along which images are stacked
 ! **************************************************************************************************
    SUBROUTINE dbt_gather(tensor_in, tensor_out, images, index_map, stack_dim)
-      TYPE(dbt_type), TARGET, INTENT(INOUT) :: tensor_in(:)
-      TYPE(dbt_type), INTENT(INOUT) :: tensor_out
-      INTEGER, INTENT(IN) :: images(:), index_map(:, :), stack_dim
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_in(:)
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
+      INTEGER, INTENT(IN)                                :: images(:), index_map(:, :), stack_dim
 
-      INTEGER :: i, nblks(SIZE(index_map, 2))
-      TYPE(tensor_source_type) :: sources(SIZE(images))
+      INTEGER                                            :: i, nblks(SIZE(index_map, 2))
+      TYPE(tensor_source_type)                           :: sources(SIZE(images))
 
       CPASSERT(SIZE(tensor_in) > 0)
       CPASSERT(SIZE(index_map, 2) == ndims_tensor(tensor_out))
@@ -129,8 +130,9 @@ CONTAINS
    SUBROUTINE dbt_reshape_sources(sources, tensor_out, comm, summation, move_data, bounds, &
                                   index_map, stack_dim, group_mask, group_dim)
 
-      TYPE(tensor_source_type), INTENT(IN) :: sources(:)
-      TYPE(dbt_type), INTENT(INOUT) :: tensor_out
+      TYPE(tensor_source_type), INTENT(IN)               :: sources(:)
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
+
       CLASS(mp_comm_type), INTENT(IN) :: comm
       LOGICAL, INTENT(IN), OPTIONAL                    :: summation
       LOGICAL, INTENT(IN), OPTIONAL                    :: move_data
@@ -384,20 +386,22 @@ CONTAINS
 !>        reusable buffer per thread.
 ! **************************************************************************************************
    SUBROUTINE dbt_reshape_local(sources, tensor_out, summation, bounds, index_map, stack_dim, group_mask, group_dim)
-      TYPE(tensor_source_type), INTENT(IN) :: sources(:)
-      TYPE(dbt_type), INTENT(INOUT) :: tensor_out
-      LOGICAL, INTENT(IN) :: summation
-      INTEGER, INTENT(IN), OPTIONAL :: bounds(:, :), index_map(:, :), stack_dim, group_dim
-      LOGICAL, INTENT(IN), OPTIONAL :: group_mask(:, :)
+      TYPE(tensor_source_type), INTENT(IN)               :: sources(:)
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
+      LOGICAL, INTENT(IN)                                :: summation
+      INTEGER, INTENT(IN), OPTIONAL                      :: bounds(:, :), index_map(:, :), stack_dim
+      LOGICAL, INTENT(IN), OPTIONAL                      :: group_mask(:, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: group_dim
 
-      INTEGER :: isource, d, ndata
-      INTEGER :: ind(ndims_tensor(tensor_out)), dest(ndims_tensor(tensor_out)), &
-                 sizes(ndims_tensor(tensor_out)), offsets(ndims_tensor(tensor_out)), &
-                 dest_sizes(ndims_tensor(tensor_out))
-      LOGICAL :: direct_copy(SIZE(sources)), found, overlap, inside
-      REAL(dp), ALLOCATABLE :: data(:)
-      TYPE(dbt_type), POINTER :: tensor_in
-      TYPE(dbt_iterator_type) :: iter
+      INTEGER                                            :: d, isource, ndata
+      LOGICAL                                            :: found, inside, overlap
+      REAL(dp), ALLOCATABLE                              :: data(:)
+      TYPE(dbt_iterator_type)                            :: iter
+      INTEGER :: sizes(ndims_tensor(tensor_out)), offsets(ndims_tensor(tensor_out)), &
+         ind(ndims_tensor(tensor_out)), dest_sizes(ndims_tensor(tensor_out)), &
+         dest(ndims_tensor(tensor_out))
+      TYPE(dbt_type), POINTER                            :: tensor_in
+      LOGICAL                                            :: direct_copy(SIZE(sources))
 
       DO isource = 1, SIZE(sources)
          tensor_in => sources(isource)%tensor
@@ -440,20 +444,20 @@ CONTAINS
                CALL dbt_copy_block(tensor_in, tensor_out, ind, summation=summation, ind_out=dest)
             ELSE
                ndata = PRODUCT(sizes)
-               IF (.NOT. ALLOCATED(data)) ALLOCATE (data(ndata))
-               IF (SIZE(data) < ndata) THEN
-                  DEALLOCATE (data)
-                  ALLOCATE (data(ndata))
+               IF (.NOT. ALLOCATED(DATA)) ALLOCATE (DATA(ndata))
+               IF (SIZE(DATA) < ndata) THEN
+                  DEALLOCATE (DATA)
+                  ALLOCATE (DATA(ndata))
                END IF
-               CALL dbt_get_block_data(tensor_in, ind, sizes, data(:ndata), found)
+               CALL dbt_get_block_data(tensor_in, ind, sizes, DATA(:ndata), found)
                CPASSERT(found)
-               IF (.NOT. inside) CALL block_crop(bounds, offsets, sizes, data(:ndata))
-               CALL dbt_put_block_data(tensor_out, dest, sizes, data(:ndata), summation=summation)
+               IF (.NOT. inside) CALL block_crop(bounds, offsets, sizes, DATA(:ndata))
+               CALL dbt_put_block_data(tensor_out, dest, sizes, DATA(:ndata), summation=summation)
             END IF
          END DO
          CALL dbt_iterator_stop(iter)
       END DO
-      IF (ALLOCATED(data)) DEALLOCATE (data)
+      IF (ALLOCATED(DATA)) DEALLOCATE (DATA)
 !$OMP END PARALLEL
    END SUBROUTINE dbt_reshape_local
 
@@ -471,10 +475,10 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    FUNCTION permuted(tensor)
-      TYPE(dbt_type), INTENT(IN)                            :: tensor
-      LOGICAL                                               :: permuted
+      TYPE(dbt_type), INTENT(IN)                         :: tensor
+      LOGICAL                                            :: permuted
 
-      INTEGER                                               :: i
+      INTEGER                                            :: i
 
       ASSOCIATE (map1_2d => tensor%nd_index_blk%map1_2d, map2_2d => tensor%nd_index_blk%map2_2d)
          permuted = .NOT. ALL([map1_2d, map2_2d] == [(i, i=1, SIZE(map1_2d) + SIZE(map2_2d))])
@@ -487,9 +491,9 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    PURE SUBROUTINE block_bounds(bounds, blk_offset, blk_size, overlap, inside)
-      INTEGER, DIMENSION(:, :), INTENT(IN)                  :: bounds
-      INTEGER, DIMENSION(:), INTENT(IN)                     :: blk_offset, blk_size
-      LOGICAL, INTENT(OUT)                                  :: overlap, inside
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: bounds
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: blk_offset, blk_size
+      LOGICAL, INTENT(OUT)                               :: overlap, inside
 
       overlap = ALL(blk_offset <= bounds(2, :) .AND. bounds(1, :) <= blk_offset + blk_size - 1)
       inside = ALL(bounds(1, :) <= blk_offset .AND. blk_offset + blk_size - 1 <= bounds(2, :))
@@ -499,19 +503,19 @@ CONTAINS
 !> \brief Zero the elements of a block (column-major data) outside the bounds (as dbt_crop).
 !> \author Hans Pabst
 ! **************************************************************************************************
-   PURE SUBROUTINE block_crop(bounds, blk_offset, blk_size, data)
-      INTEGER, DIMENSION(:, :), INTENT(IN)                  :: bounds
-      INTEGER, DIMENSION(:), INTENT(IN)                     :: blk_offset, blk_size
-      REAL(dp), DIMENSION(:), INTENT(INOUT)                 :: data
+   PURE SUBROUTINE block_crop(bounds, blk_offset, blk_size, DATA)
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: bounds
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: blk_offset, blk_size
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: data
 
-      INTEGER                                               :: d, i
-      INTEGER, DIMENSION(SIZE(blk_size))                    :: hi, idx, lo
+      INTEGER                                            :: d, i
+      INTEGER, DIMENSION(SIZE(blk_size))                 :: hi, idx, lo
 
       lo(:) = MAX(bounds(1, :) - blk_offset + 1, 1)
       hi(:) = MIN(bounds(2, :) - blk_offset + 1, blk_size)
       idx(:) = 1
-      DO i = 1, SIZE(data)
-         IF (ANY(idx < lo .OR. hi < idx)) data(i) = 0.0_dp
+      DO i = 1, SIZE(DATA)
+         IF (ANY(idx < lo .OR. hi < idx)) DATA(i) = 0.0_dp
          DO d = 1, SIZE(idx) ! next column-major index
             idx(d) = idx(d) + 1
             IF (idx(d) <= blk_size(d)) EXIT
@@ -526,11 +530,11 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE grow_buffer(buffer, ndata, nblks, nindex)
-      TYPE(matrix_buffer_type), INTENT(INOUT)               :: buffer
-      INTEGER, DIMENSION(0:), INTENT(IN)                    :: ndata, nblks
-      INTEGER, INTENT(IN)                                   :: nindex
+      TYPE(matrix_buffer_type), INTENT(INOUT)            :: buffer
+      INTEGER, DIMENSION(0:), INTENT(IN)                 :: ndata, nblks
+      INTEGER, INTENT(IN)                                :: nindex
 
-      INTEGER                                               :: iproc, nprocs
+      INTEGER                                            :: iproc, nprocs
 
       nprocs = SIZE(ndata)
       IF (ALLOCATED(buffer%msg_offset)) THEN
@@ -566,7 +570,7 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE release_buffer(buffer)
-      TYPE(matrix_buffer_type), INTENT(INOUT)               :: buffer
+      TYPE(matrix_buffer_type), INTENT(INOUT)            :: buffer
 
       IF (ALLOCATED(buffer%msg)) DEALLOCATE (buffer%msg)
       IF (ALLOCATED(buffer%indx)) DEALLOCATE (buffer%indx)

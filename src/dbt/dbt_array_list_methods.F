@@ -65,8 +65,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE FUNCTION number_of_arrays(list)
-      TYPE(array_list), INTENT(IN) :: list
-      INTEGER                      :: number_of_arrays
+      TYPE(array_list), INTENT(IN)                       :: list
+      INTEGER                                            :: number_of_arrays
 
       number_of_arrays = SIZE(list%ptr) - 1
 
@@ -78,11 +78,12 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE FUNCTION get_array_elements(list, indices)
-      TYPE(array_list), INTENT(IN)                           :: list
-      INTEGER, DIMENSION(number_of_arrays(list)), INTENT(IN) :: indices
-      INTEGER, DIMENSION(number_of_arrays(list))             :: get_array_elements
+      TYPE(array_list), INTENT(IN)                       :: list
+      INTEGER, DIMENSION(number_of_arrays(list)), &
+         INTENT(IN)                                      :: indices
+      INTEGER, DIMENSION(number_of_arrays(list))         :: get_array_elements
 
-      INTEGER                                                :: i, ind
+      INTEGER                                            :: i, ind
 
       DO i = 1, SIZE(indices)
          ind = indices(i) + list%ptr(i) - 1
@@ -122,7 +123,7 @@ CONTAINS
 
       #:for dim in range(1, maxdim+1)
          IF (ndata >= ${dim}$) THEN
-            list%col_data(ptr:ptr + SIZE(data_${dim}$) - 1) = data_${dim}$ (:)
+            list%col_data(ptr:ptr + SIZE(data_${dim}$) - 1) = data_${dim}$(:)
             ptr = ptr + SIZE(data_${dim}$)
             list%ptr(${dim+1}$) = ptr
          END IF
@@ -158,7 +159,7 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE destroy_array_list(list)
-      TYPE(array_list), INTENT(INOUT) :: list
+      TYPE(array_list), INTENT(INOUT)                    :: list
 
       DEALLOCATE (list%ptr, list%col_data)
    END SUBROUTINE destroy_array_list
@@ -203,10 +204,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE get_ith_array(list, i, array_size, array)
-      TYPE(array_list), INTENT(IN)                    :: list
-      INTEGER, INTENT(IN)                             :: i
-      INTEGER, INTENT(IN)                             :: array_size
-      INTEGER, DIMENSION(array_size), INTENT(OUT)     :: array
+      TYPE(array_list), INTENT(IN)                       :: list
+      INTEGER, INTENT(IN)                                :: i, array_size
+      INTEGER, DIMENSION(array_size), INTENT(OUT)        :: array
 
       ASSOCIATE (ptr => list%ptr, col_data => list%col_data)
          CPASSERT(i <= number_of_arrays(list))
@@ -222,9 +222,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE allocate_and_get_ith_array(list, i, array)
-      TYPE(array_list), INTENT(IN)                    :: list
-      INTEGER, INTENT(IN)                             :: i
-      INTEGER, DIMENSION(:), ALLOCATABLE, INTENT(OUT) :: array
+      TYPE(array_list), INTENT(IN)                       :: list
+      INTEGER, INTENT(IN)                                :: i
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: array
 
       ASSOCIATE (ptr => list%ptr, col_data => list%col_data)
          CPASSERT(i <= number_of_arrays(list))
@@ -238,10 +238,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION sizes_of_arrays(list)
-      TYPE(array_list), INTENT(IN)       :: list
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: sizes_of_arrays
+      TYPE(array_list), INTENT(IN)                       :: list
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: sizes_of_arrays
 
-      INTEGER                            :: i_data, num_data
+      INTEGER                                            :: i_data, num_data
 
       num_data = number_of_arrays(list)
       ALLOCATE (sizes_of_arrays(num_data))
@@ -255,10 +255,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION sum_of_arrays(list)
-      TYPE(array_list), INTENT(IN)       :: list
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: sum_of_arrays
+      TYPE(array_list), INTENT(IN)                       :: list
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: sum_of_arrays
 
-      INTEGER                            :: i_data, num_data
+      INTEGER                                            :: i_data, num_data
 
       num_data = number_of_arrays(list)
       ALLOCATE (sum_of_arrays(num_data))
@@ -273,10 +273,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE array_offsets(list_in, list_out)
-      TYPE(array_list), INTENT(IN)  :: list_in
-      TYPE(array_list), INTENT(OUT) :: list_out
+      TYPE(array_list), INTENT(IN)                       :: list_in
+      TYPE(array_list), INTENT(OUT)                      :: list_out
 
-      INTEGER                       :: i_data, i_ptr, num_data, partial_sum
+      INTEGER                                            :: i_data, i_ptr, num_data, partial_sum
 
       num_data = number_of_arrays(list_in)
       ALLOCATE (list_out%ptr, source=list_in%ptr)
@@ -316,8 +316,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION check_equal(list1, list2)
-      TYPE(array_list), INTENT(IN)  :: list1, list2
-      LOGICAL :: check_equal
+      TYPE(array_list), INTENT(IN)                       :: list1, list2
+      LOGICAL                                            :: check_equal
 
       check_equal = array_eq_i(list1%col_data, list2%col_data) .AND. array_eq_i(list1%ptr, list2%ptr)
    END FUNCTION check_equal

@@ -31,7 +31,8 @@ MODULE callgraph
       INTEGER(kind=int_4), DIMENSION(2), INTENT(in)      :: key
       INTEGER(KIND=int_8)                                :: hash
 
-      INTEGER(kind=int_8)                                :: k1, k2
+      INTEGER(KIND=int_8)                                :: k1, k2
+
       k1 = key(1) ! cast to int_8
       k2 = key(2)
       hash = IOR(k1, ISHFT(k2, 32))

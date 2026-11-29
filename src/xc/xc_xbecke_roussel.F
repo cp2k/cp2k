@@ -262,7 +262,7 @@ CONTAINS
                                       e_ndrho, e_tau, e_laplace_rho, grad_deriv, npoints, &
                                       epsilon_rho, sx, R, gamma)
 
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
+      INTEGER, INTENT(in)                                :: grad_deriv, npoints
       REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_laplace_rho, e_tau, e_ndrho, e_rho, e_0
       REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: tau, laplace_rho, norm_drho, rho
       REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, R, gamma
@@ -478,7 +478,7 @@ CONTAINS
                                       e_ndrho, e_tau, e_laplace_rho, grad_deriv, npoints, &
                                       epsilon_rho, sx, R, gamma)
 
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
+      INTEGER, INTENT(in)                                :: grad_deriv, npoints
       REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_laplace_rho, e_tau, e_ndrho, e_rho, e_0
       REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: tau, laplace_rho, norm_drho, rho
       REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, R, gamma

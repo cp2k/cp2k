@@ -170,7 +170,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0_lr, efield0_sr
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1_lr, efield1_sr, efield2_lr, &
                                                             efield2_sr
-      TYPE(mp_comm_type) :: group
+      TYPE(mp_comm_type)                                 :: group
 
       CALL cite_reference(Aguado2003)
       CALL cite_reference(Laino2008)
@@ -677,8 +677,9 @@ CONTAINS
                                                             fac, summe_tmp
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: summe_ef
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: summe_st
-      INTEGER :: gpt, handle, iparticle, iparticle_kind, iparticle_local, lp, mp, nnodes, &
-                 node, np, nparticle_kind, nparticle_local
+      INTEGER                                            :: gpt, handle, iparticle, iparticle_kind, &
+                                                            iparticle_local, lp, mp, nnodes, node, &
+                                                            np, nparticle_kind, nparticle_local
       INTEGER, DIMENSION(:, :), POINTER                  :: bds
       LOGICAL                                            :: do_efield0, do_efield1, do_efield2
       REAL(KIND=dp)                                      :: alpha, denom, dipole_t(3), f0, factor, &
@@ -689,10 +690,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rho0
       TYPE(dg_rho0_type), POINTER                        :: dg_rho0
       TYPE(dg_type), POINTER                             :: dg
+      TYPE(mp_comm_type)                                 :: group
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(structure_factor_type)                        :: exp_igr
-      TYPE(mp_comm_type) :: group
 
       CALL timeset(routineN, handle)
       do_efield0 = do_efield .AND. ASSOCIATED(efield0)
@@ -1116,7 +1117,7 @@ CONTAINS
                                                             dipole_self, fac1, fac2, fac3, fac4, &
                                                             q, q_neutg, q_self, q_sum, qu_qu_self, &
                                                             radius
-      TYPE(mp_comm_type) :: group
+      TYPE(mp_comm_type)                                 :: group
 
       CALL ewald_env_get(ewald_env, ewald_type=ewald_type, alpha=alpha, &
                          group=group)

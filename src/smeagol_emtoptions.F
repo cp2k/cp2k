@@ -105,7 +105,7 @@ MODULE smeagol_emtoptions
       IMPLICIT NONE
       PRIVATE
 
-      CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_emtoptions'
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_emtoptions'
 
       PUBLIC :: reademtr, ReadOptionsNEGF_DFT, emtrans_options, emtrans_deallocate_global_arrays
 
@@ -353,7 +353,7 @@ MODULE smeagol_emtoptions
 
             ! NParallelK
             NParallelK = smeagol_control%aux%NParallelK
-            IF (MOD(para_env%num_pe, NParallelK) /= 0) then
+            IF (MOD(para_env%num_pe, NParallelK) /= 0) THEN
                CALL cp_warn(__LOCATION__, &
                             "EM.ParallelOverKNum must be a divisor of the total number of "// &
                             "MPI processes used in a run; resetting the value of NParallelK.")

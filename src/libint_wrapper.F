@@ -214,7 +214,7 @@ CONTAINS
 
          build_funptr = C_NULL_FUNPTR
          IF (ALL(angular_momenta >= LBOUND(kernels)) .AND. ALL(angular_momenta <= UBOUND(kernels))) THEN
-            build_funptr = kernels(${", ".join("angular_momenta(" + str(i) + ")" for i in range(1, rank + 1))}$)
+            build_funptr = kernels(${", ".join("angular_momenta(" + str(i) + ")" for i in RANGE(1, rank + 1))}$)
          END IF
          IF (.NOT. C_ASSOCIATED(build_funptr)) THEN
             WRITE (error_msg, '(A,${rank}$(I0,1X))') &
@@ -288,8 +288,8 @@ CONTAINS
 #if 4*LIBINT2_MAX_AM_eri > ${m_max}$ - 1
 
             IF (${m_max}$ <= m_max) THEN
-               ${record}$%f_aB_s___0__s___1___TwoPRep_s___0__s___1___Ab__up_${m_max}$ (1) &
-                  = F(${m_max}$+1)
+               ${record}$%f_aB_s___0__s___1___TwoPRep_s___0__s___1___Ab__up_${m_max}$(1) &
+                  = F(${m_max}$ + 1)
             END IF
 #endif
          #:endfor
@@ -347,9 +347,9 @@ CONTAINS
 !> \param m_max requested radial order, including the first-derivative increment
 ! **************************************************************************************************
    SUBROUTINE cp_libint_set_params_eri_deriv(libint, params, permutation, m_max)
-      TYPE(cp_libint_t), INTENT(INOUT) :: libint
-      TYPE(eri_primitive_data_type), INTENT(IN) :: params
-      INTEGER, INTENT(IN) :: permutation(4), m_max
+      TYPE(cp_libint_t), INTENT(INOUT)                   :: libint
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params
+      INTEGER, INTENT(IN)                                :: permutation(4), m_max
 
       CALL cp_libint_set_params_eri(libint, params, permutation, m_max)
 #if(__LIBINT)
@@ -365,10 +365,12 @@ CONTAINS
 !> \param permutation original center index for each backend center
 ! **************************************************************************************************
    SUBROUTINE set_eri_derivative(record, params, permutation)
-      TYPE(libint_t), INTENT(INOUT) :: record
-      TYPE(eri_primitive_data_type), INTENT(IN) :: params
-      INTEGER, INTENT(IN) :: permutation(4)
-      REAL(dp) :: P(3), exponents(4), gammap, gammaq, gammapq, rhop, rhoq
+      TYPE(libint_t), INTENT(INOUT)                      :: record
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params
+      INTEGER, INTENT(IN)                                :: permutation(4)
+
+      REAL(dp)                                           :: exponents(4), gammap, gammapq, gammaq, &
+                                                            P(3), rhop, rhoq
 
       P = params%P
       IF (permutation(1) > 2) P = params%Q
@@ -604,11 +606,12 @@ CONTAINS
 !> \param work_forces derivative blocks in canonical center order
 ! **************************************************************************************************
    SUBROUTINE copy_eri_derivatives(record, ncart, work_forces)
-      TYPE(libint_t), INTENT(IN) :: record
-      INTEGER, INTENT(IN) :: ncart
-      REAL(dp), INTENT(OUT) :: work_forces(ncart, 12)
-      REAL(dp), POINTER :: p_work(:)
-      INTEGER :: i, k
+      TYPE(libint_t), INTENT(IN)                         :: record
+      INTEGER, INTENT(IN)                                :: ncart
+      REAL(dp), INTENT(OUT)                              :: work_forces(ncart, 12)
+
+      INTEGER                                            :: i, k
+      REAL(dp), POINTER                                  :: p_work(:)
 
       DO k = 1, 12
          IF (k == 4 .OR. k == 5 .OR. k == 6) CYCLE
@@ -707,15 +710,16 @@ CONTAINS
 !> \param derivative whether to populate first-derivative fields
 ! **************************************************************************************************
    SUBROUTINE pack_image_group(lib, images, params, permutation, m_max, displacements, derivative)
-      TYPE(cp_libint_t), INTENT(IN) :: lib
-      TYPE(cp_libint_image_workspace_type), INTENT(INOUT) :: images
-      TYPE(eri_primitive_data_type), INTENT(IN) :: params(:)
-      INTEGER, INTENT(IN) :: permutation(4), m_max
-      REAL(dp), INTENT(IN) :: displacements(3, 2)
-      LOGICAL, INTENT(IN) :: derivative
+      TYPE(cp_libint_t), INTENT(IN)                      :: lib
+      TYPE(cp_libint_image_workspace_type), &
+         INTENT(INOUT)                                   :: images
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params(:)
+      INTEGER, INTENT(IN)                                :: permutation(4), m_max
+      REAL(dp), INTENT(IN)                               :: displacements(3, 2)
+      LOGICAL, INTENT(IN)                                :: derivative
 
-      INTEGER :: i, n
-      REAL(dp) :: backend_displacements(3, 2)
+      INTEGER                                            :: i, n
+      REAL(dp)                                           :: backend_displacements(3, 2)
 
       n = SIZE(params)
       IF (ALLOCATED(images%records)) THEN

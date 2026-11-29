@@ -153,22 +153,19 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: use_virial
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hfx_load_balance'
-      ! Cap per-thread cost cache at ~16 MB (16 MB * n_threads per rank);
-      ! larger systems recompute estimate_block_cost on the second pass.
-      INTEGER(int_8), PARAMETER                          :: max_cached_quartet_costs = 2000000_int_8
+      INTEGER(int_8), PARAMETER :: max_cached_quartet_costs = 2000000_int_8
 
       CHARACTER(LEN=512)                                 :: error_msg
       INTEGER :: block_size, current_block_id, data_from, dest, handle, handle_inner, &
-                 handle_range, i, iatom_block, iatom_end, iatom_start, ibin, icpu, j, jatom_block, &
-                 jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, &
-                 latom_start, mepos, my_process_id, n_processes, natom, nbins, nblocks, ncpu, &
-                 new_iatom_end, new_iatom_start, new_jatom_end, new_jatom_start, non_empty_blocks, &
-                 objective_block_size, objective_nblocks, source, total_blocks
-      TYPE(mp_request_type), DIMENSION(2) :: req
+         handle_range, i, iatom_block, iatom_end, iatom_start, ibin, icpu, j, jatom_block, &
+         jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, &
+         latom_start, mepos, my_process_id, n_processes, natom, nbins, nblocks, ncpu, &
+         new_iatom_end, new_iatom_start, new_jatom_end, new_jatom_start, non_empty_blocks, &
+         objective_block_size, objective_nblocks, source, total_blocks
       INTEGER(int_8) :: atom_block, block_cost_val, cost_per_bin, cost_per_core, current_cost, &
-                        distribution_counter_end, distribution_counter_start, global_quartet_counter, &
-                        local_quartet_counter, n_my_quartets, q_idx, &
-                        self_cost_per_block, tmp_block, total_block_self_cost
+         distribution_counter_end, distribution_counter_start, global_quartet_counter, &
+         local_quartet_counter, n_my_quartets, q_idx, self_cost_per_block, tmp_block, &
+         total_block_self_cost
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: buffer_in, buffer_out, cached_block_cost
       INTEGER(int_8), DIMENSION(:), POINTER              :: local_cost_matrix, recbuffer, &
                                                             sendbuffer, swapbuffer
@@ -190,9 +187,13 @@ CONTAINS
       TYPE(hfx_distribution), DIMENSION(:), POINTER      :: binned_dist, ptr_to_tmp_dist, tmp_dist
       TYPE(hfx_distribution), DIMENSION(:, :), POINTER, &
          SAVE                                            :: full_dist
+      TYPE(mp_request_type), DIMENSION(2)                :: req
       TYPE(pair_list_type)                               :: list_ij, list_kl
       TYPE(pair_set_list_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: set_list_ij, set_list_kl
+
+! Cap per-thread cost cache at ~16 MB (16 MB * n_threads per rank);
+! larger systems recompute estimate_block_cost on the second pass.
 
 !$OMP BARRIER
 !$OMP MASTER
@@ -961,7 +962,7 @@ CONTAINS
       REAL(dp)                                           :: pmax_blocks
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
       TYPE(hfx_type), INTENT(IN), POINTER                :: x_data
-      TYPE(mp_para_env_type), INTENT(IN)        :: para_env
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       REAL(dp), DIMENSION(:, :), INTENT(IN), POINTER     :: pmax_block
       LOGICAL, INTENT(IN)                                :: do_p_screening
       INTEGER, DIMENSION(:), INTENT(IN), POINTER         :: map_atom_to_kind_atom
@@ -974,8 +975,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_recursive_load_balance'
 
       INTEGER :: handle, i, iatom_block, iatom_end, iatom_start, j, jatom_block, jatom_end, &
-                 jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, latom_start, &
-                 nP, nQ, numBins, p, q, sizeP, sizeQ, unit_nr
+         jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, latom_start, &
+         nP, nQ, numBins, p, q, sizeP, sizeQ, unit_nr
       INTEGER(int_8)                                     :: local_cost, pidx, qidx, sumP, sumQ
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: local_cost_vector
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blocksize, p_atom_blocks, permute, &
@@ -1247,10 +1248,10 @@ CONTAINS
                                               do_p_screening, map_atom_to_kind_atom, eval_type, &
                                               log10_eps_schwarz, log_2, coeffs_kind_max0, use_virial, atomic_pair_list)
 
-      INTEGER                                            :: nProc_in, blockend, blockstart
+      INTEGER                                            :: blockstart, blockend, nProc_in
       INTEGER, DIMENSION(nProc_in)                       :: blocksize
-      INTEGER                                            :: nblocks, n_processes, my_process_id
       INTEGER, INTENT(IN)                                :: step
+      INTEGER                                            :: my_process_id, n_processes, nblocks
       INTEGER, DIMENSION(nblocks*nblocks)                :: permute
       INTEGER                                            :: natom
       INTEGER, INTENT(IN)                                :: nkind
@@ -1282,11 +1283,11 @@ CONTAINS
       LOGICAL, DIMENSION(:, :), POINTER                  :: atomic_pair_list
 
       INTEGER :: col, endoffset, i, iatom_block, iatom_end, iatom_start, idx, inv_perm, &
-                 jatom_block, jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, &
-                 latom_end, latom_start, nbins, nProc, row, startoffset
+         jatom_block, jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, &
+         latom_end, latom_start, nbins, nProc, row, startoffset
       INTEGER(int_8)                                     :: atom_block, tmp_block
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ithblocksize, localblocksize
-      INTEGER, DIMENSION(blockend - blockstart + 1)          :: bin_perm, tmp_perm
+      INTEGER, DIMENSION(blockend-blockstart+1)          :: bin_perm, tmp_perm
       REAL(dp)                                           :: partialcost
       REAL(dp), DIMENSION(nblocks*nblocks)               :: cost_vector
 
@@ -1525,8 +1526,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_update_load_balance'
 
       INTEGER :: data_from, dest, end_idx, handle, i, ibin, icpu, iprocess, j, mepos, my_bin_size, &
-                 my_global_start_idx, my_process_id, n_processes, nbins, ncpu, source, start_idx
-      TYPE(mp_request_type), DIMENSION(2) :: req
+         my_global_start_idx, my_process_id, n_processes, nbins, ncpu, source, start_idx
       INTEGER(int_8), DIMENSION(:), POINTER              :: local_cost_matrix, recbuffer, &
                                                             sendbuffer, swapbuffer
       INTEGER(int_8), DIMENSION(:), POINTER, SAVE        :: cost_matrix
@@ -1538,6 +1538,7 @@ CONTAINS
       TYPE(hfx_distribution), DIMENSION(:), POINTER      :: binned_dist, ptr_to_tmp_dist, tmp_dist
       TYPE(hfx_distribution), DIMENSION(:, :), POINTER, &
          SAVE                                            :: full_dist
+      TYPE(mp_request_type), DIMENSION(2)                :: req
 
 !$OMP BARRIER
 !$OMP MASTER
@@ -2021,8 +2022,8 @@ CONTAINS
       INTEGER(int_8)                                     :: estimate_block_cost
 
       INTEGER :: i_list_ij, i_list_kl, i_set_list_ij, i_set_list_ij_start, i_set_list_ij_stop, &
-                 i_set_list_kl, i_set_list_kl_start, i_set_list_kl_stop, iatom, ikind, iset, jatom, jkind, &
-                 jset, katom, kind_kind_idx, kkind, kset, latom, lkind, lset, swap_id
+         i_set_list_kl, i_set_list_kl_start, i_set_list_kl_stop, iatom, ikind, iset, jatom, jkind, &
+         jset, katom, kind_kind_idx, kkind, kset, latom, lkind, lset, swap_id
       INTEGER, DIMENSION(:), POINTER                     :: npgfa, npgfb, npgfc, npgfd, nsgfa, &
                                                             nsgfb, nsgfc, nsgfd
       REAL(dp)                                           :: actual_pmax_atom, cost_tmp, max_val1, &

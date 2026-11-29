@@ -939,7 +939,7 @@ CONTAINS
 !> \param gvector ...
 ! **************************************************************************************************
       SUBROUTINE build_cubeaxis(gvector)
-      REAL(dp), DIMENSION(3), INTENT(IN)                 :: gvector
+         REAL(dp), DIMENSION(3), INTENT(IN)                 :: gvector
 
          cubeaxis = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
          DO idir = 1, 3
@@ -1007,10 +1007,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       FUNCTION tau_plane_product_shifted(shift_axis) RESULT(value)
-      INTEGER, INTENT(IN)                                :: shift_axis
-      COMPLEX(dp)                                        :: value
+         INTEGER, INTENT(IN)                                :: shift_axis
+         COMPLEX(dp)                                        :: value
 
-      INTEGER                                            :: sx, sy, sz
+         INTEGER                                            :: sx, sy, sz
 
          sx = 0
          sy = 0
@@ -1454,10 +1454,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       FUNCTION tau_plane_product_shifted(shift_axis) RESULT(value)
-      INTEGER, INTENT(IN)                                :: shift_axis
-      COMPLEX(dp)                                        :: value
+         INTEGER, INTENT(IN)                                :: shift_axis
+         COMPLEX(dp)                                        :: value
 
-      INTEGER                                            :: sx, sy, sz
+         INTEGER                                            :: sx, sy, sz
 
          sx = 0
          sy = 0

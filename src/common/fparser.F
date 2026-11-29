@@ -293,8 +293,8 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(in)                       :: Func, FuncStr
       CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
 
-      INTEGER                                            :: ib, in, j, lFunc, ParCnt
       CHARACTER(LEN=1)                                   :: c
+      INTEGER                                            :: ib, in, j, lFunc, ParCnt
       INTEGER(is)                                        :: n
       LOGICAL                                            :: err
       REAL(rn)                                           :: r

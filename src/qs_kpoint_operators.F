@@ -949,10 +949,10 @@ CONTAINS
 !> \param cache ...
 ! **************************************************************************************************
       SUBROUTINE allocate_spin_free(cache)
-      TYPE(cp_fm_type), DIMENSION(:), POINTER            :: cache
+         TYPE(cp_fm_type), DIMENSION(:), POINTER            :: cache
 
-      INTEGER                                            :: ic
-      LOGICAL                                            :: reuse
+         INTEGER                                            :: ic
+         LOGICAL                                            :: reuse
 
          reuse = .FALSE.
          IF (ASSOCIATED(cache)) THEN
@@ -973,12 +973,12 @@ CONTAINS
 !> \param nrows ...
 ! **************************************************************************************************
       SUBROUTINE store_slot(rsmat, slot, nrows)
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rsmat
-      INTEGER, INTENT(IN)                                :: slot, nrows
+         TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rsmat
+         INTEGER, INTENT(IN)                                :: slot, nrows
 
-      INTEGER                                            :: component, ik, ispin
-      TYPE(cp_fm_p_type), ALLOCATABLE                    :: destinations(:, :, :)
-      TYPE(cp_fm_type), POINTER                          :: cache(:)
+         INTEGER                                            :: component, ik, ispin
+         TYPE(cp_fm_p_type), ALLOCATABLE                    :: destinations(:, :, :)
+         TYPE(cp_fm_type), POINTER                          :: cache(:)
 
          IF (kpoints%rskp_transform == rskp_backend_fft) THEN
             ALLOCATE (destinations(SIZE(kpoints%kp_env), nrows, ncomp))

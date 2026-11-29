@@ -387,20 +387,17 @@ CONTAINS
                                do_reflection_a, do_reflection_b, rpgfa, rpgfb, coulomb_context)
       TYPE(eri_mme_param), INTENT(INOUT)                 :: param
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
-      INTEGER, INTENT(IN)                                :: la_min, la_max, lb_min, lb_max, npgfa
+      INTEGER, INTENT(IN)                                :: la_min, la_max, lb_min, lb_max, npgfa, &
+                                                            npgfb
       REAL(KIND=dp), DIMENSION(npgfa), INTENT(IN)        :: zeta
-      INTEGER, INTENT(IN)                                :: npgfb
       REAL(KIND=dp), DIMENSION(npgfb), INTENT(IN)        :: zetb
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra, rb
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: hab
       INTEGER, INTENT(IN)                                :: n_hab_a, n_hab_b, offset_hab_a, &
                                                             offset_hab_b, offset_set_a, &
                                                             offset_set_b
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a
-      INTEGER, INTENT(IN)                                :: sgfa, nsgfa
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_b
-      INTEGER, INTENT(IN)                                :: sgfb, nsgfb, eri_method
-      TYPE(coulomb_integral_context_type), INTENT(INOUT), OPTIONAL :: coulomb_context
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a, sphi_b
+      INTEGER, INTENT(IN)                                :: sgfa, sgfb, nsgfa, nsgfb, eri_method
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: pab
       REAL(KIND=dp), DIMENSION(3), INTENT(INOUT), &
@@ -410,19 +407,21 @@ CONTAINS
       INTEGER, INTENT(INOUT), OPTIONAL                   :: G_count, R_count
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_reflection_a, do_reflection_b
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: rpgfa, rpgfb
+      TYPE(coulomb_integral_context_type), &
+         INTENT(INOUT), OPTIONAL                         :: coulomb_context
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_set_2c'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_set_2c'
 
       INTEGER :: ax, ay, az, bx, by, bz, hab_a_end, hab_a_start, hab_b_end, hab_b_start, handle, &
-                 i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
-                 lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
-                 sphi_a_start, sphi_b_start
+         i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
+         lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
+         sphi_a_start, sphi_b_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
-      LOGICAL                                            :: calculate_forces, my_do_reflection_a, &
-                                                            my_do_reflection_b, do_force_a, do_force_b
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: hab_contr, hab_uncontr, &
-                                                            hab_uncontr_d, pab_hh, pab_hs, &
-                                                            pab_ss
+      LOGICAL                                            :: calculate_forces, do_force_a, &
+                                                            do_force_b, my_do_reflection_a, &
+                                                            my_do_reflection_b
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: hab_contr, hab_uncontr, hab_uncontr_d, &
+                                                            pab_hh, pab_hs, pab_ss
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: hadb_contr, hadb_uncontr, hdab_contr, &
                                                             hdab_uncontr
 
@@ -1122,11 +1121,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra, rb, rc
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: habc
       INTEGER, INTENT(IN) :: n_habc_a, n_habc_b, n_habc_c, offset_habc_a, offset_habc_b, &
-                             offset_habc_c, offset_set_a, offset_set_b, offset_set_c
+         offset_habc_c, offset_set_a, offset_set_b, offset_set_c
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a, sphi_b, sphi_c
       INTEGER, INTENT(IN)                                :: sgfa, sgfb, sgfc, nsgfa, nsgfb, nsgfc, &
                                                             eri_method
-      TYPE(coulomb_integral_context_type), INTENT(INOUT), OPTIONAL :: coulomb_context
+      TYPE(coulomb_integral_context_type), &
+         INTENT(INOUT), OPTIONAL                         :: coulomb_context
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          OPTIONAL                                        :: pabc
       REAL(KIND=dp), DIMENSION(3), INTENT(INOUT), &
@@ -1137,24 +1137,24 @@ CONTAINS
          INTENT(OUT), OPTIONAL                           :: hdabc, hadbc, habdc
       INTEGER, INTENT(INOUT), OPTIONAL                   :: GG_count, GR_count, RR_count
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_set_3c'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'integrate_set_3c'
 
       INTEGER :: ax, ay, az, bx, by, bz, cx, cy, cz, habc_a_end, habc_a_start, habc_b_end, &
-                 habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
-                 jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, &
-                 lb_max_d, lc, lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, &
-                 set_a_end, set_a_start, set_b_end, set_b_start, &
-                 set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
+         habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
+         jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, lb_max_d, lc, &
+         lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, set_a_end, set_a_start, &
+         set_b_end, set_b_start, set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
-      LOGICAL                                            :: calculate_forces, do_force_a, do_force_b, &
-                                                            do_force_c
+      LOGICAL                                            :: calculate_forces, do_force_a, &
+                                                            do_force_b, do_force_c
       REAL(KIND=dp)                                      :: w
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pab_hh, pab_hs
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: habc_contr, habc_uncontr, &
-                                                            habc_uncontr_d, pabc_hhh, &
-                                                            pabc_hsh, pabc_hss, pabc_sss
+                                                            habc_uncontr_d, pabc_hhh, pabc_hsh, &
+                                                            pabc_hss, pabc_sss
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: habdc_contr, habdc_uncontr, hadbc_contr, &
-                                                            hadbc_uncontr, hdabc_contr, hdabc_uncontr
+                                                            hadbc_uncontr, hdabc_contr, &
+                                                            hdabc_uncontr
 
       CALL timeset(routineN, handle)
 
@@ -1461,8 +1461,8 @@ CONTAINS
 !> \param natom_of_kind ...
 ! **************************************************************************************************
    PURE SUBROUTINE mp2_eri_allocate_forces(force, natom_of_kind)
-      TYPE(mp2_eri_force), ALLOCATABLE, &
-         DIMENSION(:), INTENT(OUT)                       :: force
+      TYPE(mp2_eri_force), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: force
       INTEGER, DIMENSION(:), INTENT(IN)                  :: natom_of_kind
 
       INTEGER                                            :: ikind, n, nkind
@@ -1483,8 +1483,8 @@ CONTAINS
 !> \param force ...
 ! **************************************************************************************************
    PURE SUBROUTINE mp2_eri_deallocate_forces(force)
-      TYPE(mp2_eri_force), ALLOCATABLE, &
-         DIMENSION(:), INTENT(INOUT)                     :: force
+      TYPE(mp2_eri_force), ALLOCATABLE, DIMENSION(:), &
+         INTENT(INOUT)                                   :: force
 
       INTEGER                                            :: ikind, nkind
 

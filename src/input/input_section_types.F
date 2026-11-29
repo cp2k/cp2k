@@ -441,8 +441,8 @@ CONTAINS
       CHARACTER(len=*), INTENT(IN)                       :: keyword_name
       INTEGER                                            :: res
 
-      INTEGER                                            :: ik, in
       CHARACTER(len=default_string_length)               :: upc_name
+      INTEGER                                            :: ik, in
 
       CPASSERT(section%ref_count > 0)
       CPASSERT(ASSOCIATED(section%keywords))

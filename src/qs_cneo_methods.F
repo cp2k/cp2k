@@ -734,12 +734,12 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: hab, pab, verf, vnuc
       REAL(KIND=dp), DIMENSION(3)                        :: force_a, force_b, force_i, rab
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: core, pmat, rpgf, sphi, zet
+      TYPE(cneo_potential_type), POINTER                 :: cneo_potential, cneo_tmp
+      TYPE(gto_basis_set_type), POINTER                  :: basis_set
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: ap_iterator
-      TYPE(gto_basis_set_type), POINTER                  :: basis_set
-      TYPE(cneo_potential_type), POINTER                 :: cneo_potential, cneo_tmp
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: core, pmat, rpgf, sphi, zet
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius
       REAL(KIND=dp), DIMENSION(3, SIZE(particle_set))    :: force_thread
 
       IF (calculate_forces) THEN

@@ -1486,8 +1486,8 @@ CONTAINS
       INTEGER, INTENT(in)                                :: n, npt
       REAL(dp), DIMENSION(*), INTENT(in)                 :: xopt
       REAL(dp), DIMENSION(npt, *), INTENT(in)            :: xpt
-      INTEGER, INTENT(in)                                :: ndim, idz
       REAL(dp), DIMENSION(npt, *), INTENT(inout)         :: zmat
+      INTEGER, INTENT(in)                                :: idz, ndim
       REAL(dp), DIMENSION(ndim, *), INTENT(inout)        :: bmat
       INTEGER, INTENT(inout)                             :: knew
       REAL(dp), INTENT(inout)                            :: delta
@@ -1941,7 +1941,7 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
       SUBROUTINE updatehd
-      INTEGER                                            :: i, ih, j, k
+         INTEGER                                            :: i, ih, j, k
 
          DO i = 1, n
             hd(i) = zero

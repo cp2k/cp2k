@@ -4998,10 +4998,10 @@ CONTAINS
 !> \return e_DFT + Sigma_x - v_xc + Re Sigma_c(e) - e
 ! **************************************************************************************************
       FUNCTION qp_residual(e) RESULT(res)
-      REAL(KIND=dp), INTENT(IN)                          :: e
-      REAL(KIND=dp)                                      :: res
+         REAL(KIND=dp), INTENT(IN)                          :: e
+         REAL(KIND=dp)                                      :: res
 
-      COMPLEX(KIND=dp)                                   :: sig
+         COMPLEX(KIND=dp)                                   :: sig
 
          CALL evaluate_ac_function(nev, e - e_fermi - hedin_shift, nparam_pade, omega_points_pade, &
                                    coeff_pade, sig)

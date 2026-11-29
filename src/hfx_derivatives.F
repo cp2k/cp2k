@@ -119,60 +119,61 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: use_virial
       REAL(dp), INTENT(IN), OPTIONAL                     :: adiabatic_rescale_factor
       LOGICAL, INTENT(IN), OPTIONAL                      :: resp_only
-      TYPE(hfx_type), DIMENSION(:, :), POINTER, OPTIONAL  :: external_x_data
+      TYPE(hfx_type), DIMENSION(:, :), OPTIONAL, POINTER :: external_x_data
       INTEGER, INTENT(IN), OPTIONAL                      :: nspins
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'derivatives_four_center'
 
       INTEGER :: atomic_offset_ac, atomic_offset_ad, atomic_offset_bc, atomic_offset_bd, bin, &
-                 bits_max_val, buffer_left, buffer_size, buffer_start, cache_size, coord, current_counter, &
-                 forces_map(4, 2), handle, handle_bin, handle_getP, handle_load, handle_main, i, i_atom, &
-                 i_list_ij, i_list_kl, i_set_list_ij, i_set_list_ij_start, i_set_list_ij_stop, &
-                 i_set_list_kl, i_set_list_kl_start, i_set_list_kl_stop, i_thread, iatom, iatom_block, &
-                 iatom_end, iatom_start, ikind, iset, iw, j, j_atom, jatom, jatom_block, jatom_end, &
-                 jatom_start, jkind, jset, k, k_atom, katom, katom_block, katom_end, katom_start
+         bits_max_val, buffer_left, buffer_size, buffer_start, cache_size, coord, current_counter, &
+         forces_map(4, 2), handle, handle_bin, handle_getP, handle_load, handle_main, i, i_atom, &
+         i_list_ij, i_list_kl, i_set_list_ij, i_set_list_ij_start, i_set_list_ij_stop, &
+         i_set_list_kl, i_set_list_kl_start, i_set_list_kl_stop, i_thread, iatom, iatom_block, &
+         iatom_end, iatom_start, ikind, iset, iw, j, j_atom, jatom, jatom_block, jatom_end, &
+         jatom_start, jkind, jset, k, k_atom, katom, katom_block, katom_end, katom_start
       INTEGER :: kind_kind_idx, kkind, kset, l_atom, l_max, latom, latom_block, latom_end, &
-                 latom_start, lkind, lset, max_am, max_pgf, max_set, my_bin_id, my_bin_size, my_thread_id, &
-                 n_threads, natom, nbits, ncob, ncos_max, nints, nkimages, nkind, nneighbors, nseta, nsetb, &
-                 nsgf_max, my_nspins, sgfb, shm_task_counter, shm_total_bins, &
-                 swap_id, tmp_i4
+         latom_start, lkind, lset, max_am, max_pgf, max_set, my_bin_id, my_bin_size, my_nspins, &
+         my_thread_id, n_threads, natom, nbits, ncob, ncos_max, nints, nkimages, nkind, &
+         nneighbors, nseta, nsetb, nsgf_max, sgfb, shm_task_counter, shm_total_bins, swap_id, &
+         tmp_i4
       INTEGER(int_8) :: atom_block, counter, estimate_to_store_int, max_val_memory, &
-                        mem_compression_counter, mem_eris, mem_max_val, my_current_counter, my_istart, &
-                        n_processes, nblocks, ncpu, neris_incore, neris_onthefly, neris_tmp, neris_total, &
-                        nprim_ints, shm_neris_incore, shm_neris_onthefly, shm_neris_total, shm_nprim_ints, &
-                        shm_stor_count_max_val, shm_storage_counter_integrals, stor_count_max_val, &
-                        storage_counter_integrals, tmp_block, tmp_i8(6)
+         mem_compression_counter, mem_eris, mem_max_val, my_current_counter, my_istart, &
+         n_processes, nblocks, ncpu, neris_incore, neris_onthefly, neris_tmp, neris_total, &
+         nprim_ints, shm_neris_incore, shm_neris_onthefly, shm_neris_total, shm_nprim_ints, &
+         shm_stor_count_max_val, shm_storage_counter_integrals, stor_count_max_val, &
+         storage_counter_integrals, tmp_block, tmp_i8(6)
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: tmp_task_list_cost
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of, last_sgf_global, &
                                                             nimages, tmp_index
       INTEGER, DIMENSION(:), POINTER :: la_max, la_min, lb_max, lb_min, lc_max, lc_min, ld_max, &
-                                        ld_min, npgfa, npgfb, npgfc, npgfd, nsgfa, nsgfb, nsgfc, nsgfd, shm_block_offset
-      INTEGER, DIMENSION(:, :), POINTER :: first_sgfb, &
-                                           offset_ac_set, offset_ad_set, offset_bc_set, offset_bd_set, shm_atomic_block_offset
+         ld_min, npgfa, npgfb, npgfc, npgfd, nsgfa, nsgfb, nsgfc, nsgfd, shm_block_offset
+      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfb, offset_ac_set, &
+                                                            offset_ad_set, offset_bc_set, &
+                                                            offset_bd_set, shm_atomic_block_offset
       INTEGER, DIMENSION(:, :), POINTER, SAVE            :: shm_is_assoc_atomic_block
       INTEGER, DIMENSION(:, :, :, :), POINTER            :: shm_set_offset
       INTEGER, SAVE                                      :: shm_number_of_p_entries
       LOGICAL :: bins_left, buffer_overflow, do_dynamic_load_balancing, do_it, do_periodic, &
-                 do_print_load_balance_info, is_anti_symmetric, my_resp_only, screen_pmat_forces, &
-                 treat_forces_in_core, use_disk_storage, with_resp_density
+         do_print_load_balance_info, is_anti_symmetric, my_resp_only, screen_pmat_forces, &
+         treat_forces_in_core, use_disk_storage, with_resp_density
       LOGICAL, DIMENSION(:, :), POINTER                  :: shm_atomic_pair_list
       REAL(dp) :: bintime_start, bintime_stop, cartesian_estimate, cartesian_estimate_virial, &
-                  compression_factor, eps_schwarz, eps_storage, fac, hf_fraction, ln_10, log10_eps_schwarz, &
-                  log10_pmax, log_2, max_contraction_val, max_val1, max_val2, max_val2_set, &
-                  my_adiabatic_rescale_factor, pmax_atom, pmax_blocks, pmax_entry, pmax_tmp, ra(3), rab2, &
-                  rb(3), rc(3), rcd2, rd(3), spherical_estimate, spherical_estimate_virial, symm_fac, &
-                  tmp_virial(3, 3)
-      REAL(dp), ALLOCATABLE, DIMENSION(:) :: ede_buffer1, ede_buffer2, &
-                                             ede_work, ede_work2, ede_work2_virial, ede_work_forces, &
-                                             ede_work_virial, pac_buf, pac_buf_beta, pac_buf_resp, pac_buf_resp_beta, pad_buf, &
-                                             pad_buf_beta, pad_buf_resp, pad_buf_resp_beta, pbc_buf, pbc_buf_beta, pbc_buf_resp, &
-                                             pbc_buf_resp_beta, pbd_buf, pbd_buf_beta, pbd_buf_resp, pbd_buf_resp_beta
+         compression_factor, eps_schwarz, eps_storage, fac, hf_fraction, ln_10, log10_eps_schwarz, &
+         log10_pmax, log_2, max_contraction_val, max_val1, max_val2, max_val2_set, &
+         my_adiabatic_rescale_factor, pmax_atom, pmax_blocks, pmax_entry, pmax_tmp, ra(3), rab2, &
+         rb(3), rc(3), rcd2, rd(3), spherical_estimate, spherical_estimate_virial, symm_fac, &
+         tmp_virial(3, 3)
+      REAL(dp), ALLOCATABLE, DIMENSION(:) :: ede_buffer1, ede_buffer2, ede_work, ede_work2, &
+         ede_work2_virial, ede_work_forces, ede_work_virial, pac_buf, pac_buf_beta, pac_buf_resp, &
+         pac_buf_resp_beta, pad_buf, pad_buf_beta, pad_buf_resp, pad_buf_resp_beta, pbc_buf, &
+         pbc_buf_beta, pbc_buf_resp, pbc_buf_resp_beta, pbd_buf, pbd_buf_beta, pbd_buf_resp, &
+         pbd_buf_resp_beta
       REAL(dp), ALLOCATABLE, DIMENSION(:), TARGET        :: primitive_forces, primitive_forces_virial
       REAL(dp), DIMENSION(:), POINTER                    :: full_density_resp, &
                                                             full_density_resp_beta, T2
       REAL(dp), DIMENSION(:, :), POINTER :: full_density_alpha, full_density_beta, &
-                                            max_contraction, ptr_p_1, ptr_p_2, ptr_p_3, ptr_p_4, shm_pmax_atom, shm_pmax_block, &
-                                            sphi_b, zeta, zetb, zetc, zetd
+         max_contraction, ptr_p_1, ptr_p_2, ptr_p_3, ptr_p_4, shm_pmax_atom, shm_pmax_block, &
+         sphi_b, zeta, zetb, zetc, zetd
       REAL(KIND=dp)                                      :: coeffs_kind_max0
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -201,8 +202,8 @@ CONTAINS
          DIMENSION(:, :, :, :, :, :), POINTER            :: radii_pgf, screen_coeffs_pgf
       TYPE(hfx_screening_type)                           :: screening_parameter
       TYPE(hfx_task_list_type), DIMENSION(:), POINTER    :: shm_task_list, tmp_task_list
+      TYPE(hfx_type), DIMENSION(:, :), POINTER           :: my_x_data
       TYPE(hfx_type), POINTER                            :: actual_x_data
-      TYPE(hfx_type), DIMENSION(:, :), POINTER            :: my_x_data
       TYPE(pair_list_type)                               :: list_ij, list_kl
       TYPE(pair_set_list_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: set_list_ij, set_list_kl
@@ -2014,7 +2015,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: resp_only
 
       INTEGER                                            :: i, j, ma, mb, mc, md, p_index
-      LOGICAL                                            :: with_resp_density, full_force
+      LOGICAL                                            :: full_force, with_resp_density
       REAL(dp)                                           :: temp1, temp1_resp, temp3, temp3_resp, &
                                                             temp4, teresp
 

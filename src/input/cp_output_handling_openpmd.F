@@ -17,7 +17,7 @@
 ! **************************************************************************************************
 MODULE cp_output_handling_openpmd
 
-   USE cp_output_handling, only: cp_print_key_should_output, cp_p_file
+   USE cp_output_handling, ONLY: cp_print_key_should_output, cp_p_file
    USE cp_files, ONLY: close_file, &
                        open_file
    USE cp_iter_types, ONLY: cp_iteration_info_release, &
@@ -204,7 +204,7 @@ CONTAINS
       !> \param key ...
       !> \param value ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_add_${name_suffix}$ (key, value) RESULT(index)
+      FUNCTION cp_openpmd_add_${name_suffix}$(key, value) RESULT(index)
          ${key_type}$, INTENT(in)                           :: key
          TYPE(${value_type}$), INTENT(in)                   :: value
          INTEGER                                            :: index
@@ -214,15 +214,15 @@ CONTAINS
 
          ! Check if the key already exists
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$ (i)%key == key) THEN
-               ${map_storage}$ (i)%value = value
+            IF (${map_storage}$(i)%key == key) THEN
+               ${map_storage}$(i)%value = value
                index = i
                RETURN
             END IF
          END DO
 
          IF (${map_capacity}$ == 0) THEN
-            ALLOCATE (${map_storage}$ (cp_allocation_size))
+            ALLOCATE (${map_storage}$(cp_allocation_size))
             ${map_capacity}$ = cp_allocation_size
          END IF
 
@@ -231,9 +231,9 @@ CONTAINS
          CPASSERT(check_capacity)
 
          ! Add a new entry
-         ${map_counter}$ = ${map_counter}$+1
-         ${map_storage}$ (${map_counter}$)%key = key
-         ${map_storage}$ (${map_counter}$)%value = value
+         ${map_counter}$ = ${map_counter}$ + 1
+         ${map_storage}$(${map_counter}$)%key = key
+         ${map_storage}$(${map_counter}$)%value = value
          index = ${map_counter}$
       END FUNCTION cp_openpmd_add_${name_suffix}$
 
@@ -242,7 +242,7 @@ CONTAINS
       !> \param key ...
       !> \return ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_get_index_${name_suffix}$ (key) RESULT(index)
+      FUNCTION cp_openpmd_get_index_${name_suffix}$(key) RESULT(index)
          ${key_type}$, INTENT(in)                           :: key
          INTEGER                                            :: index
 
@@ -251,23 +251,23 @@ CONTAINS
          index = -1
 
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$ (i)%key == key) THEN
+            IF (${map_storage}$(i)%key == key) THEN
                index = i
                RETURN
             END IF
          END DO
       END FUNCTION cp_openpmd_get_index_${name_suffix}$
 
-      FUNCTION cp_openpmd_get_value_${name_suffix}$ (key) RESULT(value)
+      FUNCTION cp_openpmd_get_value_${name_suffix}$(key) RESULT(value)
          ${key_type}$, INTENT(in)                           :: key
          TYPE(${value_type}$)                               :: value
 
          INTEGER                                            :: i
 
-         i = cp_openpmd_get_index_${name_suffix}$ (key)
+         i = cp_openpmd_get_index_${name_suffix}$(key)
          IF (i == -1) RETURN
 
-         value = ${map_storage}$ (i)%value
+         value = ${map_storage}$(i)%value
       END FUNCTION cp_openpmd_get_value_${name_suffix}$
 
       ! **************************************************************************************************
@@ -275,7 +275,7 @@ CONTAINS
       !> \param key ...
       !> \return ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_remove_${name_suffix}$ (key) RESULT(was_found)
+      FUNCTION cp_openpmd_remove_${name_suffix}$(key) RESULT(was_found)
          ${key_type}$, INTENT(in)                           :: key
          LOGICAL                                            :: was_found
 
@@ -284,14 +284,14 @@ CONTAINS
          was_found = .FALSE.
 
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$ (i)%key == key) THEN
+            IF (${map_storage}$(i)%key == key) THEN
                was_found = .TRUE.
                IF (i /= ${map_counter}$) THEN
                   ! Swap last element to now freed place
-                  ${map_storage}$ (i) = ${map_storage}$ (${map_counter}$)
+                  ${map_storage}$(i) = ${map_storage}$(${map_counter}$)
                END IF
 
-               ${map_counter}$ = ${map_counter}$-1
+               ${map_counter}$ = ${map_counter}$ - 1
                IF (${map_counter}$ == 0) THEN
                   DEALLOCATE (${map_storage}$)
                   ${map_capacity}$ = 0
@@ -420,14 +420,13 @@ CONTAINS
       INTEGER                                            :: openpmd_file_index
       CHARACTER(len=*), INTENT(IN)                       :: middle_name
       TYPE(cp_logger_type), POINTER                      :: logger
-      REAL(kind=dp), DIMENSION(7), OPTIONAL, INTENT(IN)  :: openpmd_unit_dimension
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: openpmd_unit_si
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: sim_time
+      REAL(kind=dp), DIMENSION(7), INTENT(IN), OPTIONAL  :: openpmd_unit_dimension
+      REAL(kind=dp), INTENT(IN), OPTIONAL                :: openpmd_unit_si, sim_time
       TYPE(cp_openpmd_per_call_value_type)               :: res
 
       LOGICAL                                            :: opened_new_iteration
-      TYPE(openpmd_attributable_type)                    :: attr
       TYPE(cp_openpmd_per_callsite_value_type), POINTER  :: opmd
+      TYPE(openpmd_attributable_type)                    :: attr
 
       opened_new_iteration = .FALSE.
 
@@ -467,19 +466,17 @@ CONTAINS
 !         by openpmd_basename. If so, then return it (by index), otherwise open the Series now
 !         and return the index then.
    FUNCTION cp_openpmd_get_openpmd_file_entry(openpmd_basename, filename, openpmd_config, logger, use_mpi) RESULT(file_index)
-      CHARACTER(len=*), INTENT(IN)             :: openpmd_basename, filename, openpmd_config
-      TYPE(cp_logger_type), POINTER            :: logger
-      LOGICAL                                  :: use_mpi
-      INTEGER                                  :: file_index
-      CHARACTER(:), ALLOCATABLE                :: merged_config
+      CHARACTER(len=*), INTENT(IN)                       :: openpmd_basename, filename, &
+                                                            openpmd_config
+      TYPE(cp_logger_type), POINTER                      :: logger
+      LOGICAL                                            :: use_mpi
+      INTEGER                                            :: file_index
 
-      CHARACTER(len=default_string_length)     :: basename_copied
-      TYPE(cp_openpmd_per_callsite_value_type) :: emplace_new
-
-      INTEGER                                  :: handle
-      TYPE(cp_openpmd_per_callsite_value_type) :: series_data
-      TYPE(openpmd_iteration_type)             :: iteration
-      INTEGER                                  :: i
+      CHARACTER(:), ALLOCATABLE                          :: merged_config
+      CHARACTER(len=default_string_length)               :: basename_copied
+      INTEGER                                            :: handle, i
+      TYPE(cp_openpmd_per_callsite_value_type)           :: emplace_new, series_data
+      TYPE(openpmd_iteration_type)                       :: iteration
 
       basename_copied = ' '
       basename_copied(1:LEN_TRIM(openpmd_basename)) = TRIM(openpmd_basename)
@@ -525,8 +522,8 @@ CONTAINS
 #else ! defined(__OPENPMD)
 
    FUNCTION cp_openpmd_get_value_unit_nr(key) RESULT(value)
-      INTEGER, INTENT(in)                           :: key
-      TYPE(cp_openpmd_per_call_value_type)                               :: value
+      INTEGER, INTENT(in)                                :: key
+      TYPE(cp_openpmd_per_call_value_type)               :: value
 
       MARK_USED(key)
       MARK_USED(value)

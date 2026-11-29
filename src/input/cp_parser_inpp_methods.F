@@ -47,25 +47,28 @@ CONTAINS
 !> \return .TRUE. if it is a valid variable name, .FALSE. otherwise
 ! **************************************************************************************************
    LOGICAL PURE FUNCTION is_valid_varname(str)
-      CHARACTER(LEN=*), INTENT(IN) :: str
-      CHARACTER(LEN=*), PARAMETER  :: alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
-      CHARACTER(LEN=*), PARAMETER  :: alphanum = alpha//"0123456789"
-      INTEGER                      :: idx
+      CHARACTER(LEN=*), INTENT(IN)                       :: str
+
+      CHARACTER(LEN=*), PARAMETER :: &
+         alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_", &
+         alphanum = alpha//"0123456789"
+
+      INTEGER                                            :: idx
 
       is_valid_varname = .FALSE.
 
-      IF (LEN(str) == 0) then
+      IF (LEN(str) == 0) THEN
          RETURN
-      end if
+      END IF
 
-      IF (INDEX(alpha, str(1:1)) == 0) then
+      IF (INDEX(alpha, str(1:1)) == 0) THEN
          RETURN
-      end if
+      END IF
 
       DO idx = 2, LEN(str)
-         IF (INDEX(alphanum, str(idx:idx)) == 0) then
+         IF (INDEX(alphanum, str(idx:idx)) == 0) THEN
             RETURN
-         end if
+         END IF
       END DO
 
       is_valid_varname = .TRUE.
@@ -550,10 +553,10 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(INOUT)                    :: input_line, input_file_name
       INTEGER, INTENT(IN)                                :: input_line_number
 
+      CHARACTER(LEN=:), ALLOCATABLE                      :: var_name, var_value
       CHARACTER(LEN=default_path_length)                 :: newline
       CHARACTER(LEN=max_message_length)                  :: message
-      CHARACTER(LEN=:), ALLOCATABLE                      :: var_value, var_name
-      INTEGER                                            :: idx, pos1, pos2, default_val_sep_idx
+      INTEGER                                            :: default_val_sep_idx, idx, pos1, pos2
 
       CPASSERT(ASSOCIATED(inpp))
 
@@ -596,9 +599,9 @@ CONTAINS
             CPABORT(TRIM(message))
          END IF
 
-         IF (idx > 0) then
+         IF (idx > 0) THEN
             var_value = TRIM(inpp%variable_value(idx))
-         end if
+         END IF
 
          newline = input_line(1:pos1 - 3)//var_value//input_line(pos2 + 2:)
          input_line = newline
@@ -610,9 +613,9 @@ CONTAINS
          pos1 = pos1 + 1 ! move to the start of the variable name
          pos2 = INDEX(input_line(pos1:), ' ')
 
-         IF (pos2 == 0) then
+         IF (pos2 == 0) THEN
             pos2 = LEN_TRIM(input_line(pos1:)) + 1
-         end if
+         END IF
 
          pos2 = pos1 + pos2 - 2 ! end of the variable name, minus the separating whitespace
          var_name = input_line(pos1:pos2)

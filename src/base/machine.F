@@ -575,10 +575,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       INTEGER(int_8) FUNCTION get_field_value_in_bytes(field)
-      CHARACTER(LEN=*)                                   :: field
+         CHARACTER(LEN=*)                                   :: field
 
-      INTEGER                                            :: start
-      INTEGER(KIND=int_8)                                :: value
+         INTEGER                                            :: start
+         INTEGER(KIND=int_8)                                :: value
 
          get_field_value_in_bytes = 0
          start = INDEX(meminfo, field)

@@ -135,8 +135,8 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_tasks = 2000
 
       INTEGER :: cindex, curr_tasks, handle, i, iatom, iatom_old, igrid_level, igrid_level_old, &
-                 ikind, ilevel, img, img_old, ipair, ipgf, iset, itask, jatom, jatom_old, jkind, jpgf, &
-                 jset, maxpgf, maxset, natoms, nimages, nkind, nseta, nsetb, output_unit, slot
+         ikind, ilevel, img, img_old, ipair, ipgf, iset, itask, jatom, jatom_old, jkind, jpgf, &
+         jset, maxpgf, maxset, natoms, nimages, nkind, nseta, nsetb, output_unit, slot
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: blocks
       INTEGER, DIMENSION(3)                              :: cellind
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
@@ -162,7 +162,7 @@ CONTAINS
       TYPE(qs_kind_type), POINTER                        :: qs_kind
       TYPE(realspace_grid_desc_p_type), DIMENSION(:), &
          POINTER                                         :: rs_descs
-      TYPE(realspace_grid_type), DIMENSION(:), POINTER :: rs_grids
+      TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_grids
       TYPE(task_type), DIMENSION(:), POINTER             :: tasks
 
       CALL timeset(routineN, handle)
@@ -527,20 +527,19 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       CHARACTER(LEN=*)                                   :: basis_type
-      TYPE(realspace_grid_type), DIMENSION(:), POINTER :: rs_grids
+      TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_grids
 
-      TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
-      INTEGER                                            :: nset, natoms, nkinds, ntasks, &
-                                                            ikind, iatom, itask, nsgf
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: atom_kinds, level_list, iatom_list, jatom_list, &
-                                                            iset_list, jset_list, ipgf_list, jpgf_list, &
-                                                            border_mask_list, block_num_list
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: radius_list
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: rab_list, atom_positions
-      TYPE(task_type), DIMENSION(:), POINTER             :: tasks
-      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sphi, zet
+      INTEGER                                            :: iatom, ikind, itask, natoms, nkinds, &
+                                                            nset, nsgf, ntasks
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: atom_kinds, block_num_list, border_mask_list, &
+         iatom_list, ipgf_list, iset_list, jatom_list, jpgf_list, jset_list, level_list
       INTEGER, DIMENSION(:), POINTER                     :: lmax, lmin, npgf, nsgf_set
+      INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radius_list
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: atom_positions, rab_list
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sphi, zet
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
+      TYPE(task_type), DIMENSION(:), POINTER             :: tasks
 
       nkinds = SIZE(qs_kind_set)
       natoms = SIZE(particle_set)
@@ -1164,7 +1163,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE optimize_load_list(list, group, my_pos)
       INTEGER, DIMENSION(:, :, 0:)                       :: list
-      TYPE(mp_comm_type), INTENT(IN) :: group
+      TYPE(mp_comm_type), INTENT(IN)                     :: group
       INTEGER, INTENT(IN)                                :: my_pos
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_load_list'
@@ -1249,11 +1248,11 @@ CONTAINS
       INTEGER                                            :: ntasks, natoms
       LOGICAL                                            :: create_list
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_load_list'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_load_list'
 
       INTEGER :: cost, dest, handle, i, iatom, ilevel, img, img_old, iopt, ipgf, iset, itask, &
-                 itask_start, itask_stop, jatom, jpgf, jset, li, maxdest, ncpu, ndest_pair, nopt, nshort, &
-                 rank
+         itask_start, itask_stop, jatom, jpgf, jset, li, maxdest, ncpu, ndest_pair, nopt, nshort, &
+         rank
       INTEGER(KIND=int_8)                                :: bit_pattern, ipair, ipair_old, natom8
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: loads
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: all_dests, index
@@ -1562,7 +1561,7 @@ CONTAINS
       TYPE(task_type), DIMENSION(:), POINTER             :: tasks
       LOGICAL, INTENT(IN)                                :: use_reordered_ranks
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_current_loads'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_current_loads'
 
       INTEGER                                            :: handle, i, iatom, ilevel, img, ipgf, &
                                                             iset, jatom, jpgf, jset
@@ -1637,14 +1636,14 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'load_balance_replicated'
 
       INTEGER                                            :: handle, i, iatom, ilevel, img, ipgf, &
-                                                            iset, j, jatom, jpgf, jset, &
+                                                            iset, j, jatom, jpgf, jset, moved, &
                                                             no_overloaded, no_underloaded, &
-                                                            proc_receiving, moved
+                                                            proc_receiving
       INTEGER(KIND=int_8)                                :: average_cost, cost_task_rep, count, &
                                                             max_cost, offset, total_cost_global
-      LOGICAL                                            :: fully_replicated
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: load_imbalance, loads, recv_buf_i
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: index
+      LOGICAL                                            :: fully_replicated
       TYPE(realspace_grid_desc_type), POINTER            :: desc
 
       CALL timeset(routineN, handle)
@@ -1974,15 +1973,15 @@ CONTAINS
                                                             skip_load_balance_distributed
       LOGICAL, INTENT(IN), OPTIONAL                      :: balance_replicated
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_tasks'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'distribute_tasks'
 
       INTEGER                                            :: handle, igrid_level, irank, ntasks_recv
       INTEGER(KIND=int_8)                                :: load_gap, max_load, replicated_load
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: total_loads, total_loads_tmp, trial_loads
       INTEGER(KIND=int_8), DIMENSION(:, :), POINTER      :: loads
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: indices, real2virtual, total_index
-      LOGICAL                                            :: distributed_grids, fixed_first_grid, &
-                                                            redistribute_matrices, allow_balance
+      LOGICAL                                            :: allow_balance, distributed_grids, &
+                                                            fixed_first_grid, redistribute_matrices
       TYPE(realspace_grid_desc_type), POINTER            :: desc
       TYPE(task_type), DIMENSION(:), POINTER             :: tasks_recv
 
@@ -2161,11 +2160,13 @@ CONTAINS
       TYPE(task_type), DIMENSION(:), INTENT(INOUT)       :: tasks
       INTEGER, INTENT(IN)                                :: ntasks
       LOGICAL, INTENT(IN)                                :: send, symmetric
-      TYPE(realspace_grid_desc_p_type), DIMENSION(:), INTENT(IN) :: rs_descs
+      TYPE(realspace_grid_desc_p_type), DIMENSION(:), &
+         INTENT(IN)                                      :: rs_descs
 
-      INTEGER                                            :: i, ilevel, iatom, jatom, npairs, virt_rank
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: indices
-      TYPE(atom_pair_type), DIMENSION(:), ALLOCATABLE    :: atom_pair_tmp
+      INTEGER                                            :: i, iatom, ilevel, jatom, npairs, &
+                                                            virt_rank
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: indices
+      TYPE(atom_pair_type), ALLOCATABLE, DIMENSION(:)    :: atom_pair_tmp
 
       CPASSERT(.NOT. ASSOCIATED(atom_pair))
       IF (ntasks == 0) THEN
@@ -2254,15 +2255,15 @@ CONTAINS
                                                             nblkcols_total, nblkrows_total, ncol, &
                                                             nrow, nthread, nthread_left
       INTEGER, ALLOCATABLE, DIMENSION(:) :: first_col, first_row, last_col, last_row, recv_disps, &
-                                            recv_pair_count, recv_pair_disps, recv_sizes, send_disps, send_pair_count, &
-                                            send_pair_disps, send_sizes
+         recv_pair_count, recv_pair_disps, recv_sizes, send_disps, send_pair_count, &
+         send_pair_disps, send_sizes
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, row_blk_size
       LOGICAL                                            :: found
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: recv_buf_r, send_buf_r
+      REAL(kind=dp), DIMENSION(:), POINTER               :: vector
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: h_block, p_block
       TYPE(dbcsr_type), POINTER                          :: hmat, pmat
       TYPE(realspace_grid_desc_type), POINTER            :: desc
-      REAL(kind=dp), DIMENSION(:), POINTER                            :: vector
 
 !$    INTEGER(kind=omp_lock_kind), ALLOCATABLE, DIMENSION(:) :: locks
 
@@ -2532,7 +2533,8 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: pair_offsets, rank_offsets, rank_sizes
       INTEGER, INTENT(INOUT)                             :: buffer_size
 
-      INTEGER                                            :: acol, arow, i, block_size, total_size, k, prev_k
+      INTEGER                                            :: acol, arow, block_size, i, k, prev_k, &
+                                                            total_size
 
       IF (ASSOCIATED(pair_offsets)) DEALLOCATE (pair_offsets)
       IF (ASSOCIATED(rank_offsets)) DEALLOCATE (rank_offsets)
@@ -2580,7 +2582,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rs_group_atom_pairs(pairs, block_starts, pair_indices)
       TYPE(atom_pair_type), DIMENSION(:), INTENT(IN)     :: pairs
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)   :: block_starts, pair_indices
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: block_starts, pair_indices
 
       INTEGER                                            :: i, nblocks, npairs
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: starts
@@ -2620,7 +2622,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rs_scatter_matrices'
 
       INTEGER                                            :: handle
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: buffer_send
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buffer_send
 
       CALL timeset(routineN, handle)
 
@@ -2661,7 +2663,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rs_gather_matrices'
 
       INTEGER                                            :: handle
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: buffer_send
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buffer_send
 
       CALL timeset(routineN, handle)
 
@@ -2736,7 +2738,7 @@ CONTAINS
       TYPE(atom_pair_type), DIMENSION(:), INTENT(IN)     :: atom_pair
       INTEGER, DIMENSION(:), INTENT(IN)                  :: pair_offsets
 
-      INTEGER                                            :: acol, arow, img, i, offset, block_size
+      INTEGER                                            :: acol, arow, block_size, i, img, offset
       LOGICAL                                            :: found
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
 
@@ -2768,11 +2770,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: src_buffer
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT)    :: dest_matrices
       TYPE(atom_pair_type), DIMENSION(:), INTENT(IN)     :: atom_pair
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: pair_offsets
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: block_starts, pair_indices
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: pair_offsets, block_starts, pair_indices
 
-      INTEGER                                            :: acol, arow, i, iblock, img, ipair, &
-                                                            j, ncols, nrows, offset, pair
+      INTEGER                                            :: acol, arow, i, iblock, img, ipair, j, &
+                                                            ncols, nrows, offset, pair
       LOGICAL                                            :: found
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
 
@@ -2835,9 +2836,8 @@ CONTAINS
       INTEGER, PARAMETER                                 :: add_tasks = 1000
       REAL(kind=dp), PARAMETER                           :: mult_tasks = 2.0_dp
 
-      INTEGER :: bit_index, coord(3), curr_tasks, dest, i, icoord(3), idest, itask, ix, iy, iz, &
-                 lb_coord(3), lb_domain(3), lbc(3), ub_coord(3), ub_domain(3), ubc(3)
-      INTEGER                                            :: bit_pattern
+      INTEGER :: bit_index, bit_pattern, coord(3), curr_tasks, dest, i, icoord(3), idest, itask, &
+         ix, iy, iz, lb_coord(3), lb_domain(3), lbc(3), ub_coord(3), ub_domain(3), ubc(3)
       LOGICAL                                            :: dir_periodic(3)
 
       coord(1) = rs_desc%x2coord(cube_center(1))
@@ -3022,8 +3022,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION decode_rank(encoded_int, n_levels) RESULT(rank)
 
-      INTEGER, INTENT(IN)                                :: encoded_int
-      INTEGER, INTENT(IN)                                :: n_levels
+      INTEGER, INTENT(IN)                                :: encoded_int, n_levels
       INTEGER                                            :: rank
 
       rank = INT(encoded_int/n_levels)
@@ -3038,8 +3037,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION decode_level(encoded_int, n_levels) RESULT(grid_level)
 
-      INTEGER, INTENT(IN)                                :: encoded_int
-      INTEGER, INTENT(IN)                                :: n_levels
+      INTEGER, INTENT(IN)                                :: encoded_int, n_levels
       INTEGER                                            :: grid_level
 
       grid_level = INT(MODULO(encoded_int, n_levels)) + 1

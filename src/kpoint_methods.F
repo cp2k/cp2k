@@ -794,10 +794,10 @@ CONTAINS
 !> \param env ...
 ! **************************************************************************************************
       SUBROUTINE create_local_environments(env)
-      TYPE(kpoint_env_p_type), INTENT(OUT), POINTER      :: env(:)
+         TYPE(kpoint_env_p_type), INTENT(OUT), POINTER      :: env(:)
 
-      INTEGER                                            :: ik, ikk
-      TYPE(kpoint_env_type), POINTER                     :: kp
+         INTEGER                                            :: ik, ikk
+         TYPE(kpoint_env_type), POINTER                     :: kp
 
          ALLOCATE (env(nkp_loc))
          DO ik = 1, nkp_loc

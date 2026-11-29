@@ -292,13 +292,13 @@ CONTAINS
       LOGICAL, INTENT(in), OPTIONAL                      :: can_return_null
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: rho
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL       :: drho
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL      :: drho
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: norm_drho, rhoa, rhob, norm_drhoa, &
                                                             norm_drhob, rho_1_3, rhoa_1_3, &
                                                             rhob_1_3, laplace_rho, laplace_rhoa, &
                                                             laplace_rhob
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL       :: drhoa, drhob
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL      :: drhoa, drhob
       REAL(kind=dp), INTENT(out), OPTIONAL               :: rho_cutoff, drho_cutoff, tau_cutoff
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: tau, tau_a, tau_b
@@ -414,13 +414,13 @@ CONTAINS
                NULLIFY (${var_long_pw}$)
                ALLOCATE (${var_long_pw}$)
                #:endif
-               CALL xc_rho_set_recover_pw_low(${var_long_pw}$, rho_set%${var_long_rho}$, pw_grid, pw_pool#{if variable =="drho"}#, rho_set%drhoa(i)%array, rho_set%drhob(i)%array#{endif}#)
+               CALL xc_rho_set_recover_pw_low(${var_long_pw}$, rho_set%${var_long_rho}$, pw_grid, pw_pool#{IF variable =="drho"}#, rho_set%drhoa(i)%array, rho_set%drhob(i)%array#{endif}#)
                #:if not variable.startswith("drho")
                   NULLIFY (rho_set%${var_long_rho}$)
                #:else
                   END DO
                #:endif
-               owns_data = #{if variable =="drho"}#.TRUE.#{else}#rho_set%owns%${var_cflags}$#{endif}#
+               owns_data = #{IF variable =="drho"}#.TRUE.#{else}#rho_set%owns%${var_cflags}$#{endif}#
             END IF
             #:enddef
          #:endmute

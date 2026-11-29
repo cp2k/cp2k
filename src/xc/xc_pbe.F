@@ -399,7 +399,7 @@ CONTAINS
                            e_ndrho_ndrho_ndrho, grad_deriv, npoints, epsilon_rho, &
                            !     pbe_params)
                            param, scale_ec, scale_ex)
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
+      INTEGER, INTENT(in)                                :: grad_deriv, npoints
       REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_ndrho_ndrho_ndrho, &
          e_ndrho_ndrho_rho, e_ndrho_rho_rho, e_rho_rho_rho, e_ndrho_ndrho, e_ndrho_rho, e_rho_rho, &
          e_ndrho, e_rho, e_0

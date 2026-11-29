@@ -50,7 +50,7 @@ MODULE sockets_interface
    INTERFACE
       SUBROUTINE uwait(sec) BIND(C, NAME="uwait")
          USE ISO_C_BINDING, ONLY: C_DOUBLE
-      REAL(C_DOUBLE)                                     :: sec
+         REAL(C_DOUBLE)                                     :: sec
 
       END SUBROUTINE uwait
    END INTERFACE

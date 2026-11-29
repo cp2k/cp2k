@@ -168,7 +168,8 @@ CONTAINS
    SUBROUTINE create_frontier_orbitals_section(section)
       TYPE(section_type), POINTER                        :: section
 
-      CHARACTER(len=2), PARAMETER                        :: paragraph_break = NEW_LINE("A")//NEW_LINE("A")
+      CHARACTER(len=2), PARAMETER :: paragraph_break = NEW_LINE("A")//NEW_LINE("A")
+
       TYPE(keyword_type), POINTER                        :: keyword
 
       NULLIFY (keyword)

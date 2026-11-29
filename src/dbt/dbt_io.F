@@ -30,7 +30,7 @@ MODULE dbt_io
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_types'
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_io'
 
    PUBLIC :: &
       dbt_write_tensor_info, &
@@ -95,7 +95,7 @@ CONTAINS
                   IF (ndims_tensor(tensor) >= ${dim}$) THEN
                      WRITE (unit_nr_prv, '(/T8,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                      DO iblk = 1, SIZE(blk_size_${dim}$)
-                        WRITE (unit_nr_prv, '(I2,1X)', advance='no') blk_size_${dim}$ (iblk)
+                        WRITE (unit_nr_prv, '(I2,1X)', advance='no') blk_size_${dim}$(iblk)
                      END DO
                   END IF
                #:endfor
@@ -104,7 +104,7 @@ CONTAINS
                   IF (ndims_tensor(tensor) >= ${dim}$) THEN
                      WRITE (unit_nr_prv, '(/T8,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                      DO iblk = 1, SIZE(proc_dist_${dim}$)
-                        WRITE (unit_nr_prv, '(I3,1X)', advance='no') proc_dist_${dim}$ (iblk)
+                        WRITE (unit_nr_prv, '(I3,1X)', advance='no') proc_dist_${dim}$(iblk)
                      END DO
                   END IF
                #:endfor
@@ -120,14 +120,15 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_write_tensor_dist(tensor, unit_nr)
-      TYPE(dbt_type), INTENT(IN) :: tensor
-      INTEGER, INTENT(IN)            :: unit_nr
-      INTEGER                        :: nproc, nblock_max, nelement_max
-      INTEGER(KIND=int_8)            :: nblock_sum, nelement_sum, nblock_tot
-      INTEGER                        :: nblock, nelement, unit_nr_prv
-      INTEGER, DIMENSION(2)          :: tmp
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: bdims
-      REAL(KIND=dp)              :: occupation
+      TYPE(dbt_type), INTENT(IN)                         :: tensor
+      INTEGER, INTENT(IN)                                :: unit_nr
+
+      INTEGER                                            :: nblock, nblock_max, nelement, &
+                                                            nelement_max, nproc, unit_nr_prv
+      INTEGER(KIND=int_8)                                :: nblock_sum, nblock_tot, nelement_sum
+      INTEGER, DIMENSION(2)                              :: tmp
+      REAL(KIND=dp)                                      :: occupation
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: bdims
 
       unit_nr_prv = prep_output_unit(unit_nr)
       IF (unit_nr_prv == 0) RETURN
@@ -251,12 +252,12 @@ CONTAINS
                         WRITE (unit_nr, '(T7,A,T16,A,${ndim}$I3,1X,A,1X,I3,A,1X,A,${ndim}$I3,1X,A,1X,I20)') &
                            TRIM(name), "(", blk_index, ") @", proc, ':', &
                            "(", ${varlist("i", nmax=ndim)}$, ")", &
-                           INT(blk_values_${ndim}$ (${varlist("i", nmax=ndim)}$), KIND=int_8)
+                           INT(blk_values_${ndim}$(${varlist("i", nmax=ndim)}$), KIND=int_8)
                      ELSE
                         WRITE (unit_nr, '(T7,A,T16,A,${ndim}$I3,1X,A,1X,I3,A,1X,A,${ndim}$I3,1X,A,1X,F10.5)') &
                            TRIM(name), "(", blk_index, ") @", proc, ':', &
                            "(", ${varlist("i", nmax=ndim)}$, ")", &
-                           blk_values_${ndim}$ (${varlist("i", nmax=ndim)}$)
+                           blk_values_${ndim}$(${varlist("i", nmax=ndim)}$)
                      END IF
                      #:for idim in range(ndim,0,-1)
                         END DO

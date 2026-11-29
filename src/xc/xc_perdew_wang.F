@@ -147,10 +147,11 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'perdew_wang_lda_eval'
 
       INTEGER                                            :: npoints, timer_handle
-      INTEGER, DIMENSION(2, 3)                  :: bo
+      INTEGER, DIMENSION(2, 3)                           :: bo
       REAL(KIND=dp)                                      :: rho_cutoff
-      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER         :: dummy, e_0, e_rho, e_rho_rho, &
-                                                                        e_rho_rho_rho, rho
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+         POINTER                                         :: dummy, e_0, e_rho, e_rho_rho, &
+                                                            e_rho_rho_rho, rho
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
       CALL timeset(routineN, timer_handle)
@@ -269,10 +270,11 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'perdew_wang_lsd_eval'
 
       INTEGER                                            :: npoints, timer_handle
-      INTEGER, DIMENSION(2, 3)                  :: bo
+      INTEGER, DIMENSION(2, 3)                           :: bo
       REAL(KIND=dp)                                      :: rho_cutoff
-      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER         :: a, b, dummy, e_0, ea, eaa, eaaa, eaab, &
-                                                                        eab, eabb, eb, ebb, ebbb
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+         POINTER                                         :: a, b, dummy, e_0, ea, eaa, eaaa, eaab, &
+                                                            eab, eabb, eb, ebb, ebbb
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
       CALL timeset(routineN, timer_handle)
@@ -415,13 +417,13 @@ CONTAINS
 !> \param eps_rho ...
 ! **************************************************************************************************
    SUBROUTINE perdew_wang_fxc_calc(rho_a, rho_b, fxc_aa, fxc_ab, fxc_bb, scalec, eps_rho)
-      TYPE(pw_r3d_rs_type), INTENT(IN)                          :: rho_a, rho_b
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: fxc_aa, fxc_ab, fxc_bb
+      TYPE(pw_r3d_rs_type), INTENT(IN)                   :: rho_a, rho_b
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: fxc_aa, fxc_ab, fxc_bb
       REAL(kind=dp), INTENT(in)                          :: scalec, eps_rho
 
       INTEGER                                            :: i, j, k
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(KIND=dp)                                      :: rho, rhoa, rhob, eaa, eab, ebb
+      REAL(KIND=dp)                                      :: eaa, eab, ebb, rho, rhoa, rhob
       REAL(KIND=dp), DIMENSION(0:9)                      :: ed
 
       CALL perdew_wang_init(pw_orig, eps_rho)

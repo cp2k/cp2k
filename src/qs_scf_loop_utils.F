@@ -1653,10 +1653,10 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE project_physical_response( &
          env, c_re, c_im, action_re, action_im, projected_re, projected_im, projected)
-      TYPE(qs_ot_physical_secant_type), INTENT(IN)       :: env
-      TYPE(cp_fm_type), INTENT(IN)                       :: c_re, c_im, action_re, action_im, &
-                                                            projected_re, projected_im
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: projected
+         TYPE(qs_ot_physical_secant_type), INTENT(IN)       :: env
+         TYPE(cp_fm_type), INTENT(IN)                       :: c_re, c_im, action_re, action_im, &
+                                                               projected_re, projected_im
+         COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: projected
 
          CALL multiply_complex_fm_nn( &
             env%y_previous, env%y_previous_im, c_re, c_im, &

@@ -987,11 +987,11 @@ CONTAINS
                                    fm_pool_ao_mo_active, qs_env, nspins)
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(inout)   :: evects
       REAL(kind=dp), DIMENSION(:), INTENT(inout)         :: evals
-      INTEGER, INTENT(in)                                :: nspins
-      TYPE(qs_environment_type), INTENT(in), POINTER     :: qs_env
-      TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(in)  :: fm_pool_ao_mo_active
-      TYPE(tddfpt2_control_type), INTENT(in), POINTER    :: tddfpt_control
       INTEGER, INTENT(in)                                :: log_unit
+      TYPE(tddfpt2_control_type), INTENT(in), POINTER    :: tddfpt_control
+      TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(in)  :: fm_pool_ao_mo_active
+      TYPE(qs_environment_type), INTENT(in), POINTER     :: qs_env
+      INTEGER, INTENT(in)                                :: nspins
       TYPE(tddfpt_ground_state_mos), DIMENSION(nspins), &
          INTENT(in)                                      :: gs_mos
 

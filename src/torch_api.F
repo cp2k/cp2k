@@ -113,7 +113,7 @@ CONTAINS
             LOGICAL                                            :: my_req_grad
 
             INTERFACE
-               SUBROUTINE torch_c_tensor_from_array_${typename}$ (tensor, req_grad, ndims, sizes, source) &
+               SUBROUTINE torch_c_tensor_from_array_${typename}$(tensor, req_grad, ndims, sizes, source) &
                   BIND(C, name="torch_c_tensor_from_array_${typename}$")
                   IMPORT :: C_PTR, C_INT, C_INT32_T, C_INT64_T, C_FLOAT, C_DOUBLE, C_BOOL
                   TYPE(C_PTR)                                  :: tensor
@@ -132,11 +132,11 @@ CONTAINS
             #:endfor
 
             CPASSERT(.NOT. C_ASSOCIATED(tensor%c_ptr))
-            CALL torch_c_tensor_from_array_${typename}$ (tensor=tensor%c_ptr, &
-                                                         req_grad=LOGICAL(my_req_grad, C_BOOL), &
-                                                         ndims=${ndims}$, &
-                                                         sizes=sizes_c, &
-                                                         source=source)
+            CALL torch_c_tensor_from_array_${typename}$(tensor=tensor%c_ptr, &
+                                                        req_grad=LOGICAL(my_req_grad, C_BOOL), &
+                                                        ndims=${ndims}$, &
+                                                        sizes=sizes_c, &
+                                                        source=source)
             CPASSERT(C_ASSOCIATED(tensor%c_ptr))
 #else
             CPABORT("CP2K compiled without the Torch library.")
@@ -161,7 +161,7 @@ CONTAINS
             TYPE(C_PTR)                                        :: data_ptr_c
 
             INTERFACE
-               SUBROUTINE torch_c_tensor_data_ptr_${typename}$ (tensor, ndims, sizes, data_ptr) &
+               SUBROUTINE torch_c_tensor_data_ptr_${typename}$(tensor, ndims, sizes, data_ptr) &
                   BIND(C, name="torch_c_tensor_data_ptr_${typename}$")
                   IMPORT :: C_CHAR, C_PTR, C_INT, C_INT32_T, C_INT64_T
                   TYPE(C_PTR), VALUE                           :: tensor
@@ -175,10 +175,10 @@ CONTAINS
             data_ptr_c = C_NULL_PTR
             CPASSERT(C_ASSOCIATED(tensor%c_ptr))
             CPASSERT(.NOT. ASSOCIATED(data_ptr))
-            CALL torch_c_tensor_data_ptr_${typename}$ (tensor=tensor%c_ptr, &
-                                                       ndims=${ndims}$, &
-                                                       sizes=sizes_c, &
-                                                       data_ptr=data_ptr_c)
+            CALL torch_c_tensor_data_ptr_${typename}$(tensor=tensor%c_ptr, &
+                                                      ndims=${ndims}$, &
+                                                      sizes=sizes_c, &
+                                                      data_ptr=data_ptr_c)
 
             #:for axis in range(ndims)
                sizes_f(${axis + 1}$) = sizes_c(${ndims - axis}$) ! C arrays are stored row-major.
@@ -259,14 +259,14 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Creates an expanded tensor view along one singleton dimension.
 ! **************************************************************************************************
-   SUBROUTINE torch_tensor_expand_dim(tensor, dim, extent, result)
+   SUBROUTINE torch_tensor_expand_dim(tensor, dim, extent, RESULT)
       TYPE(torch_tensor_type), INTENT(IN)                :: tensor
       INTEGER, INTENT(IN)                                :: dim, extent
       TYPE(torch_tensor_type), INTENT(INOUT)             :: result
 
 #if defined(__LIBTORCH)
       INTERFACE
-         SUBROUTINE torch_c_tensor_expand_dim(tensor, dim, extent, result) &
+         SUBROUTINE torch_c_tensor_expand_dim(tensor, dim, extent, RESULT) &
             BIND(C, name="torch_c_tensor_expand_dim")
             IMPORT :: C_INT64_T, C_PTR
             TYPE(C_PTR), VALUE                           :: tensor
@@ -282,28 +282,28 @@ CONTAINS
       CALL torch_c_tensor_expand_dim(tensor=tensor%c_ptr, &
                                      dim=INT(dim, C_INT64_T), &
                                      extent=INT(extent, C_INT64_T), &
-                                     result=result%c_ptr)
+                                     RESULT=result%c_ptr)
       CPASSERT(C_ASSOCIATED(result%c_ptr))
 #else
       CPABORT("CP2K compiled without the Torch library.")
       MARK_USED(tensor)
       MARK_USED(dim)
       MARK_USED(extent)
-      MARK_USED(result)
+      MARK_USED(RESULT)
 #endif
    END SUBROUTINE torch_tensor_expand_dim
 
 ! **************************************************************************************************
 !> \brief Creates a view of a contiguous tensor slice.
 ! **************************************************************************************************
-   SUBROUTINE torch_tensor_narrow(tensor, dim, start_index, length, result)
+   SUBROUTINE torch_tensor_narrow(tensor, dim, start_index, length, RESULT)
       TYPE(torch_tensor_type), INTENT(IN)                :: tensor
       INTEGER, INTENT(IN)                                :: dim, start_index, length
       TYPE(torch_tensor_type), INTENT(INOUT)             :: result
 
 #if defined(__LIBTORCH)
       INTERFACE
-         SUBROUTINE torch_c_tensor_narrow(tensor, dim, start_index, length, result) &
+         SUBROUTINE torch_c_tensor_narrow(tensor, dim, start_index, length, RESULT) &
             BIND(C, name="torch_c_tensor_narrow")
             IMPORT :: C_INT64_T, C_PTR
             TYPE(C_PTR), VALUE                           :: tensor
@@ -321,7 +321,7 @@ CONTAINS
                                  dim=INT(dim, C_INT64_T), &
                                  start_index=INT(start_index, C_INT64_T), &
                                  length=INT(length, C_INT64_T), &
-                                 result=result%c_ptr)
+                                 RESULT=result%c_ptr)
       CPASSERT(C_ASSOCIATED(result%c_ptr))
 #else
       CPABORT("CP2K compiled without the Torch library.")
@@ -329,7 +329,7 @@ CONTAINS
       MARK_USED(dim)
       MARK_USED(start_index)
       MARK_USED(length)
-      MARK_USED(result)
+      MARK_USED(RESULT)
 #endif
    END SUBROUTINE torch_tensor_narrow
 
@@ -593,13 +593,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Returns the weighted sum of two Torch tensors.
 ! **************************************************************************************************
-   SUBROUTINE torch_tensor_weighted_sum(values, weights, result)
+   SUBROUTINE torch_tensor_weighted_sum(values, weights, RESULT)
       TYPE(torch_tensor_type), INTENT(IN)                :: values, weights
       TYPE(torch_tensor_type), INTENT(INOUT)             :: result
 
 #if defined(__LIBTORCH)
       INTERFACE
-         SUBROUTINE torch_c_tensor_weighted_sum(values, weights, result) &
+         SUBROUTINE torch_c_tensor_weighted_sum(values, weights, RESULT) &
             BIND(C, name="torch_c_tensor_weighted_sum")
             IMPORT :: C_PTR
             TYPE(C_PTR), VALUE                           :: values
@@ -611,13 +611,13 @@ CONTAINS
       CPASSERT(C_ASSOCIATED(values%c_ptr))
       CPASSERT(C_ASSOCIATED(weights%c_ptr))
       CPASSERT(.NOT. C_ASSOCIATED(result%c_ptr))
-      CALL torch_c_tensor_weighted_sum(values=values%c_ptr, weights=weights%c_ptr, result=result%c_ptr)
+      CALL torch_c_tensor_weighted_sum(values=values%c_ptr, weights=weights%c_ptr, RESULT=result%c_ptr)
       CPASSERT(C_ASSOCIATED(result%c_ptr))
 #else
       CPABORT("CP2K compiled without the Torch library.")
       MARK_USED(values)
       MARK_USED(weights)
-      MARK_USED(result)
+      MARK_USED(RESULT)
 #endif
    END SUBROUTINE torch_tensor_weighted_sum
 
@@ -698,13 +698,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Clones a Torch dictionary.
 ! **************************************************************************************************
-   SUBROUTINE torch_dict_clone(source, target)
+   SUBROUTINE torch_dict_clone(source, TARGET)
       TYPE(torch_dict_type), INTENT(IN)                  :: source
       TYPE(torch_dict_type), INTENT(INOUT)               :: target
 
 #if defined(__LIBTORCH)
       INTERFACE
-         SUBROUTINE torch_c_dict_clone(source, target) BIND(C, name="torch_c_dict_clone")
+         SUBROUTINE torch_c_dict_clone(source, TARGET) BIND(C, name="torch_c_dict_clone")
             IMPORT :: C_PTR
             TYPE(C_PTR), VALUE                        :: source
             TYPE(C_PTR)                               :: target
@@ -713,12 +713,12 @@ CONTAINS
 
       CPASSERT(C_ASSOCIATED(source%c_ptr))
       CPASSERT(.NOT. C_ASSOCIATED(target%c_ptr))
-      CALL torch_c_dict_clone(source=source%c_ptr, target=target%c_ptr)
+      CALL torch_c_dict_clone(source=source%c_ptr, TARGET=target%c_ptr)
       CPASSERT(C_ASSOCIATED(target%c_ptr))
 #else
       CPABORT("CP2K was compiled without Torch library.")
       MARK_USED(source)
-      MARK_USED(target)
+      MARK_USED(TARGET)
 #endif
    END SUBROUTINE torch_dict_clone
 
@@ -1317,7 +1317,7 @@ CONTAINS
 !> \brief Retrieves an attribute from a Torch model. Must be called before torch_model_freeze.
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE torch_model_get_attr_${typename}$ (model, key, dest)
+      SUBROUTINE torch_model_get_attr_${typename}$(model, key, dest)
          TYPE(torch_model_type), INTENT(IN)                 :: model
          CHARACTER(len=*), INTENT(IN)                       :: key
          ${type_f}$, INTENT(OUT)                            :: dest
@@ -1325,7 +1325,7 @@ CONTAINS
 #if defined(__LIBTORCH)
 
          INTERFACE
-            SUBROUTINE torch_c_model_get_attr_${typename}$ (model, key, dest) &
+            SUBROUTINE torch_c_model_get_attr_${typename}$(model, key, dest) &
                BIND(C, name="torch_c_model_get_attr_${typename}$")
                IMPORT :: C_PTR, C_CHAR, C_INT64_T, C_DOUBLE
                TYPE(C_PTR), VALUE                           :: model
@@ -1334,9 +1334,9 @@ CONTAINS
             END SUBROUTINE torch_c_model_get_attr_${typename}$
          END INTERFACE
 
-         CALL torch_c_model_get_attr_${typename}$ (model=model%c_ptr, &
-                                                   key=TRIM(key)//C_NULL_CHAR, &
-                                                   dest=dest)
+         CALL torch_c_model_get_attr_${typename}$(model=model%c_ptr, &
+                                                  key=TRIM(key)//C_NULL_CHAR, &
+                                                  dest=dest)
 #else
          dest = ${zero_f}$
          MARK_USED(model)

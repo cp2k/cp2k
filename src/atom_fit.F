@@ -378,8 +378,8 @@ CONTAINS
 !> \brief Restore the radial basis and its derivatives from the Powell parameters.
 ! **************************************************************************************************
       SUBROUTINE restore_basis()
-      INTEGER                                            :: i, k, l, ll, nl, nr
-      REAL(KIND=dp)                                      :: al, ear, pf, rk
+         INTEGER                                            :: i, k, l, ll, nl, nr
+         REAL(KIND=dp)                                      :: al, ear, pf, rk
 
          SELECT CASE (basis%basis_type)
          CASE DEFAULT

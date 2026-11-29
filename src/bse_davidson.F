@@ -2226,9 +2226,9 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE rotate_one(fm)
 
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm
+         TYPE(cp_fm_type), INTENT(IN)                       :: fm
 
-      INTEGER                                            :: nrow_local
+         INTEGER                                            :: nrow_local
 
          CALL subspace_rotate(fm, m, coef(1:m, 1:nq), nq, fm_work, 1.0_dp, 0.0_dp)
          CALL cp_fm_to_fm(fm_work, fm, nq)

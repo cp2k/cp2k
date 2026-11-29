@@ -74,7 +74,7 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'rescale_normalised_nodes'
 
-      INTEGER :: handle, i
+      INTEGER                                            :: handle, i
       REAL(kind=dp)                                      :: rscale
       REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes_angle
 
@@ -131,7 +131,7 @@ CONTAINS
       COMPLEX(kind=dp), INTENT(in)                       :: a, b
       REAL(kind=dp)                                      :: radius
 
-      COMPLEX(kind=dp) :: b_minus_a
+      COMPLEX(kind=dp)                                   :: b_minus_a
 
       b_minus_a = b - a
 
@@ -161,8 +161,8 @@ CONTAINS
       COMPLEX(kind=dp), INTENT(in)                       :: a, b
       REAL(kind=dp)                                      :: phi
 
-      COMPLEX(kind=dp) :: b_minus_a
-      REAL(kind=dp)    :: delta2, l2
+      COMPLEX(kind=dp)                                   :: b_minus_a
+      REAL(kind=dp)                                      :: delta2, l2
 
       b_minus_a = b - a
 
@@ -180,7 +180,7 @@ CONTAINS
       COMPLEX(kind=dp), INTENT(in)                       :: a, b
       REAL(kind=dp)                                      :: phi
 
-      COMPLEX(kind=dp) :: b_minus_a
+      COMPLEX(kind=dp)                                   :: b_minus_a
 
       b_minus_a = b - a
       phi = ACOS(REAL(b_minus_a, dp)/ABS(b_minus_a))

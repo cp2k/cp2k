@@ -60,7 +60,7 @@ MODULE routine_map
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION routine_map_keys_equal(key1, key2) RESULT(res)
-      CHARACTER(LEN=*), INTENT(IN)                      :: key1, key2
+      CHARACTER(LEN=*), INTENT(IN)                       :: key1, key2
       LOGICAL                                            :: res
 
       res = (key1 == key2)

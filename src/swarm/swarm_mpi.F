@@ -76,9 +76,9 @@ CONTAINS
 
       INTEGER                                            :: n_groups_created, pe_per_worker, &
                                                             subgroup_rank, subgroup_size
-      TYPE(mp_comm_type)                                 :: subgroup
-      LOGICAL                                            :: im_the_master
       INTEGER, DIMENSION(:), POINTER                     :: group_distribution_p
+      LOGICAL                                            :: im_the_master
+      TYPE(mp_comm_type)                                 :: subgroup
       INTEGER, DIMENSION(0:world_para_env%num_pe-2), &
          TARGET                                          :: group_distribution
 

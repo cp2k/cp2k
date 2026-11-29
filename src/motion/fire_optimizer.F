@@ -191,10 +191,10 @@ CONTAINS
 !> \param displacement proposed displacement
 ! **************************************************************************************************
       SUBROUTINE set_trial(origin, displacement)
-      REAL(KIND=dp), INTENT(IN)                          :: origin(:), displacement(:)
+         REAL(KIND=dp), INTENT(IN)                          :: origin(:), displacement(:)
 
-      INTEGER                                            :: attempt, info
-      REAL(KIND=dp)                                      :: fraction, q(n_slot)
+         INTEGER                                            :: attempt, info
+         REAL(KIND=dp)                                      :: fraction, q(n_slot)
 
          x = origin + displacement
          IF (SIZE(x) == ncart) RETURN

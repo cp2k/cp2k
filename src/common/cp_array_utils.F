@@ -17,16 +17,17 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE cp_array_utils
-   USE cp_log_handling,                 ONLY: cp_to_string
-   USE kinds,                           ONLY: ${uselist(usekinds)}$
-   USE machine,                         ONLY: m_flush
-#include "../base/base_uses.f90"
+   USE machine, ONLY: m_flush
+   USE cp_log_handling, ONLY: cp_to_string
 
+   USE kinds, ONLY: ${uselist(usekinds)}$
+
+#include "../base/base_uses.f90"
    IMPLICIT NONE
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PRIVATE, PARAMETER :: moduleN = 'cp_array_utils'
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_array_utils'
 
    #:for nametype in nametype1
       PUBLIC :: cp_1d_${nametype}$_p_type, &
@@ -62,9 +63,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_1d_${nametype1}$_p_type
-         ${type1}$, dimension(:), pointer :: array => NULL()
-      end type cp_1d_${nametype1}$_p_type
+      TYPE cp_1d_${nametype1}$_p_type
+         ${type1}$, DIMENSION(:), POINTER :: array => NULL()
+      END TYPE cp_1d_${nametype1}$_p_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a 2d array
@@ -72,9 +73,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_2d_${nametype1}$_p_type
-         ${type1}$, dimension(:, :), pointer :: array => NULL()
-      end type cp_2d_${nametype1}$_p_type
+      TYPE cp_2d_${nametype1}$_p_type
+         ${type1}$, DIMENSION(:, :), POINTER :: array => NULL()
+      END TYPE cp_2d_${nametype1}$_p_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a 3d array
@@ -82,9 +83,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_3d_${nametype1}$_p_type
-         ${type1}$, dimension(:, :, :), pointer :: array => NULL()
-      end type cp_3d_${nametype1}$_p_type
+      TYPE cp_3d_${nametype1}$_p_type
+         ${type1}$, DIMENSION(:, :, :), POINTER :: array => NULL()
+      END TYPE cp_3d_${nametype1}$_p_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a contiguous 1d array
@@ -92,9 +93,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_1d_${nametype1}$_cp_type
-         ${type1}$, dimension(:), contiguous, pointer :: array => NULL()
-      end type cp_1d_${nametype1}$_cp_type
+      TYPE cp_1d_${nametype1}$_cp_type
+         ${type1}$, DIMENSION(:), contiguous, POINTER :: array => NULL()
+      END TYPE cp_1d_${nametype1}$_cp_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a contiguous 2d array
@@ -102,9 +103,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_2d_${nametype1}$_cp_type
-         ${type1}$, dimension(:, :), contiguous, pointer :: array => NULL()
-      end type cp_2d_${nametype1}$_cp_type
+      TYPE cp_2d_${nametype1}$_cp_type
+         ${type1}$, DIMENSION(:, :), contiguous, POINTER :: array => NULL()
+      END TYPE cp_2d_${nametype1}$_cp_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a contiguous 3d array
@@ -112,9 +113,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_3d_${nametype1}$_cp_type
-         ${type1}$, dimension(:, :, :), contiguous, pointer :: array => NULL()
-      end type cp_3d_${nametype1}$_cp_type
+      TYPE cp_3d_${nametype1}$_cp_type
+         ${type1}$, DIMENSION(:, :, :), contiguous, POINTER :: array => NULL()
+      END TYPE cp_3d_${nametype1}$_cp_type
 
    #:endfor
 
@@ -168,7 +169,7 @@ CONTAINS
             END IF
          END IF
          WRITE (unit=unit_nr, fmt="(' )')")
-         call m_flush(unit_nr)
+         CALL m_flush(unit_nr)
 
       END SUBROUTINE cp_1d_${nametype1}$_write
 
@@ -204,7 +205,7 @@ CONTAINS
             END IF
             CPASSERT(iostat == 0)
          END DO
-         call m_flush(unit_nr)
+         CALL m_flush(unit_nr)
       END SUBROUTINE cp_2d_${nametype1}$_write
 
 ! **************************************************************************************************
@@ -290,18 +291,18 @@ CONTAINS
 !> \note
 !>      the array should be ordered in growing order
 ! **************************************************************************************************
-      FUNCTION cp_1d_${nametype1}$_bsearch(array, el, l_index, u_index) result(res)
-         ${type1}$, intent(in) :: array(:)
-         ${type1}$, intent(in) :: el
+      FUNCTION cp_1d_${nametype1}$_bsearch(array, el, l_index, u_index) RESULT(res)
+         ${type1}$, INTENT(in) :: array(:)
+         ${type1}$, INTENT(in) :: el
          INTEGER, INTENT(in), OPTIONAL :: l_index, u_index
-         integer :: res
+         INTEGER :: res
 
          INTEGER :: lindex, uindex, aindex
 
          lindex = 1
-         uindex = size(array)
-         if (present(l_index)) lindex = l_index
-         if (present(u_index)) uindex = u_index
+         uindex = SIZE(array)
+         IF (PRESENT(l_index)) lindex = l_index
+         IF (PRESENT(u_index)) uindex = u_index
          DO WHILE (lindex <= uindex)
             aindex = (lindex + uindex)/2
             IF (@{lessQ(array(aindex),el)}@) THEN

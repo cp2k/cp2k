@@ -524,10 +524,10 @@ CONTAINS
 !> \param[out] cumsum cumulative sum of the input array
 ! **************************************************************************************************
       SUBROUTINE cumsum_i(arr, cumsum)
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: arr
-      INTEGER, DIMENSION(SIZE(arr)), INTENT(OUT)         :: cumsum
+         INTEGER, DIMENSION(:), INTENT(IN)                  :: arr
+         INTEGER, DIMENSION(SIZE(arr)), INTENT(OUT)         :: cumsum
 
-      INTEGER                                            :: i
+         INTEGER                                            :: i
 
          cumsum(1) = arr(1)
          DO i = 2, SIZE(arr)

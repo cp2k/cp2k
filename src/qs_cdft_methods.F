@@ -1684,12 +1684,12 @@ CONTAINS
 !> \param spin_density whether a total spin-density title is expected
 ! **************************************************************************************************
       SUBROUTINE verify_gapw_fragment_cube(filename, spin_density)
-      CHARACTER(LEN=*), INTENT(IN)                       :: filename
-      LOGICAL, INTENT(IN)                                :: spin_density
+         CHARACTER(LEN=*), INTENT(IN)                       :: filename
+         LOGICAL, INTENT(IN)                                :: spin_density
 
-      CHARACTER(LEN=256)                                 :: title
-      INTEGER                                            :: input_unit, io_status
-      LOGICAL                                            :: usable_cube
+         CHARACTER(LEN=256)                                 :: title
+         INTEGER                                            :: input_unit, io_status
+         LOGICAL                                            :: usable_cube
 
          usable_cube = .FALSE.
          IF (para_env%is_source()) THEN

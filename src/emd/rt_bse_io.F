@@ -807,8 +807,8 @@ CONTAINS
       COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
       COMPLEX(kind=dp), DIMENSION(3)                     :: field_record
       INTEGER :: handle, i_file, i_missing, i_spin, info_unit, ios, n_ao_file, n_basis_file, &
-                 n_eps, n_files, n_missing, n_records, n_spin, n_spin_file, n_steps, n_steps_input, &
-                 record_index, sim_start, trace_unit, version
+         n_eps, n_files, n_missing, n_records, n_spin, n_spin_file, n_steps, n_steps_input, &
+         record_index, sim_start, trace_unit, version
       LOGICAL                                            :: auto_timestep
       REAL(kind=dp)                                      :: dt_file, dt_input, kick_scale_file, &
                                                             time_record

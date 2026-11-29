@@ -536,16 +536,16 @@ CONTAINS
 !> \param ok Whether all entries and residuals are finite
 ! **************************************************************************************************
       SUBROUTINE check_component(component, sign, norm, error, ok)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: component
-      REAL(KIND=dp), INTENT(IN)                          :: sign
-      REAL(KIND=dp), INTENT(OUT)                         :: norm, error
-      LOGICAL, INTENT(OUT)                               :: ok
+         TYPE(dbcsr_type), INTENT(INOUT)                    :: component
+         REAL(KIND=dp), INTENT(IN)                          :: sign
+         REAL(KIND=dp), INTENT(OUT)                         :: norm, error
+         LOGICAL, INTENT(OUT)                               :: ok
 
-      INTEGER                                            :: invalid
-      REAL(KIND=dp), POINTER                             :: block(:, :)
-      TYPE(dbcsr_distribution_type)                      :: distribution
-      TYPE(dbcsr_iterator_type)                          :: iterator
-      TYPE(dbcsr_type)                                   :: difference
+         INTEGER                                            :: invalid
+         REAL(KIND=dp), POINTER                             :: block(:, :)
+         TYPE(dbcsr_distribution_type)                      :: distribution
+         TYPE(dbcsr_iterator_type)                          :: iterator
+         TYPE(dbcsr_type)                                   :: difference
 
          invalid = 0
          norm = 0.0_dp

@@ -848,9 +848,9 @@ CONTAINS
    ! ACE Keyword section
 
    SUBROUTINE create_hf_ace_section(section)
-      TYPE(section_type), POINTER :: section
+      TYPE(section_type), POINTER                        :: section
 
-      TYPE(keyword_type), POINTER :: keyword
+      TYPE(keyword_type), POINTER                        :: keyword
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, &

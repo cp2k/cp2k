@@ -1848,12 +1848,15 @@ CONTAINS
 !> \param third Optional third derivatives inside each smooth branch.
 ! **************************************************************************************************
    PURE SUBROUTINE libxc_c2_maximum(a, b, value, first, second, active, third)
-      REAL(dp), INTENT(IN) :: a, b
-      REAL(dp), INTENT(OUT) :: value, first(2), second(2, 2)
-      LOGICAL, INTENT(OUT), OPTIONAL :: active
-      REAL(dp), INTENT(OUT), OPTIONAL :: third(2, 2, 2)
+      REAL(dp), INTENT(IN)                               :: a, b
+      REAL(dp), INTENT(OUT)                              :: value, first(2), second(2, 2)
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: active
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: third(2, 2, 2)
+
       REAL(dp), PARAMETER :: relative_width = 64.0_dp*SQRT(EPSILON(0.0_dp))
-      REAL(dp) :: width, u, polynomial, slope, curvature, ratio, curvature_derivative
+
+      REAL(dp)                                           :: curvature, curvature_derivative, &
+                                                            polynomial, ratio, slope, u, width
 
       width = relative_width*b
       IF (PRESENT(active)) active = a - b < width
@@ -1905,15 +1908,19 @@ CONTAINS
 !> \return Projected kinetic density.
 ! **************************************************************************************************
    FUNCTION libxc_c2_project_tau(rho, sigma, raw_tau, epsilon_rho, epsilon_tau, first, second, active, third) RESULT(value)
-      REAL(dp), INTENT(IN) :: rho, sigma, raw_tau, epsilon_rho, epsilon_tau
-      REAL(dp), INTENT(OUT), OPTIONAL :: first(3), second(3, 3), third(3, 3, 3)
-      LOGICAL, INTENT(OUT), OPTIONAL :: active
-      LOGICAL :: projection_active
-      REAL(dp) :: value, denominator, tau_w, lower, lower_first(2), lower_second(2, 2), &
-                  final_first(2), final_second(2, 2), w_first(2), w_second(2, 2), outer(2, 2)
-      REAL(dp) :: lower_third(2, 2, 2), final_third(2, 2, 2), w_third(2, 2, 2), &
-                  inner_first(2, 3), inner_second(3, 3), inner_third(3, 3, 3)
-      INTEGER :: i, j, k, a, b, c
+      REAL(dp), INTENT(IN)                               :: rho, sigma, raw_tau, epsilon_rho, &
+                                                            epsilon_tau
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: first(3), second(3, 3)
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: active
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: third(3, 3, 3)
+      REAL(dp)                                           :: value
+
+      INTEGER                                            :: a, b, c, i, j, k
+      LOGICAL                                            :: projection_active
+      REAL(dp) :: denominator, final_first(2), final_second(2, 2), final_third(2, 2, 2), &
+         inner_first(2, 3), inner_second(3, 3), inner_third(3, 3, 3), lower, lower_first(2), &
+         lower_second(2, 2), lower_third(2, 2, 2), outer(2, 2), tau_w, w_first(2), w_second(2, 2), &
+         w_third(2, 2, 2)
 
       denominator = MAX(rho, epsilon_rho, TINY(0.0_dp))
       tau_w = sigma/(8.0_dp*denominator)
@@ -2086,10 +2093,10 @@ CONTAINS
                #:set a = umgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  gradient(${a}$) = w%${arr}$ (${idx}$, point)
+                  gradient(${a}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               gradient(${a}$) = w%${arr}$ (${idx}$, point)
+               gradient(${a}$) = w%${arr}$(${idx}$, point)
                #:endif
             #:endfor
          END IF
@@ -2098,10 +2105,10 @@ CONTAINS
                #:set a, b = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+                  hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+               hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                #:endif
                hessian(${b}$, ${a}$) = hessian(${a}$, ${b}$)
             #:endfor
@@ -2111,10 +2118,10 @@ CONTAINS
                #:set a, b, c = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+                  third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+               third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                #:endif
                #:for p, q, r in sorted(set([(a,b,c),(a,c,b),(b,a,c),(b,c,a),(c,a,b),(c,b,a)]) - set([(a,b,c)]))
                   third(${p}$, ${q}$, ${r}$) = third(${a}$, ${b}$, ${c}$)
@@ -2127,10 +2134,10 @@ CONTAINS
                #:set a = mgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  gradient(${a}$) = w%${arr}$ (${idx}$, point)
+                  gradient(${a}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               gradient(${a}$) = w%${arr}$ (${idx}$, point)
+               gradient(${a}$) = w%${arr}$(${idx}$, point)
                #:endif
             #:endfor
          END IF
@@ -2139,10 +2146,10 @@ CONTAINS
                #:set a, b = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+                  hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+               hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                #:endif
                hessian(${b}$, ${a}$) = hessian(${a}$, ${b}$)
             #:endfor
@@ -2152,10 +2159,10 @@ CONTAINS
                #:set a, b, c = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+                  third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+               third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                #:endif
                #:for p, q, r in sorted(set([(a,b,c),(a,c,b),(b,a,c),(b,c,a),(c,a,b),(c,b,a)]) - set([(a,b,c)]))
                   third(${p}$, ${q}$, ${r}$) = third(${a}$, ${b}$, ${c}$)
@@ -2210,10 +2217,10 @@ CONTAINS
                #:set a = umgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+                  w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+               w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                #:endif
             #:endfor
          END IF
@@ -2222,10 +2229,10 @@ CONTAINS
                #:set a, b = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+                  w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+               w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                #:endif
             #:endfor
          END IF
@@ -2234,10 +2241,10 @@ CONTAINS
                #:set a, b, c = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+                  w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+               w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                #:endif
             #:endfor
          END IF
@@ -2247,10 +2254,10 @@ CONTAINS
                #:set a = mgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+                  w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+               w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                #:endif
             #:endfor
          END IF
@@ -2259,10 +2266,10 @@ CONTAINS
                #:set a, b = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+                  w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+               w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                #:endif
             #:endfor
          END IF
@@ -2271,10 +2278,10 @@ CONTAINS
                #:set a, b, c = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+                  w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+               w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                #:endif
             #:endfor
          END IF
@@ -2326,15 +2333,15 @@ CONTAINS
       hessian = 0.0_dp
       #:for descs, arr, idx in mgga_deriv_1
          #:set a = mgga_vars.index(descs[0]) + 1
-         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
-            gradient(${a}$) = w%${arr}$ (${idx}$, point)
+         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) THEN
+            gradient(${a}$) = w%${arr}$(${idx}$, point)
          END IF
       #:endfor
       IF (grad_deriv >= 2) THEN
          #:for descs, arr, idx in mgga_deriv_2
             #:set a,b = [mgga_vars.index(d)+1 for d in descs]
-            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
-               hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) THEN
+               hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
             END IF
             hessian(${b}$, ${a}$) = hessian(${a}$, ${b}$)
          #:endfor
@@ -2343,24 +2350,24 @@ CONTAINS
       IF (grad_deriv >= 3) THEN
          #:for descs, arr, idx in mgga_deriv_3
             #:set a,b,c = [mgga_vars.index(d)+1 for d in descs]
-            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
+            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) THEN
                third_ratio = (2.0_dp*(dn(${a}$)*dm(${b}$)*dm(${c}$) + &
                                       dn(${b}$)*dm(${a}$)*dm(${c}$) + dn(${c}$)*dm(${a}$)*dm(${b}$)) - &
                               6.0_dp*ratio*dm(${a}$)*dm(${b}$)*dm(${c}$))/m**3
-               w%${arr}$ (${idx}$, point) = ratio*diagonal(${a}$)*diagonal(${b}$)*diagonal(${c}$)* &
-                           w%${arr}$ (${idx}$, point) + first_ratio(${a}$)*diagonal(${b}$)*diagonal(${c}$)*hessian(${b}$, ${c}$) + &
-                                            first_ratio(${b}$)*diagonal(${a}$)*diagonal(${c}$)*hessian(${a}$, ${c}$) + &
-                                            first_ratio(${c}$)*diagonal(${a}$)*diagonal(${b}$)*hessian(${a}$, ${b}$) + &
-                                            second_ratio(${a}$, ${b}$)*diagonal(${c}$)*gradient(${c}$) + &
-                                            second_ratio(${a}$, ${c}$)*diagonal(${b}$)*gradient(${b}$) + &
-                                            second_ratio(${b}$, ${c}$)*diagonal(${a}$)*gradient(${a}$) + third_ratio*functional
+               w%${arr}$(${idx}$, point) = ratio*diagonal(${a}$)*diagonal(${b}$)*diagonal(${c}$)* &
+                            w%${arr}$(${idx}$, point) + first_ratio(${a}$)*diagonal(${b}$)*diagonal(${c}$)*hessian(${b}$, ${c}$) + &
+                                           first_ratio(${b}$)*diagonal(${a}$)*diagonal(${c}$)*hessian(${a}$, ${c}$) + &
+                                           first_ratio(${c}$)*diagonal(${a}$)*diagonal(${b}$)*hessian(${a}$, ${b}$) + &
+                                           second_ratio(${a}$, ${b}$)*diagonal(${c}$)*gradient(${c}$) + &
+                                           second_ratio(${a}$, ${c}$)*diagonal(${b}$)*gradient(${b}$) + &
+                                           second_ratio(${b}$, ${c}$)*diagonal(${a}$)*gradient(${a}$) + third_ratio*functional
             END IF
          #:endfor
       END IF
       IF (grad_deriv >= 2) THEN
          #:for descs, arr, idx in mgga_deriv_2
             #:set a,b = [mgga_vars.index(d)+1 for d in descs]
-            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$ (${idx}$, point) = &
+            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) w%${arr}$(${idx}$, point) = &
                ratio*diagonal(${a}$)*diagonal(${b}$)*hessian(${a}$, ${b}$) + &
                first_ratio(${a}$)*diagonal(${b}$)*gradient(${b}$) + &
                first_ratio(${b}$)*diagonal(${a}$)*gradient(${a}$) + second_ratio(${a}$, ${b}$)*functional
@@ -2369,7 +2376,7 @@ CONTAINS
       END IF
       #:for descs, arr, idx in mgga_deriv_1
          #:set a = mgga_vars.index(descs[0])+1
-         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$ (${idx}$, point) = &
+         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' IF has_lap((descs,arr,idx)) ELSE ''}$) w%${arr}$(${idx}$, point) = &
             ratio*diagonal(${a}$)*gradient(${a}$) + first_ratio(${a}$)*functional
 
       #:endfor
@@ -2398,7 +2405,7 @@ CONTAINS
                #:if 'rhoa' in descs or 'rhob' in descs
                   #:set channels = [i + 1 for i, name in enumerate(['rhoa', 'rhob']) if name in descs]
                   IF (${ ' .OR. '.join('channel == ' + str(i) for i in channels) }$) THEN
-                     IF (ALLOCATED(w%${arr}$)) w%${arr}$ (${idx}$, point) = 0.0_dp
+                     IF (ALLOCATED(w%${arr}$)) w%${arr}$(${idx}$, point) = 0.0_dp
                   END IF
                #:endif
             #:endfor
@@ -2585,7 +2592,7 @@ CONTAINS
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in ugga_fill_2
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
             END DO
          END IF
@@ -2593,7 +2600,7 @@ CONTAINS
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in umgga_extra_2
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
                e_rho_tau(ii) = e_rho_tau(ii) + sc*w%v2rhotau(1, i)
                e_ndrho_tau(ii) = e_ndrho_tau(ii) + sc*2.0_dp*w%v2sigmatau(1, i)*norm_drho(ii)
@@ -2620,14 +2627,14 @@ CONTAINS
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in umgga_fill_3
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
             END DO
          ELSE IF (is_gga) THEN
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in ugga_fill_3
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
             END DO
          END IF
@@ -3001,7 +3008,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in gamma_only_1
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3009,7 +3016,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in gamma_only_2
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3017,7 +3024,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in [e for e in mgga_fill_2 if e not in gga_fill_2]
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3025,7 +3032,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in mgga_fill_3
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3033,7 +3040,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in gamma_only_3
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF

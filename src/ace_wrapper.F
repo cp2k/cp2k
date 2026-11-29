@@ -74,12 +74,12 @@ MODULE ace_wrapper
       SUBROUTINE AcePotInitialize(ntypec, symbolc, nlen, cname, rcutc, &
                                   acedata_ptr) BIND(C, NAME="AcePotInitialize")
          USE ISO_C_BINDING, ONLY: C_CHAR, C_INT, C_DOUBLE, C_PTR
-      INTEGER(C_INT), VALUE                              :: ntypec
-      CHARACTER(KIND=C_CHAR, LEN=1), DIMENSION(*)        :: symbolc
-      INTEGER(C_INT), VALUE                              :: nlen
-      CHARACTER(KIND=C_CHAR, LEN=1), DIMENSION(*)        :: cname
-      REAL(C_DOUBLE), DIMENSION(1:ntypec, 1:ntypec)      :: rcutc
-      TYPE(C_PTR)                                        :: acedata_ptr
+         INTEGER(C_INT), VALUE                              :: ntypec
+         CHARACTER(KIND=C_CHAR, LEN=1), DIMENSION(*)        :: symbolc
+         INTEGER(C_INT), VALUE                              :: nlen
+         CHARACTER(KIND=C_CHAR, LEN=1), DIMENSION(*)        :: cname
+         REAL(C_DOUBLE), DIMENSION(1:ntypec, 1:ntypec)      :: rcutc
+         TYPE(C_PTR)                                        :: acedata_ptr
 
       END SUBROUTINE AcePotInitialize
 ! **************************************************************************************************
@@ -88,7 +88,7 @@ MODULE ace_wrapper
 ! **************************************************************************************************
       SUBROUTINE AcePotFinalize(acedata_ptr) BIND(C, NAME="AcePotFinalize")
          USE ISO_C_BINDING, ONLY: C_PTR
-      TYPE(C_PTR)                                        :: acedata_ptr
+         TYPE(C_PTR)                                        :: acedata_ptr
 
       END SUBROUTINE AcePotFinalize
    END INTERFACE ace_interface

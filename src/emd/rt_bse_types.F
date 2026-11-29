@@ -1207,8 +1207,8 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'create_hartree_ri_3c'
 
       INTEGER :: col_local_offset, end_col_index, end_row_index, handle, i_blk_local, j_blk_local, &
-                 nblkcols_local, nblkrows_local, ncols_local, nrows_local, row_local_offset, &
-                 start_col_index, start_row_index
+         nblkcols_local, nblkrows_local, ncols_local, nrows_local, row_local_offset, &
+         start_col_index, start_row_index
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, local_blk_cols, &
                                                             local_blk_rows, row_blk_size
       REAL(kind=dp)                                      :: size_mb

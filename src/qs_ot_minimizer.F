@@ -3569,9 +3569,9 @@ CONTAINS
 !> \param weight metric weight of this component
 ! **************************************************************************************************
       SUBROUTINE add_component(x, gx, he, hx, weight)
-      TYPE(dbcsr_type), POINTER                          :: x, gx
-      TYPE(dbcsr_p_type), INTENT(IN)                     :: he(:), hx(:)
-      REAL(dp), INTENT(IN)                               :: weight
+         TYPE(dbcsr_type), POINTER                          :: x, gx
+         TYPE(dbcsr_p_type), INTENT(IN)                     :: he(:), hx(:)
+         REAL(dp), INTENT(IN)                               :: weight
 
          component = component + 1
          positions(component)%matrix => x
@@ -3833,13 +3833,13 @@ CONTAINS
 !> \param gnorm physical gradient product with the resulting positive direction
 ! **************************************************************************************************
       SUBROUTINE broyden_bound_occupation_response(history_index, gnorm)
-      INTEGER, INTENT(IN)                                :: history_index
-      REAL(KIND=dp), INTENT(INOUT)                       :: gnorm
+         INTEGER, INTENT(IN)                                :: history_index
+         REAL(KIND=dp), INTENT(INOUT)                       :: gnorm
 
-      INTEGER                                            :: ichannel
-      LOGICAL                                            :: valid_response
-      REAL(KIND=dp) :: g_dot_h0_g, h0_g_norm_sq, p_dot_h0, response_delta_norm_sq, &
-         response_norm_sq, response_scale, response_weight
+         INTEGER                                            :: ichannel
+         LOGICAL                                            :: valid_response
+         REAL(KIND=dp) :: g_dot_h0_g, h0_g_norm_sq, p_dot_h0, response_delta_norm_sq, &
+                          response_norm_sq, response_scale, response_weight
 
          CALL broyden_build_h0_current()
          CALL broyden_product_dot(broyden_gradient, 0, broyden_random, 0, g_dot_h0_g)
@@ -3914,7 +3914,7 @@ CONTAINS
 !> \brief Store the conventional positive OT H0 direction in the current product coordinate.
 ! **************************************************************************************************
       SUBROUTINE broyden_build_h0_current()
-      INTEGER                                            :: ichannel
+         INTEGER                                            :: ichannel
 
          DO ichannel = 1, nspin
             CALL ot_apply_channel_preconditioner(qs_ot_env(ichannel), &
@@ -3938,9 +3938,9 @@ CONTAINS
 !> \param history_index destination history slot
 ! **************************************************************************************************
       SUBROUTINE broyden_copy_current_to_history(history_index)
-      INTEGER, INTENT(IN)                                :: history_index
+         INTEGER, INTENT(IN)                                :: history_index
 
-      INTEGER                                            :: ichannel
+         INTEGER                                            :: ichannel
 
          DO ichannel = 1, nspin
             CALL dbcsr_copy(qs_ot_env(ichannel)%matrix_h_x(history_index)%matrix, &
@@ -3967,7 +3967,7 @@ CONTAINS
 !> \brief Fill the current product coordinate with a deterministic auxiliary vector.
 ! **************************************************************************************************
       SUBROUTINE broyden_randomize_current()
-      INTEGER                                            :: ichannel, icoef
+         INTEGER                                            :: ichannel, icoef
 
          DO ichannel = 1, nspin
             CALL dbcsr_init_random(qs_ot_env(ichannel)%matrix_x)
@@ -3994,7 +3994,7 @@ CONTAINS
 !> \brief Set all current product coordinates to zero.
 ! **************************************************************************************************
       SUBROUTINE broyden_set_current_zero()
-      INTEGER                                            :: ichannel
+         INTEGER                                            :: ichannel
 
          DO ichannel = 1, nspin
             CALL dbcsr_set(qs_ot_env(ichannel)%matrix_x, 0.0_dp)
@@ -4019,11 +4019,11 @@ CONTAINS
 !> \param beta_history scale of the stored coordinate
 ! **************************************************************************************************
       SUBROUTINE broyden_add_history(vector_kind, history_index, alpha_current, beta_history)
-      INTEGER, INTENT(IN)                                :: vector_kind, history_index
-      REAL(KIND=dp), INTENT(IN)                          :: alpha_current, beta_history
+         INTEGER, INTENT(IN)                                :: vector_kind, history_index
+         REAL(KIND=dp), INTENT(IN)                          :: alpha_current, beta_history
 
-      INTEGER                                            :: ichannel
-      TYPE(dbcsr_type), POINTER                          :: source
+         INTEGER                                            :: ichannel
+         TYPE(dbcsr_type), POINTER                          :: source
 
          DO ichannel = 1, nspin
             CALL broyden_matrix_pointer(vector_kind, history_index, ichannel, .FALSE., .FALSE., source)
@@ -4064,13 +4064,13 @@ CONTAINS
 !> \param value globally reduced scalar product
 ! **************************************************************************************************
       SUBROUTINE broyden_product_dot(kind_a, index_a, kind_b, index_b, value)
-      INTEGER, INTENT(IN)                                :: kind_a, index_a, kind_b, index_b
-      REAL(KIND=dp), INTENT(OUT)                         :: value
+         INTEGER, INTENT(IN)                                :: kind_a, index_a, kind_b, index_b
+         REAL(KIND=dp), INTENT(OUT)                         :: value
 
-      INTEGER                                            :: ichannel
-      REAL(KIND=dp)                                      :: dot_value
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: energy_a, energy_b
-      TYPE(dbcsr_type), POINTER                          :: matrix_a, matrix_b
+         INTEGER                                            :: ichannel
+         REAL(KIND=dp)                                      :: dot_value
+         REAL(KIND=dp), DIMENSION(:), POINTER               :: energy_a, energy_b
+         TYPE(dbcsr_type), POINTER                          :: matrix_a, matrix_b
 
          value = 0.0_dp
          DO ichannel = 1, nspin
@@ -4115,9 +4115,9 @@ CONTAINS
 !> \param matrix selected matrix
 ! **************************************************************************************************
       SUBROUTINE broyden_matrix_pointer(vector_kind, history_index, channel, imaginary, rotation, matrix)
-      INTEGER, INTENT(IN)                                :: vector_kind, history_index, channel
-      LOGICAL, INTENT(IN)                                :: imaginary, rotation
-      TYPE(dbcsr_type), POINTER                          :: matrix
+         INTEGER, INTENT(IN)                                :: vector_kind, history_index, channel
+         LOGICAL, INTENT(IN)                                :: imaginary, rotation
+         TYPE(dbcsr_type), POINTER                          :: matrix
 
          IF (imaginary) THEN
             CPASSERT(qs_ot_env(channel)%has_complex_kpoint_state)
@@ -4194,8 +4194,8 @@ CONTAINS
 !> \param energy selected energy vector
 ! **************************************************************************************************
       SUBROUTINE broyden_energy_pointer(vector_kind, history_index, channel, energy)
-      INTEGER, INTENT(IN)                                :: vector_kind, history_index, channel
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: energy
+         INTEGER, INTENT(IN)                                :: vector_kind, history_index, channel
+         REAL(KIND=dp), DIMENSION(:), POINTER               :: energy
 
          SELECT CASE (vector_kind)
          CASE (broyden_position)

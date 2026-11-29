@@ -1504,16 +1504,16 @@ CONTAINS
 !> \param qs_env ...
 ! **************************************************************************************************
       SUBROUTINE box_atoms(qs_env)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
+         TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      REAL(kind=dp), PARAMETER                           :: box_size_guess = 5.0_dp
+         REAL(kind=dp), PARAMETER                           :: box_size_guess = 5.0_dp
 
-      INTEGER                                            :: i, iatom, ibox, ii, jbox, kbox, natms
-      REAL(dp)                                           :: offset(3)
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: ratom
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+         INTEGER                                            :: i, iatom, ibox, ii, jbox, kbox, natms
+         REAL(dp)                                           :: offset(3)
+         REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: ratom
+         TYPE(cell_type), POINTER                           :: cell
+         TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+         TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
          CALL get_qs_env(qs_env=qs_env, &
                          qs_kind_set=qs_kind_set, &
@@ -1590,24 +1590,24 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE collocate_gauge(current_env, qs_env, rs_grid_x, rs_grid_y, rs_grid_z)
          !
-      TYPE(current_env_type)                             :: current_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(realspace_grid_type), INTENT(IN)              :: rs_grid_x, rs_grid_y, rs_grid_z
+         TYPE(current_env_type)                             :: current_env
+         TYPE(qs_environment_type), POINTER                 :: qs_env
+         TYPE(realspace_grid_type), INTENT(IN)              :: rs_grid_x, rs_grid_y, rs_grid_z
 
-      INTEGER                                            :: i, iatom, ibeg, ibox, iend, imax, imin, &
-                                                            j, jatom, jbox, jmax, jmin, k, kbox, &
-                                                            kmax, kmin, lb(3), lb_local(3), natms, &
-                                                            natms_local, ng(3)
-      REAL(KIND=dp)                                      :: ab, buf_tmp, dist, dr(3), &
-                                                            gauge_atom_radius, offset(3), pa, pb, &
-                                                            point(3), pra(3), r(3), res(3), summe, &
-                                                            tmp, x, y, z
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf, nrm_atms_pnt
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: atms_pnt, ratom
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: grid_x, grid_y, grid_z
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+         INTEGER                                            :: i, iatom, ibeg, ibox, iend, imax, imin, &
+                                                               j, jatom, jbox, jmax, jmin, k, kbox, &
+                                                               kmax, kmin, lb(3), lb_local(3), natms, &
+                                                               natms_local, ng(3)
+         REAL(KIND=dp)                                      :: ab, buf_tmp, dist, dr(3), &
+                                                               gauge_atom_radius, offset(3), pa, pb, &
+                                                               point(3), pra(3), r(3), res(3), summe, &
+                                                               tmp, x, y, z
+         REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf, nrm_atms_pnt
+         REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: atms_pnt, ratom
+         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: grid_x, grid_y, grid_z
+         TYPE(cell_type), POINTER                           :: cell
+         TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+         TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
 !
 
@@ -1751,24 +1751,24 @@ CONTAINS
 !> \param box ...
 ! **************************************************************************************************
       SUBROUTINE box_atoms_new(current_env, qs_env, box)
-      TYPE(current_env_type)                             :: current_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(box_type), DIMENSION(:, :, :), POINTER        :: box
+         TYPE(current_env_type)                             :: current_env
+         TYPE(qs_environment_type), POINTER                 :: qs_env
+         TYPE(box_type), DIMENSION(:, :, :), POINTER        :: box
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'box_atoms_new'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'box_atoms_new'
 
-      INTEGER                                            :: handle, i, iatom, ibeg, ibox, iend, &
-                                                            ifind, ii, imax, imin, j, jatom, jbox, &
-                                                            jmax, jmin, k, kbox, kmax, kmin, &
-                                                            natms, natms_local
-      REAL(dp)                                           :: gauge_atom_radius, offset(3), scale
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: ratom
-      REAL(dp), DIMENSION(:, :), POINTER                 :: r_ptr
-      REAL(kind=dp)                                      :: box_center(3), box_center_wrap(3), &
-                                                            box_size_guess, r(3)
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+         INTEGER                                            :: handle, i, iatom, ibeg, ibox, iend, &
+                                                               ifind, ii, imax, imin, j, jatom, jbox, &
+                                                               jmax, jmin, k, kbox, kmax, kmin, &
+                                                               natms, natms_local
+         REAL(dp)                                           :: gauge_atom_radius, offset(3), scale
+         REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: ratom
+         REAL(dp), DIMENSION(:, :), POINTER                 :: r_ptr
+         REAL(kind=dp)                                      :: box_center(3), box_center_wrap(3), &
+                                                               box_size_guess, r(3)
+         TYPE(cell_type), POINTER                           :: cell
+         TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+         TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
          CALL timeset(routineN, handle)
 
@@ -1987,29 +1987,29 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE collocate_gauge_new(current_env, qs_env, rs_grid_x, rs_grid_y, rs_grid_z, box)
          !
-      TYPE(current_env_type)                             :: current_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(realspace_grid_type), INTENT(IN)              :: rs_grid_x, rs_grid_y, rs_grid_z
-      TYPE(box_type), DIMENSION(:, :, :), POINTER        :: box
+         TYPE(current_env_type)                             :: current_env
+         TYPE(qs_environment_type), POINTER                 :: qs_env
+         TYPE(realspace_grid_type), INTENT(IN)              :: rs_grid_x, rs_grid_y, rs_grid_z
+         TYPE(box_type), DIMENSION(:, :, :), POINTER        :: box
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'collocate_gauge_new'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'collocate_gauge_new'
 
-      INTEGER :: box_end(3), box_start(3), delta_lb(3), grid_end(3), grid_start(3), handle, i, &
-         iatom, ib, ibox, j, jatom, jb, jbox, k, kb, kbox, lb(3), lb_local(3), natms, &
-         natms_local0, natms_local1, ng(3)
-      INTEGER(KIND=int_8)                                :: box_lower(3), box_upper(3), &
-                                                            grid_lower(3), grid_upper(3), npts(3)
-      REAL(dp), DIMENSION(:, :), POINTER                 :: r_ptr
-      REAL(KIND=dp)                                      :: ab, box_center(3), buf_tmp, dist, dr(3), &
-                                                            gauge_atom_radius, offset(3), pa, pb, &
-                                                            point(3), pra(3), r(3), res(3), summe, &
-                                                            tmp, x, y, z
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf, nrm_atms_pnt
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: atms_pnt, ratom
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: grid_x, grid_y, grid_z
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+         INTEGER :: box_end(3), box_start(3), delta_lb(3), grid_end(3), grid_start(3), handle, i, &
+                    iatom, ib, ibox, j, jatom, jb, jbox, k, kb, kbox, lb(3), lb_local(3), natms, &
+                    natms_local0, natms_local1, ng(3)
+         INTEGER(KIND=int_8)                                :: box_lower(3), box_upper(3), &
+                                                               grid_lower(3), grid_upper(3), npts(3)
+         REAL(dp), DIMENSION(:, :), POINTER                 :: r_ptr
+         REAL(KIND=dp)                                      :: ab, box_center(3), buf_tmp, dist, dr(3), &
+                                                               gauge_atom_radius, offset(3), pa, pb, &
+                                                               point(3), pra(3), r(3), res(3), summe, &
+                                                               tmp, x, y, z
+         REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf, nrm_atms_pnt
+         REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: atms_pnt, ratom
+         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: grid_x, grid_y, grid_z
+         TYPE(cell_type), POINTER                           :: cell
+         TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+         TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
          CALL timeset(routineN, handle)
 
@@ -2194,9 +2194,9 @@ CONTAINS
 !> \param box ...
 ! **************************************************************************************************
       SUBROUTINE deallocate_box(box)
-      TYPE(box_type), DIMENSION(:, :, :), POINTER        :: box
+         TYPE(box_type), DIMENSION(:, :, :), POINTER        :: box
 
-      INTEGER                                            :: i, j, k
+         INTEGER                                            :: i, j, k
 
          IF (ASSOCIATED(box)) THEN
             DO k = LBOUND(box, 3), UBOUND(box, 3)

@@ -65,14 +65,14 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION dbt_equal(tensor1, tensor2)
-      TYPE(dbt_type), INTENT(INOUT)          :: tensor1, tensor2
-      LOGICAL                                    :: dbt_equal
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor1, tensor2
+      LOGICAL                                            :: dbt_equal
 
-      TYPE(dbt_type)                         :: tensor2_tmp
-      TYPE(dbt_iterator_type)                :: iter
-      TYPE(block_nd)                             :: blk_data1, blk_data2
-      INTEGER, DIMENSION(ndims_tensor(tensor1)) :: blk_size, ind_nd
-      LOGICAL :: found
+      LOGICAL                                            :: found
+      TYPE(block_nd)                                     :: blk_data1, blk_data2
+      TYPE(dbt_iterator_type)                            :: iter
+      TYPE(dbt_type)                                     :: tensor2_tmp
+      INTEGER, DIMENSION(ndims_tensor(tensor1))          :: blk_size, ind_nd
 
       ! create a copy of tensor2 that has exact same data format as tensor1
       CALL dbt_create(tensor1, tensor2_tmp)
@@ -111,8 +111,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE FUNCTION blocks_equal(block1, block2)
-      TYPE(block_nd), INTENT(IN) :: block1, block2
-      LOGICAL                    :: blocks_equal
+      TYPE(block_nd), INTENT(IN)                         :: block1, block2
+      LOGICAL                                            :: blocks_equal
 
       blocks_equal = MAXVAL(ABS(block1%blk - block2%blk)) < 1.0E-12_dp
 
@@ -123,9 +123,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE FUNCTION factorial(n)
-      INTEGER, INTENT(IN) :: n
-      INTEGER             :: k
-      INTEGER             :: factorial
+      INTEGER, INTENT(IN)                                :: n
+      INTEGER                                            :: factorial
+
+      INTEGER                                            :: k
+
       factorial = PRODUCT([(k, k=1, n)])
    END FUNCTION factorial
 
@@ -154,7 +156,7 @@ CONTAINS
                t = pp(i)
                pp(i) = pp(j)
                pp(j) = t
-               call perm(i + 1)
+               CALL perm(i + 1)
                t = pp(i)
                pp(i) = pp(j)
                pp(j) = t
@@ -211,16 +213,16 @@ CONTAINS
 
       IF (io_unit > 0) THEN
          WRITE (io_unit, *)
-         WRITE (io_unit, '(A)') repeat("-", 80)
+         WRITE (io_unit, '(A)') REPEAT("-", 80)
          WRITE (io_unit, '(A,1X,I1)') "Testing matrix representations of tensor rank", ndims
-         WRITE (io_unit, '(A)') repeat("-", 80)
+         WRITE (io_unit, '(A)') REPEAT("-", 80)
          WRITE (io_unit, '(A)') "Block sizes:"
 
          #:for dim in range(1, maxdim+1)
             IF (ndims >= ${dim}$) THEN
                WRITE (io_unit, '(T4,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                DO iblk = 1, SIZE(blk_size_${dim}$)
-                  WRITE (io_unit, '(I2,1X)', advance='no') blk_size_${dim}$ (iblk)
+                  WRITE (io_unit, '(I2,1X)', advance='no') blk_size_${dim}$(iblk)
                END DO
                WRITE (io_unit, *)
             END IF
@@ -264,8 +266,8 @@ CONTAINS
             #:for dim in range(1, maxdim+1)
                IF (${dim}$ <= ndims) THEN
                   nblks = SIZE(blk_size_${dim}$)
-                  ALLOCATE (dist1_${dim}$ (nblks))
-                  ALLOCATE (dist2_${dim}$ (nblks))
+                  ALLOCATE (dist1_${dim}$(nblks))
+                  ALLOCATE (dist2_${dim}$(nblks))
                   CALL dbt_default_distvec(nblks, pdims(${dim}$), blk_size_${dim}$, dist1_${dim}$)
                   CALL dbt_default_distvec(nblks, pdims(${dim}$), blk_size_${dim}$, dist2_${dim}$)
                END IF
@@ -291,7 +293,7 @@ CONTAINS
                   IF (${dim}$ <= ndims) THEN
                      WRITE (io_unit, '(T7,A,1X)', advance='no') "Dist vec ${dim}$:"
                      DO idist = 1, SIZE(dist2_${dim}$)
-                        WRITE (io_unit, '(I2,1X)', advance='no') dist2_${dim}$ (idist)
+                        WRITE (io_unit, '(I2,1X)', advance='no') dist2_${dim}$(idist)
                      END DO
                      WRITE (io_unit, *)
                   END IF
@@ -302,7 +304,7 @@ CONTAINS
                   IF (${dim}$ <= ndims) THEN
                      WRITE (io_unit, '(T7,A,1X)', advance='no') "Dist vec ${dim}$:"
                      DO idist = 1, SIZE(dist2_${dim}$)
-                        WRITE (io_unit, '(I2,1X)', advance='no') dist1_${dim}$ (idist)
+                        WRITE (io_unit, '(I2,1X)', advance='no') dist1_${dim}$(idist)
                      END DO
                      WRITE (io_unit, *)
                   END IF
@@ -420,7 +422,7 @@ CONTAINS
 
       #:for dim in range(1, maxdim+1)
          IF (ndims_tensor(tensor) >= ${dim}$) THEN
-            ALLOCATE (my_blk_ind_${dim}$ (my_nblks_alloc))
+            ALLOCATE (my_blk_ind_${dim}$(my_nblks_alloc))
          END IF
       #:endfor
 
@@ -432,7 +434,7 @@ CONTAINS
             i = i + 1
             #:for dim in range(1, maxdim+1)
                IF (ndims_tensor(tensor) >= ${dim}$) THEN
-                  my_blk_ind_${dim}$ (i) = blk_ind_${dim}$ (ib)
+                  my_blk_ind_${dim}$(i) = blk_ind_${dim}$(ib)
                END IF
             #:endfor
          END IF
@@ -503,7 +505,7 @@ CONTAINS
                   #:endfor
                   arr_ind(:) = [${varlist("i", nmax=ndim)}$]
                   tens_ind(:) = arr_ind(:) + blk_offset(:) - 1
-                  blk_${ndim}$ (${arrlist("arr_ind", nmax=ndim)}$) = combine_tensor_index(tens_ind, tensor_size)
+                  blk_${ndim}$(${arrlist("arr_ind", nmax=ndim)}$) = combine_tensor_index(tens_ind, tensor_size)
                   #:for idim in range(ndim,0,-1)
                      END DO
                   #:endfor
@@ -547,7 +549,7 @@ CONTAINS
                      blk_start(idim) = blk_offset(idim)
                      blk_end(idim) = blk_offset(idim) + blk_size(idim) - 1
                   END DO
-                  array(${", ".join(["blk_start("+str(idim)+"):blk_end("+str(idim)+")" for idim in range(1, ndim + 1)])}$) = &
+                  array(${", ".join(["blk_start("+str(idim)+"):blk_end("+str(idim)+")" for idim in RANGE(1, ndim + 1)])}$) = &
                      block(${shape_colon(ndim)}$)
 
                   DEALLOCATE (block)
@@ -628,10 +630,10 @@ CONTAINS
 
             IF (io_unit > 0) THEN
                WRITE (io_unit, *)
-               WRITE (io_unit, '(A)') repeat("-", 80)
+               WRITE (io_unit, '(A)') REPEAT("-", 80)
                WRITE (io_unit, '(A,1X,A,1X,A,1X,A,1X,A,1X,A)') "Testing tensor contraction", &
                   TRIM(tensor_1%name), "x", TRIM(tensor_2%name), "=", TRIM(tensor_3%name)
-               WRITE (io_unit, '(A)') repeat("-", 80)
+               WRITE (io_unit, '(A)') REPEAT("-", 80)
             END IF
 
             IF (debug) THEN
@@ -705,8 +707,8 @@ CONTAINS
                         CALL dist_sparse_tensor_to_repl_dense_array(tensor_${i}$, array_${i}$_${ndim}$d_full)
                         CALL allocate_any(array_${i}$_${ndim}$d, shape_spec=SHAPE(array_${i}$_${ndim}$d_full))
                         array_${i}$_${ndim}$d = 0.0_dp
-         array_${i}$_${ndim}$d(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in range(1, ndim+1)])}$) = &
-         array_${i}$_${ndim}$d_full(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in range(1, ndim+1)])}$)
+         array_${i}$_${ndim}$d(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in RANGE(1, ndim+1)])}$) = &
+         array_${i}$_${ndim}$d_full(${", ".join(["bounds_t" + str(i) + "(1, " + str(idim) + "):bounds_t" + str(i) + "(2, " + str(idim) + ")" for idim in RANGE(1, ndim+1)])}$)
                      #:else
                         CALL dist_sparse_tensor_to_repl_dense_array(tensor_${i}$, array_${i}$_${ndim}$d)
                      #:endif
@@ -728,7 +730,7 @@ CONTAINS
             #:endfor
 
             #:for i in range(1,4)
-               ALLOCATE (order_t${i}$ (ndims_tensor(tensor_${i}$)))
+               ALLOCATE (order_t${i}$(ndims_tensor(tensor_${i}$)))
             #:endfor
 
             ASSOCIATE (map_t1_1 => notcontract_1, map_t1_2 => contract_1, &
@@ -736,7 +738,7 @@ CONTAINS
                        map_t3_1 => map_1, map_t3_2 => map_2)
 
                #:for i in range(1,4)
-                  order_t${i}$ (:) = dbt_inverse_order([map_t${i}$_1, map_t${i}$_2])
+                  order_t${i}$(:) = dbt_inverse_order([map_t${i}$_1, map_t${i}$_2])
 
                   SELECT CASE (ndims_tensor(tensor_${i}$))
                      #:for ndim in ndims
@@ -757,7 +759,7 @@ CONTAINS
                   #:endfor
                END SELECT
 
-               array_3_test_mm(:, :) = beta*array_3_test_mm(:, :) + alpha*MATMUL(array_1_mm, transpose(array_2_mm))
+               array_3_test_mm(:, :) = beta*array_3_test_mm(:, :) + alpha*MATMUL(array_1_mm, TRANSPOSE(array_2_mm))
 
             END ASSOCIATE
 

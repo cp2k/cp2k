@@ -738,8 +738,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_nn_compose_r_work(weights, in_val, out_val, pw_in, bo)
       REAL(kind=dp), DIMENSION(0:2, 0:2, 0:2)            :: weights
-      INTEGER, DIMENSION(2, 3)                           :: bo
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_in
+      INTEGER, DIMENSION(2, 3)                           :: bo
       REAL(kind=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
          2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(inout)  :: out_val
       REAL(kind=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &

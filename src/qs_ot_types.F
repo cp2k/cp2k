@@ -1365,8 +1365,8 @@ CONTAINS
 !> \param name DBCSR matrix name
 ! **************************************************************************************************
       SUBROUTINE allocate_complex_copy(matrix, template, name)
-      TYPE(dbcsr_type), POINTER                          :: matrix, template
-      CHARACTER(LEN=*), INTENT(IN)                       :: name
+         TYPE(dbcsr_type), POINTER                          :: matrix, template
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
 
          CALL dbcsr_init_p(matrix)
          CALL dbcsr_copy(matrix, template, name=name)

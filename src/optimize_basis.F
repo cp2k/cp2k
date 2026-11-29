@@ -178,8 +178,8 @@ CONTAINS
       CHARACTER(len=*), PARAMETER :: routineN = 'driver_para_opt_basis'
 
       INTEGER                                            :: handle, n_groups_created
-      TYPE(mp_comm_type)                                 :: opt_group
       INTEGER, DIMENSION(:), POINTER                     :: group_distribution_p
+      TYPE(mp_comm_type)                                 :: opt_group
       INTEGER, DIMENSION(0:para_env%num_pe-1), TARGET    :: group_distribution
 
       CALL timeset(routineN, handle)

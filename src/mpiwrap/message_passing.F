@@ -142,7 +142,7 @@ MODULE message_passing
    INTEGER, PARAMETER, PUBLIC :: mpi_character_size = 1
    INTEGER, PARAMETER, PUBLIC :: mpi_integer_size = 4
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'message_passing'
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'message_passing'
 
    ! internal reference counter used to debug communicator leaks
    INTEGER, PRIVATE, SAVE :: debug_comm_count
@@ -1014,7 +1014,7 @@ CONTAINS
 #endif
       END FUNCTION mp_${type}$_op_neq
 
-      ELEMENTAL #{if type=="comm"}#IMPURE #{endif}#SUBROUTINE mp_${type}$_type_set_handle(this, handle #{if type=="comm"}#, ndims#{endif}#)
+      ELEMENTAL #{IF TYPE=="comm"}#IMPURE #{endif}#SUBROUTINE mp_${type}$_type_set_handle(this, handle #{IF TYPE=="comm"}#, ndims#{endif}#)
       CLASS(mp_${type}$_type), INTENT(INOUT) :: this
       INTEGER, INTENT(IN) :: handle
       #:if type=="comm"
@@ -1135,14 +1135,14 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Abort if an MPI lifecycle operation is attempted from an OpenMP parallel region.
-!> \param routine_name name of the calling routine
+!> \param routineN name of the calling routine
 ! **************************************************************************************************
-      SUBROUTINE mp_assert_outside_parallel(routine_name)
-         CHARACTER(LEN=*), INTENT(IN)                     :: routine_name
+      SUBROUTINE mp_assert_outside_parallel(routineN)
+         CHARACTER(LEN=*), INTENT(IN)                     :: routineN
 
          IF (omp_in_parallel()) THEN
             CALL cp_abort(__LOCATION__, &
-                          TRIM(routine_name)//" must be called outside an OpenMP parallel region.")
+                          TRIM(routineN)//" must be called outside an OpenMP parallel region.")
          END IF
       END SUBROUTINE mp_assert_outside_parallel
 

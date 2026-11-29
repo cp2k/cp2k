@@ -79,9 +79,9 @@ CONTAINS
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env, para_env_sub
       INTEGER, INTENT(IN)                                :: color_sub
       TYPE(group_dist_d1_type), INTENT(INOUT)            :: gd_array
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: homo
-      INTEGER, INTENT(IN)                                :: nmo
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: Eigenval
+      INTEGER, INTENT(IN)                                :: nmo
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: homo
       TYPE(group_dist_d1_type), DIMENSION(SIZE(homo)), &
          INTENT(INOUT)                                   :: gd_B_virtual
       INTEGER, INTENT(IN)                                :: dimen_RI, unit_nr

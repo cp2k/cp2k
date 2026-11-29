@@ -604,7 +604,7 @@ CONTAINS
 !> \brief Deterministic complex trial block, independent of compiler random-number generators.
 ! **************************************************************************************************
       SUBROUTINE seed_vector()
-      INTEGER                                            :: k
+         INTEGER                                            :: k
 
          DO k = 1, n
             trial(k, 1) = CMPLX(SIN(REAL(k, dp)*REAL(seed + 1, dp)*1.4142135623730951_dp), &
@@ -616,7 +616,7 @@ CONTAINS
 !> \param accepted Whether a new basis vector was appended
 ! **************************************************************************************************
       SUBROUTINE append_vector(accepted)
-      LOGICAL, INTENT(OUT)                               :: accepted
+         LOGICAL, INTENT(OUT)                               :: accepted
 
          accepted = .FALSE.
          CALL operator_backend%apply(0, trial, strial, status)
@@ -651,13 +651,13 @@ CONTAINS
 !> \param status Return status
 ! **************************************************************************************************
       SUBROUTINE apply_q(block, image, status)
-      COMPLEX(dp), INTENT(IN)                            :: block(:, :)
-      COMPLEX(dp), INTENT(OUT)                           :: image(:, :)
-      INTEGER, INTENT(OUT)                               :: status
+         COMPLEX(dp), INTENT(IN)                            :: block(:, :)
+         COMPLEX(dp), INTENT(OUT)                           :: image(:, :)
+         INTEGER, INTENT(OUT)                               :: status
 
-      COMPLEX(dp), ALLOCATABLE                           :: ab(:, :), sb(:, :), second(:, :), &
-                                                            solved(:, :), ss(:, :)
-      INTEGER                                            :: nrhs, op
+         COMPLEX(dp), ALLOCATABLE                           :: ab(:, :), sb(:, :), second(:, :), &
+                                                               solved(:, :), ss(:, :)
+         INTEGER                                            :: nrhs, op
 
          nrhs = SIZE(block, 2)
          ALLOCATE (sb(n, nrhs), ab(n, nrhs), solved(n, nrhs), second(n, nrhs), ss(n, nrhs))

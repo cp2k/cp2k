@@ -206,14 +206,14 @@ CONTAINS
 !> \param initialize Reset output before accumulation
 ! **************************************************************************************************
       SUBROUTINE extract(component, factor, initialize)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: component
-      COMPLEX(dp), INTENT(IN)                            :: factor
-      LOGICAL, INTENT(IN)                                :: initialize
+         TYPE(dbcsr_type), INTENT(INOUT)                    :: component
+         COMPLEX(dp), INTENT(IN)                            :: factor
+         LOGICAL, INTENT(IN)                                :: initialize
 
-      INTEGER                                            :: c, col, i, j, row
-      LOGICAL                                            :: transposed
-      REAL(dp), POINTER                                  :: block(:, :)
-      TYPE(dbcsr_iterator_type)                          :: iterator
+         INTEGER                                            :: c, col, i, j, row
+         LOGICAL                                            :: transposed
+         REAL(dp), POINTER                                  :: block(:, :)
+         TYPE(dbcsr_iterator_type)                          :: iterator
 
          IF (initialize) blocks = 0.0_dp
          CALL dbcsr_iterator_start(iterator, component)

@@ -1342,10 +1342,10 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
       SUBROUTINE get_gauge()
-      INTEGER                                            :: iatom, ixyz, jatom
-      REAL(dp)                                           :: ab, pa, pb, point(3), pra(3), prb(3), &
-                                                            res, tmp
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: buf
+         INTEGER                                            :: iatom, ixyz, jatom
+         REAL(dp)                                           :: ab, pa, pb, point(3), pra(3), prb(3), &
+                                                               res, tmp
+         REAL(dp), ALLOCATABLE, DIMENSION(:)                :: buf
 
          ALLOCATE (buf(natm_gauge))
          DO ir = 1, nr

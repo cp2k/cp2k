@@ -127,8 +127,8 @@ CONTAINS
       INTEGER                                            :: end_mol, handle, ibox, iparticle, &
                                                             iprint, itype, jbox, nmol_types, &
                                                             source, start_mol
-      INTEGER, DIMENSION(:, :), POINTER                  :: nchains
       INTEGER, DIMENSION(:), POINTER                     :: mol_type, nunits, nunits_tot
+      INTEGER, DIMENSION(:, :), POINTER                  :: nchains
       INTEGER, DIMENSION(1:nboxes)                       :: diff
       LOGICAL                                            :: ionode, lbias, loverlap
       REAL(KIND=dp)                                      :: BETA, energies, rand, w

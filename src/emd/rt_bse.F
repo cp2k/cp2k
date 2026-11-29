@@ -1191,12 +1191,13 @@ CONTAINS
       TYPE(dbt_type)                                     :: screened_dbt, int_3c_dbt, work_dbt_3c_1, &
                                                             work_dbt_3c_2, work_dbt_2c
 
-      ! the timer keeps the interface name get_sigma, under which timing reports list this work
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sigma'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sigma_noenv'
 
       INTEGER                                            :: handle
       REAL(kind=dp)                                      :: prefactor
       TYPE(dbcsr_type)                                   :: sigma_dbcsr
+
+! the timer keeps the interface name get_sigma, under which timing reports list this work
 
 ! resulting self energy
 
@@ -1383,17 +1384,18 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_type)                                   :: rho_dbcsr, v_ao_dbcsr
 
-      ! the timer keeps the interface name get_hartree, under which timing reports list this work
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hartree'
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hartree_noenv'
 
       INTEGER :: col_offset, col_size, handle, i, i_n_RI, ind_1, ind_2, ind_i, j, j_blk, j_n_AO, &
-                 j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
-                 ri_offset, row_offset, row_size
+         j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
+         ri_offset, row_offset, row_size
       INTEGER, DIMENSION(:), POINTER                     :: local_blk_cols, local_blk_rows
       LOGICAL                                            :: found
       REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: Pvector, Qvector
       REAL(kind=dp), DIMENSION(:, :), POINTER            :: block_matrix
       TYPE(dbcsr_iterator_type)                          :: iterator_matrix
+
+! the timer keeps the interface name get_hartree, under which timing reports list this work
 
       MARK_USED(i_n_RI)
       MARK_USED(ri_offset)
