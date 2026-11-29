@@ -48,8 +48,8 @@
         LRRTBSE T
         TDA F
         &KERNEL BSE
-          SCREENING ALPHA
           ALPHA 0.25
+          SCREENING ALPHA
         &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
