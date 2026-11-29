@@ -270,6 +270,15 @@ CONTAINS
                                                             rtp_sec, subsys_sec
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Full RT-BSE: refuse TDA and an open shell
+      !   2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
+      !   3. Refuse the first-peak shift for an open shell
+      !   4. Refuse CUTOFF_RADIUS_W0 with periodic images
+      !   5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
+
+      ! 1. Full RT-BSE: refuse TDA and an open shell
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
       linearized = .FALSE.
       tda = .FALSE.
@@ -303,6 +312,7 @@ CONTAINS
          RETURN
       END IF
 
+      ! 2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
       efield_sec => section_vals_get_subs_vals(dft_sec, "EFIELD")
       CALL section_vals_get(efield_sec, explicit=efield)
       IF (efield) THEN
@@ -325,6 +335,7 @@ CONTAINS
                        "Linearized RT-BSE propagates from the electric delta kick only: set "// &
                        "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE T and APPLY_DELTA_PULSE_MAG F")
       END IF
+      ! 3. Refuse the first-peak shift for an open shell
       ! the shift takes its gap from one minimum and maximum over both spins
       CALL section_vals_val_get(rtp_sec, "RTBSE%TDA_SHIFT_TO_FIRST_PEAK", l_val=tda_shift)
       IF (tda .AND. tda_shift .AND. (uks .OR. roks)) THEN
@@ -332,6 +343,7 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK is not implemented for an "// &
                        "open-shell (UKS or ROKS) run, whose first-peak gap would mix the spin channels: set it to F")
       END IF
+      ! 4. Refuse CUTOFF_RADIUS_W0 with periodic images
       ! the W0 cut measures distances between grid-block centroids, which exist only without periodic images
       CALL section_vals_val_get(rtp_sec, "RTBSE%CUTOFF_RADIUS_W0", r_val=cutoff_radius_w0)
       CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL_RI", i_val=kernel_ri)
@@ -345,6 +357,7 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 requires a non-periodic cell: set "// &
                        "&CELL PERIODIC NONE, or remove CUTOFF_RADIUS_W0 to propagate with the uncut W0")
       END IF
+      ! 5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
       ! without RI_RS the static COHSEX keeps no W(omega=0), which AO-RI reads for the GW reference, RI-RS always
       CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%COHSEX%_SECTION_PARAMETERS_", i_val=cohsex)
       CALL section_vals_val_get(rtp_sec, "RTBSE%RTBSE_HAMILTONIAN", i_val=rtbse_ham)

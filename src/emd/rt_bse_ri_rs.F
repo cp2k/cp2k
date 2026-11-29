@@ -146,26 +146,38 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. RI-RS representation and the grid×grid topology
+      !   2. Bare interaction V^aux in the RI basis
+      !   3. W^aux = W^c(ω=0) + V^aux
+      !   4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
+      !   5. Print the occupancy and retained weight of the cut, and the build summary
+      !   6. Release the temporaries
+
       IF (rtbse_env%W0_grid_built) THEN
          CALL timestop(handle)
          RETURN
       END IF
 
+      ! 1. RI-RS representation and the grid×grid topology
       CALL ensure_ri_rs_representation(qs_env, rtbse_env%bs_env)
       t1 = m_walltime()
 
       CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
                                  blk_grid, dist_col_grid)
 
+      ! 2. Bare interaction V^aux in the RI basis
       ! M^-1(k=0) V^tr M^-1(k=0), in the AUTO_RI basis if AUTO_RI is active
       CALL build_ri_rs_bare_aux_interaction(qs_env, rtbse_env%bs_env%fm_Minv_Gamma, &
                                             rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
                                             rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
 
+      ! 3. W^aux = W^c(ω=0) + V^aux
       CALL dbcsr_create(matrix_W_aux, name="W_aux_rtbse", template=matrix_V_aux)
       CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
       CALL dbcsr_add(matrix_W_aux, matrix_V_aux, 1.0_dp, 1.0_dp)
 
+      ! 4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
       CALL dbcsr_create(rtbse_env%mat_W0_grid, "W0_grid_rtbse", dist_grid_grid, &
                         dbcsr_type_no_symmetry, blk_grid, blk_grid)
 
@@ -193,6 +205,7 @@ CONTAINS
 
       rtbse_env%W0_grid_built = .TRUE.
 
+      ! 5. Print the occupancy and retained weight of the cut, and the build summary
       IF (use_cutoff_w0) THEN
          ! Occupancy is a storage statistic with no magnitude, so pair it with the retained
          ! Frobenius weight -- the two together are the x-axis of a CUTOFF_RADIUS_W0 convergence
@@ -217,6 +230,7 @@ CONTAINS
          WRITE (rtbse_env%bs_env%unit_nr, '(A)') ' '
       END IF
 
+      ! 6. Release the temporaries
       CALL release_dbcsr_topology_and_matrices(dist=dist_grid_grid, mapped_dist=dist_col_grid, &
                                                m1=matrix_V_aux, m2=matrix_W_aux)
 
@@ -257,11 +271,20 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Δρ as an AO DBCSR matrix, filtered by EPS_FILTER_RHO
+      !   2. Project Δρ onto the grid, on the block pattern of W^0
+      !   3. Harvest the grid density n_l for the Hartree
+      !   4. Multiply element-wise by W^0
+      !   5. Project back to the AO basis and scale by the prefactor
+      !   6. Release the temporaries
+
       ! rt_bse_ri_rs_ensure_W0_grid builds W^0 during initialization, before any SEX call
       IF (.NOT. rtbse_env%W0_grid_built) THEN
          CPABORT("RI-RS SEX: the W0 grid kernel is not built; please report")
       END IF
 
+      ! 1. Δρ as an AO DBCSR matrix, filtered by EPS_FILTER_RHO
       ! Only the AO×AO topology is built here; ρ^grid takes its grid×grid one from W^0's template.
       CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
                                  dist_row_ao)
@@ -275,6 +298,7 @@ CONTAINS
          CALL dbcsr_filter(matrix_rho_AO, rtbse_env%eps_filter_rho)
       END IF
 
+      ! 2. Project Δρ onto the grid, on the block pattern of W^0
       ! ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν   (the SEX-intrinsic grid×grid transient),
       ! built directly into W^0's block pattern. Exact: the Hadamard below zeroes every block
       ! without a W^0 partner anyway, so restricting the multiply drops only computed zeros.
@@ -288,6 +312,7 @@ CONTAINS
       CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
                               matrix_rho_grid, 0.0_dp, retain_sparsity=.TRUE.)
 
+      ! 3. Harvest the grid density n_l for the Hartree
       ! Harvest n_l = diag(ρ^grid) BEFORE the in-place Hadamard destroys it; the Hartree reuses it
       ! (compute_hartree_ri_rs_from_diag_complex) instead of rebuilding φρφ^T. Bare accumulate (caller
       ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and the consumer
@@ -302,10 +327,12 @@ CONTAINS
          DEALLOCATE (diag_local)
       END IF
 
+      ! 4. Multiply element-wise by W^0
       ! ρ^grid_ll' <- ρ^grid_ll' * W^0_ll'   (in place; blocks without a W^0 partner zeroed)
       CALL hadamard_product_inplace(matrix_rho_grid, rtbse_env%mat_W0_grid, &
                                     1.0_dp)
 
+      ! 5. Project back to the AO basis and scale by the prefactor
       ! Σ_µν = sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
       CALL dbcsr_create(matrix_Sigma_AO, template=matrix_rho_AO)
       ! Unfiltered for self-adjointness, as the forward projection above.
@@ -315,6 +342,7 @@ CONTAINS
       CALL dbcsr_scale(matrix_Sigma_AO, prefactor)
       CALL copy_dbcsr_to_fm(matrix_Sigma_AO, sigma_AO_fm)
 
+      ! 6. Release the temporaries
       CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
                                                m1=matrix_rho_AO, m2=matrix_Sigma_AO)
       CALL release_dbcsr_topology_and_matrices(m1=matrix_rho_grid)
@@ -645,6 +673,12 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Block offsets into the replicated vectors
+      !   2. Accumulate the products of the local blocks, transposed if asked
+      !   3. Sum over the ranks
+
+      ! 1. Block offsets into the replicated vectors
       my_trans = .FALSE.
       IF (PRESENT(transposed)) my_trans = transposed
 
@@ -662,6 +696,7 @@ CONTAINS
          col_offset(i_col + 1) = col_offset(i_col) + col_blk_size(i_col)
       END DO
 
+      ! 2. Accumulate the products of the local blocks, transposed if asked
       vec_out(:) = 0.0_dp
 
       CALL dbcsr_iterator_start(iter, matrix)
@@ -687,6 +722,7 @@ CONTAINS
       END DO
       CALL dbcsr_iterator_stop(iter)
 
+      ! 3. Sum over the ranks
       DEALLOCATE (row_offset, col_offset)
 
       CALL para_env%sum(vec_out)

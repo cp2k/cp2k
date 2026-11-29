@@ -136,6 +136,17 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Check the restart files, run the SCF and create rtbse_env
+      !   2. Fix the frequency window, the time step and the traces, and print the header
+      !   3. Set up C_active, the moments, the overlap and ρ^0, and load a restart density
+      !   4. Set up the single-particle Hamiltonian, check it against a restart, set up the kernels
+      !   5. Run the Liouvillian eigenvalue diagnostic, if requested
+      !   6. Write the t = 0 field and moments and apply the delta kick
+      !   7. Propagate: an RK4 step, then the output and restart files of that step
+      !   8. Fourier transform the traces and release rtbse_env
+
+      ! 1. Check the restart files, run the SCF and create rtbse_env
       CALL cite_reference(Marek2025)
       CALL cite_reference(Graml2026b)
 
@@ -154,6 +165,7 @@ CONTAINS
       ! Allocate all persistant storage and read input that does not need further processing
       CALL create_rtbse_env(rtbse_env, force_env, linearized=.TRUE.)
 
+      ! 2. Fix the frequency window, the time step and the traces, and print the header
       ! Restart phase 1a: read sim_start + the original run's dt (from the trace header) BEFORE
       ! AUTO_TIMESTEP, so the continuation inherits that dt instead of a window-dependent one.
       IF (restart_found) THEN
@@ -176,6 +188,7 @@ CONTAINS
 
       CALL print_linrtbse_header_info(rtbse_env)
 
+      ! 3. Set up C_active, the moments, the overlap and ρ^0, and load a restart density
       ! Build the truncated MO coefficient slabs C_active(:, first_active_mo..last_active_mo)
       ! used by all AO<->MO transforms in the linearized path.
       CALL populate_C_active(rtbse_env)
@@ -202,6 +215,7 @@ CONTAINS
             CALL rotate_rho_phase(rtbse_env, rtbse_env%rho(i), i, -rtbse_env%omega_shift*t_start)
          END DO
       END IF
+      ! 4. Set up the single-particle Hamiltonian, check it against a restart, set up the kernels
       !  - calculates/populates the G0W0/KS Hamiltonian, respectively
       CALL initialize_singleparticle_hamiltonian(rtbse_env)
       ! Restart Hamiltonian-consistency heads-up: the stored active eigenvalues against this run's
@@ -211,12 +225,14 @@ CONTAINS
       !  - sets up the screened-exchange kernel
       CALL initialize_sex_selfenergy(rtbse_env)
 
+      ! 5. Run the Liouvillian eigenvalue diagnostic, if requested
       ! Liouvillian eigenvalue diagnostic (one-shot at init, TDA or ABBA).
       ! Detached from the propagator; safe to call once the kernels are set up.
       IF (rtbse_env%diagnose_liouvillian_eig) THEN
          CALL diagnose_liouvillian_eigenvalues(rtbse_env)
       END IF
 
+      ! 6. Write the t = 0 field and moments and apply the delta kick
       ! Setup the time based on the starting step
       ! dt equals the continued run's: enforced before the SCF, or inherited under AUTO_TIMESTEP
       rtbse_env%sim_time = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
@@ -233,6 +249,7 @@ CONTAINS
          CALL apply_delta_pulse_mo(rtbse_env)
       END IF
 
+      ! 7. Propagate: an RK4 step, then the output and restart files of that step
       ! ********************** Start the time loop **********************
       ! NOTE : Time-loop starts at index sim_start = 0, unless restarted or configured otherwise
       DO i = rtbse_env%sim_start, rtbse_env%sim_nsteps - 1
@@ -269,7 +286,7 @@ CONTAINS
 
       CALL cp_rm_iter_level(logger, "MD")
 
-      ! Carry out the FT
+      ! 8. Fourier transform the traces and release rtbse_env
       CALL print_ft(rtbse_env%rtp_section, &
                     rtbse_env%moments_trace, &
                     rtbse_env%time_trace, &
@@ -305,6 +322,12 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Ω_max, the full width of the active window over all spins
+      !   2. TDA first-peak shift: the occupied and virtual ranges of the active OV pairs
+      !   3. No shift on an empty, inverted or roundoff-flat window; else Ω_0 = eps_min_ai, Ω_max = Δ
+
+      ! 1. Ω_max, the full width of the active window over all spins
       i_first = rtbse_env%first_active_mo
       i_last = rtbse_env%last_active_mo
 
@@ -318,6 +341,7 @@ CONTAINS
       END DO
       omega_max = eps_window_max - eps_window_min
 
+      ! 2. TDA first-peak shift: the occupied and virtual ranges of the active OV pairs
       ! First-peak shift (TDA only): set Ω_0 = eps_min_ai so the lowest
       ! active OV mode oscillates at zero frequency in the rotating frame
       ! (RK4-exact for peak 1). omega_max is the full active OV width
@@ -344,6 +368,7 @@ CONTAINS
             END IF
          END DO
 
+         ! 3. No shift on an empty, inverted or roundoff-flat window; else Ω_0 = eps_min_ai, Ω_max = Δ
          IF (eps_occ_max <= -HUGE(0.0_dp) .OR. eps_virt_min >= HUGE(0.0_dp)) THEN
             CALL cp_warn(__LOCATION__, &
                          "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK: the active MO window holds "// &
@@ -411,6 +436,13 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. t* = 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
+      !   2. AUTO_TIMESTEP: the window STEPS*TIMESTEP and the grace factor g, 1 in TDA and 4 in ABBA
+      !   3. Continuation: inherit the stored dt and rescale STEPS to the window
+      !   4. Fresh run: the largest dt ≤ t*/g that tiles the window
+
+      ! 1. t* = 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
       IF (rtbse_env%omega_max > 0.0_dp) THEN
          ! t* = 2√2 / Ω_max  (a.u.; imaginary-axis RK4 bound |R(iy)| ≤ 1 at y = 2√2)
          rtbse_env%maximum_timestep = 2.0_dp*SQRT(2.0_dp)/rtbse_env%omega_max
@@ -426,6 +458,7 @@ CONTAINS
                        "Linearized RT-BSE needs a positive MOTION%MD%TIMESTEP")
       END IF
 
+      ! 2. AUTO_TIMESTEP: the window STEPS*TIMESTEP and the grace factor g, 1 in TDA and 4 in ABBA
       n_steps_old = MAX(0, rtbse_env%sim_nsteps)
 
       IF (rtbse_env%auto_timestep) THEN
@@ -438,6 +471,7 @@ CONTAINS
          END IF
          IF (rtbse_env%dft_control%rtp_control%initial_wfn == use_rt_restart .AND. &
              rtbse_env%sim_dt_restart > 0.0_dp) THEN
+            ! 3. Continuation: inherit the stored dt and rescale STEPS to the window
             ! Continuation: dt is frozen in the trace, so inherit it and only rescale the step count
             ! to the requested window. Recomputing dt from the (longer) window would desync the trace
             ! time-grid.
@@ -459,6 +493,7 @@ CONTAINS
                             "recomputed Hamiltonian lowered.")
             END IF
          ELSE
+            ! 4. Fresh run: the largest dt ≤ t*/g that tiles the window
             n_steps_new = MAX(1, CEILING(total_time/(rtbse_env%maximum_timestep/grace_factor)))
             rtbse_env%sim_dt = total_time/REAL(n_steps_new, dp)
             rtbse_env%sim_nsteps = n_steps_new
@@ -486,6 +521,14 @@ CONTAINS
                                                             nyquist_frequency, total_time
       REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
 
+      ! Steps:
+      !   1. Propagation window, FFT resolution and Nyquist frequency
+      !   2. Banner, delta pulse and TDA settings
+      !   3. Time step, propagation time and frequency limits
+      !   4. Single-particle eigenvalues the propagation uses
+      !   5. Active MO window and its KS and QP edges
+
+      ! 1. Propagation window, FFT resolution and Nyquist frequency
       n_steps = MAX(0, rtbse_env%sim_nsteps)
       total_time = REAL(n_steps, dp)*rtbse_env%sim_dt
       fft_resolution = 0.0_dp
@@ -494,6 +537,7 @@ CONTAINS
       IF (rtbse_env%sim_dt > 0.0_dp) nyquist_frequency = twopi/(2.0_dp*rtbse_env%sim_dt)
 
       IF (rtbse_env%unit_nr > 0) THEN
+         ! 2. Banner, delta pulse and TDA settings
          WRITE (rtbse_env%unit_nr, *) ''
          WRITE (rtbse_env%unit_nr, '(A)') ' /-----------------------------------------------'// &
             '------------------------------\'
@@ -523,6 +567,7 @@ CONTAINS
 
          WRITE (rtbse_env%unit_nr, '(A)') ''
 
+         ! 3. Time step, propagation time and frequency limits
          WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Estimated maximum timestep within stability region [as]:', &
             rtbse_env%maximum_timestep*seconds*1e18_dp
          WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Applied timestep [as]:', &
@@ -537,6 +582,7 @@ CONTAINS
          WRITE (rtbse_env%unit_nr, '(A,T65,F16.6)') ' Estimated maximum oscillation frequency (gap-based) [eV]:', &
             rtbse_env%omega_max*evolt
 
+         ! 4. Single-particle eigenvalues the propagation uses
          ! Which single-particle eigenvalues the propagation uses. bs_env%eigenval_GW carries the
          ! result of the highest GW flavour requested.
          IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
@@ -552,6 +598,7 @@ CONTAINS
                ' Single-particle eigenvalues used in RT-BSE:', '    KS'
          END IF
 
+         ! 5. Active MO window and its KS and QP edges
          ! Active MO window (energy-cutoff truncation) for linearized RT-BSE
          IF (rtbse_env%rtbse_energy_cutoff_occ > 0.0_dp) THEN
             WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') ' Active-window occupied energy cutoff [eV]:', &
@@ -641,6 +688,14 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments_dbcsr_p
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. AO scratch and three moment matrices on the overlap's sparsity
+      !   2. r_mn at the moment reference point, into moments
+      !   3. r_mn at the origin, into moments_field, the operator of the kick
+      !   4. Release the AO moment matrices
+
+      ! 1. AO scratch and three moment matrices on the overlap's sparsity
       ! Get pointers to parameters from qs_env
       CALL get_qs_env(rtbse_env%qs_env, matrix_s=matrix_s)
 
@@ -659,7 +714,7 @@ CONTAINS
          ! Create the matrix storage - matrix copies the structure of overlap matrix
          CALL dbcsr_copy(moments_dbcsr_p(k)%matrix, matrix_s(1)%matrix)
       END DO
-      ! Run the moment calculation
+      ! 2. r_mn at the moment reference point, into moments
       rpoint(:) = 0.0_dp
       CALL get_reference_point(rpoint, qs_env=rtbse_env%qs_env, &
                                reference=rtbse_env%moment_ref_type, ref_point=rtbse_env%user_moment_ref_point)
@@ -671,6 +726,7 @@ CONTAINS
             CALL transform_ao_to_mo_covariant_fm(rtbse_env, tmp_ao, rtbse_env%moments(k, ispin), ispin)
          END DO
       END DO
+      ! 3. r_mn at the origin, into moments_field, the operator of the kick
       ! moments_field, referenced to the origin, is the dipole operator the delta kick applies
       ! Now, repeat without reference point to get the moments for field
       CALL get_reference_point(rpoint, qs_env=rtbse_env%qs_env, &
@@ -683,7 +739,7 @@ CONTAINS
          END DO
       END DO
 
-      ! Now can deallocate dbcsr matrices
+      ! 4. Release the AO moment matrices
       DO k = 1, 3
          CALL dbcsr_release(moments_dbcsr_p(k)%matrix)
          DEALLOCATE (moments_dbcsr_p(k)%matrix)
@@ -902,6 +958,12 @@ CONTAINS
       INTEGER                                            :: handle, i
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Start the result at ρ_end = ρ_start
+      !   2. Stages k_1 to k_4, each accumulated into ρ_end
+      !   3. Advance the step and the time
+
       ! RK4 follows the typical scheme
       ! d/dt ρ = f(t, ρ)
       ! f(t,ρ) = -i L(ρ), L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ]
@@ -913,6 +975,7 @@ CONTAINS
       ! ρ_end = ρ_start + dt/6 * (k_1 + 2*k_2 + 2*k_3 + k_4)
       ! The kernels K depend on the stage density, so each evaluation of f rebuilds them.
 
+      ! 1. Start the result at ρ_end = ρ_start
       ! Spin loop is INNER to each RK4 stage (inside do_rk4_stage): cross-spin-coupled kernels (Hartree in
       ! open shell) need every spin's stage density before any spin advances. rk4_coefficients(i) holds
       ! spin i's CURRENT-stage k (indexed by spin, not stage - see its allocation in create_mo_workspaces),
@@ -920,6 +983,7 @@ CONTAINS
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_to_cfm(rho_start(i), rho_end(i))
       END DO
+      ! 2. Stages k_1 to k_4, each accumulated into ρ_end
       ! Each stage: do_rk4_stage evaluates k = f(stage density) for all spins, accumulates
       ! rho_end += result_weight*dt*k (Butcher b = 1/6, 1/3, 1/3, 1/6) and forms the next stage density
       ! rho_workspace = rho_start + advance_weight*dt*k (node c = 1/2, 1/2, 1; omitted on k_4, which only
@@ -937,6 +1001,7 @@ CONTAINS
       CALL do_rk4_stage(rtbse_env, rtbse_env%rho_workspace, rho_start, rho_end, &
                         result_weight=1.0_dp/6.0_dp)
 
+      ! 3. Advance the step and the time
       ! Update bookkeeping to the next timestep similar to logic of etrs_scf_loop
       rtbse_env%sim_step = rtbse_env%sim_step + 1
       rtbse_env%sim_time = rtbse_env%sim_time + rtbse_env%sim_dt
@@ -1082,23 +1147,32 @@ CONTAINS
       LOGICAL                                            :: use_hartree, use_sex
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. RI-RS with SEX on: V^H from the grid density SEX harvested
+      !   2. Otherwise: ρ^total_µν = sum_σ ρ_σ,µν
+      !   3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
+
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
       ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
       ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
       ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
       IF (use_hartree) THEN
+         ! 1. RI-RS with SEX on: V^H from the grid density SEX harvested
          IF (rtbse_env%rirs_kernel .AND. use_sex) THEN
             ! V^H_λσ = sum_l φ_λ(r_l) v_l φ_σ(r_l), v_l = sum_l' V_ll' (n^re_l' + i n^im_l');
             ! hartree_diag_im (n^im) is allocated for TDA only, so ABBA passes an absent n_im
             CALL compute_hartree_ri_rs_from_diag_complex(rtbse_env, rtbse_env%hartree_diag_re, &
                                                          rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
          ELSE
+            ! 2. Otherwise: ρ^total_µν = sum_σ ρ_σ,µν
             CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
             DO ispin = 1, rtbse_env%n_spin
                CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_total_ao_scratch, &
                                          CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_ao_scratch(ispin))
             END DO
+            ! 3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
             IF (rtbse_env%rirs_kernel) THEN
                IF (rtbse_env%tda_active) THEN
                   CALL compute_hartree_ri_rs_complex(rtbse_env, rtbse_env%rho_total_ao_scratch, &
@@ -1164,13 +1238,21 @@ CONTAINS
       LOGICAL                                            :: use_hartree, use_sex
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Per-spin SEX and the shared cross-spin bare Hartree of the masked input
+      !   2. Per spin: l_drho_mn = (ε_m - ε_n) drho_mn
+      !   3. Per spin: the AO kernel K_µν = Σ^SEX_µν + g V^H_µν
+      !   4. Per spin: K in the MO basis, read out with (f_n - f_m), added to l_drho
+
       use_hartree = .NOT. rtbse_env%debug_disable_hartree
       use_sex = .NOT. rtbse_env%debug_disable_sex
 
-      ! Per-spin SEX and the shared cross-spin bare Hartree of the masked input
+      ! 1. Per-spin SEX and the shared cross-spin bare Hartree of the masked input
       CALL build_shared_sex(rtbse_env, drho)
       CALL build_shared_hartree(rtbse_env)
       DO ispin = 1, rtbse_env%n_spin
+         ! 2. Per spin: l_drho_mn = (ε_m - ε_n) drho_mn
          ! (ε_m - ε_n) drho_mn element-wise: H^0 is diagonal, l_drho and drho share one layout
          CALL cp_cfm_get_info(matrix=l_drho(ispin), nrow_local=nrow_local, ncol_local=ncol_local, &
                               row_indices=row_indices, col_indices=col_indices)
@@ -1183,6 +1265,7 @@ CONTAINS
                   drho(ispin)%local_data(i_local, j_local)
             END DO
          END DO
+         ! 3. Per spin: the AO kernel K_µν = Σ^SEX_µν + g V^H_µν
          ! K_µν = Σ^SEX_µν + g V^H_µν, summed in AO before one transform; g applied here only
          IF (use_sex) THEN
             CALL cp_cfm_to_cfm(rtbse_env%sigma_SEX_ao(ispin), rtbse_env%kernel_ao)
@@ -1194,6 +1277,7 @@ CONTAINS
                                       CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), &
                                       rtbse_env%hartree_total_ao)
          END IF
+         ! 4. Per spin: K in the MO basis, read out with (f_n - f_m), added to l_drho
          ! K_mn = sum_µν C_µm K_µν C_νn, then (f_n - f_m) K_mn, which zeros OO/VV
          CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%kernel_ao, &
                                                rtbse_env%ham_workspace(1), ispin)
@@ -1272,6 +1356,15 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Probe values: e_ia in TDA, P and Q in ABBA
+      !   2. Loop over the OV pairs (j, b) of each spin and over the probes
+      !   3. Set the probe density, Hermitian in ABBA
+      !   4. Apply the Liouvillian to the probe
+      !   5. Scatter M = -L into column k_col of A, A+B or A-B
+      !   6. Release the layout and check the assembled blocks
+
+      ! 1. Probe values: e_ia in TDA, P and Q in ABBA
       ! OV element of each probe; the VO element of an ABBA probe is its conjugate, so P and Q are Hermitian
       probe_ov = [CMPLX(1.0_dp, 0.0_dp, kind=dp), CMPLX(0.0_dp, 1.0_dp, kind=dp)]
       IF (rtbse_env%tda_active) THEN
@@ -1280,6 +1373,7 @@ CONTAINS
          n_probes = 2
       END IF
 
+      ! 2. Loop over the OV pairs (j, b) of each spin and over the probes
       CALL get_ov_layout(rtbse_env, n_act_occ, n_act_virt, n_ov, off, n_ov_joint)
       DO sigma_probe = 1, rtbse_env%n_spin
          DO b = rtbse_env%n_occ(sigma_probe) + 1, rtbse_env%last_active_mo
@@ -1289,6 +1383,7 @@ CONTAINS
                k_col = off(sigma_probe) + k_local
 
                DO i_probe = 1, n_probes
+                  ! 3. Set the probe density, Hermitian in ABBA
                   DO sigma_out = 1, rtbse_env%n_spin
                      CALL cp_cfm_set_all(rtbse_env%drho_probe(sigma_out), CMPLX(0.0_dp, 0.0_dp, kind=dp))
                   END DO
@@ -1301,9 +1396,11 @@ CONTAINS
                                              j - rtbse_env%first_active_mo + 1, CONJG(probe_ov(i_probe)))
                   END IF
 
+                  ! 4. Apply the Liouvillian to the probe
                   ! TDA: pure OV probe, non-Hermitian, readout completes VO; ABBA: Hermitian OV+VO probe
                   CALL apply_liouvillian(rtbse_env, rtbse_env%drho_probe, eps, rtbse_env%L_drho)
 
+                  ! 5. Scatter M = -L into column k_col of A, A+B or A-B
                   DO sigma_out = 1, rtbse_env%n_spin
                      ! M = -L, and -i M for Q, whose readout is i(A-B): together -conj(probe_ov) L
                      CALL cp_cfm_scale(-CONJG(probe_ov(i_probe)), rtbse_env%L_drho(sigma_out))
@@ -1330,6 +1427,7 @@ CONTAINS
             END DO
          END DO
       END DO
+      ! 6. Release the layout and check the assembled blocks
       DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
 
       IF (rtbse_env%tda_active) THEN
@@ -1464,8 +1562,18 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Unshifted reference energies and the joint OV layout
+      !   2. Print the diagnostic header and open the .dat file
+      !   3. Create the target blocks
+      !   4. Assemble A (TDA) or A+B and A-B (ABBA)
+      !   5. Diagonalize A directly, or the ABBA problem by its Cholesky reduction
+      !   6. Print the spectrum and release the blocks
+
       logger => cp_get_default_logger()
 
+      ! 1. Unshifted reference energies and the joint OV layout
       ! Unshifted reference eigenvalues, never the rotating-frame eps_active: 1:1 to bse_full_diag.F
       ALLOCATE (eps_reference(rtbse_env%mo_active, rtbse_env%n_spin))
       DO ispin = 1, rtbse_env%n_spin
@@ -1480,6 +1588,7 @@ CONTAINS
          mode_label = 'ABBA'
       END IF
 
+      ! 2. Print the diagnostic header and open the .dat file
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| ----- '//TRIM(mode_label)//' Liouvillian diagnostic -----'
          WRITE (rtbse_env%unit_nr, '(A,I0,A,I0)') &
@@ -1504,6 +1613,7 @@ CONTAINS
          END IF
       END IF
 
+      ! 3. Create the target blocks
       ! eigvecs_pairs receives the eigenvectors and the symmetry residuals of both modes
       CALL cp_cfm_create(rtbse_env%eigvecs_pairs, rtbse_env%fm_struct_ov_pairs)
       CALL cp_cfm_set_all(rtbse_env%eigvecs_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
@@ -1517,9 +1627,11 @@ CONTAINS
          CALL cp_cfm_set_all(rtbse_env%ApB_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
       END IF
 
+      ! 4. Assemble A (TDA) or A+B and A-B (ABBA)
       ! Block-level transfers keep the assembly at O(N_OV_joint) collective operations
       CALL assemble_abba_blocks(rtbse_env, eps_reference)
 
+      ! 5. Diagonalize A directly, or the ABBA problem by its Cholesky reduction
       IF (rtbse_env%tda_active) THEN
          ! A z_n = Ω_n z_n; cp_cfm_heevd returns ascending real eigenvalues
          CALL cp_cfm_heevd(rtbse_env%L_pairs, rtbse_env%eigvecs_pairs, &
@@ -1530,6 +1642,7 @@ CONTAINS
          CALL cp_cfm_release(rtbse_env%AmB_scratch)
          CALL cp_cfm_release(rtbse_env%ApB_scratch)
       END IF
+      ! 6. Print the spectrum and release the blocks
       CALL print_liouvillian_spectrum(rtbse_env, eig_unit, n_ov_joint)
 
       CALL cp_print_key_finished_output(eig_unit, logger, rtbse_env%eig_section)
@@ -1569,6 +1682,13 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Cholesky factor U of A-B; refuse an A-B that is not positive definite
+      !   2. Print the upper bound min_I |U_II|^2
+      !   3. Reduce A+B with U, in place
+      !   4. Diagonalize C; refuse a negative Ω_n^2; Ω_n = sqrt(Ω_n^2)
+
+      ! 1. Cholesky factor U of A-B; refuse an A-B that is not positive definite
       ! A-B = U^H U; the factorization fails when A-B is not positive definite
       CALL cp_cfm_cholesky_decompose(rtbse_env%AmB_scratch, info_out=chol_info)
       IF (chol_info /= 0) THEN
@@ -1581,6 +1701,7 @@ CONTAINS
                        "which does not use B")
       END IF
 
+      ! 2. Print the upper bound min_I |U_II|^2
       ! Each |U_II|^2 is a Schur complement of A-B, so min_I |U_II|^2 >= smallest eigenvalue of A-B
       ALLOCATE (chol_pivot(n_ov_joint))
       CALL cp_cfm_get_diag(rtbse_env%AmB_scratch, chol_pivot)
@@ -1591,6 +1712,7 @@ CONTAINS
       END IF
       DEALLOCATE (chol_pivot)
 
+      ! 3. Reduce A+B with U, in place
       ! In place on ApB_scratch: T_IL = sum_K U_IK (A+B)_KL, then C_IJ = sum_L T_IL conj(U_JL)
       ! uplo 'U': the multiplies read only U, not the A-B left in the strict lower part
       CALL cp_cfm_triangular_multiply(rtbse_env%AmB_scratch, rtbse_env%ApB_scratch, side='L', &
@@ -1598,6 +1720,7 @@ CONTAINS
       CALL cp_cfm_triangular_multiply(rtbse_env%AmB_scratch, rtbse_env%ApB_scratch, side='R', &
                                       transa_tr='C', uplo_tr='U')
 
+      ! 4. Diagonalize C; refuse a negative Ω_n^2; Ω_n = sqrt(Ω_n^2)
       ! C z_n = Ω_n^2 z_n, ascending; a negative Ω_n^2 means A+B is not positive definite
       CALL cp_cfm_heevd(rtbse_env%ApB_scratch, rtbse_env%eigvecs_pairs, &
                         rtbse_env%eigenvalues_liouvillian)

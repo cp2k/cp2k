@@ -283,6 +283,11 @@ CONTAINS
       file_labels(4) = "_SPIN_B_IM.dat"
       logger => cp_get_default_logger()
 
+      ! Steps:
+      !   1. Linearized: write the active-MO ρ as it is
+      !   2. Full RT-BSE: transform ρ to the MO basis and write it per spin
+
+      ! 1. Linearized: write the active-MO ρ as it is
       ! In the linearized RT-BSE active-MO path, rho is already in the MO basis
       ! restricted to the active window (sized mo_active x mo_active).  Dump it
       ! directly without the AO-side C^T S * rho * S C transformation.
@@ -298,6 +303,7 @@ CONTAINS
          END DO
          RETURN
       END IF
+      ! 2. Full RT-BSE: transform ρ to the MO basis and write it per spin
       ! Start by multiplying the current density by MOS
       DO j = 1, rtbse_env%n_spin
          rho_unit_re = cp_print_key_unit_nr(logger, print_key_section, extension=file_labels(2*j - 1))
@@ -617,6 +623,13 @@ CONTAINS
       INTEGER                                            :: i, rho_unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
+      ! Steps:
+      !   1. File labels
+      !   2. Per spin: the real and imaginary parts of the active-MO ρ
+      !   3. Once per run: C_active, the gauge of the restart bridge
+      !   4. The .info step, written last, and the trace
+
+      ! 1. File labels
       ! Default labels distinguishing up to two spin species and real/imaginary parts
       file_labels(1) = "_SPIN_A_RE.matrix"
       file_labels(2) = "_SPIN_A_IM.matrix"
@@ -627,6 +640,7 @@ CONTAINS
 
       logger => cp_get_default_logger()
 
+      ! 2. Per spin: the real and imaginary parts of the active-MO ρ
       ! rho is MO-active sized
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_to_fm(rho(i), rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
@@ -642,6 +656,7 @@ CONTAINS
          CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
       END DO
 
+      ! 3. Once per run: C_active, the gauge of the restart bridge
       ! Once-per-run C_active dump: gauge reference for the restart basis bridge
       IF (.NOT. rtbse_env%restart_C_written) THEN
          DO i = 1, rtbse_env%n_spin
@@ -653,6 +668,7 @@ CONTAINS
          rtbse_env%restart_C_written = .TRUE.
       END IF
 
+      ! 4. The .info step, written last, and the trace
       ! Info last, once per step, at the steps of the density matrices above, whose step it names
       rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=".info", &
                                          file_form="UNFORMATTED", file_position="REWIND")
@@ -802,7 +818,18 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input, md_section, restart_section
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Return unless INITIAL_WFN is RT_RESTART
+      !   2. Restart file names; with none present the run starts fresh
+      !   3. Trace header: readable, of this version and spin count
+      !   4. Refuse missing files
+      !   5. Stored step from .info
+      !   6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
+      !   7. Trace records: at least sim_start + 1
+
       NULLIFY (dft_control, input)
+      ! 1. Return unless INITIAL_WFN is RT_RESTART
       CALL get_qs_env(force_env%qs_env, dft_control=dft_control, input=input)
       restart_found = .FALSE.
       IF (dft_control%rtp_control%initial_wfn /= use_rt_restart) THEN
@@ -810,6 +837,7 @@ CONTAINS
          RETURN
       END IF
 
+      ! 2. Restart file names; with none present the run starts fresh
       ! the names the readers open: .info, .trace, then RE, IM and C per spin
       logger => cp_get_default_logger()
       restart_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART")
@@ -841,6 +869,7 @@ CONTAINS
          CALL timestop(handle)
          RETURN
       END IF
+      ! 3. Trace header: readable, of this version and spin count
       ! the header before the presence abort: a spin flip leaves the other spin's matrices missing,
       ! and the spin comparison names that fix
       IF (file_exists(file_names(2))) THEN
@@ -871,6 +900,7 @@ CONTAINS
                           TRIM(ADJUSTL(cp_to_string(n_spin)))//"); set DFT%UKS as in the run being continued")
          END IF
       END IF
+      ! 4. Refuse missing files
       IF (n_missing > 0) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: restart file not found: "//TRIM(file_names(i_missing))// &
@@ -879,6 +909,7 @@ CONTAINS
       END IF
       restart_found = .TRUE.
 
+      ! 5. Stored step from .info
       CALL open_file(file_names(1), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=info_unit)
       READ (info_unit, IOSTAT=ios) sim_start
@@ -894,6 +925,7 @@ CONTAINS
                        "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
 
+      ! 6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
       md_section => section_vals_get_subs_vals(force_env%root_section, "MOTION%MD")
       CALL section_vals_val_get(md_section, "TIMESTEP", r_val=dt_input)
       CALL section_vals_val_get(md_section, "STEPS", i_val=n_steps_input)
@@ -928,6 +960,7 @@ CONTAINS
                        "AUTO_TIMESTEP the window STEPS*TIMESTEP in stored time steps); raise MOTION%MD%STEPS")
       END IF
 
+      ! 7. Trace records: at least sim_start + 1
       ! the continuation reloads records 1 to sim_start + 1, each read with the reader's item list
       ALLOCATE (moments_record(n_spin, 3))
       n_records = 0
@@ -1045,12 +1078,21 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Open the trace and read its header
+      !   2. Refuse an n_ao or active-window mismatch
+      !   3. Stored active eigenvalues, kept for check_restart_eps_consistency
+      !   4. Records up to slot sim_start + 1
+
+      ! 1. Open the trace and read its header
       logger => cp_get_default_logger()
       save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
       CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=trace_unit)
       CALL read_restart_trace_header(trace_unit, ios, version, n_spin_file, n_basis_file, n_ao_file, &
                                      dt_file, kick_dir_file, kick_scale_file, n_eps)
+      ! 2. Refuse an n_ao or active-window mismatch
       ! check_restart_files_before_scf read this header whole before the SCF
       CPASSERT(ios == 0)
       IF (n_ao_file /= rtbse_env%n_ao) CPABORT("RESTART.trace: n_ao mismatch")
@@ -1059,6 +1101,7 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "RESTART.trace: active-MO count differs from the original run - same-window continuation only")
       END IF
+      ! 3. Stored active eigenvalues, kept for check_restart_eps_consistency
       IF (n_eps > 0) THEN
          ALLOCATE (eps_file(n_eps, rtbse_env%n_spin))
          READ (trace_unit) eps_file
@@ -1071,6 +1114,7 @@ CONTAINS
          DEALLOCATE (eps_file)
       END IF
 
+      ! 4. Records up to slot sim_start + 1
       ALLOCATE (mom_rec(rtbse_env%n_spin, 3))
       DO
          READ (trace_unit, IOSTAT=ios) n, t_rec, field_rec, mom_rec

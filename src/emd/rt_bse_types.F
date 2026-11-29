@@ -365,7 +365,18 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input, md_sec
 
       CALL timeset(routineN, handle)
-      ! Allocate the storage for the RT-BSE environment
+
+      ! Steps:
+      !   1. Allocate rtbse_env and copy the sizes from bs_env
+      !   2. Read the time step and the RTBSE keywords
+      !   3. Reset the linearized-only keywords for full RT-BSE, and the shift outside TDA
+      !   4. Check the QP gap, fix the active MO window and its matrix structs
+      !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env
+      !   6. Allocate the moments, densities and Hamiltonian workspaces
+      !   7. Allocate the matrices of the full propagator
+      !   8. Allocate the linearized MO and kernel workspaces and the AO workspaces
+
+      ! 1. Allocate rtbse_env and copy the sizes from bs_env
       NULLIFY (rtbse_env, mo_struct)
       ALLOCATE (rtbse_env)
       IF (PRESENT(linearized)) rtbse_env%linearized = linearized
@@ -392,6 +403,7 @@ CONTAINS
       ! Default time is zero
       rtbse_env%sim_step = 0
       rtbse_env%sim_time = 0
+      ! 2. Read the time step and the RTBSE keywords
       ! Time step is taken from MOTION%MD
       md_sec => section_vals_get_subs_vals(force_env%root_section, "MOTION%MD")
       CALL section_vals_val_get(md_sec, "TIMESTEP", r_val=rtbse_env%sim_dt)
@@ -427,6 +439,7 @@ CONTAINS
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0", &
                                 r_val=rtbse_env%cutoff_radius_w0)
 
+      ! 3. Reset the linearized-only keywords for full RT-BSE, and the shift outside TDA
       IF (.NOT. rtbse_env%linearized) THEN
          rtbse_env%rtbse_energy_cutoff_occ = -1.0_dp
          rtbse_env%rtbse_energy_cutoff_empty = -1.0_dp
@@ -443,6 +456,7 @@ CONTAINS
       IF (.NOT. rtbse_env%tda_active) rtbse_env%tda_shift_to_first_peak = .FALSE.
       rtbse_env%omega_shift = 0.0_dp
 
+      ! 4. Check the QP gap, fix the active MO window and its matrix structs
       CALL check_qp_gap_sanity(rtbse_env, bs_env)
       CALL determine_active_mo_window(rtbse_env, bs_env)
       ! Choose the matrix struct used for MO-side persistent matrices.
@@ -465,6 +479,7 @@ CONTAINS
       ELSE
          mo_struct => bs_env%fm_s_Gamma%matrix_struct
       END IF
+      ! 5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env
       ! Output unit number, recovered from the post_scf_bandstructure_type
       rtbse_env%unit_nr = bs_env%unit_nr
       ! Sim start index and total number of steps as well
@@ -501,7 +516,7 @@ CONTAINS
       rtbse_env%qs_env => force_env%qs_env
       rtbse_env%bs_env => bs_env
 
-      ! Allocate moments matrices.
+      ! 6. Allocate the moments, densities and Hamiltonian workspaces
       ! In linearized RT-BSE these store the MO-active transformed dipole moments;
       ! in full RT-BSE they remain AO-sized (initialized from overlap template).
       NULLIFY (rtbse_env%moments)
@@ -553,6 +568,7 @@ CONTAINS
          CALL cp_cfm_set_all(rtbse_env%rho_new_last(i), CMPLX(0.0, 0.0, kind=dp))
       END DO
 
+      ! 7. Allocate the matrices of the full propagator
       ! The inverse and complex overlap, the reference density and Hamiltonian, the effective
       ! Hamiltonian, the ETRS midpoint density, the SEX, Coulomb-hole and Hartree matrices and the
       ! FT traces serve only the full propagator
@@ -602,6 +618,7 @@ CONTAINS
          ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
       END IF
 
+      ! 8. Allocate the linearized MO and kernel workspaces and the AO workspaces
       IF (rtbse_env%linearized) CALL create_mo_workspaces(rtbse_env)
       IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
          CALL create_kernel_workspaces(rtbse_env)
@@ -678,6 +695,13 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. AO density scratch, active energies and RK4 coefficients
+      !   2. AO kernel buffers: SEX, Hartree and their sum
+      !   3. MO and AO-MO workspaces, C_active and the masked-copy scratch
+      !   4. Liouvillian diagnostic: the OV-pair struct, the probes and the eigenvalues
+
+      ! 1. AO density scratch, active energies and RK4 coefficients
       ! Allocate additional space for AO density matrix
       ! in linearized RT-BSE, where the density is MO-active
       NULLIFY (rtbse_env%rho_ao_scratch)
@@ -698,7 +722,7 @@ CONTAINS
          CALL cp_cfm_create(rtbse_env%rk4_coefficients(i), rtbse_env%fm_struct_mo_active)
          CALL cp_cfm_set_all(rtbse_env%rk4_coefficients(i), CMPLX(0.0, 0.0, kind=dp))
       END DO
-      ! AO-sized scratch buffers
+      ! 2. AO kernel buffers: SEX, Hartree and their sum
       NULLIFY (rtbse_env%sigma_SEX_ao)
       ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
@@ -710,6 +734,7 @@ CONTAINS
       CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
       CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ! 3. MO and AO-MO workspaces, C_active and the masked-copy scratch
       ! mo_active x mo_active real workspace pair for MO-side intermediates
       NULLIFY (rtbse_env%real_workspace_mo)
       ALLOCATE (rtbse_env%real_workspace_mo(2))
@@ -733,6 +758,7 @@ CONTAINS
       ! Also used as conjugate-transpose scratch in the TDA consumer.
       CALL cp_cfm_create(rtbse_env%rho_delta_mo, rtbse_env%fm_struct_mo_active)
       CALL cp_cfm_set_all(rtbse_env%rho_delta_mo, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      ! 4. Liouvillian diagnostic: the OV-pair struct, the probes and the eigenvalues
       ! Liouvillian-eigenvalue diagnostic state, for any n_spin; its N_OV_joint x N_OV_joint
       ! matrices are created by diagnose_liouvillian_eigenvalues itself.
       IF (rtbse_env%diagnose_liouvillian_eig) THEN
@@ -820,6 +846,13 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Release the sibling workspaces and the matrices of the full propagator
+      !   2. Release the traces, the shared matrices, the densities and the moments
+      !   3. Release rtp_control's print array, the GW's 3c list and the RI-RS kernels
+      !   4. Release the matrix structs and rtbse_env itself
+
+      ! 1. Release the sibling workspaces and the matrices of the full propagator
       ! each sibling under the gate create_rtbse_env created it under
       IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
          CALL release_kernel_workspaces(rtbse_env)
@@ -834,6 +867,7 @@ CONTAINS
          CALL cp_cfm_release_pa1(rtbse_env%rho_M)
          CALL cp_fm_release(rtbse_env%sigma_COH)
       END IF
+      ! 2. Release the traces, the shared matrices, the densities and the moments
       ! allocated by create_rtbse_env on the full path, by the linearized driver otherwise
       DEALLOCATE (rtbse_env%moments_trace)
       DEALLOCATE (rtbse_env%field_trace)
@@ -853,6 +887,7 @@ CONTAINS
       CALL cp_fm_release(rtbse_env%moments)
       CALL cp_fm_release(rtbse_env%moments_field)
 
+      ! 3. Release rtp_control's print array, the GW's 3c list and the RI-RS kernels
       ! rtp_control owns the array, released here as on the TDDFT path
       IF (ASSOCIATED(rtbse_env%dft_control%rtp_control%print_pol_elements)) THEN
          DEALLOCATE (rtbse_env%dft_control%rtp_control%print_pol_elements)
@@ -863,6 +898,7 @@ CONTAINS
       ! Release the RI-RS kernel matrices mat_V_aux and mat_W0_grid where they were built
       IF (rtbse_env%V_aux_built) CALL dbcsr_release(rtbse_env%mat_V_aux)
       IF (rtbse_env%W0_grid_built) CALL dbcsr_release(rtbse_env%mat_W0_grid)
+      ! 4. Release the matrix structs and rtbse_env itself
       ! Release owned active-MO matrix structures, after every matrix built on them
       IF (rtbse_env%linearized) THEN
          CALL cp_fm_struct_release(rtbse_env%fm_struct_mo_active)
