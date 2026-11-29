@@ -12,26 +12,26 @@
 !> \author JGH
 ! **************************************************************************************************
 MODULE input_cp2k_kpoints
-   USE bibliography, ONLY: MacDonald1978, &
-                           Monkhorst1976, &
-                           Quan2026
-   USE cp_units, ONLY: cp_unit_to_cp2k
-   USE input_constants, ONLY: rskp_backend_fft, &
-                              rskp_backend_gemm
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_create, &
-                                  section_type
-   USE input_val_types, ONLY: char_t, &
-                              enum_t, &
-                              integer_t, &
-                              real_t
-   USE kinds, ONLY: default_path_length, &
-                    dp
-   USE string_utilities, ONLY: newline, &
-                               s2a
+   USE bibliography,                    ONLY: MacDonald1978,&
+                                              Monkhorst1976,&
+                                              Quan2026
+   USE cp_units,                        ONLY: cp_unit_to_cp2k
+   USE input_constants,                 ONLY: rskp_backend_fft,&
+                                              rskp_backend_gemm
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_create,&
+                                              section_type
+   USE input_val_types,                 ONLY: char_t,&
+                                              enum_t,&
+                                              integer_t,&
+                                              real_t
+   USE kinds,                           ONLY: default_path_length,&
+                                              dp
+   USE string_utilities,                ONLY: newline,&
+                                              s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

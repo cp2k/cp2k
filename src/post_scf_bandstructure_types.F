@@ -11,44 +11,44 @@
 !> \date 07.2023
 ! **************************************************************************************************
 MODULE post_scf_bandstructure_types
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type
-   USE cp_cfm_types,                    ONLY: cp_cfm_release,&
-                                              cp_cfm_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
-                                              dbcsr_release
-   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_release,&
-                                              cp_fm_type
-   USE dbt_api,                         ONLY: dbt_destroy,&
-                                              dbt_type
-   USE gw_auto_ri_types,                ONLY: auto_ri_release,&
-                                              auto_ri_type
-   USE gw_ri_rs_small_cell_full_kp_types,ONLY: gwkp_type
-   USE gw_utils_nevanlinna,             ONLY: gw_nevanlinna_env_type
-   USE hfx_types,                       ONLY: dealloc_containers,&
-                                              hfx_compression_type
-   USE input_constants,                 ONLY: G0W0,&
-                                              cohsex_off,&
-                                              gw_ac_nevanlinna,&
-                                              tensor_small_cell_full_kp
-   USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length,&
-                                              dp,&
-                                              int_4,&
-                                              int_8
-   USE kpoint_types,                    ONLY: kpoint_release,&
-                                              kpoint_type
-   USE message_passing,                 ONLY: mp_para_env_release,&
-                                              mp_para_env_type
-   USE physcon,                         ONLY: evolt
-   USE qs_tensors_types,                ONLY: neighbor_list_3c_type
-   USE ri_rs_types,                     ONLY: ri_rs_env,&
-                                              ri_rs_release
-   USE time_frequency_grids,            ONLY: time_frequency_grid_release,&
-                                              time_frequency_grid_type
+   USE basis_set_types,                   ONLY: gto_basis_set_p_type
+   USE cp_cfm_types,                      ONLY: cp_cfm_release,&
+                                                cp_cfm_type
+   USE cp_dbcsr_api,                      ONLY: dbcsr_p_type,&
+                                                dbcsr_release
+   USE cp_dbcsr_operations,               ONLY: dbcsr_deallocate_matrix_set
+   USE cp_fm_struct,                      ONLY: cp_fm_struct_release,&
+                                                cp_fm_struct_type
+   USE cp_fm_types,                       ONLY: cp_fm_release,&
+                                                cp_fm_type
+   USE dbt_api,                           ONLY: dbt_destroy,&
+                                                dbt_type
+   USE gw_auto_ri_types,                  ONLY: auto_ri_release,&
+                                                auto_ri_type
+   USE gw_ri_rs_small_cell_full_kp_types, ONLY: gwkp_type
+   USE gw_utils_nevanlinna,               ONLY: gw_nevanlinna_env_type
+   USE hfx_types,                         ONLY: dealloc_containers,&
+                                                hfx_compression_type
+   USE input_constants,                   ONLY: G0W0,&
+                                                cohsex_off,&
+                                                gw_ac_nevanlinna,&
+                                                tensor_small_cell_full_kp
+   USE integral_library_types,            ONLY: coulomb_operator_type
+   USE kinds,                             ONLY: default_path_length,&
+                                                default_string_length,&
+                                                dp,&
+                                                int_4,&
+                                                int_8
+   USE kpoint_types,                      ONLY: kpoint_release,&
+                                                kpoint_type
+   USE message_passing,                   ONLY: mp_para_env_release,&
+                                                mp_para_env_type
+   USE physcon,                           ONLY: evolt
+   USE qs_tensors_types,                  ONLY: neighbor_list_3c_type
+   USE ri_rs_types,                       ONLY: ri_rs_env,&
+                                                ri_rs_release
+   USE time_frequency_grids,              ONLY: time_frequency_grid_release,&
+                                                time_frequency_grid_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

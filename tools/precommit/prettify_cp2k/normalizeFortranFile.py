@@ -1094,15 +1094,18 @@ def normalizeModules(modules):
 
 def writeUses(modules, outFile):
     """Writes the use declaration using a long or short form depending on how
-    many only statements there are"""
+    many only statements there are. ONLY is aligned in one column, which moves
+    right when a module name is longer than 32 characters"""
+    longest_name = max([len(m["module"]) for m in modules], default=0)
+    name_width = longest_name + 1 if longest_name > 32 else 32
     for m in modules:
         if "only" in m.keys() and len(m["only"]) > 8:
-            writeUseShort(m, outFile)
+            writeUseShort(m, name_width, outFile)
         else:
-            writeUseLong(m, outFile)
+            writeUseLong(m, name_width, outFile)
 
 
-def writeUseLong(m, outFile):
+def writeUseLong(m, name_width, outFile):
     """Writes a use declaration in a nicer, but longer way"""
     if "only" in m.keys():
         outFile.write(
@@ -1110,12 +1113,14 @@ def writeUseLong(m, outFile):
             + "USE "
             + m["module"]
             + ","
-            + "ONLY: ".rjust(38 - len(m["module"]))
+            + "ONLY: ".rjust(name_width + 6 - len(m["module"]))
         )
         if m["only"]:
             outFile.write(m["only"][0])
         for i in range(1, len(m["only"])):
-            outFile.write(",&\n" + "".ljust(43 + INDENT_SIZE) + m["only"][i])
+            outFile.write(
+                ",&\n" + "".ljust(name_width + 11 + INDENT_SIZE) + m["only"][i]
+            )
     else:
         outFile.write(INDENT_SIZE * " " + "USE " + m["module"])
         if "renames" in m.keys() and m["renames"]:
@@ -1128,7 +1133,7 @@ def writeUseLong(m, outFile):
     outFile.write("\n")
 
 
-def writeUseShort(m, file):
+def writeUseShort(m, name_width, file):
     """Writes a use declaration in a compact way"""
     uLine = []
     if "only" in m.keys():
@@ -1137,7 +1142,7 @@ def writeUseShort(m, file):
             + "USE "
             + m["module"]
             + ","
-            + "ONLY: &\n".rjust(40 - len(m["module"]))
+            + "ONLY: &\n".rjust(name_width + 8 - len(m["module"]))
         )
         for k in m["only"][:-1]:
             uLine.append(k + ", ")
@@ -1229,10 +1234,18 @@ def resetModuleN(moduleName, lines):
 
 
 def rewriteFortranFile(
-    inFile, outFile, indent, decl_linelength, decl_offset, orig_filename=None
+    inFile,
+    outFile,
+    indent,
+    decl_linelength,
+    decl_offset,
+    orig_filename=None,
+    uses_only=False,
 ):
     """rewrites the use statements and declarations of inFile to outFile.
-    It sorts them and removes the repetitions."""
+    It sorts them and removes the repetitions.
+    With uses_only (fypp files), only the use statements are sorted and aligned,
+    unused imports are kept and the rest of the file is copied unchanged."""
     import os.path
 
     global INDENT_SIZE
@@ -1264,22 +1277,24 @@ def rewriteFortranFile(
     modulesDict = parseUse(inFile)
     routines = []
     coreLines.append(modulesDict["postLine"])
-    routine = parseRoutine(inFile, logger)
-    coreLines.extend(routine["preRoutine"])
 
-    if m:
-        resetModuleN(m.group("moduleName"), routine["preRoutine"])
-
-    routines.append(routine)
-
-    while routine["kind"]:
+    if not uses_only:
         routine = parseRoutine(inFile, logger)
+        coreLines.extend(routine["preRoutine"])
+
+        if m:
+            resetModuleN(m.group("moduleName"), routine["preRoutine"])
+
         routines.append(routine)
 
-    for routine in routines:
-        cleanDeclarations(routine, logger)  # in-place modification of 'routine'
-        coreLines.extend(routine["declarations"])
-        coreLines.extend(routine["strippedCore"])
+        while routine["kind"]:
+            routine = parseRoutine(inFile, logger)
+            routines.append(routine)
+
+        for routine in routines:
+            cleanDeclarations(routine, logger)  # in-place modification of 'routine'
+            coreLines.extend(routine["declarations"])
+            coreLines.extend(routine["strippedCore"])
 
     rest = "".join(coreLines)
     nonStPrep = 0
@@ -1294,7 +1309,7 @@ def rewriteFortranFile(
         outFile.writelines(modulesDict["origLines"])
     else:
         implicitUses = None
-        if modulesDict["commonUses"]:
+        if modulesDict["commonUses"] and not uses_only:
             inc_fn = COMMON_USES_RE.match(modulesDict["commonUses"]).group(1)
             inc_absfn = os.path.join(os.path.dirname(orig_filename), inc_fn)
             try:
@@ -1309,7 +1324,8 @@ def rewriteFortranFile(
                 )
                 raise
 
-        cleanUse(modulesDict, rest, implicitUses, logger)
+        if not uses_only:
+            cleanUse(modulesDict, rest, implicitUses, logger)
         normalizeModules(modulesDict["modules"])
         outFile.writelines(modulesDict["preComments"])
         writeUses(modulesDict["modules"], outFile)
@@ -1318,6 +1334,9 @@ def rewriteFortranFile(
             outFile.write("\n")
 
     outFile.write(modulesDict["postLine"])
+
+    if uses_only:
+        outFile.write(inFile.read())
 
     for routine in routines:
         writeRoutine(routine, outFile)

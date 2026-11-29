@@ -10,27 +10,27 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_small_cell_full_kp
-   USE gw_ri_rs_small_cell_full_kp_q0_corr,ONLY: gamma_point_correction
-   USE gw_ri_rs_small_cell_full_kp_types,ONLY: gwkp_type
-   USE gw_ri_rs_small_cell_full_kp_utils,ONLY: compute_Sigma_x,&
-                                              compute_W0,&
-                                              compute_chi,&
-                                              compute_sigma_c_from_w_pq,&
-                                              prepare_ri_rs,&
-                                              release_gw_work
-   USE gw_utils,                        ONLY: analyt_conti_and_print,&
-                                              de_init_bs_env
-   USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
-   USE input_constants,                 ONLY: evGW0
-   USE kinds,                           ONLY: dp
-   USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: band_edges_type,&
-                                              post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: get_VBM_CBM_bandgaps,&
-                                              get_all_VBM_CBM_bandgaps,&
-                                              write_band_edges
-   USE qs_environment_types,            ONLY: qs_environment_type
-   USE time_frequency_grids,            ONLY: transform_time_to_frequency
+   USE gw_ri_rs_small_cell_full_kp_q0_corr, ONLY: gamma_point_correction
+   USE gw_ri_rs_small_cell_full_kp_types,   ONLY: gwkp_type
+   USE gw_ri_rs_small_cell_full_kp_utils,   ONLY: compute_Sigma_x,&
+                                                  compute_W0,&
+                                                  compute_chi,&
+                                                  compute_sigma_c_from_w_pq,&
+                                                  prepare_ri_rs,&
+                                                  release_gw_work
+   USE gw_utils,                            ONLY: analyt_conti_and_print,&
+                                                  de_init_bs_env
+   USE gw_utils_nevanlinna,                 ONLY: gw_qp_summary_type
+   USE input_constants,                     ONLY: evGW0
+   USE kinds,                               ONLY: dp
+   USE physcon,                             ONLY: evolt
+   USE post_scf_bandstructure_types,        ONLY: band_edges_type,&
+                                                  post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,        ONLY: get_VBM_CBM_bandgaps,&
+                                                  get_all_VBM_CBM_bandgaps,&
+                                                  write_band_edges
+   USE qs_environment_types,                ONLY: qs_environment_type
+   USE time_frequency_grids,                ONLY: transform_time_to_frequency
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

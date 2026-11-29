@@ -10,9 +10,10 @@
 !> \author Patrick Seewald
 ! **************************************************************************************************
 MODULE dbt_index
-   USE dbt_allocate_wrap, ONLY: allocate_any
-   USE kinds, ONLY: int_8
+   USE dbt_allocate_wrap,               ONLY: allocate_any
+   USE kinds,                           ONLY: int_8
 #include "../base/base_uses.f90"
+
    #:include "dbt_macros.fypp"
 
    IMPLICIT NONE

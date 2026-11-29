@@ -13,36 +13,36 @@
 !> \author fawzi
 ! **************************************************************************************************
 MODULE input_cp2k_as
-   USE cp_output_handling, ONLY: cp_print_key_section_create, &
-                                 debug_print_level, &
-                                 high_print_level, &
-                                 low_print_level, &
-                                 medium_print_level, &
-                                 silent_print_level
-   USE input_constants, ONLY: &
-      casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, eri_operator_coulomb, &
-      eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, eri_operator_lr_trunc, &
-      eri_operator_trunc, eri_operator_yukawa, fci_solver, gaussian, gto_cartesian, &
-      gto_spherical, manual_selection, mao_projection, no_solver, qiskit_solver, &
-      wannier_projection
-   USE input_cp2k_loc, ONLY: create_localize_section
-   USE input_cp2k_xc, ONLY: create_xc_section
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_add_subsection, &
-                                  section_create, &
-                                  section_release, &
-                                  section_type
-   USE input_val_types, ONLY: char_t, &
-                              integer_t, &
-                              lchar_t, &
-                              logical_t, &
-                              real_t
-   USE kinds, ONLY: dp
-   USE qs_density_mixing_types, ONLY: create_mixing_section
-   USE string_utilities, ONLY: s2a
+   USE cp_output_handling,              ONLY: cp_print_key_section_create,&
+                                              debug_print_level,&
+                                              high_print_level,&
+                                              low_print_level,&
+                                              medium_print_level,&
+                                              silent_print_level
+   USE input_constants,                 ONLY: &
+        casci_canonical, eri_method_full_gpw, eri_method_gpw_ht, eri_operator_coulomb, &
+        eri_operator_erf, eri_operator_erfc, eri_operator_gaussian, eri_operator_lr_trunc, &
+        eri_operator_trunc, eri_operator_yukawa, fci_solver, gaussian, gto_cartesian, &
+        gto_spherical, manual_selection, mao_projection, no_solver, qiskit_solver, &
+        wannier_projection
+   USE input_cp2k_loc,                  ONLY: create_localize_section
+   USE input_cp2k_xc,                   ONLY: create_xc_section
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
+                                              section_type
+   USE input_val_types,                 ONLY: char_t,&
+                                              integer_t,&
+                                              lchar_t,&
+                                              logical_t,&
+                                              real_t
+   USE kinds,                           ONLY: dp
+   USE qs_density_mixing_types,         ONLY: create_mixing_section
+   USE string_utilities,                ONLY: s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

@@ -5,21 +5,14 @@
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 MODULE torch_api
-   USE ISO_C_BINDING, ONLY: C_ASSOCIATED, &
-                            C_BOOL, &
-                            C_CHAR, &
-                            C_FLOAT, &
-                            C_DOUBLE, &
-                            C_F_POINTER, &
-                            C_INT, &
-                            C_NULL_CHAR, &
-                            C_NULL_PTR, &
-                            C_PTR, &
-                            C_INT32_T, &
-                            C_INT64_T
-
-   USE kinds, ONLY: sp, int_4, int_8, dp, default_string_length
-
+   USE ISO_C_BINDING,                   ONLY: &
+        C_ASSOCIATED, C_BOOL, C_CHAR, C_DOUBLE, C_FLOAT, C_F_POINTER, C_INT, C_INT32_T, C_INT64_T, &
+        C_NULL_CHAR, C_NULL_PTR, C_PTR
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              int_4,&
+                                              int_8,&
+                                              sp
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

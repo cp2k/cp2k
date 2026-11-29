@@ -11,15 +11,15 @@
 ! **************************************************************************************************
 MODULE swarm_message
 
-   USE cp_parser_methods, ONLY: parser_get_next_line
-   USE cp_parser_types, ONLY: cp_parser_type
-   USE kinds, ONLY: default_string_length, &
-                    dp, &
-                    int_4, &
-                    int_8, &
-                    real_4, &
-                    real_8
-   USE message_passing, ONLY: mp_comm_type
+   USE cp_parser_methods,               ONLY: parser_get_next_line
+   USE cp_parser_types,                 ONLY: cp_parser_type
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              int_4,&
+                                              int_8,&
+                                              real_4,&
+                                              real_8
+   USE message_passing,                 ONLY: mp_comm_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

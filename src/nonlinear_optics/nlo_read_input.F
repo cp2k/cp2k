@@ -12,24 +12,24 @@ MODULE nlo_read_input
    USE bibliography,                    ONLY: Cheng2015
    USE cp_units,                        ONLY: cp_unit_to_cp2k
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
-   USE input_keyword_types,             ONLY: keyword_create, &
-                                              keyword_release, &
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
                                               keyword_type
-   USE input_section_types,             ONLY: section_add_keyword, &
-                                              section_create, &
-                                              section_type, &
-                                              section_vals_get_subs_vals, &
-                                              section_vals_type, &
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_create,&
+                                              section_type,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_type,&
                                               section_vals_val_get
-   USE input_val_types,                 ONLY: char_t, &
-                                              integer_t, &
-                                              real_t, &
+   USE input_val_types,                 ONLY: char_t,&
+                                              integer_t,&
+                                              real_t,&
                                               val_type
-   USE kinds,                           ONLY: default_string_length, &
+   USE kinds,                           ONLY: default_string_length,&
                                               dp
-   USE nlo_types,                       ONLY: nlo_frequency_type, &
+   USE nlo_types,                       ONLY: nlo_frequency_type,&
                                               nlo_type
-   USE qs_environment_types,            ONLY: get_qs_env, &
+   USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE string_utilities,                ONLY: uppercase
 !&>

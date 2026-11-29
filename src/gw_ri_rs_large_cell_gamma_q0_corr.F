@@ -26,73 +26,73 @@
 !> \author Ritaj Tyagi
 ! **************************************************************************************************
 MODULE gw_ri_rs_large_cell_Gamma_q0_corr
-   USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type
-   USE commutator_rpnl,                 ONLY: build_com_mom_nl
-   USE constants_operator,              ONLY: operator_verfc
-   USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: &
+   USE atomic_kind_types,                   ONLY: atomic_kind_type
+   USE basis_set_types,                     ONLY: gto_basis_set_type
+   USE cell_types,                          ONLY: cell_type
+   USE commutator_rpnl,                     ONLY: build_com_mom_nl
+   USE constants_operator,                  ONLY: operator_verfc
+   USE cp_control_types,                    ONLY: dft_control_type
+   USE cp_dbcsr_api,                        ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_iterator_blocks_left, &
         dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
         dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, &
         dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks,&
-                                              dbcsr_scale_by_vector
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              cp_dbcsr_sm_fm_multiply,&
-                                              dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_scale_and_add
-   USE cp_fm_diag,                      ONLY: cp_fm_syevd
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_maxabsval,&
-                                              cp_fm_release,&
-                                              cp_fm_set_all,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_to_fm_submat,&
-                                              cp_fm_type
-   USE gw_ri_rs_small_cell_full_kp_lattice,ONLY: gamma_auxiliary_charges
-   USE input_constants,                 ONLY: ri_rs_large_cell_Gamma
-   USE kinds,                           ONLY: default_string_length,&
-                                              dp
-   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal_2d_fm,&
-                                              add_ewald_reciprocal_fm,&
-                                              build_2c_coulomb_matrix_kp
-   USE kpoint_types,                    ONLY: kpoint_create,&
-                                              kpoint_release,&
-                                              kpoint_type
-   USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: fourpi,&
-                                              pi,&
-                                              twopi
-   USE mathlib,                         ONLY: det_3x3,&
-                                              gauss_legendre,&
-                                              inv_3x3,&
-                                              vector_product
-   USE message_passing,                 ONLY: mp_comm_type
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE orbital_pointers,                ONLY: indco,&
-                                              ncoset
-   USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE particle_types,                  ONLY: particle_type
-   USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
-   USE qs_moments,                      ONLY: build_berry_moment_matrix
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE qs_operators_ao,                 ONLY: build_lin_mom_matrix
-   USE ri_rs_types,                     ONLY: gamma_corr_type
-   USE util,                            ONLY: sort
+   USE cp_dbcsr_contrib,                    ONLY: dbcsr_reserve_all_blocks,&
+                                                  dbcsr_scale_by_vector
+   USE cp_dbcsr_cp2k_link,                  ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_operations,                 ONLY: copy_dbcsr_to_fm,&
+                                                  cp_dbcsr_sm_fm_multiply,&
+                                                  dbcsr_allocate_matrix_set,&
+                                                  dbcsr_deallocate_matrix_set
+   USE cp_fm_basic_linalg,                  ONLY: cp_fm_column_scale,&
+                                                  cp_fm_scale_and_add
+   USE cp_fm_diag,                          ONLY: cp_fm_syevd
+   USE cp_fm_struct,                        ONLY: cp_fm_struct_create,&
+                                                  cp_fm_struct_release,&
+                                                  cp_fm_struct_type
+   USE cp_fm_types,                         ONLY: cp_fm_create,&
+                                                  cp_fm_get_info,&
+                                                  cp_fm_maxabsval,&
+                                                  cp_fm_release,&
+                                                  cp_fm_set_all,&
+                                                  cp_fm_to_fm,&
+                                                  cp_fm_to_fm_submat,&
+                                                  cp_fm_type
+   USE gw_ri_rs_small_cell_full_kp_lattice, ONLY: gamma_auxiliary_charges
+   USE input_constants,                     ONLY: ri_rs_large_cell_Gamma
+   USE kinds,                               ONLY: default_string_length,&
+                                                  dp
+   USE kpoint_coulomb_2c,                   ONLY: add_ewald_reciprocal_2d_fm,&
+                                                  add_ewald_reciprocal_fm,&
+                                                  build_2c_coulomb_matrix_kp
+   USE kpoint_types,                        ONLY: kpoint_create,&
+                                                  kpoint_release,&
+                                                  kpoint_type
+   USE machine,                             ONLY: m_walltime
+   USE mathconstants,                       ONLY: fourpi,&
+                                                  pi,&
+                                                  twopi
+   USE mathlib,                             ONLY: det_3x3,&
+                                                  gauss_legendre,&
+                                                  inv_3x3,&
+                                                  vector_product
+   USE message_passing,                     ONLY: mp_comm_type
+   USE mp2_ri_2c,                           ONLY: RI_2c_integral_mat
+   USE orbital_pointers,                    ONLY: indco,&
+                                                  ncoset
+   USE parallel_gemm_api,                   ONLY: parallel_gemm
+   USE particle_types,                      ONLY: particle_type
+   USE physcon,                             ONLY: evolt
+   USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+   USE qs_environment_types,                ONLY: get_qs_env,&
+                                                  qs_environment_type
+   USE qs_kind_types,                       ONLY: get_qs_kind,&
+                                                  qs_kind_type
+   USE qs_moments,                          ONLY: build_berry_moment_matrix
+   USE qs_neighbor_list_types,              ONLY: neighbor_list_set_p_type
+   USE qs_operators_ao,                     ONLY: build_lin_mom_matrix
+   USE ri_rs_types,                         ONLY: gamma_corr_type
+   USE util,                                ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

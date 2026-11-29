@@ -17,12 +17,11 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE cp_array_utils
-   USE machine, ONLY: m_flush
-   USE cp_log_handling, ONLY: cp_to_string
-
-   USE kinds, ONLY: ${uselist(usekinds)}$
-
+   USE cp_log_handling,                 ONLY: cp_to_string
+   USE kinds,                           ONLY: ${uselist(usekinds)}$
+   USE machine,                         ONLY: m_flush
 #include "../base/base_uses.f90"
+
    IMPLICIT NONE
    PRIVATE
 

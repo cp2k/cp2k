@@ -14,15 +14,16 @@
 ! **************************************************************************************************
 MODULE mathlib
 
-   USE kinds, ONLY: default_string_length, &
-                    dp
-   USE mathconstants, ONLY: euler, &
-                            fac, &
-                            oorootpi, &
-                            pi, &
-                            z_one, &
-                            z_zero
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
+   USE mathconstants,                   ONLY: euler,&
+                                              fac,&
+                                              oorootpi,&
+                                              pi,&
+                                              z_one,&
+                                              z_zero
 #include "../base/base_uses.f90"
+
    #:include 'expint.fypp'
 
    IMPLICIT NONE

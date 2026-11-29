@@ -5,94 +5,94 @@
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 MODULE optimize_basis
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
-   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_release,&
-                                              cp_fm_type
-   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_get_default_unit_nr,&
-                                              cp_logger_type
-   USE cp_output_handling,              ONLY: silent_print_level
-   USE f77_interface,                   ONLY: create_force_env,&
-                                              destroy_force_env,&
-                                              f_env_add_defaults,&
-                                              f_env_get_from_id,&
-                                              f_env_rm_defaults,&
-                                              f_env_type
-   USE force_env_types,                 ONLY: force_env_get,&
-                                              force_env_type
-   USE global_types,                    ONLY: global_environment_type
-   USE input_constants,                 ONLY: restart_guess
-   USE input_cp2k_check,                ONLY: check_cp2k_input
-   USE input_cp2k_read,                 ONLY: empty_initial_variables,&
-                                              read_input
-   USE input_section_types,             ONLY: section_type,&
-                                              section_vals_duplicate,&
-                                              section_vals_get,&
-                                              section_vals_get_subs_vals,&
-                                              section_vals_release,&
-                                              section_vals_type,&
-                                              section_vals_val_get,&
-                                              section_vals_val_set
-   USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length,&
-                                              dp
-   USE machine,                         ONLY: m_chdir,&
-                                              m_getcwd,&
-                                              m_walltime
-   USE message_passing,                 ONLY: mp_comm_type,&
-                                              mp_para_env_release,&
-                                              mp_para_env_type
-   USE optbas_fenv_manipulation,        ONLY: allocate_mo_sets,&
-                                              calculate_ks_matrix,&
-                                              calculate_overlap_inverse,&
-                                              modify_input_settings,&
-                                              update_basis_set
-   USE optbas_frontier_orbital_screening,ONLY: run_frontier_orbital_screening
-   USE optbas_frontier_orbitals_utils,  ONLY: evaluate_frontier_orbitals_objective,&
-                                              frontier_orbitals_reference_init,&
-                                              frontier_orbitals_reference_release,&
-                                              frontier_orbitals_reference_type,&
-                                              frontier_orbitals_result_type,&
-                                              print_frontier_orbital_basis_sets
-   USE optbas_opt_utils,                ONLY: evaluate_optvals,&
-                                              fit_mo_coeffs,&
-                                              optbas_build_neighborlist
-   USE optimize_basis_types,            ONLY: basis_optimization_type,&
-                                              deallocate_basis_optimization_type,&
-                                              method_mo_fit_occ,&
-                                              method_mo_fit_occ_virtual,&
-                                              subset_type
-   USE optimize_basis_utils,            ONLY: get_set_and_basis_id,&
-                                              optimize_basis_init_read_input,&
-                                              update_derived_basis_sets,&
-                                              write_basis
-   USE physcon,                         ONLY: evolt
-   USE powell,                          ONLY: powell_optimize
-   USE qs_environment,                  ONLY: qs_init
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_env_create,&
-                                              qs_env_part_release,&
-                                              qs_env_release,&
-                                              qs_environment_type
-   USE qs_kind_types,                   ONLY: get_qs_kind_set,&
-                                              qs_kind_type
-   USE qs_ks_types,                     ONLY: get_ks_env,&
-                                              qs_ks_env_type,&
-                                              set_ks_env
-   USE qs_mo_types,                     ONLY: allocate_mo_set,&
-                                              deallocate_mo_set,&
-                                              get_mo_set,&
-                                              init_mo_set,&
-                                              mo_set_type
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&
-                                              release_neighbor_list_sets
-   USE qs_neighbor_lists,               ONLY: build_qs_neighbor_lists
-   USE qs_overlap,                      ONLY: build_overlap_matrix
+   USE cp_blacs_env,                      ONLY: cp_blacs_env_type
+   USE cp_dbcsr_api,                      ONLY: dbcsr_p_type
+   USE cp_dbcsr_operations,               ONLY: dbcsr_deallocate_matrix_set
+   USE cp_fm_struct,                      ONLY: cp_fm_struct_create,&
+                                                cp_fm_struct_release,&
+                                                cp_fm_struct_type
+   USE cp_fm_types,                       ONLY: cp_fm_release,&
+                                                cp_fm_type
+   USE cp_log_handling,                   ONLY: cp_get_default_logger,&
+                                                cp_logger_get_default_unit_nr,&
+                                                cp_logger_type
+   USE cp_output_handling,                ONLY: silent_print_level
+   USE f77_interface,                     ONLY: create_force_env,&
+                                                destroy_force_env,&
+                                                f_env_add_defaults,&
+                                                f_env_get_from_id,&
+                                                f_env_rm_defaults,&
+                                                f_env_type
+   USE force_env_types,                   ONLY: force_env_get,&
+                                                force_env_type
+   USE global_types,                      ONLY: global_environment_type
+   USE input_constants,                   ONLY: restart_guess
+   USE input_cp2k_check,                  ONLY: check_cp2k_input
+   USE input_cp2k_read,                   ONLY: empty_initial_variables,&
+                                                read_input
+   USE input_section_types,               ONLY: section_type,&
+                                                section_vals_duplicate,&
+                                                section_vals_get,&
+                                                section_vals_get_subs_vals,&
+                                                section_vals_release,&
+                                                section_vals_type,&
+                                                section_vals_val_get,&
+                                                section_vals_val_set
+   USE kinds,                             ONLY: default_path_length,&
+                                                default_string_length,&
+                                                dp
+   USE machine,                           ONLY: m_chdir,&
+                                                m_getcwd,&
+                                                m_walltime
+   USE message_passing,                   ONLY: mp_comm_type,&
+                                                mp_para_env_release,&
+                                                mp_para_env_type
+   USE optbas_fenv_manipulation,          ONLY: allocate_mo_sets,&
+                                                calculate_ks_matrix,&
+                                                calculate_overlap_inverse,&
+                                                modify_input_settings,&
+                                                update_basis_set
+   USE optbas_frontier_orbital_screening, ONLY: run_frontier_orbital_screening
+   USE optbas_frontier_orbitals_utils,    ONLY: evaluate_frontier_orbitals_objective,&
+                                                frontier_orbitals_reference_init,&
+                                                frontier_orbitals_reference_release,&
+                                                frontier_orbitals_reference_type,&
+                                                frontier_orbitals_result_type,&
+                                                print_frontier_orbital_basis_sets
+   USE optbas_opt_utils,                  ONLY: evaluate_optvals,&
+                                                fit_mo_coeffs,&
+                                                optbas_build_neighborlist
+   USE optimize_basis_types,              ONLY: basis_optimization_type,&
+                                                deallocate_basis_optimization_type,&
+                                                method_mo_fit_occ,&
+                                                method_mo_fit_occ_virtual,&
+                                                subset_type
+   USE optimize_basis_utils,              ONLY: get_set_and_basis_id,&
+                                                optimize_basis_init_read_input,&
+                                                update_derived_basis_sets,&
+                                                write_basis
+   USE physcon,                           ONLY: evolt
+   USE powell,                            ONLY: powell_optimize
+   USE qs_environment,                    ONLY: qs_init
+   USE qs_environment_types,              ONLY: get_qs_env,&
+                                                qs_env_create,&
+                                                qs_env_part_release,&
+                                                qs_env_release,&
+                                                qs_environment_type
+   USE qs_kind_types,                     ONLY: get_qs_kind_set,&
+                                                qs_kind_type
+   USE qs_ks_types,                       ONLY: get_ks_env,&
+                                                qs_ks_env_type,&
+                                                set_ks_env
+   USE qs_mo_types,                       ONLY: allocate_mo_set,&
+                                                deallocate_mo_set,&
+                                                get_mo_set,&
+                                                init_mo_set,&
+                                                mo_set_type
+   USE qs_neighbor_list_types,            ONLY: neighbor_list_set_p_type,&
+                                                release_neighbor_list_sets
+   USE qs_neighbor_lists,                 ONLY: build_qs_neighbor_lists
+   USE qs_overlap,                        ONLY: build_overlap_matrix
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

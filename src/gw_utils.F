@@ -13,144 +13,144 @@
 !> \date 07.2023
 ! **************************************************************************************************
 MODULE gw_utils
-   USE admm_types,                      ONLY: admm_type
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind_set
-   USE auto_basis,                      ONLY: create_ri_aux_basis_set
-   USE basis_set_container_types,       ONLY: add_basis_set_to_container
-   USE basis_set_types,                 ONLY: gto_basis_set_type,&
-                                              init_orb_basis_set
-   USE bibliography,                    ONLY: Fei2021,&
-                                              Graml2024,&
-                                              cite_reference
-   USE cell_types,                      ONLY: cell_type,&
-                                              get_cell,&
-                                              pbc,&
-                                              scaled_to_real
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
-                                              cp_blacs_env_release,&
-                                              cp_blacs_env_type
-   USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
-                                              cp_cfm_create,&
-                                              cp_cfm_release,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type
-   USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
-                                              dbcsr_p_type,&
-                                              dbcsr_set,&
-                                              dbcsr_type_symmetric
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              copy_fm_to_dbcsr,&
-                                              dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set
-   USE cp_files,                        ONLY: close_file,&
-                                              open_file
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_retain,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_diag,&
-                                              cp_fm_release,&
-                                              cp_fm_set_all,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_type
-   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
-   USE cp_output_handling,              ONLY: cp_print_key_generate_filename
-   USE dbt_api,                         ONLY: &
+   USE admm_types,                          ONLY: admm_type
+   USE atomic_kind_types,                   ONLY: atomic_kind_type,&
+                                                  get_atomic_kind_set
+   USE auto_basis,                          ONLY: create_ri_aux_basis_set
+   USE basis_set_container_types,           ONLY: add_basis_set_to_container
+   USE basis_set_types,                     ONLY: gto_basis_set_type,&
+                                                  init_orb_basis_set
+   USE bibliography,                        ONLY: Fei2021,&
+                                                  Graml2024,&
+                                                  cite_reference
+   USE cell_types,                          ONLY: cell_type,&
+                                                  get_cell,&
+                                                  pbc,&
+                                                  scaled_to_real
+   USE cp_blacs_env,                        ONLY: cp_blacs_env_create,&
+                                                  cp_blacs_env_release,&
+                                                  cp_blacs_env_type
+   USE cp_cfm_types,                        ONLY: cp_cfm_copy_general,&
+                                                  cp_cfm_create,&
+                                                  cp_cfm_release,&
+                                                  cp_cfm_to_cfm,&
+                                                  cp_cfm_to_fm,&
+                                                  cp_cfm_type
+   USE cp_control_types,                    ONLY: dft_control_type
+   USE cp_dbcsr_api,                        ONLY: dbcsr_create,&
+                                                  dbcsr_p_type,&
+                                                  dbcsr_set,&
+                                                  dbcsr_type_symmetric
+   USE cp_dbcsr_operations,                 ONLY: copy_dbcsr_to_fm,&
+                                                  copy_fm_to_dbcsr,&
+                                                  dbcsr_allocate_matrix_set,&
+                                                  dbcsr_deallocate_matrix_set
+   USE cp_files,                            ONLY: close_file,&
+                                                  open_file
+   USE cp_fm_basic_linalg,                  ONLY: cp_fm_scale_and_add
+   USE cp_fm_struct,                        ONLY: cp_fm_struct_create,&
+                                                  cp_fm_struct_release,&
+                                                  cp_fm_struct_retain,&
+                                                  cp_fm_struct_type
+   USE cp_fm_types,                         ONLY: cp_fm_create,&
+                                                  cp_fm_get_diag,&
+                                                  cp_fm_release,&
+                                                  cp_fm_set_all,&
+                                                  cp_fm_to_fm,&
+                                                  cp_fm_type
+   USE cp_log_handling,                     ONLY: cp_get_default_logger,&
+                                                  cp_logger_type
+   USE cp_output_handling,                  ONLY: cp_print_key_generate_filename
+   USE dbt_api,                             ONLY: &
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
         dbt_mp_environ_pgrid, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
-   USE gw_auto_ri_generate_RI_basis,    ONLY: generate_auto_ri_basis
-   USE gw_auto_ri_types,                ONLY: auto_ri_type
-   USE gw_ri_rs_small_cell_full_kp_q0_corr,ONLY: prepare_ri_rs_gamma_correction
-   USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R
-   USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
-   USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
-                                              fm_invert,&
-                                              fm_pseudo_inverse_relative,&
-                                              local_complex_power
-   USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type,&
-                                              nevanlinna_create_windows,&
-                                              nevanlinna_prepare_window_grid,&
-                                              nevanlinna_type,&
-                                              nevanlinna_window_grid_type
-   USE hfx_types,                       ONLY: hfx_type
-   USE input_constants,                 ONLY: &
+   USE gw_auto_ri_generate_RI_basis,        ONLY: generate_auto_ri_basis
+   USE gw_auto_ri_types,                    ONLY: auto_ri_type
+   USE gw_ri_rs_small_cell_full_kp_q0_corr, ONLY: prepare_ri_rs_gamma_correction
+   USE gw_utils_compute_V_and_W,            ONLY: get_V_tr_R
+   USE gw_utils_compute_integrals,          ONLY: build_3c_integral_block
+   USE gw_utils_fm,                         ONLY: cfm_contract_ABA,&
+                                                  fm_invert,&
+                                                  fm_pseudo_inverse_relative,&
+                                                  local_complex_power
+   USE gw_utils_nevanlinna,                 ONLY: gw_qp_summary_type,&
+                                                  nevanlinna_create_windows,&
+                                                  nevanlinna_prepare_window_grid,&
+                                                  nevanlinna_type,&
+                                                  nevanlinna_window_grid_type
+   USE hfx_types,                           ONLY: hfx_type
+   USE input_constants,                     ONLY: &
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
         evGW0, gw_ac_nevanlinna, ri_rpa_g0w0_crossing_newton, ri_rs_large_cell_Gamma, &
         ri_rs_non_periodic, ri_rs_small_cell_full_kp, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_rs, &
         rtp_method_bse, rtp_method_bse_linearized, tensor_large_cell_Gamma, &
         tensor_small_cell_full_kp, tensor_static_cohsex, xc_none
-   USE input_section_types,             ONLY: section_vals_get,&
-                                              section_vals_get_subs_vals,&
-                                              section_vals_type,&
-                                              section_vals_val_get,&
-                                              section_vals_val_set
-   USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length,&
-                                              dp,&
-                                              int_8
-   USE kpoint_k_r_trafo_simple,         ONLY: rs_to_kp
-   USE kpoint_types,                    ONLY: kpoint_create,&
-                                              kpoint_release,&
-                                              kpoint_type
-   USE machine,                         ONLY: m_flush,&
-                                              m_walltime
-   USE mathlib,                         ONLY: erfc_cutoff,&
-                                              gcd
-   USE message_passing,                 ONLY: mp_cart_type,&
-                                              mp_mem_avail_per_rank_GB,&
-                                              mp_mem_used_per_rank_GB,&
-                                              mp_para_env_type
-   USE mp2_gpw,                         ONLY: create_mat_munu
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat,&
-                                              trunc_coulomb_for_exchange
-   USE particle_methods,                ONLY: get_particle_set
-   USE particle_types,                  ONLY: particle_type
-   USE physcon,                         ONLY: angstrom,&
-                                              evolt
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: create_operator_kpoints,&
-                                              gw_flavour_label
-   USE qs_energy_types,                 ONLY: qs_energy_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_env_part_release,&
-                                              qs_environment_type
-   USE qs_integral_utils,               ONLY: basis_set_list_setup
-   USE qs_interactions,                 ONLY: init_interaction_radii_orb_basis
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
-   USE qs_kpoint_operators,             ONLY: kpoint_operator_context_create,&
-                                              kpoint_operator_context_release,&
-                                              kpoint_operator_context_type,&
-                                              kpoint_operator_get,&
-                                              kpoint_operator_prepare,&
-                                              kpoint_slot_ks
-   USE qs_ks_methods,                   ONLY: qs_ks_build_kohn_sham_matrix
-   USE qs_rho_methods,                  ONLY: qs_rho_update_rho
-   USE qs_rho_types,                    ONLY: qs_rho_type
-   USE qs_tensors,                      ONLY: build_3c_integrals,&
-                                              build_3c_neighbor_lists,&
-                                              get_tensor_occupancy,&
-                                              neighbor_list_3c_destroy
-   USE qs_tensors_types,                ONLY: create_2c_tensor,&
-                                              create_3c_tensor,&
-                                              distribution_3d_create,&
-                                              distribution_3d_type,&
-                                              neighbor_list_3c_type
-   USE ri_rs_types,                     ONLY: gamma_corr_type,&
-                                              ri_rs_env,&
-                                              ri_rs_grid_opt_type
-   USE ri_rs_utils,                     ONLY: min_screening_exponent
-   USE rpa_gw,                          ONLY: continuation_pade
-   USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
-   USE time_frequency_grids,            ONLY: build_minimax_time_frequency_grid
-   USE util,                            ONLY: sort
+   USE input_section_types,                 ONLY: section_vals_get,&
+                                                  section_vals_get_subs_vals,&
+                                                  section_vals_type,&
+                                                  section_vals_val_get,&
+                                                  section_vals_val_set
+   USE kinds,                               ONLY: default_path_length,&
+                                                  default_string_length,&
+                                                  dp,&
+                                                  int_8
+   USE kpoint_k_r_trafo_simple,             ONLY: rs_to_kp
+   USE kpoint_types,                        ONLY: kpoint_create,&
+                                                  kpoint_release,&
+                                                  kpoint_type
+   USE machine,                             ONLY: m_flush,&
+                                                  m_walltime
+   USE mathlib,                             ONLY: erfc_cutoff,&
+                                                  gcd
+   USE message_passing,                     ONLY: mp_cart_type,&
+                                                  mp_mem_avail_per_rank_GB,&
+                                                  mp_mem_used_per_rank_GB,&
+                                                  mp_para_env_type
+   USE mp2_gpw,                             ONLY: create_mat_munu
+   USE mp2_ri_2c,                           ONLY: RI_2c_integral_mat,&
+                                                  trunc_coulomb_for_exchange
+   USE particle_methods,                    ONLY: get_particle_set
+   USE particle_types,                      ONLY: particle_type
+   USE physcon,                             ONLY: angstrom,&
+                                                  evolt
+   USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,        ONLY: create_operator_kpoints,&
+                                                  gw_flavour_label
+   USE qs_energy_types,                     ONLY: qs_energy_type
+   USE qs_environment_types,                ONLY: get_qs_env,&
+                                                  qs_env_part_release,&
+                                                  qs_environment_type
+   USE qs_integral_utils,                   ONLY: basis_set_list_setup
+   USE qs_interactions,                     ONLY: init_interaction_radii_orb_basis
+   USE qs_kind_types,                       ONLY: get_qs_kind,&
+                                                  qs_kind_type
+   USE qs_kpoint_operators,                 ONLY: kpoint_operator_context_create,&
+                                                  kpoint_operator_context_release,&
+                                                  kpoint_operator_context_type,&
+                                                  kpoint_operator_get,&
+                                                  kpoint_operator_prepare,&
+                                                  kpoint_slot_ks
+   USE qs_ks_methods,                       ONLY: qs_ks_build_kohn_sham_matrix
+   USE qs_rho_methods,                      ONLY: qs_rho_update_rho
+   USE qs_rho_types,                        ONLY: qs_rho_type
+   USE qs_tensors,                          ONLY: build_3c_integrals,&
+                                                  build_3c_neighbor_lists,&
+                                                  get_tensor_occupancy,&
+                                                  neighbor_list_3c_destroy
+   USE qs_tensors_types,                    ONLY: create_2c_tensor,&
+                                                  create_3c_tensor,&
+                                                  distribution_3d_create,&
+                                                  distribution_3d_type,&
+                                                  neighbor_list_3c_type
+   USE ri_rs_types,                         ONLY: gamma_corr_type,&
+                                                  ri_rs_env,&
+                                                  ri_rs_grid_opt_type
+   USE ri_rs_utils,                         ONLY: min_screening_exponent
+   USE rpa_gw,                              ONLY: continuation_pade
+   USE rpa_gw_im_time_util,                 ONLY: build_ao_propagator
+   USE time_frequency_grids,                ONLY: build_minimax_time_frequency_grid
+   USE util,                                ONLY: sort
 #include "base/base_uses.f90"
 
    IMPLICIT NONE

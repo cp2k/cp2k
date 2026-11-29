@@ -172,13 +172,13 @@ def prettifyFile(
 
     logger = logging.getLogger("prettify-logger")
 
-    if is_fypp(infile):
+    fypp_file = is_fypp(infile)
+    if fypp_file:
         logger.warning(
-            "fypp directives not fully supported, running only fprettify",
+            "fypp file: running only fprettify and the sorting of USE statements",
             extra={"ffilename": filename},
         )
         replace = False
-        normalize_use = False
         upcase_keywords = False
 
     # create a temporary file first as a copy of the input file
@@ -227,6 +227,7 @@ def prettifyFile(
                     decl_linelength,
                     decl_offset,
                     orig_filename=filename,
+                    uses_only=fypp_file,
                 )
             except normalizeFortranFile.InputStreamError as exc:
                 logger.exception(
