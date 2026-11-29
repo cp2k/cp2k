@@ -57,7 +57,8 @@ MODULE rt_bse_types
                                               mo_window_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: eps_qp_gap,&
+   USE post_scf_bandstructure_types,    ONLY: count_gw_level_marks,&
+                                              eps_qp_gap,&
                                               max_qp_gap,&
                                               post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
@@ -371,7 +372,7 @@ CONTAINS
       !   1. Allocate rtbse_env and copy the sizes from bs_env
       !   2. Read the time step and the RTBSE keywords
       !   3. Reset the linearized-only keywords for full RT-BSE, and the shift outside TDA
-      !   4. Check the QP gap, fix the active MO window and its matrix structs
+      !   4. Check the QP gap, fix the active MO window, report the GW marks, build the matrix structs
       !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env, check HF
       !   6. Allocate the moments, densities and Hamiltonian workspaces
       !   7. Allocate the matrices of the full propagator
@@ -467,9 +468,10 @@ CONTAINS
       IF (.NOT. rtbse_env%tda_active) rtbse_env%tda_shift_to_first_peak = .FALSE.
       rtbse_env%omega_shift = 0.0_dp
 
-      ! 4. Check the QP gap, fix the active MO window and its matrix structs
+      ! 4. Check the QP gap, fix the active MO window, report the GW marks, build the matrix structs
       CALL check_qp_gap_sanity(rtbse_env, bs_env)
       CALL determine_active_mo_window(rtbse_env, bs_env)
+      CALL report_gw_level_marks(rtbse_env, bs_env)
       ! Choose the matrix struct used for MO-side persistent matrices.
       ! Linearized RT-BSE: mo_active x mo_active. Full RT-BSE: full AO struct (unchanged).
       IF (rtbse_env%linearized) THEN
@@ -1167,6 +1169,46 @@ CONTAINS
       END IF
 
    END SUBROUTINE check_hf_consistency
+
+! **************************************************************************************************
+!> \brief Counts the Nevanlinna-marked GW levels of the active MOs and warns when the quasiparticle
+!>        HOMO or LUMO of a spin is marked, for RT-BSE on GW energies.
+!>
+!> The marks are those printed as * (not reliable) and m (multi-solution) in the GW table of
+!> PROPERTIES%BANDSTRUCTURE%GW; the full RT-BSE counts all levels. Without Nevanlinna continuation no
+!> level is assessed, and a line says so.
+!> \param rtbse_env RT-BSE environment, with its energies and active MO window set
+!> \param bs_env bandstructure environment with the GW energies and their marks
+! **************************************************************************************************
+   SUBROUTINE report_gw_level_marks(rtbse_env, bs_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=13), DIMENSION(2)                    :: marked_frontier
+      INTEGER                                            :: ispin, n_levels, n_marked
+
+      IF (rtbse_env%ham_reference_type /= rtp_bse_ham_gw) RETURN
+      ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
+      IF (.NOT. bs_env%gw_marks_assessed) THEN
+         IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') &
+            ' RTBSE| GW levels not assessed for * and m (ANALYTIC_CONTINUATION NEVANLINNA)'
+         RETURN
+      END IF
+      CALL count_gw_level_marks(bs_env, rtbse_env%first_active_mo, rtbse_env%last_active_mo, &
+                                n_marked, n_levels, marked_frontier)
+      IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A,T68,I5,A3,I5)') &
+         ' RTBSE| GW levels of the active MOs marked * or m', n_marked, ' of', n_levels
+      DO ispin = 1, bs_env%n_spin
+         IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
+         CALL cp_warn(__LOCATION__, &
+                      "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
+                      " of spin "// &
+                      TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution (* or m in "// &
+                      "its table), and the RT-BSE propagates on these energies: check the GW convergence, "// &
+                      "such as NUM_TIME_FREQ_POINTS, before trusting the spectrum near the gap")
+      END DO
+
+   END SUBROUTINE report_gw_level_marks
 
 ! **************************************************************************************************
 !> \brief The reference Hamiltonian's eigenvalues of one spin at k = 1: the GW quasiparticle energies

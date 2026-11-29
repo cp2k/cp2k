@@ -58,7 +58,7 @@ MODULE post_scf_bandstructure_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_types'
 
    PUBLIC :: post_scf_bandstructure_type, band_edges_type, bs_env_release, store_3c_release, &
-             store_3c_type
+             store_3c_type, count_gw_level_marks
 
    ! valence band maximum (VBM), conduction band minimum (CBM), direct band gap (DBG),
    ! indirect band gap (IDBG)
@@ -792,5 +792,52 @@ CONTAINS
       END IF
 
    END SUBROUTINE t_destroy_2d
+
+! **************************************************************************************************
+!> \brief Counts the GW levels first_mo..last_mo at the first k-point that carry a Nevanlinna mark,
+!>        and names per spin the quasiparticle frontier levels that carry one.
+!>
+!> A level is marked when gw_unreliable (*) or gw_multi_solution (m) is set. The frontier is taken by
+!> quasiparticle energy, as the RT-BSE takes the gap: the occupied level of largest and the virtual
+!> level of smallest eigenval_GW. A spin without occupied or virtual levels is skipped.
+!> \param bs_env bandstructure environment, its marks assessed (gw_marks_assessed)
+!> \param first_mo first level counted, absolute
+!> \param last_mo last level counted, absolute
+!> \param n_marked levels marked, summed over the spins counted
+!> \param n_levels levels counted, summed over the spins counted
+!> \param marked_frontier per spin "HOMO", "LUMO", "HOMO and LUMO", or blank when neither is marked
+! **************************************************************************************************
+   SUBROUTINE count_gw_level_marks(bs_env, first_mo, last_mo, n_marked, n_levels, marked_frontier)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      INTEGER, INTENT(IN)                                :: first_mo, last_mo
+      INTEGER, INTENT(OUT)                               :: n_marked, n_levels
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(OUT)        :: marked_frontier
+
+      INTEGER                                            :: homo, ispin, lumo, n_occ
+      LOGICAL                                            :: homo_marked, lumo_marked
+
+      n_marked = 0
+      n_levels = 0
+      marked_frontier(:) = ""
+      DO ispin = 1, bs_env%n_spin
+         n_occ = bs_env%n_occ(ispin)
+         IF (n_occ < 1 .OR. n_occ >= bs_env%n_ao) CYCLE
+         n_levels = n_levels + last_mo - first_mo + 1
+         n_marked = n_marked + COUNT(bs_env%gw_unreliable(first_mo:last_mo, 1, ispin) .OR. &
+                                     bs_env%gw_multi_solution(first_mo:last_mo, 1, ispin))
+         homo = MAXLOC(bs_env%eigenval_GW(1:n_occ, 1, ispin), 1)
+         lumo = n_occ + MINLOC(bs_env%eigenval_GW(n_occ + 1:bs_env%n_ao, 1, ispin), 1)
+         homo_marked = bs_env%gw_unreliable(homo, 1, ispin) .OR. bs_env%gw_multi_solution(homo, 1, ispin)
+         lumo_marked = bs_env%gw_unreliable(lumo, 1, ispin) .OR. bs_env%gw_multi_solution(lumo, 1, ispin)
+         IF (homo_marked .AND. lumo_marked) THEN
+            marked_frontier(ispin) = "HOMO and LUMO"
+         ELSE IF (homo_marked) THEN
+            marked_frontier(ispin) = "HOMO"
+         ELSE IF (lumo_marked) THEN
+            marked_frontier(ispin) = "LUMO"
+         END IF
+      END DO
+
+   END SUBROUTINE count_gw_level_marks
 
 END MODULE post_scf_bandstructure_types
