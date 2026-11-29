@@ -111,7 +111,7 @@ MODULE dft_plus_u
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dft_plus_u'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dft_plus_u'
 
    PUBLIC :: plus_u
    PUBLIC :: lowdin_kp_init, lowdin_kp_initial_density, lowdin_kp_population, lowdin_kp_apply

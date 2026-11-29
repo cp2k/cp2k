@@ -69,7 +69,7 @@ MODULE qs_kpp1_env_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kpp1_env_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kpp1_env_methods'
 
    PUBLIC :: kpp1_create, kpp1_check_i_alloc, calc_kpp1
 
@@ -113,7 +113,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
          OPTIONAL                                        :: virial
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_kpp1'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_kpp1'
 
       INTEGER                                            :: handle, ikind, ispin, nkind, ns, nspins
       LOGICAL                                            :: do_onecenter, gapw, gapw_xc, &

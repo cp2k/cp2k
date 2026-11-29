@@ -49,7 +49,7 @@ MODULE xc_xalpha
 
    REAL(KIND=dp) :: xparam, flda, flsd
    REAL(KIND=dp) :: eps_rho
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_xalpha'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_xalpha'
 
 CONTAINS
 
@@ -88,11 +88,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xalpha_info(lsd, reference, shortform, needs, max_deriv, &
                           xa_parameter, scaling)
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
-      REAL(KIND=dp), INTENT(in), OPTIONAL                :: xa_parameter, scaling
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: xa_parameter, scaling
 
       REAL(KIND=dp)                                      :: my_scaling, my_xparam
 
@@ -151,11 +151,11 @@ CONTAINS
    SUBROUTINE xalpha_lda_eval(rho_set, deriv_set, order, xa_params, xa_parameter)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: xa_params
-      REAL(KIND=dp), INTENT(in), OPTIONAL                :: xa_parameter
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: xa_parameter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xalpha_lda_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xalpha_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -219,11 +219,11 @@ CONTAINS
    SUBROUTINE xalpha_lsd_eval(rho_set, deriv_set, order, xa_params, xa_parameter)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: xa_params
-      REAL(KIND=dp), INTENT(in), OPTIONAL                :: xa_parameter
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: xa_parameter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xalpha_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xalpha_lsd_eval'
       INTEGER, DIMENSION(2), PARAMETER :: rho_spin_name = [deriv_rhoa, deriv_rhob]
 
       INTEGER                                            :: handle, i, ispin, npoints

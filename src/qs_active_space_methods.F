@@ -186,7 +186,7 @@ MODULE qs_active_space_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_methods'
 
    PUBLIC :: active_space_main
 
@@ -215,8 +215,9 @@ CONTAINS
 !> \param ket_start starting index of the ket
 ! **************************************************************************************************
    SUBROUTINE eri_fcidump_set(this, bra_start, ket_start)
-      CLASS(eri_fcidump_checksum) :: this
-      INTEGER, INTENT(IN) :: bra_start, ket_start
+      CLASS(eri_fcidump_checksum)                        :: this
+      INTEGER, INTENT(IN)                                :: bra_start, ket_start
+
       this%bra_start = bra_start
       this%ket_start = ket_start
    END SUBROUTINE eri_fcidump_set
@@ -228,10 +229,10 @@ CONTAINS
    SUBROUTINE active_space_main(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'active_space_main'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'active_space_main'
 
-      CHARACTER(len=10)                                  :: cshell, lnam(5)
-      CHARACTER(len=default_path_length)                 :: qcschema_filename
+      CHARACTER(LEN=10)                                  :: cshell, lnam(5)
+      CHARACTER(LEN=default_path_length)                 :: qcschema_filename
       CHARACTER(LEN=default_string_length)               :: basis_type, kp_scheme
       INTEGER :: as_solver, eri_method, eri_operator, eri_print, group_size, handle, i, iatom, &
          ishell, isp, ispin, iw, j, jm, m, max_orb_ind, mselect, n1, n2, nao, natom, nel, &
@@ -1461,7 +1462,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(active_space_type), POINTER                   :: active_space_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_spin_pol_overlap'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_spin_pol_overlap'
 
       INTEGER                                            :: handle, nmo, nspins
       LOGICAL                                            :: do_kpoints
@@ -1507,7 +1508,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(active_space_type), POINTER                   :: active_space_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_operators'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_operators'
 
       INTEGER                                            :: handle, ispin, nmo, nspins
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -1559,7 +1560,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(INOUT)                    :: op_sub
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: mo_coeff_b
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'subspace_operator'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'subspace_operator'
 
       INTEGER                                            :: handle, ncol, nrow
       TYPE(cp_fm_type)                                   :: vectors
@@ -1638,7 +1639,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw
       LOGICAL, INTENT(IN)                                :: restricted
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calculate_eri_gpw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_eri_gpw'
 
       INTEGER :: col_local, color, handle, i1, i2, i3, i4, i_multigrid, icount2, intcount, isp, &
          isp1, isp2, ispin, iwa1, iwa12, iwa2, iwb1, iwb12, iwb2, iwbs, iwbt, iwfn, n_multigrid, &
@@ -2265,7 +2266,7 @@ CONTAINS
                      ! exponential prefactor
                      exp_prefac = twopi/g2*EXP(-0.25_dp*g2/omega2)
                      ! Compute complex arguments for erf
-                     z_p = CMPLX(omega*Rc, 0.5_dp*g/omega, kind=dp)
+                     z_p = CMPLX(omega*Rc, 0.5_dp*g/omega, KIND=dp)
                      ! Evaluate complex error functions
                      erf_fac_p = 2.0_dp*REAL(erfz_fast(z_p))
                      ! Real erf term with cosine
@@ -3158,9 +3159,9 @@ CONTAINS
       TYPE(gto_basis_set_type), POINTER                  :: pro_basis_set
       INTEGER, INTENT(IN)                                :: zval, ishell
       INTEGER, DIMENSION(:), INTENT(IN)                  :: nshell
-      CHARACTER(len=*), DIMENSION(:), INTENT(IN)         :: lnam
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: lnam
 
-      CHARACTER(len=6), DIMENSION(:), POINTER            :: sym
+      CHARACTER(LEN=6), DIMENSION(:), POINTER            :: sym
       INTEGER                                            :: i, l, nj
       INTEGER, DIMENSION(4, 7)                           :: ne
       INTEGER, DIMENSION(:), POINTER                     :: lq, nq
@@ -3265,9 +3266,9 @@ CONTAINS
 !> \return always true to dump all integrals
 ! **************************************************************************************************
    LOGICAL FUNCTION eri_fcidump_print_func(this, i, j, k, l, val) RESULT(cont)
-      CLASS(eri_fcidump_print), INTENT(inout) :: this
-      INTEGER, INTENT(in)                     :: i, j, k, l
-      REAL(KIND=dp), INTENT(in)               :: val
+      CLASS(eri_fcidump_print), INTENT(INOUT)            :: this
+      INTEGER, INTENT(IN)                                :: i, j, k, l
+      REAL(KIND=dp), INTENT(IN)                          :: val
 
       ! write to the actual file only on the master
       IF (this%unit_nr > 0) THEN
@@ -3302,9 +3303,10 @@ CONTAINS
 !> \return always true to dump all integrals
 ! **************************************************************************************************
    LOGICAL FUNCTION eri_fcidump_checksum_func(this, i, j, k, l, val) RESULT(cont)
-      CLASS(eri_fcidump_checksum), INTENT(inout) :: this
-      INTEGER, INTENT(in)                     :: i, j, k, l
-      REAL(KIND=dp), INTENT(in)               :: val
+      CLASS(eri_fcidump_checksum), INTENT(INOUT)         :: this
+      INTEGER, INTENT(IN)                                :: i, j, k, l
+      REAL(KIND=dp), INTENT(IN)                          :: val
+
       MARK_USED(i)
       MARK_USED(j)
       MARK_USED(k)
@@ -3389,7 +3391,7 @@ CONTAINS
       TYPE(active_space_type), POINTER                   :: active_space_env
       TYPE(section_vals_type), POINTER                   :: as_input
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'local_fci_embedding'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'local_fci_embedding'
 
       INTEGER                                            :: handle, iter, iw, max_iter
       LOGICAL                                            :: converged, do_scf_embedding
@@ -3539,7 +3541,7 @@ CONTAINS
       TYPE(active_space_type), POINTER                   :: active_space_env
       TYPE(section_vals_type), POINTER                   :: as_input
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rsdft_embedding'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rsdft_embedding'
       INTEGER                                            :: handle
 
 #ifdef __NO_SOCKETS
@@ -3730,10 +3732,10 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: as_input
       LOGICAL, INTENT(IN)                                :: ionode
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'initialize_socket'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'initialize_socket'
       INTEGER, PARAMETER                                 :: backlog = 10
 
-      CHARACTER(len=default_path_length)                 :: hostname
+      CHARACTER(LEN=default_path_length)                 :: hostname
       INTEGER                                            :: handle, iw, port, protocol
       LOGICAL                                            :: inet
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -3780,10 +3782,10 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: as_input
       LOGICAL, INTENT(IN)                                :: ionode
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'finalize_socket'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'finalize_socket'
       INTEGER, PARAMETER                                 :: header_len = 12
 
-      CHARACTER(len=default_path_length)                 :: hostname
+      CHARACTER(LEN=default_path_length)                 :: hostname
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
@@ -3818,10 +3820,10 @@ CONTAINS
       TYPE(active_space_type), INTENT(IN), POINTER       :: active_space_env
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'send_eri_to_client'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'send_eri_to_client'
       INTEGER, PARAMETER                                 :: header_len = 12
 
-      CHARACTER(len=default_string_length)               :: header
+      CHARACTER(LEN=default_string_length)               :: header
       INTEGER                                            :: handle, iw
       LOGICAL                                            :: ionode, restricted_orbitals
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eri_aa, eri_ab, eri_bb, s_ab
@@ -3914,10 +3916,10 @@ CONTAINS
       TYPE(active_space_type), INTENT(INOUT), POINTER    :: active_space_env
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'send_fock_to_client'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'send_fock_to_client'
       INTEGER, PARAMETER                                 :: header_len = 12
 
-      CHARACTER(len=default_string_length)               :: header
+      CHARACTER(LEN=default_string_length)               :: header
       INTEGER                                            :: handle, iw
       LOGICAL                                            :: debug, ionode
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: fock_a, fock_b, p_act_mo_a, p_act_mo_b

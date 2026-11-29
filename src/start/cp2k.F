@@ -171,7 +171,7 @@ PROGRAM cp2k
 #ifdef __ACCELERATE
    IF (omp_get_max_threads() > 1) THEN
       BLOCK
-         CHARACTER(len=default_path_length) :: env_var
+         CHARACTER(LEN=default_path_length) :: env_var
          INTEGER :: veclib_max_threads, ierr
          CALL get_environment_variable("VECLIB_MAXIMUM_THREADS", env_var, status=ierr)
          veclib_max_threads = 0

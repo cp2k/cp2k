@@ -45,7 +45,7 @@ MODULE matrix_exp
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'matrix_exp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'matrix_exp'
 
    PUBLIC :: taylor_only_imaginary, &
              taylor_full_complex, &
@@ -68,9 +68,9 @@ CONTAINS
    SUBROUTINE taylor_only_imaginary(exp_H, im_matrix, nsquare, ntaylor)
       TYPE(cp_fm_type), DIMENSION(2)                     :: exp_H
       TYPE(cp_fm_type), INTENT(IN)                       :: im_matrix
-      INTEGER, INTENT(in)                                :: nsquare, ntaylor
+      INTEGER, INTENT(IN)                                :: nsquare, ntaylor
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'taylor_only_imaginary'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'taylor_only_imaginary'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, ndim, nloop
@@ -164,9 +164,9 @@ CONTAINS
    SUBROUTINE taylor_full_complex(exp_H, re_part, im_part, nsquare, ntaylor)
       TYPE(cp_fm_type), DIMENSION(2)                     :: exp_H
       TYPE(cp_fm_type), INTENT(IN)                       :: re_part, im_part
-      INTEGER, INTENT(in)                                :: nsquare, ntaylor
+      INTEGER, INTENT(IN)                                :: nsquare, ntaylor
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'taylor_full_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'taylor_full_complex'
 
       COMPLEX(KIND=dp)                                   :: Tfac
       INTEGER                                            :: handle, i, ndim
@@ -206,7 +206,7 @@ CONTAINS
          tmp = tmp*REAL(i, dp)
          CALL parallel_gemm("N", "N", ndim, ndim, ndim, z_one, T1, T2, z_zero, &
                             T3)
-         Tfac = CMPLX(1._dp/tmp, 0.0_dp, kind=dp)
+         Tfac = CMPLX(1._dp/tmp, 0.0_dp, KIND=dp)
          CALL cp_cfm_scale_and_add(z_one, Tres, Tfac, T3)
          CALL cp_cfm_to_cfm(T3, T2)
       END DO
@@ -242,11 +242,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_nsquare_norder(norm, nsquare, norder, eps_exp, method, do_emd)
 
-      REAL(dp), INTENT(in)                               :: norm
-      INTEGER, INTENT(out)                               :: nsquare, norder
-      REAL(dp), INTENT(in)                               :: eps_exp
-      INTEGER, INTENT(in)                                :: method
-      LOGICAL, INTENT(in)                                :: do_emd
+      REAL(dp), INTENT(IN)                               :: norm
+      INTEGER, INTENT(OUT)                               :: nsquare, norder
+      REAL(dp), INTENT(IN)                               :: eps_exp
+      INTEGER, INTENT(IN)                                :: method
+      LOGICAL, INTENT(IN)                                :: do_emd
 
       INTEGER                                            :: cost, i, iscale, orders(3), p, &
                                                             prev_cost, q
@@ -341,9 +341,9 @@ CONTAINS
    SUBROUTINE exp_pade_full_complex(exp_H, re_part, im_part, nsquare, npade)
       TYPE(cp_fm_type), DIMENSION(2)                     :: exp_H
       TYPE(cp_fm_type), INTENT(IN)                       :: re_part, im_part
-      INTEGER, INTENT(in)                                :: nsquare, npade
+      INTEGER, INTENT(IN)                                :: nsquare, npade
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'exp_pade_full_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'exp_pade_full_complex'
 
       COMPLEX(KIND=dp)                                   :: scaleD, scaleN
       INTEGER                                            :: handle, i, ldim, ndim, p, q
@@ -397,8 +397,8 @@ CONTAINS
 
       IF (npade > 2) THEN
          DO i = 2, npade
-            IF (i <= p) scaleN = CMPLX(fac(p + q - i)*fac(p)/(fac(p + q)*fac(i)*fac(p - i)), 0.0_dp, kind=dp)
-            scaleD = CMPLX((-1.0_dp)**i*fac(p + q - i)*fac(q)/(fac(p + q)*fac(i)*fac(q - i)), 0.0_dp, kind=dp)
+            IF (i <= p) scaleN = CMPLX(fac(p + q - i)*fac(p)/(fac(p + q)*fac(i)*fac(p - i)), 0.0_dp, KIND=dp)
+            scaleD = CMPLX((-1.0_dp)**i*fac(p + q - i)*fac(q)/(fac(p + q)*fac(i)*fac(q - i)), 0.0_dp, KIND=dp)
             CALL parallel_gemm("N", "N", ndim, ndim, ndim, z_one, T1, mult_p(MOD(i, 2) + 1), z_zero, &
                                mult_p(MOD(i + 1, 2) + 1))
             IF (i <= p) CALL cp_cfm_scale_and_add(z_one, Npq, scaleN, mult_p(MOD(i + 1, 2) + 1))
@@ -446,9 +446,9 @@ CONTAINS
    SUBROUTINE exp_pade_only_imaginary(exp_H, im_part, nsquare, npade)
       TYPE(cp_fm_type), DIMENSION(2)                     :: exp_H
       TYPE(cp_fm_type), INTENT(IN)                       :: im_part
-      INTEGER, INTENT(in)                                :: nsquare, npade
+      INTEGER, INTENT(IN)                                :: nsquare, npade
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'exp_pade_only_imaginary'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'exp_pade_only_imaginary'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       COMPLEX(KIND=dp)                                   :: scaleD, scaleN
@@ -568,9 +568,9 @@ CONTAINS
 
    SUBROUTINE exp_pade_real(exp_H, matrix, nsquare, npade)
       TYPE(cp_fm_type), INTENT(IN)                       :: exp_H, matrix
-      INTEGER, INTENT(in)                                :: nsquare, npade
+      INTEGER, INTENT(IN)                                :: nsquare, npade
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'exp_pade_real'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'exp_pade_real'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, j, k, ldim, ndim, p, q
@@ -682,13 +682,13 @@ CONTAINS
    SUBROUTINE arnoldi(mos_old, mos_new, eps_exp, Hre, Him, mos_next, narn_old)
 
       TYPE(cp_fm_type), DIMENSION(2)                     :: mos_old, mos_new
-      REAL(KIND=dp), INTENT(in)                          :: eps_exp
+      REAL(KIND=dp), INTENT(IN)                          :: eps_exp
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: Hre
       TYPE(cp_fm_type), INTENT(IN)                       :: Him
       TYPE(cp_fm_type), DIMENSION(2), OPTIONAL           :: mos_next
-      INTEGER, INTENT(inout)                             :: narn_old
+      INTEGER, INTENT(INOUT)                             :: narn_old
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'arnoldi'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'arnoldi'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle, i, icol_local, idim, info, j, l, &

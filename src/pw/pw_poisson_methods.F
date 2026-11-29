@@ -64,7 +64,7 @@ MODULE pw_poisson_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_poisson_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_poisson_methods'
 
    PUBLIC :: pw_poisson_rebuild, &
              pw_poisson_solve, pw_poisson_set, pw_func_u_convolution
@@ -192,7 +192,7 @@ CONTAINS
    SUBROUTINE pw_poisson_rebuild_nodens(poisson_env)
       TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_poisson_rebuild_nodens'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_poisson_rebuild_nodens'
 
       INTEGER                                            :: handle
 
@@ -247,7 +247,7 @@ CONTAINS
          TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
          TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'pw_poisson_rebuild'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_poisson_rebuild'
 
          INTEGER                                            :: handle
 
@@ -312,21 +312,21 @@ CONTAINS
                                                      h_stress, rho_core, greenfn, aux_density)
 
          TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
-         TYPE(pw_${kindd}$_type), INTENT(IN)                          :: density
-         REAL(kind=dp), INTENT(out), OPTIONAL               :: ehartree
+         TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
+         REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: ehartree
          REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
             OPTIONAL                                        :: h_stress
-         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL                :: rho_core, greenfn
-         TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL :: aux_density
+         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core, greenfn
+         TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL      :: aux_density
 
-         CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
 
          INTEGER                                            :: handle
          LOGICAL                                            :: has_dielectric
          TYPE(pw_grid_type), POINTER                        :: pw_grid
          TYPE(pw_pool_type), POINTER                        :: pw_pool
-         TYPE(pw_r3d_rs_type)                                    ::             rhor, vhartree_rs
-         TYPE(pw_c1d_gs_type) :: influence_fn, rhog, rhog_aux, tmpg
+         TYPE(pw_r3d_rs_type)                               :: rhor, vhartree_rs
+         TYPE(pw_c1d_gs_type)                               :: influence_fn, rhog, rhog_aux, tmpg
 
          CALL timeset(routineN, handle)
 
@@ -517,15 +517,15 @@ CONTAINS
                                                                 h_stress, rho_core, greenfn, aux_density)
 
             TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
-            TYPE(pw_${kindd}$_type), INTENT(IN)                          :: density
-            REAL(kind=dp), INTENT(out), OPTIONAL               :: ehartree
+            TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
+            REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: ehartree
             TYPE(pw_${kindv}$_type), INTENT(INOUT)             :: vhartree
             REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
                OPTIONAL                                        :: h_stress
-            TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL                :: rho_core, greenfn
-            TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL :: aux_density
+            TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core, greenfn
+            TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL      :: aux_density
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
 
             INTEGER                                            :: handle
             LOGICAL                                            :: has_dielectric
@@ -533,7 +533,7 @@ CONTAINS
             TYPE(pw_pool_type), POINTER                        :: pw_pool
             TYPE(pw_r3d_rs_type)                                      :: &
                rhor, vhartree_rs
-            TYPE(pw_c1d_gs_type) :: influence_fn, rhog, rhog_aux
+            TYPE(pw_c1d_gs_type)                               :: influence_fn, rhog, rhog_aux
 
             CALL timeset(routineN, handle)
 
@@ -740,15 +740,15 @@ CONTAINS
                                                                 dvhartree, h_stress, rho_core, greenfn, aux_density)
 
             TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
-            TYPE(pw_${kindd}$_type), INTENT(IN)                          :: density
-            REAL(kind=dp), INTENT(out), OPTIONAL               :: ehartree
+            TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
+            REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: ehartree
             TYPE(pw_${kindg}$_type), DIMENSION(3)              :: dvhartree
             REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
                OPTIONAL                                        :: h_stress
-            TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL                :: rho_core, greenfn
-            TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL :: aux_density
+            TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core, greenfn
+            TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL      :: aux_density
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
 
             INTEGER                                            :: handle
             LOGICAL                                            :: has_dielectric
@@ -756,7 +756,7 @@ CONTAINS
             TYPE(pw_pool_type), POINTER                        :: pw_pool
             TYPE(pw_r3d_rs_type)                                      :: &
                rhor, vhartree_rs
-            TYPE(pw_c1d_gs_type) :: influence_fn, rhog, rhog_aux, tmpg
+            TYPE(pw_c1d_gs_type)                               :: influence_fn, rhog, rhog_aux, tmpg
 
             CALL timeset(routineN, handle)
 
@@ -930,23 +930,23 @@ CONTAINS
                                                                            dvhartree, h_stress, rho_core, greenfn, aux_density)
 
                TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
-               TYPE(pw_${kindd}$_type), INTENT(IN)                          :: density
-               REAL(kind=dp), INTENT(out), OPTIONAL               :: ehartree
+               TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
+               REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: ehartree
                TYPE(pw_${kindv}$_type), INTENT(INOUT)             :: vhartree
                TYPE(pw_${kindg}$_type), DIMENSION(3)              :: dvhartree
                REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
                   OPTIONAL                                        :: h_stress
-               TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL                :: rho_core, greenfn
-               TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL :: aux_density
+               TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core, greenfn
+               TYPE(pw_${kindd}$_type), INTENT(IN), OPTIONAL      :: aux_density
 
-               CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
+               CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_poisson_solve'
 
-               INTEGER                                            ::  handle
+               INTEGER                                            :: handle
                LOGICAL                                            :: has_dielectric
                TYPE(pw_grid_type), POINTER                        :: pw_grid
                TYPE(pw_pool_type), POINTER                        :: pw_pool
-               TYPE(pw_r3d_rs_type)                                      ::  rhor, vhartree_rs
-               TYPE(pw_c1d_gs_type) :: influence_fn, rhog, rhog_aux
+               TYPE(pw_r3d_rs_type)                               :: rhor, vhartree_rs
+               TYPE(pw_c1d_gs_type)                               :: influence_fn, rhog, rhog_aux
 
                CALL timeset(routineN, handle)
 
@@ -1257,7 +1257,7 @@ CONTAINS
          TYPE(pw_${kind}$_type), DIMENSION(3), &
             INTENT(INOUT), OPTIONAL                         :: dvhartree
 
-         CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_set'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_poisson_set'
 
          INTEGER                                            :: alpha, beta, handle, i
          LOGICAL                                            :: calculate_stress
@@ -1413,11 +1413,11 @@ CONTAINS
          OPTIONAL                                        :: parameters
       TYPE(pw_pool_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: pw_pools
-      INTEGER, INTENT(in), OPTIONAL                      :: use_level
+      INTEGER, INTENT(IN), OPTIONAL                      :: use_level
       TYPE(pw_grid_type), OPTIONAL, POINTER              :: mt_super_ref_pw_grid, dct_pw_grid
-      LOGICAL, INTENT(in), OPTIONAL                      :: force_rebuild
+      LOGICAL, INTENT(IN), OPTIONAL                      :: force_rebuild
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_set'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_poisson_set'
 
       INTEGER                                            :: handle, i
       LOGICAL                                            :: same
@@ -1503,7 +1503,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: convolution
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: u
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_func_u_convolution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_func_u_convolution'
 
       INTEGER                                            :: handle
       TYPE(pw_c1d_gs_type)                               :: funcg, ug

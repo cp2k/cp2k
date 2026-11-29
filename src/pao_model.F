@@ -68,7 +68,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length), INTENT(IN)     :: pao_model_file
       TYPE(pao_model_type), INTENT(OUT)                  :: model
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_model_load'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_model_load'
 
       CHARACTER(LEN=default_string_length)               :: kind_name
       CHARACTER(LEN=default_string_length), &
@@ -154,7 +154,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_model_predict'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_model_predict'
 
       INTEGER                                            :: acol, arow, handle, iatom
       REAL(dp), DIMENSION(:, :), POINTER                 :: block_X
@@ -190,7 +190,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_G
       REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_model_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_model_forces'
 
       INTEGER                                            :: acol, arow, handle, iatom
       REAL(dp), DIMENSION(:, :), POINTER                 :: block_G
@@ -231,8 +231,8 @@ CONTAINS
       INTEGER                                            :: i, iedge, ikind, j, jatom, jcell, jkind, &
                                                             jneighbor, k, katom, kneighbor, m, n, &
                                                             natoms, num_edges, num_neighbors
-      INTEGER(kind=int_8), ALLOCATABLE, DIMENSION(:)     :: neighbor_atom_types
-      INTEGER(kind=int_8), ALLOCATABLE, DIMENSION(:, :)  :: central_edge_index, edge_index
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: neighbor_atom_types
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)  :: central_edge_index, edge_index
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: neighbor_atom_index
       INTEGER, DIMENSION(:), POINTER                     :: blk_sizes_pao, blk_sizes_pri
       REAL(dp), DIMENSION(3)                             :: Ri, Rj, Rjk
@@ -335,7 +335,7 @@ CONTAINS
          IF (NORM2(Rjk) < model%cutoff .AND. jneighbor /= kneighbor) THEN
             num_edges = num_edges + 1
             edge_index(num_edges, :) = [jneighbor - 1, kneighbor - 1]
-            edge_vectors(:, num_edges) = REAL(Rjk*angstrom, kind=sp)
+            edge_vectors(:, num_edges) = REAL(Rjk*angstrom, KIND=sp)
          END IF
       END DO
       END DO
@@ -376,7 +376,7 @@ CONTAINS
       ! TURNING POINT (if calc forces) ------------------------------------------
       IF (PRESENT(block_G)) THEN
          ALLOCATE (outer_grad(n, m, 1))
-         outer_grad(:, :, :) = REAL(RESHAPE(block_G, [n, m, 1]), kind=sp)
+         outer_grad(:, :, :) = REAL(RESHAPE(block_G, [n, m, 1]), KIND=sp)
          CALL torch_tensor_from_array(outer_grad_tensor, outer_grad)
          CALL torch_tensor_backward(predicted_xblock_tensor, outer_grad_tensor)
          CALL torch_tensor_grad(edge_vectors_tensor, edge_vectors_grad_tensor)

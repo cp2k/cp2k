@@ -45,7 +45,7 @@ MODULE dbt_block
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_block'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_block'
 
    PUBLIC :: &
       dbt_get_block_pattern, &
@@ -213,11 +213,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    RECURSIVE SUBROUTINE dbt_reserve_blocks_index_array(tensor, blk_ind)
-      TYPE(dbt_type), INTENT(INOUT)   :: tensor
-      INTEGER, DIMENSION(:, :), INTENT(IN) :: blk_ind
-      INTEGER                             :: handle, block_range(2)
-      LOGICAL                             :: inside_team
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index_array'
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: blk_ind
+      INTEGER                                            :: handle, block_range(2)
+      LOGICAL                                            :: inside_team
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_reserve_blocks_index_array'
 
       CALL timeset(routineN, handle)
       ! The array interface accepts a serial caller and keeps collective team calls intact.
@@ -278,14 +278,14 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_reserve_blocks_index(tensor, ${varlist("blk_ind")}$)
-      TYPE(dbt_type), INTENT(INOUT)           :: tensor
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL :: ${varlist("blk_ind")}$
-      INTEGER                                     :: iblk, nblk, handle
-      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)          :: cols, rows
-      INTEGER(KIND=int_8), DIMENSION(2)                       :: ind_2d
-      TYPE(array_list)                            :: blks
-      INTEGER, DIMENSION(ndims_tensor(tensor))   :: iblk_nd, ind_nd, nblk_tmp
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index'
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("blk_ind")}$
+      INTEGER                                            :: iblk, nblk, handle
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: cols, rows
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+      TYPE(array_list)                                   :: blks
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: iblk_nd, ind_nd, nblk_tmp
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_reserve_blocks_index'
 
       CALL timeset(routineN, handle)
       CPASSERT(tensor%valid)
@@ -574,17 +574,17 @@ CONTAINS
 !> \param found whether block was found
 !> \author Hans Pabst
 ! **************************************************************************************************
-   SUBROUTINE dbt_get_block_data(tensor, ind, sizes, DATA, found)
-      TYPE(dbt_type), INTENT(INOUT)                        :: tensor
+   SUBROUTINE dbt_get_block_data(tensor, ind, sizes, data, found)
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(ndims_tensor(tensor)), INTENT(IN) :: ind, sizes
-      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(OUT)     :: data
-      LOGICAL, INTENT(OUT)                                 :: found
+      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(OUT)   :: data
+      LOGICAL, INTENT(OUT)                               :: found
 
       found = .FALSE.
       SELECT CASE (ndims_tensor(tensor))
          #:for ndim in ndims
             CASE (${ndim}$)
-            CALL dbt_get_${ndim}$d_block(tensor, ind, sizes, DATA, found)
+            CALL dbt_get_${ndim}$d_block(tensor, ind, sizes, data, found)
          #:endfor
       END SELECT
    END SUBROUTINE dbt_get_block_data
@@ -598,16 +598,16 @@ CONTAINS
 !> \param summation whether block should be summed to existing block
 !> \author Hans Pabst
 ! **************************************************************************************************
-   SUBROUTINE dbt_put_block_data(tensor, ind, sizes, DATA, summation)
-      TYPE(dbt_type), INTENT(INOUT)                        :: tensor
+   SUBROUTINE dbt_put_block_data(tensor, ind, sizes, data, summation)
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(ndims_tensor(tensor)), INTENT(IN) :: ind, sizes
-      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(IN)      :: data
-      LOGICAL, INTENT(IN), OPTIONAL                        :: summation
+      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(IN)    :: data
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation
 
       SELECT CASE (ndims_tensor(tensor))
          #:for ndim in ndims
             CASE (${ndim}$)
-            CALL dbt_put_${ndim}$d_block(tensor, ind, sizes, DATA, summation=summation)
+            CALL dbt_put_${ndim}$d_block(tensor, ind, sizes, data, summation=summation)
          #:endfor
       END SELECT
    END SUBROUTINE dbt_put_block_data

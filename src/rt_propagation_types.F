@@ -52,7 +52,7 @@ MODULE rt_propagation_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_types'
 
    TYPE rtp_rho_type
       TYPE(dbcsr_p_type), POINTER, DIMENSION(:)     :: new => NULL()
@@ -424,11 +424,11 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: C_mat, propagator_matrix
       LOGICAL, OPTIONAL                                  :: mixing
-      REAL(dp), INTENT(out), OPTIONAL                    :: mixing_factor
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: mixing_factor
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: S_der
-      REAL(dp), INTENT(out), OPTIONAL                    :: dt
-      INTEGER, INTENT(out), OPTIONAL                     :: nsteps
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: dt
+      INTEGER, INTENT(OUT), OPTIONAL                     :: nsteps
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: SinvH, SinvH_imag, SinvB
       TYPE(cp_fm_type), DIMENSION(:), OPTIONAL, POINTER  :: admm_mos
@@ -469,7 +469,7 @@ CONTAINS
 !> \param rtp ...
 ! **************************************************************************************************
    SUBROUTINE rt_prop_release(rtp)
-      TYPE(rt_prop_type), INTENT(inout)                  :: rtp
+      TYPE(rt_prop_type), INTENT(INOUT)                  :: rtp
 
       CALL dbcsr_deallocate_matrix_set(rtp%exp_H_old)
       CALL dbcsr_deallocate_matrix_set(rtp%exp_H_new)
@@ -522,7 +522,7 @@ CONTAINS
 !> \param rtp ...
 ! **************************************************************************************************
    SUBROUTINE rt_prop_release_mos(rtp)
-      TYPE(rt_prop_type), INTENT(inout)                  :: rtp
+      TYPE(rt_prop_type), INTENT(INOUT)                  :: rtp
 
       IF (ASSOCIATED(rtp%mos)) THEN
          IF (ASSOCIATED(rtp%mos%old)) THEN
@@ -548,8 +548,8 @@ CONTAINS
 !> \param aspc_order ...
 ! **************************************************************************************************
    SUBROUTINE rtp_history_create(rtp, aspc_order)
-      TYPE(rt_prop_type), INTENT(inout)                  :: rtp
-      INTEGER, INTENT(in)                                :: aspc_order
+      TYPE(rt_prop_type), INTENT(INOUT)                  :: rtp
+      INTEGER, INTENT(IN)                                :: aspc_order
 
       INTEGER                                            :: i, j, nmat
       TYPE(rtp_history_type), POINTER                    :: history
@@ -595,7 +595,7 @@ CONTAINS
 !> \param rtp ...
 ! **************************************************************************************************
    SUBROUTINE rtp_history_release(rtp)
-      TYPE(rt_prop_type), INTENT(inout)                  :: rtp
+      TYPE(rt_prop_type), INTENT(INOUT)                  :: rtp
 
       INTEGER                                            :: i
 

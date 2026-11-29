@@ -34,10 +34,12 @@ MODULE kpoint_lattice_fft
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_lattice_fft'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_lattice_fft'
 
-   PUBLIC :: cell_to_k_grid_fft, cell_to_k_grid_prepare, cell_to_k_grid_release, cell_to_k_grid_work_type
-   PUBLIC :: k_grid_to_cell_fft, k_grid_to_cell_prepare, k_grid_to_cell_execute, k_grid_to_cell_release
+   PUBLIC :: cell_to_k_grid_fft, cell_to_k_grid_prepare, cell_to_k_grid_release, &
+             cell_to_k_grid_work_type
+   PUBLIC :: k_grid_to_cell_fft, k_grid_to_cell_prepare, k_grid_to_cell_execute, &
+             k_grid_to_cell_release
    PUBLIC :: k_grid_to_cell_work_type, lattice_fft_shape, regular_kpoint_grid
    PUBLIC :: k_grid_to_cell_panel_width
    PUBLIC :: lattice_fft_profile_type, lattice_fft_execute_pair_major, lattice_fft_prepare_geometry
@@ -766,12 +768,11 @@ CONTAINS
       TYPE(lattice_fft_profile_type), INTENT(INOUT), &
          OPTIONAL                                        :: profile
       INTEGER(KIND=int_8), INTENT(IN), OPTIONAL          :: max_workspace_bytes
-
       CLASS(lattice_fft_real_sink_type), INTENT(INOUT), &
          OPTIONAL                                        :: real_sink
 
-      INTEGER                                            :: fft_count, fft_width, handle, nbatch, n_output, &
-                                                            output_shape(3), width
+      INTEGER                                            :: fft_count, fft_width, handle, n_output, &
+                                                            nbatch, output_shape(3), width
       INTEGER(KIND=int_8)                                :: budget, first, ngrid, nvalues
       LOGICAL                                            :: pack_real, real_output
       REAL(KIND=dp)                                      :: started
@@ -896,7 +897,6 @@ CONTAINS
       TYPE(lattice_fft_profile_type), INTENT(INOUT), &
          OPTIONAL                                        :: profile
       LOGICAL, INTENT(IN)                                :: pack_real
-
       CLASS(lattice_fft_real_sink_type), INTENT(INOUT), &
          OPTIONAL                                        :: real_sink
 

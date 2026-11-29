@@ -58,7 +58,7 @@ MODULE motion_utils
    PUBLIC :: write_trajectory, write_stress_tensor_to_file, write_simulation_cell, &
              get_output_format, rot_ana
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'motion_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'motion_utils'
    REAL(KIND=dp), PARAMETER, PUBLIC     :: thrs_motion = 5.0E-10_dp
 
 CONTAINS
@@ -89,7 +89,7 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: rot_dof
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: inertia(3)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rot_ana'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rot_ana'
 
       INTEGER                                            :: handle, i, iparticle, iseq, iw, j, k, &
                                                             lrot(3)

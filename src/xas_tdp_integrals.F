@@ -98,7 +98,7 @@ MODULE xas_tdp_integrals
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_integrals'
 
    PUBLIC :: create_pqX_tensor, fill_pqX_tensor, compute_ri_3c_coulomb, compute_ri_3c_exchange, &
              build_xas_tdp_3c_nl, build_xas_tdp_ovlp_nl, get_opt_3c_dist2d, &
@@ -131,7 +131,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: blk_size_1, blk_size_2, blk_size_3
       LOGICAL, INTENT(IN), OPTIONAL                      :: only_bc_same_center
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_pqX_tensor'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_pqX_tensor'
 
       INTEGER                                            :: A, b, group_handle, handle, i, iatom, &
                                                             ikind, jatom, katom, kkind, nblk, &
@@ -283,7 +283,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: only_bc_same_center
       REAL(dp), INTENT(IN), OPTIONAL                     :: eps_screen
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fill_pqX_tensor'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fill_pqX_tensor'
 
       INTEGER :: egfa, egfb, egfc, handle, i, iatom, ibasis, ikind, ilist, imax, iset, jatom, &
          jkind, jset, katom, kkind, kset, m_max, max_nset, maxli, maxlj, maxlk, mepos, nbasis, &
@@ -890,7 +890,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: only_bc_same_center
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_opt_3c_dist2d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_opt_3c_dist2d'
 
       INTEGER                                            :: handle, i, iatom, ikind, ip, jatom, &
                                                             jkind, kkind, mypcol, myprow, n, &
@@ -1052,7 +1052,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_ri_3c_exchange'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_ri_3c_exchange'
 
       INTEGER                                            :: handle, natom, nkind
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blk_size_orb, blk_size_ri
@@ -1137,7 +1137,7 @@ CONTAINS
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_ri_3c_coulomb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_ri_3c_coulomb'
 
       INTEGER                                            :: handle, natom, nkind
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blk_size_orb, blk_size_ri

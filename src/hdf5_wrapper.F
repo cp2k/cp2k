@@ -33,7 +33,7 @@ MODULE hdf5_wrapper
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hdf5_wrapper'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hdf5_wrapper'
 #ifdef __HDF5
    INTEGER, PARAMETER, PUBLIC           :: hdf5_id = hid_t
 
@@ -516,8 +516,8 @@ CONTAINS
       INTEGER(KIND=hsize_t), DIMENSION(2)                :: dims
       TYPE(c_ptr)                                        :: buffer
 
-      dims(1) = LEN(attr_data(1), kind=hsize_t) ! length of a string entry
-      dims(2) = SIZE(attr_data, kind=hsize_t)   ! length of array of strings
+      dims(1) = LEN(attr_data(1), KIND=hsize_t) ! length of a string entry
+      dims(2) = SIZE(attr_data, KIND=hsize_t)   ! length of array of strings
 
       ! create a fixed-length string datatype
       CALL h5tcopy_f(h5t_c_s1, type_id, error)
@@ -569,7 +569,7 @@ CONTAINS
       INTEGER(KIND=hsize_t), DIMENSION(1)                :: dims
       TYPE(c_ptr)                                        :: buffer
 
-      dims(1) = SIZE(attr_data, kind=hsize_t)   ! length of array of strings
+      dims(1) = SIZE(attr_data, KIND=hsize_t)   ! length of array of strings
 
       ! set the type of data
       type_id = h5t_native_double
@@ -615,7 +615,7 @@ CONTAINS
       INTEGER(KIND=hsize_t), DIMENSION(1)                :: dims
       TYPE(c_ptr)                                        :: buffer
 
-      dims(1) = SIZE(attr_data, kind=hsize_t)   ! length of array of strings
+      dims(1) = SIZE(attr_data, KIND=hsize_t)   ! length of array of strings
 
       ! set the type of data
       type_id = h5t_native_integer
@@ -661,7 +661,7 @@ CONTAINS
       INTEGER(KIND=hsize_t), DIMENSION(1)                :: dims
       TYPE(c_ptr)                                        :: buffer
 
-      dims(1) = SIZE(dset_data, kind=hsize_t)   ! length of array
+      dims(1) = SIZE(dset_data, KIND=hsize_t)   ! length of array
 
       ! set the type of data
       type_id = h5t_native_double
@@ -706,7 +706,7 @@ CONTAINS
       INTEGER(KIND=hid_t)                                :: dset_id, npoints, space_id, type_id
       INTEGER(KIND=hsize_t), DIMENSION(1)                :: dims
 
-      dims(1) = SIZE(dset_data, kind=hsize_t)   ! length of array
+      dims(1) = SIZE(dset_data, KIND=hsize_t)   ! length of array
 
       ! set the type of data
       type_id = h5t_native_double

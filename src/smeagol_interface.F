@@ -83,7 +83,7 @@ MODULE smeagol_interface
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_interface'
 
    PUBLIC :: run_smeagol_bulktrans, run_smeagol_emtrans
    PUBLIC :: smeagol_shift_v_hartree
@@ -100,16 +100,16 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_smeagol_bulktrans'
 
-      CHARACTER(len=32)                                  :: hst_fmt
+      CHARACTER(LEN=32)                                  :: hst_fmt
       INTEGER                                            :: funit, handle, img, ispin, lead_label, &
                                                             log_unit, nimages, nspin
-      INTEGER(kind=int_8)                                :: ielem
+      INTEGER(KIND=int_8)                                :: ielem
       INTEGER, DIMENSION(2)                              :: max_ij_cell_image
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: do_kpoints, has_unit_metric, not_regtest
-      REAL(kind=dp)                                      :: H_to_Ry
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: matrix_siesta_1d, nelectrons
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: matrix_siesta_2d
+      REAL(KIND=dp)                                      :: H_to_Ry
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: matrix_siesta_1d, nelectrons
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: matrix_siesta_2d
       TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: matrix_kp_generic
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp, matrix_w_kp, &
                                                             rho_ao_kp
@@ -352,13 +352,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE write_bulk_dat_file(funit, siesta_struct, system_label, nspin, EFermi, temperature, &
                                   H_to_Ry, do_kpoints, max_ij_cell_image)
-      INTEGER, INTENT(in)                                :: funit
-      TYPE(siesta_distrib_csc_struct_type), INTENT(in)   :: siesta_struct
-      CHARACTER(len=*), INTENT(in)                       :: system_label
-      INTEGER, INTENT(in)                                :: nspin
-      REAL(kind=dp), INTENT(in)                          :: EFermi, temperature, H_to_Ry
-      LOGICAL, INTENT(in)                                :: do_kpoints
-      INTEGER, DIMENSION(2), INTENT(in)                  :: max_ij_cell_image
+      INTEGER, INTENT(IN)                                :: funit
+      TYPE(siesta_distrib_csc_struct_type), INTENT(IN)   :: siesta_struct
+      CHARACTER(LEN=*), INTENT(IN)                       :: system_label
+      INTEGER, INTENT(IN)                                :: nspin
+      REAL(KIND=dp), INTENT(IN)                          :: EFermi, temperature, H_to_Ry
+      LOGICAL, INTENT(IN)                                :: do_kpoints
+      INTEGER, DIMENSION(2), INTENT(IN)                  :: max_ij_cell_image
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'write_bulk_dat_file'
 
@@ -412,10 +412,10 @@ CONTAINS
 !> \param matrix_siesta  non-zero matrix elements (1:siesta_struct%n_nonzero_elements, 1:nspin)
 ! **************************************************************************************************
    SUBROUTINE write_bulk_dm_file(funit, siesta_struct, nspin, matrix_siesta)
-      INTEGER, INTENT(in)                                :: funit
-      TYPE(siesta_distrib_csc_struct_type), INTENT(in)   :: siesta_struct
-      INTEGER, INTENT(in)                                :: nspin
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in)         :: matrix_siesta
+      INTEGER, INTENT(IN)                                :: funit
+      TYPE(siesta_distrib_csc_struct_type), INTENT(IN)   :: siesta_struct
+      INTEGER, INTENT(IN)                                :: nspin
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: matrix_siesta
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'write_bulk_dm_file'
 
@@ -456,13 +456,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE write_average_hartree_potential(v_hartree_rspace, project_name)
       TYPE(pw_r3d_rs_type), POINTER                      :: v_hartree_rspace
-      CHARACTER(len=*), INTENT(in)                       :: project_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: project_name
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'write_average_hartree_potential'
 
       INTEGER                                            :: funit, handle, iz, lz, uz
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: v_hartree_z_average
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: v_hartree_z_average
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: cr3d
       TYPE(pw_grid_type), POINTER                        :: pw_grid
 
@@ -483,7 +483,7 @@ CONTAINS
       END DO
       CALL pw_grid%para%group%sum(v_hartree_z_average)
       v_hartree_z_average(:) = v_hartree_z_average(:)/ &
-                               (REAL(pw_grid%npts(1), kind=dp)*REAL(pw_grid%npts(2), kind=dp))
+                               (REAL(pw_grid%npts(1), KIND=dp)*REAL(pw_grid%npts(2), KIND=dp))
 
       funit = -1
       IF (pw_grid%para%group%mepos == pw_grid%para%group%source) THEN
@@ -491,7 +491,7 @@ CONTAINS
                         file_status="REPLACE", file_form="FORMATTED", file_action="WRITE", unit_number=funit)
          WRITE (funit, '(A,T10,A,T25,A)') "#", "z (A)", "V_H average (eV)"
          DO iz = lz, uz
-            WRITE (funit, '(F20.10,ES20.10E3)') pw_grid%dh(3, 3)*REAL(iz - lz, kind=dp)/bohr, &
+            WRITE (funit, '(F20.10,ES20.10E3)') pw_grid%dh(3, 3)*REAL(iz - lz, KIND=dp)/bohr, &
                v_hartree_z_average(iz)/pw_grid%dvol*evolt
          END DO
          CALL close_file(funit)
@@ -525,20 +525,20 @@ CONTAINS
                                       Vbias, zleft, zright, isexplicit_zright, isexplicit_bottom)
       TYPE(pw_r3d_rs_type), POINTER                      :: v_hartree_rspace
       TYPE(cell_type), POINTER                           :: cell
-      REAL(kind=dp), INTENT(in)                          :: HartreeLeadsLeft, HartreeLeadsRight, &
+      REAL(KIND=dp), INTENT(IN)                          :: HartreeLeadsLeft, HartreeLeadsRight, &
                                                             HartreeLeadsBottom, Vbias, zleft, &
                                                             zright
-      LOGICAL, INTENT(in)                                :: isexplicit_zright, isexplicit_bottom
+      LOGICAL, INTENT(IN)                                :: isexplicit_zright, isexplicit_bottom
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'smeagol_shift_v_hartree'
 
       INTEGER                                            :: handle, iz, l_right, lz, u_left, uz
-      REAL(kind=dp)                                      :: v_average_left, v_average_right, &
+      REAL(KIND=dp)                                      :: v_average_left, v_average_right, &
                                                             v_bias_iz, zright_explicit
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: v_hartree_z_average
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: v_hartree_z_average
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: cr3d
-      REAL(kind=dp), DIMENSION(3)                        :: r, r_pbc
+      REAL(KIND=dp), DIMENSION(3)                        :: r, r_pbc
       TYPE(pw_grid_type), POINTER                        :: pw_grid
 
       CALL timeset(routineN, handle)
@@ -564,18 +564,18 @@ CONTAINS
 
       CALL pw_grid%para%group%sum(v_hartree_z_average)
       v_hartree_z_average(:) = v_hartree_z_average(:)/ &
-                               (REAL(pw_grid%npts(1), kind=dp)*REAL(pw_grid%npts(2), kind=dp))
+                               (REAL(pw_grid%npts(1), KIND=dp)*REAL(pw_grid%npts(2), KIND=dp))
 
       ! z-indices of the V_hartree related to the left lead: pw_grid%bounds(1,3) .. u_left
       r(1:3) = [0.0_dp, 0.0_dp, HartreeLeadsLeft]
       CALL real_to_scaled(r_pbc, r, cell)
-      u_left = NINT(r_pbc(3)*REAL(pw_grid%npts(3), kind=dp)) + pw_grid%bounds(1, 3)
+      u_left = NINT(r_pbc(3)*REAL(pw_grid%npts(3), KIND=dp)) + pw_grid%bounds(1, 3)
       IF (u_left > pw_grid%bounds(2, 3)) u_left = pw_grid%bounds(2, 3)
 
       ! z-indices of the V_hartree related to the right lead: l_right .. pw_grid%bounds(2, 3)
       r(1:3) = [0.0_dp, 0.0_dp, HartreeLeadsRight]
       CALL real_to_scaled(r_pbc, r, cell)
-      l_right = NINT(r_pbc(3)*REAL(pw_grid%npts(3), kind=dp)) + pw_grid%bounds(1, 3)
+      l_right = NINT(r_pbc(3)*REAL(pw_grid%npts(3), KIND=dp)) + pw_grid%bounds(1, 3)
       IF (l_right > pw_grid%bounds(2, 3)) l_right = pw_grid%bounds(2, 3)
 
       CPASSERT(u_left <= l_right)
@@ -596,7 +596,7 @@ CONTAINS
       DO iz = lz, uz
          r_pbc(1) = 0.0_dp
          r_pbc(2) = 0.0_dp
-         r_pbc(3) = REAL(iz - pw_grid%bounds(1, 3), kind=dp)/REAL(pw_grid%npts(3), kind=dp)
+         r_pbc(3) = REAL(iz - pw_grid%bounds(1, 3), KIND=dp)/REAL(pw_grid%npts(3), KIND=dp)
          CALL scaled_to_real(r, r_pbc, cell)
          IF (r(3) < zleft) THEN
             v_bias_iz = 0.5_dp*Vbias
@@ -626,8 +626,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE run_smeagol_emtrans(qs_env, last, iter, rho_ao_kp)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: last
-      INTEGER, INTENT(in)                                :: iter
+      LOGICAL, INTENT(IN)                                :: last
+      INTEGER, INTENT(IN)                                :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
          POINTER                                         :: rho_ao_kp
 
@@ -639,9 +639,9 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: do_kpoints, local_ldos, local_TrCoeff, &
                                                             negfon_saved, structure_changed
-      REAL(kind=dp)                                      :: H_to_Ry
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: matrix_s_csc_merged
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: Dnew_csc_merged, Enew_csc_merged, &
+      REAL(KIND=dp)                                      :: H_to_Ry
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: matrix_s_csc_merged
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Dnew_csc_merged, Enew_csc_merged, &
                                                             matrix_ks_csc_merged
       TYPE(cell_type), POINTER                           :: ucell
       TYPE(cp_logger_type), POINTER                      :: logger

@@ -55,7 +55,7 @@ MODULE atoms_input
 
    PRIVATE
    PUBLIC :: read_atoms_input, read_shell_coord_input
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atoms_input'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atoms_input'
 
 CONTAINS
 
@@ -74,10 +74,10 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: subsys_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: save_mem
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_atoms_input'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_atoms_input'
 
-      CHARACTER(len=2*default_string_length)             :: line_att
-      CHARACTER(len=default_string_length)               :: error_message, my_default_index, strtmp, &
+      CHARACTER(LEN=2*default_string_length)             :: line_att
+      CHARACTER(LEN=default_string_length)               :: error_message, my_default_index, strtmp, &
                                                             unit_str
       INTEGER                                            :: default_id, end_c, handle, iatom, j, &
                                                             natom, output_unit, start_c, wrd
@@ -277,11 +277,11 @@ CONTAINS
          POINTER                                         :: core_particle_set
       LOGICAL, INTENT(IN), OPTIONAL                      :: save_mem
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_shell_coord_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_shell_coord_input'
 
-      CHARACTER(len=2*default_string_length)             :: line_att
-      CHARACTER(len=default_string_length)               :: name_kind, unit_str
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=2*default_string_length)             :: line_att
+      CHARACTER(LEN=default_string_length)               :: name_kind, unit_str
+      CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:)                       :: at_name, at_name_c
       INTEGER                                            :: end_c, handle, ishell, j, nshell, &
                                                             output_unit, sh_index, start_c, wrd

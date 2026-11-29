@@ -37,7 +37,7 @@ MODULE mao_io
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mao_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mao_io'
 
    PUBLIC :: mao_write_pao_restart
 
@@ -54,7 +54,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mao_coef
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: printkey_section = 'DFT%PRINT%MAO_ANALYSIS', &
+      CHARACTER(LEN=*), PARAMETER :: printkey_section = 'DFT%PRINT%MAO_ANALYSIS', &
          routineN = 'mao_write_pao_restart'
 
       INTEGER                                            :: handle, unit_nr

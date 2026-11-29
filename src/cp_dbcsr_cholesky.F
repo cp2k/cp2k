@@ -35,7 +35,7 @@ MODULE cp_dbcsr_cholesky
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_cholesky'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_cholesky'
 
    PUBLIC :: cp_dbcsr_cholesky_decompose, cp_dbcsr_cholesky_invert, &
              cp_dbcsr_cholesky_restore
@@ -59,11 +59,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_dbcsr_cholesky_decompose(matrix, n, para_env, blacs_env)
       TYPE(dbcsr_type)                                   :: matrix
-      INTEGER, INTENT(in), OPTIONAL                      :: n
+      INTEGER, INTENT(IN), OPTIONAL                      :: n
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_dbcsr_cholesky_decompose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dbcsr_cholesky_decompose'
 
       INTEGER                                            :: handle, my_n, nfullcols_total, &
                                                             nfullrows_total
@@ -112,12 +112,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_dbcsr_cholesky_invert(matrix, n, para_env, blacs_env, uplo_to_full)
       TYPE(dbcsr_type)                                   :: matrix
-      INTEGER, INTENT(in), OPTIONAL                      :: n
+      INTEGER, INTENT(IN), OPTIONAL                      :: n
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       LOGICAL, INTENT(IN)                                :: uplo_to_full
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_dbcsr_cholesky_invert'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dbcsr_cholesky_invert'
 
       INTEGER                                            :: handle, my_n, nfullcols_total, &
                                                             nfullrows_total
@@ -181,7 +181,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_dbcsr_cholesky_restore'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dbcsr_cholesky_restore'
 
       CHARACTER                                          :: chol_pos, chol_transa
       INTEGER                                            :: handle, nfullcols_total, nfullrows_total

@@ -254,7 +254,7 @@ MODULE qs_scf
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf'
    INTEGER, PARAMETER, PRIVATE          :: kp_ot_entry_initial = 1, &
                                            kp_ot_entry_reuse = 2, &
                                            kp_ot_entry_resized = 3, &
@@ -1816,7 +1816,7 @@ CONTAINS
       INTEGER, DIMENSION(2), INTENT(IN)                  :: kp_range
       REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
 
-      CHARACTER(len=*), PARAMETER :: kpoint_precond_error = &
+      CHARACTER(LEN=*), PARAMETER :: kpoint_precond_error = &
          "Complex K-point OT supports PRECONDITIONER NONE, FERMI_LOW_RANK, "// &
          "FULL_S_INVERSE, FULL_KINETIC, FULL_SINGLE, FULL_SINGLE_INVERSE, FULL_ALL, or "// &
          "FULL_ALL_COVARIANT.", kpoint_solver_error = &
@@ -2450,7 +2450,7 @@ CONTAINS
    SUBROUTINE scf_env_cleanup(scf_env)
       TYPE(qs_scf_env_type), INTENT(INOUT)               :: scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'scf_env_cleanup'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'scf_env_cleanup'
 
       INTEGER                                            :: handle
 
@@ -2569,7 +2569,7 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: should_stop, has_converged
       INTEGER, INTENT(OUT)                               :: total_scf_steps
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cdft_scf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cdft_scf'
 
       INTEGER                                            :: handle, iatom, iimage, ispin, ivar, nmo, &
                                                             nvar, output_unit, tsteps
@@ -2865,7 +2865,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_calculate_inverse_jacobian'
 
-      CHARACTER(len=default_path_length)                 :: project_name
+      CHARACTER(LEN=default_path_length)                 :: project_name
       INTEGER                                            :: counter, handle, i, ispin, iter_count, &
                                                             iwork, j, max_scf, nspins, nsteps, &
                                                             nvar, nwork, output_unit, pwork, &
@@ -3066,7 +3066,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_cdft_line_search'
 
-      CHARACTER(len=default_path_length)                 :: project_name
+      CHARACTER(LEN=default_path_length)                 :: project_name
       INTEGER                                            :: handle, i, ispin, iter_count, &
                                                             max_linesearch, max_scf, nspins, &
                                                             nsteps, nvar, output_unit, tsteps

@@ -58,7 +58,7 @@ MODULE metadynamics_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'metadynamics_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'metadynamics_utils'
 
    PUBLIC :: metadyn_read, &
              synchronize_multiple_walkers, &
@@ -87,14 +87,14 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), OPTIONAL, POINTER         :: fe_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'metadyn_read'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metadyn_read'
 
       CHARACTER(LEN=default_path_length)                 :: walkers_file_name
       INTEGER                                            :: handle, i, id_method, n_colvar, n_rep, &
                                                             number_allocated_colvars
       INTEGER, DIMENSION(:), POINTER                     :: walkers_status
       LOGICAL                                            :: check, explicit
-      REAL(kind=dp)                                      :: dt
+      REAL(KIND=dp)                                      :: dt
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(section_vals_type), POINTER                   :: md_section, metadyn_section, &
                                                             metavar_section, walkers_section
@@ -291,7 +291,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: n_colvar
       TYPE(section_vals_type), POINTER                   :: metadyn_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'print_metadyn_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'print_metadyn_info'
 
       CHARACTER(LEN=10)                                  :: my_id, my_tag
       INTEGER                                            :: handle, i, iw, j
@@ -443,7 +443,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: icol
       TYPE(section_vals_type), OPTIONAL, POINTER         :: metavar_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'metavar_read'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metavar_read'
 
       INTEGER                                            :: handle, i, n_walls
       TYPE(section_vals_type), POINTER                   :: wall_section, work_section
@@ -519,7 +519,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: n_colvar
       TYPE(section_vals_type), POINTER                   :: metadyn_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'synchronize_multiple_walkers'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'synchronize_multiple_walkers'
 
       CHARACTER(LEN=default_path_length)                 :: filename, tmpname
       INTEGER                                            :: delta_hills, handle, i, i_hills, ih, iw, &
@@ -666,7 +666,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: n_colvar
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: invdt
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'add_hill_single'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_hill_single'
 
       INTEGER                                            :: handle, i
       LOGICAL                                            :: wtcontrol
@@ -747,7 +747,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: metadyn_section
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: invdt_history
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'restart_hills'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'restart_hills'
 
       INTEGER                                            :: handle, i, j, ndum
       LOGICAL                                            :: explicit, wtcontrol

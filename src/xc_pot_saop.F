@@ -108,7 +108,7 @@ MODULE xc_pot_saop
 
    PUBLIC :: add_saop_pot
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_pot_saop'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_pot_saop'
 
    ! should be eliminated
    REAL(KIND=dp), PARAMETER :: alpha = 1.19_dp, beta = 0.01_dp, K_rho = 0.42_dp
@@ -1193,12 +1193,12 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION calc_ecpbe_u(ra, rb, ngr, ec_unif, rc, ngrc) RESULT(res)
 
-      REAL(kind=dp), INTENT(in)                          :: ra, rb, ngr, ec_unif, rc, ngrc
-      REAL(kind=dp)                                      :: res
+      REAL(KIND=dp), INTENT(IN)                          :: ra, rb, ngr, ec_unif, rc, ngrc
+      REAL(KIND=dp)                                      :: res
 
-      REAL(kind=dp), PARAMETER                           :: ob3 = 1.0_dp/3.0_dp, tb3 = 2.0_dp/3.0_dp
+      REAL(KIND=dp), PARAMETER                           :: ob3 = 1.0_dp/3.0_dp, tb3 = 2.0_dp/3.0_dp
 
-      REAL(kind=dp)                                      :: A, At2, H, kf, kl, ks, phi, phi3, r, t2, &
+      REAL(KIND=dp)                                      :: A, At2, H, kf, kl, ks, phi, phi3, r, t2, &
                                                             zeta
 
       r = ra + rb
@@ -1232,10 +1232,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION calc_ecpbe_r(r, ngr, ec_unif, rc, ngrc) RESULT(res)
 
-      REAL(kind=dp), INTENT(in)                          :: r, ngr, ec_unif, rc, ngrc
-      REAL(kind=dp)                                      :: res
+      REAL(KIND=dp), INTENT(IN)                          :: r, ngr, ec_unif, rc, ngrc
+      REAL(KIND=dp)                                      :: res
 
-      REAL(kind=dp)                                      :: A, At2, H, kf, kl, ks, t2
+      REAL(KIND=dp)                                      :: A, At2, H, kf, kl, ks, t2
 
       H = 0.0_dp
       IF (r > rc .AND. ngr > ngrc) THEN
@@ -1262,10 +1262,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION calc_expbe_u(ra, rb, ngr, rc, ngrc) RESULT(res)
 
-      REAL(kind=dp), INTENT(in)                          :: ra, rb, ngr, rc, ngrc
-      REAL(kind=dp)                                      :: res
+      REAL(KIND=dp), INTENT(IN)                          :: ra, rb, ngr, rc, ngrc
+      REAL(KIND=dp)                                      :: res
 
-      REAL(kind=dp)                                      :: r
+      REAL(KIND=dp)                                      :: r
 
       r = ra + rb
       res = calc_expbe_r(r, ngr, rc, ngrc)
@@ -1282,10 +1282,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION calc_expbe_r(r, ngr, rc, ngrc) RESULT(res)
 
-      REAL(kind=dp), INTENT(in)                          :: r, ngr, rc, ngrc
-      REAL(kind=dp)                                      :: res
+      REAL(KIND=dp), INTENT(IN)                          :: r, ngr, rc, ngrc
+      REAL(KIND=dp)                                      :: res
 
-      REAL(kind=dp)                                      :: ex_unif, fx, kf, s
+      REAL(KIND=dp)                                      :: ex_unif, fx, kf, s
 
       IF (r > rc) THEN
          kf = (3.0_dp*r*pi*pi)**(1.0_dp/3.0_dp)

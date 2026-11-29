@@ -49,7 +49,7 @@ MODULE qs_mom_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_mom_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_mom_methods'
 
    PUBLIC  :: do_mom_guess, do_mom_diag
    PRIVATE :: mom_is_unique_orbital_indices, mom_reoccupy_orbitals
@@ -70,7 +70,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: iarr
       LOGICAL                                            :: is_unique
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mom_is_unique_orbital_indices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mom_is_unique_orbital_indices'
 
       INTEGER                                            :: handle, norbs
       INTEGER, DIMENSION(:), POINTER                     :: tmp_iarr
@@ -116,16 +116,16 @@ CONTAINS
    SUBROUTINE mom_reoccupy_orbitals(mo_set, deocc_orb_set, occ_orb_set, spin)
       TYPE(mo_set_type), INTENT(INOUT)                   :: mo_set
       INTEGER, DIMENSION(:), POINTER                     :: deocc_orb_set, occ_orb_set
-      CHARACTER(len=*), INTENT(in)                       :: spin
+      CHARACTER(LEN=*), INTENT(IN)                       :: spin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mom_reoccupy_orbitals'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mom_reoccupy_orbitals'
 
-      CHARACTER(len=10)                                  :: str_iorb, str_norbs
-      CHARACTER(len=3)                                   :: str_prefix
+      CHARACTER(LEN=10)                                  :: str_iorb, str_norbs
+      CHARACTER(LEN=3)                                   :: str_prefix
       INTEGER                                            :: handle, homo, iorb, lfomo, nao, nmo, &
                                                             norbs
-      REAL(kind=dp)                                      :: maxocc
-      REAL(kind=dp), DIMENSION(:), POINTER               :: occ_nums
+      REAL(KIND=dp)                                      :: maxocc
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: occ_nums
 
       CALL timeset(routineN, handle)
 
@@ -238,17 +238,17 @@ CONTAINS
 !>    * 01.2016 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE do_mom_guess(nspins, mos, scf_control, p_rmpv)
-      INTEGER, INTENT(in)                                :: nspins
+      INTEGER, INTENT(IN)                                :: nspins
       TYPE(mo_set_type), DIMENSION(:), INTENT(INOUT)     :: mos
       TYPE(scf_control_type), POINTER                    :: scf_control
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: p_rmpv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'do_mom_guess'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'do_mom_guess'
 
-      CHARACTER(len=10)                                  :: str_iter
+      CHARACTER(LEN=10)                                  :: str_iter
       INTEGER                                            :: handle, ispin, scf_iter
       LOGICAL                                            :: is_mo
-      REAL(kind=dp)                                      :: maxa
+      REAL(KIND=dp)                                      :: maxa
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
 
       CALL timeset(routineN, handle)
@@ -383,13 +383,13 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: scf_section
       LOGICAL, INTENT(INOUT)                             :: diis_step
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'do_mom_diag'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'do_mom_diag'
 
       INTEGER                                            :: handle, homo, iproj, ispin, lfomo, nao, &
                                                             nmo, nspins
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inds
-      REAL(kind=dp)                                      :: maxocc
-      REAL(kind=dp), DIMENSION(:), POINTER               :: occ_nums, proj, tmp_occ_nums
+      REAL(KIND=dp)                                      :: maxocc
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: occ_nums, proj, tmp_occ_nums
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: ao_mo_fmstruct, mo_mo_fmstruct
       TYPE(cp_fm_type), POINTER                          :: mo_coeff, mo_coeff_ref, overlap, svec

@@ -37,7 +37,7 @@ MODULE input_cp2k_field
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_field'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_field'
 
    PUBLIC :: create_per_efield_section, create_efield_section
 

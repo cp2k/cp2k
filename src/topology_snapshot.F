@@ -20,7 +20,7 @@ MODULE topology_snapshot
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_snapshot'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_snapshot'
    REAL(KIND=dp), PARAMETER :: pi = 3.1415926535897932384626433832795_dp, cell_tol = 1.e-10_dp
    TYPE :: snapshot_shell_type
       INTEGER :: first = 0, count = 0, lmin = 0, lmax = 0

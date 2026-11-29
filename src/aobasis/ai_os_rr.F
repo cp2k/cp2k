@@ -15,7 +15,7 @@ MODULE ai_os_rr
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_os_rr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_os_rr'
    PRIVATE
 
    ! *** Public subroutines ***
@@ -182,13 +182,13 @@ CONTAINS
 !> \param rr caller-initialized s/s seeds and resulting angular table
 ! **************************************************************************************************
       SUBROUTINE os_rr_radial_${layout}$(rap, la_max, rbp, lb_max, rpw, zetp, eta, mmax, rr)
-         REAL(dp), INTENT(IN) :: rap(3), rbp(3), rpw(3), zetp, eta
-         INTEGER, INTENT(IN) :: la_max, lb_max, mmax
-         REAL(dp), INTENT(INOUT) :: rr(${bounds}$)
+         REAL(dp), INTENT(IN)                               :: rap(3), rbp(3), rpw(3), zetp, eta
+         INTEGER, INTENT(IN)                                :: la_max, lb_max, mmax
+         REAL(dp), INTENT(INOUT)                            :: rr(${bounds}$)
 
-         INTEGER :: axis, degree, ia, ia1, ia2, ib, ib1, ib2, ico, iinner, iouter, la, lb, m, power(3)
-         INTEGER :: lowered(3, ncoset(MAX(la_max, lb_max)))
-         REAL(dp) :: g
+         INTEGER                                            :: axis, degree, ia, ia1, ia2, ib, ib1, ib2, ico, iinner, iouter, la, lb, m, power(3)
+         INTEGER                                            :: lowered(3, ncoset(MAX(la_max, lb_max)))
+         REAL(dp)                                           :: g
 
          g = 0.5_dp*zetp
          DO ico = 1, ncoset(MAX(la_max, lb_max))

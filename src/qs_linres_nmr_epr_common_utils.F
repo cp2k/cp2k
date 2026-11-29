@@ -30,7 +30,7 @@ MODULE qs_linres_nmr_epr_common_utils
    ! *** Public subroutines ***
    PUBLIC :: mult_G_ov_G2_grid
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_nmr_epr_common_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_nmr_epr_common_utils'
 
 CONTAINS
 
@@ -65,7 +65,7 @@ CONTAINS
       REAL(dp)                                           :: g2
       TYPE(pw_c1d_gs_type)                               :: influence_fn
       TYPE(pw_grid_type), POINTER                        :: grid
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mult_G_ov_G2_grid'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mult_G_ov_G2_grid'
 
       CALL timeset(routineN, handle)
 

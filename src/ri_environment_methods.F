@@ -72,7 +72,7 @@ MODULE ri_environment_methods
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_environment_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_environment_methods'
 
    PUBLIC :: build_ri_matrices, calculate_ri_densities, ri_metric_solver
 

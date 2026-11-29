@@ -42,10 +42,11 @@ MODULE libint_2c_3c
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'libint_2c_3c'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'libint_2c_3c'
 
-   PUBLIC :: compute_coulomb_2c, compute_coulomb_3c, compute_coulomb_3c_derivs, compute_coulomb_2c_derivs, &
-             coulomb_integral_init, coulomb_integral_cleanup, coulomb_integral_max_am
+   PUBLIC :: compute_coulomb_2c, compute_coulomb_3c, compute_coulomb_3c_derivs, &
+             compute_coulomb_2c_derivs, coulomb_integral_init, coulomb_integral_cleanup, &
+             coulomb_integral_max_am
 
    ! Compiled angular-momentum capability, exposed through the common Coulomb interface.
    INTEGER, PARAMETER :: coulomb_integral_max_am = libint_max_am

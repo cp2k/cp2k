@@ -48,7 +48,7 @@ MODULE qs_kpoint_operators
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kpoint_operators'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kpoint_operators'
 
    PUBLIC :: kpoint_operator_context_create, kpoint_operator_context_release
    PUBLIC :: kpoint_operator_start, kpoint_operator_finish
@@ -898,7 +898,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
          POINTER                                         :: matrix_t
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_operator_store'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kpoint_operator_store'
       INTEGER                                            :: handle, ic, ikp, ispin, ncomp, nspin
       LOGICAL                                            :: kinetic, reuse
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct

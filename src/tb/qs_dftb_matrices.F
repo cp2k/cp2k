@@ -85,7 +85,7 @@ MODULE qs_dftb_matrices
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_matrices'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_matrices'
    REAL(KIND=dp), PARAMETER, PRIVATE     :: dftb_fd_deriv_step = 1.0e-3_dp
 
    PUBLIC :: build_dftb_matrices, build_dftb_ks_matrix, build_dftb_overlap
@@ -494,9 +494,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE build_dftb_ks_matrix(qs_env, calculate_forces, just_energy)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_dftb_ks_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_dftb_ks_matrix'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, img, &
                                                             ispin, natom, nkind, nspins, &

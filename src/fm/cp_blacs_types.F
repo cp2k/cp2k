@@ -22,7 +22,7 @@ MODULE cp_blacs_types
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_blacs_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_blacs_types'
    PRIVATE
 
    PUBLIC :: cp_blacs_type, cp_blacs_exit
@@ -65,12 +65,12 @@ CONTAINS
 !> \param npcol ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_gridinit(this, comm, order, nprow, npcol)
-      CLASS(cp_blacs_type), INTENT(OUT) :: this
-      CLASS(mp_comm_type), INTENT(IN) :: comm
-      CHARACTER(len=1), INTENT(IN):: order
-      INTEGER, INTENT(IN)    :: nprow, npcol
+      CLASS(cp_blacs_type), INTENT(OUT)                  :: this
+      CLASS(mp_comm_type), INTENT(IN)                    :: comm
+      CHARACTER(LEN=1), INTENT(IN)                       :: order
+      INTEGER, INTENT(IN)                                :: nprow, npcol
 #if defined(__parallel)
-      INTEGER :: context_handle
+      INTEGER                                            :: context_handle
       context_handle = comm%get_handle()
       CALL blacs_gridinit(context_handle, order, nprow, npcol)
       this%context_handle = context_handle
@@ -89,7 +89,7 @@ CONTAINS
 !> \param this ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_gridexit(this)
-      CLASS(cp_blacs_type), INTENT(IN) :: this
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
 #if defined(__parallel)
       CALL blacs_gridexit(this%context_handle)
 #else
@@ -114,7 +114,7 @@ CONTAINS
 !> \param this ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_gridinfo(this)
-      CLASS(cp_blacs_type), INTENT(INOUT)  :: this
+      CLASS(cp_blacs_type), INTENT(INOUT)                :: this
 #if defined(__parallel)
       CALL blacs_gridinfo(this%context_handle, this%num_pe(1), this%num_pe(2), this%mepos(1), this%mepos(2))
 #else
@@ -138,8 +138,8 @@ CONTAINS
 !> \param val ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_set(this, what, val)
-      CLASS(cp_blacs_type), INTENT(IN) :: this
-      INTEGER, INTENT(IN)  :: what, val
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
+      INTEGER, INTENT(IN)                                :: what, val
 #if defined(__parallel)
       CALL blacs_set(this%context_handle, what, val)
 #else
@@ -160,10 +160,10 @@ CONTAINS
 !> \param LDA ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_zgebs2d(this, SCOPE, TOP, M, N, A, LDA)
-      CLASS(cp_blacs_type), INTENT(IN)     :: this
-      CHARACTER(len=1), INTENT(IN) :: SCOPE, TOP
-      INTEGER, INTENT(IN)     :: M, N, LDA
-      COMPLEX(KIND=dp)            :: A
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
+      CHARACTER(LEN=1), INTENT(IN)                       :: SCOPE, TOP
+      INTEGER, INTENT(IN)                                :: M, N, LDA
+      COMPLEX(KIND=dp)                                   :: A
 #if defined(__parallel)
       CALL zgebs2d(this%context_handle, SCOPE, TOP, M, N, A, LDA)
 #else
@@ -189,11 +189,11 @@ CONTAINS
 !> \param CSRC ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_zgebr2d(this, SCOPE, TOP, M, N, A, LDA, RSRC, CSRC)
-      CLASS(cp_blacs_type), INTENT(IN)     :: this
-      CHARACTER(len=1), INTENT(IN) :: SCOPE, TOP
-      INTEGER, INTENT(IN)     :: M, N, LDA
-      INTEGER, INTENT(IN)     :: RSRC, CSRC
-      COMPLEX(KIND=dp)            :: A
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
+      CHARACTER(LEN=1), INTENT(IN)                       :: SCOPE, TOP
+      INTEGER, INTENT(IN)                                :: M, N, LDA
+      INTEGER, INTENT(IN)                                :: RSRC, CSRC
+      COMPLEX(KIND=dp)                                   :: A
 #if defined(__parallel)
       CALL zgebr2d(this%context_handle, SCOPE, TOP, M, N, A, LDA, RSRC, CSRC)
 #else
@@ -220,10 +220,10 @@ CONTAINS
 !> \param LDA ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_dgebs2d(this, SCOPE, TOP, M, N, A, LDA)
-      CLASS(cp_blacs_type), INTENT(IN)     :: this
-      CHARACTER(len=1), INTENT(IN) :: SCOPE, TOP
-      INTEGER, INTENT(IN)     :: M, N, LDA
-      REAL(KIND=dp)               :: A
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
+      CHARACTER(LEN=1), INTENT(IN)                       :: SCOPE, TOP
+      INTEGER, INTENT(IN)                                :: M, N, LDA
+      REAL(KIND=dp)                                      :: A
 #if defined(__parallel)
       CALL dgebs2d(this%context_handle, SCOPE, TOP, M, N, A, LDA)
 #else
@@ -249,11 +249,11 @@ CONTAINS
 !> \param CSRC ...
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_dgebr2d(this, SCOPE, TOP, M, N, A, LDA, RSRC, CSRC)
-      CLASS(cp_blacs_type), INTENT(IN)     :: this
-      CHARACTER(len=1), INTENT(IN) :: SCOPE, TOP
-      INTEGER, INTENT(IN)     :: M, N, LDA
-      INTEGER, INTENT(IN)     :: RSRC, CSRC
-      REAL(KIND=dp)               :: A
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
+      CHARACTER(LEN=1), INTENT(IN)                       :: SCOPE, TOP
+      INTEGER, INTENT(IN)                                :: M, N, LDA
+      INTEGER, INTENT(IN)                                :: RSRC, CSRC
+      REAL(KIND=dp)                                      :: A
 #if defined(__parallel)
       CALL dgebr2d(this%context_handle, SCOPE, TOP, M, N, A, LDA, RSRC, CSRC)
 #else
@@ -275,7 +275,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    ELEMENTAL INTEGER FUNCTION cp_blacs_get_handle(this)
-      CLASS(cp_blacs_type), INTENT(IN) :: this
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
 #if defined(__parallel)
       cp_blacs_get_handle = this%context_handle
 #else
@@ -291,7 +291,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    ELEMENTAL LOGICAL FUNCTION cp_context_is_equal(this, other)
-      CLASS(cp_blacs_type), INTENT(IN) :: this, other
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this, other
 #if defined(__parallel)
       cp_context_is_equal = (this%context_handle == other%context_handle)
 #else
@@ -308,7 +308,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    ELEMENTAL LOGICAL FUNCTION cp_context_is_not_equal(this, other)
-      CLASS(cp_blacs_type), INTENT(IN) :: this, other
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this, other
 #if defined(__parallel)
       cp_context_is_not_equal = (this%context_handle /= other%context_handle)
 #else
@@ -325,10 +325,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    TYPE(mp_comm_type) FUNCTION cp_blacs_interconnect(this, comm_super)
-      CLASS(cp_blacs_type), INTENT(IN) :: this
-      CLASS(mp_comm_type), INTENT(IN) :: comm_super
+      CLASS(cp_blacs_type), INTENT(IN)                   :: this
+      CLASS(mp_comm_type), INTENT(IN)                    :: comm_super
 
-      INTEGER :: blacs_coord
+      INTEGER                                            :: blacs_coord
 
 ! We enumerate the processes within the process grid in a linear fashion
       blacs_coord = this%mepos(1)*this%num_pe(2) + this%mepos(2)

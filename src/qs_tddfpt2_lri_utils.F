@@ -62,7 +62,7 @@ MODULE qs_tddfpt2_lri_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_lri_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_lri_utils'
 
    PUBLIC:: tddfpt2_lri_init, tddfpt2_lri_Amat
 
@@ -81,7 +81,7 @@ CONTAINS
       TYPE(kernel_env_type)                              :: kernel_env
       TYPE(section_vals_type), INTENT(IN), POINTER       :: lri_section, tddfpt_print_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'tddfpt2_lri_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tddfpt2_lri_init'
 
       INTEGER                                            :: basis_sort, handle, ikind, lmax_sphere, &
                                                             maxl, maxlgto, maxlgto_lri, nkind
@@ -255,7 +255,7 @@ CONTAINS
          POINTER                                         :: lri_v_int
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: A_ia_munu_sub
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'tddfpt2_lri_Amat'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tddfpt2_lri_Amat'
 
       INTEGER                                            :: handle, ispin, nspins
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set

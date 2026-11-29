@@ -35,7 +35,7 @@ MODULE xc_derivative_set_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivative_set_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivative_set_types'
 
    PUBLIC :: xc_derivative_set_type
    PUBLIC :: xc_dset_create, xc_dset_release, &
@@ -64,13 +64,13 @@ CONTAINS
       RESULT(res)
 
       TYPE(xc_derivative_set_type), INTENT(IN)           :: derivative_set
-      INTEGER, DIMENSION(:), INTENT(in)                  :: description
-      LOGICAL, INTENT(in), OPTIONAL                      :: allocate_deriv
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: description
+      LOGICAL, INTENT(IN), OPTIONAL                      :: allocate_deriv
       TYPE(xc_derivative_type), POINTER                  :: res
 
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: std_deriv_desc
       LOGICAL                                            :: my_allocate_deriv
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: r3d_ptr
       TYPE(cp_sll_xc_deriv_type), POINTER                :: pos
       TYPE(xc_derivative_type), POINTER                  :: deriv_att

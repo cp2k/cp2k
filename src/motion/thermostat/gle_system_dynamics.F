@@ -51,7 +51,7 @@ MODULE gle_system_dynamics
              gle_matrix_exp, &
              restart_gle
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gle_system_dynamics'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gle_system_dynamics'
 
 CONTAINS
 
@@ -87,7 +87,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: vel(:, :), shell_vel(:, :), &
                                                             core_vel(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'gle_particles'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gle_particles'
 
       INTEGER                                            :: handle, iadd, ideg, imap, ndim, num
       LOGICAL                                            :: my_shell_adiabatic, present_vel
@@ -229,10 +229,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE gle_matrix_exp(M, n, j, k, EM)
 
-      INTEGER, INTENT(in)                                :: n
-      REAL(dp), INTENT(in)                               :: M(n, n)
-      INTEGER, INTENT(in)                                :: j, k
-      REAL(dp), INTENT(out)                              :: EM(n, n)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(dp), INTENT(IN)                               :: M(n, n)
+      INTEGER, INTENT(IN)                                :: j, k
+      REAL(dp), INTENT(OUT)                              :: EM(n, n)
 
       INTEGER                                            :: i, p
       REAL(dp)                                           :: SM(n, n), tc(j + 1)
@@ -275,9 +275,9 @@ CONTAINS
 !>      05.11.2015: Bug fix: In rare cases D(j) is negative due to numerics [Felix Uhl]
 ! **************************************************************************************************
    SUBROUTINE gle_cholesky_stab(SST, S, n)
-      INTEGER, INTENT(in)                                :: n
-      REAL(dp), INTENT(out)                              :: S(n, n)
-      REAL(dp), INTENT(in)                               :: SST(n, n)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(dp), INTENT(OUT)                              :: S(n, n)
+      REAL(dp), INTENT(IN)                               :: SST(n, n)
 
       INTEGER                                            :: i, j, k
       REAL(dp)                                           :: D(n), L(n, n)

@@ -23,7 +23,7 @@ MODULE cp_iter_types
              cp_iteration_info_release, &
              cp_iteration_info_copy_iter
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_iter_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_iter_types'
    LOGICAL, PRIVATE, PARAMETER          :: debug_this_module = .FALSE.
 
    ! Verbosity of iteration level information
@@ -85,7 +85,7 @@ MODULE cp_iter_types
       INTEGER                              :: iter_print = iter_silent - 1
       INTEGER, DIMENSION(:), POINTER       :: iteration => NULL()
       LOGICAL, DIMENSION(:), POINTER       :: last_iter => NULL()
-      CHARACTER(len=default_string_length) :: project_name = ""
+      CHARACTER(LEN=default_string_length) :: project_name = ""
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER           :: level_name => NULL()
    END TYPE cp_iteration_info_type
@@ -100,7 +100,7 @@ CONTAINS
 ! **************************************************************************************************
    PURE SUBROUTINE cp_iteration_info_create(iteration_info, project_name)
       TYPE(cp_iteration_info_type), POINTER              :: iteration_info
-      CHARACTER(len=*), INTENT(in)                       :: project_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: project_name
 
       ALLOCATE (iteration_info)
 
@@ -126,7 +126,7 @@ CONTAINS
    SUBROUTINE cp_iteration_info_retain(iteration_info)
       TYPE(cp_iteration_info_type), INTENT(INOUT)        :: iteration_info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_iteration_info_retain', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_iteration_info_retain', &
          routineP = moduleN//':'//routineN
 
       IF (iteration_info%ref_count <= 0) THEN
@@ -143,7 +143,7 @@ CONTAINS
    SUBROUTINE cp_iteration_info_release(iteration_info)
       TYPE(cp_iteration_info_type), POINTER              :: iteration_info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_iteration_info_release', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_iteration_info_release', &
          routineP = moduleN//':'//routineN
 
       IF (ASSOCIATED(iteration_info)) THEN
@@ -175,7 +175,7 @@ CONTAINS
    SUBROUTINE cp_iteration_info_copy_iter(iteration_info_in, iteration_info_out)
       TYPE(cp_iteration_info_type), INTENT(INOUT)        :: iteration_info_in, iteration_info_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_iteration_info_copy_iter', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_iteration_info_copy_iter', &
          routineP = moduleN//':'//routineN
 
       INTEGER                                            :: i

@@ -49,7 +49,7 @@ MODULE efield_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'efield_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'efield_utils'
 
 ! *** Public subroutines ***
 
@@ -74,13 +74,13 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'efield_potential_lengh_gauge'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'efield_potential_lengh_gauge'
 
       INTEGER                                            :: handle, i, iatom, image, natom
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       LOGICAL                                            :: my_force
-      REAL(kind=dp)                                      :: field(3)
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: fdip
+      REAL(KIND=dp)                                      :: field(3)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: fdip
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p, matrix_s, moments
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h
@@ -232,7 +232,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, OPTIONAL                                  :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ecore_efield'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ecore_efield'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, natom, &
                                                             nkind

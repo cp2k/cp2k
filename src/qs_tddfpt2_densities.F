@@ -42,7 +42,7 @@ MODULE qs_tddfpt2_densities
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_densities'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_densities'
 
    INTEGER, PARAMETER, PRIVATE          :: maxspins = 2
 
@@ -70,9 +70,9 @@ CONTAINS
    SUBROUTINE tddfpt_construct_ground_state_orb_density(rho_orb_struct, rho_xc_struct, is_rks_triplets, &
                                                         qs_env, sub_env, wfm_rho_orb)
       TYPE(qs_rho_type), POINTER                         :: rho_orb_struct, rho_xc_struct
-      LOGICAL, INTENT(in)                                :: is_rks_triplets
+      LOGICAL, INTENT(IN)                                :: is_rks_triplets
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
       TYPE(cp_fm_type), INTENT(IN)                       :: wfm_rho_orb
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_construct_ground_state_orb_density'
@@ -162,7 +162,7 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho_orb_struct, rho_aux_fit_struct
       TYPE(local_rho_type), POINTER                      :: local_rho_set
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
       TYPE(cp_fm_type), INTENT(INOUT)                    :: wfm_rho_orb
       TYPE(cp_fm_type), INTENT(IN)                       :: wfm_rho_aux_fit, wfm_aux_orb
 
@@ -170,7 +170,7 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: handle, ispin, nao, nao_aux, nspins
-      REAL(kind=dp), DIMENSION(:), POINTER               :: tot_rho_aux_fit_r
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: tot_rho_aux_fit_r
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao_aux_fit, rho_ao_orb
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &

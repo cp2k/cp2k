@@ -139,7 +139,7 @@ MODULE qs_moments
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_moments'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_moments'
 
    ! Public subroutines
    PUBLIC :: build_berry_moment_matrix, build_local_moment_matrix, get_multipoles_ao
@@ -176,7 +176,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: ref_point
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: ref_points
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
       LOGICAL, OPTIONAL                                  :: all_images, minimum_image, neighbor_image
       INTEGER, OPTIONAL                                  :: first_component
 
@@ -499,7 +499,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: ref_point
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL, POINTER                               :: moments
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
       LOGICAL, OPTIONAL                                  :: minimum_image, ordered
       INTEGER, OPTIONAL                                  :: lambda
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: deltaR
@@ -905,7 +905,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: ref_point
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: ref_points
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_magmom_matrix'
 
@@ -1112,7 +1112,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: kvec
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          OPTIONAL, POINTER                               :: sab_orb_external
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_berry_moment_matrix'
 
@@ -1148,7 +1148,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: cosmat, sinmat
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: kvec
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
       LOGICAL, INTENT(IN), OPTIONAL                      :: ordered
       TYPE(kpoint_type), OPTIONAL, POINTER               :: ordered_kpoints
 
@@ -2897,7 +2897,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_xkp_for_dipole_calc(qs_env, xkp, special_pnts)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: special_pnts
 
@@ -2910,7 +2910,7 @@ CONTAINS
       INTEGER                                            :: handle, i, ik, ikk, ip, n_ptr, nkp, &
                                                             npline
       LOGICAL                                            :: explicit_kpnts, explicit_kpset
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: kspecial
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kspecial
       REAL(KIND=dp), DIMENSION(3)                        :: kpptr
       REAL(KIND=dp), DIMENSION(3, 3)                     :: cart_hmat, hmat
       TYPE(cell_type), POINTER                           :: cell

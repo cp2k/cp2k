@@ -21,8 +21,8 @@ MODULE ai_cartesian_operators
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: cartesian_ladder_map, cartesian_ladder, apply_cartesian_operator_pair, apply_cartesian_operator, apply_cartesian_1d, &
-             cartesian_polynomial_1d
+   PUBLIC :: cartesian_ladder_map, cartesian_ladder, apply_cartesian_operator_pair, &
+             apply_cartesian_operator, apply_cartesian_1d, cartesian_polynomial_1d
 
    INTERFACE cartesian_ladder
       MODULE PROCEDURE cartesian_ladder_real, cartesian_ladder_complex

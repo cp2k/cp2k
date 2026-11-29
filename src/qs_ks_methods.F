@@ -171,7 +171,7 @@ MODULE qs_ks_methods
    PRIVATE
 
    LOGICAL, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_methods'
 
    PUBLIC :: calc_rho_tot_gspace, qs_ks_update_qs_env, qs_ks_build_kohn_sham_matrix, &
              qs_ks_allocate_basics, evaluate_core_matrix_traces, rebuild_ks_matrix
@@ -206,7 +206,7 @@ CONTAINS
    SUBROUTINE qs_ks_build_kohn_sham_matrix(qs_env, calculate_forces, just_energy, &
                                            print_active, ext_ks_matrix, ext_xc_section)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
       LOGICAL, INTENT(IN), OPTIONAL                      :: print_active
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: ext_ks_matrix
@@ -214,7 +214,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ks_build_kohn_sham_matrix'
 
-      CHARACTER(len=default_string_length)               :: gauxc_model_name, name
+      CHARACTER(LEN=default_string_length)               :: gauxc_model_name, name
       INTEGER :: ace_rebuild_frequency, atom_a, gapw_representation, handle, iatom, ikind, img, &
          ispin, natom, nimages, nspins, output_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
@@ -1848,7 +1848,7 @@ CONTAINS
 
    SUBROUTINE qs_ks_allocate_basics(qs_env, is_complex)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: is_complex
+      LOGICAL, INTENT(IN)                                :: is_complex
 
       CHARACTER(LEN=default_string_length)               :: headline
       INTEGER                                            :: ic, ispin, nimages, nspins

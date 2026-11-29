@@ -34,7 +34,7 @@ MODULE dm_ls_scf_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_scf_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_scf_types'
 
    PUBLIC :: ls_scf_env_type, ls_mstruct_type, ls_cluster_atomic, ls_cluster_molecular, &
              ls_scf_curvy_type
@@ -179,7 +179,7 @@ CONTAINS
    SUBROUTINE ls_scf_release(ls_scf_env)
       TYPE(ls_scf_env_type), POINTER                     :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ls_scf_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ls_scf_release'
 
       INTEGER                                            :: handle, ispin, istore
 

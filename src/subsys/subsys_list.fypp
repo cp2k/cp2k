@@ -67,10 +67,10 @@
 ! **************************************************************************************************
       SUBROUTINE ${name}$_list_create(list, els_ptr, &
                                       owns_els, n_els)
-         TYPE(${name}$_list_type), POINTER, OPTIONAL :: list
-         ${el_type}$, DIMENSION(:), POINTER, OPTIONAL :: els_ptr
-         LOGICAL, INTENT(in), OPTIONAL :: owns_els
-         INTEGER, INTENT(in), OPTIONAL :: n_els
+         TYPE(${name}$_list_type), OPTIONAL, POINTER        :: list
+         ${el_type}$, DIMENSION(:), OPTIONAL, POINTER       :: els_ptr
+         LOGICAL, INTENT(IN), OPTIONAL                      :: owns_els
+         INTEGER, INTENT(IN), OPTIONAL                      :: n_els
 
          CPASSERT(PRESENT(els_ptr) .OR. PRESENT(n_els))
 
@@ -101,7 +101,7 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
       SUBROUTINE ${name}$_list_retain(list)
-         TYPE(${name}$_list_type), POINTER :: list
+         TYPE(${name}$_list_type), POINTER                  :: list
 
          CPASSERT(ASSOCIATED(list))
          CPASSERT(list%ref_count > 0)
@@ -116,7 +116,7 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
       SUBROUTINE ${name}$_list_release(list)
-         TYPE(${name}$_list_type), POINTER :: list
+         TYPE(${name}$_list_type), POINTER                  :: list
 
          IF (ASSOCIATED(list)) THEN
             CPASSERT(list%ref_count > 0)

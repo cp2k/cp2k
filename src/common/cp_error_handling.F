@@ -27,7 +27,7 @@ MODULE cp_error_handling
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_error_handling'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_error_handling'
 
    !API public routines
    PUBLIC :: cp_error_handling_setup
@@ -56,7 +56,7 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp_abort_handler(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       INTEGER                                            :: unit_nr
 
@@ -81,7 +81,7 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp_warn_handler(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       INTEGER                                            :: unit_nr
 
@@ -103,7 +103,7 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp_hint_handler(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       INTEGER                                            :: unit_nr
 

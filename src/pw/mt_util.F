@@ -29,7 +29,7 @@ MODULE mt_util
 
    PRIVATE
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mt_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mt_util'
 
    INTEGER, PARAMETER, PUBLIC               :: MT2D = 1101, &
                                                MT1D = 1102, &
@@ -101,12 +101,12 @@ CONTAINS
       TYPE(pw_c1d_gs_type), POINTER                      :: screen_function
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       INTEGER, INTENT(IN)                                :: method
-      REAL(KIND=dp), INTENT(in)                          :: alpha
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
       INTEGER, INTENT(IN)                                :: special_dimension
-      REAL(KIND=dp), INTENT(in)                          :: slab_size
+      REAL(KIND=dp), INTENT(IN)                          :: slab_size
       TYPE(pw_grid_type), POINTER                        :: super_ref_pw_grid
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'MTin_create_screen_fn'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'MTin_create_screen_fn'
 
       INTEGER                                            :: handle, ig, iz
       REAL(KIND=dp)                                      :: alpha2, g2, g3d, gxy, gz, zlength
@@ -197,9 +197,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE mt0din(Vloc, alpha)
       TYPE(pw_r3d_rs_type), POINTER                      :: Vloc
-      REAL(KIND=dp), INTENT(in)                          :: alpha
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mt0din'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mt0din'
 
       INTEGER                                            :: handle, i, j, k
       INTEGER, DIMENSION(:), POINTER                     :: glb
@@ -215,7 +215,7 @@ CONTAINS
       bo => grid%bounds_local
       glb => grid%bounds(1, :)
       Vloc%array = 0.0_dp
-      box = REAL(grid%npts, kind=dp)*grid%dr
+      box = REAL(grid%npts, KIND=dp)*grid%dr
       box2 = box/2.0_dp
       omega = PRODUCT(box)
       fact = omega
@@ -256,7 +256,7 @@ CONTAINS
    SUBROUTINE mt1din(screen_function)
       TYPE(pw_c1d_gs_type), POINTER                      :: screen_function
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mt1din'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mt1din'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: dx, dy, dz, omega
@@ -265,7 +265,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
       grid => screen_function%pw_grid
-      box = REAL(grid%npts, kind=dp)*grid%dr
+      box = REAL(grid%npts, KIND=dp)*grid%dr
       box2 = box/2.0_dp
       omega = PRODUCT(box)
       dx = grid%dr(1)

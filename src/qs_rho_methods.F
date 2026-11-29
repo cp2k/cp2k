@@ -71,7 +71,7 @@ MODULE qs_rho_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho_methods'
 
    PUBLIC :: qs_rho_update_rho, qs_rho_update_tddfpt, &
              qs_rho_rebuild, qs_rho_copy, qs_rho_scale_and_add, &
@@ -102,7 +102,7 @@ CONTAINS
    SUBROUTINE qs_rho_rebuild(rho, qs_env, rebuild_ao, rebuild_grids, admm, pw_env_external)
       TYPE(qs_rho_type), INTENT(INOUT)                   :: rho
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: rebuild_ao, rebuild_grids, admm
+      LOGICAL, INTENT(IN), OPTIONAL                      :: rebuild_ao, rebuild_grids, admm
       TYPE(pw_env_type), OPTIONAL, POINTER               :: pw_env_external
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_rho_rebuild'
@@ -487,7 +487,7 @@ CONTAINS
                                                             task_list_external_soft
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_external
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_rho_update_rho_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_rho_update_rho_low'
 
       INTEGER                                            :: handle, img, ispin, nimg, nspins
       LOGICAL                                            :: gapw, gapw_xc
@@ -700,7 +700,7 @@ CONTAINS
       TYPE(lri_environment_type), OPTIONAL, POINTER      :: tddfpt_lri_env
       TYPE(lri_density_type), OPTIONAL, POINTER          :: tddfpt_lri_density
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_rho_update_tddfpt'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_rho_update_tddfpt'
 
       INTEGER                                            :: handle, ispin, nspins
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
@@ -797,7 +797,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: mspin
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: factor
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_rho_copy'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_rho_copy'
 
       INTEGER                                            :: handle, i, img, j, nspins
       LOGICAL :: complex_rho_ao, drho_g_valid_in, drho_r_valid_in, rho_g_valid_in, rho_r_valid_in, &
@@ -1076,7 +1076,7 @@ CONTAINS
       TYPE(qs_rho_type), INTENT(INOUT)                   :: rho_output
       TYPE(pw_pool_type), POINTER                        :: in_pw_pool, out_pw_pool
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_rho_transfer'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_rho_transfer'
 
       INTEGER                                            :: handle, i, img, j, nspins
       LOGICAL :: complex_rho_ao, drho_g_valid_in, drho_r_valid_in, rho_g_valid_in, rho_r_valid_in, &
@@ -1322,7 +1322,7 @@ CONTAINS
       TYPE(qs_rho_type), INTENT(IN)                      :: rhoa, rhob
       REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_rho_scale_and_add_b'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_rho_scale_and_add_b'
 
       INTEGER                                            :: handle, img
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tot_rho_g_a, tot_rho_g_b, tot_rho_r_a, &
@@ -1446,7 +1446,7 @@ CONTAINS
       TYPE(qs_rho_type), INTENT(IN)                      :: rhoa, rhob
       REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_rho_scale_and_add'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_rho_scale_and_add'
 
       INTEGER                                            :: handle, i, img, j, nspins
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tot_rho_g_a, tot_rho_g_b, tot_rho_r_a, &
@@ -1608,7 +1608,7 @@ CONTAINS
       TYPE(qs_rho_type), INTENT(INOUT)                   :: rho_input, rho_output
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'duplicate_rho_type'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'duplicate_rho_type'
 
       INTEGER                                            :: handle, i, j, nspins
       LOGICAL :: complex_rho_ao_in, drho_g_valid_in, drho_r_valid_in, rho_g_valid_in, &

@@ -44,7 +44,7 @@ MODULE optimize_dmfet_potential
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optimize_dmfet_potential'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optimize_dmfet_potential'
 
    PUBLIC :: build_full_dm, prepare_dmfet_opt, release_dmfet_opt, subsys_spin, check_dmfet
 

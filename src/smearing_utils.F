@@ -51,7 +51,7 @@ MODULE smearing_utils
    PUBLIC :: smearing_separate_spin, smearing_spin_targets
    PRIVATE :: cite_smearing
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'smearing_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smearing_utils'
    INTEGER, PARAMETER, PRIVATE                           :: BISECT_MAX_ITER = 400
    INTEGER, PARAMETER, PRIVATE                           :: NEWTON_MAX_ITER = 50
    INTEGER, PARAMETER, PRIVATE                           :: NEWTON_MAX_BACKTRACK = 20
@@ -926,7 +926,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: estate
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: festate
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'SmearFixedDeriv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'SmearFixedDeriv'
 
       INTEGER                                            :: handle, i, j, Nstate
       REAL(KIND=dp)                                      :: Gsum
@@ -1000,7 +1000,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: estate
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: festate
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'SmearFixedDerivMV'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'SmearFixedDerivMV'
 
       INTEGER                                            :: handle, i, Nstate
       REAL(KIND=dp)                                      :: gdotv, Gsum

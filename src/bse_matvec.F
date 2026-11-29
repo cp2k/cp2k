@@ -40,7 +40,7 @@ MODULE bse_matvec
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_matvec'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_matvec'
 
    ! the detected MEMORY_PER_PROC claims this share of the free memory on top of the occupied memory,
    ! the share resolve_memory_per_proc of the GW claims; the probe counts reclaimable cache
@@ -48,8 +48,8 @@ MODULE bse_matvec
                                fallback_memory_per_proc_GB = 2.0_dp
 
    PUBLIC :: bse_matvec_env_type, bse_matvec_create, bse_matvec_release, bse_matvec_apply, &
-             bse_memory_left_GB, bse_resolve_memory_per_proc, &
-             bse_matvec_diagonal, bse_matvec_subblock, bse_matvec_vector_struct, bse_matvec_selfcheck
+             bse_memory_left_GB, bse_resolve_memory_per_proc, bse_matvec_diagonal, &
+             bse_matvec_subblock, bse_matvec_vector_struct, bse_matvec_selfcheck
 
 ! **************************************************************************************************
 !> \brief RI slabs of one spin channel, every rank holding n_ri_loc whole RI slices

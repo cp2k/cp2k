@@ -41,7 +41,7 @@ MODULE hfx_load_balance_methods
              hfx_update_load_balance, &
              collect_load_balance_info, cost_model, p1_energy, p2_energy, p3_energy
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_load_balance_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_load_balance_methods'
 
    REAL(KIND=dp), PARAMETER :: p1_energy(12) = [2.9461408209700424_dp, 1.0624718662999657_dp, &
                                                 -1.91570128356921242E-002_dp, -1.6668495454436603_dp, &
@@ -1800,11 +1800,11 @@ CONTAINS
 !> \author Joost VandeVondele
 ! **************************************************************************************************
    FUNCTION cost_model(nsa, nsb, nsc, nsd, npgfa, npgfb, npgfc, npgfd, ratio, p1, p2, p3) RESULT(res)
-      REAL(KIND=dp) :: estimate1, estimate2, estimate, ratio, switch, mu, sigma
-      INTEGER(KIND=int_8) :: res
-      REAL(KIND=dp), INTENT(IN) :: p1(12), p2(12), p3(2)
+      REAL(KIND=dp)                                      :: estimate1, estimate2, estimate, ratio, switch, mu, sigma
+      INTEGER(KIND=int_8)                                :: res
+      REAL(KIND=dp), INTENT(IN)                          :: p1(12), p2(12), p3(2)
 
-      INTEGER   :: nsa, nsb, nsc, nsd, npgfa, npgfb, npgfc, npgfd
+      INTEGER                                            :: nsa, nsb, nsc, nsd, npgfa, npgfb, npgfc, npgfd
 
       estimate1 = estimate_basic(p1)
       estimate2 = estimate_basic(p2)

@@ -60,7 +60,7 @@ MODULE input_cp2k
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k'
 
    PUBLIC :: create_cp2k_root_section
 
@@ -74,7 +74,7 @@ CONTAINS
    SUBROUTINE create_cp2k_root_section(root_section)
       TYPE(section_type), POINTER                        :: root_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_cp2k_root_section'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_cp2k_root_section'
 
       INTEGER                                            :: handle
       TYPE(section_type), POINTER                        :: section

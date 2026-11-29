@@ -63,7 +63,7 @@ MODULE cp2k_debug
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp2k_debug'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp2k_debug'
 
    PUBLIC :: cp2k_debug_energy_and_forces
 

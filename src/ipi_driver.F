@@ -60,7 +60,7 @@ MODULE ipi_driver
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ipi_driver'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ipi_driver'
 
    PUBLIC :: run_driver
 
@@ -76,13 +76,13 @@ CONTAINS
 ! **************************************************************************************************
 
    SUBROUTINE run_driver(force_env, globenv)
-      TYPE(force_env_type), POINTER            :: force_env
-      TYPE(global_environment_type), POINTER   :: globenv
+      TYPE(force_env_type), POINTER                      :: force_env
+      TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'run_driver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_driver'
 
 #ifdef __NO_SOCKETS
-      INTEGER                                  :: handle
+      INTEGER                                            :: handle
       CALL timeset(routineN, handle)
       CPABORT("CP2K was compiled with the __NO_SOCKETS option!")
       MARK_USED(globenv)
@@ -90,7 +90,7 @@ CONTAINS
 #else
       INTEGER, PARAMETER                       :: MSGLEN = 12
 
-      CHARACTER(len=default_path_length)       :: c_hostname, drv_hostname, drv_prefix
+      CHARACTER(LEN=default_path_length)       :: c_hostname, drv_hostname, drv_prefix
       CHARACTER(LEN=default_string_length)     :: header
       INTEGER                                  :: drv_port, handle, i_drv_unix, &
                                                   idir, ii, inet, ip, iwait, &

@@ -37,8 +37,9 @@ MODULE xc_util
 
    PRIVATE
 
-   PUBLIC :: xc_pw_smooth, xc_pw_laplace, xc_pw_divergence, xc_pw_derive, xc_requires_tmp_g, xc_pw_gradient
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_util'
+   PUBLIC :: xc_pw_smooth, xc_pw_laplace, xc_pw_divergence, xc_pw_derive, xc_requires_tmp_g, &
+             xc_pw_gradient
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_util'
 
    INTERFACE xc_pw_derive
       MODULE PROCEDURE xc_pw_derive_r3d_rs, xc_pw_derive_c1d_gs
@@ -75,7 +76,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pw_out
       INTEGER, INTENT(IN)                                :: xc_smooth_id
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_pw_smooth'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_pw_smooth'
 
       INTEGER                                            :: handle
 
@@ -160,7 +161,7 @@ CONTAINS
          TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: pw_out
          TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: tmp_g
 
-         CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_pw_laplace'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_pw_laplace'
 
          INTEGER                                            :: handle
          LOGICAL                                            :: owns_tmp_g
@@ -214,7 +215,7 @@ CONTAINS
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: tmp_g, vxc_g
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: vxc_r
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_pw_divergence'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_pw_divergence'
 
       INTEGER                                            :: handle, idir, ig
 
@@ -263,15 +264,15 @@ CONTAINS
 !> \param pw_g ...
 ! **************************************************************************************************
       SUBROUTINE xc_pw_derive_${kind}$(pw, tmp_g, vxc_r, idir, xc_deriv_method_id, copy_to_vxcr, pw_g)
-         TYPE(pw_${kind}$_type), INTENT(IN)                          :: pw
-         TYPE(pw_c1d_gs_type), INTENT(INOUT)                   :: tmp_g
-         TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: vxc_r
+         TYPE(pw_${kind}$_type), INTENT(IN)                 :: pw
+         TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: tmp_g
+         TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: vxc_r
          INTEGER, INTENT(IN)                                :: idir, xc_deriv_method_id
          LOGICAL, INTENT(IN), OPTIONAL                      :: copy_to_vxcr
-         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL            :: pw_g
+         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: pw_g
 
-         CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_pw_derive'
-         INTEGER, DIMENSION(3, 3), PARAMETER :: nd = RESHAPE([1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3])
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_pw_derive'
+         INTEGER, DIMENSION(3, 3), PARAMETER                :: nd = RESHAPE([1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3])
 
          INTEGER                                            :: handle
          LOGICAL                                            :: my_copy_to_vxcr

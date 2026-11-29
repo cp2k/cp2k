@@ -24,7 +24,7 @@ MODULE metadynamics_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'metadynamics_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'metadynamics_types'
 
    PUBLIC :: metadyn_create, &
              hills_env_type, &
@@ -120,7 +120,7 @@ MODULE metadynamics_types
       TYPE(rng_stream_type), DIMENSION(:), &
          ALLOCATABLE :: rng
       INTEGER                                   :: TAMCSteps = -1
-      REAL(kind=dp)                             :: zdt = 0.0_dp
+      REAL(KIND=dp)                             :: zdt = 0.0_dp
    END TYPE meta_env_type
 
 CONTAINS
@@ -144,8 +144,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE metadyn_create(meta_env, n_colvar, dt, para_env, metadyn_section)
       TYPE(meta_env_type), INTENT(OUT)                   :: meta_env
-      INTEGER, INTENT(in)                                :: n_colvar
-      REAL(dp), INTENT(in)                               :: dt
+      INTEGER, INTENT(IN)                                :: n_colvar
+      REAL(dp), INTENT(IN)                               :: dt
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: metadyn_section
 

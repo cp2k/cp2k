@@ -19,7 +19,7 @@ MODULE minimax_rpa
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'minimax_rpa'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'minimax_rpa'
 
    PUBLIC get_rpa_minimax_coeff, get_rpa_minimax_coeff_larger_grid
 

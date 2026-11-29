@@ -44,7 +44,7 @@ MODULE shell_opt
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: optimize_shell_core
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'shell_opt'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'shell_opt'
 
 CONTAINS
 
@@ -68,7 +68,7 @@ CONTAINS
       TYPE(tmp_variables_type), OPTIONAL, POINTER        :: tmp
       LOGICAL, INTENT(IN), OPTIONAL                      :: check
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'optimize_shell_core'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_shell_core'
 
       INTEGER                                            :: handle, i, iat, nshell
       LOGICAL                                            :: do_update, explicit, my_check, optimize

@@ -26,7 +26,7 @@ MODULE distribution_2d_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'distribution_2d_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'distribution_2d_types'
 
    PUBLIC :: distribution_2d_type
 
@@ -103,13 +103,13 @@ CONTAINS
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_1d_i_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: local_rows_ptr
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: n_local_rows
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: n_local_rows
       TYPE(cp_1d_i_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: local_cols_ptr
       INTEGER, DIMENSION(:, :), OPTIONAL, POINTER        :: row_distribution_ptr, &
                                                             col_distribution_ptr
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: n_local_cols
-      INTEGER, INTENT(in), OPTIONAL                      :: n_row_distribution, n_col_distribution
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: n_local_cols
+      INTEGER, INTENT(IN), OPTIONAL                      :: n_row_distribution, n_col_distribution
 
       INTEGER                                            :: i
 
@@ -294,8 +294,8 @@ CONTAINS
    SUBROUTINE distribution_2d_write(distribution_2d, unit_nr, local, &
                                     long_description)
       TYPE(distribution_2d_type), POINTER                :: distribution_2d
-      INTEGER, INTENT(in)                                :: unit_nr
-      LOGICAL, INTENT(in), OPTIONAL                      :: local, long_description
+      INTEGER, INTENT(IN)                                :: unit_nr
+      LOGICAL, INTENT(IN), OPTIONAL                      :: local, long_description
 
       INTEGER                                            :: i
       LOGICAL                                            :: my_local, my_long_description
@@ -492,12 +492,12 @@ CONTAINS
                                   blacs_env)
       TYPE(distribution_2d_type), POINTER                :: distribution_2d
       INTEGER, DIMENSION(:, :), OPTIONAL, POINTER        :: row_distribution, col_distribution
-      INTEGER, INTENT(out), OPTIONAL                     :: n_row_distribution, n_col_distribution
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_row_distribution, n_col_distribution
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: n_local_rows, n_local_cols
       TYPE(cp_1d_i_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: local_rows, local_cols
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: flat_local_rows, flat_local_cols
-      INTEGER, INTENT(out), OPTIONAL                     :: n_flat_local_rows, n_flat_local_cols
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_flat_local_rows, n_flat_local_cols
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env
 
       INTEGER                                            :: iblock_atomic, iblock_min, ikind, &

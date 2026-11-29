@@ -138,7 +138,7 @@ MODULE xc_libxc
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_libxc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_libxc'
 
    PUBLIC :: libxc_spin_unpolarized_info, libxc_spin_unpolarized_eval, &
              libxc_spin_polarized_info, libxc_spin_polarized_eval, &
@@ -196,8 +196,8 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION libxc_check_existence_in_libxc(libxc_params) RESULT(exists)
 
-      TYPE(section_vals_type), POINTER, INTENT(IN)         :: libxc_params
-      LOGICAL                                  :: exists
+      TYPE(section_vals_type), POINTER, INTENT(IN)       :: libxc_params
+      LOGICAL                                            :: exists
 
 #if defined (__LIBXC)
       ! Initialize once on first call
@@ -222,17 +222,17 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION libxc_get_reference_length(libxc_params, lsd) RESULT(length)
 
-      TYPE(section_vals_type), POINTER, INTENT(IN)         :: libxc_params
-      LOGICAL, INTENT(IN)                      :: lsd
-      INTEGER                                  :: length
+      TYPE(section_vals_type), POINTER, INTENT(IN)       :: libxc_params
+      LOGICAL, INTENT(IN)                                :: lsd
+      INTEGER                                            :: length
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_get_reference_length'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_get_reference_length'
 
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: func_id, handle
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: func_id, handle
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       CALL timeset(routineN, handle)
 
@@ -266,20 +266,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libxc_add_sections(section)
 
-      TYPE(section_type), POINTER, INTENT(IN) :: section
+      TYPE(section_type), POINTER, INTENT(IN)            :: section
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_add_sections'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_add_sections'
 
-      TYPE(section_type), POINTER :: subsection
-      TYPE(keyword_type), POINTER :: keyword
-      INTEGER :: handle, no_func, len_name, ii, func_id, n_param, iparam
-      REAL(KIND=C_DOUBLE) :: default_val
-      CHARACTER(LEN=128) :: func_name, param_name, param_descr, description
-      CHARACTER(LEN=2*default_string_length) :: warning
-      INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE :: func_ids
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      TYPE(section_type), POINTER                        :: subsection
+      TYPE(keyword_type), POINTER                        :: keyword
+      INTEGER                                            :: handle, no_func, len_name, ii, func_id, n_param, iparam
+      REAL(KIND=C_DOUBLE)                                :: default_val
+      CHARACTER(LEN=128)                                 :: func_name, param_name, param_descr, description
+      CHARACTER(LEN=2*default_string_length)             :: warning
+      INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE     :: func_ids
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       CALL timeset(routineN, handle)
 
@@ -372,21 +372,21 @@ CONTAINS
    SUBROUTINE libxc_spin_unpolarized_info(libxc_params, reference, shortform, needs, max_deriv, print_warn, &
                                           func_name_override)
 
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL  :: reference, shortform
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
       TYPE(xc_rho_cflags_type), &
-         INTENT(inout), OPTIONAL               :: needs
-      INTEGER, INTENT(out), OPTIONAL           :: max_deriv
-      LOGICAL, INTENT(IN), OPTIONAL            :: print_warn
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+         INTENT(INOUT), OPTIONAL               :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
+      LOGICAL, INTENT(IN), OPTIONAL                      :: print_warn
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=128)                       :: s1, s2
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: func_id
-      REAL(KIND=dp)                            :: func_scale
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      CHARACTER(LEN=128)                                 :: s1, s2
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: func_id
+      REAL(KIND=dp)                                      :: func_scale
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       IF (PRESENT(func_name_override)) THEN
          func_name = func_name_override
@@ -486,21 +486,21 @@ CONTAINS
    SUBROUTINE libxc_spin_polarized_info(libxc_params, reference, shortform, needs, max_deriv, print_warn, &
                                         func_name_override)
 
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL  :: reference, shortform
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
       TYPE(xc_rho_cflags_type), &
-         INTENT(inout), OPTIONAL               :: needs
-      INTEGER, INTENT(out), OPTIONAL           :: max_deriv
-      LOGICAL, INTENT(IN), OPTIONAL            :: print_warn
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+         INTENT(INOUT), OPTIONAL               :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
+      LOGICAL, INTENT(IN), OPTIONAL                      :: print_warn
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=128)                       :: s1, s2
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: func_id
-      REAL(KIND=dp)                            :: func_scale
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      CHARACTER(LEN=128)                                 :: s1, s2
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: func_id
+      REAL(KIND=dp)                                      :: func_scale
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       IF (PRESENT(func_name_override)) THEN
          func_name = func_name_override
@@ -594,8 +594,8 @@ CONTAINS
 !> \author A. Gloess (agloess)
 ! **************************************************************************************************
    SUBROUTINE libxc_version_info(version, compiled_version)
-      CHARACTER(LEN=*), INTENT(OUT)      :: version ! the string that is output
-      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL :: compiled_version
+      CHARACTER(LEN=*), INTENT(OUT)                      :: version ! the string that is output
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: compiled_version
 
 #if defined (__LIBXC)
       CALL xc_libxc_wrap_version(version, compiled_version)
@@ -614,7 +614,7 @@ CONTAINS
 !> \author S. Lehtola
 ! **************************************************************************************************
    SUBROUTINE libxc_library_reference(reference, doi)
-      CHARACTER(LEN=*), INTENT(OUT)      :: reference, doi
+      CHARACTER(LEN=*), INTENT(OUT)                      :: reference, doi
 
 #if defined (__LIBXC)
       CALL xc_libxc_wrap_library_reference(reference, doi)
@@ -886,22 +886,22 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libxc_spin_unpolarized_eval(rho_set, deriv_set, grad_deriv, libxc_params, func_name_override)
 
-      TYPE(xc_rho_set_type), INTENT(IN)        :: rho_set
-      TYPE(xc_derivative_set_type), INTENT(IN) :: deriv_set
-      INTEGER, INTENT(in)                      :: grad_deriv
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+      TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
+      TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
+      INTEGER, INTENT(IN)                                :: grad_deriv
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_spin_unpolarized_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_spin_unpolarized_eval'
 
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: handle, iw, npoints
-      INTEGER, DIMENSION(2, 3)                 :: bo
-      LOGICAL                                  :: has_laplace
-      REAL(KIND=dp)                            :: epsilon_rho, epsilon_tau, func_scale
-      TYPE(libxc_worker_set_type), POINTER     :: workers
-      TYPE(section_vals_type), POINTER         :: no_params
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: handle, iw, npoints
+      INTEGER, DIMENSION(2, 3)                           :: bo
+      LOGICAL                                            :: has_laplace
+      REAL(KIND=dp)                                      :: epsilon_rho, epsilon_tau, func_scale
+      TYPE(libxc_worker_set_type), POINTER               :: workers
+      TYPE(section_vals_type), POINTER                   :: no_params
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_laplace_rho, &
                                                                 e_laplace_rho_laplace_rho, e_laplace_rho_tau, e_ndrho, &
                                                               e_ndrho_laplace_rho, e_ndrho_ndrho, e_ndrho_rho, e_ndrho_tau, e_rho, &
@@ -1229,22 +1229,22 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libxc_spin_polarized_eval(rho_set, deriv_set, grad_deriv, libxc_params, func_name_override)
 
-      TYPE(xc_rho_set_type), INTENT(IN)        :: rho_set
-      TYPE(xc_derivative_set_type), INTENT(IN) :: deriv_set
-      INTEGER, INTENT(in)                      :: grad_deriv
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+      TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
+      TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
+      INTEGER, INTENT(IN)                                :: grad_deriv
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_spin_polarized_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'libxc_spin_polarized_eval'
 
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: handle, iw, npoints
-      INTEGER, DIMENSION(2, 3)                 :: bo
-      LOGICAL                                  :: has_laplace
-      REAL(KIND=dp)                            :: epsilon_rho, epsilon_tau, func_scale
-      TYPE(libxc_worker_set_type), POINTER     :: workers
-      TYPE(section_vals_type), POINTER         :: no_params
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: handle, iw, npoints
+      INTEGER, DIMENSION(2, 3)                           :: bo
+      LOGICAL                                            :: has_laplace
+      REAL(KIND=dp)                                      :: epsilon_rho, epsilon_tau, func_scale
+      TYPE(libxc_worker_set_type), POINTER               :: workers
+      TYPE(section_vals_type), POINTER                   :: no_params
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_laplace_rhoa, &
                                                                 e_laplace_rhoa_laplace_rhoa, e_laplace_rhoa_laplace_rhob, &
                                                                 e_laplace_rhoa_tau_a, e_laplace_rhoa_tau_b, e_laplace_rhob, &
@@ -2300,13 +2300,13 @@ CONTAINS
 !>       leaves that energy unchanged, including its original-density normalization.
 ! **************************************************************************************************
    SUBROUTINE libxc_spin_floor_pullback(w, point, grad_deriv, has_laplace, epsilon_rho)
-      TYPE(libxc_worker_type), INTENT(INOUT) :: w
-      INTEGER, INTENT(IN) :: point, grad_deriv
-      LOGICAL, INTENT(IN) :: has_laplace
-      REAL(dp), INTENT(IN) :: epsilon_rho
+      TYPE(libxc_worker_type), INTENT(INOUT)             :: w
+      INTEGER, INTENT(IN)                                :: point, grad_deriv
+      LOGICAL, INTENT(IN)                                :: has_laplace
+      REAL(dp), INTENT(IN)                               :: epsilon_rho
 
-      INTEGER :: i, j
-      REAL(dp) :: n, m, ratio, functional, third_ratio
+      INTEGER                                            :: i, j
+      REAL(dp)                                           :: n, m, ratio, functional, third_ratio
       REAL(dp) :: diagonal(9), dn(9), dm(9), first_ratio(9), second_ratio(9, 9), &
                   gradient(9), hessian(9, 9)
 
@@ -2457,7 +2457,7 @@ CONTAINS
 #:endfor
                                           grad_deriv, npoints, func_name, sc, workers)
 
-   REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, norm_drho, laplace_rho, tau
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, norm_drho, laplace_rho, tau
    REAL(KIND=dp), DIMENSION(*), INTENT(INOUT) :: e_0, e_rho, e_ndrho, e_laplace_rho, e_tau, &
                                          e_rho_rho, e_ndrho_rho, e_ndrho_ndrho, e_rho_laplace_rho, e_rho_tau, e_ndrho_laplace_rho, &
                                                  e_ndrho_tau, e_laplace_rho_laplace_rho, e_laplace_rho_tau, e_tau_tau, e_rho_rho_rho
@@ -2467,9 +2467,9 @@ CONTAINS
    #:for descs, arr, idx in umgga_all
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_${'_'.join(descs)}$
    #:endfor
-   INTEGER, INTENT(in)                                :: grad_deriv, npoints
+   INTEGER, INTENT(IN)                                :: grad_deriv, npoints
    CHARACTER(LEN=default_string_length), INTENT(IN)   :: func_name
-   REAL(KIND=dp), INTENT(in)                          :: sc
+   REAL(KIND=dp), INTENT(IN)                          :: sc
    TYPE(libxc_worker_set_type), INTENT(INOUT), TARGET :: workers
 
    INTEGER                                            :: bsize, family, i, i0, ib, ii, ithread, &
@@ -2775,9 +2775,9 @@ REAL(KIND=dp), DIMENSION(*), INTENT(INOUT) :: e_ndrhoa_laplace_rhob, e_ndrhob_la
 #:for descs, arr, idx in mgga_all
    REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_${'_'.join(descs)}$
 #:endfor
-INTEGER, INTENT(in)                                :: grad_deriv, npoints
+INTEGER, INTENT(IN)                                :: grad_deriv, npoints
 CHARACTER(LEN=default_string_length), INTENT(IN)   :: func_name
-REAL(KIND=dp), INTENT(in)                          :: sc
+REAL(KIND=dp), INTENT(IN)                          :: sc
 TYPE(libxc_worker_set_type), INTENT(INOUT), TARGET :: workers
 
 INTEGER                                            :: bsize, family, i, i0, ib, ii, ithread, &

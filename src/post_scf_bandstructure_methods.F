@@ -20,7 +20,7 @@ MODULE post_scf_bandstructure_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_methods'
 
    PUBLIC :: post_scf_bandstructure
 

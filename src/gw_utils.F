@@ -166,7 +166,7 @@ MODULE gw_utils
              rtbse_resolve_rirs_flag, &
              G_occ_vir
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils'
 
 CONTAINS
 
@@ -1666,8 +1666,8 @@ CONTAINS
                block_count = block_count + 1
                IF (MODULO(block_count, bs_env%para_env%num_pe) /= bs_env%para_env%mepos) CYCLE
 
-               CALL scaled_to_real(vec_cell_j, REAL(index_to_cell_3c_max(1:3, j_cell), kind=dp), cell)
-               CALL scaled_to_real(vec_cell_k, REAL(index_to_cell_3c_max(1:3, k_cell), kind=dp), cell)
+               CALL scaled_to_real(vec_cell_j, REAL(index_to_cell_3c_max(1:3, j_cell), KIND=dp), cell)
+               CALL scaled_to_real(vec_cell_k, REAL(index_to_cell_3c_max(1:3, k_cell), KIND=dp), cell)
 
                rij = pbc(particle_set(atom_j)%r(:), cell) - pbc(particle_set(atom_i)%r(:), cell) + vec_cell_j(:)
                rjk = pbc(particle_set(atom_k)%r(:), cell) - pbc(particle_set(atom_j)%r(:), cell) &
@@ -2913,7 +2913,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_for_restart_files'
 
       CHARACTER(LEN=9)                                   :: frmt
-      CHARACTER(len=default_path_length)                 :: f_chi, f_s_n, f_s_p, f_s_x, f_w_t, &
+      CHARACTER(LEN=default_path_length)                 :: f_chi, f_s_n, f_s_p, f_s_x, f_w_t, &
                                                             prefix, project_name, Z_lP_name
       INTEGER                                            :: handle, i_spin, i_t_or_w, ind, n_spin, &
                                                             num_time_freq_points
@@ -3965,9 +3965,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'analyt_conti_and_print'
       INTEGER, PARAMETER                                 :: max_pade_orders = 7
 
-      CHARACTER(len=3)                                   :: occ_vir
-      CHARACTER(len=default_path_length)                 :: fname
-      CHARACTER(len=default_string_length)               :: gw_label
+      CHARACTER(LEN=3)                                   :: occ_vir
+      CHARACTER(LEN=default_path_length)                 :: fname
+      CHARACTER(LEN=default_string_length)               :: gw_label
       INTEGER :: ac_used, first_mo, handle, i_central, i_mo, i_order, icycle, ikp_for_print, &
          iunit, n_ac_pade, n_central, n_mo, n_orders, n_ranks, n_window, nkp
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: multi_count

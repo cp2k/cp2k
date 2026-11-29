@@ -28,7 +28,7 @@ MODULE pair_potential_types
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pair_potential_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pair_potential_types'
 
    PRIVATE
    ! when adding a new nonbonded potential please update also the list_pot

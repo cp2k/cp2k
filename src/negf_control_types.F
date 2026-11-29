@@ -34,7 +34,7 @@ MODULE negf_control_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_control_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_control_types'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: negf_control_type, negf_control_contact_type
@@ -63,13 +63,13 @@ MODULE negf_control_types
       !> if restart from files is really done
       LOGICAL                                            :: is_restart = .FALSE.
       !> Fermi level or starting Fermi level
-      REAL(kind=dp)                                      :: fermi_level = -1.0_dp
+      REAL(KIND=dp)                                      :: fermi_level = -1.0_dp
       !> Fermi level shifted to the common zero-energy level
-      REAL(kind=dp)                                      :: fermi_level_shifted = -1.0_dp
+      REAL(KIND=dp)                                      :: fermi_level_shifted = -1.0_dp
       !> temperature [in a.u.]
-      REAL(kind=dp)                                      :: temperature = -1.0_dp
+      REAL(KIND=dp)                                      :: temperature = -1.0_dp
       !> applied electric potential
-      REAL(kind=dp)                                      :: v_external = 0.0_dp
+      REAL(KIND=dp)                                      :: v_external = 0.0_dp
    END TYPE negf_control_contact_type
 
 ! **************************************************************************************************
@@ -100,21 +100,21 @@ MODULE negf_control_types
       !> do not keep contact self-energy matrices
       LOGICAL                                            :: disable_cache = .FALSE.
       !> convergence criteria for adaptive integration methods
-      REAL(kind=dp)                                      :: conv_density = -1.0_dp
+      REAL(KIND=dp)                                      :: conv_density = -1.0_dp
       !> convergence criteria for iterative Lopez-Sancho algorithm
-      REAL(kind=dp)                                      :: conv_green = -1.0_dp
+      REAL(KIND=dp)                                      :: conv_green = -1.0_dp
       !> convergence criteria for self-consistent iterations
-      REAL(kind=dp)                                      :: conv_scf = -1.0_dp
+      REAL(KIND=dp)                                      :: conv_scf = -1.0_dp
       !> accuracy in mapping atoms between different force environments
-      REAL(kind=dp)                                      :: eps_geometry = -1.0_dp
+      REAL(KIND=dp)                                      :: eps_geometry = -1.0_dp
       !> applied bias [in a.u.]
-      REAL(kind=dp)                                      :: v_bias = -1.0_dp
+      REAL(KIND=dp)                                      :: v_bias = -1.0_dp
       !> integration lower bound [in a.u.]
-      REAL(kind=dp)                                      :: energy_lbound = -1.0_dp
+      REAL(KIND=dp)                                      :: energy_lbound = -1.0_dp
       !> infinitesimal offset along the imaginary axis [in a.u.]
-      REAL(kind=dp)                                      :: eta = -1.0_dp
+      REAL(KIND=dp)                                      :: eta = -1.0_dp
       !> initial guess to determine the actual Fermi level of bulk contacts [in a.u.]
-      REAL(kind=dp)                                      :: homo_lumo_gap = -1.0_dp
+      REAL(KIND=dp)                                      :: homo_lumo_gap = -1.0_dp
       !> number of residuals (poles of the Fermi function)
       INTEGER                                            :: delta_npoles = -1
       !> offset along the x-axis away from the poles of the Fermi function [in units of kT]
@@ -130,9 +130,9 @@ MODULE negf_control_types
       !> minimal number of MPI processes to be used to compute Green's function per energy point
       INTEGER                                            :: nprocs = -1
       !> shift in Hartree potential [in a.u.]
-      REAL(kind=dp)                                      :: v_shift = -1.0_dp
+      REAL(KIND=dp)                                      :: v_shift = -1.0_dp
       !> initial offset to determine the correct shift in Hartree potential [in a.u.]
-      REAL(kind=dp)                                      :: v_shift_offset = -1.0_dp
+      REAL(KIND=dp)                                      :: v_shift_offset = -1.0_dp
       !> maximal number of iteration to determine the shift in Hartree potential
       INTEGER                                            :: v_shift_maxiters = -1
    END TYPE negf_control_type
@@ -150,7 +150,7 @@ CONTAINS
    SUBROUTINE negf_control_create(negf_control)
       TYPE(negf_control_type), POINTER                   :: negf_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_control_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_control_create'
 
       INTEGER                                            :: handle
 
@@ -171,7 +171,7 @@ CONTAINS
    SUBROUTINE negf_control_release(negf_control)
       TYPE(negf_control_type), POINTER                   :: negf_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_control_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_control_release'
 
       INTEGER                                            :: handle, i, j
 
@@ -221,16 +221,16 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(cp_subsys_type), POINTER                      :: subsys
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_negf_control'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_negf_control'
 
-      CHARACTER(len=default_string_length) :: contact_id_str, eta_current_str, eta_max_str, &
+      CHARACTER(LEN=default_string_length) :: contact_id_str, eta_current_str, eta_max_str, &
          npoles_current_str, npoles_min_str, temp_current_str, temp_min_str
       INTEGER                                            :: delta_npoles_min, handle, i2_rep, i_rep, &
                                                             n2_rep, n_rep, natoms_current, &
                                                             natoms_total, run_type
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inds
       LOGICAL                                            :: do_negf, is_explicit
-      REAL(kind=dp)                                      :: eta_max, temp_current, temp_min
+      REAL(KIND=dp)                                      :: eta_max, temp_current, temp_min
       TYPE(section_vals_type), POINTER                   :: cell_section, contact_section, &
                                                             negf_section, region_section, &
                                                             subsection
@@ -396,9 +396,9 @@ CONTAINS
 
       IF (negf_control%delta_npoles < delta_npoles_min) THEN
          IF (n_rep > 0) THEN
-            eta_max = REAL(2*negf_control%delta_npoles - 1, kind=dp)*pi*MAXVAL(negf_control%contacts(:)%temperature)
+            eta_max = REAL(2*negf_control%delta_npoles - 1, KIND=dp)*pi*MAXVAL(negf_control%contacts(:)%temperature)
             temp_current = MAXVAL(negf_control%contacts(:)%temperature)*kelvin
-            temp_min = negf_control%eta/(pi*REAL(2*negf_control%delta_npoles - 1, kind=dp))*kelvin
+            temp_min = negf_control%eta/(pi*REAL(2*negf_control%delta_npoles - 1, KIND=dp))*kelvin
 
             WRITE (eta_current_str, '(ES11.4E2)') negf_control%eta
             WRITE (eta_max_str, '(ES11.4E2)') eta_max
@@ -496,15 +496,15 @@ CONTAINS
 !> \param subsys          subsystem environment
 ! **************************************************************************************************
    SUBROUTINE read_negf_atomlist(atomlist, input_section, i_rep_section, subsys)
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(out)    :: atomlist
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: atomlist
       TYPE(section_vals_type), POINTER                   :: input_section
-      INTEGER, INTENT(in)                                :: i_rep_section
+      INTEGER, INTENT(IN)                                :: i_rep_section
       TYPE(cp_subsys_type), POINTER                      :: subsys
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_negf_atomlist'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_negf_atomlist'
 
-      CHARACTER(len=default_string_length)               :: index_str, natoms_str
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length)               :: index_str, natoms_str
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: cptr
       INTEGER :: first_atom, handle, iatom, ikind, imol, iname, irep, last_atom, natoms_current, &
          natoms_max, natoms_total, nkinds, nmols, nnames, nrep_list, nrep_molname

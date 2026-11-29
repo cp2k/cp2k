@@ -82,7 +82,7 @@ MODULE qs_linres_nmr_shift
    PUBLIC :: nmr_shift_print, &
              nmr_shift
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_nmr_shift'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_nmr_shift'
 
 ! **************
 
@@ -251,7 +251,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: IB, idir
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nmr_shift_gapw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nmr_shift_gapw'
 
       INTEGER :: handle, ia, iat, iatom, idir2_1, idir3_1, ikind, ir, ira, ispin, j, jatom, &
          n_nics, na, natom, natom_local, natom_tot, nkind, nnics_local, nr, nra, nspins, &

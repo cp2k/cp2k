@@ -52,7 +52,7 @@ MODULE dm_ls_scf_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_scf_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_scf_methods'
 
    PUBLIC :: ls_scf_init_matrix_S
    PUBLIC :: density_matrix_sign, density_matrix_sign_fixed_mu
@@ -74,7 +74,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_s
       TYPE(ls_scf_env_type)                              :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ls_scf_init_matrix_S'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ls_scf_init_matrix_S'
 
       INTEGER                                            :: handle, unit_nr
       REAL(KIND=dp)                                      :: frob_matrix, frob_matrix_base
@@ -748,7 +748,7 @@ CONTAINS
 
       INTEGER                                            :: branch, estimated_steps, handle, i, j, &
                                                             unit_nr
-      INTEGER(kind=int_8)                                :: flop1, flop2
+      INTEGER(KIND=int_8)                                :: flop1, flop2
       LOGICAL                                            :: arnoldi_converged, do_dyn_threshold
       REAL(KIND=dp) :: current_threshold, delta_n, eps_max, eps_min, est_threshold, frob_id, &
          frob_x, gam, homo, lumo, max_eig, max_threshold, maxdev, maxev, min_eig, minev, mmin, mu, &
@@ -1048,7 +1048,7 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_iter = 100
 
       INTEGER                                            :: handle, i, j, k, unit_nr
-      INTEGER(kind=int_8)                                :: flop1, flop2
+      INTEGER(KIND=int_8)                                :: flop1, flop2
       LOGICAL                                            :: converged, do_non_monotonic, &
                                                             tc2_converged
       REAL(KIND=dp)                                      :: beta, betaB, eps_max, eps_min, gama, &

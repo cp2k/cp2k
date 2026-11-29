@@ -45,7 +45,7 @@ MODULE rs_pw_interface
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rs_pw_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rs_pw_interface'
 ! *** Public subroutines ***
 
    PUBLIC :: pw_real_transfer
@@ -355,7 +355,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: v_rspace
       TYPE(pw_env_type), INTENT(IN)                      :: pw_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'potential_pw2rs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'potential_pw2rs'
 
       INTEGER                                            :: auxbas_grid, handle, igrid_level, &
                                                             interp_kind

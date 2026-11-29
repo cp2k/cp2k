@@ -55,7 +55,7 @@ MODULE qs_ot_scf
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_scf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_scf'
    ! *** Public subroutines ***
 
    PUBLIC :: ot_scf_init
@@ -76,7 +76,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: scf_section
       LOGICAL, INTENT(IN)                                :: do_kpoints
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ot_scf_read_input'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_scf_read_input'
 
       INTEGER                                            :: handle, ispin, nspin, output_unit
       LOGICAL                                            :: explicit
@@ -138,7 +138,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: delta
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ot_scf_mini'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_scf_mini'
 
       INTEGER                                            :: handle, ispin, k, n, nspin
       LOGICAL                                            :: need_gradient, restart_history
@@ -386,7 +386,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_ks
       REAL(KIND=dp)                                      :: broyden_adaptive_sigma
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ot_scf_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_scf_init'
 
       INTEGER                                            :: handle, ispin, k, n, nspin
       LOGICAL                                            :: is_equal

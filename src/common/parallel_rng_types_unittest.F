@@ -27,7 +27,7 @@ PROGRAM parallel_rng_types_TEST
    REAL(KIND=dp)                    :: t, tend, tmax, tmin, tstart, tsum, tsum2
    TYPE(mp_comm_type) :: mpi_comm
    TYPE(rng_stream_type)            :: rng_stream
-   CHARACTER(len=32)                :: arg
+   CHARACTER(LEN=32)                :: arg
 
    nsamples = 1000
    nargs = command_argument_count()
@@ -138,11 +138,11 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
    SUBROUTINE dump_reload_check()
-      TYPE(rng_stream_type)            :: rng_stream
-      CHARACTER(len=rng_record_length) :: rng_record
-      REAL(KIND=dp), DIMENSION(3, 2)   :: ig, ig_orig, cg, cg_orig, bg, bg_orig
-      CHARACTER(len=rng_name_length)   :: name, name_orig
-      CHARACTER(len=*), PARAMETER      :: serialized_string = &
+      TYPE(rng_stream_type)                              :: rng_stream
+      CHARACTER(LEN=rng_record_length)                   :: rng_record
+      REAL(KIND=dp), DIMENSION(3, 2)                     :: ig, ig_orig, cg, cg_orig, bg, bg_orig
+      CHARACTER(LEN=rng_name_length)                     :: name, name_orig
+      CHARACTER(LEN=*), PARAMETER      :: serialized_string = &
          "qtb_rng_gaussian                         1 F T F   0.0000000000000000E+00&
          &                12.0                12.0                12.0&
          &                12.0                12.0                12.0&

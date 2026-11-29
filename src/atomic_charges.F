@@ -23,7 +23,7 @@ MODULE atomic_charges
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atomic_charges'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atomic_charges'
 
    PUBLIC :: print_atomic_charges, print_bond_orders
 
@@ -54,7 +54,7 @@ CONTAINS
          OPTIONAL                                        :: electronic_charges
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: atomic_charges
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'print_atomic_charges'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'print_atomic_charges'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: handle, iatom, ikind, natom, nspin
@@ -144,7 +144,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          OPTIONAL                                        :: quadrupole
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'print_multipoles'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'print_multipoles'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: handle, i, iatom, ikind, natom

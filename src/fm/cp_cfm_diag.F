@@ -63,7 +63,7 @@ MODULE cp_cfm_diag
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_cfm_diag'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_cfm_diag'
 
    PUBLIC :: cp_cfm_heevd, cp_cfm_power, cp_cfm_geeig, cp_cfm_geeig_canon, &
              cp_cfm_geeig_local, cp_cfm_geeig_canon_local
@@ -95,7 +95,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cfm_heevd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_heevd'
 
       INTEGER                                            :: handle
 
@@ -141,25 +141,25 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_heevd_base(matrix, eigenvectors, eigenvalues)
 
-      TYPE(cp_cfm_type), INTENT(IN)            :: matrix, eigenvectors
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT) :: eigenvalues
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_heevd_base'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_heevd_base'
 
-      COMPLEX(KIND=dp), DIMENSION(:), POINTER  :: work
+      COMPLEX(KIND=dp), DIMENSION(:), POINTER            :: work
       COMPLEX(KIND=dp), DIMENSION(:, :), &
          POINTER                               :: m
       INTEGER                                  :: handle, info, liwork, &
                                                   lrwork, lwork, n
-      INTEGER, DIMENSION(:), POINTER           :: iwork
-      REAL(KIND=dp), DIMENSION(:), POINTER     :: rwork
+      INTEGER, DIMENSION(:), POINTER                     :: iwork
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: rwork
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: descm, descv
+      INTEGER, DIMENSION(9)                              :: descm, descv
       COMPLEX(KIND=dp), DIMENSION(:, :), &
          POINTER                               :: v
 #endif
 #if defined (__HAS_IEEE_EXCEPTIONS)
-      LOGICAL, DIMENSION(5)                    :: halt
+      LOGICAL, DIMENSION(5)                              :: halt
 #endif
 
       CALL timeset(routineN, handle)
@@ -442,7 +442,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: work
       LOGICAL, INTENT(IN), OPTIONAL                      :: lowest_subset
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cfm_geeig'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_geeig'
 
       INTEGER                                            :: handle, nao, nmo
       LOGICAL                                            :: check_eigenvectors, use_lowest_subset
@@ -565,7 +565,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix, bmatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cfm_geeig_scalapack'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_geeig_scalapack'
 
 #if defined(__parallel)
       REAL(KIND=dp), PARAMETER                           :: orfac = -1.0_dp, &
@@ -690,7 +690,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: epseig
       INTEGER, INTENT(OUT), OPTIONAL                     :: nmo_retained
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_geeig_canon'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_geeig_canon'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: cevals
       INTEGER                                            :: handle, i, icol, irow, nao, nc, ncol, &
@@ -777,9 +777,9 @@ CONTAINS
 
       TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix, bmatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
-      TYPE(cp_cfm_diag_workspace_type), INTENT(INOUT)  :: ws
+      TYPE(cp_cfm_diag_workspace_type), INTENT(INOUT)    :: ws
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cfm_geeig_local'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_geeig_local'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, b, z
       INTEGER                                            :: handle, info, n, nmo
@@ -836,7 +836,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: epseig
       TYPE(cp_cfm_diag_workspace_type), INTENT(INOUT)    :: ws
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_geeig_canon_local'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_geeig_canon_local'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, b, u, z
       INTEGER                                            :: handle, i, info, n, nc, nmo, nx
@@ -908,12 +908,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_heevd_local(matrix, vectors, info, ws)
 
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)  :: matrix
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: matrix
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT), OPTIONAL :: vectors
       INTEGER, INTENT(OUT)                               :: info
 
-      TYPE(cp_cfm_diag_workspace_type), INTENT(INOUT) :: ws
-      INTEGER :: n
+      TYPE(cp_cfm_diag_workspace_type), INTENT(INOUT)    :: ws
+      INTEGER                                            :: n
 #if defined (__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: halt
 #endif

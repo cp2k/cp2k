@@ -42,7 +42,7 @@ MODULE gw_utils_fm
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_fm'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_fm'
 
    PUBLIC :: cfm_contract_ABA, fm_contract_ABA, fm_invert, fm_pseudo_inverse_relative, &
              fm_sqrt, local_add_on_diag, local_complex_power
@@ -142,7 +142,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: cond_nr, min_ev, max_ev
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: relative_eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'local_complex_power'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'local_complex_power'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: eigenvectors
       INTEGER                                            :: handle, i, n

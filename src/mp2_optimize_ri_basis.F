@@ -61,7 +61,7 @@ MODULE mp2_optimize_ri_basis
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_optimize_ri_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_optimize_ri_basis'
 
    PUBLIC :: optimize_ri_basis_main
 
@@ -110,7 +110,7 @@ CONTAINS
          OPTIONAL                                        :: C_beta
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: Auto_beta
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'optimize_ri_basis_main'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_ri_basis_main'
 
       INTEGER :: color_sub, dimen_RI, elements_ij_proc, handle, i, iiter, ikind, ipgf, iset, &
          ishell, j, local_unit_nr, max_l_am, max_num_iter, ndof, nkind, number_groups, virtual, &

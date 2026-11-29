@@ -63,13 +63,13 @@ MODULE qs_cdft_types
    ! Utility vector container for building becke constraint
    TYPE becke_vector_buffer
       LOGICAL                              :: store_vectors = .FALSE.
-      REAL(kind=dp), ALLOCATABLE, &
+      REAL(KIND=dp), ALLOCATABLE, &
          DIMENSION(:)                      :: distances
-      REAL(kind=dp), ALLOCATABLE, &
+      REAL(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :)                   :: distance_vecs, &
                                               position_vecs, &
                                               R12
-      REAL(kind=dp), ALLOCATABLE, &
+      REAL(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :, :)                :: pair_dist_vecs
    END TYPE becke_vector_buffer
 
@@ -191,7 +191,7 @@ MODULE qs_cdft_types
       LOGICAL                              :: is_fragment_constraint = .FALSE.
       ! Temporary array holding a component of the weight function gradient that only includes
       ! terms defined on constraint atoms
-      REAL(kind=dp), ALLOCATABLE, &
+      REAL(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :)                   :: d_sum_const_dR
       ! Coefficients that determine how to sum up the atoms to form the constraint
       REAL(KIND=dp), POINTER, DIMENSION(:) :: coeff => NULL()
@@ -257,7 +257,7 @@ MODULE qs_cdft_types
       TYPE(pw_r3d_rs_type)                 :: hw_rho_total = pw_r3d_rs_type()
    END TYPE cdft_control_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_types'
 
    ! Public data types
 

@@ -87,7 +87,7 @@ MODULE minbas_wfn_analysis
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'minbas_wfn_analysis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'minbas_wfn_analysis'
 
    PUBLIC ::  minbas_analysis
 
@@ -106,7 +106,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input_section
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'minbas_analysis'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'minbas_analysis'
 
       INTEGER                                            :: handle, homo, i, ispin, nao, natom, &
                                                             nimages, nmao, nmo, nspin

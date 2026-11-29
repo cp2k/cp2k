@@ -43,7 +43,7 @@ MODULE qs_dos
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dos'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dos'
 
    PUBLIC :: calculate_dos, calculate_dos_kp
 
@@ -71,7 +71,7 @@ CONTAINS
          POINTER                                         :: unoccupied_evals
       LOGICAL, INTENT(IN), OPTIONAL                      :: smearing_enabled, write_curve_output
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calculate_dos'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_dos'
 
       CHARACTER(LEN=16)                                  :: energy_label
       CHARACTER(LEN=20)                                  :: fmtstr_data
@@ -366,7 +366,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: dft_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: write_curve_output
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calculate_dos_kp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_dos_kp'
 
       CHARACTER(LEN=16)                                  :: energy_label, fmtstr_data
       CHARACTER(LEN=32)                                  :: zero_label

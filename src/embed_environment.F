@@ -32,7 +32,7 @@ MODULE embed_environment
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'embed_environment'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'embed_environment'
    PUBLIC :: embed_init
 
 CONTAINS
@@ -57,7 +57,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: force_env_section
       LOGICAL, INTENT(IN)                                :: use_motion_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'embed_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'embed_init'
 
       INTEGER                                            :: handle
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -98,7 +98,7 @@ CONTAINS
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(section_vals_type), POINTER                   :: force_env_section, subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'embed_init_subsys'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'embed_init_subsys'
 
       INTEGER                                            :: handle
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set

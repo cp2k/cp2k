@@ -21,14 +21,15 @@ MODULE fft_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fft_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fft_api'
 
    PUBLIC :: fft_library_init, fft_library_finalize
    PUBLIC :: fft_print_timing_report
    PUBLIC :: fft_backend_in_use, fft_has_guru_interface
    PUBLIC :: fft_allocate, fft_deallocate
    PUBLIC :: fft_register_1d_local, fft_register_2d_local, fft_register_3d_local
-   PUBLIC :: fft_register_1d_local_inplace, fft_register_2d_local_inplace, fft_register_3d_local_inplace
+   PUBLIC :: fft_register_1d_local_inplace, fft_register_2d_local_inplace, &
+             fft_register_3d_local_inplace
    PUBLIC :: fft_register_1d_r2c_local, fft_register_2d_r2c_local, fft_register_3d_r2c_local
    PUBLIC :: fft_register_1d_c2r_local, fft_register_2d_c2r_local, fft_register_3d_c2r_local
    PUBLIC :: fft_register_1d_r2c_local_inplace, fft_register_2d_r2c_local_inplace, &

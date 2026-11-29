@@ -30,7 +30,7 @@ MODULE almo_scf_lbfgs_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_lbfgs_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_lbfgs_types'
 
    PUBLIC :: lbfgs_seed, &
              lbfgs_create, &

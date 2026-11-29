@@ -46,7 +46,7 @@ MODULE ct_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ct_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ct_methods'
 
    ! Public subroutines
    PUBLIC :: ct_step_execute, analytic_line_search, diagonalize_diagonal_blocks
@@ -64,7 +64,7 @@ CONTAINS
 
       TYPE(ct_step_env_type)                             :: cts_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ct_step_execute'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ct_step_execute'
 
       INTEGER                                            :: handle, n, preconditioner_type, unit_nr
       REAL(KIND=dp)                                      :: gap_estimate, safety_margin
@@ -537,7 +537,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: use_virt_orbs
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'assemble_ks_qp_blocks'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'assemble_ks_qp_blocks'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: library_fixed
@@ -735,7 +735,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_convergence, eps_filter
       LOGICAL, INTENT(OUT)                               :: converged
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'solve_riccati_equation'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_riccati_equation'
 
       INTEGER                                            :: handle, istep, iteration, nsteps, &
                                                             unit_nr, update_prec_freq
@@ -1200,7 +1200,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN)                       :: pp, qq
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_preconditioner'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_preconditioner'
 
       INTEGER                                            :: handle, p_nrows, q_nrows
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: p_diagonal, q_diagonal
@@ -1311,10 +1311,10 @@ CONTAINS
    SUBROUTINE inverse_of_elements(matrix)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'inverse_of_elements'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'inverse_of_elements'
 
       INTEGER                                            :: handle
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
@@ -1499,14 +1499,14 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(OUT)                      :: c
       TYPE(dbcsr_type), INTENT(OUT), OPTIONAL            :: e
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'diagonalize_diagonal_blocks'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'diagonalize_diagonal_blocks'
 
       INTEGER                                            :: handle, iblock_col, iblock_row, &
                                                             iblock_size, info, lwork, orbital
       LOGICAL                                            :: block_needed, do_eigenvalues
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy, new_block
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: data_p
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy, new_block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_p
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
@@ -1598,7 +1598,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN)                       :: u1, u2
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'matrix_forward_transform'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'matrix_forward_transform'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_type)                                   :: tmp
@@ -1633,7 +1633,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN)                       :: u1, u2
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'matrix_backward_transform'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'matrix_backward_transform'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_type)                                   :: tmp

@@ -23,7 +23,7 @@ MODULE dbt_tas_global
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_global'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_global'
 
    PUBLIC :: &
       dbt_tas_blk_size_arb, &
@@ -213,9 +213,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION blk_size_arb(t, rowcol)
-      CLASS(dbt_tas_blk_size_arb), INTENT(IN) :: t
-      INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-      INTEGER :: blk_size_arb
+      CLASS(dbt_tas_blk_size_arb), INTENT(IN)            :: t
+      INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+      INTEGER                                            :: blk_size_arb
+
       blk_size_arb = t%blk_size_vec(rowcol)
    END FUNCTION blk_size_arb
 
@@ -227,11 +228,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION blk_size_repl(t, rowcol)
-      CLASS(dbt_tas_blk_size_repl), INTENT(IN) :: t
-      INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-      INTEGER :: blk_size_repl
-      INTEGER :: igroup
-      INTEGER :: rowcol_local
+      CLASS(dbt_tas_blk_size_repl), INTENT(IN)           :: t
+      INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+      INTEGER                                            :: blk_size_repl
+
+      INTEGER                                            :: igroup, rowcol_local
 
       igroup = INT((rowcol - 1_int_8)/t%nmrowcol_local)
       rowcol_local = INT(MOD(rowcol - 1_int_8, INT(t%nmrowcol_local, KIND=int_8))) + 1
@@ -247,9 +248,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION blk_size_one(t, rowcol)
-      CLASS(dbt_tas_blk_size_one), INTENT(IN) :: t
-      INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-      INTEGER :: blk_size_one
+      CLASS(dbt_tas_blk_size_one), INTENT(IN)            :: t
+      INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+      INTEGER                                            :: blk_size_one
 
       MARK_USED(t)
       MARK_USED(rowcol)
@@ -313,9 +314,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION arb_dist(t, rowcol)
-      CLASS(dbt_tas_dist_arb), INTENT(IN) :: t
-      INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-      INTEGER :: arb_dist
+      CLASS(dbt_tas_dist_arb), INTENT(IN)                :: t
+      INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+      INTEGER                                            :: arb_dist
 
       arb_dist = t%dist_vec(rowcol)
    END FUNCTION arb_dist
@@ -328,11 +329,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION repl_dist(t, rowcol)
-      CLASS(dbt_tas_dist_repl), INTENT(IN) :: t
-      INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-      INTEGER :: repl_dist
-      INTEGER :: rowcol_local
-      INTEGER :: igroup
+      CLASS(dbt_tas_dist_repl), INTENT(IN)               :: t
+      INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+      INTEGER                                            :: repl_dist
+
+      INTEGER                                            :: igroup, rowcol_local
 
       igroup = INT((rowcol - 1_int_8)/t%nmrowcol_local)
       rowcol_local = INT(MOD(rowcol - 1_int_8, INT(t%nmrowcol_local, KIND=int_8))) + 1
@@ -349,13 +350,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION repl_rowcols(t, dist)
-      CLASS(dbt_tas_dist_repl), INTENT(IN) :: t
-      INTEGER, INTENT(IN) :: dist
-      INTEGER :: nrowcols
-      INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE :: repl_rowcols, rowcols_tmp
-      INTEGER :: igroup
-      INTEGER :: rowcol, count
-      LOGICAL :: cond
+      CLASS(dbt_tas_dist_repl), INTENT(IN)               :: t
+      INTEGER, INTENT(IN)                                :: dist
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: repl_rowcols
+
+      INTEGER                                            :: count, igroup, nrowcols, rowcol
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: rowcols_tmp
+      LOGICAL                                            :: cond
 
       igroup = dist/t%dist_size
 
@@ -385,11 +386,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION arb_rowcols(t, dist)
-      CLASS(dbt_tas_dist_arb), INTENT(IN) :: t
-      INTEGER, INTENT(IN) :: dist
-      INTEGER(KIND=int_8) :: rowcol, nrowcols
-      INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE :: arb_rowcols, rowcols_tmp
-      INTEGER :: count
+      CLASS(dbt_tas_dist_arb), INTENT(IN)                :: t
+      INTEGER, INTENT(IN)                                :: dist
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: arb_rowcols
+
+      INTEGER                                            :: count
+      INTEGER(KIND=int_8)                                :: nrowcols, rowcol
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: rowcols_tmp
 
       nrowcols = t%nmrowcol
       count = 0
@@ -458,11 +461,11 @@ CONTAINS
    FUNCTION dbt_tas_dist_arb_default(nprowcol, nmrowcol, dbt_sizes)
       INTEGER                                            :: nprowcol
       INTEGER(KIND=int_8), INTENT(IN)                    :: nmrowcol
+      CLASS(dbt_tas_rowcol_data), INTENT(IN)             :: dbt_sizes
+      TYPE(dbt_tas_dist_arb)                             :: dbt_tas_dist_arb_default
 
-      CLASS(dbt_tas_rowcol_data), INTENT(IN) :: dbt_sizes
-      TYPE(dbt_tas_dist_arb)            :: dbt_tas_dist_arb_default
-      INTEGER, DIMENSION(nmrowcol) :: dist_vec, bsize_vec
-      INTEGER(KIND=int_8) :: ind
+      INTEGER(KIND=int_8)                                :: ind
+      INTEGER, DIMENSION(nmrowcol)                       :: bsize_vec, dist_vec
 
       DO ind = 1, nmrowcol
          bsize_vec(ind) = dbt_sizes%data(ind)
@@ -586,9 +589,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION cyclic_dist(t, rowcol)
-      CLASS(dbt_tas_dist_cyclic), INTENT(IN) :: t
-      INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-      INTEGER :: cyclic_dist
+      CLASS(dbt_tas_dist_cyclic), INTENT(IN)             :: t
+      INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+      INTEGER                                            :: cyclic_dist
 
       cyclic_dist = INT(MOD((rowcol - 1)/INT(t%split_size, KIND=int_8), INT(t%nprowcol, KIND=int_8)))
 
@@ -602,12 +605,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION cyclic_rowcols(t, dist)
-      CLASS(dbt_tas_dist_cyclic), INTENT(IN) :: t
-      INTEGER, INTENT(IN) :: dist
-      INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE :: cyclic_rowcols
-      INTEGER :: count, nsplit, isplit, irowcol, max_size
-      INTEGER(KIND=int_8) :: rowcol
-      INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE :: rowcols_tmp
+      CLASS(dbt_tas_dist_cyclic), INTENT(IN)             :: t
+      INTEGER, INTENT(IN)                                :: dist
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: cyclic_rowcols
+
+      INTEGER                                            :: count, irowcol, isplit, max_size, nsplit
+      INTEGER(KIND=int_8)                                :: rowcol
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: rowcols_tmp
 
       nsplit = INT((t%nmrowcol - 1)/INT(t%split_size, KIND=int_8) + 1_int_8)
       max_size = nsplit*t%split_size

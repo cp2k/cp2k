@@ -26,7 +26,7 @@ MODULE cp_realspace_grid_cube
 
    PUBLIC :: cp_pw_to_cube, cp_pw_to_simple_volumetric, cp_cube_to_pw
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_realspace_grid_cube'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_realspace_grid_cube'
 
 CONTAINS
 
@@ -117,9 +117,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cube_to_pw(grid, filename, scaling, silent)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: grid
-      CHARACTER(len=*), INTENT(in)                       :: filename
-      REAL(kind=dp), INTENT(in)                          :: scaling
-      LOGICAL, INTENT(in), OPTIONAL                      :: silent
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+      REAL(KIND=dp), INTENT(IN)                          :: scaling
+      LOGICAL, INTENT(IN), OPTIONAL                      :: silent
 
       LOGICAL                                            :: parallel_read
 

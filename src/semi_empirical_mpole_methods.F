@@ -34,7 +34,7 @@ MODULE semi_empirical_mpole_methods
 
 ! *** Global parameters ***
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_mpole_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_mpole_methods'
 
    PUBLIC :: semi_empirical_mpole_p_setup, &
              nddo_mpole_setup, &
@@ -270,7 +270,7 @@ CONTAINS
       TYPE(nddo_mpole_type), POINTER                     :: nddo_mpole
       INTEGER, INTENT(IN)                                :: natom
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nddo_mpole_setup'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nddo_mpole_setup'
 
       INTEGER                                            :: handle
 

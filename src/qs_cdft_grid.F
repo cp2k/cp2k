@@ -36,7 +36,7 @@ MODULE qs_cdft_grid
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_grid'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_grid'
 
    TYPE cdft_point_context_type
       INTEGER                                            :: method = -1, natom = 0, ngroup = 0

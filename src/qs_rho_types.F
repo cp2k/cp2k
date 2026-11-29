@@ -33,7 +33,7 @@ MODULE qs_rho_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho_types'
 
    PUBLIC :: qs_rho_p_type, qs_rho_type
    PUBLIC :: qs_rho_release, qs_rho_clear_pwpool, &
@@ -243,11 +243,11 @@ CONTAINS
          POINTER                                         :: tau_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: tau_g
-      LOGICAL, INTENT(out), OPTIONAL                     :: rho_r_valid, drho_r_valid, rho_g_valid, &
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: rho_r_valid, drho_r_valid, rho_g_valid, &
                                                             drho_g_valid, tau_r_valid, tau_g_valid
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: tot_rho_r, tot_rho_g
       TYPE(pw_r3d_rs_type), OPTIONAL, POINTER            :: rho_r_sccs
-      LOGICAL, INTENT(out), OPTIONAL                     :: soft_valid, complex_rho_ao
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: soft_valid, complex_rho_ao
 
       IF (PRESENT(rho_ao)) rho_ao => get_1d_pointer(rho_struct%rho_ao)
       IF (PRESENT(rho_ao_kp)) rho_ao_kp => get_2d_pointer(rho_struct%rho_ao)
@@ -322,11 +322,11 @@ CONTAINS
          POINTER                                         :: tau_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: tau_g
-      LOGICAL, INTENT(in), OPTIONAL                      :: rho_r_valid, drho_r_valid, rho_g_valid, &
+      LOGICAL, INTENT(IN), OPTIONAL                      :: rho_r_valid, drho_r_valid, rho_g_valid, &
                                                             drho_g_valid, tau_r_valid, tau_g_valid
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: tot_rho_r, tot_rho_g
       TYPE(pw_r3d_rs_type), OPTIONAL, POINTER            :: rho_r_sccs
-      LOGICAL, INTENT(in), OPTIONAL                      :: soft_valid, complex_rho_ao
+      LOGICAL, INTENT(IN), OPTIONAL                      :: soft_valid, complex_rho_ao
 
       IF (PRESENT(rho_ao)) CALL set_1d_pointer(rho_struct%rho_ao, rho_ao)
       IF (PRESENT(rho_ao_kp)) CALL set_2d_pointer(rho_struct%rho_ao, rho_ao_kp)

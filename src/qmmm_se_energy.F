@@ -69,7 +69,7 @@ MODULE qmmm_se_energy
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_se_energy'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_se_energy'
 
    PUBLIC :: build_se_qmmm_matrix
 
@@ -92,7 +92,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: mm_cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_se_qmmm_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_se_qmmm_matrix'
 
       INTEGER                                            :: handle, i, iatom, ikind, itype, iw, &
                                                             natom, natorb_a, nkind
@@ -291,7 +291,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: qmmm_spherical_cutoff(2)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles_qm
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_se_qmmm_matrix_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_se_qmmm_matrix_low'
 
       INTEGER                                            :: handle, i1, i1L, i2, Imm, Imp, IndMM, &
                                                             Ipot, j1, j1L

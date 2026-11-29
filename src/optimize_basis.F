@@ -100,7 +100,7 @@ MODULE optimize_basis
 
    PUBLIC :: run_optimize_basis
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optimize_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optimize_basis'
 
 CONTAINS
 
@@ -119,7 +119,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'run_optimize_basis'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'run_optimize_basis'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: frontier_orbitals_explicit, &
@@ -175,7 +175,7 @@ CONTAINS
       TYPE(frontier_orbitals_reference_type), &
          DIMENSION(:), INTENT(IN), OPTIONAL, TARGET      :: reference
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'driver_para_opt_basis'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'driver_para_opt_basis'
 
       INTEGER                                            :: handle, n_groups_created
       INTEGER, DIMENSION(:), POINTER                     :: group_distribution_p
@@ -227,7 +227,7 @@ CONTAINS
       TYPE(frontier_orbitals_reference_type), &
          DIMENSION(:), INTENT(IN), OPTIONAL, TARGET      :: reference
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'driver_optimization_para_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'driver_optimization_para_low'
 
       INTEGER                                            :: handle, icalc, iopt, is, mp_id, &
                                                             outer_print_level, stat
@@ -406,9 +406,9 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env_top, para_env
       INTEGER                                            :: iopt
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_residuum_vectors'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_residuum_vectors'
 
-      CHARACTER(len=8)                                   :: basis_type
+      CHARACTER(LEN=8)                                   :: basis_type
       INTEGER                                            :: bas_id, handle, icalc, icomb, ispin, &
                                                             mp_id, my_id, nao, ncalc, nelectron, &
                                                             nmo, nspins, set_id
@@ -559,9 +559,9 @@ CONTAINS
       TYPE(qs_environment_type), DIMENSION(:), &
          OPTIONAL, TARGET                                :: qs_envs
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_frontier_orbitals_objective'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_frontier_orbitals_objective'
 
-      CHARACTER(len=8)                                   :: basis_type
+      CHARACTER(LEN=8)                                   :: basis_type
       INTEGER                                            :: bas_id, handle, icalc, icomb, icont, &
                                                             ikind, ipgf, iset, ix, mp_id, my_id, &
                                                             ncalc, set_id
@@ -886,10 +886,10 @@ CONTAINS
       TYPE(frontier_orbitals_reference_type), &
          DIMENSION(:), INTENT(OUT), OPTIONAL             :: reference
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_training_qs_envs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_training_qs_envs'
 
-      CHARACTER(len=default_path_length)                 :: main_dir, restart_file
-      CHARACTER(len=default_string_length)               :: project_name
+      CHARACTER(LEN=default_path_length)                 :: main_dir, restart_file
+      CHARACTER(LEN=default_string_length)               :: project_name
       INTEGER                                            :: bas_id, handle, icalc, ierr, mp_id, &
                                                             n_rep_val, set_id
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -1003,9 +1003,9 @@ CONTAINS
       TYPE(frontier_orbitals_reference_type), &
          DIMENSION(:), INTENT(OUT), OPTIONAL             :: reference
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_training_force_envs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_training_force_envs'
 
-      CHARACTER(len=default_path_length)                 :: input_path, main_dir
+      CHARACTER(LEN=default_path_length)                 :: input_path, main_dir
       INTEGER                                            :: bas_id, f_env_output_unit, handle, &
                                                             icalc, ierr, mp_id, set_id, stat
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
@@ -1122,7 +1122,7 @@ CONTAINS
    SUBROUTINE update_free_vars(opt_bas)
       TYPE(basis_optimization_type)                      :: opt_bas
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'update_free_vars'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'update_free_vars'
 
       INTEGER                                            :: handle, ikind, iset, ix
 
@@ -1150,7 +1150,7 @@ CONTAINS
       INTEGER                                            :: ix
       REAL(KIND=dp), DIMENSION(:)                        :: x
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_subset_freevars'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'update_subset_freevars'
 
       INTEGER                                            :: handle, icon1, icon2, icont, iexp, il, &
                                                             istart
@@ -1207,7 +1207,7 @@ CONTAINS
    SUBROUTINE init_free_vars(opt_bas)
       TYPE(basis_optimization_type)                      :: opt_bas
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'init_free_vars'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_free_vars'
 
       INTEGER                                            :: handle, ikind, iset, ix
 
@@ -1236,7 +1236,7 @@ CONTAINS
       INTEGER                                            :: ix
       REAL(KIND=dp), DIMENSION(:)                        :: x
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_subset_freevars'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_subset_freevars'
 
       INTEGER                                            :: handle, icont, iexp
       REAL(KIND=dp)                                      :: fract
@@ -1287,7 +1287,7 @@ CONTAINS
       INTEGER                                            :: iopt
       TYPE(mp_para_env_type), POINTER                    :: para_env_top
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'output_opt_info'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'output_opt_info'
 
       INTEGER                                            :: handle, ibasis, icalc, iset, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger

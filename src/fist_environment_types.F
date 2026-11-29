@@ -94,7 +94,7 @@ MODULE fist_environment_types
              fist_env_create, &
              fist_env_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_environment_types'
 
 !***
 

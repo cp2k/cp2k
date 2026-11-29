@@ -126,7 +126,7 @@ MODULE rt_propagation_utils
              read_moments, &
              recalculate_fields
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_utils'
 
 CONTAINS
 
@@ -141,7 +141,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(mo_set_type), DIMENSION(:), INTENT(INOUT)     :: mo_array
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rt_localize_initial_mos'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_localize_initial_mos'
 
       INTEGER                                            :: handle, ispin, output_unit
       INTEGER, DIMENSION(:, :, :), POINTER               :: marked_states
@@ -526,7 +526,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_update_rho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_update_rho'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, im, ncol, re
@@ -618,7 +618,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_update_rho_sparse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_update_rho_sparse'
       REAL(KIND=dp), PARAMETER                           :: zero = 0.0_dp
 
       INTEGER                                            :: handle, ispin
@@ -717,7 +717,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(rt_prop_type), POINTER                        :: rtp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_rtp_mos_to_output_unit'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_rtp_mos_to_output_unit'
 
       CHARACTER(LEN=10)                                  :: spin
       CHARACTER(LEN=2*default_string_length)             :: name
@@ -980,7 +980,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE warn_section_unused(section, subsection_name, error_message)
       TYPE(section_vals_type), POINTER                   :: section
-      CHARACTER(len=*)                                   :: subsection_name, error_message
+      CHARACTER(LEN=*)                                   :: subsection_name, error_message
 
       LOGICAL                                            :: explicit
       TYPE(section_vals_type), POINTER                   :: target_section
@@ -1002,15 +1002,15 @@ CONTAINS
    SUBROUTINE read_moments(moments_section, orig_start, current_start, moments, times, mom_read)
       TYPE(section_vals_type), POINTER                   :: moments_section
       INTEGER                                            :: orig_start, current_start
-      COMPLEX(kind=dp), DIMENSION(:, :, :), POINTER      :: moments
-      REAL(kind=dp), DIMENSION(:), OPTIONAL, POINTER     :: times
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: moments
+      REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: times
       LOGICAL, OPTIONAL                                  :: mom_read
 
-      CHARACTER(len=14), DIMENSION(4)                    :: file_extensions
-      CHARACTER(len=default_path_length)                 :: save_name_im, save_name_re
+      CHARACTER(LEN=14), DIMENSION(4)                    :: file_extensions
+      CHARACTER(LEN=default_path_length)                 :: save_name_im, save_name_re
       INTEGER                                            :: i, k, max_n, n, n_spin, unit_im, unit_re
-      REAL(kind=dp)                                      :: time
-      REAL(kind=dp), DIMENSION(3)                        :: moments_im, moments_re
+      REAL(KIND=dp)                                      :: time
+      REAL(KIND=dp), DIMENSION(3)                        :: moments_im, moments_re
       TYPE(cp_logger_type), POINTER                      :: logger
 
 ! Whether at least some moments where extracted from the files
@@ -1048,7 +1048,7 @@ CONTAINS
                READ (unit_im, '(E20.8E3,E20.8E3,E20.8E3,E20.8E3,E20.8E3)') time, &
                   moments_im(1), moments_im(2), moments_im(3)
                DO k = 1, 3
-                  moments(i, k, n) = CMPLX(moments_re(k), moments_im(k), kind=dp)
+                  moments(i, k, n) = CMPLX(moments_re(k), moments_im(k), KIND=dp)
                END DO
                IF (PRESENT(times)) THEN
                   times(n) = time/femtoseconds
@@ -1058,7 +1058,7 @@ CONTAINS
             CALL close_file(unit_re)
             CALL close_file(unit_im)
          ELSE
-            moments(i, :, 1:max_n) = CMPLX(0.0, 0.0, kind=dp)
+            moments(i, :, 1:max_n) = CMPLX(0.0, 0.0, KIND=dp)
             CPWARN("Could not read at least one moments file - missing trace is set to zero.")
          END IF
       END DO
@@ -1076,13 +1076,13 @@ CONTAINS
 !> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE recalculate_fields(fields, times, orig_start, i_start, dft_control)
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: fields
-      REAL(kind=dp), DIMENSION(:), POINTER               :: times
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: fields
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: times
       INTEGER                                            :: orig_start, i_start
       TYPE(dft_control_type), POINTER                    :: dft_control
 
       INTEGER                                            :: i, max_n
-      REAL(kind=dp), DIMENSION(3)                        :: field
+      REAL(KIND=dp), DIMENSION(3)                        :: field
 
       max_n = i_start - orig_start + 1
 

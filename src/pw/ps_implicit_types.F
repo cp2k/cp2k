@@ -27,7 +27,7 @@ MODULE ps_implicit_types
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ps_implicit_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ps_implicit_types'
 
    INTEGER, PARAMETER, PUBLIC           :: PERIODIC_BC = 0, &
                                            MIXED_BC = 1, &
@@ -86,7 +86,7 @@ CONTAINS
       TYPE(ps_implicit_parameters), INTENT(INOUT)        :: ps_implicit_params
       TYPE(pw_pool_type), INTENT(IN), OPTIONAL, POINTER  :: pw_pool
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ps_implicit_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ps_implicit_release'
 
       INTEGER                                            :: boundary_condition, handle
       LOGICAL                                            :: can_give_back, do_dbc_cube

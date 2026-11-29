@@ -49,7 +49,7 @@ MODULE force_fields_ext
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'force_fields_ext'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'force_fields_ext'
 
    PRIVATE
    PUBLIC :: read_force_field_charmm, &
@@ -71,7 +71,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: mm_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_force_field_gromos'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_force_field_gromos'
       REAL(KIND=dp), PARAMETER                           :: ekt = 2.5_dp
 
       CHARACTER(LEN=default_string_length)               :: label
@@ -318,7 +318,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: mm_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_force_field_charmm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_force_field_charmm'
 
       CHARACTER(LEN=default_string_length)               :: label, string, string2, string3, string4
       CHARACTER(LEN=default_string_length), DIMENSION(1) :: bond_section
@@ -687,7 +687,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: mm_section
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_force_field_amber'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_force_field_amber'
 
       INTEGER                                            :: handle, i, iw
       TYPE(amber_info_type), POINTER                     :: amb_info

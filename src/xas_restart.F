@@ -74,7 +74,7 @@ MODULE xas_restart
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_restart'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_restart'
 
 ! *** Public subroutines ***
 

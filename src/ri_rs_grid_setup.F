@@ -26,7 +26,7 @@ MODULE ri_rs_grid_setup
 
    PUBLIC :: setup_ri_rs_grid
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_setup'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_setup'
 
 CONTAINS
 

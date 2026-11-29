@@ -88,7 +88,7 @@ MODULE qs_tddfpt2_subgroups
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_subgroups'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_subgroups'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: tddfpt_subgroup_env_type
@@ -182,10 +182,10 @@ CONTAINS
 !>              [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE tddfpt_sub_env_init(sub_env, qs_env, mos_occ, mos_active, kernel)
-      TYPE(tddfpt_subgroup_env_type), INTENT(out)        :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(OUT)        :: sub_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(in)         :: mos_occ, mos_active
-      INTEGER, INTENT(in)                                :: kernel
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mos_occ, mos_active
+      INTEGER, INTENT(IN)                                :: kernel
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_sub_env_init'
 
@@ -441,7 +441,7 @@ CONTAINS
 !>    * 01.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE tddfpt_sub_env_release(sub_env)
-      TYPE(tddfpt_subgroup_env_type), INTENT(inout)      :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(INOUT)      :: sub_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_sub_env_release'
 
@@ -544,7 +544,7 @@ CONTAINS
    SUBROUTINE init_tddfpt_mgrid(qs_control, tddfpt_control, mgrid_saved)
       TYPE(qs_control_type), POINTER                     :: qs_control
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
-      TYPE(mgrid_saved_parameters), INTENT(out)          :: mgrid_saved
+      TYPE(mgrid_saved_parameters), INTENT(OUT)          :: mgrid_saved
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_tddfpt_mgrid'
 
@@ -608,7 +608,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE restore_qs_mgrid(qs_control, mgrid_saved)
       TYPE(qs_control_type), POINTER                     :: qs_control
-      TYPE(mgrid_saved_parameters), INTENT(in)           :: mgrid_saved
+      TYPE(mgrid_saved_parameters), INTENT(IN)           :: mgrid_saved
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'restore_qs_mgrid'
 
@@ -702,19 +702,19 @@ CONTAINS
       TYPE(task_list_type), POINTER                      :: task_list
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab
-      CHARACTER(len=*), INTENT(in)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       TYPE(distribution_2d_type), POINTER                :: distribution_2d
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: skip_load_balance, reorder_grid_ranks
+      LOGICAL, INTENT(IN)                                :: skip_load_balance, reorder_grid_ranks
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_build_tasklist'
 
       INTEGER                                            :: handle, ikind, nkinds
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: orb_present
-      REAL(kind=dp)                                      :: subcells
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: orb_radius
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: pair_radius
+      REAL(KIND=dp)                                      :: subcells
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: orb_radius
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pair_radius
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(distribution_1d_type), POINTER                :: local_particles
@@ -794,7 +794,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_dbcsr_create_by_dist'
 
       CHARACTER                                          :: matrix_type
-      CHARACTER(len=default_string_length)               :: matrix_name
+      CHARACTER(LEN=default_string_length)               :: matrix_name
       INTEGER                                            :: handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_sizes, row_blk_sizes
 
@@ -840,7 +840,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_fm_replicate_across_subgroups(fm_src, fm_dest_sub, sub_env)
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_src, fm_dest_sub
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_fm_replicate_across_subgroups'
 

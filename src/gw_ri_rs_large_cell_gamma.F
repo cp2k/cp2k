@@ -69,7 +69,7 @@ MODULE gw_ri_rs_large_cell_Gamma
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_large_cell_Gamma'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_large_cell_Gamma'
 
    PUBLIC :: gw_calc_ri_rs_large_cell_Gamma
 

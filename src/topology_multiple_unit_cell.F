@@ -25,7 +25,7 @@ MODULE topology_multiple_unit_cell
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_multiple_unit_cell'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_multiple_unit_cell'
 
    PRIVATE
 
@@ -44,7 +44,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'topology_muc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'topology_muc'
 
       CHARACTER(LEN=default_string_length)               :: unit_str
       INTEGER                                            :: handle, i, ind, j, k, m, n, natoms, nrep

@@ -99,7 +99,7 @@ MODULE mp2_gpw
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_gpw'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_gpw'
 
    PUBLIC :: mp2_gpw_main, create_mat_munu, grep_rows_in_subgroups, build_dbcsr_from_rows
 
@@ -1302,7 +1302,7 @@ CONTAINS
    PURE SUBROUTINE get_eps_old(dft_control, eps_pgf_orb_old, eps_rho_rspace_old, eps_gvg_rspace_old)
 
       TYPE(dft_control_type), INTENT(INOUT)              :: dft_control
-      REAL(kind=dp), INTENT(OUT)                         :: eps_pgf_orb_old, eps_rho_rspace_old, &
+      REAL(KIND=dp), INTENT(OUT)                         :: eps_pgf_orb_old, eps_rho_rspace_old, &
                                                             eps_gvg_rspace_old
 
       ! re-init the radii to be able to generate pair lists with MP2-appropriate screening

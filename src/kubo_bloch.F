@@ -160,8 +160,8 @@ CONTAINS
 !> \return (f(ea)-f(eb))/(ea-eb) for unit occupation, nonpositive
 ! **************************************************************************************************
    PURE REAL(dp) FUNCTION fermi_slope(ea, eb, mu, kt) RESULT(slope)
-      REAL(dp), INTENT(IN) :: ea, eb, mu, kt
-      REAL(dp) :: delta, f
+      REAL(dp), INTENT(IN)                               :: ea, eb, mu, kt
+      REAL(dp)                                           :: delta, f
 
       delta = ea - eb
       IF (ABS(delta) < 1.e-4_dp*kt) THEN

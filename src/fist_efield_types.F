@@ -21,7 +21,7 @@ MODULE fist_efield_types
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_efield_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_efield_types'
 
 ! **************************************************************************************************
    TYPE fist_efield_type

@@ -63,7 +63,7 @@ MODULE qs_tddfpt2_fhxc
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_fhxc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_fhxc'
 
    INTEGER, PARAMETER, PRIVATE          :: maxspins = 2
 
@@ -101,12 +101,12 @@ CONTAINS
                           tddfpt_mgrid)
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
-      LOGICAL, INTENT(in)                                :: is_rks_triplets, do_hfx, do_admm
+      LOGICAL, INTENT(IN)                                :: is_rks_triplets, do_hfx, do_admm
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(full_kernel_env_type), POINTER                :: kernel_env, kernel_env_admm_aux
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
-      TYPE(tddfpt_work_matrices), INTENT(inout)          :: work_matrices
-      LOGICAL, INTENT(in)                                :: admm_symm, admm_xc_correction, &
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
+      TYPE(tddfpt_work_matrices), INTENT(INOUT)          :: work_matrices
+      LOGICAL, INTENT(IN)                                :: admm_symm, admm_xc_correction, &
                                                             do_lrigpw, tddfpt_mgrid
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fhxc_kernel'
@@ -547,12 +547,12 @@ CONTAINS
 
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
-      LOGICAL, INTENT(in)                                :: is_rks_triplets
+      LOGICAL, INTENT(IN)                                :: is_rks_triplets
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(stda_control_type)                            :: stda_control
       TYPE(stda_env_type)                                :: stda_env
       TYPE(tddfpt_subgroup_env_type)                     :: sub_env
-      TYPE(tddfpt_work_matrices), INTENT(inout)          :: work_matrices
+      TYPE(tddfpt_work_matrices), INTENT(INOUT)          :: work_matrices
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'stda_kernel'
 

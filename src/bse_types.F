@@ -30,7 +30,7 @@ MODULE bse_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_types'
 
    PUBLIC :: bse_env_type, bse_env_release
 

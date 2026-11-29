@@ -131,18 +131,19 @@ MODULE xc_libxc_wrap
    PRIVATE
 #if defined (__LIBXC)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_libxc_wrap'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_libxc_wrap'
 
    CHARACTER(LEN=*), PARAMETER, PUBLIC :: libxc_version = XC_VERSION
 
    PUBLIC :: xc_f03_func_t, xc_f03_func_info_t
    PUBLIC :: xc_f03_func_init, xc_f03_func_end, xc_f03_func_set_ext_params
-   PUBLIC :: xc_f03_functional_get_name, xc_f03_available_functional_numbers, xc_f03_maximum_name_length, &
-             xc_f03_number_of_functionals, xc_f03_available_functional_names
+   PUBLIC :: xc_f03_functional_get_name, xc_f03_available_functional_numbers, &
+             xc_f03_maximum_name_length, xc_f03_number_of_functionals, &
+             xc_f03_available_functional_names
    PUBLIC :: xc_f03_func_get_info, xc_f03_func_info_get_family, xc_f03_func_info_get_kind, &
              xc_f03_func_info_get_name, xc_f03_func_info_get_ext_params_name, &
-             xc_f03_func_info_get_ext_params_description, xc_f03_func_info_get_ext_params_default_value, &
-             xc_f03_func_info_get_n_ext_params
+             xc_f03_func_info_get_ext_params_description, &
+             xc_f03_func_info_get_ext_params_default_value, xc_f03_func_info_get_n_ext_params
    PUBLIC :: xc_f03_gga_exc, xc_f03_gga_exc_vxc, xc_f03_gga_exc_vxc_fxc, xc_f03_gga_fxc, &
              xc_f03_gga_vxc, xc_f03_gga_vxc_fxc, &
              xc_f03_gga_exc_vxc_fxc_kxc, xc_f03_gga_vxc_fxc_kxc
@@ -2503,7 +2504,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: no_exc
       INTEGER, INTENT(IN)                                :: family
 
-      CHARACTER(len=256)                                 :: message
+      CHARACTER(LEN=256)                                 :: message
       LOGICAL                                            :: exc_has_nan, vrho_has_nan
 
       IF (.NOT. libxc_check_nan) RETURN

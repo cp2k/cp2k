@@ -43,7 +43,7 @@ MODULE ewald_spline_util
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ewald_spline_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ewald_spline_util'
    PUBLIC :: Setup_Ewald_Spline
 
 CONTAINS
@@ -142,7 +142,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: param_section
       CHARACTER(LEN=*), INTENT(IN)                       :: tag
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eval_pw_TabLR'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eval_pw_TabLR'
 
       INTEGER :: act_nx, act_ny, aint_precond, handle, i, iii, is, j, js, k, ks, Lg_loc_max, &
          Lg_loc_min, max_iter, my_i, my_j, my_k, n1, n2, n3, n_extra, NLg_loc, nxlim, nylim, &
@@ -354,7 +354,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: param_section
       CHARACTER(LEN=*), INTENT(IN)                       :: tag
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'check_spline_interp_TabLR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_spline_interp_TabLR'
 
       INTEGER                                            :: handle, i, iw, kg, npoints
       REAL(KIND=dp)                                      :: dn(3), dr1, dr2, dr3, dxTerm, dyTerm, &
@@ -412,8 +412,8 @@ CONTAINS
             xs2 = xs2 + dr2
             xs3 = xs3 + dr3
          END DO
-         WRITE (iw, '(A,T5,A,T50,F12.9,T130,F12.9)') "#", "Averages", errf/REAL(npoints, kind=dp), &
-            errd/REAL(npoints, kind=dp)
+         WRITE (iw, '(A,T5,A,T50,F12.9,T130,F12.9)') "#", "Averages", errf/REAL(npoints, KIND=dp), &
+            errd/REAL(npoints, KIND=dp)
       END IF
       CALL timestop(handle)
       CALL cp_print_key_finished_output(iw, logger, param_section, "check_spline")

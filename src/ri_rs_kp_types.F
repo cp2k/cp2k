@@ -17,7 +17,7 @@ MODULE ri_rs_kp_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_types'
 
    PUBLIC :: analytic_pair_type, ao_image_type, block_class_cache_type, l_block_partition_type, &
              radial_interpolation_type, space_group_type, &

@@ -39,7 +39,7 @@ MODULE qs_ks_qmmm_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_qmmm_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_qmmm_methods'
 
    PUBLIC :: ks_qmmm_env_rebuild, qmmm_calculate_energy, &
              qmmm_modify_hartree_pot
@@ -87,7 +87,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qmmm_env_qm_type), POINTER                    :: qmmm_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ks_qmmm_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ks_qmmm_create'
 
       INTEGER                                            :: handle, igrid
       TYPE(cube_info_type), DIMENSION(:), POINTER        :: cube_info
@@ -147,7 +147,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: v_qmmm
       REAL(KIND=dp), INTENT(INOUT)                       :: qmmm_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_calculate_energy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_calculate_energy'
 
       INTEGER                                            :: handle, ispin, output_unit
       TYPE(cp_logger_type), POINTER                      :: logger

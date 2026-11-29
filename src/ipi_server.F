@@ -59,7 +59,7 @@ MODULE ipi_server
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ipi_server'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ipi_server'
    INTEGER, PARAMETER                   :: msglength = 12
 
    PUBLIC                               :: start_server, &
@@ -76,22 +76,22 @@ CONTAINS
 !> \author Sebastian Seidenath (sebastian.seidenath@uni-jena.de)
 ! **************************************************************************************************
    SUBROUTINE start_server(driver_section, para_env, ipi_env)
-      TYPE(section_vals_type), POINTER         :: driver_section
-      TYPE(mp_para_env_type), POINTER          :: para_env
-      TYPE(ipi_environment_type), POINTER      :: ipi_env
+      TYPE(section_vals_type), POINTER                   :: driver_section
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(ipi_environment_type), POINTER                :: ipi_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'start_server'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'start_server'
 
 #ifdef __NO_SOCKETS
-      INTEGER                                  :: handle
+      INTEGER                                            :: handle
       CALL timeset(routineN, handle)
       CPABORT("CP2K was compiled with the __NO_SOCKETS option!")
 #else
-      CHARACTER(len=default_path_length)       :: c_hostname, drv_hostname, drv_prefix
+      CHARACTER(LEN=default_path_length)       :: c_hostname, drv_hostname, drv_prefix
       INTEGER                                  :: drv_port, handle, i_drv_unix, &
                                                   output_unit, socket, comm_socket
-      CHARACTER(len=msglength)                 :: msgbuffer
-      CHARACTER(len=msglength), PARAMETER      :: initmsg = "INIT"
+      CHARACTER(LEN=msglength)                 :: msgbuffer
+      CHARACTER(LEN=msglength), PARAMETER      :: initmsg = "INIT"
       LOGICAL                                  :: drv_unix, ionode
 
       CALL timeset(routineN, handle)
@@ -158,7 +158,7 @@ CONTAINS
    SUBROUTINE shutdown_server(ipi_env)
       TYPE(ipi_environment_type), POINTER                :: ipi_env
 
-      CHARACTER(len=msglength), PARAMETER                :: msg = "EXIT"
+      CHARACTER(LEN=msglength), PARAMETER                :: msg = "EXIT"
 
       INTEGER                                            :: output_unit
 
@@ -176,10 +176,10 @@ CONTAINS
    SUBROUTINE request_forces(ipi_env)
       TYPE(ipi_environment_type), POINTER                :: ipi_env
 
-      CHARACTER(len=msglength)                           :: msgbuffer
+      CHARACTER(LEN=msglength)                           :: msgbuffer
       INTEGER                                            :: comm_socket, i, nAtom, p, xyz
-      REAL(kind=dp)                                      :: energy
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: forces
+      REAL(KIND=dp)                                      :: energy
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: forces
 
       i = 0
       nAtom = ipi_env%subsys%particles%n_els
@@ -225,7 +225,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_header(sockfd, buffer)
       INTEGER, INTENT(IN)                                :: sockfd
-      CHARACTER(len=msglength), INTENT(OUT)              :: buffer
+      CHARACTER(LEN=msglength), INTENT(OUT)              :: buffer
 
       INTEGER                                            :: output_unit
 
@@ -241,9 +241,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE ask_status(sockfd, buffer)
       INTEGER, INTENT(IN)                                :: sockfd
-      CHARACTER(len=msglength), INTENT(OUT)              :: buffer
+      CHARACTER(LEN=msglength), INTENT(OUT)              :: buffer
 
-      CHARACTER(len=msglength), PARAMETER                :: msg = "STATUS"
+      CHARACTER(LEN=msglength), PARAMETER                :: msg = "STATUS"
 
       CALL writebuffer(sockfd, msg, msglength)
       CALL get_header(sockfd, buffer)
@@ -259,20 +259,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE ask_getforce(sockfd, energy, forces, virial, extra)
       INTEGER, INTENT(IN)                                :: sockfd
-      REAL(kind=dp), INTENT(OUT)                         :: energy
-      REAL(kind=dp), DIMENSION(:, :), INTENT(OUT), &
+      REAL(KIND=dp), INTENT(OUT)                         :: energy
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL, POINTER                               :: forces
-      REAL(kind=dp), DIMENSION(3, 3), INTENT(OUT), &
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
          OPTIONAL                                        :: virial
-      CHARACTER(len=:), INTENT(OUT), OPTIONAL, POINTER   :: extra
+      CHARACTER(LEN=:), INTENT(OUT), OPTIONAL, POINTER   :: extra
 
-      CHARACTER(len=msglength), PARAMETER                :: msg = "GETFORCE"
+      CHARACTER(LEN=msglength), PARAMETER                :: msg = "GETFORCE"
 
-      CHARACTER(len=:), ALLOCATABLE                      :: extra_buffer
-      CHARACTER(len=msglength)                           :: msgbuffer
+      CHARACTER(LEN=:), ALLOCATABLE                      :: extra_buffer
+      CHARACTER(LEN=msglength)                           :: msgbuffer
       INTEGER                                            :: extraLength, nAtom
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: forces_buffer
-      REAL(kind=dp), DIMENSION(9)                        :: virial_buffer
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: forces_buffer
+      REAL(KIND=dp), DIMENSION(9)                        :: virial_buffer
 
       ! Exchange headers
       CALL writebuffer(sockfd, msg, msglength)
@@ -288,7 +288,7 @@ CONTAINS
       CALL readbuffer(sockfd, forces_buffer, nAtom*3)
       CALL readbuffer(sockfd, virial_buffer, 9)
       CALL readbuffer(sockfd, extraLength)
-      ALLOCATE (CHARACTER(len=extraLength) :: extra_buffer)
+      ALLOCATE (CHARACTER(LEN=extraLength) :: extra_buffer)
       IF (extraLength /= 0) THEN ! readbuffer(x,y,0) is always an error
          CALL readbuffer(sockfd, extra_buffer, extraLength)
       END IF
@@ -307,11 +307,11 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: sockfd
       TYPE(cp_subsys_type), POINTER                      :: subsys
 
-      CHARACTER(len=msglength), PARAMETER                :: msg = "POSDATA"
+      CHARACTER(LEN=msglength), PARAMETER                :: msg = "POSDATA"
 
       INTEGER                                            :: i, nAtom, p, xyz
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: particle_buffer
-      REAL(kind=dp), DIMENSION(9)                        :: cell_data, icell_data
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: particle_buffer
+      REAL(KIND=dp), DIMENSION(9)                        :: cell_data, icell_data
 
       i = 0
 

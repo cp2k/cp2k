@@ -17,7 +17,7 @@ MODULE eeq_data
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eeq_data'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eeq_data'
 
    ! ==========================================================================
    ! 2019-2020 Sebastian Ehlert : EEQ gfn0-xTB parameters
@@ -239,7 +239,7 @@ CONTAINS
    SUBROUTINE get_eeq_data(za, model, chi, eta, kcn, rad)
 
       INTEGER, INTENT(IN)                                :: za, model
-      REAL(kind=dp), INTENT(OUT), OPTIONAL               :: chi, eta, kcn, rad
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: chi, eta, kcn, rad
 
       IF (model == 1) THEN
          CPASSERT(za <= maxElem)

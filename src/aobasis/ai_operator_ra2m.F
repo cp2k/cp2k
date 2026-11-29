@@ -42,7 +42,7 @@ MODULE ai_operator_ra2m
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_operator_ra2m'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_operator_ra2m'
 
    PRIVATE
 

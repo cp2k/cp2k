@@ -50,7 +50,7 @@ MODULE dbt_split
 #include "../base/base_uses.f90"
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_split'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_split'
    PUBLIC :: &
       dbt_make_compatible_blocks, &
       dbt_split_blocks, &
@@ -69,28 +69,28 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_split_blocks_generic(tensor_in, tensor_out, ${varlist("blk_size")}$, nodata)
-      TYPE(dbt_type), INTENT(INOUT)               :: tensor_in
-      TYPE(dbt_type), INTENT(OUT)                 :: tensor_out
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL     :: ${varlist("blk_size")}$
-      LOGICAL, INTENT(IN), OPTIONAL                   :: nodata
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+      TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("blk_size")}$
+      LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
 
-      TYPE(dbt_distribution_type)                 :: dist_old, dist_split
-      TYPE(dbt_iterator_type)                     :: iter
-      INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("nd_dist_split")}$
-      INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("nd_blk_size_split")}$
-      INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("index_split_offset")}$
-      INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("inblock_offset")}$
-      INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("blk_nsplit")}$
-      INTEGER                                         :: ${varlist("split_blk")}$
-      INTEGER :: idim, i, isplit_sum, nsplit, handle, splitsum, bcount
-      INTEGER, DIMENSION(:, :), ALLOCATABLE           :: blks_to_allocate
-      INTEGER, DIMENSION(:), ALLOCATABLE :: dist_d, blk_size_d, blk_size_split_d, dist_split_d
-      INTEGER, DIMENSION(ndims_matrix_row(tensor_in)) :: map1_2d
+      TYPE(dbt_distribution_type)                        :: dist_old, dist_split
+      TYPE(dbt_iterator_type)                            :: iter
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("nd_dist_split")}$
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("nd_blk_size_split")}$
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("index_split_offset")}$
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("inblock_offset")}$
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("blk_nsplit")}$
+      INTEGER                                            :: ${varlist("split_blk")}$
+      INTEGER                                            :: idim, i, isplit_sum, nsplit, handle, splitsum, bcount
+      INTEGER, DIMENSION(:, :), ALLOCATABLE              :: blks_to_allocate
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: dist_d, blk_size_d, blk_size_split_d, dist_split_d
+      INTEGER, DIMENSION(ndims_matrix_row(tensor_in))    :: map1_2d
       INTEGER, DIMENSION(ndims_matrix_column(tensor_in)) :: map2_2d
       INTEGER, DIMENSION(ndims_tensor(tensor_in)) :: blk_index, blk_size, blk_offset, &
                                                      blk_shape
-      INTEGER, DIMENSION(${maxdim}$) :: bi_split, inblock_offset
-      LOGICAL :: found
+      INTEGER, DIMENSION(${maxdim}$)                     :: bi_split, inblock_offset
+      LOGICAL                                            :: found
 
       #:for ndim in ndims
          REAL(dp), DIMENSION(${shape_colon(n=ndim)}$), ALLOCATABLE :: block_${ndim}$d
@@ -285,15 +285,15 @@ CONTAINS
 ! **************************************************************************************************
                      SUBROUTINE dbt_split_blocks(tensor_in, tensor_out, block_sizes, nodata)
 
-                        TYPE(dbt_type), INTENT(INOUT)               :: tensor_in
-                        TYPE(dbt_type), INTENT(OUT)                 :: tensor_out
+                        TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+                        TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
                         INTEGER, DIMENSION(ndims_tensor(tensor_in)), &
                            INTENT(IN)                                   :: block_sizes
-                        LOGICAL, INTENT(IN), OPTIONAL                   :: nodata
+                        LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
 
-                        INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("nd_blk_size_split")}$
-                        INTEGER :: idim, i, isplit_sum, blk_remainder, nsplit, isplit
-                        INTEGER, DIMENSION(:), ALLOCATABLE :: blk_size_d, blk_size_split_d
+                        INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("nd_blk_size_split")}$
+                        INTEGER                                            :: idim, i, isplit_sum, blk_remainder, nsplit, isplit
+                        INTEGER, DIMENSION(:), ALLOCATABLE                 :: blk_size_d, blk_size_split_d
 
                         DO idim = 1, ndims_tensor(tensor_in)
                            CALL get_ith_array(tensor_in%blk_sizes, idim, blk_size_d)
@@ -341,25 +341,25 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
                      SUBROUTINE dbt_split_copyback(tensor_split_in, tensor_out, summation)
-                        TYPE(dbt_type), INTENT(INOUT)               :: tensor_split_in
-                        TYPE(dbt_type), INTENT(INOUT)               :: tensor_out
-                        LOGICAL, INTENT(IN), OPTIONAL                   :: summation
-                        INTEGER, DIMENSION(:), ALLOCATABLE              :: first_split_d, last_split_d
-                        INTEGER, DIMENSION(:), ALLOCATABLE              :: blk_size_split_d, blk_size_d
+                        TYPE(dbt_type), INTENT(INOUT)                      :: tensor_split_in
+                        TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
+                        LOGICAL, INTENT(IN), OPTIONAL                      :: summation
+                        INTEGER, DIMENSION(:), ALLOCATABLE                 :: first_split_d, last_split_d
+                        INTEGER, DIMENSION(:), ALLOCATABLE                 :: blk_size_split_d, blk_size_d
                         INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("last_split")}$, &
                                                                            ${varlist("first_split")}$, &
                                                                            ${varlist("split")}$
-                     INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("inblock_offset")}$, ${varlist("blk_size_split")}$
-                        INTEGER, DIMENSION(:, :), ALLOCATABLE            :: blks_to_allocate
-                        INTEGER                                         :: idim, iblk, bcount
-                        INTEGER                                         :: ${varlist("iblk")}$, isplit_sum, splitsum
-                        TYPE(dbt_iterator_type)                     :: iter
-                        INTEGER, DIMENSION(ndims_tensor(tensor_out)) :: blk_index, blk_size, blk_offset, blk_shape, blk_index_n
-                        LOGICAL                                         :: found
+                        INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("inblock_offset")}$, ${varlist("blk_size_split")}$
+                        INTEGER, DIMENSION(:, :), ALLOCATABLE              :: blks_to_allocate
+                        INTEGER                                            :: idim, iblk, bcount
+                        INTEGER                                            :: ${varlist("iblk")}$, isplit_sum, splitsum
+                        TYPE(dbt_iterator_type)                            :: iter
+                        INTEGER, DIMENSION(ndims_tensor(tensor_out))       :: blk_index, blk_size, blk_offset, blk_shape, blk_index_n
+                        LOGICAL                                            :: found
 
-                        INTEGER, DIMENSION(${maxdim}$)                  :: inblock_offset
+                        INTEGER, DIMENSION(${maxdim}$)                     :: inblock_offset
                         INTEGER                                            :: handle
-                        CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_split_copyback'
+                        CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_split_copyback'
                         #:for ndim in ndims
                            REAL(dp), DIMENSION(${shape_colon(n=ndim)}$), ALLOCATABLE :: block_${ndim}$d
                            REAL(dp), DIMENSION(${shape_colon(n=ndim)}$), ALLOCATABLE :: block_split_${ndim}$d
@@ -499,17 +499,17 @@ CONTAINS
 ! **************************************************************************************************
                            SUBROUTINE dbt_make_compatible_blocks(tensor1, tensor2, tensor1_split, tensor2_split, &
                                                                  order, nodata1, nodata2, move_data)
-                              TYPE(dbt_type), INTENT(INOUT) :: tensor1, tensor2
-                              TYPE(dbt_type), INTENT(OUT)   :: tensor1_split, tensor2_split
+                              TYPE(dbt_type), INTENT(INOUT)                      :: tensor1, tensor2
+                              TYPE(dbt_type), INTENT(OUT)                        :: tensor1_split, tensor2_split
                               INTEGER, DIMENSION(ndims_tensor(tensor1)), &
                                  INTENT(IN), OPTIONAL                        :: order
-                              LOGICAL, INTENT(IN), OPTIONAL     :: nodata1, nodata2, move_data
+                              LOGICAL, INTENT(IN), OPTIONAL                      :: nodata1, nodata2, move_data
                               INTEGER, DIMENSION(:), ALLOCATABLE  :: ${varlist("blk_size_split_1")}$, &
                                                                      ${varlist("blk_size_split_2")}$, &
                                                                      blk_size_d_1, blk_size_d_2, blk_size_d_split
-                              INTEGER :: size_sum_1, size_sum_2, size_sum, bind_1, bind_2, isplit, bs, idim, i
-                              LOGICAL :: move_prv, nodata1_prv, nodata2_prv
-                              INTEGER, DIMENSION(ndims_tensor(tensor1)) :: order_prv
+                              INTEGER                                            :: size_sum_1, size_sum_2, size_sum, bind_1, bind_2, isplit, bs, idim, i
+                              LOGICAL                                            :: move_prv, nodata1_prv, nodata2_prv
+                              INTEGER, DIMENSION(ndims_tensor(tensor1))          :: order_prv
 
                               IF (PRESENT(move_data)) THEN
                                  move_prv = move_data
@@ -616,19 +616,19 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
                            SUBROUTINE dbt_crop(tensor_in, tensor_out, bounds, move_data)
-                              TYPE(dbt_type), INTENT(INOUT) :: tensor_in
-                              TYPE(dbt_type), INTENT(OUT) :: tensor_out
+                              TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+                              TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
                               INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), INTENT(IN) :: bounds
-                              LOGICAL, INTENT(IN), OPTIONAL :: move_data
+                              LOGICAL, INTENT(IN), OPTIONAL                      :: move_data
 
-                              CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_crop'
+                              CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_crop'
 
-                              INTEGER, DIMENSION(2, ndims_tensor(tensor_in)) :: blk_bounds
-                              TYPE(dbt_iterator_type)                     :: iter
-                              INTEGER, DIMENSION(ndims_tensor(tensor_in)) :: blk_index, blk_size, blk_offset
-                              LOGICAL :: found, move_data_prv
-                              INTEGER :: handle, idim, iblk_out
-                              INTEGER, DIMENSION(:, :), ALLOCATABLE :: blk_ind_out
+                              INTEGER, DIMENSION(2, ndims_tensor(tensor_in))     :: blk_bounds
+                              TYPE(dbt_iterator_type)                            :: iter
+                              INTEGER, DIMENSION(ndims_tensor(tensor_in))        :: blk_index, blk_size, blk_offset
+                              LOGICAL                                            :: found, move_data_prv
+                              INTEGER                                            :: handle, idim, iblk_out
+                              INTEGER, DIMENSION(:, :), ALLOCATABLE              :: blk_ind_out
                               #:for ndim in ndims
                                  REAL(dp), DIMENSION(${shape_colon(n=ndim)}$), ALLOCATABLE :: block_${ndim}$d, block_put_${ndim}$d
                               #:endfor

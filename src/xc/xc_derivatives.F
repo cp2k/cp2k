@@ -126,7 +126,7 @@ MODULE xc_derivatives
    PRIVATE
 
    LOGICAL, PARAMETER          :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivatives'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivatives'
 
    PUBLIC :: xc_functional_get_info, xc_functionals_eval, xc_functionals_get_needs
 
@@ -148,14 +148,14 @@ CONTAINS
    SUBROUTINE xc_functional_get_info(functional, lsd, reference, shortform, &
                                      needs, max_deriv, print_warn)
       TYPE(section_vals_type), POINTER                   :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
       LOGICAL, INTENT(IN), OPTIONAL                      :: print_warn
 
       INTEGER                                            :: i_param
-      REAL(kind=dp)                                      :: r_param
+      REAL(KIND=dp)                                      :: r_param
 
       CPASSERT(ASSOCIATED(functional))
       SELECT CASE (functional%section%name)
@@ -355,12 +355,12 @@ CONTAINS
    SUBROUTINE xc_functional_eval(functional, lsd, rho_set, deriv_set, deriv_order)
 
       TYPE(section_vals_type), POINTER                   :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
       INTEGER, INTENT(IN)                                :: deriv_order
 
-      CHARACTER(len=*), PARAMETER :: abort_message_skala = &
+      CHARACTER(LEN=*), PARAMETER :: abort_message_skala = &
          "GauXC functionals are evaluated only through the QS GauXC path. "// &
          "Higher XC derivatives for response and kernel properties are not implemented.", &
          routineN = 'xc_functional_eval'
@@ -660,10 +660,10 @@ CONTAINS
    SUBROUTINE gauxc_model_none_xc_info(functional, lsd, reference, shortform, &
                                        needs, max_deriv, print_warn)
       TYPE(section_vals_type), POINTER                   :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
       LOGICAL, INTENT(IN), OPTIONAL                      :: print_warn
 
       CHARACTER(LEN=default_string_length)               :: libxc_names(2), xc_fun_name
@@ -700,7 +700,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE gauxc_model_none_xc_eval(functional, lsd, rho_set, deriv_set, deriv_order)
       TYPE(section_vals_type), POINTER                   :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
       INTEGER, INTENT(IN)                                :: deriv_order
@@ -741,10 +741,10 @@ CONTAINS
    SUBROUTINE xc_functionals_eval(functionals, lsd, rho_set, deriv_set, &
                                   deriv_order)
       TYPE(section_vals_type), POINTER                   :: functionals
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: deriv_order
+      INTEGER, INTENT(IN)                                :: deriv_order
 
       INTEGER                                            :: ifun
       TYPE(section_vals_type), POINTER                   :: xc_fun
@@ -776,8 +776,8 @@ CONTAINS
    FUNCTION xc_functionals_get_needs(functionals, lsd, calc_potential) &
       RESULT(needs)
       TYPE(section_vals_type), POINTER                   :: functionals
-      LOGICAL, INTENT(in)                                :: lsd
-      LOGICAL, INTENT(in), OPTIONAL                      :: calc_potential
+      LOGICAL, INTENT(IN)                                :: lsd
+      LOGICAL, INTENT(IN), OPTIONAL                      :: calc_potential
       TYPE(xc_rho_cflags_type)                           :: needs
 
       INTEGER                                            :: ifun

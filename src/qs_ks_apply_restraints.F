@@ -41,7 +41,7 @@ MODULE qs_ks_apply_restraints
    PRIVATE
 
    LOGICAL, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_apply_restraints'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_apply_restraints'
 
    PUBLIC :: qs_ks_mulliken_restraint, qs_ks_s2_restraint
    PUBLIC :: qs_ks_cdft_constraint
@@ -58,7 +58,7 @@ CONTAINS
    SUBROUTINE qs_ks_cdft_constraint(qs_env, auxbas_pw_pool, calculate_forces, cdft_control)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(cdft_control_type), POINTER                   :: cdft_control
 
       INTEGER                                            :: iatom, igroup, natom
@@ -141,7 +141,7 @@ CONTAINS
 
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(dft_control_type), POINTER                    :: dft_control
-      LOGICAL, INTENT(in)                                :: just_energy
+      LOGICAL, INTENT(IN)                                :: just_energy
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix, matrix_s
       TYPE(qs_rho_type), POINTER                         :: rho
@@ -189,7 +189,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
       INTEGER                                            :: i
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_mo_derivs

@@ -95,7 +95,7 @@ MODULE xc_xwpbe
                                r3 = 3.0_dp, r4 = 4.0_dp, r16 = 16.0_dp, r8 = 8.0_dp, &
                                r6 = 6.0_dp, r2 = 2.0_dp
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_xwpbe'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_xwpbe'
 
 CONTAINS
 
@@ -112,8 +112,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xwpbe_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "Jochen Heyd and Gustavo E. Scuseria, J. Chem. Phys., 120, 7274 {LDA version}"
@@ -151,13 +151,13 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: xwpbe_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xwpbe_lda_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xwpbe_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_norm_drho, epsilon_rho, omega, &
+      REAL(KIND=dp)                                      :: epsilon_norm_drho, epsilon_rho, omega, &
                                                             sx, sx0
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0, e_ndrho, e_rho, norm_drho, &
                                                             rho
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -234,9 +234,9 @@ CONTAINS
    SUBROUTINE xwpbe_lda_calc(npoints, order, rho, norm_drho, e_0, e_rho, e_ndrho, &
                              epsilon_rho, sx, sx0, omega)
 
-      INTEGER, INTENT(in)                                :: npoints, order
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: rho, norm_drho, e_0, e_rho, e_ndrho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, sx0, omega
+      INTEGER, INTENT(IN)                                :: npoints, order
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: rho, norm_drho, e_0, e_rho, e_ndrho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, sx0, omega
 
       INTEGER                                            :: ip
       REAL(dp)                                           :: gradient_before, gradient_increment, &
@@ -2969,8 +2969,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xwpbe_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "Jochen Heyd and Gustavo E. Scuseria, J. Chem. Phys., 120, 7274 {LSD version}"
@@ -3007,13 +3007,13 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: xwpbe_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xwpbe_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xwpbe_lsd_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_norm_drho, epsilon_rho, omega, &
+      REAL(KIND=dp)                                      :: epsilon_norm_drho, epsilon_rho, omega, &
                                                             sx, sx0
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0, e_ndrhoa, e_ndrhob, e_rhoa, &
                                                             e_rhob, norm_drhoa, norm_drhob, rhoa, &
                                                             rhob
@@ -3114,9 +3114,9 @@ CONTAINS
    SUBROUTINE xwpbe_lsd_calc(npoints, order, rho, norm_drho, e_0, e_rho, e_ndrho, &
                              epsilon_rho, sx, sx0, omega)
 
-      INTEGER, INTENT(in)                                :: npoints, order
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: rho, norm_drho, e_0, e_rho, e_ndrho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, sx0, omega
+      INTEGER, INTENT(IN)                                :: npoints, order
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: rho, norm_drho, e_0, e_rho, e_ndrho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, sx0, omega
 
       INTEGER                                            :: ip
       REAL(dp)                                           :: e_0_temp, gradient_before, &

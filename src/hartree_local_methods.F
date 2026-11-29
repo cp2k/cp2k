@@ -56,7 +56,7 @@ MODULE hartree_local_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hartree_local_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hartree_local_methods'
 
    ! Public Subroutine
 
@@ -75,7 +75,7 @@ CONTAINS
       TYPE(hartree_local_type), POINTER                  :: hartree_local
       INTEGER, INTENT(IN)                                :: natom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_coulomb_local'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_coulomb_local'
 
       INTEGER                                            :: handle
       TYPE(ecoul_1center_type), DIMENSION(:), POINTER    :: ecoul_1c
@@ -113,7 +113,7 @@ CONTAINS
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: rrad_z
       TYPE(grid_atom_type), POINTER                      :: grid_atom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_Vh_1center'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_Vh_1center'
 
       INTEGER                                            :: handle, ir, iso, ispin, l_ang, &
                                                             max_s_harm, nchannels, nr, nspins
@@ -211,7 +211,7 @@ CONTAINS
                                  core_2nd)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(kind=dp), INTENT(out)                         :: energy_hartree_1c
+      REAL(KIND=dp), INTENT(OUT)                         :: energy_hartree_1c
       TYPE(ecoul_1center_type), DIMENSION(:), POINTER    :: ecoul_1c
       TYPE(local_rho_type), POINTER                      :: local_rho_set
       TYPE(mp_para_env_type), POINTER                    :: para_env

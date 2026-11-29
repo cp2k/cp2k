@@ -40,7 +40,7 @@ MODULE manybody_gal21
    PUBLIC :: setup_gal21_arrays, destroy_gal21_arrays, &
              gal21_energy, gal21_forces, &
              print_nr_ions_gal21
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'manybody_gal21'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'manybody_gal21'
 
 CONTAINS
 

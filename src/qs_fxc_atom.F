@@ -51,7 +51,7 @@ MODULE qs_fxc_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fxc_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fxc_atom'
 
    PUBLIC :: fxc_atom_calc
 

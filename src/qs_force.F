@@ -95,7 +95,7 @@ MODULE qs_force
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_force'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_force'
 
 ! *** Public subroutines ***
 
@@ -135,7 +135,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_forces'
 
       INTEGER                                            :: after, handle, i, iatom, ic, ikind, &
                                                             ispin, iw, natom, nkind, nspin, &

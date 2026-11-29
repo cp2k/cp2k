@@ -42,7 +42,7 @@ MODULE qs_fb_matrix_data_types
              fb_matrix_data_nullify, &
              fb_matrix_data_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_matrix_data_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_matrix_data_types'
 
    ! Parameters related to automatic resizing of matrix_data:
    INTEGER, PARAMETER, PRIVATE :: EXPAND_FACTOR = 2

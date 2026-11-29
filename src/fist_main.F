@@ -32,7 +32,7 @@ MODULE fist_main
    PRIVATE
 
 ! *** Global parameters ***
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_main'
 
 ! *** Global variables ***
    PUBLIC :: fist_create_force_env

@@ -27,7 +27,7 @@ MODULE ps_wavelet_base
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_base'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_base'
 
    PUBLIC :: scramble_unpack, p_poissonsolver, s_poissonsolver, f_poissonsolver
 
@@ -55,28 +55,27 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE P_PoissonSolver(n1, n2, n3, nd1, nd2, nd3, md1, md2, md3, nproc, iproc, zf &
                               , scal, hx, hy, hz, mpi_group)
-      INTEGER, INTENT(in)                                :: n1, n2, n3, nd1, nd2, nd3, md1, md2, &
+      INTEGER, INTENT(IN)                                :: n1, n2, n3, nd1, nd2, nd3, md1, md2, &
                                                             md3, nproc, iproc
       REAL(KIND=dp), DIMENSION(md1, md3, md2/nproc), &
-         INTENT(inout)                                   :: zf
-      REAL(KIND=dp), INTENT(in)                          :: scal, hx, hy, hz
-
-      CLASS(mp_comm_type), INTENT(in)                    :: mpi_group
+         INTENT(INOUT)                                   :: zf
+      REAL(KIND=dp), INTENT(IN)                          :: scal, hx, hy, hz
+      CLASS(mp_comm_type), INTENT(IN)                    :: mpi_group
 
       INTEGER, PARAMETER                                 :: ncache_optimal = 8*1024
 
-      INTEGER                                            :: i1, i3, j, j2, &
-                                                            J2stb, J2stf, j3, Jp2stb, Jp2stf, lot1, lot2, lot3, &
-                                                            lzt, ma, mb, ncache, nfft, &
-                                                            final_chunk_size3, final_chunk_size1, final_chunk_size2
-      COMPLEX(KIND=dp), POINTER, CONTIGUOUS, DIMENSION(:, :)     :: zt
-      COMPLEX(KIND=dp), POINTER, CONTIGUOUS, DIMENSION(:)        :: zw1, zw2
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: zmpi2
       COMPLEX(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :, :)                        :: zmpi1
-      TYPE(fft_plan_type) :: fft_plan_bw3, fft_plan_bw3_last, fft_plan_fw3, fft_plan_fw3_last, &
-                             fft_plan_bw1, fft_plan_bw1_last, fft_plan_fw1, fft_plan_fw1_last, &
-                             fft_plan_bw2, fft_plan_bw2_last, fft_plan_fw2, fft_plan_fw2_last
+         DIMENSION(:, :, :, :)                           :: zmpi1
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
+         POINTER                                         :: zw1, zw2
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: zt
+      INTEGER :: final_chunk_size1, final_chunk_size2, final_chunk_size3, i1, i3, j, j2, J2stb, &
+         J2stf, j3, Jp2stb, Jp2stf, lot1, lot2, lot3, lzt, ma, mb, ncache, nfft
+      TYPE(fft_plan_type) :: fft_plan_bw1, fft_plan_bw1_last, fft_plan_bw2, fft_plan_bw2_last, &
+         fft_plan_bw3, fft_plan_bw3_last, fft_plan_fw1, fft_plan_fw1_last, fft_plan_fw2, &
+         fft_plan_fw2_last, fft_plan_fw3, fft_plan_fw3_last
 
       IF (nd1 < n1/2 + 1) CPABORT("Parallel convolution:ERROR:nd1")
       IF (nd2 < n2/2 + 1) CPABORT("Parallel convolution:ERROR:nd2")
@@ -371,14 +370,14 @@ CONTAINS
 !> \param zw ...
 ! **************************************************************************************************
    SUBROUTINE P_mpiswitch_upcorn(j3, nfft, Jp2stb, J2stb, lot, n1, md2, nd3, nproc, zmpi1, zw)
-      INTEGER, INTENT(in)                                :: j3, nfft
-      INTEGER, INTENT(inout)                             :: Jp2stb, J2stb
-      INTEGER, INTENT(in)                                :: lot, n1, md2, nd3, nproc
+      INTEGER, INTENT(IN)                                :: j3, nfft
+      INTEGER, INTENT(INOUT)                             :: Jp2stb, J2stb
+      INTEGER, INTENT(IN)                                :: lot, n1, md2, nd3, nproc
       COMPLEX(KIND=dp), &
          DIMENSION(n1, md2/nproc, nd3/nproc, nproc), &
-         INTENT(in)                                      :: zmpi1
+         INTENT(IN)                                      :: zmpi1
       COMPLEX(KIND=dp), DIMENSION(lot, n1), &
-         INTENT(inout)                                   :: zw
+         INTENT(INOUT)                                   :: zw
 
       INTEGER                                            :: I1, J2, Jp2, mfft
 
@@ -410,10 +409,10 @@ CONTAINS
 !> \param zw ...
 ! **************************************************************************************************
    SUBROUTINE P_switch_upcorn(nfft, n2, lot, n1, lzt, zt, zw)
-      INTEGER, INTENT(in)                                :: nfft, n2, lot, n1, lzt
-      COMPLEX(KIND=dp), DIMENSION(lzt, n1), INTENT(in)   :: zt
+      INTEGER, INTENT(IN)                                :: nfft, n2, lot, n1, lzt
+      COMPLEX(KIND=dp), DIMENSION(lzt, n1), INTENT(IN)   :: zt
       COMPLEX(KIND=dp), DIMENSION(lot, n2), &
-         INTENT(inout)                                   :: zw
+         INTENT(INOUT)                                   :: zw
 
       INTEGER                                            :: i, j
 
@@ -436,10 +435,10 @@ CONTAINS
 !> \param zt ...
 ! **************************************************************************************************
    SUBROUTINE P_unswitch_downcorn(nfft, n2, lot, n1, lzt, zw, zt)
-      INTEGER, INTENT(in)                                :: nfft, n2, lot, n1, lzt
-      COMPLEX(KIND=dp), DIMENSION(lot, n2), INTENT(in)   :: zw
+      INTEGER, INTENT(IN)                                :: nfft, n2, lot, n1, lzt
+      COMPLEX(KIND=dp), DIMENSION(lot, n2), INTENT(IN)   :: zw
       COMPLEX(KIND=dp), DIMENSION(lzt, n1), &
-         INTENT(inout)                                   :: zt
+         INTENT(INOUT)                                   :: zt
 
       INTEGER                                            :: i, j
 
@@ -466,13 +465,13 @@ CONTAINS
 !> \param zmpi1 ...
 ! **************************************************************************************************
    SUBROUTINE P_unmpiswitch_downcorn(j3, nfft, Jp2stf, J2stf, lot, n1, md2, nd3, nproc, zw, zmpi1)
-      INTEGER, INTENT(in)                                :: j3, nfft
-      INTEGER, INTENT(inout)                             :: Jp2stf, J2stf
-      INTEGER, INTENT(in)                                :: lot, n1, md2, nd3, nproc
-      COMPLEX(KIND=dp), DIMENSION(lot, n1), INTENT(in)   :: zw
+      INTEGER, INTENT(IN)                                :: j3, nfft
+      INTEGER, INTENT(INOUT)                             :: Jp2stf, J2stf
+      INTEGER, INTENT(IN)                                :: lot, n1, md2, nd3, nproc
+      COMPLEX(KIND=dp), DIMENSION(lot, n1), INTENT(IN)   :: zw
       COMPLEX(KIND=dp), &
          DIMENSION(n1, md2/nproc, nd3/nproc, nproc), &
-         INTENT(inout)                                   :: zmpi1
+         INTENT(INOUT)                                   :: zmpi1
 
       INTEGER                                            :: I1, J2, Jp2, mfft
 
@@ -518,10 +517,10 @@ CONTAINS
 !>      GNU General Public License, see http://www.gnu.org/copyleft/gpl.txt .
 ! **************************************************************************************************
    SUBROUTINE P_unfill_downcorn(md1, md3, lot, nfft, n3, zw, zf, scal)
-      INTEGER, INTENT(in)                                :: md1, md3, lot, nfft, n3
-      COMPLEX(KIND=dp), DIMENSION(lot, n3), INTENT(in)   :: zw
-      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(inout)  :: zf
-      REAL(KIND=dp), INTENT(in)                          :: scal
+      INTEGER, INTENT(IN)                                :: md1, md3, lot, nfft, n3
+      COMPLEX(KIND=dp), DIMENSION(lot, n3), INTENT(IN)   :: zw
+      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(INOUT)  :: zf
+      REAL(KIND=dp), INTENT(IN)                          :: scal
 
       INTEGER                                            :: i1, i3
       REAL(KIND=dp)                                      :: pot1
@@ -546,10 +545,10 @@ CONTAINS
 !> \param zw ...
 ! **************************************************************************************************
    SUBROUTINE P_fill_upcorn(md1, md3, lot, nfft, n3, zf, zw)
-      INTEGER, INTENT(in)                                :: md1, md3, lot, nfft, n3
-      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(in)     :: zf
+      INTEGER, INTENT(IN)                                :: md1, md3, lot, nfft, n3
+      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(IN)     :: zf
       COMPLEX(KIND=dp), DIMENSION(lot, n3), &
-         INTENT(inout)                                   :: zw
+         INTENT(INOUT)                                   :: zw
 
       INTEGER                                            :: i1, i3
 
@@ -587,11 +586,11 @@ CONTAINS
 !>      GNU General Public License, see http://www.gnu.org/copyleft/gpl.txt .
 ! **************************************************************************************************
    SUBROUTINE scramble_P(i1, j2, lot, nfft, n1, n3, md2, nproc, nd3, zw, zmpi2)
-      INTEGER, INTENT(in)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
+      INTEGER, INTENT(IN)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
                                                             nd3
-      COMPLEX(KIND=dp), DIMENSION(lot, n3), INTENT(in)   :: zw
+      COMPLEX(KIND=dp), DIMENSION(lot, n3), INTENT(IN)   :: zw
       COMPLEX(KIND=dp), DIMENSION(n1, md2/nproc, nd3), &
-         INTENT(inout)                                   :: zmpi2
+         INTENT(INOUT)                                   :: zmpi2
 
       INTEGER                                            :: i, i3
 
@@ -629,12 +628,12 @@ CONTAINS
 !>      GNU General Public License, see http://www.gnu.org/copyleft/gpl.txt .
 ! **************************************************************************************************
    SUBROUTINE unscramble_P(i1, j2, lot, nfft, n1, n3, md2, nproc, nd3, zmpi2, zw)
-      INTEGER, INTENT(in)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
+      INTEGER, INTENT(IN)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
                                                             nd3
       COMPLEX(KIND=dp), DIMENSION(n1, md2/nproc, nd3), &
-         INTENT(in)                                      :: zmpi2
+         INTENT(IN)                                      :: zmpi2
       COMPLEX(KIND=dp), DIMENSION(lot, n3), &
-         INTENT(inout)                                   :: zw
+         INTENT(INOUT)                                   :: zw
 
       INTEGER                                            :: i, i3, j3
 
@@ -682,10 +681,10 @@ CONTAINS
 !> \author S. Goedecker, L. Genovese
 ! **************************************************************************************************
    SUBROUTINE P_multkernel(n1, n2, n3, lot, nfft, jS, i3, zw, hx, hy, hz)
-      INTEGER, INTENT(in)                                :: n1, n2, n3, lot, nfft, jS, i3
+      INTEGER, INTENT(IN)                                :: n1, n2, n3, lot, nfft, jS, i3
       COMPLEX(KIND=dp), DIMENSION(lot, n2), &
-         INTENT(inout)                                   :: zw
-      REAL(KIND=dp), INTENT(in)                          :: hx, hy, hz
+         INTENT(INOUT)                                   :: zw
+      REAL(KIND=dp), INTENT(IN)                          :: hx, hy, hz
 
       INTEGER                                            :: i1, i2, j1, j2, j3
       REAL(KIND=dp)                                      :: fourpi2, ker, mu3, p1, p2
@@ -738,10 +737,10 @@ CONTAINS
 !> \author S. Goedecker, L. Genovese
 ! **************************************************************************************************
    SUBROUTINE multkernel(nd1, nd2, n1, n2, lot, nfft, jS, pot, zw)
-      INTEGER, INTENT(in)                                :: nd1, nd2, n1, n2, lot, nfft, jS
-      REAL(KIND=dp), DIMENSION(nd1, nd2), INTENT(in)     :: pot
+      INTEGER, INTENT(IN)                                :: nd1, nd2, n1, n2, lot, nfft, jS
+      REAL(KIND=dp), DIMENSION(nd1, nd2), INTENT(IN)     :: pot
       COMPLEX(KIND=dp), DIMENSION(lot, n2), &
-         INTENT(inout)                                   :: zw
+         INTENT(INOUT)                                   :: zw
 
       INTEGER                                            :: i2, j, j1, j2
 
@@ -810,32 +809,32 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE S_PoissonSolver(n1, n2, n3, nd1, nd2, nd3, md1, md2, md3, nproc, iproc, pot, zf, &
                               scal, mpi_group)
-      INTEGER, INTENT(in)                                :: n1, n2, n3, nd1, nd2, nd3, md1, md2, &
+      INTEGER, INTENT(IN)                                :: n1, n2, n3, nd1, nd2, nd3, md1, md2, &
                                                             md3, nproc, iproc
       REAL(KIND=dp), DIMENSION(nd1, nd2, nd3/nproc), &
-         INTENT(in)                                      :: pot
+         INTENT(IN)                                      :: pot
       REAL(KIND=dp), DIMENSION(md1, md3, md2/nproc), &
-         INTENT(inout)                                   :: zf
-      REAL(KIND=dp), INTENT(in)                          :: scal
+         INTENT(INOUT)                                   :: zf
+      REAL(KIND=dp), INTENT(IN)                          :: scal
+      CLASS(mp_comm_type), INTENT(IN)                    :: mpi_group
 
-      CLASS(mp_comm_type), INTENT(in)                     :: mpi_group
-
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'S_PoissonSolver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'S_PoissonSolver'
       INTEGER, PARAMETER                                 :: ncache_optimal = 8*1024
 
-      INTEGER                                            :: handle, i1, i3, j, j2, J2stb, J2stf, j3, Jp2stb, &
-                                                            Jp2stf, lot1, lot2, lot3, lzt, ma, mb, ncache, nfft, &
-                                                            final_chunk_size1, final_chunk_size2, final_chunk_size3
-      REAL(kind=dp)                                      :: twopion
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cosinarr
-      COMPLEX(KIND=dp), POINTER, CONTIGUOUS, DIMENSION(:, :)     :: zt
-      COMPLEX(KIND=dp), POINTER, CONTIGUOUS, DIMENSION(:)     :: zw1, zw2
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: zmpi2
       COMPLEX(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :, :)                        :: zmpi1
-      TYPE(fft_plan_type) :: fft_plan_bw3, fft_plan_bw3_last, fft_plan_fw3, fft_plan_fw3_last, &
-                             fft_plan_bw1, fft_plan_bw1_last, fft_plan_fw1, fft_plan_fw1_last, &
-                             fft_plan_bw2, fft_plan_bw2_last, fft_plan_fw2, fft_plan_fw2_last
+         DIMENSION(:, :, :, :)                           :: zmpi1
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
+         POINTER                                         :: zw1, zw2
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: zt
+      INTEGER :: final_chunk_size1, final_chunk_size2, final_chunk_size3, handle, i1, i3, j, j2, &
+         J2stb, J2stf, j3, Jp2stb, Jp2stf, lot1, lot2, lot3, lzt, ma, mb, ncache, nfft
+      REAL(KIND=dp)                                      :: twopion
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cosinarr
+      TYPE(fft_plan_type) :: fft_plan_bw1, fft_plan_bw1_last, fft_plan_bw2, fft_plan_bw2_last, &
+         fft_plan_bw3, fft_plan_bw3_last, fft_plan_fw1, fft_plan_fw1_last, fft_plan_fw2, &
+         fft_plan_fw2_last, fft_plan_fw3, fft_plan_fw3_last
 
       CALL timeset(routineN, handle)
       ! check input
@@ -1147,14 +1146,14 @@ CONTAINS
 !> \param zw ...
 ! **************************************************************************************************
    SUBROUTINE S_mpiswitch_upcorn(j3, nfft, Jp2stb, J2stb, lot, n1, md2, nd3, nproc, zmpi1, zw)
-      INTEGER, INTENT(in)                                :: j3, nfft
-      INTEGER, INTENT(inout)                             :: Jp2stb, J2stb
-      INTEGER, INTENT(in)                                :: lot, n1, md2, nd3, nproc
+      INTEGER, INTENT(IN)                                :: j3, nfft
+      INTEGER, INTENT(INOUT)                             :: Jp2stb, J2stb
+      INTEGER, INTENT(IN)                                :: lot, n1, md2, nd3, nproc
       COMPLEX(KIND=dp), &
          DIMENSION(n1, md2/nproc, nd3/nproc, nproc), &
-         INTENT(in)                                      :: zmpi1
+         INTENT(IN)                                      :: zmpi1
       COMPLEX(KIND=dp), DIMENSION(lot, n1), &
-         INTENT(inout)                                   :: zw
+         INTENT(INOUT)                                   :: zw
 
       INTEGER                                            :: I1, J2, Jp2, mfft
 
@@ -1186,10 +1185,10 @@ CONTAINS
 !> \param zw ...
 ! **************************************************************************************************
    SUBROUTINE S_switch_upcorn(nfft, n2, lot, n1, lzt, zt, zw)
-      INTEGER, INTENT(in)                                :: nfft, n2, lot, n1, lzt
-      COMPLEX(KIND=dp), DIMENSION(lzt, n1), INTENT(in)   :: zt
+      INTEGER, INTENT(IN)                                :: nfft, n2, lot, n1, lzt
+      COMPLEX(KIND=dp), DIMENSION(lzt, n1), INTENT(IN)   :: zt
       COMPLEX(KIND=dp), DIMENSION(lot, n2), &
-         INTENT(inout)                                   :: zw
+         INTENT(INOUT)                                   :: zw
 
       INTEGER                                            :: i, j
 
@@ -1211,10 +1210,10 @@ CONTAINS
 !> \param zt ...
 ! **************************************************************************************************
    SUBROUTINE S_unswitch_downcorn(nfft, n2, lot, n1, lzt, zw, zt)
-      INTEGER, INTENT(in)                                :: nfft, n2, lot, n1, lzt
-      COMPLEX(KIND=dp), DIMENSION(lot, n2), INTENT(in)   :: zw
+      INTEGER, INTENT(IN)                                :: nfft, n2, lot, n1, lzt
+      COMPLEX(KIND=dp), DIMENSION(lot, n2), INTENT(IN)   :: zw
       COMPLEX(KIND=dp), DIMENSION(lzt, n1), &
-         INTENT(inout)                                   :: zt
+         INTENT(INOUT)                                   :: zt
 
       INTEGER                                            :: i, j
 
@@ -1240,13 +1239,13 @@ CONTAINS
 !> \param zmpi1 ...
 ! **************************************************************************************************
    SUBROUTINE S_unmpiswitch_downcorn(j3, nfft, Jp2stf, J2stf, lot, n1, md2, nd3, nproc, zw, zmpi1)
-      INTEGER, INTENT(in)                                :: j3, nfft
-      INTEGER, INTENT(inout)                             :: Jp2stf, J2stf
-      INTEGER, INTENT(in)                                :: lot, n1, md2, nd3, nproc
-      COMPLEX(KIND=dp), DIMENSION(lot, n1), INTENT(in)   :: zw
+      INTEGER, INTENT(IN)                                :: j3, nfft
+      INTEGER, INTENT(INOUT)                             :: Jp2stf, J2stf
+      INTEGER, INTENT(IN)                                :: lot, n1, md2, nd3, nproc
+      COMPLEX(KIND=dp), DIMENSION(lot, n1), INTENT(IN)   :: zw
       COMPLEX(KIND=dp), &
          DIMENSION(n1, md2/nproc, nd3/nproc, nproc), &
-         INTENT(inout)                                   :: zmpi1
+         INTENT(INOUT)                                   :: zmpi1
 
       INTEGER                                            :: I1, J2, Jp2, mfft
 
@@ -1293,10 +1292,10 @@ CONTAINS
 !>      GNU General Public License, see http://www.gnu.org/copyleft/gpl.txt .
 ! **************************************************************************************************
    SUBROUTINE unfill_downcorn(md1, md3, lot, nfft, n3, zw, zf, scal)
-      INTEGER, INTENT(in)                                :: md1, md3, lot, nfft, n3
-      COMPLEX(KIND=dp), DIMENSION(lot, n3/2), INTENT(in) :: zw
-      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(inout)  :: zf
-      REAL(KIND=dp), INTENT(in)                          :: scal
+      INTEGER, INTENT(IN)                                :: md1, md3, lot, nfft, n3
+      COMPLEX(KIND=dp), DIMENSION(lot, n3/2), INTENT(IN) :: zw
+      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(INOUT)  :: zf
+      REAL(KIND=dp), INTENT(IN)                          :: scal
 
       INTEGER                                            :: i1, i3
       REAL(KIND=dp)                                      :: pot1
@@ -1375,12 +1374,12 @@ CONTAINS
 !>      GNU General Public License, see http://www.gnu.org/copyleft/gpl.txt .
 ! **************************************************************************************************
    SUBROUTINE scramble_unpack(i1, j2, lot, nfft, n1, n3, md2, nproc, nd3, zw, zmpi2, cosinarr)
-      INTEGER, INTENT(in)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
+      INTEGER, INTENT(IN)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
                                                             nd3
-      COMPLEX(KIND=dp), DIMENSION(lot, n3/2), INTENT(in) :: zw
+      COMPLEX(KIND=dp), DIMENSION(lot, n3/2), INTENT(IN) :: zw
       COMPLEX(KIND=dp), DIMENSION(n1, md2/nproc, nd3), &
-         INTENT(inout)                                   :: zmpi2
-      REAL(KIND=dp), DIMENSION(2, n3/2), INTENT(in)      :: cosinarr
+         INTENT(INOUT)                                   :: zmpi2
+      REAL(KIND=dp), DIMENSION(2, n3/2), INTENT(IN)      :: cosinarr
 
       INTEGER                                            :: i, i3, ind1, ind2
       REAL(KIND=dp)                                      :: a, b, c, cp, d, feI, feR, fI, foI, foR, &
@@ -1446,13 +1445,13 @@ CONTAINS
 !>      GNU General Public License, see http://www.gnu.org/copyleft/gpl.txt .
 ! **************************************************************************************************
    SUBROUTINE unscramble_pack(i1, j2, lot, nfft, n1, n3, md2, nproc, nd3, zmpi2, zw, cosinarr)
-      INTEGER, INTENT(in)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
+      INTEGER, INTENT(IN)                                :: i1, j2, lot, nfft, n1, n3, md2, nproc, &
                                                             nd3
       COMPLEX(KIND=dp), DIMENSION(n1, md2/nproc, nd3), &
-         INTENT(in)                                      :: zmpi2
+         INTENT(IN)                                      :: zmpi2
       COMPLEX(KIND=dp), DIMENSION(lot, n3/2), &
-         INTENT(inout)                                   :: zw
-      REAL(KIND=dp), DIMENSION(2, n3/2), INTENT(in)      :: cosinarr
+         INTENT(INOUT)                                   :: zw
+      REAL(KIND=dp), DIMENSION(2, n3/2), INTENT(IN)      :: cosinarr
 
       INTEGER                                            :: i, i3, indA, indB
       REAL(KIND=dp)                                      :: a, b, c, cp, d, ie, ih, io, re, rh, ro, &
@@ -1516,32 +1515,31 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE F_PoissonSolver(n1, n2, n3, nd1, nd2, nd3, md1, md2, md3, nproc, iproc, pot, zf, &
                               scal, mpi_group)
-      INTEGER, INTENT(in)                                :: n1, n2, n3, nd1, nd2, nd3, md1, md2, &
+      INTEGER, INTENT(IN)                                :: n1, n2, n3, nd1, nd2, nd3, md1, md2, &
                                                             md3, nproc, iproc
       REAL(KIND=dp), DIMENSION(nd1, nd2, nd3/nproc), &
-         INTENT(in)                                      :: pot
+         INTENT(IN)                                      :: pot
       REAL(KIND=dp), DIMENSION(md1, md3, md2/nproc), &
-         INTENT(inout)                                   :: zf
-      REAL(KIND=dp), INTENT(in)                          :: scal
-
-      CLASS(mp_comm_type), INTENT(in)                     :: mpi_group
+         INTENT(INOUT)                                   :: zf
+      REAL(KIND=dp), INTENT(IN)                          :: scal
+      CLASS(mp_comm_type), INTENT(IN)                    :: mpi_group
 
       INTEGER, PARAMETER                                 :: ncache_optimal = 8*1024
 
-      INTEGER                                            :: i1, i3, j, j2, &
-                                                            J2stb, J2stf, j3, Jp2stb, Jp2stf, lot1, lot2, lot3, &
-                                                            lzt, ma, mb, ncache, nfft, &
-                                                            final_chunk_size1, final_chunk_size2, final_chunk_size3
-      REAL(kind=dp)                                      :: twopion
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cosinarr
-      COMPLEX(KIND=dp), POINTER, CONTIGUOUS, DIMENSION(:, :)     :: zt
-      COMPLEX(KIND=dp), POINTER, CONTIGUOUS, DIMENSION(:)     :: zw1, zw2
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: zmpi2
       COMPLEX(KIND=dp), ALLOCATABLE, &
-         DIMENSION(:, :, :, :)                        :: zmpi1
-      TYPE(fft_plan_type) :: fft_plan_bw3, fft_plan_bw3_last, fft_plan_fw3, fft_plan_fw3_last, &
-                             fft_plan_bw1, fft_plan_bw1_last, fft_plan_fw1, fft_plan_fw1_last, &
-                             fft_plan_bw2, fft_plan_bw2_last, fft_plan_fw2, fft_plan_fw2_last
+         DIMENSION(:, :, :, :)                           :: zmpi1
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
+         POINTER                                         :: zw1, zw2
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: zt
+      INTEGER :: final_chunk_size1, final_chunk_size2, final_chunk_size3, i1, i3, j, j2, J2stb, &
+         J2stf, j3, Jp2stb, Jp2stf, lot1, lot2, lot3, lzt, ma, mb, ncache, nfft
+      REAL(KIND=dp)                                      :: twopion
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cosinarr
+      TYPE(fft_plan_type) :: fft_plan_bw1, fft_plan_bw1_last, fft_plan_bw2, fft_plan_bw2_last, &
+         fft_plan_bw3, fft_plan_bw3_last, fft_plan_fw1, fft_plan_fw1_last, fft_plan_fw2, &
+         fft_plan_fw2_last, fft_plan_fw3, fft_plan_fw3_last
 
       IF (MOD(n1, 2) /= 0) CPABORT("Parallel convolution:ERROR:n1")
       IF (MOD(n2, 2) /= 0) CPABORT("Parallel convolution:ERROR:n2")
@@ -2014,11 +2012,11 @@ CONTAINS
 !>      GNU General Public License, see http://www.gnu.org/copyleft/gpl.txt .
 ! **************************************************************************************************
    PURE SUBROUTINE F_unfill_downcorn(md1, md3, lot, nfft, n3, zw, zf, scal, ehartreetmp)
-      INTEGER, INTENT(in)                                :: md1, md3, lot, nfft, n3
-      COMPLEX(KIND=dp), DIMENSION(lot, n3/2), INTENT(in) :: zw
-      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(inout)  :: zf
-      REAL(KIND=dp), INTENT(in)                          :: scal
-      REAL(KIND=dp), INTENT(out)                         :: ehartreetmp
+      INTEGER, INTENT(IN)                                :: md1, md3, lot, nfft, n3
+      COMPLEX(KIND=dp), DIMENSION(lot, n3/2), INTENT(IN) :: zw
+      REAL(KIND=dp), DIMENSION(md1, md3), INTENT(INOUT)  :: zf
+      REAL(KIND=dp), INTENT(IN)                          :: scal
+      REAL(KIND=dp), INTENT(OUT)                         :: ehartreetmp
 
       INTEGER                                            :: i1, i3
       REAL(KIND=dp)                                      :: pot1

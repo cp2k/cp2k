@@ -66,7 +66,7 @@ MODULE qs_tddfpt2_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_types'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
@@ -92,13 +92,13 @@ MODULE qs_tddfpt2_types
       !> matrix with 'evals_occ' on its diagonal
       TYPE(cp_fm_type), POINTER                          :: evals_occ_matrix => NULL()
       !> (non-corrected) occupied orbital energies
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals_occ
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals_occ
       !> (non-corrected) virtual orbital energies
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals_virt
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals_virt
       !> phase of occupied MOs; +1.0 -- positive, -1.0 -- negative;
       !> it is mainly needed to make the restart file transferable
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: phases_occ
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: phases_virt
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: phases_occ
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: phases_virt
       !> number of occupied orbitals
       INTEGER                                            :: nmo_occ = -1
       !> number of active occupied orbitals
@@ -227,13 +227,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_create_work_matrices(work_matrices, gs_mos, nstates, do_hfx, do_admm, &
                                           do_hfxlr, do_exck, do_sf, qs_env, sub_env)
-      TYPE(tddfpt_work_matrices), INTENT(out)            :: work_matrices
+      TYPE(tddfpt_work_matrices), INTENT(OUT)            :: work_matrices
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      INTEGER, INTENT(in)                                :: nstates
-      LOGICAL, INTENT(in)                                :: do_hfx, do_admm, do_hfxlr, do_exck, do_sf
+         INTENT(IN)                                      :: gs_mos
+      INTEGER, INTENT(IN)                                :: nstates
+      LOGICAL, INTENT(IN)                                :: do_hfx, do_admm, do_hfxlr, do_exck, do_sf
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_create_work_matrices'
 
@@ -564,7 +564,7 @@ CONTAINS
 !> \param admm_env ...
 ! **************************************************************************************************
    SUBROUTINE hfxsr_create_work_matrices(work_matrices, qs_env, admm_env)
-      TYPE(tddfpt_work_matrices), INTENT(inout)          :: work_matrices
+      TYPE(tddfpt_work_matrices), INTENT(INOUT)          :: work_matrices
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(admm_type), POINTER                           :: admm_env
 
@@ -643,12 +643,12 @@ CONTAINS
 !>    * 04.2019 created from full kernel version [JHU]
 ! **************************************************************************************************
    SUBROUTINE stda_create_work_matrices(work_matrices, gs_mos, nstates, qs_env, sub_env)
-      TYPE(tddfpt_work_matrices), INTENT(out)            :: work_matrices
+      TYPE(tddfpt_work_matrices), INTENT(OUT)            :: work_matrices
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      INTEGER, INTENT(in)                                :: nstates
+         INTENT(IN)                                      :: gs_mos
+      INTEGER, INTENT(IN)                                :: nstates
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'stda_create_work_matrices'
 
@@ -776,8 +776,8 @@ CONTAINS
 !>    * 02.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE tddfpt_release_work_matrices(work_matrices, sub_env)
-      TYPE(tddfpt_work_matrices), INTENT(inout)          :: work_matrices
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_work_matrices), INTENT(INOUT)          :: work_matrices
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_release_work_matrices'
 

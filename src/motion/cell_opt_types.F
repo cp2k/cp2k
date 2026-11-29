@@ -47,7 +47,7 @@ MODULE cell_opt_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cell_opt_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cell_opt_types'
    REAL(KIND=dp), PARAMETER, PRIVATE :: canonical_frame_warn_tol = 1.0E-6_dp
 
    PUBLIC :: cell_opt_env_type, &

@@ -22,7 +22,7 @@ MODULE paw_basis_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'paw_basis_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'paw_basis_types'
 
    PUBLIC :: get_paw_basis_info
 

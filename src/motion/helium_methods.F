@@ -90,7 +90,7 @@ MODULE helium_methods
    PRIVATE
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_methods'
 
    PUBLIC :: helium_create
    PUBLIC :: helium_init
@@ -114,9 +114,9 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(pint_env_type), INTENT(IN), OPTIONAL          :: solute
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_create'
 
-      CHARACTER(len=default_path_length)                 :: msg_str, potential_file_name
+      CHARACTER(LEN=default_path_length)                 :: msg_str, potential_file_name
       INTEGER                                            :: color_sub, handle, i, input_unit, isize, &
                                                             itmp, j, k, mepos, nlines, ntab, &
                                                             num_env, pdx
@@ -1057,7 +1057,7 @@ CONTAINS
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_init'
 
       INTEGER                                            :: handle, k
       LOGICAL                                            :: coords_presampled, explicit, presample
@@ -1484,7 +1484,7 @@ CONTAINS
    SUBROUTINE helium_coord_restore(helium_env)
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=default_string_length)               :: err_str, stmp
+      CHARACTER(LEN=default_string_length)               :: err_str, stmp
       INTEGER                                            :: actlen, i, k, msglen, num_env_restart, &
                                                             off, offset
       LOGICAL, DIMENSION(:, :, :), POINTER               :: m
@@ -1584,7 +1584,7 @@ CONTAINS
    SUBROUTINE helium_force_restore(helium_env)
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=default_string_length)               :: err_str, stmp
+      CHARACTER(LEN=default_string_length)               :: err_str, stmp
       INTEGER                                            :: actlen, k, msglen
       LOGICAL, DIMENSION(:, :), POINTER                  :: m
       REAL(KIND=dp), DIMENSION(:), POINTER               :: message
@@ -1674,7 +1674,7 @@ CONTAINS
    SUBROUTINE helium_perm_restore(helium_env)
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=default_string_length)               :: err_str, stmp
+      CHARACTER(LEN=default_string_length)               :: err_str, stmp
       INTEGER                                            :: actlen, i, ia, ic, k, msglen, &
                                                             num_env_restart, off, offset
       INTEGER, DIMENSION(:), POINTER                     :: message
@@ -1989,7 +1989,7 @@ CONTAINS
    SUBROUTINE helium_rng_restore(helium_env)
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=default_string_length)               :: err_str, stmp
+      CHARACTER(LEN=default_string_length)               :: err_str, stmp
       INTEGER                                            :: actlen, i, k, msglen, num_env_restart, &
                                                             off, offset
       LOGICAL                                            :: lbf
@@ -2087,7 +2087,7 @@ CONTAINS
 
       TYPE(helium_solvent_type), POINTER                 :: helium
 
-      CHARACTER(len=2*default_string_length)             :: err_str, stmp
+      CHARACTER(LEN=2*default_string_length)             :: err_str, stmp
       INTEGER                                            :: ii, ij
       LOGICAL                                            :: explicit
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -2221,8 +2221,8 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=default_string_length)               :: stmp1, stmp2
-      CHARACTER(len=max_line_length)                     :: err_str
+      CHARACTER(LEN=default_string_length)               :: stmp1, stmp2
+      CHARACTER(LEN=max_line_length)                     :: err_str
       INTEGER                                            :: ii, ij, itmp, k, msglen
       LOGICAL                                            :: explicit, ltmp
       LOGICAL, DIMENSION(:, :), POINTER                  :: m
@@ -2326,10 +2326,10 @@ CONTAINS
    FUNCTION helium_property_active(helium, prop) RESULT(is_active)
 
       TYPE(helium_solvent_type), POINTER                 :: helium
-      CHARACTER(len=*)                                   :: prop
+      CHARACTER(LEN=*)                                   :: prop
       LOGICAL                                            :: is_active
 
-      CHARACTER(len=default_string_length)               :: input_path
+      CHARACTER(LEN=default_string_length)               :: input_path
       INTEGER                                            :: print_level
       LOGICAL                                            :: explicit, is_on
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -2647,8 +2647,8 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=default_string_length)               :: stmp1, stmp2
-      CHARACTER(len=max_line_length)                     :: err_str
+      CHARACTER(LEN=default_string_length)               :: stmp1, stmp2
+      CHARACTER(LEN=max_line_length)                     :: err_str
       INTEGER                                            :: itmp, k, msglen
       LOGICAL                                            :: explicit, ltmp
       LOGICAL, DIMENSION(:, :, :, :), POINTER            :: m

@@ -43,11 +43,12 @@ MODULE qs_dispersion_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_utils'
 
    PUBLIC :: qs_dispersion_env_set, qs_write_dispersion, &
              qs_scaling_dftd3, qs_scaling_dftd3bj
-   PUBLIC :: cellhash, xc_functional_to_d_name, xc_functional_to_d4_name_int, xc_functional_detect_expanded
+   PUBLIC :: cellhash, xc_functional_to_d_name, xc_functional_to_d4_name_int, &
+             xc_functional_detect_expanded
 
 ! **************************************************************************************************
 CONTAINS
@@ -57,8 +58,8 @@ CONTAINS
 !> \param d_functional_name ...
 ! **************************************************************************************************
    SUBROUTINE xc_functional_to_d_name(xc_functional_name, d_functional_name)
-      CHARACTER(len=*), INTENT(IN)                       :: xc_functional_name
-      CHARACTER(len=*), INTENT(OUT)                      :: d_functional_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: xc_functional_name
+      CHARACTER(LEN=*), INTENT(OUT)                      :: d_functional_name
 
       IF (TRIM(ADJUSTL(xc_functional_name)) == "BP") THEN
          d_functional_name = "bp86"
@@ -76,7 +77,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xc_functional_to_d4_name_int(xc_functional_id, xc_functional_name)
       INTEGER, INTENT(IN)                                :: xc_functional_id
-      CHARACTER(len=*), INTENT(OUT)                      :: xc_functional_name
+      CHARACTER(LEN=*), INTENT(OUT)                      :: xc_functional_name
 
       SELECT CASE (xc_functional_id)
       CASE (xc_funct_pbe)
@@ -104,9 +105,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xc_functional_detect_expanded(xc_fun_section, xc_functional_name)
       TYPE(section_vals_type), POINTER                   :: xc_fun_section
-      CHARACTER(len=*), INTENT(OUT)                      :: xc_functional_name
+      CHARACTER(LEN=*), INTENT(OUT)                      :: xc_functional_name
 
-      CHARACTER(len=20), ALLOCATABLE                     :: sub_names(:)
+      CHARACTER(LEN=20), ALLOCATABLE                     :: sub_names(:)
       INTEGER                                            :: i, n_explicit
       LOGICAL :: has_becke88, has_lyp, has_mgga_c_r2scan, has_mgga_c_scan, has_mgga_x_r2scan, &
          has_mgga_x_scan, has_optx, has_p86c, has_pbe0_13, has_vwn, has_xalpha
@@ -175,7 +176,7 @@ CONTAINS
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(section_vals_type), POINTER                   :: xc_section
 
-      CHARACTER(len=default_string_length)               :: xc_functional_name
+      CHARACTER(LEN=default_string_length)               :: xc_functional_name
       INTEGER                                            :: xc_functional_id
       LOGICAL                                            :: exfun, explicit
       REAL(dp), POINTER                                  :: params(:), scal(:)
@@ -424,7 +425,7 @@ CONTAINS
    SUBROUTINE qs_write_dispersion(qs_env, dispersion_env, ounit)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
-      INTEGER, INTENT(in), OPTIONAL                      :: ounit
+      INTEGER, INTENT(IN), OPTIONAL                      :: ounit
 
       CHARACTER(LEN=2)                                   :: symbol
       INTEGER                                            :: i, ikind, nkind, output_unit
@@ -567,8 +568,8 @@ CONTAINS
 !> \param ref_functional ...
 ! **************************************************************************************************
    SUBROUTINE qs_scaling_dftd2(scaling, ref_functional)
-      REAL(KIND=dp), INTENT(inout)                       :: scaling
-      CHARACTER(LEN=default_string_length), INTENT(in)   :: ref_functional
+      REAL(KIND=dp), INTENT(INOUT)                       :: scaling
+      CHARACTER(LEN=default_string_length), INTENT(IN)   :: ref_functional
 
       CHARACTER(LEN=default_string_length)               :: functional
 
@@ -608,8 +609,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_scaling_dftd3(s6, sr6, s8, sr8, ref_functional)
 
-      REAL(KIND=dp), INTENT(inout)                       :: s6, sr6, s8, sr8
-      CHARACTER(LEN=default_string_length), INTENT(in)   :: ref_functional
+      REAL(KIND=dp), INTENT(INOUT)                       :: s6, sr6, s8, sr8
+      CHARACTER(LEN=default_string_length), INTENT(IN)   :: ref_functional
 
       CHARACTER(LEN=default_string_length)               :: functional
 
@@ -989,8 +990,8 @@ CONTAINS
 !> \param ref_functional ...
 ! **************************************************************************************************
    SUBROUTINE qs_scaling_dftd3bj(s6, a1, s8, a2, ref_functional)
-      REAL(KIND=dp), INTENT(inout)                       :: s6, a1, s8, a2
-      CHARACTER(LEN=default_string_length), INTENT(in)   :: ref_functional
+      REAL(KIND=dp), INTENT(INOUT)                       :: s6, a1, s8, a2
+      CHARACTER(LEN=default_string_length), INTENT(IN)   :: ref_functional
 
       CHARACTER(LEN=default_string_length)               :: functional
 

@@ -50,7 +50,7 @@ MODULE nnp_environment_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nnp_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nnp_environment_types'
 
    !> derived data types
    PUBLIC :: nnp_type
@@ -100,7 +100,7 @@ MODULE nnp_environment_types
       INTEGER, DIMENSION(:), ALLOCATABLE                  :: n_rad ! # radial symfnct for this element
       INTEGER, DIMENSION(:), ALLOCATABLE                  :: n_ang ! # angular symfnct for this element
       INTEGER                                             :: n_ele = -1 ! # elements
-      CHARACTER(len=2), ALLOCATABLE, DIMENSION(:)         :: ele ! elements(n_ele)
+      CHARACTER(LEN=2), ALLOCATABLE, DIMENSION(:)         :: ele ! elements(n_ele)
       INTEGER, ALLOCATABLE, DIMENSION(:)                  :: nuc_ele ! elements(n_ele)
       LOGICAL                                             :: scale_acsf = .FALSE.
       LOGICAL                                             :: scale_sigma_acsf = .FALSE.
@@ -141,7 +141,7 @@ MODULE nnp_environment_types
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)         :: coord
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)      :: myforce
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)      :: committee_forces, committee_stress
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:)                        :: atoms
       REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE         :: nnp_forces
       REAL(KIND=dp)                                       :: nnp_potential_energy = -1.0_dp
@@ -231,7 +231,7 @@ MODULE nnp_environment_types
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)            :: loc_max
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)            :: loc_av
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)            :: sigma
-      CHARACTER(len=2), ALLOCATABLE, DIMENSION(:)         :: ele
+      CHARACTER(LEN=2), ALLOCATABLE, DIMENSION(:)         :: ele
       INTEGER, ALLOCATABLE, DIMENSION(:)                  :: nuc_ele
       INTEGER                                             :: n_symfgrp = -1
       TYPE(nnp_symfgrp_type), DIMENSION(:), ALLOCATABLE   :: symfgrp
@@ -264,8 +264,8 @@ MODULE nnp_environment_types
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)            :: loc_max
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)            :: loc_av
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)            :: sigma
-      CHARACTER(len=2), ALLOCATABLE, DIMENSION(:)         :: ele1
-      CHARACTER(len=2), ALLOCATABLE, DIMENSION(:)         :: ele2
+      CHARACTER(LEN=2), ALLOCATABLE, DIMENSION(:)         :: ele1
+      CHARACTER(LEN=2), ALLOCATABLE, DIMENSION(:)         :: ele2
       INTEGER, ALLOCATABLE, DIMENSION(:)                  :: nuc_ele1
       INTEGER, ALLOCATABLE, DIMENSION(:)                  :: nuc_ele2
       INTEGER                                             :: n_symfgrp = -1

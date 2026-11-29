@@ -51,7 +51,7 @@ MODULE md_ener_types
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'md_ener_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'md_ener_types'
 
 CONTAINS
 

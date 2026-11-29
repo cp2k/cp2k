@@ -74,7 +74,7 @@ MODULE bse_bs_env_link
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_bs_env_link'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_bs_env_link'
 
    ! block size of the MO index p in the tensors: the AO and RI indices come in atomic blocks, the MO
    ! index has none. A block is the unit the tensor grid distributes and filters, so the size bounds

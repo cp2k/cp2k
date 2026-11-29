@@ -47,7 +47,7 @@ MODULE mp2_setup
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_setup'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_setup'
 
    PUBLIC :: read_mp2_section
 
@@ -62,7 +62,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(mp2_type), INTENT(INOUT)                      :: mp2_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_mp2_section'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_mp2_section'
 
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: string_pointer
@@ -495,7 +495,7 @@ CONTAINS
    SUBROUTINE check_method(method)
       INTEGER, INTENT(IN)                                :: method
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'check_method'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_method'
 
       INTEGER                                            :: handle
 

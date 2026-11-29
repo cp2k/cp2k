@@ -93,7 +93,7 @@ MODULE qs_tddfpt2_soc
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_soc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_soc'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
@@ -135,7 +135,7 @@ CONTAINS
    SUBROUTINE tddfpt_soc(qs_env, evals_a, evals_b, evects_a, evects_b, gs_mos)
 
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
-      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: evals_a, evals_b
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals_a, evals_b
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects_a, evects_b
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          POINTER                                         :: gs_mos
@@ -204,7 +204,7 @@ CONTAINS
    SUBROUTINE tddfpt_soc_rcs(qs_env, evals_sing, evals_trip, evects_sing, evects_trip, log_unit, gs_mos)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(kind=dp), DIMENSION(:), INTENT(IN), TARGET    :: evals_sing, evals_trip
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN), TARGET    :: evals_sing, evals_trip
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects_sing, evects_trip
       INTEGER                                            :: log_unit
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
@@ -212,7 +212,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tddfpt_soc_rcs'
 
-      CHARACTER(len=3)                                   :: mult
+      CHARACTER(LEN=3)                                   :: mult
       INTEGER                                            :: dipole_form, group, handle, iex, ii, &
                                                             isg, istate, itp, jj, nactive, nao, &
                                                             nex, npcols, nprows, nsg, ntot, ntp
@@ -225,7 +225,7 @@ CONTAINS
       REAL(dp)                                           :: eps_filter, soc_gst, sqrt2, unit_scale
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: diag, tmp_evals
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: img_tmp, real_tmp
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: gstp_block, mo_soc_x, mo_soc_y, mo_soc_z
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: gstp_block, mo_soc_x, mo_soc_y, mo_soc_z
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type)                                  :: evecs_cfm, hami_cfm
       TYPE(cp_fm_struct_type), POINTER                   :: full_struct, gstp_struct, prod_struct, &
@@ -1099,13 +1099,13 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects_a, evects_b
       INTEGER                                            :: dipole_form
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'inititialize_soc'
 
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:, :)                    :: grid_info
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: k_list
       INTEGER                                            :: handle, i, ikind, irep, ispin, nactive, &
                                                             nao, natom, nkind, nrep, nspins, &
@@ -1229,7 +1229,7 @@ CONTAINS
    SUBROUTINE init_atom_grid(soc_atom_env, grid_info, qs_env)
 
       TYPE(soc_atom_env_type)                            :: soc_atom_env
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:, :)                    :: grid_info
       TYPE(qs_environment_type)                          :: qs_env
 
@@ -1360,14 +1360,14 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_soc_package_type)                       :: dbcsr_soc_package
       TYPE(soc_env_type), TARGET                         :: soc_env
-      TYPE(cp_cfm_type), INTENT(in)                      :: soc_evecs_cfm
+      TYPE(cp_cfm_type), INTENT(IN)                      :: soc_evecs_cfm
       REAL(dp), INTENT(IN)                               :: eps_filter
       INTEGER                                            :: dipole_form
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          POINTER                                         :: gs_mos
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects_sing, evects_trip
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'soc_dipol'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'soc_dipol'
 
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: transdip
       INTEGER                                            :: handle, i, nosc, ntot
@@ -1481,7 +1481,7 @@ CONTAINS
          POINTER                                         :: gs_mos
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects_sing, evects_trip
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_rcs_amew_op'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_rcs_amew_op'
 
       INTEGER                                            :: dim_op, handle, i, isg, nactive, nao, &
                                                             nex, nsg, ntot, ntp

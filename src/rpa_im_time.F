@@ -70,7 +70,7 @@ MODULE rpa_im_time
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_im_time'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_im_time'
 
    INTEGER, PARAMETER, PUBLIC :: propagator_sector_occupied = 1
    INTEGER, PARAMETER, PUBLIC :: propagator_sector_virtual = 2

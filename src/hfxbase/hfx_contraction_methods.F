@@ -228,7 +228,7 @@ CONTAINS
                                      weight_a, weight_b, weight_c, weight_d, nsgfa, nsgfb, nsgfc, &
                                      primitives, buffer1, buffer2)
 
-            INTEGER, INTENT(IN) :: ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod
+            INTEGER, INTENT(IN)                                :: ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod
             #:else
             SUBROUTINE contract_${name}$(work, nl_a, nl_b, nl_c, nl_d, &
                                          angular_a, angular_b, angular_c, angular_d, &
@@ -378,15 +378,15 @@ CONTAINS
                INTEGER, INTENT(IN)         :: ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod, &
                                               n_a, n_b, n_c, n_d, nl_a, nl_b, nl_c, nl_d
                REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod), INTENT(IN) :: work
-               REAL(dp), DIMENSION(ncoa, nsoa), INTENT(IN)   :: angular_a
-               REAL(dp), DIMENSION(ncob, nsob), INTENT(IN)   :: angular_b
-               REAL(dp), DIMENSION(ncoc, nsoc), INTENT(IN)   :: angular_c
-               REAL(dp), DIMENSION(ncod, nsod), INTENT(IN)   :: angular_d
+               REAL(dp), DIMENSION(ncoa, nsoa), INTENT(IN)        :: angular_a
+               REAL(dp), DIMENSION(ncob, nsob), INTENT(IN)        :: angular_b
+               REAL(dp), DIMENSION(ncoc, nsoc), INTENT(IN)        :: angular_c
+               REAL(dp), DIMENSION(ncod, nsod), INTENT(IN)        :: angular_d
 
-               INTEGER, INTENT(IN) :: nsgfa, nsgfb, nsgfc
-               REAL(dp), INTENT(INOUT) :: primitives(nsgfa, nsgfb, nsgfc, *)
-               REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod)  :: buffer1, buffer2
-               REAL(dp), INTENT(IN) :: weight_a(nl_a), weight_b(nl_b), weight_c(nl_c), weight_d(nl_d)
+               INTEGER, INTENT(IN)                                :: nsgfa, nsgfb, nsgfc
+               REAL(dp), INTENT(INOUT)                            :: primitives(nsgfa, nsgfb, nsgfc, *)
+               REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod)           :: buffer1, buffer2
+               REAL(dp), INTENT(IN)                               :: weight_a(nl_a), weight_b(nl_b), weight_c(nl_c), weight_d(nl_d)
 
 #if !defined(__LIBINT)
                MARK_USED(ncoa)

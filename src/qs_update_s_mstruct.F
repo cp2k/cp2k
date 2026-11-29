@@ -58,7 +58,7 @@ MODULE qs_update_s_mstruct
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_update_s_mstruct'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_update_s_mstruct'
 
    PUBLIC :: qs_env_update_s_mstruct
 
@@ -79,7 +79,7 @@ CONTAINS
    SUBROUTINE qs_env_update_s_mstruct(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_env_update_s_mstruct'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_env_update_s_mstruct'
 
       INTEGER                                            :: handle, nk
       LOGICAL                                            :: do_ppl
@@ -191,7 +191,7 @@ CONTAINS
    SUBROUTINE qs_create_task_list(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_create_task_list'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_create_task_list'
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: handle, isub
@@ -304,9 +304,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_env_rebuild_rho(qs_env, rebuild_ao, rebuild_grids)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: rebuild_ao, rebuild_grids
+      LOGICAL, INTENT(IN), OPTIONAL                      :: rebuild_ao, rebuild_grids
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_env_rebuild_rho'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_env_rebuild_rho'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: do_admm, gapw_xc

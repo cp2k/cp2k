@@ -121,7 +121,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION active_space_mixing_label(active_space_env) RESULT(label)
       TYPE(active_space_type), POINTER                   :: active_space_env
-      CHARACTER(len=15)                                  :: label
+      CHARACTER(LEN=15)                                  :: label
 
       SELECT CASE (active_space_env%as_mixing_method)
       CASE (direct_mixing_nr)

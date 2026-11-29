@@ -93,7 +93,7 @@ MODULE rt_bse
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse'
 
    #:include "rt_bse_macros.fypp"
 
@@ -132,11 +132,11 @@ CONTAINS
    SUBROUTINE run_propagation_bse(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'run_propagation_bse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_bse'
 
       INTEGER                                            :: handle, i, j, k
       LOGICAL                                            :: converged
-      REAL(kind=dp)                                      :: a_metric_1, a_metric_2, enum_im, &
+      REAL(KIND=dp)                                      :: a_metric_1, a_metric_2, enum_im, &
                                                             enum_re, idempotence_dev, metric
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -255,7 +255,7 @@ CONTAINS
    SUBROUTINE initialize_rtbse_env(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_rtbse_env'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_rtbse_env'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -284,10 +284,10 @@ CONTAINS
    SUBROUTINE initialize_moments(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_moments'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_moments'
 
       INTEGER                                            :: handle, i, k
-      REAL(kind=dp), DIMENSION(3)                        :: rpoint
+      REAL(KIND=dp), DIMENSION(3)                        :: rpoint
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments_dbcsr_p
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
@@ -350,10 +350,10 @@ CONTAINS
    SUBROUTINE initialize_density_matrix(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_density_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_density_matrix'
 
       INTEGER                                            :: handle, i
-      REAL(kind=dp), DIMENSION(:), POINTER               :: occupations
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: occupations
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
@@ -398,7 +398,7 @@ CONTAINS
    SUBROUTINE initialize_singleparticle_hamiltonian(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_singleparticle_hamiltonian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_singleparticle_hamiltonian'
 
       INTEGER                                            :: handle, i
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -447,7 +447,7 @@ CONTAINS
    SUBROUTINE initialize_hartree_potential(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_hartree_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_hartree_potential'
 
       INTEGER                                            :: handle, i
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -467,8 +467,8 @@ CONTAINS
          CALL cp_fm_scale(rtbse_env%spin_degeneracy, rtbse_env%hartree_curr(i))
          ! Subtract the reference from the reference Hamiltonian
          CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr(i), mtarget=rtbse_env%ham_workspace(1))
-         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                   CMPLX(-1.0, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_reference(i), &
+                                   CMPLX(-1.0, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
       END DO
       ! ****** END HARTREE POTENTIAL REFERENCE CALCULATION
 
@@ -484,7 +484,7 @@ CONTAINS
    SUBROUTINE initialize_cohsex_selfenergy(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_cohsex_selfenergy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_cohsex_selfenergy'
 
       INTEGER                                            :: handle, i
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -512,8 +512,8 @@ CONTAINS
             CALL get_sigma(rtbse_env, rtbse_env%sigma_COH(i), -0.5_dp, rtbse_env%S_inv_fm)
             ! Copy and subtract from the complex reference hamiltonian
             CALL cp_fm_to_cfm(msourcer=rtbse_env%sigma_COH(i), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_reference(i), &
+                                      CMPLX(-1.0, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
          END IF
          ! Calculate exchange part - TODO : should this be applied for different spins? - TEST with O2 HF propagation?
          ! So far only closed shell tested
@@ -521,8 +521,8 @@ CONTAINS
          ! For KS reference this is the time-dependent Fock exchange (w_dbcsr = v only).
          CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX(i), -1.0_dp, rtbse_env%rho_orig(i))
          ! Subtract from the complex reference Hamiltonian
-         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                   CMPLX(-1.0, 0.0, kind=dp), rtbse_env%sigma_SEX(i))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_reference(i), &
+                                   CMPLX(-1.0, 0.0, KIND=dp), rtbse_env%sigma_SEX(i))
       END DO
       ! ****** END COHSEX REFERENCE CALCULATION
 
@@ -537,11 +537,11 @@ CONTAINS
    SUBROUTINE apply_delta_pulse(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_delta_pulse'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_delta_pulse'
 
       INTEGER                                            :: handle, i, k
-      REAL(kind=dp)                                      :: intensity, metric
-      REAL(kind=dp), DIMENSION(3)                        :: kvec
+      REAL(KIND=dp)                                      :: intensity, metric
+      REAL(KIND=dp), DIMENSION(3)                        :: kvec
 
       CALL timeset(routineN, handle)
 
@@ -577,7 +577,7 @@ CONTAINS
          DO i = 1, rtbse_env%n_spin
             CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace(1), mtarget=rtbse_env%ham_effective(i))
             CALL cp_cfm_gexp(rtbse_env%ham_effective(i), rtbse_env%S_cfm, rtbse_env%ham_workspace(i), &
-                             CMPLX(0.0, intensity, kind=dp), rtbse_env%rho_workspace)
+                             CMPLX(0.0, intensity, KIND=dp), rtbse_env%rho_workspace)
          END DO
       END IF
       ! Propagate the density by the effect of the delta pulse
@@ -604,11 +604,11 @@ CONTAINS
          POINTER                                         :: rho_new, rho_old
       INTEGER, INTENT(IN)                                :: nspin
       TYPE(cp_cfm_type), OPTIONAL, POINTER               :: workspace_opt
-      REAL(kind=dp)                                      :: metric
+      REAL(KIND=dp)                                      :: metric
 
-      COMPLEX(kind=dp)                                   :: scale_factor
+      COMPLEX(KIND=dp)                                   :: scale_factor
       INTEGER                                            :: j
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: partial_metric
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: partial_metric
       TYPE(cp_cfm_type)                                  :: workspace
 
       ALLOCATE (partial_metric(nspin))
@@ -649,9 +649,9 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: real_fm
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: imag_fm
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: workspace
-      REAL(kind=dp), INTENT(OUT)                         :: metric
+      REAL(KIND=dp), INTENT(OUT)                         :: metric
 
-      COMPLEX(kind=dp)                                   :: complex_one
+      COMPLEX(KIND=dp)                                   :: complex_one
 
       ! Get the complex and complex conjugate matrix
       IF (PRESENT(imag_fm)) THEN
@@ -661,7 +661,7 @@ CONTAINS
       END IF
       CALL cp_cfm_transpose(workspace(1), "C", workspace(2))
       ! Subtract these, and get the metric
-      complex_one = CMPLX(1.0, 0.0, kind=dp)
+      complex_one = CMPLX(1.0, 0.0, KIND=dp)
       CALL cp_cfm_scale_and_add(complex_one, workspace(1), -complex_one, workspace(2))
       metric = cp_cfm_norm(workspace(1), "M")
    END SUBROUTINE antiherm_metric
@@ -680,7 +680,7 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: ham, ham_exp
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ham_to_exp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ham_to_exp'
 
       INTEGER                                            :: handle, j
 
@@ -695,12 +695,12 @@ CONTAINS
 
             ! The evolution of density matrix is derived from the right multiplying term
             ! Imaginary part of the exponent = -real part of the matrix
-            CALL cp_cfm_scale(CMPLX(0.0, -rtbse_env%sim_dt/2, kind=dp), rtbse_env%rho_workspace(1))
+            CALL cp_cfm_scale(CMPLX(0.0, -rtbse_env%sim_dt/2, KIND=dp), rtbse_env%rho_workspace(1))
             ! In BCH, exponential is not calculated explicitly, but the propagation is solved in series
             CALL cp_cfm_to_cfm(rtbse_env%rho_workspace(1), ham_exp(j))
          ELSE IF (rtbse_env%mat_exp_method == do_exact) THEN
             CALL cp_cfm_gexp(ham(j), rtbse_env%S_cfm, ham_exp(j), &
-                             CMPLX(0.0, -rtbse_env%sim_dt/2, kind=dp), rtbse_env%rho_workspace)
+                             CMPLX(0.0, -rtbse_env%sim_dt/2, KIND=dp), rtbse_env%rho_workspace)
          ELSE
             CPABORT("Only BCH and Taylor matrix exponentiation implemented")
          END IF
@@ -717,7 +717,7 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_effective_ham'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'update_effective_ham'
 
       INTEGER                                            :: handle, j, k, nspin
 
@@ -740,34 +740,34 @@ CONTAINS
          DO k = 1, 3
             ! Minus sign due to charge of electrons
             CALL cp_fm_to_cfm(msourcer=rtbse_env%moments_field(k, 1), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_effective(j), &
-                                      CMPLX(rtbse_env%field(k), 0.0, kind=dp), rtbse_env%ham_workspace(1))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
+                                      CMPLX(rtbse_env%field(k), 0.0, KIND=dp), rtbse_env%ham_workspace(1))
          END DO
          IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
             ! Add the COH part - so far static but can be dynamic in principle through the W updates
             CALL get_sigma(rtbse_env, rtbse_env%sigma_COH(j), -0.5_dp, rtbse_env%S_inv_fm)
             CALL cp_fm_to_cfm(msourcer=rtbse_env%sigma_COH(j), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_effective(j), &
-                                      CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
+                                      CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
          END IF
          ! Calculate the (S)EX part - based on provided rho
          ! iGW = - rho W
          CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX(j), -1.0_dp, rho(j))
-         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_effective(j), &
-                                   CMPLX(1.0, 0.0, kind=dp), rtbse_env%sigma_SEX(j))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
+                                   CMPLX(1.0, 0.0, KIND=dp), rtbse_env%sigma_SEX(j))
          ! Calculate Hartree potential
          ! Hartree potential is scaled by number of electrons in each MO - spin degeneracy
          CALL get_hartree(rtbse_env, rho(j), &
                           rtbse_env%hartree_curr(j))
          CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr(j), mtarget=rtbse_env%ham_workspace(1))
-         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_effective(j), &
-                                   CMPLX(rtbse_env%spin_degeneracy, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
+                                   CMPLX(rtbse_env%spin_degeneracy, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
          ! Enforce hermiticity of the effective Hamiltonian
          ! Important components without forced Hermiticity - moments matrix, sigma matrices, Hartree matrix
          ! single particle Ham
          CALL cp_cfm_transpose(rtbse_env%ham_effective(j), 'C', rtbse_env%ham_workspace(1))
-         CALL cp_cfm_scale_and_add(CMPLX(0.5, 0.0, kind=dp), rtbse_env%ham_effective(j), &
-                                   CMPLX(0.5, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+         CALL cp_cfm_scale_and_add(CMPLX(0.5, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
+                                   CMPLX(0.5, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
       END DO
       CALL timestop(handle)
    END SUBROUTINE update_effective_ham
@@ -787,9 +787,9 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_start, rho_mid, rho_end
       LOGICAL                                            :: converged
       INTEGER                                            :: k
-      REAL(kind=dp)                                      :: metric
+      REAL(KIND=dp)                                      :: metric
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'etrs_scf_loop'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'etrs_scf_loop'
 
       INTEGER                                            :: handle, j
 
@@ -861,16 +861,16 @@ CONTAINS
       ! effect of e^(-X) is calculated - provide the X on the left hand side
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: propagator_matrix, target_matrix, &
                                                             result_matrix, workspace
-      REAL(kind=dp), OPTIONAL                            :: threshold_opt
+      REAL(KIND=dp), OPTIONAL                            :: threshold_opt
       INTEGER, OPTIONAL                                  :: max_iter_opt
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'bch_propagate'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'bch_propagate'
 
-      CHARACTER(len=77)                                  :: error
+      CHARACTER(LEN=77)                                  :: error
       INTEGER                                            :: handle, i, k, max_iter, n_ao, n_spin, &
                                                             w_stride
       LOGICAL                                            :: converged
-      REAL(kind=dp)                                      :: metric, prefactor, threshold
+      REAL(KIND=dp)                                      :: metric, prefactor, threshold
 
 ! Matrix Y to be propagated into matrix Y'
 ! Matrix Y' is stored here on exit
@@ -906,17 +906,17 @@ CONTAINS
       ! Start the BCH iterations
       ! So far, no spin mixing terms
       DO k = 1, max_iter
-         prefactor = 1.0_dp/REAL(k, kind=dp)
+         prefactor = 1.0_dp/REAL(k, KIND=dp)
          DO i = 1, n_spin
             CALL parallel_gemm("N", "N", n_ao, n_ao, n_ao, &
-                               CMPLX(prefactor, 0.0, kind=dp), propagator_matrix(i), workspace(i), &
-                               CMPLX(0.0, 0.0, kind=dp), workspace(i + w_stride))
+                               CMPLX(prefactor, 0.0, KIND=dp), propagator_matrix(i), workspace(i), &
+                               CMPLX(0.0, 0.0, KIND=dp), workspace(i + w_stride))
             CALL parallel_gemm("N", "C", n_ao, n_ao, n_ao, &
-                               CMPLX(prefactor, 0.0, kind=dp), workspace(i), propagator_matrix(i), &
-                               CMPLX(1.0, 0.0, kind=dp), workspace(i + w_stride))
+                               CMPLX(prefactor, 0.0, KIND=dp), workspace(i), propagator_matrix(i), &
+                               CMPLX(1.0, 0.0, KIND=dp), workspace(i + w_stride))
             ! Add to the result
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), result_matrix(i), &
-                                      CMPLX(1.0, 0.0, kind=dp), workspace(i + w_stride))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), result_matrix(i), &
+                                      CMPLX(1.0, 0.0, KIND=dp), workspace(i + w_stride))
          END DO
          metric = rho_metric(workspace(w_stride + 1:), workspace(1:w_stride), n_spin)
          IF (metric <= threshold) THEN
@@ -949,7 +949,7 @@ CONTAINS
       TYPE(rtbse_env_type)                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: exponential, rho_old, rho_new
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'propagate_density'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'propagate_density'
 
       INTEGER                                            :: handle, j
 
@@ -959,12 +959,12 @@ CONTAINS
          DO j = 1, rtbse_env%n_spin
             ! rho * (exp^dagger)
             CALL parallel_gemm("N", "C", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                               CMPLX(1.0, 0.0, kind=dp), rho_old(j), exponential(j), &
-                               CMPLX(0.0, 0.0, kind=dp), rtbse_env%rho_workspace(1))
+                               CMPLX(1.0, 0.0, KIND=dp), rho_old(j), exponential(j), &
+                               CMPLX(0.0, 0.0, KIND=dp), rtbse_env%rho_workspace(1))
             ! exp * rho * (exp^dagger)
             CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                               CMPLX(1.0, 0.0, kind=dp), exponential(j), rtbse_env%rho_workspace(1), &
-                               CMPLX(0.0, 0.0, kind=dp), rho_new(j))
+                               CMPLX(1.0, 0.0, KIND=dp), exponential(j), rtbse_env%rho_workspace(1), &
+                               CMPLX(0.0, 0.0, KIND=dp), rho_new(j))
          END DO
       ELSE IF (rtbse_env%mat_exp_method == do_bch) THEN
          ! Same number of iterations as ETRS
@@ -988,9 +988,9 @@ CONTAINS
    SUBROUTINE get_electron_number(rtbse_env, rho, electron_n_re, electron_n_im)
       TYPE(rtbse_env_type)                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
-      REAL(kind=dp), INTENT(OUT)                         :: electron_n_re, electron_n_im
+      REAL(KIND=dp), INTENT(OUT)                         :: electron_n_re, electron_n_im
 
-      COMPLEX(kind=dp)                                   :: electron_n_buffer
+      COMPLEX(KIND=dp)                                   :: electron_n_buffer
       INTEGER                                            :: j
 
       electron_n_re = 0.0_dp
@@ -998,8 +998,8 @@ CONTAINS
       CALL cp_fm_to_cfm(msourcer=rtbse_env%S_fm, mtarget=rtbse_env%rho_workspace(1))
       DO j = 1, rtbse_env%n_spin
          CALL cp_cfm_trace(rtbse_env%rho_workspace(1), rho(j), electron_n_buffer)
-         electron_n_re = electron_n_re + REAL(electron_n_buffer, kind=dp)
-         electron_n_im = electron_n_im + REAL(AIMAG(electron_n_buffer), kind=dp)
+         electron_n_re = electron_n_re + REAL(electron_n_buffer, KIND=dp)
+         electron_n_im = electron_n_im + REAL(AIMAG(electron_n_buffer), KIND=dp)
       END DO
       ! Scale by spin degeneracy
       electron_n_re = electron_n_re*rtbse_env%spin_degeneracy
@@ -1015,11 +1015,11 @@ CONTAINS
    SUBROUTINE get_idempotence_deviation(rtbse_env, rho, deviation_metric)
       TYPE(rtbse_env_type)                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
-      REAL(kind=dp), INTENT(OUT)                         :: deviation_metric
+      REAL(KIND=dp), INTENT(OUT)                         :: deviation_metric
 
-      COMPLEX(kind=dp)                                   :: buffer_1, buffer_2
+      COMPLEX(KIND=dp)                                   :: buffer_1, buffer_2
       INTEGER                                            :: j
-      REAL(kind=dp)                                      :: buffer_dev
+      REAL(KIND=dp)                                      :: buffer_dev
 
       deviation_metric = 0.0_dp
       buffer_dev = 0.0_dp
@@ -1027,7 +1027,7 @@ CONTAINS
       CALL cp_fm_to_cfm(msourcer=rtbse_env%S_fm, mtarget=rtbse_env%rho_workspace(1))
       DO j = 1, rtbse_env%n_spin
          CALL cp_cfm_trace(rtbse_env%rho_workspace(1), rho(j), buffer_1)
-         buffer_dev = buffer_dev + REAL(ABS(buffer_1)*ABS(buffer_1), kind=dp)
+         buffer_dev = buffer_dev + REAL(ABS(buffer_1)*ABS(buffer_1), KIND=dp)
       END DO
       ! Now, determine Tr(S * rho_re * S * rho_re) - Tr(S * rho_im * S * rho_im) + 2i Tr(S * rho_re * S * rho_im)
       DO j = 1, rtbse_env%n_spin
@@ -1037,11 +1037,11 @@ CONTAINS
                               0.0_dp, rtbse_env%rho_workspace(2))
          ! rho * S * rho
          CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                            CMPLX(1.0, 0.0, kind=dp), rho(j), rtbse_env%rho_workspace(2), &
-                            CMPLX(0.0, 0.0, kind=dp), rtbse_env%rho_workspace(3))
+                            CMPLX(1.0, 0.0, KIND=dp), rho(j), rtbse_env%rho_workspace(2), &
+                            CMPLX(0.0, 0.0, KIND=dp), rtbse_env%rho_workspace(3))
          ! Tr (S * rho * S * rho)
          CALL cp_cfm_trace(rtbse_env%rho_workspace(1), rtbse_env%rho_workspace(3), buffer_2)
-         deviation_metric = deviation_metric + REAL(ABS(buffer_2)*ABS(buffer_2), kind=dp)
+         deviation_metric = deviation_metric + REAL(ABS(buffer_2)*ABS(buffer_2), KIND=dp)
       END DO
       deviation_metric = SQRT(deviation_metric) - SQRT(buffer_dev)
    END SUBROUTINE get_idempotence_deviation
@@ -1062,12 +1062,12 @@ CONTAINS
                                 grid_diag_re_accum, grid_diag_im_accum)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type)                                  :: sigma_cfm
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
       TYPE(cp_cfm_type), INTENT(IN)                      :: greens_cfm
-      REAL(kind=dp), INTENT(INOUT), OPTIONAL             :: grid_diag_re_accum(:), &
+      REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: grid_diag_re_accum(:), &
                                                             grid_diag_im_accum(:)
 
-      REAL(kind=dp)                                      :: prefactor
+      REAL(KIND=dp)                                      :: prefactor
 
 ! resulting self energy
 ! matrix to contract with RI_W
@@ -1096,8 +1096,8 @@ CONTAINS
       CALL get_sigma(rtbse_env, rtbse_env%real_workspace(2), prefactor, rtbse_env%real_workspace(1))
       CALL cp_fm_to_cfm(msourcei=rtbse_env%real_workspace(2), mtarget=sigma_cfm)
       ! Add the real part
-      CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), sigma_cfm, &
-                                CMPLX(1.0, 0.0, kind=dp), rtbse_env%sigma_complex_workspace(1))
+      CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), sigma_cfm, &
+                                CMPLX(1.0, 0.0, KIND=dp), rtbse_env%sigma_complex_workspace(1))
 
    END SUBROUTINE get_sigma_complex
 ! **************************************************************************************************
@@ -1113,10 +1113,10 @@ CONTAINS
    SUBROUTINE get_sigma_real(rtbse_env, sigma_fm, prefactor_opt, greens_fm)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type)                                   :: sigma_fm
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
       TYPE(cp_fm_type), INTENT(IN)                       :: greens_fm
 
-      REAL(kind=dp)                                      :: prefactor
+      REAL(KIND=dp)                                      :: prefactor
       TYPE(dbcsr_type)                                   :: greens_dbcsr_scratch
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
@@ -1153,10 +1153,10 @@ CONTAINS
    SUBROUTINE get_sigma_dbcsr(rtbse_env, sigma_fm, prefactor_opt, greens_dbcsr)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type)                                   :: sigma_fm
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
       TYPE(dbcsr_type)                                   :: greens_dbcsr
 
-      REAL(kind=dp)                                      :: prefactor
+      REAL(KIND=dp)                                      :: prefactor
 
 ! resulting self energy
 
@@ -1186,15 +1186,15 @@ CONTAINS
    SUBROUTINE get_sigma_noenv(sigma_fm, prefactor_opt, greens_dbcsr, screened_dbt, &
                               int_3c_dbt, work_dbt_3c_1, work_dbt_3c_2, work_dbt_2c)
       TYPE(cp_fm_type)                                   :: sigma_fm
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
       TYPE(dbcsr_type)                                   :: greens_dbcsr
       TYPE(dbt_type)                                     :: screened_dbt, int_3c_dbt, work_dbt_3c_1, &
                                                             work_dbt_3c_2, work_dbt_2c
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sigma_noenv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_sigma_noenv'
 
       INTEGER                                            :: handle
-      REAL(kind=dp)                                      :: prefactor
+      REAL(KIND=dp)                                      :: prefactor
       TYPE(dbcsr_type)                                   :: sigma_dbcsr
 
 ! the timer keeps the interface name get_sigma, under which timing reports list this work
@@ -1377,22 +1377,22 @@ CONTAINS
    SUBROUTINE get_hartree_noenv(v_fm, rho_fm, int_3c, v_dbcsr, n_RI, sizes_RI, para_env, rho_dbcsr, v_ao_dbcsr)
       TYPE(cp_fm_type)                                   :: v_fm
       TYPE(cp_cfm_type), INTENT(IN)                      :: rho_fm
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: int_3c
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: int_3c
       TYPE(dbcsr_type)                                   :: v_dbcsr
       INTEGER                                            :: n_RI
       INTEGER, DIMENSION(:)                              :: sizes_RI
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_type)                                   :: rho_dbcsr, v_ao_dbcsr
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hartree_noenv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_hartree_noenv'
 
       INTEGER :: col_offset, col_size, handle, i, i_n_RI, ind_1, ind_2, ind_i, j, j_blk, j_n_AO, &
          j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
          ri_offset, row_offset, row_size
       INTEGER, DIMENSION(:), POINTER                     :: local_blk_cols, local_blk_rows
       LOGICAL                                            :: found
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: Pvector, Qvector
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block_matrix
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Pvector, Qvector
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block_matrix
       TYPE(dbcsr_iterator_type)                          :: iterator_matrix
 
 ! the timer keeps the interface name get_hartree, under which timing reports list this work
@@ -1535,16 +1535,16 @@ CONTAINS
       ! TODO : Do interface for real matrices
       TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix, bmatrix
       TYPE(cp_cfm_type)                                  :: exponential
-      COMPLEX(kind=dp), INTENT(IN), OPTIONAL             :: eig_scale_opt
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: eig_scale_opt
       TYPE(cp_cfm_type), DIMENSION(:), OPTIONAL, POINTER :: work_opt
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cfm_gexp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_gexp'
 
-      COMPLEX(kind=dp)                                   :: eig_scale
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: expvalues
+      COMPLEX(KIND=dp)                                   :: eig_scale
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: expvalues
       INTEGER                                            :: handle, i, nrow
       LOGICAL                                            :: deallocate_work
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: work
 
       CALL timeset(routineN, handle)
@@ -1553,7 +1553,7 @@ CONTAINS
       IF (PRESENT(eig_scale_opt)) THEN
          eig_scale = eig_scale_opt
       ELSE
-         eig_scale = CMPLX(1.0, 0.0, kind=dp)
+         eig_scale = CMPLX(1.0, 0.0, KIND=dp)
       END IF
 
       NULLIFY (work)
@@ -1594,12 +1594,12 @@ CONTAINS
       ! Carry out the remaining operations
       ! X * exp(E) * X^C
       CALL parallel_gemm("N", "C", nrow, nrow, nrow, &
-                         CMPLX(1.0, 0.0, kind=dp), work(1), work(3), &
-                         CMPLX(0.0, 0.0, kind=dp), work(2))
+                         CMPLX(1.0, 0.0, KIND=dp), work(1), work(3), &
+                         CMPLX(0.0, 0.0, KIND=dp), work(2))
       ! X * exp(E) * X^C * B
       CALL parallel_gemm("N", "N", nrow, nrow, nrow, &
-                         CMPLX(1.0, 0.0, kind=dp), work(2), bmatrix, &
-                         CMPLX(0.0, 0.0, kind=dp), exponential)
+                         CMPLX(1.0, 0.0, KIND=dp), work(2), bmatrix, &
+                         CMPLX(0.0, 0.0, KIND=dp), exponential)
 
       ! Deallocate work storage if necessary
       IF (deallocate_work) THEN

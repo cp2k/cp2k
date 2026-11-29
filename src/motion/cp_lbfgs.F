@@ -32,7 +32,7 @@ MODULE cp_lbfgs
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_lbfgs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_lbfgs'
 
    PUBLIC :: setulb
 
@@ -186,12 +186,12 @@ CONTAINS
    SUBROUTINE setulb(n, m, x, lower_bound, upper_bound, nbd, f, g, factr, pgtol, wa, iwa, &
                      task, iprint, csave, lsave, isave, dsave, trust_radius, spgr, iwunit)
 
-      INTEGER, INTENT(in)                                :: n, m
-      REAL(KIND=dp), INTENT(inout)                       :: x(n)
+      INTEGER, INTENT(IN)                                :: n, m
+      REAL(KIND=dp), INTENT(INOUT)                       :: x(n)
       REAL(KIND=dp)                                      :: lower_bound(n), upper_bound(n)
       INTEGER                                            :: nbd(n)
       REAL(KIND=dp)                                      :: f, g(n)
-      REAL(KIND=dp), INTENT(in)                          :: factr, pgtol
+      REAL(KIND=dp), INTENT(IN)                          :: factr, pgtol
       REAL(KIND=dp)                                      :: wa(2*m*n + 5*n + 11*m*m + 8*m)
       INTEGER                                            :: iwa(3*n)
       CHARACTER(LEN=60)                                  :: task
@@ -200,7 +200,7 @@ CONTAINS
       LOGICAL                                            :: lsave(4)
       INTEGER                                            :: isave(44)
       REAL(KIND=dp)                                      :: dsave(29)
-      REAL(KIND=dp), INTENT(in)                          :: trust_radius
+      REAL(KIND=dp), INTENT(IN)                          :: trust_radius
       TYPE(spgr_type), OPTIONAL, POINTER                 :: spgr
       INTEGER, OPTIONAL                                  :: iwunit
 
@@ -402,9 +402,9 @@ CONTAINS
                      sy, ss, wt, wn, snd, z, r, d, t, xp, wa, &
                      index, iwhere, indx2, task, &
                      iprint, csave, lsave, isave, dsave, spgr, iwunit)
-      INTEGER, INTENT(in)                                :: n, m
-      REAL(KIND=dp), INTENT(inout)                       :: x(n)
-      REAL(KIND=dp), INTENT(in)                          :: lower_bound(n), upper_bound(n)
+      INTEGER, INTENT(IN)                                :: n, m
+      REAL(KIND=dp), INTENT(INOUT)                       :: x(n)
+      REAL(KIND=dp), INTENT(IN)                          :: lower_bound(n), upper_bound(n)
       INTEGER                                            :: nbd(n)
       REAL(KIND=dp) :: f, g(n), factr, pgtol, ws(n, m), wy(n, m), sy(m, m), ss(m, m), wt(m, m), &
          wn(2*m, 2*m), snd(2*m, 2*m), z(n), r(n), d(n), t(n), xp(n), wa(8*m)
@@ -1037,11 +1037,11 @@ CONTAINS
    SUBROUTINE active(n, lower_bound, upper_bound, nbd, x, iwhere, iprint, &
                      x_projected, constrained, boxed, iwunit)
 
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(in)                          :: lower_bound(n), upper_bound(n)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(IN)                          :: lower_bound(n), upper_bound(n)
       INTEGER                                            :: nbd(n)
       REAL(KIND=dp)                                      :: x(n)
-      INTEGER, INTENT(out)                               :: iwhere(n)
+      INTEGER, INTENT(OUT)                               :: iwhere(n)
       INTEGER                                            :: iprint
       LOGICAL                                            :: x_projected, constrained, boxed
       INTEGER, OPTIONAL                                  :: iwunit
@@ -1145,9 +1145,9 @@ CONTAINS
       INTEGER                                            :: m
       REAL(KIND=dp)                                      :: sy(m, m), wt(m, m)
       INTEGER                                            :: col
-      REAL(KIND=dp), INTENT(in)                          :: v(2*col)
-      REAL(KIND=dp), INTENT(out)                         :: p(2*col)
-      INTEGER, INTENT(out)                               :: info
+      REAL(KIND=dp), INTENT(IN)                          :: v(2*col)
+      REAL(KIND=dp), INTENT(OUT)                         :: p(2*col)
+      INTEGER, INTENT(OUT)                               :: info
 
       INTEGER                                            :: i, i2, k
       REAL(KIND=dp)                                      :: sum
@@ -1284,22 +1284,22 @@ CONTAINS
    SUBROUTINE cauchy(n, x, lower_bound, upper_bound, nbd, g, iorder, iwhere, t, d, xcp, &
                      m, wy, ws, sy, wt, theta, col, head, p, c, wbp, &
                      v, nseg, iprint, g_inf_norm, info, epsmch, iwunit)
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(in)                          :: x(n), lower_bound(n), upper_bound(n)
-      INTEGER, INTENT(in)                                :: nbd(n)
-      REAL(KIND=dp), INTENT(in)                          :: g(n)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(IN)                          :: x(n), lower_bound(n), upper_bound(n)
+      INTEGER, INTENT(IN)                                :: nbd(n)
+      REAL(KIND=dp), INTENT(IN)                          :: g(n)
       INTEGER                                            :: iorder(n)
-      INTEGER, INTENT(inout)                             :: iwhere(n)
+      INTEGER, INTENT(INOUT)                             :: iwhere(n)
       REAL(KIND=dp)                                      :: t(n), d(n), xcp(n)
-      INTEGER, INTENT(in)                                :: m
-      REAL(KIND=dp), INTENT(in)                          :: sy(m, m), wt(m, m), theta
-      INTEGER, INTENT(in)                                :: col
-      REAL(KIND=dp), INTENT(in)                          :: ws(n, col), wy(n, col)
-      INTEGER, INTENT(in)                                :: head
+      INTEGER, INTENT(IN)                                :: m
+      REAL(KIND=dp), INTENT(IN)                          :: sy(m, m), wt(m, m), theta
+      INTEGER, INTENT(IN)                                :: col
+      REAL(KIND=dp), INTENT(IN)                          :: ws(n, col), wy(n, col)
+      INTEGER, INTENT(IN)                                :: head
       REAL(KIND=dp)                                      :: p(2*m), c(2*m), wbp(2*m), v(2*m)
       INTEGER                                            :: nseg, iprint
-      REAL(KIND=dp), INTENT(in)                          :: g_inf_norm
-      INTEGER, INTENT(inout)                             :: info
+      REAL(KIND=dp), INTENT(IN)                          :: g_inf_norm
+      INTEGER, INTENT(INOUT)                             :: info
       REAL(KIND=dp)                                      :: epsmch
       INTEGER, OPTIONAL                                  :: iwunit
 
@@ -1688,14 +1688,14 @@ CONTAINS
    SUBROUTINE cmprlb(n, m, x, g, ws, wy, sy, wt, z, r, wa, index, &
                      theta, col, head, nfree, constrained, info)
 
-      INTEGER, INTENT(in)                                :: n, m
-      REAL(KIND=dp), INTENT(in)                          :: x(n), g(n), ws(n, m), wy(n, m), &
+      INTEGER, INTENT(IN)                                :: n, m
+      REAL(KIND=dp), INTENT(IN)                          :: x(n), g(n), ws(n, m), wy(n, m), &
                                                             sy(m, m), wt(m, m), z(n)
-      REAL(KIND=dp), INTENT(out)                         :: r(n), wa(4*m)
-      INTEGER, INTENT(in)                                :: INDEX(n)
-      REAL(KIND=dp), INTENT(in)                          :: theta
-      INTEGER, INTENT(in)                                :: col, head, nfree
-      LOGICAL, INTENT(in)                                :: constrained
+      REAL(KIND=dp), INTENT(OUT)                         :: r(n), wa(4*m)
+      INTEGER, INTENT(IN)                                :: INDEX(n)
+      REAL(KIND=dp), INTENT(IN)                          :: theta
+      INTEGER, INTENT(IN)                                :: col, head, nfree
+      LOGICAL, INTENT(IN)                                :: constrained
       INTEGER                                            :: info
 
       INTEGER                                            :: i, j, k, pointr
@@ -1751,8 +1751,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE errclb(n, m, factr, lower_bound, upper_bound, nbd, task, info, k)
 
-      INTEGER, INTENT(in)                                :: n, m
-      REAL(KIND=dp), INTENT(in)                          :: factr, lower_bound(n), upper_bound(n)
+      INTEGER, INTENT(IN)                                :: n, m
+      REAL(KIND=dp), INTENT(IN)                          :: factr, lower_bound(n), upper_bound(n)
       INTEGER                                            :: nbd(n)
       CHARACTER(LEN=60)                                  :: task
       INTEGER                                            :: info, k
@@ -1841,15 +1841,15 @@ CONTAINS
                     updatd, wn, wn1, m, ws, wy, sy, theta, col, &
                     head, info)
 
-      INTEGER, INTENT(in)                                :: n, nsub, ind(n), nenter, ileave, &
+      INTEGER, INTENT(IN)                                :: n, nsub, ind(n), nenter, ileave, &
                                                             indx2(n), iupdat
       LOGICAL                                            :: updatd
-      INTEGER, INTENT(in)                                :: m
+      INTEGER, INTENT(IN)                                :: m
       REAL(KIND=dp)                                      :: wn1(2*m, 2*m)
-      REAL(KIND=dp), INTENT(out)                         :: wn(2*m, 2*m)
-      REAL(KIND=dp), INTENT(in)                          :: ws(n, m), wy(n, m), sy(m, m), theta
-      INTEGER, INTENT(in)                                :: col, head
-      INTEGER, INTENT(out)                               :: info
+      REAL(KIND=dp), INTENT(OUT)                         :: wn(2*m, 2*m)
+      REAL(KIND=dp), INTENT(IN)                          :: ws(n, m), wy(n, m), sy(m, m), theta
+      INTEGER, INTENT(IN)                                :: col, head
+      INTEGER, INTENT(OUT)                               :: info
 
       REAL(KIND=dp), PARAMETER                           :: zero = 0.0_dp
 
@@ -2153,9 +2153,9 @@ CONTAINS
                     iwhere, wrk, updatd, constrained, iprint, iter, iwunit)
 
       INTEGER                                            :: n, nfree
-      INTEGER, INTENT(inout)                             :: INDEX(n)
+      INTEGER, INTENT(INOUT)                             :: INDEX(n)
       INTEGER                                            :: nenter, ileave
-      INTEGER, INTENT(out)                               :: indx2(n)
+      INTEGER, INTENT(OUT)                               :: indx2(n)
       INTEGER                                            :: iwhere(n)
       LOGICAL                                            :: wrk, updatd, constrained
       INTEGER                                            :: iprint, iter
@@ -2238,10 +2238,10 @@ CONTAINS
 !>               in collaboration with R.H. Byrd, P. Lu-Chen and J. Nocedal.
 ! **************************************************************************************************
    SUBROUTINE hpsolb(n, t, iorder, iheap)
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(inout)                       :: t(n)
-      INTEGER, INTENT(inout)                             :: iorder(n)
-      INTEGER, INTENT(in)                                :: iheap
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(INOUT)                       :: t(n)
+      INTEGER, INTENT(INOUT)                             :: iorder(n)
+      INTEGER, INTENT(IN)                                :: iheap
 
       INTEGER                                            :: i, indxin, indxou, j, k
       REAL(KIND=dp)                                      :: ddum, out
@@ -2362,8 +2362,8 @@ CONTAINS
                      iback, nfgv, info, task, boxed, constrained, csave, &
                      isave, dsave, iwunit)
 
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(in)                          :: lower_bound(n), upper_bound(n)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(IN)                          :: lower_bound(n), upper_bound(n)
       INTEGER                                            :: nbd(n)
       REAL(KIND=dp)                                      :: x(n), f, fold, gd, gdold, g(n), d(n), &
                                                             r(n), t(n), z(n), stp, dnorm, dtd, &
@@ -2587,8 +2587,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE prn1lb(n, m, lower_bound, upper_bound, x, iprint, itfile, epsmch, iwunit)
 
-      INTEGER, INTENT(in)                                :: n, m
-      REAL(KIND=dp), INTENT(in)                          :: lower_bound(n), upper_bound(n), x(n)
+      INTEGER, INTENT(IN)                                :: n, m
+      REAL(KIND=dp), INTENT(IN)                          :: lower_bound(n), upper_bound(n), x(n)
       INTEGER                                            :: iprint, itfile
       REAL(KIND=dp)                                      :: epsmch
       INTEGER, OPTIONAL                                  :: iwunit
@@ -2672,11 +2672,11 @@ CONTAINS
    SUBROUTINE prn2lb(n, x, f, g, iprint, itfile, iter, nfgv, nact, &
                      g_inf_norm, nseg, word, iword, iback, stp, xstep, iwunit)
 
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(in)                          :: x(n), f, g(n)
-      INTEGER, INTENT(in)                                :: iprint, itfile, iter, nfgv, nact
-      REAL(KIND=dp), INTENT(in)                          :: g_inf_norm
-      INTEGER, INTENT(in)                                :: nseg
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(IN)                          :: x(n), f, g(n)
+      INTEGER, INTENT(IN)                                :: iprint, itfile, iter, nfgv, nact
+      REAL(KIND=dp), INTENT(IN)                          :: g_inf_norm
+      INTEGER, INTENT(IN)                                :: nseg
       CHARACTER(LEN=3)                                   :: word
       INTEGER                                            :: iword, iback
       REAL(KIND=dp)                                      :: stp, xstep
@@ -2768,13 +2768,13 @@ CONTAINS
                      time, nseg, word, iback, stp, xstep, k, &
                      cachyt, sbtime, lnscht, iwunit)
 
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(in)                          :: x(n), f
-      CHARACTER(LEN=60), INTENT(in)                      :: task
-      INTEGER, INTENT(in)                                :: iprint, info, itfile, iter, nfgv, &
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(IN)                          :: x(n), f
+      CHARACTER(LEN=60), INTENT(IN)                      :: task
+      INTEGER, INTENT(IN)                                :: iprint, info, itfile, iter, nfgv, &
                                                             nintol, nskip, nact
-      REAL(KIND=dp), INTENT(in)                          :: g_inf_norm, time
-      INTEGER, INTENT(in)                                :: nseg
+      REAL(KIND=dp), INTENT(IN)                          :: g_inf_norm, time
+      INTEGER, INTENT(IN)                                :: nseg
       CHARACTER(LEN=3)                                   :: word
       INTEGER                                            :: iback
       REAL(KIND=dp)                                      :: stp, xstep
@@ -2908,10 +2908,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE projgr(n, lower_bound, upper_bound, nbd, x, g, g_inf_norm)
 
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(in)                          :: lower_bound(n), upper_bound(n)
-      INTEGER, INTENT(in)                                :: nbd(n)
-      REAL(KIND=dp), INTENT(in)                          :: x(n), g(n)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(IN)                          :: lower_bound(n), upper_bound(n)
+      INTEGER, INTENT(IN)                                :: nbd(n)
+      REAL(KIND=dp), INTENT(IN)                          :: x(n), g(n)
       REAL(KIND=dp)                                      :: g_inf_norm
 
       REAL(KIND=dp), PARAMETER                           :: zero = 0.0_dp
@@ -3046,18 +3046,18 @@ CONTAINS
    SUBROUTINE subsm(n, m, nsub, ind, lower_bound, upper_bound, nbd, x, d, xp, ws, wy, &
                     theta, xx, gg, &
                     col, head, iword, wv, wn, iprint, info, iwunit)
-      INTEGER, INTENT(in)                                :: n, m, nsub, ind(nsub)
-      REAL(KIND=dp), INTENT(in)                          :: lower_bound(n), upper_bound(n)
-      INTEGER, INTENT(in)                                :: nbd(n)
-      REAL(KIND=dp), INTENT(inout)                       :: x(n), d(n)
+      INTEGER, INTENT(IN)                                :: n, m, nsub, ind(nsub)
+      REAL(KIND=dp), INTENT(IN)                          :: lower_bound(n), upper_bound(n)
+      INTEGER, INTENT(IN)                                :: nbd(n)
+      REAL(KIND=dp), INTENT(INOUT)                       :: x(n), d(n)
       REAL(KIND=dp)                                      :: xp(n)
-      REAL(KIND=dp), INTENT(in)                          :: ws(n, m), wy(n, m), theta, xx(n), gg(n)
-      INTEGER, INTENT(in)                                :: col, head
-      INTEGER, INTENT(out)                               :: iword
+      REAL(KIND=dp), INTENT(IN)                          :: ws(n, m), wy(n, m), theta, xx(n), gg(n)
+      INTEGER, INTENT(IN)                                :: col, head
+      INTEGER, INTENT(OUT)                               :: iword
       REAL(KIND=dp)                                      :: wv(2*m)
-      REAL(KIND=dp), INTENT(in)                          :: wn(2*m, 2*m)
+      REAL(KIND=dp), INTENT(IN)                          :: wn(2*m, 2*m)
       INTEGER                                            :: iprint
-      INTEGER, INTENT(out)                               :: info
+      INTEGER, INTENT(OUT)                               :: info
       INTEGER, OPTIONAL                                  :: iwunit
 
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
@@ -3327,7 +3327,7 @@ CONTAINS
    SUBROUTINE dcsrch(f, g, stp, ftol, gtol, xtol, stpmin, stpmax, &
                      task, isave, dsave)
       REAL(KIND=dp)                                      :: f, g
-      REAL(KIND=dp), INTENT(inout)                       :: stp
+      REAL(KIND=dp), INTENT(INOUT)                       :: stp
       REAL(KIND=dp)                                      :: ftol, gtol, xtol, stpmin, stpmax
       CHARACTER(LEN=*)                                   :: task
       INTEGER                                            :: isave(2)
@@ -3601,10 +3601,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dcstep(stx, fx, dx, sty, fy, dy, stp, fp, dp_loc, brackt, &
                      stpmin, stpmax)
-      REAL(KIND=dp), INTENT(inout)                       :: stx, fx, dx, sty, fy, dy, stp
-      REAL(KIND=dp), INTENT(in)                          :: fp, dp_loc
-      LOGICAL, INTENT(inout)                             :: brackt
-      REAL(KIND=dp), INTENT(in)                          :: stpmin, stpmax
+      REAL(KIND=dp), INTENT(INOUT)                       :: stx, fx, dx, sty, fy, dy, stp
+      REAL(KIND=dp), INTENT(IN)                          :: fp, dp_loc
+      LOGICAL, INTENT(INOUT)                             :: brackt
+      REAL(KIND=dp), INTENT(IN)                          :: stpmin, stpmax
 
       REAL(KIND=dp), PARAMETER                           :: p66 = 0.66_dp, three = 3.0_dp, &
                                                             two = 2.0_dp, zero = 0.0_dp
@@ -3801,9 +3801,9 @@ CONTAINS
 !>                     of order  k  is not positive definite.
 ! **************************************************************************************************
    SUBROUTINE dpofa(a, lda, n, info)
-      INTEGER, INTENT(in)                                :: lda
+      INTEGER, INTENT(IN)                                :: lda
       REAL(KIND=dp)                                      :: a(lda, *)
-      INTEGER, INTENT(in)                                :: n
+      INTEGER, INTENT(IN)                                :: n
       INTEGER                                            :: info
 
       INTEGER                                            :: j, jm1, k
@@ -3869,12 +3869,12 @@ CONTAINS
 !>                  the first zero diagonal element of t.
 ! **************************************************************************************************
    SUBROUTINE dtrsl(t, ldt, n, b, job, info)
-      INTEGER, INTENT(in)                                :: ldt
-      REAL(KIND=dp), INTENT(in)                          :: t(ldt, *)
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(inout)                       :: b(*)
-      INTEGER, INTENT(in)                                :: job
-      INTEGER, INTENT(out)                               :: info
+      INTEGER, INTENT(IN)                                :: ldt
+      REAL(KIND=dp), INTENT(IN)                          :: t(ldt, *)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(INOUT)                       :: b(*)
+      INTEGER, INTENT(IN)                                :: job
+      INTEGER, INTENT(OUT)                               :: info
 
       INTEGER                                            :: CASE, j, jj
       REAL(KIND=dp)                                      :: ddot, temp
@@ -4075,15 +4075,15 @@ CONTAINS
    SUBROUTINE save_local(lsave,isave,dsave,x_projected,constrained,boxed,updatd,nintol,itfile,iback,nskip,head,col,itail,&
                   iter, iupdat, nseg, nfgv, info, ifun, iword, nfree, nact, ileave, nenter, theta, fold, tol, dnorm, epsmch, cpu1, &
                          cachyt, sbtime, lnscht, time1, gd, step_max, g_inf_norm, stp, gdold, dtd)
-      LOGICAL, INTENT(out)                               :: lsave(4)
-      INTEGER, INTENT(out)                               :: isave(23)
-      REAL(KIND=dp), INTENT(out)                         :: dsave(29)
-      LOGICAL, INTENT(in)                                :: x_projected, constrained, boxed, updatd
-      INTEGER, INTENT(in)                                :: nintol, itfile, iback, nskip, head, col, &
+      LOGICAL, INTENT(OUT)                               :: lsave(4)
+      INTEGER, INTENT(OUT)                               :: isave(23)
+      REAL(KIND=dp), INTENT(OUT)                         :: dsave(29)
+      LOGICAL, INTENT(IN)                                :: x_projected, constrained, boxed, updatd
+      INTEGER, INTENT(IN)                                :: nintol, itfile, iback, nskip, head, col, &
                                                             itail, iter, iupdat, nseg, nfgv, info, &
                                                             ifun, iword, nfree, nact, ileave, &
                                                             nenter
-      REAL(KIND=dp), INTENT(in)                          :: theta, fold, tol, dnorm, epsmch, cpu1, &
+      REAL(KIND=dp), INTENT(IN)                          :: theta, fold, tol, dnorm, epsmch, cpu1, &
                                                             cachyt, sbtime, lnscht, time1, gd, &
                                                             step_max, g_inf_norm, stp, gdold, dtd
 

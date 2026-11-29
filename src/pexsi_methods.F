@@ -65,12 +65,12 @@ MODULE pexsi_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pexsi_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pexsi_methods'
 
    LOGICAL, PARAMETER, PRIVATE          :: careful_mod = .FALSE.
 
-   PUBLIC :: density_matrix_pexsi, pexsi_init_read_input, pexsi_to_qs, pexsi_init_scf, pexsi_finalize_scf, &
-             pexsi_set_convergence_tolerance
+   PUBLIC :: density_matrix_pexsi, pexsi_init_read_input, pexsi_to_qs, pexsi_init_scf, &
+             pexsi_finalize_scf, pexsi_set_convergence_tolerance
 
 CONTAINS
 
@@ -172,7 +172,7 @@ CONTAINS
       TYPE(lib_pexsi_env), INTENT(INOUT)                 :: pexsi_env
       TYPE(dbcsr_type), INTENT(IN)                       :: template_matrix
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pexsi_init_scf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pexsi_init_scf'
 
       INTEGER                                            :: handle, ispin, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -244,7 +244,7 @@ CONTAINS
       TYPE(lib_pexsi_env), INTENT(INOUT)                 :: pexsi_env
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: mu_spin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pexsi_finalize_scf'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pexsi_finalize_scf'
 
       INTEGER                                            :: handle, ispin, unit_nr
       REAL(KIND=dp)                                      :: kTS_total, mu_total
@@ -358,7 +358,7 @@ CONTAINS
 
          ! Assertion on number of non-zero elements
          !(TODO: update when PEXSI changes to Long Int)
-         IF (pexsi_env%csr_mat_s%nze_total >= INT(2, kind=int_8)**31) THEN
+         IF (pexsi_env%csr_mat_s%nze_total >= INT(2, KIND=int_8)**31) THEN
             CPABORT("Total number of non-zero elements of CSR matrix is too large to be handled by PEXSI")
          END IF
       END IF
@@ -435,7 +435,7 @@ CONTAINS
          pexsi_env%plan, &
          pexsi_env%options, &
          pexsi_env%csr_mat_ks%nrows_total, &
-         INT(pexsi_env%csr_mat_ks%nze_total, kind=int_4), & ! TODO: update when PEXSI changes to Long Int
+         INT(pexsi_env%csr_mat_ks%nze_total, KIND=int_4), & ! TODO: update when PEXSI changes to Long Int
          pexsi_env%csr_mat_ks%nze_local, &
          pexsi_env%csr_mat_ks%nrows_local, &
          pexsi_env%csr_mat_ks%rowptr_local, &
@@ -548,7 +548,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: initialize
       LOGICAL, INTENT(OUT)                               :: check_convergence
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pexsi_set_convergence_tolerance'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pexsi_set_convergence_tolerance'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: tol_nel
@@ -594,7 +594,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: matrix_w
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pexsi_to_qs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pexsi_to_qs'
 
       INTEGER                                            :: handle, ispin, unit_nr
       REAL(KIND=dp)                                      :: kTS_total

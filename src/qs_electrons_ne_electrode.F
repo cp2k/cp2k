@@ -35,7 +35,7 @@ MODULE qs_electrons_ne_electrode
    PRIVATE
    PUBLIC :: apply_ne_core_correction
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_ne_electrode'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_ne_electrode'
 
 CONTAINS
 

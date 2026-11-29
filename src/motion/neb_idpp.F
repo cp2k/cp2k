@@ -73,7 +73,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: sequential
 
       INTEGER, PARAMETER                                 :: max_iterations = 250, max_backtrack = 25
-      REAL(KIND=dp), PARAMETER                            :: spring = 0.02_dp, tolerance = 1.0E-4_dp
+      REAL(KIND=dp), PARAMETER                           :: spring = 0.02_dp, tolerance = 1.0E-4_dp
       INTEGER                                            :: a, backtrack, b, image, it, k, ni, ns
       REAL(KIND=dp)                                      :: alpha, e, e_trial, min_distance, min_initial, norm, slope
       REAL(KIND=dp), ALLOCATABLE                         :: anchor_distances(:, :), gradient(:, :), trial(:, :), trial_g(:, :)

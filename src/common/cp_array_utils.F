@@ -27,7 +27,7 @@ MODULE cp_array_utils
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_array_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_array_utils'
 
    #:for nametype in nametype1
       PUBLIC :: cp_1d_${nametype}$_p_type, &
@@ -134,11 +134,11 @@ CONTAINS
 !>      maybe I will move to a comma separated paretized list
 ! **************************************************************************************************
       SUBROUTINE cp_1d_${nametype1}$_write(array, unit_nr, el_format)
-         ${type1}$, INTENT(in)                              :: array(:)
-         INTEGER, INTENT(in)                                :: unit_nr
-         CHARACTER(len=*), INTENT(in), OPTIONAL             :: el_format
+         ${type1}$, INTENT(IN)                              :: array(:)
+         INTEGER, INTENT(IN)                                :: unit_nr
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: el_format
 
-         CHARACTER(len=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
+         CHARACTER(LEN=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
 
          INTEGER                                            :: i, iostat
 
@@ -186,14 +186,14 @@ CONTAINS
 !>      maybe I will move to a comma separated parentized list
 ! **************************************************************************************************
       SUBROUTINE cp_2d_${nametype1}$_write(array, unit_nr, el_format)
-         ${type1}$, INTENT(in)                              :: array(:, :)
-         INTEGER, INTENT(in)                                :: unit_nr
-         CHARACTER(len=*), INTENT(in), OPTIONAL             :: el_format
+         ${type1}$, INTENT(IN)                              :: array(:, :)
+         INTEGER, INTENT(IN)                                :: unit_nr
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: el_format
 
-         CHARACTER(len=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
+         CHARACTER(LEN=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
 
-         CHARACTER(len=200)                                 :: fmtstr
-         CHARACTER(len=25)                                  :: nRiga
+         CHARACTER(LEN=200)                                 :: fmtstr
+         CHARACTER(LEN=25)                                  :: nRiga
          INTEGER                                            :: i, iostat
 
          nRiga = cp_to_string(SIZE(array, 2))
@@ -229,7 +229,7 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE cp_1d_${nametype1}$_guarantee_size(array, n)
          ${type1}$, POINTER                                 :: array(:)
-         INTEGER, INTENT(in)                                :: n
+         INTEGER, INTENT(IN)                                :: n
 
          CPASSERT(n >= 0)
          IF (ASSOCIATED(array)) THEN
@@ -262,7 +262,7 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE cp_2d_${nametype1}$_guarantee_size(array, n_rows, n_cols)
          ${type1}$, POINTER                                 :: array(:, :)
-         INTEGER, INTENT(in)                                :: n_rows, n_cols
+         INTEGER, INTENT(IN)                                :: n_rows, n_cols
 
          CPASSERT(n_cols >= 0)
          CPASSERT(n_rows >= 0)
@@ -294,12 +294,12 @@ CONTAINS
 !>      the array should be ordered in growing order
 ! **************************************************************************************************
       FUNCTION cp_1d_${nametype1}$_bsearch(array, el, l_index, u_index) RESULT(res)
-         ${type1}$, INTENT(in) :: array(:)
-         ${type1}$, INTENT(in) :: el
-         INTEGER, INTENT(in), OPTIONAL :: l_index, u_index
-         INTEGER :: res
+         ${type1}$, INTENT(IN)                              :: array(:)
+         ${type1}$, INTENT(IN)                              :: el
+         INTEGER, INTENT(IN), OPTIONAL                      :: l_index, u_index
+         INTEGER                                            :: res
 
-         INTEGER :: lindex, uindex, aindex
+         INTEGER                                            :: aindex, lindex, uindex
 
          lindex = 1
          uindex = SIZE(array)

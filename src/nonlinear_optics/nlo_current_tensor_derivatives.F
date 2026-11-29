@@ -27,7 +27,7 @@ MODULE nlo_current
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nlo_current'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nlo_current'
 
    PUBLIC :: nlo_current_tensor_derivatives
 
@@ -78,7 +78,7 @@ CONTAINS
       COMPLEX(dp), INTENT(OUT)                           :: current(:, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: elements(:, :)
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_current_tensor_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_current_tensor_derivatives'
 
       COMPLEX(dp)                                        :: curvature_term, extra(3, 243)
       COMPLEX(dp), ALLOCATABLE                           :: next_density(:, :, :), &
@@ -378,7 +378,7 @@ CONTAINS
                                                             previous(:, :, :)
       COMPLEX(dp), INTENT(OUT)                           :: response(:, :, :)
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_density_step_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_density_step_derivatives'
 
       COMPLEX(dp), ALLOCATABLE                           :: matrix_term(:, :), rhs(:, :), &
                                                             transition_term(:, :, :)

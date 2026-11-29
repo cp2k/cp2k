@@ -48,7 +48,7 @@ MODULE spherical_harmonics
       MODULE PROCEDURE dry_lm, dcy_lm
    END INTERFACE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'spherical_harmonics'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'spherical_harmonics'
 
 CONTAINS
 

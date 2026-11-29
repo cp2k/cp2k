@@ -36,7 +36,7 @@ MODULE ri_rs_grid_initialization
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_initialization'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_initialization'
 
    PUBLIC :: initialize_ri_rs_grid, find_translation_orbits, rs_ao_ratio_of_kind, &
              translation_atom_images

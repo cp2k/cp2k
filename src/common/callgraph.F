@@ -28,7 +28,7 @@ MODULE callgraph
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION callgraph_hash_function(key) RESULT(hash)
-      INTEGER(kind=int_4), DIMENSION(2), INTENT(in)      :: key
+      INTEGER(KIND=int_4), DIMENSION(2), INTENT(IN)      :: key
       INTEGER(KIND=int_8)                                :: hash
 
       INTEGER(KIND=int_8)                                :: k1, k2
@@ -44,7 +44,7 @@ MODULE callgraph
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION callgraph_keys_equal(key1, key2) RESULT(res)
-      INTEGER(kind=int_4), DIMENSION(2), INTENT(in)      :: key1, key2
+      INTEGER(KIND=int_4), DIMENSION(2), INTENT(IN)      :: key1, key2
       LOGICAL                                            :: res
 
       res = ALL(key1 == key2)

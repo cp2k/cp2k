@@ -42,13 +42,13 @@ MODULE hfx_compression_methods
 
 #define CACHE_SIZE 1024
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_compression_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_compression_methods'
 
    ! values per group stored at one width (records of a cache), zero or negative: one width per
    ! container; the Fortran path takes multiples of 8 up to 248 (LIBXS chooses its own format)
    INTEGER, PARAMETER, PRIVATE :: group_size = 8
 
-   INTEGER(kind=int_8), PARAMETER :: ugly_duck = ISHFT(1_int_8, 63)
+   INTEGER(KIND=int_8), PARAMETER :: ugly_duck = ISHFT(1_int_8, 63)
    INTEGER(int_8), PARAMETER :: shifts(0:63) = &
                                 [1_int_8, 2_int_8, 4_int_8, 8_int_8, 16_int_8, 32_int_8, 64_int_8, 128_int_8, 256_int_8, &
                                  512_int_8, 1024_int_8, 2048_int_8, 4096_int_8, 8192_int_8, 16384_int_8, 32768_int_8, &
@@ -616,7 +616,7 @@ CONTAINS
       LOGICAL                                            :: use_disk_storage
 
       INTEGER                                            :: nwords
-      INTEGER(int_8), DIMENSION(CACHE_SIZE + 64)           :: record
+      INTEGER(int_8), DIMENSION(CACHE_SIZE + 64)         :: record
 #if !defined(__LIBXS)
       INTEGER                                            :: i, nbits
       INTEGER(int_8)                                     :: amax
@@ -667,7 +667,7 @@ CONTAINS
 
       INTEGER                                            :: nwords
       INTEGER(int_8)                                     :: nread
-      INTEGER(int_8), DIMENSION(CACHE_SIZE + 64)           :: record
+      INTEGER(int_8), DIMENSION(CACHE_SIZE + 64)         :: record
 #if !defined(__LIBXS)
       INTEGER(int_8), DIMENSION(CACHE_SIZE)              :: values
 #endif

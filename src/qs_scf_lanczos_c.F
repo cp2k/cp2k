@@ -41,7 +41,7 @@ MODULE qs_scf_lanczos_c
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_lanczos_c'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_lanczos_c'
    INTEGER, PARAMETER, PRIVATE :: shared_budget_factor = 4
 
    PUBLIC :: lanczos_refinement_2v_c

@@ -43,7 +43,7 @@ MODULE eri_mme_integrate
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_integrate'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_integrate'
 
    PUBLIC :: eri_mme_2c_integrate, eri_mme_3c_integrate
 

@@ -82,7 +82,7 @@ MODULE dm_ls_scf_qs
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_scf_qs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_scf_qs'
 
    PUBLIC :: matrix_ls_create, matrix_qs_to_ls, matrix_ls_to_qs, ls_scf_init_qs, &
              ls_nonscf_ks, ls_nonscf_energy, ls_scf_dm_to_ks, ls_scf_qs_atomic_guess, &
@@ -104,9 +104,9 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_ls, matrix_qs
       TYPE(ls_mstruct_type), INTENT(IN)                  :: ls_mstruct
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_ls_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_ls_create'
 
-      CHARACTER(len=default_string_length)               :: name
+      CHARACTER(LEN=default_string_length)               :: name
       INTEGER                                            :: handle, iatom, imol, jatom, natom, nmol
       INTEGER, ALLOCATABLE, DIMENSION(:), TARGET         :: atom_to_cluster, atom_to_cluster_primus, &
                                                             clustered_blk_sizes, primus_of_mol
@@ -218,7 +218,7 @@ CONTAINS
       TYPE(ls_mstruct_type), INTENT(IN), TARGET          :: ls_mstruct
       LOGICAL, INTENT(IN)                                :: covariant
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_qs_to_ls'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_qs_to_ls'
 
       INTEGER                                            :: handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: pao_blk_sizes
@@ -265,7 +265,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_out, matrix_in
       TYPE(ls_mstruct_type), INTENT(IN)                  :: ls_mstruct
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_cluster'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_cluster'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_type)                                   :: matrix_in_nosym
@@ -313,7 +313,7 @@ CONTAINS
       LOGICAL                                            :: covariant
       LOGICAL, OPTIONAL                                  :: keep_sparsity
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_ls_to_qs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_ls_to_qs'
 
       INTEGER                                            :: handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: pao_blk_sizes
@@ -371,7 +371,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_out, matrix_in
       TYPE(ls_mstruct_type), INTENT(IN)                  :: ls_mstruct
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_decluster'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_decluster'
 
       INTEGER                                            :: handle
 
@@ -404,7 +404,7 @@ CONTAINS
    SUBROUTINE ls_scf_init_qs(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ls_scf_init_qs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ls_scf_init_qs'
 
       INTEGER                                            :: handle, ispin, nspin, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -466,7 +466,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: energy
       LOGICAL, INTENT(IN), OPTIONAL                      :: nonscf
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ls_scf_qs_atomic_guess'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ls_scf_qs_atomic_guess'
 
       INTEGER                                            :: handle, nspin, unit_nr
       INTEGER, DIMENSION(2)                              :: nelectron_spin
@@ -564,7 +564,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: energy_new
       INTEGER, INTENT(IN)                                :: iscf
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ls_scf_dm_to_ks'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ls_scf_dm_to_ks'
 
       INTEGER                                            :: handle, ispin, nspin, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -641,7 +641,7 @@ CONTAINS
       TYPE(ls_scf_env_type)                              :: ls_scf_env
       REAL(KIND=dp)                                      :: energy_new
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ls_nonscf_ks'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ls_nonscf_ks'
 
       INTEGER                                            :: handle, ispin, nspin
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
@@ -692,7 +692,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type)                              :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ls_nonscf_energy'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ls_nonscf_energy'
 
       INTEGER                                            :: handle, ispin, nspin
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_h, matrix_ks, rho_ao
@@ -769,7 +769,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: title
       INTEGER, DIMENSION(:), POINTER                     :: stride
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_matrix_to_cube'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_matrix_to_cube'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
@@ -835,7 +835,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type)                              :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rho_mixing_ls_init'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rho_mixing_ls_init'
 
       INTEGER                                            :: handle
       TYPE(dft_control_type), POINTER                    :: dft_control

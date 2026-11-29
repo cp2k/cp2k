@@ -36,7 +36,7 @@ MODULE qs_integrate_potential
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_integrate_potential'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_integrate_potential'
 
 ! *** Public subroutines ***
 

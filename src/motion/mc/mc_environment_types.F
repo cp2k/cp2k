@@ -37,7 +37,7 @@ MODULE mc_environment_types
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_environment_types'
 
 CONTAINS
 

@@ -21,7 +21,7 @@ MODULE qs_grid_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_grid_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_grid_atom'
 
    TYPE grid_batch_type
       INTEGER                                             :: np = -1
@@ -190,7 +190,7 @@ CONTAINS
       TYPE(grid_atom_type), POINTER                      :: grid_atom
       INTEGER, INTENT(IN)                                :: nr, na, llmax, ll, quadrature
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_grid_atom'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_grid_atom'
 
       INTEGER                                            :: handle, ia, ir, l
       REAL(dp)                                           :: cosia, pol

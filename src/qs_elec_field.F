@@ -52,7 +52,7 @@ MODULE qs_elec_field
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_elec_field'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_elec_field'
 
 ! *** Public subroutines ***
 
@@ -77,7 +77,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_efg
       REAL(dp), DIMENSION(3), INTENT(IN)                 :: rc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_efg_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_efg_matrix'
 
       INTEGER :: after, handle, i, iatom, icol, ikind, inode, irow, iset, iw, jatom, jkind, jset, &
          last_jatom, ldai, maxco, maxlgto, maxsgf, natom, ncoa, ncob, neighbor_list_id, nkind, &

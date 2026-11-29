@@ -74,7 +74,7 @@ MODULE qs_loc_main
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_main'
 
 ! *** Public ***
    PUBLIC :: qs_loc_driver
@@ -101,7 +101,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: myspin
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL, TARGET     :: ext_mo_coeff
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_loc_driver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_loc_driver'
 
       INTEGER                                            :: dim_op, handle, i, icoeff, imo, imoloc, &
                                                             j, lb, loc_method, nao, nmosub, &
@@ -258,7 +258,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: myspin
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER         :: op_fm_set
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'loc_mixed_method'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'loc_mixed_method'
 
       INTEGER                                            :: dim_op, handle, jspin, loc_method, nao, &
                                                             ndummy, nextra, ngextra, nguess, nmo, &

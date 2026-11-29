@@ -50,7 +50,7 @@ MODULE topology_cif
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_cif'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_cif'
 
    PRIVATE
    PUBLIC :: read_coordinate_cif
@@ -89,7 +89,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_coordinate_cif'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_coordinate_cif'
       INTEGER, PARAMETER                                 :: nblock = 1000
       REAL(KIND=dp), PARAMETER                           :: threshold = 1.0E-3_dp
 

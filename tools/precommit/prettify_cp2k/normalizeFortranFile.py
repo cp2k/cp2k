@@ -106,7 +106,7 @@ START_ROUTINE_RE = re.compile(
     re.IGNORECASE,
 )  # $
 typeBeginRe = re.compile(
-    rf" *(?P<type>{FYPP_EVAL_NAME}[0-9]+|integer(?: *\* *[0-9]+)?|logical|character(?: *\* *[0-9]+)?|real(?: *\* *[0-9]+)?|complex(?: *\* *[0-9]+)?|type)[,( ]",
+    rf" *(?P<type>{FYPP_EVAL_NAME}[0-9]+|integer(?: *\* *[0-9]+)?|logical|character(?: *\* *[0-9]+)?|real(?: *\* *[0-9]+)?|complex(?: *\* *[0-9]+)?|type|class)[,( ]",
     re.IGNORECASE,
 )
 attributeRe = re.compile(
@@ -120,6 +120,13 @@ INTERFACE_END_RE = re.compile(r" *end +interface *$", re.IGNORECASE)
 INCLUDE_RE = re.compile(r"#? *include +[\"'](?P<file>.+)[\"'] *$", re.IGNORECASE)
 
 CONTAINS_RE = re.compile(r" *contains *$", re.IGNORECASE)
+
+# a one-line declaration split at its first ::
+DECL_LINE_RE = re.compile(r" *(?P<left>(?:[^!\"':]|:(?!:))+?) *:: *(?P<right>.*\n)$")
+
+ACCESS_STATEMENT_RE = re.compile(
+    r"(?P<indent> *)(?P<access>public|private) *:: *(?P<names>.*\S)\s*$", re.IGNORECASE
+)
 
 NON_WORD_RE = re.compile(r"(\(/|/\)|[^-+a-zA-Z0-9_.])")
 
@@ -137,12 +144,11 @@ FYPP_INLINE_RE = re.compile(r"\$\{.*?\}\$|@\{.*?\}@|#\{.*?\}#")
 FYPP_RE = re.compile(
     FYPP_DIRECTIVE_RE.pattern + "|" + FYPP_INLINE_RE.pattern, re.MULTILINE
 )
-# an evaluation ${...}$ only puts text in its place, e.g. a name or a type, while
-# directives and #{...}# or @{...}@ blocks can change the structure of a routine
-FYPP_EVAL_RE = re.compile(r"\$\{.*?\}\$")
-FYPP_STRUCTURE_RE = re.compile(
-    FYPP_DIRECTIVE_RE.pattern + r"|@\{.*?\}@|#\{.*?\}#", re.MULTILINE
-)
+# inline evaluations ${...}$ and macro calls @{...}@ only put text in their place,
+# e.g. a name or a type, while directives and #{...}# blocks can change the structure
+# of a routine
+FYPP_EVAL_RE = re.compile(r"\$\{.*?\}\$|@\{.*?\}@")
+FYPP_STRUCTURE_RE = re.compile(FYPP_DIRECTIVE_RE.pattern + r"|#\{.*?\}#", re.MULTILINE)
 
 MODULE_RE = re.compile(
     r" *(?:module|program) +(?P<moduleName>[a-zA-Z_][a-zA-Z_0-9]*) *(?:!.*)?$",
@@ -351,7 +357,7 @@ class InputStream(object):
 
 
 def replace_fypp_evaluations_by_names(jline, fypp_evaluations):
-    """Replaces each inline fypp evaluation ${...}$ in jline by the name
+    """Replaces each inline fypp evaluation ${...}$ or @{...}@ in jline by the name
     fyppeval<n>, n being its index in fypp_evaluations, so that it is parsed
     like a Fortran name or type"""
 
@@ -369,6 +375,27 @@ def restore_fypp_evaluations(text, fypp_evaluations):
         lambda m: fypp_evaluations[int(m.group(1))],
         text,
     )
+
+
+def wrap_long_access_statement(jline, lines):
+    """Rewrites a PUBLIC or PRIVATE statement that has a line longer than
+    DECL_LINELENGTH with its names wrapped at DECL_LINELENGTH; returns the lines"""
+    m = ACCESS_STATEMENT_RE.match(jline)
+    if (
+        not m
+        or all(len(line.rstrip("\n")) <= DECL_LINELENGTH for line in lines)
+        or any("!" in line for line in lines)
+        or FYPP_RE.search("".join(lines))
+    ):
+        return lines
+    head = m.group("indent") + m.group("access") + " :: "
+    names = [name.strip() for name in m.group("names").split(",")]
+    dLine = [name + ", " for name in names[:-1]] + [names[-1]]
+    dLine[0] = head + dLine[0]
+    statement = StringIO()
+    writeInCols(dLine, len(head), DECL_LINELENGTH, 0, statement)
+    statement.write("\n")
+    return [statement.getvalue()]
 
 
 def parseRoutine(inFile, logger):
@@ -403,7 +430,7 @@ def parseRoutine(inFile, logger):
             break
         if FCT_RE.match(jline) or SUBR_RE.match(jline):
             break
-        routine["preRoutine"].extend(lines)
+        routine["preRoutine"].extend(wrap_long_access_statement(jline, lines))
         m = INCLUDE_RE.match(lines[0])
         if m:
             try:
@@ -445,6 +472,8 @@ def parseRoutine(inFile, logger):
 
     while True:
         jline, comment_list, lines = stream.nextFortranLine()
+        # names inside fypp evaluations count as uses in the routine body
+        raw_jline = jline
         jline = replace_fypp_evaluations_by_names(jline, routine["fyppEvaluations"])
         comments = "\n".join(_ for _ in comment_list)
         if len(lines) == 0:
@@ -568,6 +597,7 @@ def parseRoutine(inFile, logger):
         else:
             routine["postDeclComments"].append(comments)
 
+    jline = raw_jline
     while len(lines) > 0:
         if END_RE.match(jline):
             routine["end"] = lines
@@ -600,7 +630,6 @@ def parseRoutine(inFile, logger):
                     traceback.print_exc()
 
         jline, _, lines = stream.nextFortranLine()
-        jline = replace_fypp_evaluations_by_names(jline, routine["fyppEvaluations"])
     return routine
 
 
@@ -848,23 +877,44 @@ def writeDeclarations(parsedDeclarations, indent, file):
             writeExtendedDeclaration(d, indent, file)
 
 
+def align_declarations_in_place(routine):
+    """Aligns the :: of the one-line declarations of a routine whose declarations
+    cannot be rewritten, without changing their order or content"""
+    begin_indentation = len(routine["begin"][0]) - len(routine["begin"][0].lstrip())
+    decl_indent = begin_indentation + INDENT_SIZE
+    for i, statement in enumerate(routine["declarations"]):
+        m = DECL_LINE_RE.match(statement)
+        if (
+            m
+            and statement.count("\n") == 1
+            and typeBeginRe.match(
+                replace_fypp_evaluations_by_names(m["left"], []) + " "
+            )
+        ):
+            left = " " * decl_indent + m["left"]
+            routine["declarations"][i] = (
+                left.ljust(DECL_OFFSET + decl_indent) + " :: " + m["right"]
+            )
+
+
 def cleanDeclarations(routine, logger):
     """cleans up the declaration part of the given parsed routine
     removes unused variables"""
 
+    if not routine["kind"]:
+        return
     if routine["core"]:
         if CONTAINS_RE.match(routine["core"][-1]):
             logger.debug(
                 "routine %s contains other routines, declarations not cleaned"
                 % (routine["name"])
             )
+            align_declarations_in_place(routine)
             return
     nullifyRe = re.compile(
         r" *nullify *\(([^()]+)\) *\n?", re.IGNORECASE | re.MULTILINE
     )
 
-    if not routine["kind"]:
-        return
     if routine["core"]:
         if re.match(" *type *[a-zA-Z_]+ *$", routine["core"][0], re.IGNORECASE):
             logger.debug(
@@ -879,6 +929,7 @@ def cleanDeclarations(routine, logger):
             "routine %s declarations contain preprocessor directives, declarations not cleaned"
             % (routine["name"])
         )
+        align_declarations_in_place(routine)
         return
     routine_text = "".join(
         routine["begin"] + routine["declarations"] + routine["core"] + routine["end"]
@@ -888,12 +939,14 @@ def cleanDeclarations(routine, logger):
             "routine %s contains fypp directives, declarations not cleaned"
             % (routine["name"])
         )
+        align_declarations_in_place(routine)
         return
     if routine["continuedStringInDeclarations"]:
         logger.debug(
             "routine %s declares a string continued over lines, declarations not cleaned"
             % (routine["name"])
         )
+        align_declarations_in_place(routine)
         return
     declared_names = [
         VAR_RE.match(v).group("var")
@@ -906,6 +959,7 @@ def cleanDeclarations(routine, logger):
             "routine %s has variable names generated by fypp, declarations not cleaned"
             % (routine["name"])
         )
+        align_declarations_in_place(routine)
         return
     # declarations are indented one level deeper than the routine statement
     begin_indentation = len(routine["begin"][0]) - len(routine["begin"][0].lstrip())
@@ -1398,11 +1452,15 @@ def rewriteFortranFile(
     DECL_OFFSET = decl_offset
     DECL_LINELENGTH = decl_linelength
 
-    file_contains_fypp = FYPP_RE.search(inFile.read()) is not None
+    file_text = inFile.read()
+    file_contains_fypp = FYPP_RE.search(file_text) is not None
+    # fypp include files have no module statement and are parsed from their start
+    file_has_module = any(MODULE_RE.match(line) for line in file_text.splitlines())
     inFile.seek(0)
 
     coreLines = []
-    while True:
+    m = None
+    while file_has_module:
         line = inFile.readline()
         if not line:
             break

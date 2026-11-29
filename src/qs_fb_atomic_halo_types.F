@@ -62,7 +62,7 @@ MODULE qs_fb_atomic_halo_types
              fb_atomic_halo_list_write_info, &
              fb_build_pair_radii
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_atomic_halo_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_atomic_halo_types'
 
 ! **************************************************************************************************
 !> \brief derived type containing the list of atoms in an atomic halo,
@@ -354,7 +354,7 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: iatom_halo
       LOGICAL, INTENT(OUT)                               :: found
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fb_atomic_halo_atom_global2halo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fb_atomic_halo_atom_global2halo'
 
       INTEGER                                            :: handle
 

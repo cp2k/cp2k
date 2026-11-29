@@ -103,8 +103,9 @@
          INTEGER, INTENT(IN)                                :: order
 
          REAL(KIND=dp)                                      :: a1_, A_, b1_, b2_, b3_, b4_, rr, rsr, &
-                                                               sr, t11, t12, t14, t15, t16, t20, t22, &
-                                                               t3, t40, t44, t45, t47, t48, t55, t56
+                                                               sr, t11, t12, t14, t15, t16, t20, &
+                                                               t22, t3, t40, t44, t45, t47, t48, &
+                                                               t55, t56
 
          A_ = A(z); a1_ = a1(z)
          b1_ = b1(z); b2_ = b2(z); b3_ = b3(z); b4_ = b4(z)

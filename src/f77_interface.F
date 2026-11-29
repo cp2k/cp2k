@@ -164,7 +164,7 @@ MODULE f77_interface
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'f77_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'f77_interface'
 
 ! **************************************************************************************************
    TYPE f_env_p_type
@@ -179,7 +179,7 @@ MODULE f77_interface
       TYPE(cp_logger_type), POINTER      :: logger => NULL()
       TYPE(timer_env_type), POINTER      :: timer_env => NULL()
       TYPE(mp_perf_env_type), POINTER    :: mp_perf_env => NULL()
-      CHARACTER(len=default_path_length) :: my_path = "", old_path = ""
+      CHARACTER(LEN=default_path_length) :: my_path = "", old_path = ""
    END TYPE f_env_type
 
    TYPE(f_env_p_type), DIMENSION(:), POINTER, SAVE :: f_envs
@@ -206,7 +206,7 @@ CONTAINS
 !>      private utility function
 ! **************************************************************************************************
    FUNCTION get_pos_of_env(env_id) RESULT(res)
-      INTEGER, INTENT(in)                                :: env_id
+      INTEGER, INTENT(IN)                                :: env_id
       INTEGER                                            :: res
 
       INTEGER                                            :: env_pos, isub
@@ -230,9 +230,9 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE init_cp2k(init_mpi, ierr, mpi_comm)
-      LOGICAL, INTENT(in)                                :: init_mpi
-      INTEGER, INTENT(out)                               :: ierr
-      TYPE(mp_comm_type), INTENT(in), OPTIONAL           :: mpi_comm
+      LOGICAL, INTENT(IN)                                :: init_mpi
+      INTEGER, INTENT(OUT)                               :: ierr
+      TYPE(mp_comm_type), INTENT(IN), OPTIONAL           :: mpi_comm
 
       INTEGER                                            :: offload_chosen_device, &
                                                             offload_device_count, unit_nr
@@ -356,8 +356,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE finalize_cp2k(finalize_mpi, ierr)
-      LOGICAL, INTENT(in)                                :: finalize_mpi
-      INTEGER, INTENT(out)                               :: ierr
+      LOGICAL, INTENT(IN)                                :: finalize_mpi
+      INTEGER, INTENT(OUT)                               :: ierr
 
       INTEGER                                            :: ienv
       TYPE(cp_gauxc_status_type)                         :: gauxc_status
@@ -455,9 +455,9 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(timer_env_type), POINTER                      :: timer_env
       TYPE(mp_perf_env_type), POINTER                    :: mp_perf_env
-      INTEGER, INTENT(in)                                :: id_nr
+      INTEGER, INTENT(IN)                                :: id_nr
       TYPE(cp_logger_type), POINTER                      :: logger
-      CHARACTER(len=*), INTENT(in)                       :: old_dir
+      CHARACTER(LEN=*), INTENT(IN)                       :: old_dir
 
       ALLOCATE (f_env)
       f_env%force_env => force_env
@@ -479,7 +479,7 @@ CONTAINS
 !> \param f_env ...
 ! **************************************************************************************************
    SUBROUTINE f_env_get_from_id(f_env_id, f_env)
-      INTEGER, INTENT(in)                                :: f_env_id
+      INTEGER, INTENT(IN)                                :: f_env_id
       TYPE(f_env_type), POINTER                          :: f_env
 
       INTEGER                                            :: f_env_pos
@@ -510,9 +510,9 @@ CONTAINS
 !>      f77_interface:create_force_env, f77_interface:destroy_force_env
 ! **************************************************************************************************
    SUBROUTINE f_env_add_defaults(f_env_id, f_env, handle)
-      INTEGER, INTENT(in)                                :: f_env_id
+      INTEGER, INTENT(IN)                                :: f_env_id
       TYPE(f_env_type), POINTER                          :: f_env
-      INTEGER, INTENT(out), OPTIONAL                     :: handle
+      INTEGER, INTENT(OUT), OPTIONAL                     :: handle
 
       INTEGER                                            :: f_env_pos, ierr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -555,8 +555,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE f_env_rm_defaults(f_env, ierr, handle)
       TYPE(f_env_type), POINTER                          :: f_env
-      INTEGER, INTENT(out), OPTIONAL                     :: ierr
-      INTEGER, INTENT(in), OPTIONAL                      :: handle
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ierr
+      INTEGER, INTENT(IN), OPTIONAL                      :: handle
 
       INTEGER                                            :: ierr2
       TYPE(cp_logger_type), POINTER                      :: d_logger, logger
@@ -626,30 +626,30 @@ CONTAINS
    RECURSIVE SUBROUTINE create_force_env(new_env_id, input_declaration, input_path, &
                                          output_path, mpi_comm, output_unit, owns_out_unit, &
                                          input, ierr, work_dir, initial_variables)
-      INTEGER, INTENT(out)                               :: new_env_id
+      INTEGER, INTENT(OUT)                               :: new_env_id
       TYPE(section_type), POINTER                        :: input_declaration
-      CHARACTER(len=*), INTENT(in)                       :: input_path
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: output_path
-
+      CHARACTER(LEN=*), INTENT(IN)                       :: input_path
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: output_path
       CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: mpi_comm
-      INTEGER, INTENT(in), OPTIONAL                      :: output_unit
-      LOGICAL, INTENT(in), OPTIONAL                      :: owns_out_unit
+      INTEGER, INTENT(IN), OPTIONAL                      :: output_unit
+      LOGICAL, INTENT(IN), OPTIONAL                      :: owns_out_unit
       TYPE(section_vals_type), OPTIONAL, POINTER         :: input
-      INTEGER, INTENT(out), OPTIONAL                     :: ierr
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: work_dir
-      CHARACTER(len=*), DIMENSION(:, :), OPTIONAL        :: initial_variables
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ierr
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: work_dir
+      CHARACTER(LEN=*), DIMENSION(:, :), OPTIONAL        :: initial_variables
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_force_env'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_force_env'
 
-      CHARACTER(len=default_path_length)                 :: old_dir, wdir
+      CHARACTER(LEN=default_path_length)                 :: old_dir, wdir
       INTEGER :: handle, i, ierr2, iforce_eval, isubforce_eval, k, method_name_id, my_group, &
-                 nforce_eval, ngroups, nsubforce_size, unit_nr
+         nforce_eval, ngroups, nsubforce_size, unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: group_distribution, i_force_eval, &
                                                             lgroup_distribution
-      LOGICAL :: check, do_qmmm_force_mixing, multiple_subsys, my_owns_out_unit, &
-                 use_motion_section, use_multiple_para_env
+      LOGICAL                                            :: check, do_qmmm_force_mixing, &
+                                                            multiple_subsys, my_owns_out_unit, &
+                                                            use_motion_section, &
+                                                            use_multiple_para_env
       TYPE(cp_logger_type), POINTER                      :: logger, my_logger
-      TYPE(mp_para_env_type), POINTER                    :: my_para_env, para_env
       TYPE(eip_environment_type), POINTER                :: eip_env
       TYPE(embed_env_type), POINTER                      :: embed_env
       TYPE(enumeration_type), POINTER                    :: enum
@@ -661,6 +661,7 @@ CONTAINS
       TYPE(keyword_type), POINTER                        :: keyword
       TYPE(meta_env_type), POINTER                       :: meta_env
       TYPE(mixed_environment_type), POINTER              :: mixed_env
+      TYPE(mp_para_env_type), POINTER                    :: my_para_env, para_env
       TYPE(mp_perf_env_type), POINTER                    :: mp_perf_env
       TYPE(nnp_type), POINTER                            :: nnp_env
       TYPE(pwdft_environment_type), POINTER              :: pwdft_env
@@ -669,8 +670,8 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_type), POINTER                        :: section
       TYPE(section_vals_type), POINTER :: fe_section, force_env_section, force_env_sections, &
-                                          fp_section, input_file, qmmm_section, qmmmx_section, root_section, subsys_section, &
-                                          wrk_section
+         fp_section, input_file, qmmm_section, qmmmx_section, root_section, subsys_section, &
+         wrk_section
       TYPE(timer_env_type), POINTER                      :: timer_env
 
       CPASSERT(ASSOCIATED(input_declaration))
@@ -1018,8 +1019,8 @@ CONTAINS
 !>      f77_interface:create_force_env, f77_interface:destroy_force_env
 ! **************************************************************************************************
    RECURSIVE SUBROUTINE destroy_force_env(env_id, ierr, q_finalize)
-      INTEGER, INTENT(in)                                :: env_id
-      INTEGER, INTENT(out)                               :: ierr
+      INTEGER, INTENT(IN)                                :: env_id
+      INTEGER, INTENT(OUT)                               :: ierr
       LOGICAL, INTENT(IN), OPTIONAL                      :: q_finalize
 
       INTEGER                                            :: env_pos, i
@@ -1380,7 +1381,7 @@ CONTAINS
    SUBROUTINE set_vel(env_id, new_vel, n_el, ierr)
 
       INTEGER, INTENT(IN)                                :: env_id, n_el
-      REAL(kind=dp), DIMENSION(1:n_el)                   :: new_vel
+      REAL(KIND=dp), DIMENSION(1:n_el)                   :: new_vel
       INTEGER, INTENT(OUT)                               :: ierr
 
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -1406,9 +1407,9 @@ CONTAINS
 ! **************************************************************************************************
    RECURSIVE SUBROUTINE calc_energy_force(env_id, calc_force, ierr)
 
-      INTEGER, INTENT(in)                                :: env_id
-      LOGICAL, INTENT(in)                                :: calc_force
-      INTEGER, INTENT(out)                               :: ierr
+      INTEGER, INTENT(IN)                                :: env_id
+      LOGICAL, INTENT(IN)                                :: calc_force
+      INTEGER, INTENT(OUT)                               :: ierr
 
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(f_env_type), POINTER                          :: f_env
@@ -1433,9 +1434,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_energy(env_id, e_pot, ierr)
 
-      INTEGER, INTENT(in)                                :: env_id
-      REAL(kind=dp), INTENT(out)                         :: e_pot
-      INTEGER, INTENT(out)                               :: ierr
+      INTEGER, INTENT(IN)                                :: env_id
+      REAL(KIND=dp), INTENT(OUT)                         :: e_pot
+      INTEGER, INTENT(OUT)                               :: ierr
 
       TYPE(f_env_type), POINTER                          :: f_env
 
@@ -1490,13 +1491,13 @@ CONTAINS
 ! **************************************************************************************************
    RECURSIVE SUBROUTINE calc_force(env_id, pos, n_el_pos, e_pot, force, n_el_force, ierr)
 
-      INTEGER, INTENT(in)                                :: env_id, n_el_pos
-      REAL(kind=dp), DIMENSION(1:n_el_pos), INTENT(in)   :: pos
-      REAL(kind=dp), INTENT(out)                         :: e_pot
-      INTEGER, INTENT(in)                                :: n_el_force
-      REAL(kind=dp), DIMENSION(1:n_el_force), &
-         INTENT(inout)                                   :: force
-      INTEGER, INTENT(out)                               :: ierr
+      INTEGER, INTENT(IN)                                :: env_id, n_el_pos
+      REAL(KIND=dp), DIMENSION(1:n_el_pos), INTENT(IN)   :: pos
+      REAL(KIND=dp), INTENT(OUT)                         :: e_pot
+      INTEGER, INTENT(IN)                                :: n_el_force
+      REAL(KIND=dp), DIMENSION(1:n_el_force), &
+         INTENT(INOUT)                                   :: force
+      INTEGER, INTENT(OUT)                               :: ierr
 
       LOGICAL                                            :: calc_f
 
@@ -1525,12 +1526,12 @@ CONTAINS
    SUBROUTINE check_input(input_declaration, input_file_path, output_file_path, &
                           echo_input, mpi_comm, initial_variables, ierr)
       TYPE(section_type), POINTER                        :: input_declaration
-      CHARACTER(len=*), INTENT(in)                       :: input_file_path, output_file_path
-      LOGICAL, INTENT(in), OPTIONAL                      :: echo_input
-      TYPE(mp_comm_type), INTENT(in), OPTIONAL           :: mpi_comm
-      CHARACTER(len=default_path_length), &
+      CHARACTER(LEN=*), INTENT(IN)                       :: input_file_path, output_file_path
+      LOGICAL, INTENT(IN), OPTIONAL                      :: echo_input
+      TYPE(mp_comm_type), INTENT(IN), OPTIONAL           :: mpi_comm
+      CHARACTER(LEN=default_path_length), &
          DIMENSION(:, :), INTENT(IN)                     :: initial_variables
-      INTEGER, INTENT(out)                               :: ierr
+      INTEGER, INTENT(OUT)                               :: ierr
 
       INTEGER                                            :: unit_nr
       LOGICAL                                            :: my_echo_input

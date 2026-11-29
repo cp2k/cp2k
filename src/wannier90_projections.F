@@ -20,7 +20,7 @@ MODULE wannier90_projections
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'wannier90_projections'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'wannier90_projections'
    PUBLIC :: wannier90_select_projections, wannier90_projection_rank, wannier90_hybrid_candidates, &
              wannier90_window_mask
 

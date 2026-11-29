@@ -37,11 +37,12 @@ MODULE negf_green_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_green_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_green_methods'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: sancho_work_matrices_type, sancho_work_matrices_create, sancho_work_matrices_release
-   PUBLIC :: do_sancho, negf_contact_self_energy, negf_contact_broadening_matrix, negf_retarded_green_function
+   PUBLIC :: do_sancho, negf_contact_self_energy, negf_contact_broadening_matrix, &
+             negf_retarded_green_function
 
    TYPE sancho_work_matrices_type
       ! A_{n+1} = A_n + D_n + E_n
@@ -70,10 +71,10 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    SUBROUTINE sancho_work_matrices_create(work, fm_struct)
-      TYPE(sancho_work_matrices_type), INTENT(inout)     :: work
+      TYPE(sancho_work_matrices_type), INTENT(INOUT)     :: work
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'sancho_work_matrices_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'sancho_work_matrices_create'
 
       INTEGER                                            :: handle, ncols, nrows
 
@@ -103,9 +104,9 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    SUBROUTINE sancho_work_matrices_release(work)
-      TYPE(sancho_work_matrices_type), INTENT(inout)     :: work
+      TYPE(sancho_work_matrices_type), INTENT(INOUT)     :: work
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'sancho_work_matrices_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'sancho_work_matrices_release'
 
       INTEGER                                            :: handle
 
@@ -170,13 +171,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE do_sancho(g_surf, omega, h0, s0, h1, s1, conv, transp, work)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: g_surf
-      COMPLEX(kind=dp), INTENT(IN)                       :: omega
+      COMPLEX(KIND=dp), INTENT(IN)                       :: omega
       TYPE(cp_fm_type), INTENT(IN)                       :: h0, s0, h1, s1
-      REAL(kind=dp), INTENT(IN)                          :: conv
+      REAL(KIND=dp), INTENT(IN)                          :: conv
       LOGICAL, INTENT(IN)                                :: transp
       TYPE(sancho_work_matrices_type), INTENT(INOUT)     :: work
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'do_sancho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'do_sancho'
 
       INTEGER                                            :: handle, ncols, nrows
 
@@ -268,13 +269,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_contact_self_energy(self_energy_c, omega, g_surf_c, h_sc0, s_sc0, zwork1, zwork2, transp)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: self_energy_c
-      COMPLEX(kind=dp), INTENT(IN)                       :: omega
+      COMPLEX(KIND=dp), INTENT(IN)                       :: omega
       TYPE(cp_cfm_type), INTENT(IN)                      :: g_surf_c
       TYPE(cp_fm_type), INTENT(IN)                       :: h_sc0, s_sc0
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: zwork1, zwork2
-      LOGICAL, INTENT(in)                                :: transp
+      LOGICAL, INTENT(IN)                                :: transp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_contact_self_energy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_contact_self_energy'
 
       INTEGER                                            :: handle, nao_contact, nao_scattering
 
@@ -315,7 +316,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: gamma_c
       TYPE(cp_cfm_type), INTENT(IN)                      :: self_energy_c
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_contact_broadening_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_contact_broadening_matrix'
 
       INTEGER                                            :: handle
 
@@ -348,12 +349,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_retarded_green_function(g_ret_s, omega, self_energy_ret_sum, h_s, s_s, v_hartree_s)
       TYPE(cp_cfm_type), INTENT(IN)                      :: g_ret_s
-      COMPLEX(kind=dp), INTENT(in)                       :: omega
+      COMPLEX(KIND=dp), INTENT(IN)                       :: omega
       TYPE(cp_cfm_type), INTENT(IN)                      :: self_energy_ret_sum
       TYPE(cp_fm_type), INTENT(IN)                       :: h_s, s_s
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: v_hartree_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_retarded_green_function'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_retarded_green_function'
 
       INTEGER                                            :: handle
 

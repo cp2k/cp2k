@@ -48,7 +48,7 @@ MODULE qs_loc_types
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_types'
 
 ! **************************************************************************************************
 !> \brief contains all the info needed by quickstep to calculate

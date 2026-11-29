@@ -43,7 +43,7 @@ MODULE qs_kubo_bloch
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kubo_bloch'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kubo_bloch'
    PUBLIC :: setup_bloch_transport
 CONTAINS
 ! **************************************************************************************************
@@ -83,7 +83,7 @@ CONTAINS
       INTEGER                                            :: axis, channel, failed, idir, ik, n, nao, &
                                                             ni, nk, nspin, spin, status, ir, nr, iw, &
                                                             trial, ntry, operation_try, alternatives
-      INTEGER, ALLOCATABLE                              :: representative(:), operation(:)
+      INTEGER, ALLOCATABLE                               :: representative(:), operation(:)
       INTEGER(int_8)                                     :: bytes
       LOGICAL                                            :: do_kpoints, antiunitary
       REAL(dp)                                           :: k(3), rotation(3, 3), residuals(2), errors(3), &

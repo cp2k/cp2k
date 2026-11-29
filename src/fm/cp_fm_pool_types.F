@@ -32,7 +32,7 @@ MODULE cp_fm_pool_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_pool_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_pool_types'
 
    PUBLIC :: cp_fm_pool_type, cp_fm_pool_p_type
    PUBLIC :: fm_pool_create, &
@@ -159,7 +159,7 @@ CONTAINS
                                 name)
       TYPE(cp_fm_pool_type), INTENT(IN)                  :: pool
       TYPE(cp_fm_type), INTENT(OUT)                      :: element
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
 
       TYPE(cp_fm_type), POINTER                          :: el
 
@@ -268,8 +268,8 @@ CONTAINS
          SUBROUTINE fm_pools_create_fm_m1_${shortname}$_${shortattr}$(pools, elements, &
                                                                       name)
             TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(IN)  :: pools
-            TYPE(${typename}$), DIMENSION(:), ${attr}$          :: elements
-            CHARACTER(len=*), INTENT(in), OPTIONAL             :: name
+            TYPE(${typename}$), DIMENSION(:), ${attr}$         :: elements
+            CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
 
             INTEGER                                            :: i
             TYPE(cp_fm_pool_type), POINTER                     :: pool

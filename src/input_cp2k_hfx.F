@@ -41,7 +41,7 @@ MODULE input_cp2k_hfx
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_hfx'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_hfx'
    INTEGER, PARAMETER, PUBLIC                 :: ri_mo = 1, ri_pmat = 2
 
    PUBLIC :: create_hfx_section

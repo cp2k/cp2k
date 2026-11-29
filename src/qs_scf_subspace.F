@@ -32,7 +32,7 @@ MODULE qs_scf_subspace
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_subspace'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_subspace'
 
    INTEGER, PARAMETER, PUBLIC :: scf_subspace_invalid_history = 100
 

@@ -82,7 +82,7 @@ MODULE task_list_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'task_list_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'task_list_methods'
 
    PUBLIC :: generate_qs_task_list, &
              task_list_inner_loop
@@ -905,7 +905,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: radius
 
       INTEGER, PARAMETER                                 :: add_tasks = 1000
-      REAL(kind=dp), PARAMETER                           :: mult_tasks = 2.0_dp
+      REAL(KIND=dp), PARAMETER                           :: mult_tasks = 2.0_dp
 
       INTEGER                                            :: added_tasks, cost, j, lmax
       LOGICAL                                            :: is_ortho
@@ -2260,7 +2260,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, row_blk_size
       LOGICAL                                            :: found
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: recv_buf_r, send_buf_r
-      REAL(kind=dp), DIMENSION(:), POINTER               :: vector
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: vector
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: h_block, p_block
       TYPE(dbcsr_type), POINTER                          :: hmat, pmat
       TYPE(realspace_grid_desc_type), POINTER            :: desc
@@ -2834,7 +2834,7 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: added_tasks
 
       INTEGER, PARAMETER                                 :: add_tasks = 1000
-      REAL(kind=dp), PARAMETER                           :: mult_tasks = 2.0_dp
+      REAL(KIND=dp), PARAMETER                           :: mult_tasks = 2.0_dp
 
       INTEGER :: bit_index, bit_pattern, coord(3), curr_tasks, dest, i, icoord(3), idest, itask, &
          ix, iy, iz, lb_coord(3), lb_domain(3), lbc(3), ub_coord(3), ub_domain(3), ubc(3)

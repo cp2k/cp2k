@@ -313,7 +313,7 @@ MODULE lri_environment_types
       LOGICAL                                                 :: store_integrals = .FALSE.
       ! distant pair approximation
       LOGICAL                                                 :: distant_pair_approximation = .FALSE.
-      CHARACTER(len=10)                                       :: distant_pair_method = ""
+      CHARACTER(LEN=10)                                       :: distant_pair_method = ""
       REAL(KIND=dp)                                           :: r_in = 0.0_dp
       REAL(KIND=dp)                                           :: r_out = 0.0_dp
       REAL(KIND=dp), DIMENSION(:), POINTER                    :: aradius => NULL()
@@ -323,7 +323,7 @@ MODULE lri_environment_types
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER               :: ri_smat => NULL(), &
                                                                  ri_sinv => NULL()
       TYPE(ri_fit_type), POINTER                              :: ri_fit => NULL()
-      CHARACTER(len=10)                                       :: ri_sinv_app = ""
+      CHARACTER(LEN=10)                                       :: ri_sinv_app = ""
       TYPE(o3c_container_type), POINTER                       :: o3c => NULL()
    END TYPE lri_environment_type
 
@@ -366,7 +366,7 @@ MODULE lri_environment_types
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lri_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lri_environment_types'
 
    PUBLIC :: lri_environment_type, &
              lri_force_type, lri_list_type, &

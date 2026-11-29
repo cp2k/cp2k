@@ -36,7 +36,7 @@ MODULE eri_mme_lattice_summation
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_lattice_summation'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_lattice_summation'
 
    PUBLIC :: &
       ellipsoid_bounds, &

@@ -152,7 +152,7 @@ MODULE post_scf_bandstructure_utils
              rsmat_to_kp, create_operator_kpoints, soc, get_VBM_CBM_bandgaps, &
              get_all_VBM_CBM_bandgaps, diagonalize_ks_matrix, gw_flavour_label, write_band_edges
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
 
 CONTAINS
 
@@ -2004,7 +2004,7 @@ CONTAINS
 
       CHARACTER(LEN=18)                                  :: print_format
       CHARACTER(LEN=4)                                   :: print_format_1, print_format_2
-      CHARACTER(len=default_string_length)               :: fname
+      CHARACTER(LEN=default_string_length)               :: fname
       INTEGER                                            :: handle, i_E, i_x, i_x_end, i_x_start, &
                                                             i_y, i_y_end, i_y_start, iunit, n_E, &
                                                             n_x, n_y
@@ -2918,7 +2918,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ikp, ispin
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(len=3)                                   :: occ_vir
+      CHARACTER(LEN=3)                                   :: occ_vir
       INTEGER                                            :: i_mo, ikp_for_file, iunit
 
       IF (.NOT. bs_env%para_env%is_source()) RETURN
@@ -2970,7 +2970,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'write_SOC_eigenvalues'
 
-      CHARACTER(len=3)                                   :: occ_vir
+      CHARACTER(LEN=3)                                   :: occ_vir
       CHARACTER(LEN=40)                                  :: gw_soc_column
       CHARACTER(LEN=default_string_length)               :: fname, gw_label
       INTEGER                                            :: handle, i_mo, iunit, n_occ_spinor
@@ -4181,7 +4181,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_and_write_spin_texture'
       REAL(KIND=dp), PARAMETER                           :: degen_tol = 1.0E-5_dp
 
-      CHARACTER(len=3)                                   :: occ_vir
+      CHARACTER(LEN=3)                                   :: occ_vir
       COMPLEX(KIND=dp)                                   :: w_conj, wx, wx_shift
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: c_full, c_t1, c_t2, d_full, d_proj
       COMPLEX(KIND=dp), DIMENSION(2, 2)                  :: M, U, V

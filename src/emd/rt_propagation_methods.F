@@ -105,7 +105,7 @@ MODULE rt_propagation_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_methods'
 
    PUBLIC :: propagation_step, &
              s_matrices_create, &
@@ -130,7 +130,7 @@ CONTAINS
       TYPE(rt_prop_type), POINTER                        :: rtp
       TYPE(rtp_control_type), POINTER                    :: rtp_control
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'propagation_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'propagation_step'
 
       INTEGER                                            :: aspc_order, handle, i, im, re, unit_nr
       TYPE(cell_type), POINTER                           :: cell
@@ -315,7 +315,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: delta_mos
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: delta_P
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'step_finalize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'step_finalize'
 
       INTEGER                                            :: handle, i, ihist
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_new, mos_old
@@ -395,10 +395,10 @@ CONTAINS
       TYPE(rt_prop_type), POINTER                        :: rtp
       INTEGER                                            :: propagator
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_propagator_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_propagator_matrix'
 
       INTEGER                                            :: handle, i
-      REAL(Kind=dp)                                      :: dt, prefac
+      REAL(KIND=dp)                                      :: dt, prefac
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: exp_H_new, exp_H_old, propagator_matrix
 
       CALL timeset(routineN, handle)
@@ -433,7 +433,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, matrix_ks_im
       TYPE(rtp_control_type), POINTER                    :: rtp_control
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_SinvH'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_SinvH'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, im, ispin, re
@@ -515,7 +515,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: s_mat
       TYPE(rt_prop_type), POINTER                        :: rtp
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 's_matrices_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 's_matrices_create'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle
@@ -552,10 +552,10 @@ CONTAINS
 
    SUBROUTINE complex_frobenius_norm(frob_norm, mat_re, mat_im)
 
-      REAL(KIND=dp), INTENT(out)                         :: frob_norm
+      REAL(KIND=dp), INTENT(OUT)                         :: frob_norm
       TYPE(dbcsr_type), POINTER                          :: mat_re, mat_im
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'complex_frobenius_norm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'complex_frobenius_norm'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: col_atom, handle, row_atom
@@ -610,11 +610,11 @@ CONTAINS
    SUBROUTINE purify_mcweeny_complex_nonorth(P, s_mat, eps, eps_small, max_iter, threshold)
 
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: P, s_mat
-      REAL(KIND=dp), INTENT(in)                          :: eps, eps_small
-      INTEGER, INTENT(in)                                :: max_iter
-      REAL(KIND=dp), INTENT(in)                          :: threshold
+      REAL(KIND=dp), INTENT(IN)                          :: eps, eps_small
+      INTEGER, INTENT(IN)                                :: max_iter
+      REAL(KIND=dp), INTENT(IN)                          :: threshold
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'purify_mcweeny_complex_nonorth'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'purify_mcweeny_complex_nonorth'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, im, imax, ispin, re, unit_nr
@@ -709,9 +709,9 @@ CONTAINS
    SUBROUTINE aspc_extrapolate(rtp, matrix_s, aspc_order)
       TYPE(rt_prop_type), POINTER                        :: rtp
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
-      INTEGER, INTENT(in)                                :: aspc_order
+      INTEGER, INTENT(IN)                                :: aspc_order
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'aspc_extrapolate'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'aspc_extrapolate'
       COMPLEX(KIND=dp), PARAMETER                        :: cone = (1.0_dp, 0.0_dp), &
                                                             czero = (0.0_dp, 0.0_dp)
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
@@ -893,7 +893,7 @@ CONTAINS
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
       TYPE(rt_prop_type), INTENT(IN), POINTER            :: rtp
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rtp_localize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rtp_localize'
 
       INTEGER                                            :: handle, ispin, output_unit
       INTEGER, DIMENSION(:, :, :), POINTER               :: marked_states

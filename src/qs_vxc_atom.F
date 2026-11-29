@@ -124,7 +124,7 @@ MODULE qs_vxc_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc_atom'
 
    ! A wrapped stencil can touch both end tiles and one adjacent interior tile when the final
    ! tile is shorter than the stencil. Three tiles per direction are therefore sufficient.

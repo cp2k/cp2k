@@ -65,7 +65,7 @@ MODULE replica_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'replica_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'replica_methods'
    INTEGER, SAVE, PRIVATE :: last_rep_env_id = 0
 
    PUBLIC :: rep_env_create, rep_env_calc_e_f
@@ -95,10 +95,10 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(section_type), POINTER                        :: input_declaration
       INTEGER                                            :: nrep, prep
-      LOGICAL, INTENT(in), OPTIONAL                      :: sync_v, keep_wf_history, row_force
-      INTEGER, INTENT(in), OPTIONAL                      :: nrep_total
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sync_v, keep_wf_history, row_force
+      INTEGER, INTENT(IN), OPTIONAL                      :: nrep_total
 
-      CHARACTER(len=default_path_length)                 :: input_file_path, output_file_path
+      CHARACTER(LEN=default_path_length)                 :: input_file_path, output_file_path
       INTEGER                                            :: forcedim, i, i0, ierr, ip, ir, irep, lp, &
                                                             my_prep, new_env_id, nparticle, &
                                                             nrep_local, unit_nr
@@ -292,8 +292,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE rep_env_init_low(rep_env_id, ierr)
-      INTEGER, INTENT(in)                                :: rep_env_id
-      INTEGER, INTENT(out)                               :: ierr
+      INTEGER, INTENT(IN)                                :: rep_env_id
+      INTEGER, INTENT(OUT)                               :: ierr
 
       INTEGER                                            :: i, in_use, stat
       LOGICAL                                            :: do_kpoints, has_unit_metric
@@ -380,10 +380,10 @@ CONTAINS
    SUBROUTINE rep_env_calc_e_f(rep_env, calc_f, wf_hist_slot, do_calc)
       TYPE(replica_env_type), POINTER                    :: rep_env
       LOGICAL, OPTIONAL                                  :: calc_f
-      INTEGER, INTENT(in), OPTIONAL                      :: wf_hist_slot
-      LOGICAL, INTENT(in), OPTIONAL                      :: do_calc
+      INTEGER, INTENT(IN), OPTIONAL                      :: wf_hist_slot
+      LOGICAL, INTENT(IN), OPTIONAL                      :: do_calc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rep_env_calc_e_f'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rep_env_calc_e_f'
 
       INTEGER                                            :: handle, ierr, my_calc_f
 
@@ -415,10 +415,10 @@ CONTAINS
 !>      around the handling of circular dependencies in fortran
 ! **************************************************************************************************
    RECURSIVE SUBROUTINE rep_env_calc_e_f_low(rep_env_id, calc_f, ierr, wf_hist_slot, do_calc)
-      INTEGER, INTENT(in)                                :: rep_env_id, calc_f
-      INTEGER, INTENT(out)                               :: ierr
-      INTEGER, INTENT(in), OPTIONAL                      :: wf_hist_slot
-      LOGICAL, INTENT(in), OPTIONAL                      :: do_calc
+      INTEGER, INTENT(IN)                                :: rep_env_id, calc_f
+      INTEGER, INTENT(OUT)                               :: ierr
+      INTEGER, INTENT(IN), OPTIONAL                      :: wf_hist_slot
+      LOGICAL, INTENT(IN), OPTIONAL                      :: do_calc
 
       TYPE(f_env_type), POINTER                          :: f_env
       TYPE(replica_env_type), POINTER                    :: rep_env
@@ -447,8 +447,8 @@ CONTAINS
    SUBROUTINE rep_env_calc_e_f_int(rep_env, calc_f, wf_hist_slot, do_calc)
       TYPE(replica_env_type), POINTER                    :: rep_env
       LOGICAL, OPTIONAL                                  :: calc_f
-      INTEGER, INTENT(in), OPTIONAL                      :: wf_hist_slot
-      LOGICAL, INTENT(in), OPTIONAL                      :: do_calc
+      INTEGER, INTENT(IN), OPTIONAL                      :: wf_hist_slot
+      LOGICAL, INTENT(IN), OPTIONAL                      :: do_calc
 
       INTEGER                                            :: i, ierr, ihist, irep, md_iter, &
                                                             my_calc_f, ndim

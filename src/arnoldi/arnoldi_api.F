@@ -49,7 +49,7 @@ MODULE arnoldi_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_api'
 
    PUBLIC :: arnoldi_ev, arnoldi_extremal, arnoldi_conjugate_gradient
    PUBLIC :: arnoldi_env_type, setup_arnoldi_env, deallocate_arnoldi_env

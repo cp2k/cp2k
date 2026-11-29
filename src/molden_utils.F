@@ -57,7 +57,7 @@ MODULE molden_utils
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'molden_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'molden_utils'
    LOGICAL, PARAMETER                   :: debug_this_module = .FALSE.
 
    INTEGER, PARAMETER                   :: molden_lmax = 4
@@ -589,11 +589,11 @@ CONTAINS
 !> \param mo_coeff MO coefficients
 ! **************************************************************************************************
    SUBROUTINE print_coeffs(iw, fmtstr1, ndigits, irow_in, orbmap, mo_coeff)
-      INTEGER, INTENT(in)                                :: iw
-      CHARACTER(LEN=*), INTENT(in)                       :: fmtstr1
-      INTEGER, INTENT(in)                                :: ndigits, irow_in
-      INTEGER, DIMENSION(molden_ncomax), INTENT(in)      :: orbmap
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: mo_coeff
+      INTEGER, INTENT(IN)                                :: iw
+      CHARACTER(LEN=*), INTENT(IN)                       :: fmtstr1
+      INTEGER, INTENT(IN)                                :: ndigits, irow_in
+      INTEGER, DIMENSION(molden_ncomax), INTENT(IN)      :: orbmap
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mo_coeff
 
       INTEGER                                            :: orbital
 
@@ -629,12 +629,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:)                        :: freq
       REAL(KIND=dp), DIMENSION(:, :)                     :: eigen_vec
       REAL(KIND=dp), DIMENSION(:), POINTER               :: intensities
-      LOGICAL, INTENT(in)                                :: calc_intens, dump_only_positive
+      LOGICAL, INTENT(IN)                                :: calc_intens, dump_only_positive
       TYPE(cp_logger_type), POINTER                      :: logger
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: list
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_vibrations_molden'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_vibrations_molden'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: handle, i, iw, j, k, l, z

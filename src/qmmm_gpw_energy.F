@@ -72,7 +72,7 @@ MODULE qmmm_gpw_energy
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_gpw_energy'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_gpw_energy'
 
    PUBLIC :: qmmm_el_coupling
    PUBLIC :: qmmm_elec_with_gaussian, &
@@ -96,7 +96,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: mm_particles
       TYPE(cell_type), POINTER                           :: mm_cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qmmm_el_coupling'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qmmm_el_coupling'
 
       INTEGER                                            :: handle, iw, iw2
       LOGICAL                                            :: mpi_io
@@ -254,7 +254,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: interp_section
       TYPE(cell_type), POINTER                           :: mm_cell
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian'
 
       INTEGER                                            :: handle, handle2, igrid, ilevel, &
                                                             kind_interp, lb(3), ngrids, ub(3)
@@ -389,7 +389,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: qmmm_spherical_cutoff(2)
       LOGICAL, INTENT(IN)                                :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian_low', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian_low', &
          routineNb = 'qmmm_elec_gaussian_low'
 
       INTEGER                                            :: handle, handle2, IGauss, ilevel, Imm, &
@@ -544,7 +544,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qmmm_spherical_cutoff
       LOGICAL                                            :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian_LG'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian_LG'
 
       INTEGER                                            :: handle, i, ii1, ii2, ii3, ii4, ij1, ij2, &
                                                             ij3, ij4, ik1, ik2, ik3, ik4, Imm, &
@@ -619,7 +619,7 @@ CONTAINS
                rv3 = rt3 - xs3
                vec(3) = rv3
                ivec(3) = FLOOR(vec(3)/pw%pw_grid%dr(3))
-               xd3 = (vec(3)/dr3) - REAL(ivec(3), kind=dp)
+               xd3 = (vec(3)/dr3) - REAL(ivec(3), KIND=dp)
                ik1 = MODULO(ivec(3) - 1, npts(3)) + 1
                ik2 = MODULO(ivec(3), npts(3)) + 1
                ik3 = MODULO(ivec(3) + 1, npts(3)) + 1
@@ -645,7 +645,7 @@ CONTAINS
                   rv2 = rt2 - xs2
                   vec(2) = rv2
                   ivec(2) = FLOOR(vec(2)/pw%pw_grid%dr(2))
-                  xd2 = (vec(2)/dr2) - REAL(ivec(2), kind=dp)
+                  xd2 = (vec(2)/dr2) - REAL(ivec(2), KIND=dp)
                   ij1 = MODULO(ivec(2) - 1, npts(2)) + 1
                   ij2 = MODULO(ivec(2), npts(2)) + 1
                   ij3 = MODULO(ivec(2) + 1, npts(2)) + 1
@@ -670,7 +670,7 @@ CONTAINS
                      rv1 = rt1 - xs1
                      vec(1) = rv1
                      ivec(1) = FLOOR(vec(1)/pw%pw_grid%dr(1))
-                     xd1 = (vec(1)/dr1) - REAL(ivec(1), kind=dp)
+                     xd1 = (vec(1)/dr1) - REAL(ivec(1), KIND=dp)
                      ii1 = MODULO(ivec(1) - 1, npts(1)) + 1
                      ii2 = MODULO(ivec(1), npts(1)) + 1
                      ii3 = MODULO(ivec(1) + 1, npts(1)) + 1
@@ -769,7 +769,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qmmm_spherical_cutoff
       LOGICAL                                            :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian_LR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_elec_with_gaussian_LR'
 
       INTEGER                                            :: handle, i, Imm, IndMM, IRadTyp, ix, j, &
                                                             k, LIndMM, my_j, my_k, myind, n1, n2, &

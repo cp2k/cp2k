@@ -42,7 +42,7 @@ MODULE helium_common
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_common'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_common'
 
    PUBLIC :: helium_pbc
    PUBLIC :: helium_boxmean_3d
@@ -225,9 +225,9 @@ CONTAINS
 
       TYPE(helium_solvent_type), INTENT(IN)              :: helium
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_calc_atom_cycle_length'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_calc_atom_cycle_length'
 
-      CHARACTER(len=default_string_length)               :: err_str
+      CHARACTER(LEN=default_string_length)               :: err_str
       INTEGER                                            :: clen, curr_idx, handle, ia, start_idx
       INTEGER, DIMENSION(:), POINTER                     :: atoms_in_cycle
       LOGICAL                                            :: atoms_left, path_end_reached
@@ -370,9 +370,9 @@ CONTAINS
 
       TYPE(helium_solvent_type), INTENT(IN)              :: helium
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_calc_rho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_calc_rho'
 
-      CHARACTER(len=default_string_length)               :: msgstr
+      CHARACTER(LEN=default_string_length)               :: msgstr
       INTEGER                                            :: aa, bx, by, bz, handle, ia, ib, ic, id, &
                                                             ii, ir, n_out_of_range, nbin
       INTEGER, DIMENSION(3)                              :: nw
@@ -569,7 +569,7 @@ CONTAINS
       TYPE(helium_solvent_type), INTENT(IN)              :: helium
       REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: rho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_norm_rho', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_norm_rho', &
          routineP = moduleN//':'//routineN
 
       INTEGER                                            :: ix, iy, iz, ndim
@@ -630,9 +630,9 @@ CONTAINS
 
       TYPE(helium_solvent_type), INTENT(IN)              :: helium
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_calc_rdf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_calc_rdf'
 
-      CHARACTER(len=default_string_length)               :: msgstr
+      CHARACTER(LEN=default_string_length)               :: msgstr
       INTEGER                                            :: bin, handle, ia, ib, ic, ind_hehe, &
                                                             n_out_of_range, nbin
       REAL(KIND=dp)                                      :: invdr, nideal, ri, rlower, rupper
@@ -895,7 +895,7 @@ CONTAINS
          ELSE
             a = (a - q)*b
             tline = INT(1.0_dp - a)
-            a = a + REAL(tline, kind=dp)
+            a = a + REAL(tline, KIND=dp)
             b = 1.0_dp - a
             h26 = -a*b*endpspline%h26
             work(1:nsp) = a*offdiagsplines(1:nsp, 1, tline) + b*offdiagsplines(1:nsp, 1, tline + 1) + &
@@ -1025,7 +1025,7 @@ CONTAINS
             ELSE
                a = (a - q)*b
                tline = INT(1.0_dp - a)
-               a = a + REAL(tline, kind=dp)
+               a = a + REAL(tline, KIND=dp)
                b = 1.0_dp - a
                h26 = -a*b*endpspline%h26
                vcoef(1:nsp) = a*offdiagsplines(1:nsp, 1, tline) + b*offdiagsplines(1:nsp, 1, tline + 1) + &

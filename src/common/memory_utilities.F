@@ -21,7 +21,7 @@ MODULE memory_utilities
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'memory_utilities'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'memory_utilities'
 
    PUBLIC :: reallocate
 

@@ -29,7 +29,7 @@ MODULE qmmm_topology_util
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_topology_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_topology_util'
 
    PUBLIC :: qmmm_coordinate_control, &
              qmmm_connectivity_control
@@ -51,7 +51,7 @@ CONTAINS
       TYPE(qmmm_env_mm_type), POINTER                    :: qmmm_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_coordinate_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_coordinate_control'
 
       CHARACTER(LEN=default_string_length)               :: prefix_lnk
       INTEGER                                            :: handle, iatm, iw
@@ -114,7 +114,7 @@ CONTAINS
       TYPE(qmmm_env_mm_type), POINTER                    :: qmmm_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_connectivity_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_connectivity_control'
 
       INTEGER                                            :: first_atom, handle, i, imolecule, iw, &
                                                             last_atom, natom, output_unit, &

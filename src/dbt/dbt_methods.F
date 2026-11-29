@@ -73,7 +73,7 @@ MODULE dbt_methods
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_methods'
 
    PUBLIC :: &
       dbt_contract, &
@@ -1738,7 +1738,7 @@ CONTAINS
 
       INTEGER                                            :: nsplit, nsplit_opt
       INTEGER, DIMENSION(2)                              :: pdims, pdims_sub
-      REAL(kind=dp)                                      :: change_criterion, pdims_ratio
+      REAL(KIND=dp)                                      :: change_criterion, pdims_ratio
 
       CPASSERT(ALLOCATED(split_opt%ngroup_opt))
       nsplit_opt = split_opt%ngroup_opt
@@ -1837,26 +1837,26 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbt_remap(tensor_in, map1_2d, map2_2d, tensor_out, comm_2d, dist1, dist2, &
                         mp_dims_1, mp_dims_2, name, nodata, move_data, bounds)
-      TYPE(dbt_type), INTENT(INOUT)      :: tensor_in
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
       INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), INTENT(IN), OPTIONAL :: bounds
-      INTEGER, DIMENSION(:), INTENT(IN)      :: map1_2d, map2_2d
-      TYPE(dbt_type), INTENT(OUT)        :: tensor_out
-      CHARACTER(len=*), INTENT(IN), OPTIONAL :: name
-      LOGICAL, INTENT(IN), OPTIONAL          :: nodata, move_data
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d, map2_2d
+      TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
+      LOGICAL, INTENT(IN), OPTIONAL                      :: nodata, move_data
       CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: comm_2d
-      TYPE(array_list), INTENT(IN), OPTIONAL :: dist1, dist2
-      INTEGER, DIMENSION(SIZE(map1_2d)), OPTIONAL :: mp_dims_1
-      INTEGER, DIMENSION(SIZE(map2_2d)), OPTIONAL :: mp_dims_2
-      CHARACTER(len=default_string_length)   :: name_tmp
+      TYPE(array_list), INTENT(IN), OPTIONAL             :: dist1, dist2
+      INTEGER, DIMENSION(SIZE(map1_2d)), OPTIONAL        :: mp_dims_1
+      INTEGER, DIMENSION(SIZE(map2_2d)), OPTIONAL        :: mp_dims_2
+      CHARACTER(LEN=default_string_length)               :: name_tmp
       INTEGER, DIMENSION(:), ALLOCATABLE     :: ${varlist("blk_sizes")}$, &
                                                 ${varlist("nd_dist")}$
-      TYPE(dbt_distribution_type)        :: dist
-      TYPE(mp_cart_type) :: comm_2d_prv
-      INTEGER                                :: handle, i
-      INTEGER, DIMENSION(ndims_tensor(tensor_in)) :: pdims, myploc
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_remap'
-      LOGICAL                               :: nodata_prv
-      TYPE(dbt_pgrid_type)              :: comm_nd
+      TYPE(dbt_distribution_type)                        :: dist
+      TYPE(mp_cart_type)                                 :: comm_2d_prv
+      INTEGER                                            :: handle, i
+      INTEGER, DIMENSION(ndims_tensor(tensor_in))        :: pdims, myploc
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_remap'
+      LOGICAL                                            :: nodata_prv
+      TYPE(dbt_pgrid_type)                               :: comm_nd
 
       CALL timeset(routineN, handle)
 
@@ -2206,11 +2206,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_batched_contract_init(tensor, ${varlist("batch_range")}$)
-      TYPE(dbt_type), INTENT(INOUT) :: tensor
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(:), OPTIONAL, INTENT(IN)        :: ${varlist("batch_range")}$
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: tdims
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: tdims
       INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("batch_range_prv")}$
-      LOGICAL :: static_range
+      LOGICAL                                            :: static_range
 
       CALL dbt_get_info(tensor, nblks_total=tdims)
 
@@ -2296,28 +2296,28 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbt_change_pgrid(tensor, pgrid, ${varlist("batch_range")}$, &
                                nodata, pgrid_changed, unit_nr)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor
-      TYPE(dbt_pgrid_type), INTENT(IN)               :: pgrid
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
       INTEGER, DIMENSION(:), OPTIONAL, INTENT(IN)        :: ${varlist("batch_range")}$
       !!
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
       LOGICAL, INTENT(OUT), OPTIONAL                     :: pgrid_changed
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_change_pgrid'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_change_pgrid'
       CHARACTER(default_string_length)                   :: name
       INTEGER                                            :: handle
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ${varlist("bs")}$, &
                                                             ${varlist("dist")}$
       INTEGER, DIMENSION(ndims_tensor(tensor))           :: pcoord, pcoord_ref, pdims, pdims_ref, &
                                                             tdims
-      TYPE(dbt_type)                                 :: t_tmp
-      TYPE(dbt_distribution_type)                    :: dist
-      INTEGER, DIMENSION(ndims_matrix_row(tensor)) :: map1
+      TYPE(dbt_type)                                     :: t_tmp
+      TYPE(dbt_distribution_type)                        :: dist
+      INTEGER, DIMENSION(ndims_matrix_row(tensor))       :: map1
       INTEGER, &
          DIMENSION(ndims_matrix_column(tensor))    :: map2
-      LOGICAL, DIMENSION(ndims_tensor(tensor))             :: mem_aware
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: nbatch
-      INTEGER :: ind1, ind2, batch_size, ibatch
+      LOGICAL, DIMENSION(ndims_tensor(tensor))           :: mem_aware
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: nbatch
+      INTEGER                                            :: ind1, ind2, batch_size, ibatch
 
       IF (PRESENT(pgrid_changed)) pgrid_changed = .FALSE.
       CALL mp_environ_pgrid(pgrid, pdims, pcoord)
@@ -2400,20 +2400,20 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_change_pgrid_2d(tensor, mp_comm, pdims, nodata, nsplit, dimsplit, pgrid_changed, unit_nr)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor
-      TYPE(mp_cart_type), INTENT(IN)               :: mp_comm
-      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL :: pdims
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      TYPE(mp_cart_type), INTENT(IN)                     :: mp_comm
+      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: pdims
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
-      INTEGER, INTENT(IN), OPTIONAL :: nsplit, dimsplit
-      LOGICAL, INTENT(OUT), OPTIONAL :: pgrid_changed
+      INTEGER, INTENT(IN), OPTIONAL                      :: nsplit, dimsplit
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: pgrid_changed
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
-      INTEGER, DIMENSION(ndims_matrix_row(tensor)) :: map1
-      INTEGER, DIMENSION(ndims_matrix_column(tensor)) :: map2
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: dims, nbatches
-      TYPE(dbt_pgrid_type) :: pgrid
-      INTEGER, DIMENSION(:), ALLOCATABLE :: ${varlist("batch_range")}$
-      INTEGER, DIMENSION(:), ALLOCATABLE :: array
-      INTEGER :: idim
+      INTEGER, DIMENSION(ndims_matrix_row(tensor))       :: map1
+      INTEGER, DIMENSION(ndims_matrix_column(tensor))    :: map2
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: dims, nbatches
+      TYPE(dbt_pgrid_type)                               :: pgrid
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("batch_range")}$
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: array
+      INTEGER                                            :: idim
 
       CALL dbt_get_mapping_info(tensor%pgrid%nd_index_grid, map1_2d=map1, map2_2d=map2)
       CALL blk_dims_tensor(tensor, dims)

@@ -23,7 +23,7 @@ MODULE cp_fm_redistribution
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_redistribution'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_redistribution'
    PUBLIC :: cp_array_to_fm, cp_fm_to_array, cp_array_columns_to_fm, &
              cp_fm_permute, cp_fm_to_replicated_array
 

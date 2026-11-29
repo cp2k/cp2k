@@ -42,7 +42,7 @@ MODULE dm_ls_chebyshev
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_chebyshev'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dm_ls_chebyshev'
 
    PUBLIC :: compute_chebyshev
 
@@ -104,7 +104,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type)                              :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'compute_chebyshev'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_chebyshev'
       REAL(KIND=dp), PARAMETER                           :: scale_evals = 1.01_dp
 
       CHARACTER(LEN=30)                                  :: middle_name

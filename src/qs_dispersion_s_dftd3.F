@@ -34,7 +34,7 @@ MODULE qs_dispersion_s_dftd3
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_s_dftd3'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_s_dftd3'
 
    PUBLIC :: dftd3_param_from_library, dftd3_functional_supported
 
@@ -119,7 +119,7 @@ CONTAINS
 
 #if defined(__S_DFTD3)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dftd3_param_from_library'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dftd3_param_from_library'
 
       CHARACTER(LEN=default_string_length)               :: func_name
       INTEGER                                            :: handle, i, iz, jref, jz, nelem, nref

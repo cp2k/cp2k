@@ -59,12 +59,12 @@ MODULE erf_complex
 
    IMPLICIT NONE
 
-   REAL(kind=dp), PARAMETER :: rmin = TINY(one), eps0 = EPSILON(one), &
+   REAL(KIND=dp), PARAMETER :: rmin = TINY(one), eps0 = EPSILON(one), &
                                sqrt_log_rmin = SQRT(-LOG(rmin)), &
                                pi2 = pi*pi
-   COMPLEX(kind=dp), PARAMETER :: &
-      cmplxj = CMPLX(zero, one, kind=dp), &
-      cmplx0 = CMPLX(zero, zero, kind=dp)
+   COMPLEX(KIND=dp), PARAMETER :: &
+      cmplxj = CMPLX(zero, one, KIND=dp), &
+      cmplx0 = CMPLX(zero, zero, KIND=dp)
 
    PRIVATE
    PUBLIC :: faddeyeva_fast, faddeyeva_accurate, erfz_fast, erfz_accurate
@@ -77,7 +77,7 @@ CONTAINS
 !> \param err desired accuracy (positive)
 !> \return Faddeyeva function w(z)
 ! **************************************************************************************************
-   elemental COMPLEX(kind=dp) FUNCTION faddeyeva_accurate(z, err)
+   elemental COMPLEX(KIND=dp) FUNCTION faddeyeva_accurate(z, err)
 
       ! This is the Faddeyeva or the plasma dispersion function,
       ! w(z) = exp(-z**2) * erfc(-i*z). erfc(z) is the complex complementary
@@ -102,11 +102,11 @@ CONTAINS
       !        The lowest accuracy and the fastest calculation are obtained
       !        with err .eq. 1.0e-4. For higher accuracy use smaller err.
 
-      COMPLEX(kind=dp), INTENT(in)                       :: z
-      REAL(kind=dp), INTENT(in)                          :: err
+      COMPLEX(KIND=dp), INTENT(IN)                       :: z
+      REAL(KIND=dp), INTENT(IN)                          :: err
 
       INTEGER                                            :: n, n3, n3_3
-      REAL(kind=dp) :: a, a_pi, a_sqr, aux13, cos_2yx, del2_tmp, del3, del3_3_tmp, del3_tmp, del5, &
+      REAL(KIND=dp) :: a, a_pi, a_sqr, aux13, cos_2yx, del2_tmp, del3, del3_3_tmp, del3_tmp, del5, &
          delta3, delta5, den1, erfcsy, exp1, exp2, exp3, exp3_3_den, exp3_den, exp_del1, &
          exp_x_sqr, four_a_sqr, half_a, l_old, myerr, sigma1, sigma2, sigma3, sigma4, sigma4_5, &
          sigma5, sin_2yx, two_a, two_a_pi, two_a_sqr, two_a_x, two_exp_x_sqr_ysqr, two_yx, v_old, &
@@ -285,12 +285,12 @@ CONTAINS
 !> \param err desired accuracy (positive)
 !> \return error function of z
 ! **************************************************************************************************
-   elemental COMPLEX(kind=dp) FUNCTION erfz_accurate(z, err)
+   elemental COMPLEX(KIND=dp) FUNCTION erfz_accurate(z, err)
 
       ! This is an error function of a complex argument, which uses faddeyeva_accurate(z).
 
-      COMPLEX(kind=dp), INTENT(in)                       :: z
-      REAL(kind=dp), INTENT(in)                          :: err
+      COMPLEX(KIND=dp), INTENT(IN)                       :: z
+      REAL(KIND=dp), INTENT(IN)                          :: err
 
       erfz_accurate = one - faddeyeva_accurate(cmplxj*z, err)*EXP(-z**2)
 
@@ -301,7 +301,7 @@ CONTAINS
 !> \param z complex argument
 !> \return Faddeyeva function w(z)
 ! **************************************************************************************************
-   elemental COMPLEX(kind=dp) FUNCTION faddeyeva_fast(z)
+   elemental COMPLEX(KIND=dp) FUNCTION faddeyeva_fast(z)
 
       ! A modified version of algorithm 680, rewritten in Fortran 2008.
       ! G.P.M. Poppe, C.M.J. Wijers, More efficient computation of
@@ -318,13 +318,13 @@ CONTAINS
       ! it is 13 significant digits outside a circular region with radius
       ! 0.126 around a zero of the function.
 
-      COMPLEX(kind=dp), INTENT(in)                       :: z
+      COMPLEX(KIND=dp), INTENT(IN)                       :: z
 
-      REAL(kind=dp), PARAMETER :: factor = 1.12837916709551257388_dp
+      REAL(KIND=dp), PARAMETER :: factor = 1.12837916709551257388_dp
 
       INTEGER                                            :: i, j, kapn, n, np1, nu
       LOGICAL                                            :: a, b
-      REAL(kind=dp)                                      :: c, daux, h, h2, qlambda, qrho, rx, ry, &
+      REAL(KIND=dp)                                      :: c, daux, h, h2, qlambda, qrho, rx, ry, &
                                                             sx, sy, tx, ty, u, u1, u2, v, v1, v2, &
                                                             w1, x, xabs, xabsq, xaux, xi, xquad, &
                                                             xsum, y, yabs, yi, yquad, ysum
@@ -357,14 +357,14 @@ CONTAINS
          qrho = (one - 0.85_dp*y)*SQRT(qrho)
          n = NINT(6.0_dp + 72.0_dp*qrho)
          j = 2*n + 1
-         xsum = one/REAL(j, kind=dp)
+         xsum = one/REAL(j, KIND=dp)
          ysum = zero
 
          DO i = n, 1, -1
             j = j - 2
-            xaux = (xsum*xquad - ysum*yquad)/REAL(i, kind=dp)
-            ysum = (xsum*yquad + ysum*xquad)/REAL(i, kind=dp)
-            xsum = xaux + one/REAL(j, kind=dp)
+            xaux = (xsum*xquad - ysum*yquad)/REAL(i, KIND=dp)
+            ysum = (xsum*yquad + ysum*xquad)/REAL(i, KIND=dp)
+            xsum = xaux + one/REAL(j, KIND=dp)
          END DO
 
          u1 = -factor*(xsum*yabs + ysum*xabs) + one
@@ -466,7 +466,7 @@ CONTAINS
          IF (xi < zero) v = -v
       END IF
 
-      faddeyeva_fast = CMPLX(u, v, kind=dp)
+      faddeyeva_fast = CMPLX(u, v, KIND=dp)
 
    END FUNCTION faddeyeva_fast
 
@@ -475,11 +475,11 @@ CONTAINS
 !> \param z complex argument
 !> \return error function of z
 ! **************************************************************************************************
-   elemental COMPLEX(kind=dp) FUNCTION erfz_fast(z)
+   elemental COMPLEX(KIND=dp) FUNCTION erfz_fast(z)
 
       ! This is an error function of a complex argument, which uses faddeyeva_fast(z).
 
-      COMPLEX(kind=dp), INTENT(in)                       :: z
+      COMPLEX(KIND=dp), INTENT(IN)                       :: z
 
       erfz_fast = one - faddeyeva_fast(cmplxj*z)*EXP(-z**2)
 

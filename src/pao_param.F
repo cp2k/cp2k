@@ -50,7 +50,7 @@ MODULE pao_param
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_param'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_param'
 
    PUBLIC :: pao_calc_AB, pao_param_count, pao_param_initial_guess
    PUBLIC :: pao_param_init, pao_param_finalize
@@ -74,7 +74,7 @@ CONTAINS
       REAL(dp), INTENT(OUT), OPTIONAL                    :: penalty
       REAL(dp), DIMENSION(:, :), INTENT(OUT), OPTIONAL   :: forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_AB'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_AB'
 
       INTEGER                                            :: handle
 
@@ -109,7 +109,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_param_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_param_init'
 
       INTEGER                                            :: handle
 
@@ -139,7 +139,7 @@ CONTAINS
    SUBROUTINE pao_param_finalize(pao)
       TYPE(pao_env_type), POINTER                        :: pao
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_finalize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_finalize'
 
       INTEGER                                            :: handle
 
@@ -175,7 +175,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ikind
       INTEGER, INTENT(OUT)                               :: nparams
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_param_count'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_param_count'
 
       INTEGER                                            :: handle
 
@@ -207,7 +207,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_initial_guess'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_initial_guess'
 
       INTEGER                                            :: handle
       REAL(dp)                                           :: norm

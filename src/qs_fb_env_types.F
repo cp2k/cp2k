@@ -33,7 +33,7 @@ MODULE qs_fb_env_types
              fb_env_get, &
              fb_env_set
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_env_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_env_types'
 
 ! **********************************************************************
 !> \brief wrapper to the simulation parameters used for filtered basis

@@ -148,7 +148,7 @@ MODULE qs_tddfpt2_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_methods'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
@@ -187,8 +187,8 @@ CONTAINS
       LOGICAL                                            :: do_admm, do_exck, do_hfx, do_hfxlr, &
                                                             do_hfxsr, do_kpoints, do_rixs, do_sf, &
                                                             do_soc, lmult_tmp, state_change
-      REAL(kind=dp)                                      :: gsmin, gsval, xsval
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals, ostrength
+      REAL(KIND=dp)                                      :: gsmin, gsval, xsval
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals, ostrength
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
@@ -674,11 +674,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xc_section, tddfpt_print_section, &
                                                             lri_section, hfxsr_section
 
-      CHARACTER(len=20)                                  :: nstates_str
+      CHARACTER(LEN=20)                                  :: nstates_str
       LOGICAL                                            :: exar, exf, exgcp, exhf, exhfxk, exk, &
                                                             explicit, explicit_root, expot, exvdw, &
                                                             exwfn, found, same_hfx, use_real_wfn
-      REAL(kind=dp)                                      :: C_hf
+      REAL(KIND=dp)                                      :: C_hf
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(section_vals_type), POINTER                   :: hfx_section, hfx_section_gs, input, &
@@ -1015,14 +1015,14 @@ CONTAINS
       INTEGER, DIMENSION(maxspins)                       :: homo_spin, nao_spin, nmo_spin, nvirt_spin
       LOGICAL                                            :: my_kpgrp, use_real_wfn, &
                                                             use_scf_moment_dipoles
-      REAL(kind=dp)                                      :: checksum, dipole_im, dipole_re, fsum, &
+      REAL(KIND=dp)                                      :: checksum, dipole_im, dipole_re, fsum, &
                                                             gap, oscillator_factor, spin_factor
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues_kp, evals, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues_kp, evals, &
                                                             oscillator_strength, transition_energy
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: transition_dipole_im, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: transition_dipole_im, &
                                                             transition_dipole_re
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
-      REAL(kind=dp), DIMENSION(nderivs)                  :: transition_dipole_abs
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
+      REAL(KIND=dp), DIMENSION(nderivs)                  :: transition_dipole_abs
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env, blacs_env_all
       TYPE(cp_cfm_type)                                  :: cfm_empty, cfm_mo_coeff_global, &
                                                             cfm_moment, cfm_operator, cfm_work
@@ -1365,7 +1365,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: tddfpt_print_section
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: evects
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          POINTER                                         :: gs_mos
       TYPE(section_vals_type), POINTER                   :: tddfpt_section
@@ -1374,7 +1374,7 @@ CONTAINS
       TYPE(kernel_env_type)                              :: kernel_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       TYPE(tddfpt_subgroup_env_type)                     :: sub_env
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: ostrength
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: ostrength
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: dipole_op_mos_occ
       INTEGER                                            :: mult
       TYPE(section_vals_type), POINTER                   :: xc_section
@@ -1382,12 +1382,12 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tddfpt_energies'
 
-      CHARACTER(len=20)                                  :: nstates_str
+      CHARACTER(LEN=20)                                  :: nstates_str
       INTEGER                                            :: energy_unit, handle, iter, log_unit, &
                                                             niters, nocc, nstate_max, &
                                                             nstates_read, nvirt
       LOGICAL                                            :: do_admm, do_exck, do_soc, explicit
-      REAL(kind=dp)                                      :: conv
+      REAL(KIND=dp)                                      :: conv
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks_oep
@@ -1732,13 +1732,13 @@ CONTAINS
                                   kernel_env_admm_aux)
 
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
-      INTEGER, INTENT(in)                                :: nstates
+      INTEGER, INTENT(IN)                                :: nstates
       TYPE(tddfpt_work_matrices)                         :: work_matrices
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: tddfpt_print_section
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: evects
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals, ostrength
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals, ostrength
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          POINTER                                         :: gs_mos
       TYPE(section_vals_type), POINTER                   :: tddfpt_section
@@ -1748,7 +1748,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       TYPE(tddfpt_subgroup_env_type)                     :: sub_env
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: dipole_op_mos_occ
-      LOGICAL, INTENT(in)                                :: lmult_tmp
+      LOGICAL, INTENT(IN)                                :: lmult_tmp
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(full_kernel_env_type), TARGET                 :: full_kernel_env, kernel_env_admm_aux
 
@@ -1757,7 +1757,7 @@ CONTAINS
       INTEGER                                            :: handle, ispin, istate, log_unit, mult, &
                                                             nspins
       LOGICAL                                            :: do_sf
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals_mult, ostrength_mult
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals_mult, ostrength_mult
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: evects_mult
 
       CALL timeset(routineN, handle)

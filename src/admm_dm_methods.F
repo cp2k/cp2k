@@ -44,7 +44,7 @@ MODULE admm_dm_methods
 
    PUBLIC :: admm_dm_calc_rho_aux, admm_dm_merge_ks_matrix
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'admm_dm_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'admm_dm_methods'
 
 CONTAINS
 
@@ -56,7 +56,7 @@ CONTAINS
    SUBROUTINE admm_dm_calc_rho_aux(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'admm_dm_calc_rho_aux'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_dm_calc_rho_aux'
 
       INTEGER                                            :: handle
       TYPE(admm_dm_type), POINTER                        :: admm_dm

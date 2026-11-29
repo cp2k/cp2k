@@ -87,7 +87,7 @@ MODULE gw_ri_rs_small_cell_full_kp_q0_corr
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_q0_corr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_q0_corr'
 
    PUBLIC :: add_gamma_corr_pairs, &
              gamma_point_correction, &
@@ -1068,6 +1068,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'accumulate_time_state'
 
+      CLASS(mp_comm_type), POINTER                       :: k_comm
       COMPLEX(KIND=dp), ALLOCATABLE                      :: gamma_corr(:, :, :), orbitals(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: partial(:, :, :)
       INTEGER :: c, first_group_row, group, group_size, handle, k, local_k, n_grid, n_groups, n_k, &
@@ -1075,8 +1076,6 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: rank_slot(:)
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(mp_comm_type), TARGET                         :: group_env
-
-      CLASS(mp_comm_type), POINTER                       :: k_comm
 
       CALL timeset(routineN, handle)
 

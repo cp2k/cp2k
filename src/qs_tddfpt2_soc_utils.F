@@ -62,7 +62,7 @@ MODULE qs_tddfpt2_soc_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_soc_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_soc_utils'
 
    PUBLIC :: soc_dipole_operator, soc_contract_evect, resort_evects, dip_vel_op
 
@@ -92,12 +92,12 @@ CONTAINS
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'soc_dipole_operator'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'soc_dipole_operator'
 
       INTEGER                                            :: dim_op, handle, i_dim, nao, nspin
-      REAL(kind=dp), DIMENSION(3)                        :: reference_point
+      REAL(KIND=dp), DIMENSION(3)                        :: reference_point
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
 
       CALL timeset(routineN, handle)
@@ -157,7 +157,7 @@ CONTAINS
    SUBROUTINE length_rep(qs_env, gs_mos, soc_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(soc_env_type), TARGET                         :: soc_env
 
       INTEGER                                            :: ideriv, ispin, nao, nderivs, nspins
@@ -242,15 +242,15 @@ CONTAINS
    SUBROUTINE velocity_rep(qs_env, gs_mos, soc_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(soc_env_type), TARGET                         :: soc_env
 
       INTEGER                                            :: ici, icol, ideriv, irow, ispin, n_act, &
                                                             n_virt, nao, ncols_local, nderivs, &
                                                             nrows_local, nspins
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(kind=dp)                                      :: eval_occ
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp)                                      :: eval_occ
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: local_data_ediff
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: ao_cvirt_struct, cvirt_ao_struct, &
@@ -445,10 +445,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE soc_contract_evect(fm_start, fm_res)
 
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: fm_start
-      TYPE(cp_fm_type), INTENT(inout)                    :: fm_res
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: fm_start
+      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_res
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'soc_contract_evect'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'soc_contract_evect'
 
       INTEGER                                            :: handle, ii, jj, nactive, nao, nspins, &
                                                             nstates, ntmp1, ntmp2

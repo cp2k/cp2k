@@ -46,7 +46,7 @@ MODULE qs_outer_scf
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_outer_scf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_outer_scf'
 
 ! *** Public subroutines ***
 
@@ -448,9 +448,9 @@ CONTAINS
       INTEGER                                            :: handle, ihis, ivec, n, nhistory, &
                                                             nvariables, nvec, outer_scf_ihistory
       LOGICAL                                            :: is_constraint
-      REAL(kind=dp)                                      :: alpha
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: extrapolation
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: outer_scf_history
+      REAL(KIND=dp)                                      :: alpha
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: extrapolation
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: outer_scf_history
       TYPE(ddapc_restraint_type), POINTER                :: ddapc_restraint_control
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(scf_control_type), POINTER                    :: scf_control
@@ -665,7 +665,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'outer_loop_purge_history'
 
       INTEGER                                            :: handle, outer_scf_ihistory
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: gradient_history, outer_scf_history, &
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: gradient_history, outer_scf_history, &
                                                             variable_history
 
       CALL timeset(routineN, handle)

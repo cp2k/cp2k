@@ -25,7 +25,7 @@ MODULE generic_shg_integrals_init
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'generic_shg_integrals_init'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'generic_shg_integrals_init'
 
    PUBLIC :: contraction_matrix_shg, contraction_matrix_shg_mix, contraction_matrix_shg_rx2m
 

@@ -33,9 +33,10 @@ MODULE atom_upf
    IMPLICIT NONE
 
    PRIVATE
-   PUBLIC  :: atom_read_upf, atom_upfpot_type, atom_release_upf, upf_radial_weights, upf_partial_waves_type
+   PUBLIC :: atom_read_upf, atom_upfpot_type, atom_release_upf, upf_radial_weights, &
+             upf_partial_waves_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_upf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_upf'
 
 ! **************************************************************************************************
 
@@ -53,7 +54,7 @@ CONTAINS
    SUBROUTINE atom_read_upf(pot, upf_filename, read_header, read_augmentation, read_paw)
 
       TYPE(atom_upfpot_type)                             :: pot
-      CHARACTER(len=*), INTENT(IN)                       :: upf_filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: upf_filename
       LOGICAL, INTENT(IN), OPTIONAL                      :: read_header, read_augmentation, read_paw
 
       CHARACTER(LEN=2)                                   :: symbol
@@ -155,7 +156,7 @@ CONTAINS
    SUBROUTINE atom_read_upf_v2(pot, upf_filename, readall, readaug, readpaw)
 
       TYPE(atom_upfpot_type)                             :: pot
-      CHARACTER(len=*), INTENT(IN)                       :: upf_filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: upf_filename
       LOGICAL, INTENT(IN)                                :: readall, readaug, readpaw
 
       CHARACTER(LEN=default_string_length)               :: nametag
@@ -1417,8 +1418,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE upf_full_wfc_section(parser, waves, opening_tag, mesh_size, number_of_proj)
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
-
-      CLASS(upf_partial_waves_type), INTENT(INOUT)        :: waves
+      CLASS(upf_partial_waves_type), INTENT(INOUT)       :: waves
       CHARACTER(LEN=*), INTENT(IN)                       :: opening_tag
       INTEGER, INTENT(IN)                                :: mesh_size, number_of_proj
 

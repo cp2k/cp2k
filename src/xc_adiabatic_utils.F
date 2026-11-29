@@ -47,7 +47,7 @@ MODULE xc_adiabatic_utils
    ! *** Public subroutines ***
    PUBLIC :: rescale_xc_potential
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_adiabatic_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_adiabatic_utils'
 
 CONTAINS
 
@@ -74,7 +74,7 @@ CONTAINS
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_rspace_new, v_tau_rspace
       REAL(dp), DIMENSION(:)                             :: hf_energy
-      LOGICAL, INTENT(in)                                :: just_energy, calculate_forces, use_virial
+      LOGICAL, INTENT(IN)                                :: just_energy, calculate_forces, use_virial
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rescale_xc_potential'
 

@@ -68,7 +68,7 @@ MODULE core_ppl
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'core_ppl'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'core_ppl'
 
    PUBLIC :: build_core_ppl, build_core_ppl_ri
 

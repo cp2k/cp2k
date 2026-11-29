@@ -93,7 +93,7 @@ MODULE gw_ri_rs_small_cell_full_kp_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_utils'
 
    PUBLIC :: compute_Sigma_x, &
              compute_chi, &
@@ -210,18 +210,21 @@ CONTAINS
 !> \param cell_phase common inverse-transform phase and normalization
 ! **************************************************************************************************
    SUBROUTINE extract_grid_pairs(sink, first, nbatch, spectrum, cell_slot, cell_phase)
-      CLASS(gw_pair_extraction_type), INTENT(INOUT) :: sink
-      INTEGER(KIND=int_8), INTENT(IN) :: first
-      INTEGER, INTENT(IN) :: nbatch, cell_slot(:)
-      COMPLEX(KIND=dp), INTENT(IN) :: spectrum(:, :), cell_phase(:)
+      CLASS(gw_pair_extraction_type), INTENT(INOUT)      :: sink
+      INTEGER(KIND=int_8), INTENT(IN)                    :: first
+      INTEGER, INTENT(IN)                                :: nbatch
+      COMPLEX(KIND=dp), INTENT(IN)                       :: spectrum(:, :)
+      INTEGER, INTENT(IN)                                :: cell_slot(:)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: cell_phase(:)
 
-      COMPLEX(KIND=dp) :: input_phase, phase, raw, saved
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER :: input(:, :)
-      INTEGER :: fft_count, i, ia, ib, icell, ipair, jpair, slot
-      REAL(KIND=dp) :: a, b, norm, offnorm, product_a, product_b
-      LOGICAL :: collect_norm
-      TYPE(gw_pair_fft_batch_type), POINTER :: batch
-      TYPE(gw_pair_fft_work_type), POINTER :: plan
+      COMPLEX(KIND=dp)                                   :: input_phase, phase, raw, saved
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: input(:, :)
+      INTEGER                                            :: fft_count, i, ia, ib, icell, ipair, &
+                                                            jpair, slot
+      LOGICAL                                            :: collect_norm
+      REAL(KIND=dp)                                      :: a, b, norm, offnorm, product_a, product_b
+      TYPE(gw_pair_fft_batch_type), POINTER              :: batch
+      TYPE(gw_pair_fft_work_type), POINTER               :: plan
 
       fft_count = (nbatch + 1)/2
       IF (.NOT. sink%two_real) THEN

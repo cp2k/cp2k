@@ -149,7 +149,7 @@ MODULE admm_methods
              admm_projection_derivative, &
              kpoint_calc_admm_matrices
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'admm_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'admm_methods'
 
 CONTAINS
 
@@ -160,7 +160,7 @@ CONTAINS
    SUBROUTINE admm_mo_calc_rho_aux(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'admm_mo_calc_rho_aux'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_mo_calc_rho_aux'
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: handle, ispin
@@ -296,7 +296,7 @@ CONTAINS
    SUBROUTINE admm_mo_calc_rho_aux_kp(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'admm_mo_calc_rho_aux_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_mo_calc_rho_aux_kp'
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: handle, ik, ikp, img, irow, ispin, &
@@ -726,7 +726,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'admm_update_ks_atom'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_update_ks_atom'
 
       INTEGER                                            :: handle, img, ispin
       REAL(dp)                                           :: force_fac(2)
@@ -1179,7 +1179,7 @@ CONTAINS
       INTEGER                                            :: ispin
       LOGICAL, INTENT(IN)                                :: blocked
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'purify_dm_cauchy'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'purify_dm_cauchy'
 
       INTEGER                                            :: handle, i, nao_aux_fit, nao_orb, nmo, &
                                                             nspins
@@ -3486,7 +3486,7 @@ CONTAINS
                                                             overlap_matrix_large
       INTEGER                                            :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_dm_mo_no_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_dm_mo_no_diag'
 
       INTEGER                                            :: handle, nao_aux_fit, nmo
       REAL(KIND=dp)                                      :: alpha, nel_tmp_aux
@@ -3565,7 +3565,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: density_matrix, density_matrix_aux
       INTEGER                                            :: ispin, nspins
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'blockify_density_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'blockify_density_matrix'
 
       INTEGER                                            :: handle, iatom, jatom
       LOGICAL                                            :: found

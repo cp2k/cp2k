@@ -51,7 +51,7 @@ MODULE atom_pseudo
    PRIVATE
    PUBLIC  :: atom_pseudo_opt
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_pseudo'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_pseudo'
 
 ! **************************************************************************************************
 
@@ -66,7 +66,7 @@ CONTAINS
    SUBROUTINE atom_pseudo_opt(atom_section)
       TYPE(section_vals_type), POINTER                   :: atom_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom_pseudo_opt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom_pseudo_opt'
 
       CHARACTER(LEN=2)                                   :: elem, refm
       CHARACTER(LEN=default_string_length), &

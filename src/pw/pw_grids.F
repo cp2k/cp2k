@@ -71,7 +71,7 @@ MODULE pw_grids
    PUBLIC :: pw_grid_change
 
    INTEGER :: grid_tag = 0
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_grids'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_grids'
 
    ! Distribution in g-space can be
    INTEGER, PARAMETER, PUBLIC               :: do_pw_grid_blocked_false = 0, &
@@ -226,7 +226,7 @@ CONTAINS
    SUBROUTINE set_pw_grid_info(pw_grid, grid_span, npts, bounds, cutoff, spherical)
 
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
-      INTEGER, INTENT(in), OPTIONAL                      :: grid_span
+      INTEGER, INTENT(IN), OPTIONAL                      :: grid_span
       INTEGER, DIMENSION(3), INTENT(IN), OPTIONAL        :: npts
       INTEGER, DIMENSION(2, 3), INTENT(IN), OPTIONAL     :: bounds
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff
@@ -287,20 +287,19 @@ CONTAINS
                                       rs_dims, iounit)
 
       TYPE(pw_grid_type), POINTER                        :: pw_grid
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: cell_hmat
-
-      CLASS(mp_comm_type), INTENT(IN) :: mp_comm
-      INTEGER, INTENT(in), OPTIONAL                      :: grid_span
+      INTEGER, INTENT(IN), OPTIONAL                      :: grid_span
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff
       INTEGER, DIMENSION(2, 3), INTENT(IN), OPTIONAL     :: bounds, bounds_local
       INTEGER, DIMENSION(3), INTENT(IN), OPTIONAL        :: npts
-      LOGICAL, INTENT(in), OPTIONAL                      :: spherical, odd, fft_usage
-      INTEGER, INTENT(in), OPTIONAL                      :: ncommensurate, icommensurate, blocked
+      LOGICAL, INTENT(IN), OPTIONAL                      :: spherical, odd, fft_usage
+      INTEGER, INTENT(IN), OPTIONAL                      :: ncommensurate, icommensurate, blocked
       TYPE(pw_grid_type), INTENT(IN), OPTIONAL           :: ref_grid
-      INTEGER, DIMENSION(2), INTENT(in), OPTIONAL        :: rs_dims
-      INTEGER, INTENT(in), OPTIONAL                      :: iounit
+      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: rs_dims
+      INTEGER, INTENT(IN), OPTIONAL                      :: iounit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_grid_setup'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_grid_create_extended'
 
       INTEGER                                            :: handle, my_icommensurate, &
                                                             my_ncommensurate
@@ -434,7 +433,7 @@ CONTAINS
 
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_grid_create_ghatmap'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_grid_create_ghatmap'
 
       INTEGER                                            :: gpt, handle, l, m, mn, n
 
@@ -532,15 +531,14 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: cell_hmat, cell_h_inv
       REAL(KIND=dp), INTENT(IN)                          :: cell_deth
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
-
-      CLASS(mp_comm_type), INTENT(IN) :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       INTEGER, DIMENSION(2, 3), INTENT(IN), OPTIONAL     :: bounds_local
-      INTEGER, INTENT(in), OPTIONAL                      :: blocked
-      TYPE(pw_grid_type), INTENT(in), OPTIONAL           :: ref_grid
-      INTEGER, DIMENSION(2), INTENT(in), OPTIONAL        :: rs_dims
-      INTEGER, INTENT(in), OPTIONAL                      :: iounit
+      INTEGER, INTENT(IN), OPTIONAL                      :: blocked
+      TYPE(pw_grid_type), INTENT(IN), OPTIONAL           :: ref_grid
+      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: rs_dims
+      INTEGER, INTENT(IN), OPTIONAL                      :: iounit
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_grid_setup_internal'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_grid_setup_internal'
 
       INTEGER                                            :: handle, n(3)
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: yz_mask
@@ -785,15 +783,14 @@ CONTAINS
    SUBROUTINE pw_grid_distribute(pw_grid, mp_comm, yz_mask, bounds_local, ref_grid, blocked, rs_dims)
 
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
-
-      CLASS(mp_comm_type), INTENT(IN) :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       INTEGER, DIMENSION(:, :), INTENT(INOUT)            :: yz_mask
       INTEGER, DIMENSION(2, 3), INTENT(IN), OPTIONAL     :: bounds_local
       TYPE(pw_grid_type), INTENT(IN), OPTIONAL           :: ref_grid
       INTEGER, INTENT(IN), OPTIONAL                      :: blocked
-      INTEGER, DIMENSION(2), INTENT(in), OPTIONAL        :: rs_dims
+      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: rs_dims
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_grid_distribute'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_grid_distribute'
 
       INTEGER                                            :: blocked_local, coor(2), gmax, handle, i, &
                                                             i1, i2, ip, ipl, ipp, itmp, j, l, lby, &
@@ -1402,8 +1399,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(3, 3)                     :: h_inv
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
-
-      CLASS(mp_comm_type), INTENT(IN) :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER, DIMENSION(:, :), INTENT(OUT)              :: yz_mask
 
@@ -1485,7 +1481,7 @@ CONTAINS
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_grid_assign'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_grid_assign'
 
       INTEGER                                            :: gpt, handle, i, ip, l, lby, lbz, ll, m, &
                                                             mm, n, n_upperlimit, nn
@@ -1726,20 +1722,20 @@ CONTAINS
    SUBROUTINE pw_grid_allocate(pw_grid, ng, bounds)
 
       ! Argument
-      TYPE(pw_grid_type), INTENT(INOUT)        :: pw_grid
-      INTEGER, INTENT(IN)                      :: ng
-      INTEGER, DIMENSION(:, :), INTENT(IN)     :: bounds
+      TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
+      INTEGER, INTENT(IN)                                :: ng
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: bounds
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_grid_allocate'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_grid_allocate'
 
-      INTEGER                                    :: nmaps
+      INTEGER                                            :: nmaps
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-      INTEGER(KIND=C_SIZE_T)                     :: length
-      TYPE(C_PTR)                                :: cptr_g_hatmap
-      INTEGER                                    :: stat
+      INTEGER(KIND=C_SIZE_T)                             :: length
+      TYPE(C_PTR)                                        :: cptr_g_hatmap
+      INTEGER                                            :: stat
 #endif
 
-      INTEGER                                  :: handle
+      INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
 
@@ -1801,7 +1797,7 @@ CONTAINS
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
       TYPE(pw_grid_type), INTENT(IN), OPTIONAL           :: ref_grid
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_grid_sort'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_grid_sort'
 
       INTEGER                                            :: handle, i, ig, ih, ip, is, it, ng, ngr
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: idx
@@ -1981,7 +1977,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: g_hat
       INTEGER, DIMENSION(:), INTENT(INOUT)               :: idx
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'sort_shells'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'sort_shells'
       REAL(KIND=dp), PARAMETER                           :: small = 5.e-16_dp
 
       INTEGER                                            :: handle, ig, ng, s1, s2
@@ -2070,7 +2066,7 @@ CONTAINS
       TYPE(pw_grid_type), INTENT(INOUT)                  :: pw_grid
       INTEGER, DIMENSION(:, :), INTENT(OUT)              :: yz
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_grid_remap'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_grid_remap'
 
       INTEGER                                            :: gpt, handle, i, ip, is, j, m, n
 
@@ -2199,11 +2195,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_grid_release(pw_grid)
 
-      TYPE(pw_grid_type), POINTER              :: pw_grid
+      TYPE(pw_grid_type), POINTER                        :: pw_grid
 
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-      INTEGER, POINTER :: dummy_ptr
-      INTEGER          :: stat
+      INTEGER, POINTER                                   :: dummy_ptr
+      INTEGER                                            :: stat
 #endif
 
       IF (ASSOCIATED(pw_grid)) THEN

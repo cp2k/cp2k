@@ -74,7 +74,7 @@ MODULE neb_io
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'neb_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'neb_io'
 
    PUBLIC :: read_neb_section, &
              dump_neb_final, &
@@ -181,7 +181,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: output_unit
       LOGICAL                                            :: converged
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'dump_neb_final'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dump_neb_final'
 
       CHARACTER(LEN=1024)                                :: cell_str, ener_str, lm_str, record, &
                                                             replica_str, title
@@ -305,7 +305,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: energies, distances
       INTEGER, INTENT(IN)                                :: output_unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'dump_neb_info'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dump_neb_info'
 
       CHARACTER(LEN=20)                                  :: mytype
       CHARACTER(LEN=22)                                  :: energy_label, total_label
@@ -628,7 +628,7 @@ CONTAINS
       TYPE(replica_env_type), POINTER                    :: rep_env
       INTEGER, INTENT(IN)                                :: irep, n_rep, istep
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'handle_band_file_names'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'handle_band_file_names'
 
       CHARACTER(LEN=default_path_length)                 :: output_file_path, replica_proj_name
       INTEGER                                            :: handle, handle2, i, ierr, j, lp, unit_nr

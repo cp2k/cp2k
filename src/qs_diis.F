@@ -70,7 +70,7 @@ MODULE qs_diis
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_diis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_diis'
 
    ! Public subroutines
 
@@ -100,9 +100,9 @@ CONTAINS
    SUBROUTINE qs_diis_b_create(diis_buffer, nbuffer)
 
       TYPE(qs_diis_buffer_type), INTENT(OUT)             :: diis_buffer
-      INTEGER, INTENT(in)                                :: nbuffer
+      INTEGER, INTENT(IN)                                :: nbuffer
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_diis_b_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_diis_b_create'
 
       INTEGER                                            :: handle
 
@@ -859,7 +859,7 @@ CONTAINS
    PURE SUBROUTINE qs_diis_b_create_sparse(diis_buffer, nbuffer)
 
       TYPE(qs_diis_buffer_type_sparse), INTENT(OUT)      :: diis_buffer
-      INTEGER, INTENT(in)                                :: nbuffer
+      INTEGER, INTENT(IN)                                :: nbuffer
 
       NULLIFY (diis_buffer%b_matrix)
       NULLIFY (diis_buffer%error)
@@ -877,7 +877,7 @@ CONTAINS
    SUBROUTINE qs_diis_b_create_kp(diis_buffer, nbuffer)
 
       TYPE(qs_diis_buffer_type_kp), INTENT(OUT)          :: diis_buffer
-      INTEGER, INTENT(in)                                :: nbuffer
+      INTEGER, INTENT(IN)                                :: nbuffer
 
       NULLIFY (diis_buffer%b_matrix)
       NULLIFY (diis_buffer%error)

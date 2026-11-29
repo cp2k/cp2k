@@ -52,7 +52,7 @@ MODULE xc_vwn
 
    PUBLIC :: vwn_lda_info, vwn_lda_eval, vwn_lsd_eval, vwn_lsd_info
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_vwn'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_vwn'
 
    REAL(KIND=dp) :: eps_rho, b, c, x0, bf, cf, x0f, ba, ca, x0a
 
@@ -113,8 +113,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE vwn_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "S. H. Vosko, L. Wilk and M. Nusair,"// &
@@ -139,8 +139,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE vwn_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "S. H. Vosko, L. Wilk and M. Nusair,"// &
@@ -166,10 +166,10 @@ CONTAINS
    SUBROUTINE vwn_lda_eval(rho_set, deriv_set, order, vwn_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: vwn_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'vwn_lda_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'vwn_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -242,7 +242,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, x
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
       REAL(KIND=dp)                                      :: sc
 
       INTEGER                                            :: ip
@@ -287,7 +287,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, x
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, e_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
       REAL(KIND=dp)                                      :: sc
 
       INTEGER                                            :: ip
@@ -339,7 +339,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, x
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
       REAL(KIND=dp)                                      :: sc
 
       INTEGER                                            :: ip
@@ -397,7 +397,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, x
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
       REAL(KIND=dp)                                      :: sc
 
       INTEGER                                            :: ip
@@ -467,10 +467,10 @@ CONTAINS
    SUBROUTINE vwn_lsd_eval(rho_set, deriv_set, order, vwn_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: vwn_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'vwn_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'vwn_lsd_eval'
 
       INTEGER                                            :: handle, npoints, TYPE
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -617,7 +617,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: rhoa, rhob, e_0, e_a, e_b, e_aa, e_bb, &
                                                             e_ab, e_aaa, e_bbb, e_aab, e_abb
-      INTEGER, INTENT(in)                                :: order, npoints
+      INTEGER, INTENT(IN)                                :: order, npoints
       REAL(KIND=dp)                                      :: sc
 
       INTEGER                                            :: ip
@@ -1174,7 +1174,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: rhoa, rhob, e_0, e_a, e_b, e_aa, e_bb, &
                                                             e_ab, e_aaa, e_bbb, e_aab, e_abb
-      INTEGER, INTENT(in)                                :: order, npoints
+      INTEGER, INTENT(IN)                                :: order, npoints
       REAL(KIND=dp)                                      :: sc
 
       INTEGER                                            :: ip

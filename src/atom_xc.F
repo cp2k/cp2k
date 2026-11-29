@@ -54,7 +54,7 @@ MODULE atom_xc
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_xc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_xc'
 
 ! ZMP added coulomb_potential_numeric
 ! ZMP added public subroutines calculate_atom_zmp, calculate_atom_ext_vxc
@@ -145,8 +145,8 @@ CONTAINS
    SUBROUTINE calculate_atom_ext_vxc(vxc, atom, lprint, xcmat)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: vxc
       TYPE(atom_type), INTENT(INOUT)                     :: atom
-      LOGICAL, INTENT(in)                                :: lprint
-      TYPE(opmat_type), INTENT(inout), OPTIONAL, POINTER :: xcmat
+      LOGICAL, INTENT(IN)                                :: lprint
+      TYPE(opmat_type), INTENT(INOUT), OPTIONAL, POINTER :: xcmat
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_atom_ext_vxc'
 
@@ -1058,7 +1058,7 @@ CONTAINS
 
       TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho_set
       INTEGER, INTENT(IN)                                :: nspins
-      TYPE(xc_rho_cflags_type), INTENT(in)               :: needs
+      TYPE(xc_rho_cflags_type), INTENT(IN)               :: needs
       REAL(dp), DIMENSION(:, :), POINTER                 :: rho, drho, tau, lap
       INTEGER, INTENT(IN)                                :: na
 

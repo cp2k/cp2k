@@ -29,7 +29,7 @@ TO_UPCASE_RE = re.compile(
         (?: # statements:
             a(?:llocat(?:able|e)|ssign(?:|ment))
             |c(?:a(?:ll|se)|haracter|lose|o(?:m(?:mon|plex)|nt(?:ains|inue))|ycle)
-            |d(?:ata|eallocate|imension|o(?:|uble))
+            |d(?:eallocate|imension|o(?:|uble))
             |e(?:lse(?:|if|where)|n(?:d(?:|do|file|if)|try)|quivalence|x(?:it|ternal))
             |f(?:or(?:all|mat)|unction)
             |goto
@@ -71,6 +71,14 @@ TO_UPCASE_RE = re.compile(
 """,
     flags=re.IGNORECASE | re.VERBOSE,
 )
+
+# data is a common variable name: upcased only as DATA statement at the line start
+DATA_STATEMENT_RE = re.compile(r"^\s*data(?=\s+[a-z_])", flags=re.IGNORECASE)
+INTENT_SPEC_RE = re.compile(
+    r"\bintent\s*\(\s*(?:in|out|inout)\s*\)", flags=re.IGNORECASE
+)
+# type parameters and keyword arguments LEN= and KIND=, e.g. CHARACTER(LEN=*)
+LEN_KIND_RE = re.compile(r"(?<=[(,])\s*(?:len|kind)(?=\s*=(?!=))", flags=re.IGNORECASE)
 
 TO_UPCASE_OMP_RE = re.compile(
     r"""
@@ -116,9 +124,16 @@ def upcaseStringKeywords(line, open_quote=""):
     open_quote = ""
     while start < len(line):
         m = LINE_PARTS_RE.match(line[start:])
-        res = res + TO_UPCASE_RE.sub(
+        commands = TO_UPCASE_RE.sub(
             lambda match: match.group("toUpcase").upper(), m.group("commands")
         )
+        commands = INTENT_SPEC_RE.sub(lambda match: match.group().upper(), commands)
+        commands = LEN_KIND_RE.sub(lambda match: match.group().upper(), commands)
+        if start == 0:
+            commands = DATA_STATEMENT_RE.sub(
+                lambda match: match.group().upper(), commands
+            )
+        res = res + commands
         if m.group("comment"):
             res = res + m.group("comment")
         if m.group("string"):

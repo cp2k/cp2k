@@ -117,7 +117,7 @@ CONTAINS
 !> \brief Check meta-GGA potentials and kernels against independent differences of the projected energy.
 ! **************************************************************************************************
    SUBROUTINE check_libxc_tau_projection()
-      CHARACTER(len=32), PARAMETER :: names(6) = [CHARACTER(len=32):: 'MGGA_X_TPSS', 'MGGA_C_TPSS',&
+      CHARACTER(LEN=32), PARAMETER :: names(6) = [CHARACTER(LEN=32):: 'MGGA_X_TPSS', 'MGGA_C_TPSS',&
          'MGGA_X_R2SCAN', 'MGGA_C_R2SCAN', 'LDA_C_PW', 'GGA_C_PBE']
       REAL(dp), PARAMETER                                :: step = 1.e-5_dp
 
@@ -191,7 +191,7 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
    SUBROUTINE check_libxc_c2_window()
-      CHARACTER(len=32), PARAMETER :: names(4) = [CHARACTER(len=32):: 'MGGA_X_TPSS', 'MGGA_C_TPSS',&
+      CHARACTER(LEN=32), PARAMETER :: names(4) = [CHARACTER(LEN=32):: 'MGGA_X_TPSS', 'MGGA_C_TPSS',&
          'MGGA_X_R2SCAN', 'MGGA_C_R2SCAN']
       REAL(dp), PARAMETER :: offsets(3) = [-0.6_dp, 0.2_dp, 0.6_dp], &
          relative_width = 64.0_dp*SQRT(EPSILON(0.0_dp))
@@ -282,7 +282,7 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
    SUBROUTINE check_libxc_c2_rounding()
-      CHARACTER(len=32), PARAMETER :: names(4) = [CHARACTER(len=32):: 'MGGA_X_TPSS', 'MGGA_C_TPSS',&
+      CHARACTER(LEN=32), PARAMETER :: names(4) = [CHARACTER(LEN=32):: 'MGGA_X_TPSS', 'MGGA_C_TPSS',&
          'MGGA_X_R2SCAN', 'MGGA_C_R2SCAN']
       REAL(dp), PARAMETER :: relative_width = 64.0_dp*SQRT(EPSILON(0.0_dp))
 
@@ -336,7 +336,7 @@ CONTAINS
 !> \brief Check the original-density energy normalization below Libxc's individual spin floors.
 ! **************************************************************************************************
    SUBROUTINE check_libxc_individual_floor()
-      CHARACTER(len=24), PARAMETER :: names(6) = [CHARACTER(len=24) :: 'LDA_C_PW', 'GGA_C_PBE', &
+      CHARACTER(LEN=24), PARAMETER :: names(6) = [CHARACTER(LEN=24) :: 'LDA_C_PW', 'GGA_C_PBE', &
          'MGGA_X_TPSS', 'MGGA_C_TPSS', 'MGGA_X_R2SCAN', 'MGGA_C_R2SCAN']
 
       INTEGER                                            :: axis, configuration, f
@@ -402,7 +402,7 @@ CONTAINS
 !> \param contractions Use Libxc gradient contractions instead of CP2K gradient norms.
 ! **************************************************************************************************
    SUBROUTINE evaluate_libxc_point(name, x, energy, gradient, hessian, density_cutoff, third_rho, third_all, contractions)
-      CHARACTER(len=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
       REAL(dp), INTENT(IN)                               :: x(:)
       REAL(dp), INTENT(OUT)                              :: energy, gradient(SIZE(x)), &
                                                             hessian(SIZE(x), SIZE(x))

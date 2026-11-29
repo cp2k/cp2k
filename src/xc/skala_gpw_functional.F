@@ -76,7 +76,7 @@ MODULE skala_gpw_functional
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'skala_gpw_functional'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'skala_gpw_functional'
    INTEGER, PARAMETER, PRIVATE          :: atom_chunk_auto_max_rows = 400000, &
                                            atom_chunk_auto_min_rows = 100000, &
                                            atom_chunk_auto_row_quantum = 100000, &
@@ -108,7 +108,7 @@ MODULE skala_gpw_functional
    TYPE(skala_torch_model_type), SAVE                  :: cached_model
    TYPE(skala_gapw_atom_cuda_tensor_cache_type), SAVE, TARGET :: cached_atom_cuda_tensors
    LOGICAL, SAVE                                       :: cached_atom_cuda_tensors_active = .FALSE.
-   CHARACTER(len=default_path_length), SAVE            :: cached_model_path = ""
+   CHARACTER(LEN=default_path_length), SAVE            :: cached_model_path = ""
    LOGICAL, SAVE                                       :: cached_model_loaded = .FALSE.
    LOGICAL, SAVE                                       :: cached_model_fp64 = .FALSE.
    LOGICAL, SAVE                                       :: cached_model_higher_derivatives = .FALSE.
@@ -284,7 +284,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_gauxc_model
 
-      CHARACTER(len=default_path_length)                 :: model_key, model_name, xc_key, xc_name
+      CHARACTER(LEN=default_path_length)                 :: model_key, model_name, xc_key, xc_name
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
       uses_gauxc_model = .FALSE.
@@ -316,7 +316,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_skala_model
 
-      CHARACTER(len=default_path_length)                 :: model_key, model_name
+      CHARACTER(LEN=default_path_length)                 :: model_key, model_name
       TYPE(section_vals_type), POINTER                   :: gauxc_section
 
       uses_skala_model = .FALSE.
@@ -368,7 +368,7 @@ CONTAINS
    SUBROUTINE ensure_native_skala_grid_scope(xc_section)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
 
-      CHARACTER(len=default_path_length)                 :: model_key, model_name
+      CHARACTER(LEN=default_path_length)                 :: model_key, model_name
       INTEGER                                            :: ifun, nfun
       TYPE(section_vals_type), POINTER                   :: functionals, native_section, xc_fun
 
@@ -445,7 +445,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL                                        :: atom_force
 
-      CHARACTER(len=default_path_length)                 :: model_path
+      CHARACTER(LEN=default_path_length)                 :: model_path
       INTEGER :: i, ipt, ispin, iw, j, k, native_grid_atom_chunk_max_rows, &
          native_grid_atom_partition, native_grid_atom_subchunks, nspins, omp_max_threads_restore, &
          phase_handle, selected_cuda_device, xc_deriv_method_id, xc_rho_smooth_id
@@ -810,7 +810,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rho, fxc_tau
 
-      CHARACTER(len=default_path_length)                 :: model_path
+      CHARACTER(LEN=default_path_length)                 :: model_path
       INTEGER                                            :: i, partition, selected_device
       LOGICAL                                            :: fp64, use_cuda
       REAL(KIND=dp)                                      :: exc
@@ -907,7 +907,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
 
-      CHARACTER(len=default_path_length)                 :: model_path
+      CHARACTER(LEN=default_path_length)                 :: model_path
       INTEGER :: feature_begin, feature_end, feature_pos, i, iatom, j, k, local_row, &
          native_grid_atom_partition, natom, nspins, omp_max_threads_restore, row, &
          selected_cuda_device, xc_deriv_method_id, xc_rho_smooth_id
@@ -1080,28 +1080,31 @@ CONTAINS
                                        exc, vxc, vxg, vtau, energy_only, atom_force, atom_virial)
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(grid_atom_type), POINTER                      :: grid_atom
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: atom_coord
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rho, tau, vxc, vtau
-      REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: drho, vxg
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rho
+      REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: drho
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: tau
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: weights
       LOGICAL, INTENT(IN)                                :: lsd
       INTEGER, INTENT(IN)                                :: nspins, na, nr
       REAL(KIND=dp), INTENT(OUT)                         :: exc
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: vxc
+      REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: vxg
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: vtau
       LOGICAL, INTENT(IN), OPTIONAL                      :: energy_only
-      REAL(KIND=dp), DIMENSION(3), INTENT(OUT), &
-         OPTIONAL                                        :: atom_force
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT), OPTIONAL :: atom_force
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
          OPTIONAL                                        :: atom_virial
 
-      CHARACTER(len=default_path_length)                 :: model_path
-      INTEGER                                            :: ia, idir, ir, &
-                                                            jdir, nflat, omp_max_threads_restore, row, &
+      CHARACTER(LEN=default_path_length)                 :: model_path
+      INTEGER                                            :: ia, idir, ir, jdir, nflat, &
+                                                            omp_max_threads_restore, row, &
                                                             selected_cuda_device
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: atomic_grid_sizes
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)  :: atomic_grid_size_bound_shape
-      LOGICAL                                            :: need_coord_grad, my_energy_only, native_grid_use_cuda
+      LOGICAL                                            :: my_energy_only, native_grid_use_cuda, &
+                                                            need_coord_grad
       REAL(KIND=dp)                                      :: tmp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: atomic_grid_weights, grid_weights
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: coarse_0_atomic_coords, density, &
@@ -1111,15 +1114,10 @@ CONTAINS
                                                             grid_coord_grad, kin_grad
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: grad_grad
       TYPE(torch_dict_type)                              :: inputs
-      TYPE(torch_tensor_type)                            :: atomic_grid_size_bound_shape_t, &
-                                                            atomic_grid_sizes_t, &
-                                                            atomic_grid_weights_t, &
-                                                            atom_coord_grad_t, &
-                                                            coarse_0_atomic_coords_t, density_t, &
-                                                            density_grad_t, exc_tensor, grad_t, &
-                                                            grad_grad_t, grid_coord_grad_t, &
-                                                            grid_coords_t, grid_weights_t, kin_t, &
-                                                            kin_grad_t
+      TYPE(torch_tensor_type) :: atom_coord_grad_t, atomic_grid_size_bound_shape_t, &
+         atomic_grid_sizes_t, atomic_grid_weights_t, coarse_0_atomic_coords_t, density_grad_t, &
+         density_t, exc_tensor, grad_grad_t, grad_t, grid_coord_grad_t, grid_coords_t, &
+         grid_weights_t, kin_grad_t, kin_t
 
       CPASSERT(ASSOCIATED(xc_section))
       CPASSERT(ASSOCIATED(grid_atom))
@@ -1337,31 +1335,41 @@ CONTAINS
                                                grid_coord_grad_out, grid_weight_grad_out, &
                                                atomic_grid_weight_grad_out, atom_coord_grad_out)
       TYPE(section_vals_type), POINTER                   :: xc_section
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), INTENT(IN) :: density, grid_coords, &
-                                                                 atomic_coords, kin
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), INTENT(IN) :: grad
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), INTENT(IN) :: grid_weights, atomic_grid_weights
-      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:), INTENT(IN) :: atomic_grid_sizes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(IN)                                      :: density
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
+         INTENT(IN)                                      :: grad
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(IN)                                      :: kin, grid_coords
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(IN)                                      :: grid_weights, atomic_grid_weights
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:), &
+         INTENT(IN)                                      :: atomic_grid_sizes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(IN)                                      :: atomic_coords
       REAL(KIND=dp), INTENT(OUT)                         :: exc
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), INTENT(OUT), OPTIONAL :: density_grad_out, &
-                                                                            kin_grad_out, &
-                                                                            grid_coord_grad_out, &
-                                                                            atom_coord_grad_out
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), INTENT(OUT), OPTIONAL :: grad_grad_out
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), INTENT(OUT), OPTIONAL :: grid_weight_grad_out, &
-                                                                         atomic_grid_weight_grad_out
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT), OPTIONAL                           :: density_grad_out
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
+         INTENT(OUT), OPTIONAL                           :: grad_grad_out
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT), OPTIONAL                           :: kin_grad_out, grid_coord_grad_out
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT), OPTIONAL                           :: grid_weight_grad_out, &
+                                                            atomic_grid_weight_grad_out
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT), OPTIONAL                           :: atom_coord_grad_out
 
-      CHARACTER(len=default_path_length)                 :: model_path
-      INTEGER :: atom_begin, atom_count, chunk_max_rows, chunk_row_count, chunk_row_start, &
-                 ichunk, local_natom, local_nrow, max_grid_size, &
-                 nchunks, omp_max_threads_restore, phase_handle, selected_cuda_device
+      CHARACTER(LEN=default_path_length)                 :: model_path
+      INTEGER :: atom_begin, atom_count, chunk_max_rows, chunk_row_count, chunk_row_start, ichunk, &
+         local_natom, local_nrow, max_grid_size, nchunks, omp_max_threads_restore, phase_handle, &
+         selected_cuda_device
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)  :: atomic_grid_size_bound_shape
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: chunk_atom_begin, chunk_atom_count, &
                                                             chunk_row_begin, chunk_row_counts
-      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)  :: atomic_grid_size_bound_shape
       LOGICAL :: active_rank, native_grid_atom_chunks, native_grid_use_cuda, &
-                 need_coordinate_derivatives, need_derivatives
+         need_coordinate_derivatives, need_derivatives
       REAL(KIND=dp)                                      :: chunk_exc
       REAL(KIND=dp), DIMENSION(:), POINTER               :: atomic_grid_weight_grad, grid_weight_grad
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: atom_coord_grad, density_grad, &
@@ -1369,25 +1377,16 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: grad_grad
       TYPE(section_vals_type), POINTER                   :: gauxc_section
       TYPE(torch_dict_type)                              :: inputs
-      TYPE(torch_tensor_type)                            :: atomic_grid_size_bound_shape_t, &
-                                                            atomic_grid_sizes_t, &
-                                                            atomic_grid_sizes_chunk_t, &
-                                                            atomic_grid_weight_grad_t, &
-                                                            atomic_grid_weights_chunk_t, &
-                                                            atom_coord_grad_t, atomic_coords_chunk_t, &
-                                                            density_chunk_t, density_grad_t, &
-                                                            exc_tensor, grad_chunk_t, grad_grad_t, &
-                                                            grid_coord_grad_t, grid_coords_chunk_t, &
-                                                            grid_weight_grad_t, grid_weights_chunk_t, &
-                                                            kin_chunk_t, kin_grad_t
-      TYPE(torch_tensor_type), TARGET                    :: atomic_coords_local_t, &
-                                                            atomic_grid_weights_local_t, &
-                                                            density_local_t, grad_local_t, &
-                                                            grid_coords_local_t, grid_weights_local_t, &
-                                                            kin_local_t
+      TYPE(torch_tensor_type) :: atom_coord_grad_t, atomic_coords_chunk_t, &
+         atomic_grid_size_bound_shape_t, atomic_grid_sizes_chunk_t, atomic_grid_sizes_t, &
+         atomic_grid_weight_grad_t, atomic_grid_weights_chunk_t, density_chunk_t, density_grad_t, &
+         exc_tensor, grad_chunk_t, grad_grad_t, grid_coord_grad_t, grid_coords_chunk_t, &
+         grid_weight_grad_t, grid_weights_chunk_t, kin_chunk_t, kin_grad_t
       TYPE(torch_tensor_type), POINTER                   :: atomic_coords_t, atomic_grid_weights_t, &
                                                             density_t, grad_t, grid_coords_t, &
                                                             grid_weights_t, kin_t
+      TYPE(torch_tensor_type), TARGET :: atomic_coords_local_t, atomic_grid_weights_local_t, &
+         density_local_t, grad_local_t, grid_coords_local_t, grid_weights_local_t, kin_local_t
 
       CPASSERT(ASSOCIATED(xc_section))
       CPASSERT(SIZE(density, 1) == SIZE(grid_weights))
@@ -1649,11 +1648,11 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION auto_atom_composite_chunk_max_rows(atomic_grid_sizes, group) RESULT(max_rows)
       INTEGER(KIND=int_8), DIMENSION(:), INTENT(IN)      :: atomic_grid_sizes
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
+      INTEGER                                            :: max_rows
 
       INTEGER                                            :: local_max_atom_rows, local_natom, &
-                                                            local_padded_rows, max_rows
+                                                            local_padded_rows
 
       local_padded_rows = 0
       local_natom = SIZE(atomic_grid_sizes)
@@ -2027,27 +2026,24 @@ CONTAINS
    SUBROUTINE evaluate_atom_subchunks(features, group, max_rows, compute_grads, exc, &
                                       density_grad, grad_grad, kin_grad, collapse_spin_grads)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: features
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(IN)                                :: max_rows
-      LOGICAL, INTENT(IN)                                :: compute_grads, collapse_spin_grads
+      LOGICAL, INTENT(IN)                                :: compute_grads
       REAL(KIND=dp), INTENT(OUT)                         :: exc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: density_grad, kin_grad
+         INTENT(OUT)                                     :: density_grad
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
          INTENT(OUT)                                     :: grad_grad
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: kin_grad
+      LOGICAL, INTENT(IN)                                :: collapse_spin_grads
 
-      INTEGER                                            :: isubchunk, nroute_grad_per_point, &
-                                                            nroute_recv_points, nroute_send_points, &
-                                                            nsubchunks, phase_handle, subphase_handle
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: route_grad_return_recv_counts, &
-                                                            route_grad_return_recv_displs, &
-                                                            route_grad_return_send_counts, &
-                                                            route_grad_return_send_displs, &
-                                                            subchunk_atom_begin, &
-                                                            subchunk_atom_count, &
-                                                            subchunk_row_begin, &
-                                                            subchunk_row_count
+      INTEGER :: isubchunk, nroute_grad_per_point, nroute_recv_points, nroute_send_points, &
+         nsubchunks, phase_handle, subphase_handle
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: route_grad_return_recv_counts, &
+         route_grad_return_recv_displs, route_grad_return_send_counts, &
+         route_grad_return_send_displs, subchunk_atom_begin, subchunk_atom_count, &
+         subchunk_row_begin, subchunk_row_count
       REAL(KIND=dp)                                      :: subchunk_exc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_grad_buffer, send_grad_buffer
       TYPE(skala_gpw_feature_type)                       :: subchunk
@@ -2145,7 +2141,6 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION auto_atom_chunk_max_rows(features, group) RESULT(max_rows)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: features
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER                                            :: max_rows
 
@@ -2516,21 +2511,19 @@ CONTAINS
    SUBROUTINE fetch_and_gather_atom_chunk_grads(features, group, density_grad, grad_grad, &
                                                 kin_grad)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: features
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: density_grad, kin_grad
+         INTENT(OUT)                                     :: density_grad
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
          INTENT(OUT)                                     :: grad_grad
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: kin_grad
 
-      INTEGER                                            :: base, feature_pos, i, j, k, local_row, &
-                                                            nflat_local, nroute_grad_per_point, &
-                                                            nroute_recv_points, nroute_send_points, &
-                                                            phase_handle, row
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: route_grad_return_recv_counts, &
-                                                            route_grad_return_recv_displs, &
-                                                            route_grad_return_send_counts, &
-                                                            route_grad_return_send_displs
+      INTEGER :: base, feature_pos, i, j, k, local_row, nflat_local, nroute_grad_per_point, &
+         nroute_recv_points, nroute_send_points, phase_handle, row
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: route_grad_return_recv_counts, &
+         route_grad_return_recv_displs, route_grad_return_send_counts, &
+         route_grad_return_send_displs
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: chunk_grad_buffer, global_grad_buffer, &
                                                             recv_grad_buffer, send_grad_buffer
 
@@ -3120,10 +3113,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION configure_native_grid_cuda(use_cuda, group) RESULT(selected_device)
       LOGICAL, INTENT(IN)                                :: use_cuda
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
+      INTEGER                                            :: selected_device
 
-      INTEGER                                            :: cuda_device_count, iw, pe, selected_device
+      INTEGER                                            :: cuda_device_count, iw, pe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: selected_devices
 
       selected_device = -1
@@ -3195,7 +3188,7 @@ CONTAINS
 !> \param higher_derivatives Require a model prepared for second input derivatives.
 ! **************************************************************************************************
    SUBROUTINE ensure_model_loaded(model_path, cuda_device, xc_section, higher_derivatives)
-      CHARACTER(len=*), INTENT(IN)                       :: model_path
+      CHARACTER(LEN=*), INTENT(IN)                       :: model_path
       INTEGER, INTENT(IN)                                :: cuda_device
       TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: higher_derivatives
@@ -3247,9 +3240,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_skala_model_path(xc_section, model_path)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      CHARACTER(len=default_path_length), INTENT(OUT)    :: model_path
+      CHARACTER(LEN=default_path_length), INTENT(OUT)    :: model_path
 
-      CHARACTER(len=default_path_length)                 :: model_key
+      CHARACTER(LEN=default_path_length)                 :: model_key
       INTEGER                                            :: env_status
       LOGICAL                                            :: use_cuda
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section

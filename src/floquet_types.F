@@ -20,7 +20,7 @@ MODULE floquet_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'floquet_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'floquet_types'
 
    PUBLIC :: floquet_env_type, &
              floquet_env_create, &

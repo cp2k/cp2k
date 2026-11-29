@@ -36,7 +36,7 @@ MODULE qs_elf_methods
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_elf_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_elf_methods'
 
    PUBLIC :: qs_elf_calc
 
@@ -54,9 +54,9 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: elf_r
-      REAL(kind=dp), INTENT(IN)                          :: rho_cutoff
+      REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_elf_calc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_elf_calc'
       INTEGER, DIMENSION(3, 3), PARAMETER :: nd = RESHAPE([1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3])
       REAL(KIND=dp), PARAMETER                           :: ELFCUT = 0.0001_dp, &
                                                             f18 = (1.0_dp/8.0_dp), &
@@ -66,7 +66,7 @@ CONTAINS
       INTEGER                                            :: handle, i, idir, ispin, j, k, nspin
       INTEGER, DIMENSION(2, 3)                           :: bo
       LOGICAL                                            :: deriv_pw, drho_r_valid, tau_r_valid
-      REAL(kind=dp)                                      :: cfermi, elf_kernel, norm_drho, rho_53, &
+      REAL(KIND=dp)                                      :: cfermi, elf_kernel, norm_drho, rho_53, &
                                                             udvol
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho_struct_ao

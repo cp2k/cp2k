@@ -55,7 +55,7 @@ MODULE qs_fgxc_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fgxc_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fgxc_atom'
 
    PUBLIC :: fgxc_atom_calc, &
              fgxc_atom_diff

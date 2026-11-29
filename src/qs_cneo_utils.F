@@ -27,7 +27,7 @@ MODULE qs_cneo_utils
    PRIVATE
 
    ! *** Global parameters ***
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_utils'
 
    ! *** Public subroutines ***
    PUBLIC :: atom_solve_cneo, cneo_gather, cneo_scatter, create_harmonics_atom_cneo, &

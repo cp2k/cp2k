@@ -80,7 +80,7 @@ MODULE preconditioner_makes
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner_makes'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner_makes'
 
    PUBLIC :: make_complex_fermi_low_rank, make_complex_full_all, prepare_complex_full_all, &
              make_complex_full_all_covariant, make_complex_full_kinetic, &
@@ -109,7 +109,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: c0_evals
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_complex_full_all'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_complex_full_all'
 
       INTEGER                                            :: handle, k
       TYPE(cp_cfm_type)                                  :: matrix_diag_work, matrix_s_copy, &
@@ -151,7 +151,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: c0_evals
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'prepare_complex_full_all'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_complex_full_all'
       REAL(KIND=dp), PARAMETER                           :: fudge_factor = 0.25_dp, &
                                                             lambda_base = 10.0_dp
 
@@ -271,7 +271,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_h, matrix_s
       REAL(KIND=dp), INTENT(IN)                          :: energy_homo, energy_gap
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_complex_full_single'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_complex_full_single'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: scaling
       INTEGER                                            :: handle, i, n
@@ -624,7 +624,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type), POINTER                          :: matrix_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_full_s_inverse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_full_s_inverse'
 
       INTEGER                                            :: handle
 
@@ -655,7 +655,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_t, matrix_s
       REAL(KIND=dp)                                      :: energy_gap
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'make_full_kinetic'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_full_kinetic'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: shift
@@ -695,7 +695,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_h, matrix_s
       REAL(KIND=dp)                                      :: energy_homo, energy_gap
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'make_full_single'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_full_single'
 
       INTEGER                                            :: handle, i, n
       REAL(KIND=dp), DIMENSION(:), POINTER               :: evals
@@ -788,7 +788,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_h
       REAL(KIND=dp)                                      :: energy_homo, energy_gap
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_full_single_ortho'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_full_single_ortho'
 
       INTEGER                                            :: handle, i, n
       REAL(KIND=dp), DIMENSION(:), POINTER               :: evals
@@ -864,7 +864,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: energy_gap
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: common_reference
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'make_full_all'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_full_all'
       REAL(KIND=dp), PARAMETER                           :: fudge_factor = 0.25_dp, &
                                                             lambda_base = 10.0_dp
 
@@ -1044,7 +1044,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: energy_gap
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: matrix_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_full_single_inverse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_full_single_inverse'
 
       INTEGER                                            :: handle, k, n
       REAL(KIND=dp)                                      :: max_ev, min_ev, pre_shift
@@ -1174,7 +1174,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_c0, matrix_h, matrix_s
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_complex_full_single_inverse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_complex_full_single_inverse'
 
       INTEGER                                            :: handle, i, k, n
       REAL(KIND=dp)                                      :: max_ev, min_ev, pre_shift, target_edge

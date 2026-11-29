@@ -54,15 +54,15 @@ CONTAINS
 !>      quickly adapted benchmark code, will only work on an even number of CPUs.
 ! **************************************************************************************************
    SUBROUTINE mpi_perf_test(comm, npow, output_unit)
-      CLASS(mp_comm_type), INTENT(IN) :: comm
-      INTEGER, INTENT(IN)                      :: npow, output_unit
+      CLASS(mp_comm_type), INTENT(IN)                    :: comm
+      INTEGER, INTENT(IN)                                :: npow, output_unit
 
 #if defined(__parallel)
 
       INTEGER :: I, itask, itests, J, jtask, left, nbufmax, &
                  ncount, Ngrid, Nloc, nprocs, Ntot, partner, right, taskid, tag, source
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: rcount, rdispl, scount, sdispl
-      LOGICAL                                  :: ionode
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rcount, rdispl, scount, sdispl
+      LOGICAL                                            :: ionode
       REAL(KIND=dp)                            :: maxdiff, t1, &
                                                   t2, t3, t4, t5
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: buffer1, buffer2, buffer3, &
@@ -70,7 +70,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, &
          DIMENSION(:, :)                        :: grid, grid2, grid3, &
                                                    send_timings, send_timings2
-      REAL(KIND=dp), PARAMETER :: threshold = 1.0E-8_dp
+      REAL(KIND=dp), PARAMETER                           :: threshold = 1.0E-8_dp
 
       ! set system sizes !
       ngrid = 10**npow

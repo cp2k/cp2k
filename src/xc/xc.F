@@ -77,15 +77,15 @@ MODULE xc
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: xc_vxc_pw_create, xc_exc_pw_create, &
-             xc_exc_calc, xc_calc_2nd_deriv_analytical, xc_calc_2nd_deriv_numerical, xc_calc_3rd_deriv_analytical, &
-             xc_calc_2nd_deriv, xc_prep_2nd_deriv, xc_prep_3rd_deriv, divide_by_norm_drho, smooth_cutoff, &
+   PUBLIC :: xc_vxc_pw_create, xc_exc_pw_create, xc_exc_calc, xc_calc_2nd_deriv_analytical, &
+             xc_calc_2nd_deriv_numerical, xc_calc_3rd_deriv_analytical, xc_calc_2nd_deriv, &
+             xc_prep_2nd_deriv, xc_prep_3rd_deriv, divide_by_norm_drho, smooth_cutoff, &
              xc_uses_kinetic_energy_density, xc_uses_norm_drho
    PUBLIC :: calc_xc_density
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc'
-   CHARACTER(len=*), PARAMETER, PRIVATE :: gauxc_high_deriv_message = &
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: gauxc_high_deriv_message = &
                                            "Response and kernel properties with GauXC/Skala require higher XC derivatives, "// &
                                       "which are not implemented. Use a native CP2K XC functional or disable the coupled XC kernel."
 
@@ -159,16 +159,16 @@ CONTAINS
 
       TYPE(xc_rho_set_type)                              :: rho_set
       TYPE(xc_derivative_set_type)                       :: deriv_set
-      INTEGER, INTENT(in)                                :: deriv_order
+      INTEGER, INTENT(IN)                                :: deriv_order
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
-      LOGICAL, INTENT(in)                                :: calc_potential
+      LOGICAL, INTENT(IN)                                :: calc_potential
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xc_rho_set_and_dset_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xc_rho_set_and_dset_create'
 
       INTEGER                                            :: handle, nspins
       LOGICAL                                            :: lsd
@@ -246,16 +246,16 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE smooth_cutoff(pot, rho, rhoa, rhob, rho_cutoff, &
                             rho_smooth_cutoff_range, e_0, e_0_scale_factor)
-      REAL(kind=dp), DIMENSION(:, :, :), INTENT(IN), &
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          POINTER                                         :: pot, rho, rhoa, rhob
-      REAL(kind=dp), INTENT(in)                          :: rho_cutoff, rho_smooth_cutoff_range
-      REAL(kind=dp), DIMENSION(:, :, :), OPTIONAL, &
+      REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff, rho_smooth_cutoff_range
+      REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: e_0
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: e_0_scale_factor
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: e_0_scale_factor
 
       INTEGER                                            :: i, j, k
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp) :: my_e_0_scale_factor, my_rho, my_rho_n, my_rho_n2, rho_smooth_cutoff, &
+      REAL(KIND=dp) :: my_e_0_scale_factor, my_rho, my_rho_n, my_rho_n2, rho_smooth_cutoff, &
          rho_smooth_cutoff_2, rho_smooth_cutoff_range_2
 
       CPASSERT(ASSOCIATED(pot))
@@ -408,11 +408,11 @@ CONTAINS
    SUBROUTINE calc_xc_density(pot, rho, rho_cutoff)
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pot
       TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(INOUT)  :: rho
-      REAL(kind=dp), INTENT(in)                          :: rho_cutoff
+      REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff
 
       INTEGER                                            :: i, j, k, nspins
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: eps1, eps2, my_pot, my_rho
+      REAL(KIND=dp)                                      :: eps1, eps2, my_pot, my_rho
 
       bo(1, :) = LBOUND(pot%array)
       bo(2, :) = UBOUND(pot%array)
@@ -479,7 +479,7 @@ CONTAINS
    SUBROUTINE xc_vxc_pw_create(vxc_rho, vxc_tau, exc, rho_r, rho_g, tau, xc_section, weights, &
                                pw_pool, compute_virial, virial_xc, exc_r)
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: vxc_rho, vxc_tau
-      REAL(KIND=dp), INTENT(out)                         :: exc
+      REAL(KIND=dp), INTENT(OUT)                         :: exc
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
@@ -490,7 +490,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: virial_xc
       TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: exc_r
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_vxc_pw_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_vxc_pw_create'
       INTEGER, DIMENSION(2), PARAMETER :: &
          norm_drho_spin_name = [deriv_norm_drhoa, deriv_norm_drhob]
 
@@ -502,7 +502,7 @@ CONTAINS
          has_laplace, has_rho, has_tau, lsd, use_virial
       REAL(KIND=dp)                                      :: density_smooth_cut_range, drho_cutoff, &
                                                             rho_cutoff
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, norm_drho, norm_drho_spin, &
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, norm_drho, norm_drho_spin, &
                                                             rho, rhoa, rhob
       TYPE(pw_c1d_gs_type)                               :: tmp_g, vxc_g
       TYPE(pw_grid_type), POINTER                        :: pw_grid
@@ -801,9 +801,9 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(pw_r3d_rs_type), POINTER                      :: weights
       TYPE(pw_pool_type), POINTER                        :: pw_pool
-      REAL(kind=dp)                                      :: exc
+      REAL(KIND=dp)                                      :: exc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_exc_calc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_exc_calc'
 
       INTEGER                                            :: handle
       REAL(dp)                                           :: density_smooth_cut_range, rho_cutoff
@@ -870,7 +870,7 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(pw_r3d_rs_type)                               :: exc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_exc_pw_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_exc_pw_create'
 
       INTEGER                                            :: handle
       REAL(dp)                                           :: density_smooth_cut_range, rho_cutoff
@@ -952,7 +952,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
          OPTIONAL                                        :: virial_xc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_calc_2nd_deriv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_calc_2nd_deriv'
 
       INTEGER                                            :: handle, ispin, nspins
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -1088,7 +1088,7 @@ CONTAINS
          OPTIONAL                                        :: virial_xc
       TYPE(xc_derivative_set_type), OPTIONAL             :: deriv_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xc_calc_2nd_deriv_numerical'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xc_calc_2nd_deriv_numerical'
       REAL(KIND=dp), DIMENSION(-4:4, 4), PARAMETER :: rweights = RESHAPE([0.0_dp, 0.0_dp, 0.0_dp, &
          -0.5_dp, 0.0_dp, 0.5_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp/12.0_dp, -2.0_dp/ &
          3.0_dp, 0.0_dp, 2.0_dp/3.0_dp, -1.0_dp/12.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp/60.0_dp, &
@@ -1737,7 +1737,7 @@ CONTAINS
       TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
       REAL(KIND=dp), INTENT(IN)                          :: step
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_resp_potential_numer_ab'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_resp_potential_numer_ab'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: exc
@@ -1785,7 +1785,7 @@ CONTAINS
                          virial_xc, norm_drho, gradient_cut, dr1dr, v_drho)
 
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, DIMENSION(:), INTENT(in)                  :: description
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: description
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: virial_pw
       TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drho, drho1
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: virial_xc
@@ -1794,7 +1794,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: dr1dr
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v_drho
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_drho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_drho'
 
       INTEGER                                            :: handle
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: deriv_data
@@ -1831,7 +1831,7 @@ CONTAINS
    SUBROUTINE update_deriv_rho(deriv_set1, description, bo, norm_drho, gradient_cut, weight, rho1, v_drho)
 
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set1
-      INTEGER, DIMENSION(:), INTENT(in)                  :: description
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: description
       INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bo
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
          2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: norm_drho
@@ -1841,7 +1841,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
          2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v_drho
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'update_deriv_rho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'update_deriv_rho'
 
       INTEGER                                            :: handle, i, j, k
       REAL(KIND=dp)                                      :: de
@@ -1886,7 +1886,7 @@ CONTAINS
 
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set1
       REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff
-      INTEGER, DIMENSION(:), INTENT(in)                  :: description
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: description
       INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bo
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
          2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: rho
@@ -1896,7 +1896,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
          2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'update_deriv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'update_deriv'
 
       INTEGER                                            :: handle, i, j, k
       REAL(KIND=dp)                                      :: de
@@ -1946,7 +1946,7 @@ CONTAINS
                                    norm_drhoa, gradient_cut, weight, dra1dra, drb1drb, v_drhoa, v_drhob)
 
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set1
-      INTEGER, DIMENSION(:), INTENT(in)                  :: description
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: description
       INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bo
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
          2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: norm_drhoa
@@ -1956,7 +1956,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
          2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: v_drhoa, v_drhob
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_deriv_drho_ab'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'update_deriv_drho_ab'
 
       INTEGER                                            :: handle, i, j, k
       REAL(KIND=dp)                                      :: de
@@ -2008,7 +2008,7 @@ CONTAINS
       TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho2_set
       TYPE(xc_derivative_set_type)                       :: deriv_set1
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_derivs_rho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_derivs_rho'
 
       INTEGER                                            :: handle
 
@@ -2081,21 +2081,21 @@ CONTAINS
                                            pw_pool, xc_section, gapw, vxg, tddfpt_fac, &
                                            compute_virial, virial_xc, spinflip)
 
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER             :: v_xc, v_xc_tau
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_xc, v_xc_tau
       TYPE(xc_derivative_set_type)                       :: deriv_set
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set, rho1_set
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: gapw
-      REAL(kind=dp), DIMENSION(:, :, :, :), OPTIONAL, &
+      REAL(KIND=dp), DIMENSION(:, :, :, :), OPTIONAL, &
          POINTER                                         :: vxg
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: tddfpt_fac
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: tddfpt_fac
       LOGICAL, INTENT(IN), OPTIONAL                      :: compute_virial
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
          OPTIONAL                                        :: virial_xc
-      LOGICAL, INTENT(in), OPTIONAL                      :: spinflip
+      LOGICAL, INTENT(IN), OPTIONAL                      :: spinflip
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xc_calc_2nd_deriv_analytical'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_calc_2nd_deriv_analytical'
 
       INTEGER                                            :: handle, i, ia, idir, ir, ispin, j, jdir, &
                                                             k, nspins, xc_deriv_method_id
@@ -2104,16 +2104,16 @@ CONTAINS
                                                             my_gapw, tau_f, laplace_f, rho_f, do_spinflip
       REAL(KIND=dp)                                      :: fac, gradient_cut, tmp, factor2, s, S_THRESH
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dr1dr, dra1dra, drb1drb
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, deriv_data2, &
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, deriv_data2, &
                                                             e_drhoa, e_drhob, e_drho, norm_drho, norm_drhoa, &
                                                             norm_drhob, rho1, rho1a, rho1b, &
                                                             tau1, tau1a, tau1b, laplace1, laplace1a, laplace1b, &
                                                             rho, rhoa, rhob
       TYPE(cp_3d_r_cp_type), DIMENSION(3)                :: drho, drho1, drho1a, drho1b, drhoa, drhob
-      TYPE(pw_r3d_rs_type), DIMENSION(:), ALLOCATABLE         :: v_drhoa, v_drhob, v_drho, v_laplace
-      TYPE(pw_r3d_rs_type), DIMENSION(:, :), ALLOCATABLE      :: v_drho_r
-      TYPE(pw_r3d_rs_type)                                      ::  virial_pw
-      TYPE(pw_c1d_gs_type) :: tmp_g, vxc_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), ALLOCATABLE    :: v_drhoa, v_drhob, v_drho, v_laplace
+      TYPE(pw_r3d_rs_type), DIMENSION(:, :), ALLOCATABLE :: v_drho_r
+      TYPE(pw_r3d_rs_type)                               :: virial_pw
+      TYPE(pw_c1d_gs_type)                               :: tmp_g, vxc_g
       TYPE(xc_derivative_type), POINTER                  :: deriv_att
 
       CALL timeset(routineN, handle)
@@ -2622,11 +2622,11 @@ CONTAINS
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set, rho1_set
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(section_vals_type), POINTER                   :: xc_section
-      LOGICAL, INTENT(in), OPTIONAL                      :: spinflip
+      LOGICAL, INTENT(IN), OPTIONAL                      :: spinflip
       LOGICAL, INTENT(IN), OPTIONAL                      :: gapw
-      REAL(kind=dp), DIMENSION(:, :, :, :), OPTIONAL, POINTER :: vxg
+      REAL(KIND=dp), DIMENSION(:, :, :, :), OPTIONAL, POINTER :: vxg
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xc_calc_3rd_deriv_analytical'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_calc_3rd_deriv_analytical'
 
       INTEGER                                            :: handle, i, idir, ispin, j, &
                                                             k, nspins, xc_deriv_method_id
@@ -2640,9 +2640,9 @@ CONTAINS
       ! restricted meta-GGA (gamma formulation)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), TARGET :: zero_f
       TYPE(pw_r3d_rs_type), DIMENSION(:), ALLOCATABLE    :: v_laplace
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: tau1, laplace1
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: tau1, laplace1
       ! open-shell meta-GGA
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: tau1a, tau1b, laplace1a, laplace1b
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: tau1a, tau1b, laplace1a, laplace1b
       #:for v in mgga_vars
          REAL(KIND=dp) :: mp_${v}$, q_${v}$
       #:endfor
@@ -2650,12 +2650,12 @@ CONTAINS
          REAL(KIND=dp) :: mpp_${K}$, nB_${K}$
       #:endfor
       #:for descs, arr, idx in mgga_deriv_2 + mgga_deriv_3
-         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: n_${'_'.join(descs)}$
+         REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: n_${'_'.join(descs)}$
       #:endfor
       REAL(KIND=dp) :: mp_rho, mp_gamma, mp_laplace_rho, mp_tau, mpp_gamma
       REAL(KIND=dp) :: m_rho, m_gamma, m_laplace_rho, m_tau, m_B
       #:for descs, arr, idx in umgga_deriv_2 + umgga_deriv_3
-         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: m_${'_'.join(descs)}$
+         REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: m_${'_'.join(descs)}$
       #:endfor
       ! open-shell gamma formulation
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: gaa1, gab1, gbb1, gaa11, gab11, gbb11
@@ -2664,9 +2664,9 @@ CONTAINS
       REAL(KIND=dp) :: u_a, u_b, A_gamma_aa, A_gamma_ab, A_gamma_bb, &
                        B_gamma_aa, B_gamma_ab, B_gamma_bb
       #:for descs, arr, idx in gamma_deriv_2 + gamma_deriv_3
-         REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: g_${'_'.join(descs)}$
+         REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: g_${'_'.join(descs)}$
       #:endfor
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, deriv_data2, e_drhoa, e_drhob, &
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: deriv_data, deriv_data2, e_drhoa, e_drhob, &
                                                             e_drho, norm_drho, norm_drhoa, &
                                                             norm_drhob, rho1a, rho1b, &
                                                             rhoa, rhob, rho1, &
@@ -3923,7 +3923,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: virial_xc
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: deriv_data
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'virial_laplace'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'virial_laplace'
 
       INTEGER                                            :: handle, idir, jdir
       INTEGER, DIMENSION(3)                              :: my_deriv
@@ -3988,7 +3988,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: tau_r
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_prep_2nd_deriv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_prep_2nd_deriv'
 
       INTEGER                                            :: handle, nspins
       LOGICAL                                            :: lsd
@@ -4052,7 +4052,7 @@ CONTAINS
          POINTER                                         :: tau_r
       LOGICAL, OPTIONAL                                  :: do_sf
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_prep_3rd_deriv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_prep_3rd_deriv'
 
       INTEGER                                            :: handle, nspins
       LOGICAL                                            :: lsd, my_do_sf
@@ -4205,7 +4205,7 @@ CONTAINS
       TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(OUT)   :: drho
       TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drhoa, drhob
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_drho_from_ab'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_drho_from_ab'
 
       INTEGER                                            :: handle, idir
 
@@ -4235,7 +4235,7 @@ CONTAINS
       TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(OUT)   :: drho
       TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drhoa
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_drho_from_a'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_drho_from_a'
 
       INTEGER                                            :: handle, idir
 
@@ -4266,7 +4266,7 @@ CONTAINS
          INTENT(OUT)                                     :: dr1dr
       TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drho, drho1
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'prepare_dr1dr'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prepare_dr1dr'
 
       INTEGER                                            :: handle, idir
 
@@ -4304,7 +4304,7 @@ CONTAINS
       TYPE(cp_3d_r_cp_type), DIMENSION(3), INTENT(IN)    :: drhoa, drhob, drho1a, drho1b
       REAL(KIND=dp), INTENT(IN)                          :: fac
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'prepare_dr1dr_ab'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prepare_dr1dr_ab'
 
       INTEGER                                            :: handle, idir
 
@@ -4382,7 +4382,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: lsd
       LOGICAL, INTENT(OUT)                               :: rho_f, gradient_f, tau_f, laplace_f
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'check_for_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_for_derivatives'
 
       INTEGER                                            :: handle, iorder, order
       INTEGER, DIMENSION(:), POINTER                     :: split_desc

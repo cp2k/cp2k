@@ -23,8 +23,8 @@ MODULE semi_empirical_int_arrays
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_arrays'
-   REAL(KINd=dp), PARAMETER, PUBLIC     :: rij_threshold = 0.00002_dp
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_arrays'
+   REAL(KIND=dp), PARAMETER, PUBLIC     :: rij_threshold = 0.00002_dp
 
    ! Mapping index for orbital ordering
    INTEGER, DIMENSION(9), PUBLIC        :: se_orbital_pointer = [1, 4, 2, 3, 9, 8, 7, 6, 5]

@@ -32,7 +32,7 @@ SUBROUTINE check_rotmat_der(sepi, sepj, rjiv, ij_matrix, do_invert)
    TYPE(rotmat_type), POINTER               :: ij_matrix
    LOGICAL, INTENT(IN)                      :: do_invert
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'check_rotmat_der', routineP = moduleN//':'//routineN
 
    REAL(KIND=dp)                            :: dx, r, r0(3), x(3)
@@ -43,9 +43,9 @@ SUBROUTINE check_rotmat_der(sepi, sepj, rjiv, ij_matrix, do_invert)
    INTERFACE
       FUNCTION check_value(num, ana, minval, thrs) RESULT(passed)
          USE kinds, ONLY: dp
-         IMPLICIT NONE
-         REAL(KIND=dp)                            :: num, ana, thrs, minval
-         LOGICAL                                  :: passed
+         REAL(KIND=dp)                                      :: num, ana, minval, thrs
+         LOGICAL                                            :: passed
+
       END FUNCTION check_value
    END INTERFACE
 
@@ -180,7 +180,7 @@ SUBROUTINE rot_2el_2c_first_debug(sepi, sepj, rijv, se_int_control, se_taper, in
    REAL(KIND=dp), DIMENSION(3, 45, 45), &
       INTENT(IN)                             :: v_d
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'rot_2el_2c_first', routineP = moduleN//':'//routineN
 
    REAL(KIND=dp), DIMENSION(491)            :: rep
@@ -281,7 +281,7 @@ SUBROUTINE check_dssss_nucint_ana(sepi, sepj, r, dssss, itype, se_int_control, s
    TYPE(se_int_control_type), INTENT(IN)    :: se_int_control
    TYPE(se_taper_type), POINTER                :: se_taper
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'check_dssss_nucint_ana', routineP = moduleN//':'//routineN
 
    REAL(dp)                                 :: delta, nssss, od, rn, ssssm, ssssp
@@ -341,7 +341,7 @@ SUBROUTINE check_dcore_nucint_ana(sepi, sepj, r, dcore, itype, se_int_control, s
    TYPE(se_int_control_type), INTENT(IN)    :: se_int_control
    TYPE(se_taper_type), POINTER             :: se_taper
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'check_dcore_nucint_ana', routineP = moduleN//':'//routineN
 
    INTEGER                                  :: i, j
@@ -453,7 +453,7 @@ SUBROUTINE check_drotnuc_ana(sepi, sepj, rijv, itype, se_int_control, se_taper, 
    REAL(dp), DIMENSION(3, 45), &
       INTENT(IN), OPTIONAL                   :: de1b, de2a
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'check_drotnuc_ana', routineP = moduleN//':'//routineN
 
    INTEGER                                  :: i, j
@@ -566,7 +566,7 @@ SUBROUTINE check_dcorecore_ana(sepi, sepj, rijv, itype, se_int_control, se_taper
    TYPE(se_int_control_type), INTENT(IN)    :: se_int_control
    TYPE(se_taper_type), POINTER             :: se_taper
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'check_dcorecore_ana', routineP = moduleN//':'//routineN
 
    INTEGER                                  :: j
@@ -635,7 +635,7 @@ SUBROUTINE check_dterep_ana(sepi, sepj, r, ri, dri, se_int_control, se_taper, lg
    LOGICAL, INTENT(IN)                      :: lgrad
    TYPE(se_taper_type), POINTER             :: se_taper
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'check_dterep_ana', routineP = moduleN//':'//routineN
 
    INTEGER                                  :: j, i
@@ -716,7 +716,7 @@ SUBROUTINE check_rotint_ana(sepi, sepj, rijv, w, dw, se_int_control, se_taper)
    TYPE(se_int_control_type), INTENT(IN)    :: se_int_control
    TYPE(se_taper_type), POINTER             :: se_taper
 
-   CHARACTER(len=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
+   CHARACTER(LEN=*), PARAMETER :: moduleN = 'semi_empirical_int_debug', &
                                   routineN = 'rotint_ana', routineP = moduleN//':'//routineN
 
    REAL(dp), DIMENSION(2025)                :: w2

@@ -102,7 +102,7 @@ MODULE qs_tddfpt2_stda_types
    REAL(KIND=dp), DIMENSION(2), PARAMETER, PRIVATE:: alpha = [1.420_dp, 0.480_dp]
    REAL(KIND=dp), DIMENSION(2), PARAMETER, PRIVATE:: beta = [0.200_dp, 1.830_dp]
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_stda_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_stda_types'
 
    PUBLIC:: stda_env_type, &
             allocate_stda_env, deallocate_stda_env, stda_init_param

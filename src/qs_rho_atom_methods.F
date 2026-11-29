@@ -69,7 +69,7 @@ MODULE qs_rho_atom_methods
 
 ! *** Global parameters (only in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho_atom_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho_atom_methods'
    INTEGER, PARAMETER, PRIVATE :: l2_chunk_dp = 16000
 
 ! *** Public subroutines ***
@@ -110,7 +110,7 @@ CONTAINS
       REAL(dp), INTENT(INOUT)                            :: rho1_h_spin, rho1_s_spin, rho1_h_aspin, &
                                                             rho1_s_aspin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_atom'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_atom'
 
       INTEGER :: damax_iso_not0_local, handle, i, i1, i2, iat, iatom, icg, ipgf1, ipgf2, ir, &
          iset1, iset2, iso, iso1, iso1_coeff, iso1_first, iso1_last, iso2, iso2_coeff, iso2_first, &
@@ -445,7 +445,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_list
       INTEGER, INTENT(IN)                                :: natom, nspins
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'replicate_rho_atom_radial'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'replicate_rho_atom_radial'
 
       INTEGER                                            :: block_size, bo(2), cursor, handle, iat, &
                                                             iatom, ispin, j, max_iso_not0, ncoeff, &
@@ -562,7 +562,7 @@ CONTAINS
          POINTER                                         :: sab
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_atom_coeff'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_atom_coeff'
 
       INTEGER :: bo(2), handle, i, iac, iatom, ibc, ikind, img, inb, ispin, jatom, jkind, kac, &
          kac_hi, kac_lo, katom, kbc, kkind, len_PC1, max_gau, max_nb, max_nclist, max_nsgf, mepos, &
@@ -902,7 +902,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'init_rho_atom'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_rho_atom'
 
       CHARACTER(LEN=4)                                   :: my_ikind, my_la, my_llmax
       INTEGER                                            :: handle, ikind, la, ll, llmax, &
@@ -1016,7 +1016,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_rho_atom_internals'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_rho_atom_internals'
 
       INTEGER                                            :: bo(2), handle, iat, iatom, ikind, ispin, &
                                                             max_iso_not0, maxso, mepos, nat, &
@@ -1131,7 +1131,7 @@ CONTAINS
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho_atom_set
       INTEGER, INTENT(IN)                                :: iatom, ispin, nr, max_iso_not0
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_rho_atom_rad'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_rho_atom_rad'
 
       INTEGER                                            :: handle, j
 

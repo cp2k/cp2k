@@ -24,7 +24,7 @@ MODULE pint_staging
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_staging'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_staging'
 
    PUBLIC :: staging_env_create, staging_release, &
              staging_init_masses, &
@@ -44,8 +44,8 @@ CONTAINS
    SUBROUTINE staging_env_create(staging_env, staging_section, p, kT)
       TYPE(staging_env_type), INTENT(OUT)                :: staging_env
       TYPE(section_vals_type), POINTER                   :: staging_section
-      INTEGER, INTENT(in)                                :: p
-      REAL(kind=dp), INTENT(in)                          :: kT
+      INTEGER, INTENT(IN)                                :: p
+      REAL(KIND=dp), INTENT(IN)                          :: kT
 
       CALL section_vals_val_get(staging_section, "j", i_val=staging_env%j)
       CALL section_vals_val_get(staging_section, "Q_end", i_val=staging_env%j)
@@ -86,13 +86,13 @@ CONTAINS
    PURE SUBROUTINE staging_init_masses(staging_env, mass, mass_beads, mass_fict, &
                                        Q)
       TYPE(staging_env_type), INTENT(IN)                 :: staging_env
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: mass
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mass
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL                                        :: mass_beads, mass_fict
-      REAL(kind=dp), DIMENSION(:), INTENT(out), OPTIONAL :: Q
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: Q
 
       INTEGER                                            :: i, iat, ib, iseg
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: scal
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: scal
 
       IF (PRESENT(Q)) THEN
          Q = staging_env%Q_stage
@@ -141,8 +141,8 @@ CONTAINS
 ! **************************************************************************************************
    PURE SUBROUTINE staging_x2u(staging_env, ux, x)
       TYPE(staging_env_type), INTENT(IN)                 :: staging_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out)        :: ux
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in)         :: x
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: ux
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: x
 
       INTEGER                                            :: k, s
 
@@ -167,12 +167,12 @@ CONTAINS
 ! **************************************************************************************************
    PURE SUBROUTINE staging_u2x(staging_env, ux, x)
       TYPE(staging_env_type), INTENT(IN)                 :: staging_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in)         :: ux
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out)        :: x
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: ux
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: x
 
       INTEGER                                            :: i, ist, j
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: iii, jjj
-      REAL(kind=dp)                                      :: const, const2
+      REAL(KIND=dp)                                      :: const, const2
 
       j = staging_env%j
       const = REAL(j - 1, dp)/REAL(j, dp)
@@ -209,12 +209,12 @@ CONTAINS
 ! **************************************************************************************************
    PURE SUBROUTINE staging_f2uf(staging_env, uf, f)
       TYPE(staging_env_type), INTENT(IN)                 :: staging_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out)        :: uf
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in)         :: f
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: uf
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: f
 
       INTEGER                                            :: i, idim, ij, ist, k
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: iii, jjj, kkk
-      REAL(kind=dp)                                      :: const, sum_f
+      REAL(KIND=dp)                                      :: const, sum_f
 
       const = REAL(staging_env%j - 1, dp)/REAL(staging_env%j, dp)
       ALLOCATE (iii(staging_env%j), jjj(staging_env%j), &
@@ -258,12 +258,12 @@ CONTAINS
 ! **************************************************************************************************
    PURE SUBROUTINE staging_calc_uf_h(staging_env, mass_beads, ux, uf_h, e_h)
       TYPE(staging_env_type), INTENT(IN)                 :: staging_env
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: mass_beads, ux, uf_h
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mass_beads, ux, uf_h
       REAL(KIND=dp), INTENT(OUT)                         :: e_h
 
       INTEGER                                            :: idim, isg, ist
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: iii, jjj, kkk
-      REAL(kind=dp)                                      :: d, f
+      REAL(KIND=dp)                                      :: d, f
 
       e_h = 0.0_dp
 

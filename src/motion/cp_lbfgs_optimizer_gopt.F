@@ -49,7 +49,7 @@ MODULE cp_lbfgs_optimizer_gopt
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_lbfgs_optimizer_gopt'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_lbfgs_optimizer_gopt'
 
    ! types
    PUBLIC :: cp_lbfgs_opt_gopt_type
@@ -128,14 +128,14 @@ MODULE cp_lbfgs_optimizer_gopt
 !>      @version 2.2002
 ! **************************************************************************************************
    TYPE cp_lbfgs_opt_gopt_type
-      CHARACTER(len=60) :: task = ""
-      CHARACTER(len=60) :: csave = ""
+      CHARACTER(LEN=60) :: task = ""
+      CHARACTER(LEN=60) :: csave = ""
       LOGICAL :: lsave(4) = .FALSE.
       INTEGER :: m = 0, print_every = 0, master = 0, max_f_per_iter = 0, status = 0, n_iter = 0
       INTEGER, DIMENSION(:), POINTER :: kind_of_bound => NULL(), i_work_array => NULL(), isave => NULL()
-      REAL(kind=dp) :: f = 0.0_dp, wanted_relative_f_delta = 0.0_dp, wanted_projected_gradient = 0.0_dp, &
+      REAL(KIND=dp) :: f = 0.0_dp, wanted_relative_f_delta = 0.0_dp, wanted_projected_gradient = 0.0_dp, &
                        last_f = 0.0_dp, projected_gradient = 0.0_dp, eold = 0.0_dp, emin = 0.0_dp, trust_radius = 0.0_dp
-      REAL(kind=dp), DIMENSION(:), POINTER :: x => NULL(), lower_bound => NULL(), upper_bound => NULL(), &
+      REAL(KIND=dp), DIMENSION(:), POINTER :: x => NULL(), lower_bound => NULL(), upper_bound => NULL(), &
                                               gradient => NULL(), dsave => NULL(), work_array => NULL()
       TYPE(mp_para_env_type), POINTER :: para_env => NULL()
       TYPE(gopt_f_type), POINTER :: obj_funct => NULL()
@@ -194,17 +194,17 @@ CONTAINS
       TYPE(cp_lbfgs_opt_gopt_type), INTENT(OUT)          :: optimizer
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(gopt_f_type), POINTER                         :: obj_funct
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: x0
-      INTEGER, INTENT(in), OPTIONAL                      :: m, print_every
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: wanted_relative_f_delta, &
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: x0
+      INTEGER, INTENT(IN), OPTIONAL                      :: m, print_every
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: wanted_relative_f_delta, &
                                                             wanted_projected_gradient
-      REAL(kind=dp), DIMENSION(SIZE(x0)), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(SIZE(x0)), INTENT(IN), &
          OPTIONAL                                        :: lower_bound, upper_bound
-      INTEGER, DIMENSION(SIZE(x0)), INTENT(in), OPTIONAL :: kind_of_bound
-      INTEGER, INTENT(in), OPTIONAL                      :: master, max_f_per_iter
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: trust_radius
+      INTEGER, DIMENSION(SIZE(x0)), INTENT(IN), OPTIONAL :: kind_of_bound
+      INTEGER, INTENT(IN), OPTIONAL                      :: master, max_f_per_iter
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: trust_radius
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_opt_gopt_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_opt_gopt_create'
 
       INTEGER                                            :: handle, lenwa, n
 
@@ -296,7 +296,7 @@ CONTAINS
    SUBROUTINE cp_opt_gopt_release(optimizer)
       TYPE(cp_lbfgs_opt_gopt_type), INTENT(INOUT)        :: optimizer
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_opt_gopt_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_opt_gopt_release'
 
       INTEGER                                            :: handle
 
@@ -357,14 +357,14 @@ CONTAINS
                                projected_gradient, converged, geo_section, force_env, &
                                gopt_param)
       TYPE(cp_lbfgs_opt_gopt_type), INTENT(INOUT)        :: optimizer
-      INTEGER, INTENT(out), OPTIONAL                     :: n_iter
-      REAL(kind=dp), INTENT(out), OPTIONAL               :: f, last_f, projected_gradient
-      LOGICAL, INTENT(out), OPTIONAL                     :: converged
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_iter
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: f, last_f, projected_gradient
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: converged
       TYPE(section_vals_type), POINTER                   :: geo_section
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(gopt_param_type), POINTER                     :: gopt_param
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_opt_gopt_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_opt_gopt_step'
 
       CHARACTER(LEN=5)                                   :: wildcard
       INTEGER                                            :: dataunit, handle, its
@@ -594,13 +594,13 @@ CONTAINS
    SUBROUTINE cp_opt_gopt_bcast_res(optimizer, n_iter, f, last_f, &
                                     projected_gradient)
       TYPE(cp_lbfgs_opt_gopt_type), INTENT(IN)           :: optimizer
-      INTEGER, INTENT(out), OPTIONAL                     :: n_iter
-      REAL(kind=dp), INTENT(inout), OPTIONAL             :: f, last_f, projected_gradient
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_iter
+      REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: f, last_f, projected_gradient
 
-      REAL(kind=dp), DIMENSION(4)                        :: results
+      REAL(KIND=dp), DIMENSION(4)                        :: results
 
       IF (optimizer%master == optimizer%para_env%mepos) THEN
-         results = [REAL(optimizer%isave(30), kind=dp), &
+         results = [REAL(optimizer%isave(30), KIND=dp), &
                     optimizer%f, optimizer%dsave(2), optimizer%dsave(13)]
       END IF
       CALL optimizer%para_env%bcast(results, optimizer%master)
@@ -635,9 +635,9 @@ CONTAINS
                              projected_gradient, converged, geo_section, force_env, &
                              gopt_param) RESULT(res)
       TYPE(cp_lbfgs_opt_gopt_type), INTENT(INOUT)        :: optimizer
-      INTEGER, INTENT(out), OPTIONAL                     :: n_iter
-      REAL(kind=dp), INTENT(out), OPTIONAL               :: f, last_f, projected_gradient
-      LOGICAL, INTENT(out)                               :: converged
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_iter
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: f, last_f, projected_gradient
+      LOGICAL, INTENT(OUT)                               :: converged
       TYPE(section_vals_type), POINTER                   :: geo_section
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(gopt_param_type), POINTER                     :: gopt_param

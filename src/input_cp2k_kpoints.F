@@ -37,7 +37,7 @@ MODULE input_cp2k_kpoints
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_kpoints'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_kpoints'
 
    INTEGER, PARAMETER                      :: use_real_wfn = 101, &
                                               use_complex_wfn = 100, &
@@ -272,7 +272,7 @@ CONTAINS
       TYPE(section_type), POINTER                        :: section
       CHARACTER(LEN=*), OPTIONAL                         :: section_name
 
-      CHARACTER(len=default_path_length)                 :: my_section_name
+      CHARACTER(LEN=default_path_length)                 :: my_section_name
       TYPE(keyword_type), POINTER                        :: keyword
 
       IF (PRESENT(section_name)) THEN

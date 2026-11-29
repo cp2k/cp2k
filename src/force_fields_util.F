@@ -72,7 +72,7 @@ MODULE force_fields_util
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'force_fields_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'force_fields_util'
 
    PRIVATE
    PUBLIC :: force_field_pack, &
@@ -118,7 +118,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: shell_particle_set, core_particle_set
       TYPE(cell_type), POINTER                           :: cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'force_field_pack'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'force_field_pack'
 
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: Ainfo
@@ -380,7 +380,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: mm_section
       REAL(KIND=dp), DIMENSION(:), POINTER               :: charges
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_qeff_output'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_qeff_output'
 
       CHARACTER(LEN=default_string_length)               :: atmname, molname
       INTEGER                                            :: first, handle, iatom, imol, iw, j, jatom
@@ -471,7 +471,7 @@ CONTAINS
       TYPE(molecule_kind_type), DIMENSION(:), POINTER    :: molecule_kind_set
       TYPE(section_vals_type), POINTER                   :: mm_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'clean_intra_force_kind'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'clean_intra_force_kind'
 
       INTEGER :: atm2_a, atm2_b, atm2_c, atm_a, atm_b, atm_c, atm_d, counter, handle, i, ibend, &
          ibond, icolv, ig3x3, ig4x6, iimpr, ikind, iopbend, itorsion, iub, iw, j, k, nbend, nbond, &

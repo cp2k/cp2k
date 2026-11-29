@@ -37,7 +37,7 @@ MODULE kg_environment_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kg_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kg_environment_types'
 
    PUBLIC :: kg_environment_type, kg_env_release, energy_correction_type
 
@@ -53,13 +53,13 @@ MODULE kg_environment_types
 !> \author JGH
 ! *****************************************************************************
    TYPE energy_correction_type
-      CHARACTER(len=20)                                :: ec_name = ""
+      CHARACTER(LEN=20)                                :: ec_name = ""
       INTEGER                                          :: energy_functional = -1
       INTEGER                                          :: ks_solver = -1
       INTEGER                                          :: factorization = -1
       REAL(KIND=dp)                                    :: eps_default = 0.0_dp
       ! basis set
-      CHARACTER(len=20)                                :: basis = ""
+      CHARACTER(LEN=20)                                :: basis = ""
       LOGICAL                                          :: mao = .FALSE.
       INTEGER                                          :: mao_max_iter = -1
       REAL(KIND=dp)                                    :: mao_eps_grad = 0.0_dp

@@ -22,7 +22,7 @@ MODULE offload_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'offload_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'offload_api'
 
    PUBLIC :: offload_init
    PUBLIC :: offload_get_device_count
@@ -194,7 +194,7 @@ CONTAINS
       INTERFACE
          SUBROUTINE offload_timeset_c(message) BIND(C, name="offload_timeset")
             IMPORT :: C_CHAR
-            CHARACTER(kind=C_CHAR), DIMENSION(*), INTENT(IN) :: message
+            CHARACTER(KIND=C_CHAR), DIMENSION(*), INTENT(IN) :: message
          END SUBROUTINE offload_timeset_c
       END INTERFACE
 

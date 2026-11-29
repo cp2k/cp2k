@@ -42,7 +42,7 @@ MODULE swarm_master
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'swarm_master'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'swarm_master'
 
    PUBLIC :: swarm_master_type
    PUBLIC :: swarm_master_init, swarm_master_finalize
@@ -225,7 +225,7 @@ CONTAINS
       TYPE(swarm_message_type), INTENT(IN)               :: report
       TYPE(swarm_message_type), INTENT(OUT)              :: cmd
 
-      CHARACTER(len=default_string_length)               :: command, status
+      CHARACTER(LEN=default_string_length)               :: command, status
       INTEGER                                            :: handle, worker_id
       LOGICAL                                            :: should_stop
 

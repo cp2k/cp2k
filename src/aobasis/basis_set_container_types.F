@@ -23,7 +23,7 @@ MODULE basis_set_container_types
 
    ! Global parameters (only in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'basis_set_container_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'basis_set_container_types'
 
 ! **************************************************************************************************
    INTEGER, PARAMETER                       :: unknown_basis = 100, &
@@ -75,7 +75,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE remove_basis_set_container(basis)
       TYPE(basis_set_container_type), DIMENSION(:), &
-         INTENT(inout)                                   :: basis
+         INTENT(INOUT)                                   :: basis
 
       INTEGER                                            :: i
 
@@ -95,7 +95,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION get_basis_type(basis_set_type) RESULT(basis_type_nr)
-      CHARACTER(len=*)                                   :: basis_set_type
+      CHARACTER(LEN=*)                                   :: basis_set_type
       INTEGER                                            :: basis_type_nr
 
       SELECT CASE (basis_set_type)
@@ -159,9 +159,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE add_basis_set_to_container(container, basis_set, basis_set_type)
       TYPE(basis_set_container_type), DIMENSION(:), &
-         INTENT(inout)                                   :: container
+         INTENT(INOUT)                                   :: container
       TYPE(gto_basis_set_type), POINTER                  :: basis_set
-      CHARACTER(len=*)                                   :: basis_set_type
+      CHARACTER(LEN=*)                                   :: basis_set_type
 
       INTEGER                                            :: i
       LOGICAL                                            :: success
@@ -188,9 +188,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE remove_basis_from_container(container, inum, basis_type)
       TYPE(basis_set_container_type), DIMENSION(:), &
-         INTENT(inout)                                   :: container
+         INTENT(INOUT)                                   :: container
       INTEGER, INTENT(IN), OPTIONAL                      :: inum
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
 
       INTEGER                                            :: basis_nr, i, ibas
 
@@ -242,10 +242,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_basis_from_container(container, basis_set, inumbas, basis_type)
       TYPE(basis_set_container_type), DIMENSION(:), &
-         INTENT(inout)                                   :: container
+         INTENT(INOUT)                                   :: container
       TYPE(gto_basis_set_type), POINTER                  :: basis_set
       INTEGER, OPTIONAL                                  :: inumbas
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
 
       INTEGER                                            :: basis_nr, i
 

@@ -25,7 +25,7 @@ MODULE libgrpp_integrals
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'libgrpp_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'libgrpp_integrals'
 
    PUBLIC :: libgrpp_semilocal_integrals, libgrpp_local_integrals, &
              libgrpp_local_forces_ref, libgrpp_semilocal_forces_ref

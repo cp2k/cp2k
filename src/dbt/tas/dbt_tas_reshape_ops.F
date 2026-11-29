@@ -54,7 +54,7 @@ MODULE dbt_tas_reshape_ops
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_reshape_ops'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_reshape_ops'
 
    PUBLIC :: &
       dbt_tas_merge, &
@@ -89,7 +89,7 @@ CONTAINS
                                                             nblk, nblk_per_thread, ndata, numnodes
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)  :: blks_to_allocate, index_recv
       INTEGER(KIND=int_8), DIMENSION(2)                  :: blk_index
-      INTEGER(kind=omp_lock_kind), ALLOCATABLE, &
+      INTEGER(KIND=omp_lock_kind), ALLOCATABLE, &
          DIMENSION(:)                                    :: locks
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: num_blocks_recv, num_blocks_send, &
                                                             num_entries_recv, num_entries_send, &
@@ -276,43 +276,36 @@ CONTAINS
       TYPE(dbt_tas_type), INTENT(OUT)                    :: matrix_out
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata, move_data
 
-      INTEGER                                            :: a, b, nblk_per_thread, nblkcols, nblkrows
-      INTEGER, DIMENSION(2)                              :: pdims
-      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, col_dist, row_blk_size, &
-                                                            row_dist
-      TYPE(dbm_distribution_obj)                         :: dbm_dist
-      TYPE(dbt_tas_dist_arb), TARGET                     :: dir_dist
-      TYPE(dbt_tas_dist_repl), TARGET                    :: repl_dist
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_tas_replicate'
 
-      CLASS(dbt_tas_distribution), ALLOCATABLE :: col_dist_obj, row_dist_obj
-      CLASS(dbt_tas_rowcol_data), ALLOCATABLE :: row_bsize_obj, col_bsize_obj
-      TYPE(dbt_tas_blk_size_repl), TARGET :: repl_blksize
-      TYPE(dbt_tas_blk_size_arb), TARGET :: dir_blksize
-      TYPE(dbt_tas_distribution_type) :: dist
-      INTEGER :: numnodes, ngroup, max_threads, cache_idx
-      INTEGER(kind=omp_lock_kind), ALLOCATABLE, DIMENSION(:) :: locks
-      TYPE(dbt_buffer_type), ALLOCATABLE, DIMENSION(:) :: buffer_recv, buffer_send
+      CLASS(dbt_tas_distribution), ALLOCATABLE           :: col_dist_obj, row_dist_obj
+      CLASS(dbt_tas_rowcol_data), ALLOCATABLE            :: col_bsize_obj, row_bsize_obj
+      INTEGER :: a, b, bcount, cache_idx, handle, handle2, i, iproc, max_threads, nblk, &
+         nblk_per_thread, nblkcols, nblkrows, ndata, ngroup, numnodes
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)  :: index_recv
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: blk_index_i8
+      INTEGER(KIND=omp_lock_kind), ALLOCATABLE, &
+         DIMENSION(:)                                    :: locks
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: num_blocks_recv, num_blocks_send, &
                                                             num_entries_recv, num_entries_send, &
                                                             num_rec, num_send
-      TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:, :) :: req_array
-      INTEGER, ALLOCATABLE, DIMENSION(:, :) :: blks_to_allocate
-      INTEGER, DIMENSION(2) :: blk_size
-      INTEGER, DIMENSION(2) :: blk_index
-      INTEGER(KIND=int_8), DIMENSION(2) :: blk_index_i8
-      TYPE(dbm_iterator) :: iter
-      INTEGER :: i, iproc, bcount, nblk
-      INTEGER, ALLOCATABLE, DIMENSION(:, :) :: iprocs
-      LOGICAL :: nodata_prv, move_prv
-      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :) :: index_recv
-      INTEGER :: ndata
-      TYPE(mp_cart_type) :: mp_comm
-
-      REAL(KIND=dp), DIMENSION(:, :), POINTER :: block
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_tas_replicate'
-
-      INTEGER :: handle, handle2
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: blks_to_allocate, iprocs
+      INTEGER, DIMENSION(2)                              :: blk_index, blk_size, pdims
+      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, col_dist, row_blk_size, &
+                                                            row_dist
+      LOGICAL                                            :: move_prv, nodata_prv
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      TYPE(dbm_distribution_obj)                         :: dbm_dist
+      TYPE(dbm_iterator)                                 :: iter
+      TYPE(dbt_buffer_type), ALLOCATABLE, DIMENSION(:)   :: buffer_recv, buffer_send
+      TYPE(dbt_tas_blk_size_arb), TARGET                 :: dir_blksize
+      TYPE(dbt_tas_blk_size_repl), TARGET                :: repl_blksize
+      TYPE(dbt_tas_dist_arb), TARGET                     :: dir_dist
+      TYPE(dbt_tas_dist_repl), TARGET                    :: repl_dist
+      TYPE(dbt_tas_distribution_type)                    :: dist
+      TYPE(mp_cart_type)                                 :: mp_comm
+      TYPE(mp_request_type), ALLOCATABLE, &
+         DIMENSION(:, :)                                 :: req_array
 
       NULLIFY (col_blk_size, row_blk_size)
 
@@ -525,7 +518,7 @@ CONTAINS
                                                             nblk, nblk_per_thread, ndata, numnodes
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)  :: index_recv
       INTEGER(KIND=int_8), DIMENSION(2)                  :: blk_index_i8
-      INTEGER(kind=omp_lock_kind), ALLOCATABLE, &
+      INTEGER(KIND=omp_lock_kind), ALLOCATABLE, &
          DIMENSION(:)                                    :: locks
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: num_blocks_recv, num_blocks_send, &
                                                             num_entries_recv, num_entries_send, &
@@ -854,7 +847,7 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_tas_communicate_buffer(mp_comm, buffer_recv, buffer_send, req_array)
-      CLASS(mp_comm_type), INTENT(IN)                     :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       TYPE(dbt_buffer_type), DIMENSION(0:), &
          INTENT(INOUT)                                   :: buffer_recv, buffer_send
       TYPE(mp_request_type), DIMENSION(:, :), &
@@ -862,8 +855,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_tas_communicate_buffer'
 
-      INTEGER                                            :: handle, iproc, numnodes, &
-                                                            rec_counter, send_counter
+      INTEGER                                            :: handle, iproc, numnodes, rec_counter, &
+                                                            send_counter
 
       CALL timeset(routineN, handle)
       numnodes = mp_comm%num_pe

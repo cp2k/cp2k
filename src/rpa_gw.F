@@ -165,11 +165,12 @@ MODULE rpa_gw
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw'
 
-   PUBLIC :: allocate_matrices_gw_im_time, allocate_matrices_gw, compute_GW_self_energy, compute_QP_energies, &
-             deallocate_matrices_gw_im_time, deallocate_matrices_gw, compute_minus_vxc_kpoints, trafo_to_mo_and_kpoints, &
-             get_fermi_level_offset, compute_W_cubic_GW, continuation_pade
+   PUBLIC :: allocate_matrices_gw_im_time, allocate_matrices_gw, compute_GW_self_energy, &
+             compute_QP_energies, deallocate_matrices_gw_im_time, deallocate_matrices_gw, &
+             compute_minus_vxc_kpoints, trafo_to_mo_and_kpoints, get_fermi_level_offset, &
+             compute_W_cubic_GW, continuation_pade
 
    TYPE exact_rpa_modes_type
       TYPE(cp_fm_type)                                   :: fm_T, fm_U, fm_nm, fm_G, fm_H
@@ -2129,7 +2130,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: Eigenval
       INTEGER                                            :: gw_corr_lev_occ, gw_corr_lev_virt, homo
-      CHARACTER(len=*)                                   :: dft_gw_char
+      CHARACTER(LEN=*)                                   :: dft_gw_char
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'print_local_bandgap'
 
@@ -2181,7 +2182,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: Eigenval
       INTEGER                                            :: gw_corr_lev_occ, gw_corr_lev_virt, homo
-      CHARACTER(len=*)                                   :: dft_gw_char
+      CHARACTER(LEN=*)                                   :: dft_gw_char
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_E_gap_rspace'
 
@@ -2394,7 +2395,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE print_file(pw_print, middle_name, gw_section, particles, mp2_env)
       TYPE(pw_r3d_rs_type)                               :: pw_print
-      CHARACTER(len=*)                                   :: middle_name
+      CHARACTER(LEN=*)                                   :: middle_name
       TYPE(section_vals_type), POINTER                   :: gw_section
       TYPE(particle_list_type), POINTER                  :: particles
       TYPE(mp2_type), POINTER                            :: mp2_env

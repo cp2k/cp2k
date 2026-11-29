@@ -133,7 +133,7 @@ MODULE environment
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'environment'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'environment'
 
    ! Public subroutines
 
@@ -568,7 +568,7 @@ CONTAINS
       INTEGER :: cpuid, cpuid_static, i_cholesky, i_dgemm, i_diag, i_fft, i_grid_backend, &
          iforce_eval, method_name_id, n_rep_val, nforce_eval, node_count, num_threads, &
          output_unit, print_level, trace_max, unit_nr
-      INTEGER(kind=int_8) :: Buffers, Buffers_avr, Buffers_max, Buffers_min, Cached, Cached_avr, &
+      INTEGER(KIND=int_8) :: Buffers, Buffers_avr, Buffers_max, Buffers_min, Cached, Cached_avr, &
          Cached_max, Cached_min, MemFree, MemFree_avr, MemFree_max, MemFree_min, MemLikelyFree, &
          MemLikelyFree_avr, MemLikelyFree_max, MemLikelyFree_min, MemTotal, MemTotal_avr, &
          MemTotal_max, MemTotal_min, Slab, Slab_avr, Slab_max, Slab_min, SReclaimable, &
@@ -1304,8 +1304,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp2k_get_walltime(section, keyword_name, walltime)
       TYPE(section_vals_type), POINTER                   :: section
-      CHARACTER(LEN=*), INTENT(in)                       :: keyword_name
-      REAL(KIND=dp), INTENT(out)                         :: walltime
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
+      REAL(KIND=dp), INTENT(OUT)                         :: walltime
 
       CHARACTER(LEN=1)                                   :: c1, c2
       CHARACTER(LEN=100)                                 :: txt

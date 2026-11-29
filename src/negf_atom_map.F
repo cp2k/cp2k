@@ -26,7 +26,7 @@ MODULE negf_atom_map
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_atom_map'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_atom_map'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: negf_atom_map_type, negf_map_atomic_indices
@@ -49,7 +49,7 @@ MODULE negf_atom_map
 ! **************************************************************************************************
    TYPE qs_kind_group_type
       !> atomic symbol
-      CHARACTER(len=2)                                   :: element_symbol = ""
+      CHARACTER(LEN=2)                                   :: element_symbol = ""
       !> number of atoms of this kind in 'atom_list'
       INTEGER                                            :: natoms = -1
       !> number of spherical Gaussian functions per atom
@@ -57,7 +57,7 @@ MODULE negf_atom_map
       !> list of atomic indices
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_list
       !> atomic coordinates [3 x natoms]
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: r
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: r
    END TYPE qs_kind_group_type
 
 CONTAINS
@@ -78,19 +78,19 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_map_atomic_indices(atom_map, atom_list, subsys_device, subsys_contact, eps_geometry)
       TYPE(negf_atom_map_type), DIMENSION(:), &
-         INTENT(out)                                     :: atom_map
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atom_list
+         INTENT(OUT)                                     :: atom_map
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_list
       TYPE(qs_subsys_type), POINTER                      :: subsys_device, subsys_contact
-      REAL(kind=dp), INTENT(in)                          :: eps_geometry
+      REAL(KIND=dp), INTENT(IN)                          :: eps_geometry
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_map_atomic_indices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_map_atomic_indices'
 
-      CHARACTER(len=2)                                   :: element_device
-      CHARACTER(len=default_string_length)               :: atom_str
+      CHARACTER(LEN=2)                                   :: element_device
+      CHARACTER(LEN=default_string_length)               :: atom_str
       INTEGER                                            :: atom_index_device, handle, iatom, &
                                                             iatom_kind, ikind, ikind_contact, &
                                                             natoms, nkinds_contact, nsgf_device
-      REAL(kind=dp), DIMENSION(3)                        :: coords, coords_error, coords_scaled
+      REAL(KIND=dp), DIMENSION(3)                        :: coords, coords_error, coords_scaled
       TYPE(cell_type), POINTER                           :: cell_contact
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set_contact, particle_set_device
       TYPE(qs_kind_group_type), ALLOCATABLE, &
@@ -126,7 +126,7 @@ CONTAINS
                                 kind_groups_contact(ikind_contact)%r(1:3, iatom_kind)
 
                   CALL real_to_scaled(coords_scaled, coords, cell_contact)
-                  coords_error = coords_scaled - REAL(NINT(coords_scaled), kind=dp)
+                  coords_error = coords_scaled - REAL(NINT(coords_scaled), KIND=dp)
 
                   IF (DOT_PRODUCT(coords_error, coords_error) < (eps_geometry*eps_geometry)) THEN
                      atom_map(iatom)%iatom = kind_groups_contact(ikind_contact)%atom_list(iatom_kind)
@@ -190,11 +190,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_kind_groups_create(kind_groups, particle_set, qs_kind_set)
       TYPE(qs_kind_group_type), ALLOCATABLE, &
-         DIMENSION(:), INTENT(inout)                     :: kind_groups
+         DIMENSION(:), INTENT(INOUT)                     :: kind_groups
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_kind_groups_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_kind_groups_create'
 
       INTEGER                                            :: handle, iatom, ikind, natoms, nkinds
 
@@ -246,9 +246,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_kind_groups_release(kind_groups)
       TYPE(qs_kind_group_type), ALLOCATABLE, &
-         DIMENSION(:), INTENT(inout)                     :: kind_groups
+         DIMENSION(:), INTENT(INOUT)                     :: kind_groups
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_kind_groups_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_kind_groups_release'
 
       INTEGER                                            :: handle, ikind
 

@@ -44,7 +44,7 @@ MODULE ai_oneelectron
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_oneelectron'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_oneelectron'
 
 ! *** Public subroutines ***
 

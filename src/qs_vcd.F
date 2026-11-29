@@ -61,7 +61,7 @@ MODULE qs_vcd
    PUBLIC :: apt_dV
    PUBLIC :: aat_dV
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vcd'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_vcd'
 
    REAL(dp), DIMENSION(3, 3, 3), PARAMETER  :: Levi_Civita = RESHAPE([ &
                                                           0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, &

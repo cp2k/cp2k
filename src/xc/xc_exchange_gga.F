@@ -57,7 +57,7 @@ MODULE xc_exchange_gga
    REAL(KIND=dp) :: cx, flda, flsd, sfac, t13
    REAL(KIND=dp) :: fact, tact
    REAL(KIND=dp) :: eps_rho
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_exchange_gga'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_exchange_gga'
 
 CONTAINS
 
@@ -75,11 +75,11 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE xgga_info(functional, lsd, reference, shortform, needs, max_deriv)
-      INTEGER, INTENT(in)                                :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      INTEGER, INTENT(IN)                                :: functional
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          SELECT CASE (functional)
@@ -157,13 +157,13 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE xgga_eval(functional, lsd, rho_set, deriv_set, order)
-      INTEGER, INTENT(in)                                :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      INTEGER, INTENT(IN)                                :: functional
+      LOGICAL, INTENT(IN)                                :: lsd
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xgga_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xgga_eval'
 
       INTEGER                                            :: handle, ispin, m, npoints, nspin
       INTEGER, DIMENSION(2)                              :: norm_drho_spin_name, rho_spin_name
@@ -352,7 +352,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
 
@@ -387,7 +387,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13, s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho, e_ndrho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: a0, a1, sx, sy
@@ -433,7 +433,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13, s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho, e_rho_ndrho, e_ndrho_ndrho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: a0, a1, a2, sx, sxx, sxy, sy
@@ -487,7 +487,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho_rho, e_rho_rho_ndrho, &
                                                             e_rho_ndrho_ndrho, e_ndrho_ndrho_ndrho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: a0, a1, a2, a3, sx, sxx, sxxx, sxxy, &

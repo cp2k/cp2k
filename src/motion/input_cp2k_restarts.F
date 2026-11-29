@@ -87,7 +87,7 @@ MODULE input_cp2k_restarts
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_restarts'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_restarts'
 
    PUBLIC :: write_restart
 
@@ -1078,9 +1078,9 @@ CONTAINS
                                                             nsteps, off, offset, reqlen
       INTEGER, DIMENSION(:), POINTER                     :: int_msg_gather
       LOGICAL                                            :: lbf
-      REAL(kind=dp)                                      :: bf, bu, invproc
-      REAL(kind=dp), DIMENSION(3, 2)                     :: bg, cg, ig
-      REAL(kind=dp), DIMENSION(:), POINTER               :: real_msg, real_msg_gather
+      REAL(KIND=dp)                                      :: bf, bu, invproc
+      REAL(KIND=dp), DIMENSION(3, 2)                     :: bg, cg, ig
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: real_msg, real_msg_gather
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)

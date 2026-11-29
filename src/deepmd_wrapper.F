@@ -44,7 +44,7 @@ CONTAINS
 !> \return Pointer to the DP model.
 ! **************************************************************************************************
    FUNCTION deepmd_model_load(filename) RESULT(model)
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       TYPE(deepmd_model_type)                            :: model
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'deepmd_model_load'
@@ -57,7 +57,7 @@ CONTAINS
       INTERFACE
          FUNCTION NewDeepPot(filename) BIND(C, name="DP_NewDeepPot")
             IMPORT :: C_PTR, C_CHAR
-            CHARACTER(kind=C_CHAR), DIMENSION(*)               :: filename
+            CHARACTER(KIND=C_CHAR), DIMENSION(*)               :: filename
             TYPE(C_PTR)                                        :: NewDeepPot
          END FUNCTION NewDeepPot
       END INTERFACE
@@ -123,14 +123,14 @@ CONTAINS
                                    atomic_energy, atomic_virial)
       TYPE(deepmd_model_type)                            :: model
       INTEGER                                            :: natom
-      REAL(kind=dp), DIMENSION(natom, 3), INTENT(IN)     :: coord
+      REAL(KIND=dp), DIMENSION(natom, 3), INTENT(IN)     :: coord
       INTEGER, DIMENSION(natom), INTENT(IN)              :: atype
-      REAL(kind=dp), DIMENSION(9), INTENT(IN)            :: cell
-      REAL(kind=dp), INTENT(OUT)                         :: energy
-      REAL(kind=dp), DIMENSION(natom, 3), INTENT(OUT)    :: force
-      REAL(kind=dp), DIMENSION(9), INTENT(OUT)           :: virial
-      REAL(kind=dp), DIMENSION(natom), INTENT(OUT)       :: atomic_energy
-      REAL(kind=dp), DIMENSION(natom, 9), INTENT(OUT)    :: atomic_virial
+      REAL(KIND=dp), DIMENSION(9), INTENT(IN)            :: cell
+      REAL(KIND=dp), INTENT(OUT)                         :: energy
+      REAL(KIND=dp), DIMENSION(natom, 3), INTENT(OUT)    :: force
+      REAL(KIND=dp), DIMENSION(9), INTENT(OUT)           :: virial
+      REAL(KIND=dp), DIMENSION(natom), INTENT(OUT)       :: atomic_energy
+      REAL(KIND=dp), DIMENSION(natom, 9), INTENT(OUT)    :: atomic_virial
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'deepmd_model_compute'
 

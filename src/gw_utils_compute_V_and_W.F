@@ -89,7 +89,7 @@ MODULE gw_utils_compute_V_and_W
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
    ! a W k-point with all fractional coordinates below eps_kp_gamma is Γ
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_kp_gamma = 1.0E-12_dp
    PUBLIC :: compute_W, &

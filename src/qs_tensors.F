@@ -101,7 +101,7 @@ MODULE qs_tensors
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tensors'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tensors'
 
    PUBLIC :: build_3c_neighbor_lists, &
              neighbor_list_3c_destroy, neighbor_list_3c_iterate, neighbor_list_3c_iterator_create, &
@@ -148,7 +148,7 @@ CONTAINS
       INTEGER                                            :: ikind, nkind, pot_to_rad_prv
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: i_present, j_present
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: pair_radius
-      REAL(kind=dp)                                      :: subcells
+      REAL(KIND=dp)                                      :: subcells
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: i_radius, j_radius
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -281,7 +281,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: op_pos
       LOGICAL, INTENT(IN), OPTIONAL                      :: own_dist
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_3c_neighbor_lists'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_3c_neighbor_lists'
 
       INTEGER                                            :: handle, op_pos_prv, sym_level
       TYPE(coulomb_operator_type)                        :: pot_par_1, pot_par_2
@@ -392,7 +392,7 @@ CONTAINS
       TYPE(neighbor_list_3c_iterator_type), INTENT(OUT)  :: iterator
       TYPE(neighbor_list_3c_type), INTENT(IN)            :: ijk_nl
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'neighbor_list_3c_iterator_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'neighbor_list_3c_iterator_create'
 
       INTEGER                                            :: handle
 
@@ -440,7 +440,7 @@ CONTAINS
       TYPE(neighbor_list_3c_iterator_type), &
          INTENT(INOUT)                                   :: iterator
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'neighbor_list_3c_iterator_destroy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'neighbor_list_3c_iterator_destroy'
 
       INTEGER                                            :: handle
 
@@ -2723,7 +2723,7 @@ CONTAINS
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_kpoints
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_2c_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_2c_derivatives'
 
       INTEGER :: handle, i_xyz, iatom, ibasis, icol, ikind, imax, img, irow, iset, jatom, jkind, &
          jset, m_max, maxli, maxlj, natom, ncoi, ncoj, nimg, nseti, nsetj, op_prv, sgfi, sgfj
@@ -2949,7 +2949,7 @@ CONTAINS
       TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_i, basis_j
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_2c_virial'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_2c_virial'
 
       INTEGER :: handle, i_xyz, iatom, ibasis, ikind, imax, iset, j_xyz, jatom, jkind, jset, &
          m_max, maxli, maxlj, natom, ncoi, ncoj, nseti, nsetj, op_prv, sgfi, sgfj
@@ -3117,7 +3117,7 @@ CONTAINS
       TYPE(kpoint_type), OPTIONAL, POINTER               :: ext_kpoints
       REAL(KIND=dp), OPTIONAL                            :: regularization_RI
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_2c_integrals'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_2c_integrals'
 
       INTEGER :: handle, i_diag, iatom, ibasis, icol, ikind, imax, img, irow, iset, jatom, jkind, &
          jset, m_max, maxli, maxlj, natom, ncoi, ncoj, nimg, nseti, nsetj, op_prv, sgfi, sgfj

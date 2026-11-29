@@ -136,7 +136,7 @@ MODULE negf_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_methods'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: do_negf
@@ -148,7 +148,7 @@ MODULE negf_methods
 ! **************************************************************************************************
    TYPE integration_status_type
       INTEGER                                            :: npoints = -1
-      REAL(kind=dp)                                      :: error = -1.0_dp
+      REAL(KIND=dp)                                      :: error = -1.0_dp
    END TYPE integration_status_type
 
 CONTAINS
@@ -165,14 +165,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'do_negf'
 
-      CHARACTER(len=default_string_length)               :: contact_id_str, filename
+      CHARACTER(LEN=default_string_length)               :: contact_id_str, filename
       INTEGER                                            :: energy_unit, handle, icontact, ispin, &
                                                             log_unit, ncontacts, npoints, nspins, &
                                                             print_level, print_unit
       LOGICAL                                            :: debug_output, exist, should_output, &
                                                             verbose_output
-      REAL(kind=dp)                                      :: energy_max, energy_min
-      REAL(kind=dp), DIMENSION(2)                        :: current
+      REAL(KIND=dp)                                      :: energy_max, energy_min
+      REAL(KIND=dp), DIMENSION(2)                        :: current
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: cp_subsys
@@ -413,24 +413,24 @@ CONTAINS
 !>    * 11.2025 modified [Dmitry Ryndyk]
 ! **************************************************************************************************
    SUBROUTINE guess_fermi_level(contact_id, negf_env, negf_control, sub_env, qs_env, log_unit)
-      INTEGER, INTENT(in)                                :: contact_id
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
+      INTEGER, INTENT(IN)                                :: contact_id
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      INTEGER, INTENT(in)                                :: log_unit
+      INTEGER, INTENT(IN)                                :: log_unit
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'guess_fermi_level'
       TYPE(cp_fm_type), PARAMETER                        :: fm_dummy = cp_fm_type()
 
-      CHARACTER(len=default_string_length)               :: temperature_str
-      COMPLEX(kind=dp)                                   :: lbound_cpath, lbound_lpath, ubound_lpath
+      CHARACTER(LEN=default_string_length)               :: temperature_str
+      COMPLEX(KIND=dp)                                   :: lbound_cpath, lbound_lpath, ubound_lpath
       INTEGER                                            :: direction_axis_abs, handle, image, &
                                                             ispin, nao, nimages, nspins, step
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: do_kpoints
-      REAL(kind=dp) :: delta_au, delta_Ef, energy_ubound_minus_fermi, fermi_level_guess, &
+      REAL(KIND=dp) :: delta_au, delta_Ef, energy_ubound_minus_fermi, fermi_level_guess, &
          fermi_level_max, fermi_level_min, nelectrons_guess, nelectrons_max, nelectrons_min, &
          nelectrons_qs_cell0, nelectrons_qs_cell1, offset_au, rscale, t1, t2, trace
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
@@ -636,9 +636,9 @@ CONTAINS
          END IF
 
          step = 0
-         lbound_cpath = CMPLX(negf_control%energy_lbound, negf_control%eta, kind=dp)
-         delta_au = REAL(negf_control%delta_npoles, kind=dp)*twopi*negf_control%contacts(contact_id)%temperature
-         offset_au = REAL(negf_control%gamma_kT, kind=dp)*negf_control%contacts(contact_id)%temperature
+         lbound_cpath = CMPLX(negf_control%energy_lbound, negf_control%eta, KIND=dp)
+         delta_au = REAL(negf_control%delta_npoles, KIND=dp)*twopi*negf_control%contacts(contact_id)%temperature
+         offset_au = REAL(negf_control%gamma_kT, KIND=dp)*negf_control%contacts(contact_id)%temperature
          energy_ubound_minus_fermi = -2.0_dp*LOG(negf_control%conv_density)*negf_control%contacts(contact_id)%temperature
          t1 = m_walltime()
 
@@ -658,8 +658,8 @@ CONTAINS
             negf_control%contacts(contact_id)%fermi_level = fermi_level_guess
             nelectrons_guess = 0.0_dp
 
-            lbound_lpath = CMPLX(fermi_level_guess - offset_au, delta_au, kind=dp)
-            ubound_lpath = CMPLX(fermi_level_guess + energy_ubound_minus_fermi, delta_au, kind=dp)
+            lbound_lpath = CMPLX(fermi_level_guess - offset_au, delta_au, KIND=dp)
+            ubound_lpath = CMPLX(fermi_level_guess + energy_ubound_minus_fermi, delta_au, KIND=dp)
 
             CALL integration_status_reset(stats)
 
@@ -806,20 +806,20 @@ CONTAINS
 !>    * 11.2025 modified [Dmitry Ryndyk]
 ! **************************************************************************************************
    SUBROUTINE shift_potential(negf_env, negf_control, sub_env, qs_env, base_contact, log_unit)
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      INTEGER, INTENT(in)                                :: base_contact, log_unit
+      INTEGER, INTENT(IN)                                :: base_contact, log_unit
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'shift_potential'
       TYPE(cp_fm_type), PARAMETER                        :: fm_dummy = cp_fm_type()
 
-      COMPLEX(kind=dp)                                   :: lbound_cpath, ubound_cpath, ubound_lpath
+      COMPLEX(KIND=dp)                                   :: lbound_cpath, ubound_cpath, ubound_lpath
       INTEGER                                            :: handle, ispin, iter_count, nao, &
                                                             ncontacts, nspins
       LOGICAL                                            :: do_kpoints
-      REAL(kind=dp) :: mu_base, nelectrons_guess, nelectrons_max, nelectrons_min, nelectrons_ref, &
+      REAL(KIND=dp) :: mu_base, nelectrons_guess, nelectrons_max, nelectrons_min, nelectrons_ref, &
          t1, t2, temperature, trace, v_shift_guess, v_shift_max, v_shift_min
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -913,13 +913,13 @@ CONTAINS
       temperature = negf_control%contacts(base_contact)%temperature
 
       ! integration limits: C-path (arch)
-      lbound_cpath = CMPLX(negf_control%energy_lbound, negf_control%eta, kind=dp)
-      ubound_cpath = CMPLX(mu_base - REAL(negf_control%gamma_kT, kind=dp)*temperature, &
-                           REAL(negf_control%delta_npoles, kind=dp)*twopi*temperature, kind=dp)
+      lbound_cpath = CMPLX(negf_control%energy_lbound, negf_control%eta, KIND=dp)
+      ubound_cpath = CMPLX(mu_base - REAL(negf_control%gamma_kT, KIND=dp)*temperature, &
+                           REAL(negf_control%delta_npoles, KIND=dp)*twopi*temperature, KIND=dp)
 
       ! integration limits: L-path (linear)
       ubound_lpath = CMPLX(mu_base - LOG(negf_control%conv_density)*temperature, &
-                           REAL(negf_control%delta_npoles, kind=dp)*twopi*temperature, kind=dp)
+                           REAL(negf_control%delta_npoles, KIND=dp)*twopi*temperature, KIND=dp)
 
       v_shift_min = negf_control%v_shift
       v_shift_max = negf_control%v_shift + negf_control%v_shift_offset
@@ -1077,26 +1077,26 @@ CONTAINS
 !>    * 11.2025 modified [Dmitry Ryndyk]
 ! **************************************************************************************************
    SUBROUTINE converge_density(negf_env, negf_control, sub_env, negf_section, qs_env, v_shift, base_contact, log_unit)
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(section_vals_type), POINTER                   :: negf_section
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(kind=dp), INTENT(in)                          :: v_shift
-      INTEGER, INTENT(in)                                :: base_contact, log_unit
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      INTEGER, INTENT(IN)                                :: base_contact, log_unit
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'converge_density'
-      REAL(kind=dp), PARAMETER :: threshold = 16.0_dp*EPSILON(0.0_dp)
+      REAL(KIND=dp), PARAMETER :: threshold = 16.0_dp*EPSILON(0.0_dp)
       TYPE(cp_fm_type), PARAMETER                        :: fm_dummy = cp_fm_type()
 
-      CHARACTER(len=100)                                 :: sfmt
+      CHARACTER(LEN=100)                                 :: sfmt
       CHARACTER(LEN=default_path_length)                 :: filebase, filename
-      COMPLEX(kind=dp)                                   :: lbound_cpath, ubound_cpath, ubound_lpath
+      COMPLEX(KIND=dp)                                   :: lbound_cpath, ubound_cpath, ubound_lpath
       INTEGER                                            :: handle, i, icontact, image, ispin, &
                                                             iter_count, j, nao, ncol, ncontacts, &
                                                             nimages, nrow, nspins, print_unit
       LOGICAL                                            :: do_kpoints, exist
-      REAL(kind=dp)                                      :: delta, iter_delta, mu_base, nelectrons, &
+      REAL(KIND=dp)                                      :: delta, iter_delta, mu_base, nelectrons, &
                                                             nelectrons_diff, t1, t2, temperature, &
                                                             trace, v_base
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: target_m
@@ -1356,13 +1356,13 @@ CONTAINS
       temperature = negf_control%contacts(base_contact)%temperature
 
       ! integration limits: C-path (arch)
-      lbound_cpath = CMPLX(negf_control%energy_lbound, negf_control%eta, kind=dp)
-      ubound_cpath = CMPLX(mu_base - REAL(negf_control%gamma_kT, kind=dp)*temperature, &
-                           REAL(negf_control%delta_npoles, kind=dp)*twopi*temperature, kind=dp)
+      lbound_cpath = CMPLX(negf_control%energy_lbound, negf_control%eta, KIND=dp)
+      ubound_cpath = CMPLX(mu_base - REAL(negf_control%gamma_kT, KIND=dp)*temperature, &
+                           REAL(negf_control%delta_npoles, KIND=dp)*twopi*temperature, KIND=dp)
 
       ! integration limits: L-path (linear)
       ubound_lpath = CMPLX(mu_base - LOG(negf_control%conv_density)*temperature, &
-                           REAL(negf_control%delta_npoles, kind=dp)*twopi*temperature, kind=dp)
+                           REAL(negf_control%delta_npoles, KIND=dp)*twopi*temperature, KIND=dp)
 
       ALLOCATE (g_surf_circular(nspins), g_surf_linear(nspins), g_surf_nonequiv(nspins))
       CALL cp_add_iter_level(logger, "NEGF_SCF")
@@ -1811,14 +1811,14 @@ CONTAINS
 !>    * 07.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE negf_surface_green_function_batch(g_surf, omega, h0, s0, h1, s1, sub_env, v_external, conv, transp)
-      TYPE(cp_cfm_type), DIMENSION(:), INTENT(inout)     :: g_surf
-      COMPLEX(kind=dp), DIMENSION(:), INTENT(in)         :: omega
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: g_surf
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: omega
       TYPE(cp_fm_type), INTENT(IN)                       :: h0, s0, h1, s1
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      REAL(kind=dp), INTENT(in)                          :: v_external, conv
-      LOGICAL, INTENT(in)                                :: transp
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      REAL(KIND=dp), INTENT(IN)                          :: v_external, conv
+      LOGICAL, INTENT(IN)                                :: transp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_surface_green_function_batch'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_surface_green_function_batch'
       TYPE(cp_cfm_type), PARAMETER                       :: cfm_null = cp_cfm_type()
 
       INTEGER                                            :: handle, igroup, ipoint, npoints
@@ -1883,31 +1883,31 @@ CONTAINS
                                                  g_surf_contacts, &
                                                  g_ret_s, g_ret_scale, gamma_contacts, gret_gamma_gadv, dos, &
                                                  transm_coeff, transm_contact1, transm_contact2, just_contact)
-      COMPLEX(kind=dp), DIMENSION(:), INTENT(IN)         :: omega
-      REAL(kind=dp), INTENT(IN)                          :: v_shift
-      LOGICAL, INTENT(in)                                :: ignore_bias
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: omega
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      LOGICAL, INTENT(IN)                                :: ignore_bias
       TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      INTEGER, INTENT(in)                                :: ispin
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      INTEGER, INTENT(IN)                                :: ispin
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN)     :: g_surf_contacts
-      TYPE(cp_cfm_type), DIMENSION(:), INTENT(in), &
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: g_ret_s
-      COMPLEX(kind=dp), DIMENSION(:), INTENT(in), &
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: g_ret_scale
-      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(in), &
+      TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: gamma_contacts, gret_gamma_gadv
-      REAL(kind=dp), DIMENSION(:), INTENT(out), OPTIONAL :: dos
-      COMPLEX(kind=dp), DIMENSION(:), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: dos
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(OUT), &
          OPTIONAL                                        :: transm_coeff
-      INTEGER, INTENT(in), OPTIONAL                      :: transm_contact1, transm_contact2, &
+      INTEGER, INTENT(IN), OPTIONAL                      :: transm_contact1, transm_contact2, &
                                                             just_contact
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_retarded_green_function_batch'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_retarded_green_function_batch'
 
       INTEGER                                            :: handle, icontact, igroup, ipoint, &
                                                             ncontacts, npoints, nrows
-      REAL(kind=dp)                                      :: v_external
+      REAL(KIND=dp)                                      :: v_external
       TYPE(copy_cfm_info_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: info1
       TYPE(copy_cfm_info_type), ALLOCATABLE, &
@@ -2349,13 +2349,13 @@ CONTAINS
 !>    * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    PURE FUNCTION fermi_function(omega, temperature) RESULT(val)
-      COMPLEX(kind=dp), INTENT(in)                       :: omega
-      REAL(kind=dp), INTENT(in)                          :: temperature
-      COMPLEX(kind=dp)                                   :: val
+      COMPLEX(KIND=dp), INTENT(IN)                       :: omega
+      REAL(KIND=dp), INTENT(IN)                          :: temperature
+      COMPLEX(KIND=dp)                                   :: val
 
-      REAL(kind=dp), PARAMETER :: max_ln_omega_over_T = LOG(HUGE(0.0_dp))/16.0_dp
+      REAL(KIND=dp), PARAMETER :: max_ln_omega_over_T = LOG(HUGE(0.0_dp))/16.0_dp
 
-      IF (REAL(omega, kind=dp) <= temperature*max_ln_omega_over_T) THEN
+      IF (REAL(omega, KIND=dp) <= temperature*max_ln_omega_over_T) THEN
          ! exp(omega / T) < huge(0), so EXP() should not return infinity
          val = z_one/(EXP(omega/temperature) + z_one)
       ELSE
@@ -2379,20 +2379,20 @@ CONTAINS
    SUBROUTINE negf_init_rho_equiv_residuals(rho_ao_fm, v_shift, ignore_bias, negf_env, &
                                             negf_control, sub_env, ispin, base_contact, just_contact)
       TYPE(cp_fm_type), INTENT(IN)                       :: rho_ao_fm
-      REAL(kind=dp), INTENT(in)                          :: v_shift
-      LOGICAL, INTENT(in)                                :: ignore_bias
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      LOGICAL, INTENT(IN)                                :: ignore_bias
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      INTEGER, INTENT(in)                                :: ispin, base_contact
-      INTEGER, INTENT(in), OPTIONAL                      :: just_contact
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      INTEGER, INTENT(IN)                                :: ispin, base_contact
+      INTEGER, INTENT(IN), OPTIONAL                      :: just_contact
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_init_rho_equiv_residuals'
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: omega
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: omega
       INTEGER                                            :: handle, icontact, ipole, ncontacts, &
                                                             npoles
-      REAL(kind=dp)                                      :: mu_base, pi_temperature, temperature, &
+      REAL(KIND=dp)                                      :: mu_base, pi_temperature, temperature, &
                                                             v_external
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: g_ret_s
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -2427,7 +2427,7 @@ CONTAINS
          DO ipole = 1, npoles
             CALL cp_cfm_create(g_ret_s(ipole), fm_struct)
 
-            omega(ipole) = CMPLX(mu_base, REAL(2*ipole - 1, kind=dp)*pi_temperature, kind=dp)
+            omega(ipole) = CMPLX(mu_base, REAL(2*ipole - 1, KIND=dp)*pi_temperature, KIND=dp)
          END DO
 
          CALL green_functions_cache_expand(g_surf_cache, ncontacts, npoles)
@@ -2516,26 +2516,26 @@ CONTAINS
                                      ispin, base_contact, integr_lbound, integr_ubound, matrix_s_global, &
                                      is_circular, g_surf_cache, just_contact)
       TYPE(cp_fm_type), INTENT(IN)                       :: rho_ao_fm
-      TYPE(integration_status_type), INTENT(inout)       :: stats
-      REAL(kind=dp), INTENT(in)                          :: v_shift
-      LOGICAL, INTENT(in)                                :: ignore_bias
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
+      TYPE(integration_status_type), INTENT(INOUT)       :: stats
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      LOGICAL, INTENT(IN)                                :: ignore_bias
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      INTEGER, INTENT(in)                                :: ispin, base_contact
-      COMPLEX(kind=dp), INTENT(in)                       :: integr_lbound, integr_ubound
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      INTEGER, INTENT(IN)                                :: ispin, base_contact
+      COMPLEX(KIND=dp), INTENT(IN)                       :: integr_lbound, integr_ubound
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_s_global
-      LOGICAL, INTENT(in)                                :: is_circular
-      TYPE(green_functions_cache_type), INTENT(inout)    :: g_surf_cache
-      INTEGER, INTENT(in), OPTIONAL                      :: just_contact
+      LOGICAL, INTENT(IN)                                :: is_circular
+      TYPE(green_functions_cache_type), INTENT(INOUT)    :: g_surf_cache
+      INTEGER, INTENT(IN), OPTIONAL                      :: just_contact
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_add_rho_equiv_low'
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes, zscale
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes, zscale
       INTEGER :: handle, icontact, interval_id, ipoint, max_points, min_points, ncontacts, &
          npoints, npoints_exist, npoints_tmp, npoints_total, shape_id
       LOGICAL                                            :: do_surface_green
-      REAL(kind=dp)                                      :: conv_integr, mu_base, temperature, &
+      REAL(KIND=dp)                                      :: conv_integr, mu_base, temperature, &
                                                             v_external
       TYPE(ccquad_type)                                  :: cc_env
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: zdata, zdata_tmp
@@ -2847,25 +2847,25 @@ CONTAINS
    SUBROUTINE negf_add_rho_nonequiv(rho_ao_fm, stats, v_shift, negf_env, negf_control, sub_env, &
                                     ispin, base_contact, matrix_s_global, g_surf_cache)
       TYPE(cp_fm_type), INTENT(IN)                       :: rho_ao_fm
-      TYPE(integration_status_type), INTENT(inout)       :: stats
-      REAL(kind=dp), INTENT(in)                          :: v_shift
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
+      TYPE(integration_status_type), INTENT(INOUT)       :: stats
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      INTEGER, INTENT(in)                                :: ispin, base_contact
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      INTEGER, INTENT(IN)                                :: ispin, base_contact
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_s_global
-      TYPE(green_functions_cache_type), INTENT(inout)    :: g_surf_cache
+      TYPE(green_functions_cache_type), INTENT(INOUT)    :: g_surf_cache
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_add_rho_nonequiv'
 
-      COMPLEX(kind=dp)                                   :: fermi_base, fermi_contact, &
+      COMPLEX(KIND=dp)                                   :: fermi_base, fermi_contact, &
                                                             integr_lbound, integr_ubound
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes
       INTEGER                                            :: handle, icontact, ipoint, jcontact, &
                                                             max_points, min_points, ncontacts, &
                                                             npoints, npoints_total
       LOGICAL                                            :: do_surface_green
-      REAL(kind=dp)                                      :: conv_density, conv_integr, eta, &
+      REAL(KIND=dp)                                      :: conv_density, conv_integr, eta, &
                                                             ln_conv_density, mu_base, mu_contact, &
                                                             temperature_base, temperature_contact
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: zdata
@@ -2902,9 +2902,9 @@ CONTAINS
             temperature_contact = negf_control%contacts(icontact)%temperature
 
             integr_lbound = CMPLX(MIN(mu_base + ln_conv_density*temperature_base, &
-                                      mu_contact + ln_conv_density*temperature_contact), eta, kind=dp)
+                                      mu_contact + ln_conv_density*temperature_contact), eta, KIND=dp)
             integr_ubound = CMPLX(MAX(mu_base - ln_conv_density*temperature_base, &
-                                      mu_contact - ln_conv_density*temperature_contact), eta, kind=dp)
+                                      mu_contact - ln_conv_density*temperature_contact), eta, KIND=dp)
 
             do_surface_green = .NOT. ALLOCATED(g_surf_cache%tnodes)
 
@@ -2962,9 +2962,9 @@ CONTAINS
                                                        gret_gamma_gadv=zdata(:, 1:npoints))
 
                DO ipoint = 1, npoints
-                  fermi_base = fermi_function(CMPLX(REAL(xnodes(ipoint), kind=dp) - mu_base, 0.0_dp, kind=dp), &
+                  fermi_base = fermi_function(CMPLX(REAL(xnodes(ipoint), KIND=dp) - mu_base, 0.0_dp, KIND=dp), &
                                               temperature_base)
-                  fermi_contact = fermi_function(CMPLX(REAL(xnodes(ipoint), kind=dp) - mu_contact, 0.0_dp, kind=dp), &
+                  fermi_contact = fermi_function(CMPLX(REAL(xnodes(ipoint), KIND=dp) - mu_contact, 0.0_dp, KIND=dp), &
                                                  temperature_contact)
                   CALL cp_cfm_scale(fermi_contact - fermi_base, zdata(icontact, ipoint))
                END DO
@@ -3022,7 +3022,7 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    ELEMENTAL SUBROUTINE integration_status_reset(stats)
-      TYPE(integration_status_type), INTENT(out)         :: stats
+      TYPE(integration_status_type), INTENT(OUT)         :: stats
 
       stats%npoints = 0
       stats%error = 0.0_dp
@@ -3036,12 +3036,12 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    ELEMENTAL FUNCTION get_method_description_string(stats, integration_method) RESULT(method_descr)
-      TYPE(integration_status_type), INTENT(in)          :: stats
-      INTEGER, INTENT(in)                                :: integration_method
-      CHARACTER(len=18)                                  :: method_descr
+      TYPE(integration_status_type), INTENT(IN)          :: stats
+      INTEGER, INTENT(IN)                                :: integration_method
+      CHARACTER(LEN=18)                                  :: method_descr
 
-      CHARACTER(len=2)                                   :: method_abbr
-      CHARACTER(len=6)                                   :: npoints_str
+      CHARACTER(LEN=2)                                   :: method_abbr
+      CHARACTER(LEN=6)                                   :: npoints_str
 
       SELECT CASE (integration_method)
       CASE (negfint_method_cc)
@@ -3073,26 +3073,26 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION negf_compute_current(contact_id1, contact_id2, v_shift, negf_env, negf_control, sub_env, ispin, &
                                  blacs_env_global) RESULT(current)
-      INTEGER, INTENT(in)                                :: contact_id1, contact_id2
-      REAL(kind=dp), INTENT(in)                          :: v_shift
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
+      INTEGER, INTENT(IN)                                :: contact_id1, contact_id2
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      INTEGER, INTENT(in)                                :: ispin
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      INTEGER, INTENT(IN)                                :: ispin
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
-      REAL(kind=dp)                                      :: current
+      REAL(KIND=dp)                                      :: current
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_compute_current'
-      REAL(kind=dp), PARAMETER :: threshold = 16.0_dp*EPSILON(0.0_dp)
+      REAL(KIND=dp), PARAMETER :: threshold = 16.0_dp*EPSILON(0.0_dp)
 
-      COMPLEX(kind=dp)                                   :: fermi_contact1, fermi_contact2, &
+      COMPLEX(KIND=dp)                                   :: fermi_contact1, fermi_contact2, &
                                                             integr_lbound, integr_ubound
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: transm_coeff, xnodes
-      COMPLEX(kind=dp), DIMENSION(1, 1)                  :: transmission
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: transm_coeff, xnodes
+      COMPLEX(KIND=dp), DIMENSION(1, 1)                  :: transmission
       INTEGER                                            :: handle, icontact, ipoint, max_points, &
                                                             min_points, ncontacts, npoints, &
                                                             npoints_total
-      REAL(kind=dp) :: conv_density, energy, eta, ln_conv_density, mu_contact1, mu_contact2, &
+      REAL(KIND=dp) :: conv_density, energy, eta, ln_conv_density, mu_contact1, mu_contact2, &
          temperature_contact1, temperature_contact2, v_contact1, v_contact2
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: zdata
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_single
@@ -3130,9 +3130,9 @@ CONTAINS
       ln_conv_density = LOG(conv_density)
 
       integr_lbound = CMPLX(MIN(mu_contact1 + ln_conv_density*temperature_contact1, &
-                                mu_contact2 + ln_conv_density*temperature_contact2), eta, kind=dp)
+                                mu_contact2 + ln_conv_density*temperature_contact2), eta, KIND=dp)
       integr_ubound = CMPLX(MAX(mu_contact1 - ln_conv_density*temperature_contact1, &
-                                mu_contact2 - ln_conv_density*temperature_contact2), eta, kind=dp)
+                                mu_contact2 - ln_conv_density*temperature_contact2), eta, KIND=dp)
 
       npoints_total = 0
       npoints = min_points
@@ -3177,9 +3177,9 @@ CONTAINS
          DO ipoint = 1, npoints
             CALL cp_cfm_create(zdata(ipoint), fm_struct_single)
 
-            energy = REAL(xnodes(ipoint), kind=dp)
-            fermi_contact1 = fermi_function(CMPLX(energy - mu_contact1, 0.0_dp, kind=dp), temperature_contact1)
-            fermi_contact2 = fermi_function(CMPLX(energy - mu_contact2, 0.0_dp, kind=dp), temperature_contact2)
+            energy = REAL(xnodes(ipoint), KIND=dp)
+            fermi_contact1 = fermi_function(CMPLX(energy - mu_contact1, 0.0_dp, KIND=dp), temperature_contact1)
+            fermi_contact2 = fermi_function(CMPLX(energy - mu_contact2, 0.0_dp, KIND=dp), temperature_contact2)
 
             transmission(1, 1) = transm_coeff(ipoint)*(fermi_contact1 - fermi_contact2)
             CALL cp_cfm_set_submatrix(zdata(ipoint), transmission)
@@ -3202,7 +3202,7 @@ CONTAINS
 
       CALL cp_cfm_get_submatrix(sr_env%integral, transmission)
 
-      current = -0.5_dp/pi*REAL(transmission(1, 1), kind=dp)*e_charge/seconds
+      current = -0.5_dp/pi*REAL(transmission(1, 1), KIND=dp)*e_charge/seconds
 
       CALL cp_fm_release(weights)
       CALL cp_fm_struct_release(fm_struct_single)
@@ -3233,27 +3233,27 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_print_dos(log_unit, energy_min, energy_max, npoints, energy_unit, v_shift, &
                              negf_env, negf_control, sub_env, base_contact, just_contact, volume)
-      INTEGER, INTENT(in)                                :: log_unit
-      REAL(kind=dp), INTENT(in)                          :: energy_min, energy_max
-      INTEGER, INTENT(in)                                :: npoints, energy_unit
-      REAL(kind=dp), INTENT(in)                          :: v_shift
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
+      INTEGER, INTENT(IN)                                :: log_unit
+      REAL(KIND=dp), INTENT(IN)                          :: energy_min, energy_max
+      INTEGER, INTENT(IN)                                :: npoints, energy_unit
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      INTEGER, INTENT(in)                                :: base_contact
-      INTEGER, INTENT(in), OPTIONAL                      :: just_contact
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: volume
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      INTEGER, INTENT(IN)                                :: base_contact
+      INTEGER, INTENT(IN), OPTIONAL                      :: just_contact
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: volume
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'negf_print_dos'
 
-      CHARACTER(len=15)                                  :: units_str
+      CHARACTER(LEN=15)                                  :: units_str
       CHARACTER(LEN=4)                                   :: string
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes
       INTEGER                                            :: handle, icontact, ipoint, ispin, &
                                                             ncontacts, npoints_bundle, &
                                                             npoints_remain, nspins
-      REAL(kind=dp)                                      :: dos_scale, en_scale
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: dos
+      REAL(KIND=dp)                                      :: dos_scale, en_scale
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: dos
       TYPE(green_functions_cache_type)                   :: g_surf_cache
 
       CALL timeset(routineN, handle)
@@ -3313,11 +3313,11 @@ CONTAINS
 
          IF (npoints > 1) THEN
             DO ipoint = 1, npoints_bundle
-               xnodes(ipoint) = CMPLX(energy_min + REAL(npoints - npoints_remain + ipoint - 1, kind=dp)/ &
-                                      REAL(npoints - 1, kind=dp)*(energy_max - energy_min), negf_control%eta, kind=dp)
+               xnodes(ipoint) = CMPLX(energy_min + REAL(npoints - npoints_remain + ipoint - 1, KIND=dp)/ &
+                                      REAL(npoints - 1, KIND=dp)*(energy_max - energy_min), negf_control%eta, KIND=dp)
             END DO
          ELSE
-            xnodes(ipoint) = CMPLX(energy_min, negf_control%eta, kind=dp)
+            xnodes(ipoint) = CMPLX(energy_min, negf_control%eta, KIND=dp)
          END IF
 
          DO ispin = 1, nspins
@@ -3366,11 +3366,11 @@ CONTAINS
             DO ipoint = 1, npoints_bundle
                IF (nspins > 1) THEN
                   ! spin-polarised calculations: print alpha- and beta-spin components separately
-                  WRITE (log_unit, '(T2,F17.8,T18,3ES25.11E3)') REAL(xnodes(ipoint), kind=dp)*en_scale, &
+                  WRITE (log_unit, '(T2,F17.8,T18,3ES25.11E3)') REAL(xnodes(ipoint), KIND=dp)*en_scale, &
                      (dos(ipoint, 1) + dos(ipoint, 2))*dos_scale, dos(ipoint, 1)*dos_scale, dos(ipoint, 2)*dos_scale
                ELSE
                   ! spin-restricted calculations: print alpha- and beta-spin components together
-                  WRITE (log_unit, '(T2,F20.8,T43,ES25.11E3)') REAL(xnodes(ipoint), kind=dp)*en_scale, &
+                  WRITE (log_unit, '(T2,F20.8,T43,ES25.11E3)') REAL(xnodes(ipoint), KIND=dp)*en_scale, &
                      2.0_dp*dos(ipoint, 1)*dos_scale
                END IF
             END DO
@@ -3402,24 +3402,24 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_print_transmission(log_unit, energy_min, energy_max, npoints, energy_unit, v_shift, &
                                       negf_env, negf_control, sub_env, contact_id1, contact_id2)
-      INTEGER, INTENT(in)                                :: log_unit
-      REAL(kind=dp), INTENT(in)                          :: energy_min, energy_max
-      INTEGER, INTENT(in)                                :: npoints, energy_unit
-      REAL(kind=dp), INTENT(in)                          :: v_shift
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
+      INTEGER, INTENT(IN)                                :: log_unit
+      REAL(KIND=dp), INTENT(IN)                          :: energy_min, energy_max
+      INTEGER, INTENT(IN)                                :: npoints, energy_unit
+      REAL(KIND=dp), INTENT(IN)                          :: v_shift
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
-      INTEGER, INTENT(in)                                :: contact_id1, contact_id2
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
+      INTEGER, INTENT(IN)                                :: contact_id1, contact_id2
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_print_transmission'
 
       CHARACTER(LEN=4)                                   :: string
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: transm_coeff
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: xnodes
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: transm_coeff
       INTEGER                                            :: handle, icontact, ipoint, ispin, &
                                                             ncontacts, npoints_bundle, &
                                                             npoints_remain, nspins
-      REAL(kind=dp)                                      :: en_scale, rscale
+      REAL(KIND=dp)                                      :: en_scale, rscale
       TYPE(green_functions_cache_type)                   :: g_surf_cache
 
       CALL timeset(routineN, handle)
@@ -3469,11 +3469,11 @@ CONTAINS
 
          IF (npoints > 1) THEN
             DO ipoint = 1, npoints_bundle
-               xnodes(ipoint) = CMPLX(energy_min + REAL(npoints - npoints_remain + ipoint - 1, kind=dp)/ &
-                                      REAL(npoints - 1, kind=dp)*(energy_max - energy_min), negf_control%eta, kind=dp)
+               xnodes(ipoint) = CMPLX(energy_min + REAL(npoints - npoints_remain + ipoint - 1, KIND=dp)/ &
+                                      REAL(npoints - 1, KIND=dp)*(energy_max - energy_min), negf_control%eta, KIND=dp)
             END DO
          ELSE
-            xnodes(ipoint) = CMPLX(energy_min, negf_control%eta, kind=dp)
+            xnodes(ipoint) = CMPLX(energy_min, negf_control%eta, KIND=dp)
          END IF
 
          DO ispin = 1, nspins
@@ -3510,13 +3510,13 @@ CONTAINS
             DO ipoint = 1, npoints_bundle
                IF (nspins > 1) THEN
                   ! spin-polarised calculations: print alpha- and beta-spin components separately
-                  WRITE (log_unit, '(T2,F17.8,T18,3ES25.11E3)') REAL(xnodes(ipoint), kind=dp)*en_scale, &
-                     rscale*REAL(transm_coeff(ipoint, 1), kind=dp) + rscale*REAL(transm_coeff(ipoint, 2), kind=dp), &
-                     rscale*REAL(transm_coeff(ipoint, 1:2), kind=dp)
+                  WRITE (log_unit, '(T2,F17.8,T18,3ES25.11E3)') REAL(xnodes(ipoint), KIND=dp)*en_scale, &
+                     rscale*REAL(transm_coeff(ipoint, 1), KIND=dp) + rscale*REAL(transm_coeff(ipoint, 2), KIND=dp), &
+                     rscale*REAL(transm_coeff(ipoint, 1:2), KIND=dp)
                ELSE
                   ! spin-restricted calculations: print alpha- and beta-spin components together
                   WRITE (log_unit, '(T2,F20.8,T43,ES25.11E3)') &
-                     REAL(xnodes(ipoint), kind=dp)*en_scale, rscale*REAL(transm_coeff(ipoint, 1), kind=dp)
+                     REAL(xnodes(ipoint), KIND=dp)*en_scale, rscale*REAL(transm_coeff(ipoint, 1), KIND=dp)
                END IF
             END DO
          END IF
@@ -3542,16 +3542,16 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_output_initial(log_unit, negf_env, sub_env, negf_control, dft_control, verbose_output, &
                                   debug_output)
-      INTEGER, INTENT(in)                                :: log_unit
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      INTEGER, INTENT(IN)                                :: log_unit
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(negf_control_type), POINTER                   :: negf_control
       TYPE(dft_control_type), POINTER                    :: dft_control
-      LOGICAL, INTENT(in)                                :: verbose_output, debug_output
+      LOGICAL, INTENT(IN)                                :: verbose_output, debug_output
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_output_initial'
 
-      CHARACTER(len=100)                                 :: sfmt
+      CHARACTER(LEN=100)                                 :: sfmt
       INTEGER                                            :: handle, i, icontact, j, k, n, nrow
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: target_m
 
@@ -3686,7 +3686,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_write_restart(filename, negf_env, negf_control)
       CHARACTER(LEN=*), INTENT(IN)                       :: filename
-      TYPE(negf_env_type), INTENT(in)                    :: negf_env
+      TYPE(negf_env_type), INTENT(IN)                    :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
 
       INTEGER                                            :: icontact, ncontacts, print_unit
@@ -3723,7 +3723,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_read_restart(filename, negf_env, negf_control)
       CHARACTER(LEN=*), INTENT(IN)                       :: filename
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
 
       CHARACTER                                          :: A

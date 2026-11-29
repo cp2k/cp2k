@@ -56,7 +56,7 @@ MODULE qs_dftb_parameters
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_parameters'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_parameters'
 
    REAL(dp), PARAMETER                  :: slako_d0 = 1._dp
 
@@ -79,7 +79,7 @@ CONTAINS
                                  subsys_section, para_env)
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(dftb_control_type), INTENT(inout)             :: dftb_control
+      TYPE(dftb_control_type), INTENT(INOUT)             :: dftb_control
       TYPE(qs_dftb_pairpot_type), DIMENSION(:, :), &
          POINTER                                         :: dftb_potential
       TYPE(section_vals_type), POINTER                   :: subsys_section

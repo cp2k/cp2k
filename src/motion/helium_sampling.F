@@ -58,7 +58,7 @@ MODULE helium_sampling
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_sampling'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_sampling'
 
    PUBLIC :: helium_do_run
    PUBLIC :: helium_sample
@@ -184,7 +184,7 @@ CONTAINS
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=default_string_length)               :: msg_str
+      CHARACTER(LEN=default_string_length)               :: msg_str
       INTEGER                                            :: i, irot, iweight, k, nslices, nsteps, &
                                                             num_env, offset, sel_mp_source
       REAL(KIND=dp)                                      :: inv_num_env, inv_xn, rnd, rtmp, rweight
@@ -421,9 +421,9 @@ CONTAINS
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_step'
 
-      CHARACTER(len=default_string_length)               :: msgstr, stmp, time_unit
+      CHARACTER(LEN=default_string_length)               :: msgstr, stmp, time_unit
       INTEGER                                            :: handle, k
       REAL(KIND=dp)                                      :: time_start, time_stop, time_used
       REAL(KIND=dp), DIMENSION(:), POINTER               :: DATA
@@ -580,7 +580,7 @@ CONTAINS
       TYPE(helium_solvent_type), POINTER                 :: helium
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=default_string_length)               :: err_str, stmp
+      CHARACTER(LEN=default_string_length)               :: err_str, stmp
       INTEGER                                            :: cyclen, ni
       LOGICAL                                            :: accepted, selected
       REAL(KIND=dp)                                      :: r, rnd, x, y, z
@@ -748,7 +748,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: cyclen
       LOGICAL                                            :: res
 
-      CHARACTER(len=default_string_length)               :: err_str, stmp
+      CHARACTER(LEN=default_string_length)               :: err_str, stmp
       INTEGER                                            :: c, ia, ib, ic, ifix, j, k, l, level, &
                                                             pk1, pk2, stride
       INTEGER, DIMENSION(:), POINTER                     :: p, perm

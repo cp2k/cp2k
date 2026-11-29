@@ -38,7 +38,7 @@ MODULE qs_cdft_scf_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_scf_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_scf_utils'
 
    PUBLIC :: prepare_jacobian_stencil, build_diagonal_jacobian, &
              restart_inverse_jacobian, print_inverse_jacobian, &
@@ -65,7 +65,7 @@ CONTAINS
       INTEGER                                            :: output_unit, nwork, pwork
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: coeff, step_multiplier, dh
 
-      CHARACTER(len=15)                                  :: fmt_code
+      CHARACTER(LEN=15)                                  :: fmt_code
       INTEGER                                            :: ivar
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
@@ -336,7 +336,7 @@ CONTAINS
          POINTER                                         :: inv_jacobian
       INTEGER                                            :: iter_count
 
-      CHARACTER(len=default_path_length)                 :: project_name
+      CHARACTER(LEN=default_path_length)                 :: project_name
       INTEGER                                            :: i, j, lp, nvar, output_unit
 
       nvar = SIZE(inv_jacobian, 1)
@@ -371,7 +371,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_tmp_logger(para_env, project_name, suffix, output_unit, tmp_logger)
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      CHARACTER(len=*)                                   :: project_name, suffix
+      CHARACTER(LEN=*)                                   :: project_name, suffix
       INTEGER, INTENT(OUT)                               :: output_unit
       TYPE(cp_logger_type), INTENT(OUT), POINTER         :: tmp_logger
 

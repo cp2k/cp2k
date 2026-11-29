@@ -35,7 +35,7 @@ MODULE topology_gromos
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_gromos'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_gromos'
 
    PRIVATE
    PUBLIC :: read_topology_gromos, read_coordinate_g96
@@ -55,7 +55,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_topology_gromos'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_topology_gromos'
 
       CHARACTER                                          :: ctemp
       CHARACTER(LEN=default_string_length)               :: label, string
@@ -631,7 +631,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_coordinate_g96'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_coordinate_g96'
       INTEGER, PARAMETER                                 :: nblock = 1000
 
       CHARACTER(LEN=default_string_length)               :: label, string, strtmp, strtmp2

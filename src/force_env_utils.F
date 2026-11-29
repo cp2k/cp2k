@@ -43,7 +43,7 @@ MODULE force_env_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'force_env_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'force_env_utils'
 
    PUBLIC :: force_env_shake, &
              force_env_rattle, &
@@ -73,15 +73,15 @@ CONTAINS
                               pos, vel, compold, reset)
 
       TYPE(force_env_type), POINTER                      :: force_env
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: dt
-      REAL(kind=dp), INTENT(IN)                          :: shake_tol
-      INTEGER, INTENT(in), OPTIONAL                      :: log_unit, lagrange_mult
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: shake_tol
+      INTEGER, INTENT(IN), OPTIONAL                      :: log_unit, lagrange_mult
       LOGICAL, INTENT(IN), OPTIONAL                      :: dump_lm
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
          OPTIONAL, TARGET                                :: pos, vel
       LOGICAL, INTENT(IN), OPTIONAL                      :: compold, reset
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'force_env_shake'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'force_env_shake'
 
       INTEGER :: handle, i, iparticle, iparticle_kind, iparticle_local, j, my_lagrange_mult, &
          my_log_unit, nparticle_kind, nparticle_local
@@ -241,15 +241,15 @@ CONTAINS
                                vel, reset)
 
       TYPE(force_env_type), POINTER                      :: force_env
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: dt
-      REAL(kind=dp), INTENT(in)                          :: shake_tol
-      INTEGER, INTENT(in), OPTIONAL                      :: log_unit, lagrange_mult
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: shake_tol
+      INTEGER, INTENT(IN), OPTIONAL                      :: log_unit, lagrange_mult
       LOGICAL, INTENT(IN), OPTIONAL                      :: dump_lm
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
          OPTIONAL, TARGET                                :: vel
       LOGICAL, INTENT(IN), OPTIONAL                      :: reset
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'force_env_rattle'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'force_env_rattle'
 
       INTEGER :: handle, i, iparticle, iparticle_kind, iparticle_local, j, my_lagrange_mult, &
          my_log_unit, nparticle_kind, nparticle_local
@@ -373,7 +373,7 @@ CONTAINS
    SUBROUTINE rescale_forces(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rescale_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rescale_forces'
 
       INTEGER                                            :: handle, iparticle
       LOGICAL                                            :: explicit

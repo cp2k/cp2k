@@ -74,7 +74,7 @@ MODULE xtb_potentials
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_potentials'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_potentials'
 
    PUBLIC :: xtb_pp_radius, repulsive_potential, srb_potential
    PUBLIC :: nonbonded_correction, xb_interaction
@@ -96,7 +96,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: kf, enscale
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'repulsive_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'repulsive_potential'
 
       INTEGER                                            :: atom_a, atom_b, handle, iatom, ikind, &
                                                             jatom, jkind, za, zb
@@ -206,7 +206,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: cnumbers
       TYPE(dcnum_type), DIMENSION(:), INTENT(IN)         :: dcnum
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'srb_potential'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'srb_potential'
       REAL(KIND=dp), DIMENSION(5:9), PARAMETER :: &
          cnfac = [0.05646607_dp, 0.10514203_dp, 0.09753494_dp, 0.30470380_dp, 0.23261783_dp], &
          ensrb = [2.20568300_dp, 2.49640820_dp, 2.81007174_dp, 4.51078438_dp, 4.67476223_dp], &
@@ -634,7 +634,7 @@ CONTAINS
       TYPE(atprop_type), INTENT(IN), POINTER             :: atprop
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_of_kind
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nonbonded_correction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nonbonded_correction'
 
       CHARACTER(LEN=default_string_length)               :: def_error, this_error
       INTEGER                                            :: atom_i, atom_j, handle, iatom, ikind, &

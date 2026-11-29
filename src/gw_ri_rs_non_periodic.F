@@ -54,7 +54,7 @@ MODULE gw_ri_rs_non_periodic
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_non_periodic'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_non_periodic'
 
    PUBLIC :: gw_calc_ri_rs_non_periodic, &
              init_evGW0, update_eigenvalues_G, &

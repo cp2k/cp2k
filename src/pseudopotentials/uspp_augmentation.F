@@ -31,7 +31,7 @@ MODULE uspp_augmentation
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'uspp_augmentation'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'uspp_augmentation'
 
    TYPE uspp_augmentation_type
       INTEGER :: nproj = 0, lmax = -1

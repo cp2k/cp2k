@@ -53,7 +53,7 @@ MODULE dimer_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dimer_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dimer_methods'
 
    PUBLIC :: cp_eval_at_ts, dimer_apply_solid_state_geometry
 
@@ -78,7 +78,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: gradient
       LOGICAL, INTENT(IN)                                :: calc_force
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_eval_at_ts'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_eval_at_ts'
 
       INTEGER                                            :: handle, iw
       LOGICAL                                            :: eval_analytical
@@ -243,7 +243,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:)                        :: gradient
       TYPE(section_vals_type), POINTER                   :: print_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'remove_rot_transl_component'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_rot_transl_component'
 
       INTEGER                                            :: dof, handle, i, j, natoms
       REAL(KIND=dp)                                      :: norm, norm_gradient_old
@@ -314,7 +314,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: f
       REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: gradient
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_eval_at_ts_low'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_eval_at_ts_low'
 
       INTEGER                                            :: handle, idg, idir, ip
       REAL(KIND=dp)                                      :: pv, work(SIZE(x)), &

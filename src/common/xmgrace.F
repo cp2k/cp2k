@@ -22,7 +22,7 @@ MODULE xmgrace
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xmgrace'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xmgrace'
 
    PUBLIC :: xm_write_defaults, xm_write_frameport, xm_write_frame, xm_graph_info, &
              xm_graph_data
@@ -36,7 +36,7 @@ CONTAINS
    SUBROUTINE xm_write_defaults(iw)
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=timestamp_length)                    :: timestamp
+      CHARACTER(LEN=timestamp_length)                    :: timestamp
 
       IF (iw > 0) THEN
          WRITE (iw, '(A)') '# CP2K Grace file', '#', '@version 50125', '@page size 792, 612', &
@@ -122,7 +122,7 @@ CONTAINS
    SUBROUTINE xm_write_frame(iw, wcoord, title, subtitle, xlabel, ylabel)
       INTEGER, INTENT(IN)                                :: iw
       REAL(KIND=dp), DIMENSION(:)                        :: wcoord
-      CHARACTER(len=*)                                   :: title, subtitle, xlabel, ylabel
+      CHARACTER(LEN=*)                                   :: title, subtitle, xlabel, ylabel
 
       REAL(KIND=dp)                                      :: x1, x2, y1, y2
 

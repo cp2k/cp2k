@@ -42,7 +42,7 @@ MODULE dirichlet_bc_methods
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dirichlet_bc_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dirichlet_bc_methods'
 
    PUBLIC dirichlet_boundary_region_setup
 
@@ -1236,15 +1236,15 @@ CONTAINS
       z_xtnt(1) = MINVAL(dbc_vertices(3, :)); z_xtnt(2) = MAXVAL(dbc_vertices(3, :))
 
 ! divide the x, y and z extents into n_prtn partitions
-      step = (x_xtnt(2) - x_xtnt(1))/REAL(n_prtn(1), kind=dp)
+      step = (x_xtnt(2) - x_xtnt(1))/REAL(n_prtn(1), KIND=dp)
       xprtn_lb(:) = x_xtnt(1) + [(i, i=0, n_prtn(1) - 1)]*step ! lower bounds
       xprtn_ub(:) = x_xtnt(1) + [(i, i=1, n_prtn(1))]*step ! upper bounds
 
-      step = (y_xtnt(2) - y_xtnt(1))/REAL(n_prtn(2), kind=dp)
+      step = (y_xtnt(2) - y_xtnt(1))/REAL(n_prtn(2), KIND=dp)
       yprtn_lb(:) = y_xtnt(1) + [(i, i=0, n_prtn(2) - 1)]*step
       yprtn_ub(:) = y_xtnt(1) + [(i, i=1, n_prtn(2))]*step
 
-      step = (z_xtnt(2) - z_xtnt(1))/REAL(n_prtn(3), kind=dp)
+      step = (z_xtnt(2) - z_xtnt(1))/REAL(n_prtn(3), KIND=dp)
       zprtn_lb(:) = z_xtnt(1) + [(i, i=0, n_prtn(3) - 1)]*step
       zprtn_ub(:) = z_xtnt(1) + [(i, i=1, n_prtn(3))]*step
 
@@ -1331,7 +1331,7 @@ CONTAINS
 
 ! partition AD and BC
       DO l = 1, np1
-         step = REAL((l - 1), kind=dp)/REAL((np1 - 1), kind=dp)
+         step = REAL((l - 1), KIND=dp)/REAL((np1 - 1), KIND=dp)
          end_points(1, l, :) = A*(1.0_dp - step) + D*step
          end_points(2, l, :) = B*(1.0_dp - step) + C*step
       END DO
@@ -1342,7 +1342,7 @@ CONTAINS
          point1(:) = end_points(1, l, :)
          point2(:) = end_points(2, l, :)
          DO i = 1, np2
-            step = REAL((i - 1), kind=dp)/REAL((np2 - 1), kind=dp)
+            step = REAL((i - 1), KIND=dp)/REAL((np2 - 1), KIND=dp)
             X(l, i, :) = point1*(1.0_dp - step) + point2*step
          END DO
       END DO

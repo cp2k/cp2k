@@ -29,7 +29,7 @@ MODULE gce_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gce_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gce_methods'
 
    PUBLIC :: planar_averaged_v_hartree_3d, planar_counter_charge
 

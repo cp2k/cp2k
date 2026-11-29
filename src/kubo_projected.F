@@ -75,17 +75,17 @@ CONTAINS
 !> \param status 0 success; -1 invalid matrices; -2 metric failure; positive LAPACK failure
 ! **************************************************************************************************
    SUBROUTINE projected_eigensystem(h, s, energies, c, status)
-      COMPLEX(dp), INTENT(IN) :: h(:, :), s(:, :)
-      REAL(dp), INTENT(OUT) :: energies(:)
-      COMPLEX(dp), INTENT(OUT) :: c(:, :)
-      INTEGER, INTENT(OUT) :: status
+      COMPLEX(dp), INTENT(IN)                            :: h(:, :), s(:, :)
+      REAL(dp), INTENT(OUT)                              :: energies(:)
+      COMPLEX(dp), INTENT(OUT)                           :: c(:, :)
+      INTEGER, INTENT(OUT)                               :: status
 
-      COMPLEX(dp), ALLOCATABLE :: b(:, :), work(:)
-      REAL(dp), ALLOCATABLE :: rwork(:)
-      INTEGER, ALLOCATABLE :: iwork(:)
-      INTEGER :: n, info
+      COMPLEX(dp), ALLOCATABLE                           :: b(:, :), work(:)
+      REAL(dp), ALLOCATABLE                              :: rwork(:)
+      INTEGER, ALLOCATABLE                               :: iwork(:)
+      INTEGER                                            :: n, info
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       status = -1

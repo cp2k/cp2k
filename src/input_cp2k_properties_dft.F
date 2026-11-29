@@ -79,7 +79,7 @@ MODULE input_cp2k_properties_dft
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_properties_dft'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_properties_dft'
 
    PUBLIC :: create_properties_section
 
@@ -408,10 +408,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_linres_section(section, create_subsections, default_set_tdlr)
       TYPE(section_type), POINTER                        :: section
-      LOGICAL, INTENT(in)                                :: create_subsections
+      LOGICAL, INTENT(IN)                                :: create_subsections
       LOGICAL, INTENT(IN), OPTIONAL                      :: default_set_tdlr
 
-      CHARACTER(len=256)                                 :: desc
+      CHARACTER(LEN=256)                                 :: desc
       INTEGER                                            :: def_max_iter, def_precond
       REAL(KIND=DP)                                      :: def_egap, def_eps, def_eps_filter
       TYPE(keyword_type), POINTER                        :: keyword
@@ -1562,7 +1562,7 @@ CONTAINS
 
       ! Routine arguments
       TYPE(section_type), POINTER                        :: section
-      CHARACTER(len=*), INTENT(in)                       :: section_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: section_name
 
       TYPE(keyword_type), POINTER                        :: keyword
       TYPE(section_type), POINTER                        :: print_key, section_block, section_print

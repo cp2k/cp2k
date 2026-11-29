@@ -18,7 +18,7 @@ MODULE structure_factors
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'structure_factors'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'structure_factors'
 
    PRIVATE
    PUBLIC :: structure_factor_evaluate, structure_factor_allocate
@@ -149,11 +149,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE structure_factor_evaluate(delta, lb, ex, ey, ez)
 
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: delta
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: delta
       INTEGER, DIMENSION(3), INTENT(IN)                  :: lb
-      COMPLEX(KIND=dp), DIMENSION(lb(1):), INTENT(out)   :: ex
-      COMPLEX(KIND=dp), DIMENSION(lb(2):), INTENT(out)   :: ey
-      COMPLEX(KIND=dp), DIMENSION(lb(3):), INTENT(out)   :: ez
+      COMPLEX(KIND=dp), DIMENSION(lb(1):), INTENT(OUT)   :: ex
+      COMPLEX(KIND=dp), DIMENSION(lb(2):), INTENT(OUT)   :: ey
+      COMPLEX(KIND=dp), DIMENSION(lb(3):), INTENT(OUT)   :: ez
 
       COMPLEX(KIND=dp)                                   :: fm, fp
       INTEGER                                            :: j, l0, l1, m0, m1, n0, n1

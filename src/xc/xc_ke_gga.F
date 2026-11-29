@@ -58,7 +58,7 @@ MODULE xc_ke_gga
    REAL(KIND=dp) :: fact, tact
    REAL(KIND=dp) :: eps_rho
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_ke_gga'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_ke_gga'
 
 CONTAINS
 
@@ -94,11 +94,11 @@ CONTAINS
 !> \param max_deriv ...
 ! **************************************************************************************************
    SUBROUTINE ke_gga_info(functional, lsd, reference, shortform, needs, max_deriv)
-      INTEGER, INTENT(in)                                :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      INTEGER, INTENT(IN)                                :: functional
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          SELECT CASE (functional)
@@ -313,7 +313,7 @@ CONTAINS
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
       INTEGER, INTENT(IN), OPTIONAL                      :: order
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ke_gga_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ke_gga_lsd_eval'
       INTEGER, DIMENSION(2), PARAMETER :: &
          norm_drho_spin_name = [deriv_norm_drhoa, deriv_norm_drhob], &
          rho_spin_name = [deriv_rhoa, deriv_rhob]
@@ -462,7 +462,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
 
@@ -497,7 +497,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13, s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho, e_ndrho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: a0, a1, sx, sy
@@ -543,7 +543,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13, s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho, e_rho_ndrho, e_ndrho_ndrho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: a0, a1, a2, sx, sxx, sxy, sy
@@ -596,9 +596,9 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13, s
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: fs
-      REAL(KIND=dp), DIMENSION(*), INTENT(inout)         :: e_rho_rho_rho, e_rho_rho_ndrho, &
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho_rho, e_rho_rho_ndrho, &
                                                             e_rho_ndrho_ndrho, e_ndrho_ndrho_ndrho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: a0, a1, a2, a3, sx, sxx, sxxx, sxxy, &

@@ -47,7 +47,7 @@ MODULE xc_thomas_fermi
    REAL(KIND=dp) :: cf, flda, flsd
    REAL(KIND=dp) :: eps_rho
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_thomas_fermi'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_thomas_fermi'
 
 CONTAINS
 
@@ -77,10 +77,10 @@ CONTAINS
 !> \param max_deriv ...
 ! **************************************************************************************************
    SUBROUTINE thomas_fermi_info(lsd, reference, shortform, needs, max_deriv)
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "Thomas-Fermi kinetic energy functional: see Parr and Yang"
@@ -120,9 +120,9 @@ CONTAINS
    SUBROUTINE thomas_fermi_lda_eval(rho_set, deriv_set, order)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'thomas_fermi_lda_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'thomas_fermi_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -180,9 +180,9 @@ CONTAINS
    SUBROUTINE thomas_fermi_lsd_eval(rho_set, deriv_set, order)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'thomas_fermi_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'thomas_fermi_lsd_eval'
       INTEGER, DIMENSION(2), PARAMETER :: rho_spin_name = [deriv_rhoa, deriv_rhob]
 
       INTEGER                                            :: handle, i, ispin, npoints
@@ -257,7 +257,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
 
@@ -286,7 +286,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: f
@@ -318,7 +318,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: f
@@ -350,7 +350,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, r13
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: f
@@ -382,7 +382,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rhoa, r13a
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
 
@@ -409,7 +409,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rhoa, r13a
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: f
@@ -439,7 +439,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rhoa, r13a
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: f
@@ -470,7 +470,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rhoa, r13a
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_rho_rho_rho
-      INTEGER, INTENT(in)                                :: npoints
+      INTEGER, INTENT(IN)                                :: npoints
 
       INTEGER                                            :: ip
       REAL(KIND=dp)                                      :: f

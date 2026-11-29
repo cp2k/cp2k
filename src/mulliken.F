@@ -26,7 +26,7 @@ MODULE mulliken
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mulliken'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mulliken'
 
 ! *** Public subroutines ***
 
@@ -81,7 +81,7 @@ CONTAINS
       INTEGER                                            :: iblock_col, iblock_row, ispin, nblock, &
                                                             nspin
       LOGICAL                                            :: found
-      REAL(kind=dp)                                      :: mult, my_energy, my_order_p
+      REAL(KIND=dp)                                      :: mult, my_energy, my_order_p
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: charges, charges_deriv, ks_block, &
                                                             p_block, s_block, w_block
       TYPE(dbcsr_iterator_type)                          :: iter
@@ -220,7 +220,7 @@ CONTAINS
 
       INTEGER                                            :: iblock_col, iblock_row, ispin, nspin
       LOGICAL                                            :: found
-      REAL(kind=dp)                                      :: mult
+      REAL(KIND=dp)                                      :: mult
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block, s_block
       TYPE(dbcsr_iterator_type)                          :: iter
 
@@ -272,7 +272,7 @@ CONTAINS
 
       INTEGER                                            :: iblock_col, iblock_row
       LOGICAL                                            :: found
-      REAL(kind=dp)                                      :: mult
+      REAL(KIND=dp)                                      :: mult
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block, s_block
       TYPE(dbcsr_iterator_type)                          :: iter
 
@@ -320,7 +320,7 @@ CONTAINS
       INTEGER                                            :: iblock_col, iblock_row, ider, ispin, &
                                                             nspin
       LOGICAL                                            :: found
-      REAL(kind=dp)                                      :: mult
+      REAL(KIND=dp)                                      :: mult
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ds_block, p_block, s_block
       TYPE(dbcsr_iterator_type)                          :: iter
 
@@ -385,7 +385,7 @@ CONTAINS
       INTEGER                                            :: scr
       CHARACTER(LEN=*)                                   :: title
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mulliken_charges_a'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mulliken_charges_a'
 
       INTEGER                                            :: handle, nblock, nspin
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: charges
@@ -423,7 +423,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mcharge
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mulliken_charges_b'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mulliken_charges_b'
 
       INTEGER                                            :: handle
 
@@ -451,7 +451,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mcharge, dmcharge
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mulliken_charges_c'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mulliken_charges_c'
 
       INTEGER                                            :: handle
 
@@ -478,7 +478,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), DIMENSION(:)                        :: mcharge
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mulliken_charges_s'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mulliken_charges_s'
 
       INTEGER                                            :: handle
 
@@ -512,7 +512,7 @@ CONTAINS
       INTEGER                                            :: scr
       CHARACTER(LEN=*)                                   :: title
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mulliken_charges_akp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mulliken_charges_akp'
 
       INTEGER                                            :: handle, ic, nblock, nspin
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: charges, charges_im
@@ -559,7 +559,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mcharge
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mulliken_charges_bkp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mulliken_charges_bkp'
 
       INTEGER                                            :: handle, ic, natom, nspin
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mcharge_im
@@ -608,7 +608,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mcharge, dmcharge
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mulliken_charges_ckp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mulliken_charges_ckp'
 
       INTEGER                                            :: handle, ic, natom, nder, nspin
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dmcharge_im, mcharge_im
@@ -696,7 +696,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iatom
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ao_charges_1'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ao_charges_1'
 
       INTEGER                                            :: handle, i, iblock_col, iblock_row, &
                                                             ispin, j, nspin
@@ -759,7 +759,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: charges
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ao_charges_2'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ao_charges_2'
 
       INTEGER                                            :: handle, i, iblock_col, iblock_row, &
                                                             ispin, j, nspin
@@ -820,7 +820,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iatom
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ao_charges_kp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ao_charges_kp'
 
       INTEGER                                            :: handle, ic, na
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: charge_im
@@ -866,7 +866,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: charges
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ao_charges_kp_2'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ao_charges_kp_2'
 
       INTEGER                                            :: handle, ic, na, nb
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: charge_im
@@ -913,12 +913,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE atom_trace(amat, bmat, factor, atrace)
       TYPE(dbcsr_type), POINTER                          :: amat, bmat
-      REAL(kind=dp), INTENT(IN)                          :: factor
+      REAL(KIND=dp), INTENT(IN)                          :: factor
       REAL(KIND=dp), DIMENSION(:), POINTER               :: atrace
 
       INTEGER                                            :: iblock_col, iblock_row, nblock
       LOGICAL                                            :: found
-      REAL(kind=dp)                                      :: btr, mult
+      REAL(KIND=dp)                                      :: btr, mult
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a_block, b_block
       TYPE(dbcsr_iterator_type)                          :: iter
 

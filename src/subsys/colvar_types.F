@@ -25,7 +25,7 @@ MODULE colvar_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'colvar_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'colvar_types'
 
    INTEGER, PARAMETER, PUBLIC               :: plane_def_atoms = 0, &
                                                plane_def_vec = 1
@@ -355,8 +355,8 @@ MODULE colvar_types
    TYPE colvar_type
       INTEGER                                     :: type_id = -1
       LOGICAL                                     :: use_points = .FALSE.
-      REAL(kind=dp)                               :: ss = 0.0_dp ! Value of the colvar
-      REAL(kind=dp), DIMENSION(:, :), POINTER     :: dsdr => NULL() ! Derivative of colvar (3,:)
+      REAL(KIND=dp)                               :: ss = 0.0_dp ! Value of the colvar
+      REAL(KIND=dp), DIMENSION(:, :), POINTER     :: dsdr => NULL() ! Derivative of colvar (3,:)
       INTEGER, DIMENSION(:), POINTER              :: i_atom => NULL() ! Mapping of dsdr
       INTEGER                                     :: n_atom_s = -1
       ! Available COLVAR types
@@ -430,7 +430,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE colvar_create(colvar, colvar_id)
       TYPE(colvar_type), POINTER                         :: colvar
-      INTEGER, INTENT(in)                                :: colvar_id
+      INTEGER, INTENT(IN)                                :: colvar_id
 
       CPASSERT(.NOT. ASSOCIATED(colvar))
       ALLOCATE (colvar)

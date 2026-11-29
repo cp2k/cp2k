@@ -49,7 +49,7 @@ MODULE dbt_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_api'
 
    PUBLIC :: dbt_contract, dbt_contract_test
    PUBLIC :: dbt_copy_block

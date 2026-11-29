@@ -26,7 +26,7 @@ MODULE maxwell_solver_interface
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'maxwell_solver_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'maxwell_solver_interface'
 
 ! *** Public subroutines ***
    PUBLIC :: maxwell_solver
@@ -74,14 +74,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE maxwell_solver(maxwell_control, v_ee, sim_step, sim_time, scaling_factor)
       TYPE(maxwell_control_type), INTENT(IN)             :: maxwell_control
-      TYPE(pw_r3d_rs_type), POINTER                           :: v_ee
+      TYPE(pw_r3d_rs_type), POINTER                      :: v_ee
       INTEGER, INTENT(IN)                                :: sim_step
       REAL(KIND=dp), INTENT(IN)                          :: sim_time
       REAL(KIND=dp), INTENT(IN)                          :: scaling_factor
 
 #if defined(__LIBMAXWELL)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'maxwell_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'maxwell_solver'
 
       INTEGER                                            :: handle, iounit, res, my_rank, num_pe, &
                                                             gid, master, tag, i, j, ip

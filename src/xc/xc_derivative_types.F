@@ -20,7 +20,7 @@ MODULE xc_derivative_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivative_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivative_types'
 
    PUBLIC :: xc_derivative_type, xc_derivative_p_type
    PUBLIC :: xc_derivative_create, xc_derivative_release, &
@@ -57,8 +57,8 @@ CONTAINS
    SUBROUTINE xc_derivative_create(derivative, desc, r3d_ptr)
 
       TYPE(xc_derivative_type)                           :: derivative
-      INTEGER, DIMENSION(:), INTENT(in)                  :: desc
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: desc
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: r3d_ptr
 
       CALL create_split_desc(desc, derivative%split_desc)
@@ -102,10 +102,10 @@ CONTAINS
                                 order, deriv_data, accept_null_data)
       TYPE(xc_derivative_type), INTENT(IN)               :: deriv
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: split_desc
-      INTEGER, INTENT(out), OPTIONAL                     :: order
-      REAL(kind=dp), DIMENSION(:, :, :), OPTIONAL, &
+      INTEGER, INTENT(OUT), OPTIONAL                     :: order
+      REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: deriv_data
-      LOGICAL, INTENT(in), OPTIONAL                      :: accept_null_data
+      LOGICAL, INTENT(IN), OPTIONAL                      :: accept_null_data
 
       LOGICAL                                            :: my_accept_null_data
 

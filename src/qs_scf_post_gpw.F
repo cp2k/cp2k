@@ -239,7 +239,7 @@ MODULE qs_scf_post_gpw
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_gpw'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_gpw'
    PUBLIC :: get_effective_core_charges, &
              make_lumo_gpw, &
              scf_post_calculation_gpw, &
@@ -247,7 +247,7 @@ MODULE qs_scf_post_gpw
              write_mo_dependent_results, &
              write_mo_free_results
 
-   CHARACTER(len=*), PARAMETER :: &
+   CHARACTER(LEN=*), PARAMETER :: &
       str_mo_cubes = "PRINT%MO_CUBES", &
       str_mo_openpmd = "PRINT%MO_OPENPMD", &
       str_elf_cubes = "PRINT%ELF_CUBE", &
@@ -257,23 +257,23 @@ MODULE qs_scf_post_gpw
 
    INTEGER, PARAMETER :: grid_output_cubes = 1, grid_output_openpmd = 2
 
-   REAL(kind=dp), DIMENSION(7), PARAMETER :: openpmd_unit_dimension_density = &
+   REAL(KIND=dp), DIMENSION(7), PARAMETER :: openpmd_unit_dimension_density = &
                                              [-3, 0, 0, 0, 0, 0, 0]
-   REAL(kind=dp), DIMENSION(7), PARAMETER :: openpmd_unit_dimension_dimensionless = &
+   REAL(KIND=dp), DIMENSION(7), PARAMETER :: openpmd_unit_dimension_dimensionless = &
                                              [0, 0, 0, 0, 0, 0, 0]
-   REAL(kind=dp), DIMENSION(7), PARAMETER :: openpmd_unit_dimension_wavefunction = &
+   REAL(KIND=dp), DIMENSION(7), PARAMETER :: openpmd_unit_dimension_wavefunction = &
                                              [-1.5_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp]
-   REAL(kind=dp), PARAMETER :: openpmd_unit_si_density = a_bohr**(-3)
-   REAL(kind=dp), PARAMETER :: openpmd_unit_si_dimensionless = 1.0_dp
-   REAL(kind=dp), PARAMETER :: openpmd_unit_si_wavefunction = a_bohr**(-1.5_dp)
+   REAL(KIND=dp), PARAMETER :: openpmd_unit_si_density = a_bohr**(-3)
+   REAL(KIND=dp), PARAMETER :: openpmd_unit_si_dimensionless = 1.0_dp
+   REAL(KIND=dp), PARAMETER :: openpmd_unit_si_wavefunction = a_bohr**(-1.5_dp)
 
    ! Generic information on whether a certain output section has been activated
    ! or not, and on whether it has been activated in the Cube or openPMD variant.
    ! Create with function cube_or_openpmd(), see there for further details.
    TYPE cp_section_key
-      CHARACTER(len=default_string_length) :: relative_section_key = "" ! e.g. PRINT%MO_CUBES
-      CHARACTER(len=default_string_length) :: absolute_section_key = "" ! e.g. DFT%PRINT%MO_CUBES
-      CHARACTER(len=7) :: format_name = "" ! 'openPMD' or 'Cube', for logging
+      CHARACTER(LEN=default_string_length) :: relative_section_key = "" ! e.g. PRINT%MO_CUBES
+      CHARACTER(LEN=default_string_length) :: absolute_section_key = "" ! e.g. DFT%PRINT%MO_CUBES
+      CHARACTER(LEN=7) :: format_name = "" ! 'openPMD' or 'Cube', for logging
       INTEGER :: grid_output = -1 ! either 1 for grid_output_cubes or 2 for grid_output_openpmd
       LOGICAL :: do_output = .FALSE.
    CONTAINS
@@ -327,9 +327,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION cp_section_key_concat_to_absolute(self, extend_by) RESULT(res)
-      CLASS(cp_section_key), INTENT(IN) :: self
-      CHARACTER(*), INTENT(IN) :: extend_by
-      CHARACTER(len=default_string_length) :: res
+      CLASS(cp_section_key), INTENT(IN)                  :: self
+      CHARACTER(*), INTENT(IN)                           :: extend_by
+      CHARACTER(LEN=default_string_length)               :: res
 
       IF (LEN(TRIM(extend_by)) > 0 .AND. extend_by(1:1) == "%") THEN
          res = TRIM(self%absolute_section_key)//TRIM(extend_by)
@@ -345,9 +345,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION cp_section_key_concat_to_relative(self, extend_by) RESULT(res)
-      CLASS(cp_section_key), INTENT(IN) :: self
-      CHARACTER(*), INTENT(IN) :: extend_by
-      CHARACTER(len=default_string_length) :: res
+      CLASS(cp_section_key), INTENT(IN)                  :: self
+      CHARACTER(*), INTENT(IN)                           :: extend_by
+      CHARACTER(LEN=default_string_length)               :: res
 
       IF (LEN(TRIM(extend_by)) > 0 .AND. extend_by(1:1) == "%") THEN
          res = TRIM(self%relative_section_key)//TRIM(extend_by)
@@ -362,8 +362,8 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION cp_section_key_do_cubes(self) RESULT(res)
-      CLASS(cp_section_key) :: self
-      LOGICAL :: res
+      CLASS(cp_section_key)                              :: self
+      LOGICAL                                            :: res
 
       res = self%do_output .AND. self%grid_output == grid_output_cubes
    END FUNCTION cp_section_key_do_cubes
@@ -374,8 +374,8 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION cp_section_key_do_openpmd(self) RESULT(res)
-      CLASS(cp_section_key) :: self
-      LOGICAL :: res
+      CLASS(cp_section_key)                              :: self
+      LOGICAL                                            :: res
 
       res = self%do_output .AND. self%grid_output == grid_output_openpmd
    END FUNCTION cp_section_key_do_openpmd
@@ -435,21 +435,20 @@ CONTAINS
       CLASS(cp_section_key), INTENT(IN)                  :: self
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), INTENT(IN)                :: basis_section
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: print_key_path
-      CHARACTER(len=*), INTENT(IN)                       :: extension
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: middle_name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: print_key_path
+      CHARACTER(LEN=*), INTENT(IN)                       :: extension
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: middle_name
       LOGICAL, INTENT(IN), OPTIONAL                      :: local, log_filename, ignore_should_output
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: file_form, file_position, file_action, &
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: file_form, file_position, file_action, &
                                                             file_status
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_backup, on_file
       LOGICAL, INTENT(OUT), OPTIONAL                     :: is_new_file
       LOGICAL, INTENT(INOUT), OPTIONAL                   :: mpi_io
-      CHARACTER(len=default_path_length), INTENT(OUT), &
+      CHARACTER(LEN=default_path_length), INTENT(OUT), &
          OPTIONAL                                        :: fout
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: openpmd_basename
-      REAL(kind=dp), DIMENSION(7), OPTIONAL, INTENT(IN)  :: openpmd_unit_dimension
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: openpmd_unit_si
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: sim_time
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: openpmd_basename
+      REAL(KIND=dp), DIMENSION(7), INTENT(IN), OPTIONAL  :: openpmd_unit_dimension
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: openpmd_unit_si, sim_time
       INTEGER                                            :: res
 
       IF (self%grid_output == grid_output_cubes) THEN
@@ -510,10 +509,10 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       CHARACTER(*), INTENT(IN), OPTIONAL                 :: title
       TYPE(particle_list_type), POINTER                  :: particles
+      REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: zeff
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: stride
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: max_file_size_mb
       LOGICAL, INTENT(IN), OPTIONAL                      :: zero_tails, silent, mpi_io
-      REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: zeff
 
       IF (self%grid_output == grid_output_cubes) THEN
          CALL cp_pw_to_cube(pw, unit_nr, title, particles, zeff, stride, max_file_size_mb, zero_tails, silent, mpi_io)
@@ -543,7 +542,7 @@ CONTAINS
       INTEGER, INTENT(INOUT)                             :: unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), INTENT(IN)                :: basis_section
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: print_key_path
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: print_key_path
       LOGICAL, INTENT(IN), OPTIONAL                      :: local, ignore_should_output, on_file, &
                                                             mpi_io
 
@@ -574,7 +573,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION cube_or_openpmd(input, str_cubes, str_openpmd, logger) RESULT(res)
       TYPE(section_vals_type), POINTER                   :: input
-      CHARACTER(len=*), INTENT(IN)                       :: str_cubes, str_openpmd
+      CHARACTER(LEN=*), INTENT(IN)                       :: str_cubes, str_openpmd
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_section_key)                               :: res
 
@@ -611,7 +610,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION section_key_do_write(grid_output) RESULT(res)
       INTEGER, INTENT(IN)                                :: grid_output
-      CHARACTER(len=32)                                  :: res
+      CHARACTER(LEN=32)                                  :: res
 
       IF (grid_output == grid_output_cubes) THEN
          res = "%WRITE_CUBE"
@@ -629,9 +628,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE print_density_output_message(output_unit, prefix, e_density_section, filename)
       INTEGER, INTENT(IN)                                :: output_unit
-      CHARACTER(len=*), INTENT(IN)                       :: prefix
+      CHARACTER(LEN=*), INTENT(IN)                       :: prefix
       TYPE(cp_section_key), INTENT(IN)                   :: e_density_section
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
 
       IF (e_density_section%grid_output == grid_output_openpmd) THEN
          WRITE (UNIT=output_unit, FMT="(/,T2,A)") &
@@ -672,7 +671,7 @@ CONTAINS
       CHARACTER(6), OPTIONAL                             :: wf_type
       LOGICAL, OPTIONAL                                  :: do_mp2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'scf_post_calculation_gpw', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'scf_post_calculation_gpw', &
          warning_cube_kpoint = "Print MO cubes not implemented for k-point calculations", &
          warning_openpmd_kpoint = "Writing to openPMD not implemented for k-point calculations"
 
@@ -1286,7 +1285,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nlumo
       INTEGER, INTENT(OUT)                               :: nlumos
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'make_lumo_gpw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_lumo_gpw'
 
       INTEGER                                            :: handle, homo, ispin, n, nao, nmo, &
                                                             output_unit
@@ -1388,7 +1387,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_charges'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_charges'
 
       INTEGER                                            :: handle, print_level, unit_nr
       LOGICAL                                            :: do_kpoints, print_it
@@ -1459,7 +1458,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: homo, ispin
       TYPE(cp_section_key)                               :: mo_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_occ_cubes'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_occ_cubes'
 
       CHARACTER(LEN=default_path_length)                 :: filename, my_pos_cube, title
       INTEGER                                            :: handle, i, ir, ivector, n_rep, nhomo, &
@@ -1592,7 +1591,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: lumo
       TYPE(cp_section_key)                               :: mo_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_unocc_cubes'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_unocc_cubes'
 
       CHARACTER(LEN=default_path_length)                 :: filename, my_pos_cube, title
       INTEGER                                            :: handle, ifirst, index_mo, ivector, &
@@ -1686,7 +1685,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: output_unit
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_moments'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_moments'
 
       CHARACTER(LEN=default_path_length)                 :: bc_file, dip_file, filename
       CHARACTER(LEN=default_string_length)               :: moment_unit
@@ -1957,7 +1956,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_scf_post_efg'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_post_efg'
 
       INTEGER                                            :: handle
       TYPE(section_vals_type), POINTER                   :: print_key
@@ -1986,7 +1985,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dft_control_type), POINTER                    :: dft_control
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_scf_post_et'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_post_et'
 
       INTEGER                                            :: handle, ispin
       LOGICAL                                            :: do_et
@@ -2033,7 +2032,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_scf_post_elf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_post_elf'
 
       CHARACTER(LEN=default_path_length)                 :: filename, mpi_filename, my_pos_cube, &
                                                             title
@@ -2163,7 +2162,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_molopt'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_molopt'
 
       INTEGER                                            :: handle, nao, unit_nr
       REAL(KIND=dp)                                      :: S_cond_number
@@ -2235,7 +2234,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_scf_post_epr'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_post_epr'
 
       INTEGER                                            :: handle
       TYPE(section_vals_type), POINTER                   :: print_key
@@ -2264,7 +2263,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_scf_env_type), OPTIONAL, POINTER           :: scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_available_results'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_available_results'
 
       INTEGER                                            :: handle
 
@@ -2291,7 +2290,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_scf_env_type), OPTIONAL, POINTER           :: scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_mo_dependent_results'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_mo_dependent_results'
 
       INTEGER                                            :: handle, ispin, nlumo_dos, nlumo_molden, &
                                                             nlumo_required, nlumos, output_unit
@@ -2609,8 +2608,8 @@ CONTAINS
    SUBROUTINE write_mo_free_results(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_mo_free_results'
-      CHARACTER(len=1), DIMENSION(3), PARAMETER          :: cdir = ["x", "y", "z"]
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_mo_free_results'
+      CHARACTER(LEN=1), DIMENSION(3), PARAMETER          :: cdir = ["x", "y", "z"]
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_path_length)                 :: filename, mpi_filename, my_pos_cube, &
@@ -3859,7 +3858,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_local_energy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_local_energy'
 
       CHARACTER(LEN=default_path_length)                 :: filename, my_pos_cube
       INTEGER                                            :: handle, io_unit, natom, unit_nr
@@ -3937,7 +3936,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_local_stress'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_local_stress'
 
       CHARACTER(LEN=default_path_length)                 :: filename, my_pos_cube
       INTEGER                                            :: handle, io_unit, natom, unit_nr
@@ -4022,7 +4021,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_ps_implicit'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_ps_implicit'
 
       CHARACTER(LEN=default_path_length)                 :: filename, my_pos_cube
       INTEGER                                            :: boundary_condition, handle, i, j, &
@@ -4235,7 +4234,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: input
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_adjacency_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_adjacency_matrix'
 
       INTEGER                                            :: adjm_size, colind, handle, iatom, ikind, &
                                                             ind, jatom, jkind, k, natom, nkind, &

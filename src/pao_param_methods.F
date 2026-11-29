@@ -34,7 +34,7 @@ MODULE pao_param_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_methods'
 
    PUBLIC :: pao_calc_grad_lnv_wrt_U, pao_calc_AB_from_U, pao_calc_grad_lnv_wrt_AB
 
@@ -51,7 +51,7 @@ CONTAINS
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
       TYPE(dbcsr_type)                                   :: matrix_M_diag
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_calc_grad_lnv_wrt_U'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_calc_grad_lnv_wrt_U'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: filter_eps
@@ -117,7 +117,7 @@ CONTAINS
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
       TYPE(dbcsr_type)                                   :: matrix_U_diag
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_calc_AB_from_U'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_calc_AB_from_U'
 
       INTEGER                                            :: acol, arow, handle, iatom
       LOGICAL                                            :: found
@@ -186,7 +186,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(dbcsr_type)                                   :: matrix_U
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_assert_unitary'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_assert_unitary'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, M, N
       INTEGER, DIMENSION(:), POINTER                     :: blk_sizes_pao, blk_sizes_pri
@@ -251,7 +251,7 @@ CONTAINS
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
       TYPE(dbcsr_type)                                   :: matrix_Ma, matrix_Mb
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_calc_grad_lnv_wrt_AB'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_calc_grad_lnv_wrt_AB'
 
       INTEGER                                            :: handle, nspin
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: pao_blk_sizes

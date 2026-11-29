@@ -85,7 +85,7 @@ MODULE xas_tdp_correction
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_correction'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_correction'
 
    PUBLIC :: gw2x_shift, get_soc_splitting
 
@@ -106,7 +106,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'GW2X_shift'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'GW2X_shift'
 
       INTEGER :: ex_idx, exat, first_domo(2), handle, i, ido_mo, iloc, ilocat, ispin, jspin, &
          locat, nao, natom, ndo_mo, nhomo(2), nlumo(2), nonloc, nspins, start_sgf
@@ -453,15 +453,15 @@ CONTAINS
                                   donor_state, xas_tdp_control, qs_env)
 
       INTEGER, INTENT(IN)                                :: first_domo
-      TYPE(dbt_type), INTENT(inout)                      :: ja_X
-      TYPE(dbt_type), DIMENSION(:), INTENT(inout)        :: oI_Y
-      TYPE(dbt_type), INTENT(inout)                      :: mo_template
+      TYPE(dbt_type), INTENT(INOUT)                      :: ja_X
+      TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: oI_Y
+      TYPE(dbt_type), INTENT(INOUT)                      :: mo_template
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: homo_evals, lumo_evals
       TYPE(donor_state_type), POINTER                    :: donor_state
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'GW2X_rcs_iterations'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'GW2X_rcs_iterations'
 
       INTEGER :: batch_size, bounds_1d(2), bounds_2d(2, 2), handle, i, ibatch, ido_mo, iloop, &
          max_iter, nbatch_occ, nbatch_virt, nblk_occ, nblk_virt, nblks(3), ndo_mo, nhomo, nlumo, &
@@ -679,14 +679,14 @@ CONTAINS
                                  donor_state, xas_tdp_control, qs_env)
 
       INTEGER, INTENT(IN)                                :: first_domo(2)
-      TYPE(dbt_type), DIMENSION(:), INTENT(inout)        :: ja_X, oI_Y
-      TYPE(dbt_type), DIMENSION(:, :), INTENT(inout)     :: mo_template
-      TYPE(cp_1d_r_p_type), DIMENSION(:), INTENT(in)     :: homo_evals, lumo_evals
+      TYPE(dbt_type), DIMENSION(:), INTENT(INOUT)        :: ja_X, oI_Y
+      TYPE(dbt_type), DIMENSION(:, :), INTENT(INOUT)     :: mo_template
+      TYPE(cp_1d_r_p_type), DIMENSION(:), INTENT(IN)     :: homo_evals, lumo_evals
       TYPE(donor_state_type), POINTER                    :: donor_state
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'GW2X_os_iterations'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'GW2X_os_iterations'
 
       INTEGER :: batch_size, bounds_1d(2), bounds_2d(2, 2), handle, i, ibatch, ido_mo, iloop, &
          ispin, max_iter, nbatch_occ, nbatch_virt, nblk_occ, nblk_virt, nblks(3), ndo_mo, &
@@ -1063,7 +1063,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'contract_AOs_to_MOs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'contract_AOs_to_MOs'
 
       INTEGER                                            :: bo(2), handle, i, ispin, jspin, &
                                                             nblk_aos, nblk_mos(2), nblk_occ(2), &
@@ -1265,13 +1265,13 @@ CONTAINS
          INTENT(INOUT)                                   :: oI_Y
       INTEGER, INTENT(IN)                                :: ispin
       INTEGER, DIMENSION(:), POINTER                     :: ao_blk_size, mo_blk_size, ri_blk_size
-      TYPE(dbt_type), INTENT(inout)                      :: t_mo_coeffs
+      TYPE(dbt_type), INTENT(INOUT)                      :: t_mo_coeffs
       TYPE(donor_state_type), POINTER                    :: donor_state
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_oIY_tensors'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_oIY_tensors'
 
       INTEGER                                            :: bo(2), handle, i, ido_mo, ind(2), natom, &
                                                             nblk_aos, nblk_mos, nblk_ri, ndo_mo, &
@@ -1412,12 +1412,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calc_ss_oov_contrib(contrib, dev, ja_Ik_diff, occ_evals, virt_evals, omega, c_ss)
 
-      REAL(dp), INTENT(inout)                            :: contrib, dev
-      TYPE(dbt_type), INTENT(inout)                      :: ja_Ik_diff
+      REAL(dp), INTENT(INOUT)                            :: contrib, dev
+      TYPE(dbt_type), INTENT(INOUT)                      :: ja_Ik_diff
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: occ_evals, virt_evals
-      REAL(dp), INTENT(in)                               :: omega, c_ss
+      REAL(dp), INTENT(IN)                               :: omega, c_ss
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_ss_oov_contrib'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_ss_oov_contrib'
 
       INTEGER                                            :: a, boff(3), bsize(3), handle, idx1, &
                                                             idx2, idx3, ind(3), j, k, nocc
@@ -1493,13 +1493,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calc_os_oov_contrib(contrib, dev, ja_Ik, j_evals, a_evals, k_evals, omega, c_os, a_offset)
 
-      REAL(dp), INTENT(inout)                            :: contrib, dev
-      TYPE(dbt_type), INTENT(inout)                      :: ja_Ik
+      REAL(dp), INTENT(INOUT)                            :: contrib, dev
+      TYPE(dbt_type), INTENT(INOUT)                      :: ja_Ik
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: j_evals, a_evals, k_evals
-      REAL(dp), INTENT(in)                               :: omega, c_os
+      REAL(dp), INTENT(IN)                               :: omega, c_os
       INTEGER, INTENT(IN)                                :: a_offset
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_os_oov_contrib'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_os_oov_contrib'
 
       INTEGER                                            :: a, boff(3), bsize(3), handle, idx1, &
                                                             idx2, idx3, ind(3), j, k
@@ -1575,12 +1575,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calc_ss_ovv_contrib(contrib, dev, aj_Ib_diff, occ_evals, virt_evals, omega, c_ss)
 
-      REAL(dp), INTENT(inout)                            :: contrib, dev
-      TYPE(dbt_type), INTENT(inout)                      :: aj_Ib_diff
+      REAL(dp), INTENT(INOUT)                            :: contrib, dev
+      TYPE(dbt_type), INTENT(INOUT)                      :: aj_Ib_diff
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: occ_evals, virt_evals
-      REAL(dp), INTENT(in)                               :: omega, c_ss
+      REAL(dp), INTENT(IN)                               :: omega, c_ss
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_ss_ovv_contrib'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_ss_ovv_contrib'
 
       INTEGER                                            :: a, b, boff(3), bsize(3), handle, idx1, &
                                                             idx2, idx3, ind(3), j, nocc
@@ -1658,13 +1658,13 @@ CONTAINS
    SUBROUTINE calc_os_ovv_contrib(contrib, dev, aj_Ib, a_evals, j_evals, b_evals, omega, c_os, &
                                   a_offset, b_offset)
 
-      REAL(dp), INTENT(inout)                            :: contrib, dev
-      TYPE(dbt_type), INTENT(inout)                      :: aj_Ib
+      REAL(dp), INTENT(INOUT)                            :: contrib, dev
+      TYPE(dbt_type), INTENT(INOUT)                      :: aj_Ib
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: a_evals, j_evals, b_evals
-      REAL(dp), INTENT(in)                               :: omega, c_os
+      REAL(dp), INTENT(IN)                               :: omega, c_os
       INTEGER, INTENT(IN)                                :: a_offset, b_offset
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_os_ovv_contrib'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_os_ovv_contrib'
 
       INTEGER                                            :: a, b, boff(3), bsize(3), handle, idx1, &
                                                             idx2, idx3, ind(3), j
@@ -1733,13 +1733,13 @@ CONTAINS
    SUBROUTINE get_soc_splitting(soc_shifts, donor_state, xas_tdp_env, xas_tdp_control, qs_env)
 
       REAL(dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(out)                                     :: soc_shifts
+         INTENT(OUT)                                     :: soc_shifts
       TYPE(donor_state_type), POINTER                    :: donor_state
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_soc_splitting'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_soc_splitting'
 
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: evecs, hami
       INTEGER                                            :: beta_spin, handle, ialpha, ibeta, &

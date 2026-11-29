@@ -51,7 +51,7 @@ MODULE input_cp2k_ec
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ec'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ec'
 
    PUBLIC :: create_ec_section
 

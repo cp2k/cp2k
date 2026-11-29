@@ -31,7 +31,7 @@ MODULE dbt_matrix_redistribution
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_matrix_redistribution'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_matrix_redistribution'
    PUBLIC :: cp_fm_to_dbt, cp_dbt_to_dbcsr, cp_dbt_to_fm
 
 CONTAINS

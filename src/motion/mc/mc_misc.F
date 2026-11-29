@@ -31,7 +31,7 @@ MODULE mc_misc
    PUBLIC :: final_mc_write, mc_averages_create, mc_averages_release, &
              mc_make_dat_file_new
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_misc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_misc'
 
 CONTAINS
 
@@ -46,7 +46,7 @@ CONTAINS
 
       TYPE(mc_averages_type), POINTER                    :: averages
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mc_averages_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mc_averages_create'
 
       INTEGER                                            :: handle
 
@@ -77,7 +77,7 @@ CONTAINS
 
       TYPE(mc_averages_type), POINTER                    :: averages
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mc_averages_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mc_averages_release'
 
       INTEGER                                            :: handle
 
@@ -120,7 +120,7 @@ CONTAINS
                                                             final_energy
       TYPE(mc_averages_type), POINTER                    :: averages
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'final_mc_write'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'final_mc_write'
 
       CHARACTER(LEN=5)                                   :: molecule_string, tab_string
       CHARACTER(LEN=default_string_length)               :: format_string, string1, string2, string3

@@ -37,7 +37,7 @@ MODULE gfun
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gfun'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gfun'
 
    PUBLIC :: gfun_values
 
@@ -153,10 +153,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION daw(xx)
 
-      REAL(kind=dp)                                      :: xx, daw
+      REAL(KIND=dp)                                      :: xx, daw
 
       INTEGER                                            :: i
-      REAL(kind=dp)                                      :: frac, one225, p1(10), p2(10), p3(10), &
+      REAL(KIND=dp)                                      :: frac, one225, p1(10), p2(10), p3(10), &
                                                             p4(10), q1(10), q2(9), q3(9), q4(9), &
                                                             six25, sump, sumq, two5, w2, x, &
                                                             xlarge, xmax, xsmall, y

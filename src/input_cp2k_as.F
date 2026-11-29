@@ -48,7 +48,7 @@ MODULE input_cp2k_as
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_as'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_as'
 
    PUBLIC :: create_active_space_section
 

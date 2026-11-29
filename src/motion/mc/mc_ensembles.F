@@ -91,7 +91,7 @@ MODULE mc_ensembles
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_ensembles'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_ensembles'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
    PUBLIC :: mc_run_ensemble, mc_compute_virial
@@ -120,7 +120,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nboxes
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mc_run_ensemble'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mc_run_ensemble'
 
       CHARACTER(default_string_length), ALLOCATABLE, &
          DIMENSION(:)                                    :: atom_names_box

@@ -57,7 +57,7 @@ MODULE qs_ks_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_atom'
    INTEGER, PARAMETER, PRIVATE :: l2_chunk_dp = 16000
 
    PUBLIC :: update_ks_atom
@@ -156,7 +156,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: kscale, kintegral, kforce
       REAL(KIND=dp), DIMENSION(2), INTENT(IN), OPTIONAL  :: fscale
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'update_ks_atom'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'update_ks_atom'
 
       INTEGER :: bo(2), dir, handle, i, ia_kind, iac, iat, iatom, ibc, ikind, img, inb, ip, ispin, &
          ja_kind, jatom, jkind, k_total, ka_kind, kac, kac_hi, kac_lo, katom, kbc, kkind, &

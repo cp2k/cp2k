@@ -65,7 +65,7 @@ MODULE qs_basis_gradient
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_basis_gradient'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_basis_gradient'
 
 ! *** Public subroutines ***
 
@@ -84,7 +84,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_basis_center_gradient'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_basis_center_gradient'
 
       INTEGER                                            :: handle, i, iatom, ikind, img, ispin, &
                                                             natom, nimg, nkind, nspin
@@ -233,7 +233,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_update_basis_center_pos'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_update_basis_center_pos'
 
       INTEGER                                            :: handle, iatom, ikind, natom
       LOGICAL                                            :: floating
@@ -277,7 +277,7 @@ CONTAINS
    SUBROUTINE qs_basis_reinit_energy(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_basis_reinit_energy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_basis_reinit_energy'
 
       INTEGER                                            :: handle, ispin, nmo
       LOGICAL                                            :: ks_is_complex

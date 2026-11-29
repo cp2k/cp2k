@@ -19,7 +19,7 @@ MODULE qs_scf_subspace_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_subspace_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_subspace_types'
 
    PUBLIC :: qs_scf_subspace_buffer_type, &
              qs_scf_subspace_buffer_clear, &

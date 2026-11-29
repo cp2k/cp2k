@@ -47,7 +47,7 @@ MODULE input_cp2k_smeagol
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_smeagol'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_smeagol'
 
    PUBLIC :: create_dft_smeagol_section
 

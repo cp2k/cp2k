@@ -67,7 +67,7 @@ MODULE external_potential_types
 
    ! Global parameters
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'external_potential_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'external_potential_types'
 
    ! Define the all-electron potential type
    ! Literature: M. Krack and M. Parrinello,
@@ -1346,14 +1346,14 @@ CONTAINS
       TYPE(all_potential_type), INTENT(INOUT)            :: potential
       REAL(KIND=dp), INTENT(IN)                          :: zeff_correction
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
-      CHARACTER(len=default_path_length), INTENT(IN)     :: potential_file_name
+      CHARACTER(LEN=default_path_length), INTENT(IN)     :: potential_file_name
       TYPE(section_vals_type), INTENT(IN), POINTER       :: potential_section
       LOGICAL, INTENT(IN)                                :: update_input
       LOGICAL, INTENT(OUT), OPTIONAL                     :: potential_found
 
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
-      CHARACTER(len=5*default_string_length)             :: line_att
+      CHARACTER(LEN=5*default_string_length)             :: line_att
       CHARACTER(LEN=LEN(element_symbol))                 :: symbol
       CHARACTER(LEN=LEN(element_symbol)+2)               :: symbol2
       CHARACTER(LEN=LEN(potential_name))                 :: apname
@@ -1581,7 +1581,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: element_symbol, potential_name
       TYPE(local_potential_type), INTENT(INOUT)          :: potential
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
-      CHARACTER(len=default_path_length), INTENT(IN)     :: potential_file_name
+      CHARACTER(LEN=default_path_length), INTENT(IN)     :: potential_file_name
       TYPE(section_vals_type), INTENT(IN), POINTER       :: potential_section
       LOGICAL, INTENT(IN)                                :: update_input
       LOGICAL, INTENT(OUT), OPTIONAL                     :: potential_found
@@ -1590,7 +1590,7 @@ CONTAINS
 
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
-      CHARACTER(len=5*default_string_length)             :: line_att
+      CHARACTER(LEN=5*default_string_length)             :: line_att
       CHARACTER(LEN=LEN(element_symbol))                 :: symbol
       CHARACTER(LEN=LEN(element_symbol)+2)               :: symbol2
       CHARACTER(LEN=LEN(potential_name))                 :: apname
@@ -1822,7 +1822,7 @@ CONTAINS
       TYPE(gth_potential_type), INTENT(INOUT)            :: potential
       REAL(KIND=dp), INTENT(IN)                          :: zeff_correction
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
-      CHARACTER(len=default_path_length), INTENT(IN)     :: potential_file_name
+      CHARACTER(LEN=default_path_length), INTENT(IN)     :: potential_file_name
       TYPE(section_vals_type), INTENT(IN), POINTER       :: potential_section
       LOGICAL, INTENT(IN)                                :: update_input
       LOGICAL, INTENT(IN), OPTIONAL                      :: monovalent
@@ -1830,7 +1830,7 @@ CONTAINS
 
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
-      CHARACTER(len=5*default_string_length)             :: line_att
+      CHARACTER(LEN=5*default_string_length)             :: line_att
       CHARACTER(LEN=LEN(element_symbol))                 :: symbol
       CHARACTER(LEN=LEN(element_symbol)+2)               :: symbol2
       CHARACTER(LEN=LEN(potential_name))                 :: apname
@@ -2959,7 +2959,7 @@ CONTAINS
    SUBROUTINE write_all_potential(potential, output_unit)
 
       TYPE(all_potential_type), INTENT(IN)               :: potential
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
 
       CHARACTER(LEN=20)                                  :: string
 
@@ -2990,7 +2990,7 @@ CONTAINS
    SUBROUTINE write_local_potential(potential, output_unit)
 
       TYPE(local_potential_type), INTENT(IN)             :: potential
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
 
       INTEGER                                            :: igau, ipol
 
@@ -3018,7 +3018,7 @@ CONTAINS
    SUBROUTINE write_gth_potential(potential, output_unit)
 
       TYPE(gth_potential_type), INTENT(IN)               :: potential
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
 
       CHARACTER(LEN=20)                                  :: string
       INTEGER                                            :: i, j, l
@@ -3086,7 +3086,7 @@ CONTAINS
    SUBROUTINE write_sgp_potential(potential, output_unit)
 
       TYPE(sgp_potential_type), INTENT(IN)               :: potential
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
 
       CHARACTER(LEN=40)                                  :: string
       INTEGER                                            :: i, l

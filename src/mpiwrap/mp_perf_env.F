@@ -133,7 +133,7 @@ CONTAINS
 !> \param perf_env ...
 ! **************************************************************************************************
    ELEMENTAL SUBROUTINE mp_perf_env_retain(perf_env)
-      CLASS(mp_perf_env_type), INTENT(INOUT)                    :: perf_env
+      CLASS(mp_perf_env_type), INTENT(INOUT)             :: perf_env
 
       perf_env%ref_count = perf_env%ref_count + 1
    END SUBROUTINE mp_perf_env_retain
@@ -145,12 +145,12 @@ CONTAINS
 !> \param iw ...
 ! **************************************************************************************************
    SUBROUTINE mp_perf_env_describe(perf_env, iw)
-      TYPE(mp_perf_env_type), INTENT(IN)       :: perf_env
-      INTEGER, INTENT(IN)                      :: iw
+      TYPE(mp_perf_env_type), INTENT(IN)                 :: perf_env
+      INTEGER, INTENT(IN)                                :: iw
 
 #if defined(__parallel)
-      INTEGER                                  :: i
-      REAL(KIND=dp)                            :: vol
+      INTEGER                                            :: i
+      REAL(KIND=dp)                                      :: vol
 #endif
 
       IF (perf_env%ref_count < 1) THEN
@@ -216,7 +216,7 @@ CONTAINS
 !> \param scr ...
 ! **************************************************************************************************
    SUBROUTINE describe_mp_perf_env(scr)
-      INTEGER, INTENT(in)                                :: scr
+      INTEGER, INTENT(IN)                                :: scr
 
       TYPE(mp_perf_env_type), POINTER                    :: perf_env
 
@@ -234,12 +234,12 @@ CONTAINS
 !>       concurrently. Counter updates themselves are thread-safe.
 ! **************************************************************************************************
    SUBROUTINE add_perf(perf_id, count, msg_size)
-      INTEGER, INTENT(in)                      :: perf_id
-      INTEGER, INTENT(in), OPTIONAL            :: count
-      INTEGER, INTENT(in), OPTIONAL            :: msg_size
+      INTEGER, INTENT(IN)                                :: perf_id
+      INTEGER, INTENT(IN), OPTIONAL                      :: count
+      INTEGER, INTENT(IN), OPTIONAL                      :: msg_size
 
 #if defined(__parallel)
-      TYPE(mp_perf_type), POINTER              :: mp_perf
+      TYPE(mp_perf_type), POINTER                        :: mp_perf
 
       IF (stack_pointer < 1) RETURN
       IF (.NOT. ASSOCIATED(mp_perf_stack(stack_pointer)%mp_perf_env)) RETURN

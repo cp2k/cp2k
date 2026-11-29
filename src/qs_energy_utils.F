@@ -77,7 +77,7 @@ MODULE qs_energy_utils
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_utils'
 
    PUBLIC :: qs_energies_properties
 
@@ -97,7 +97,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: calc_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_energies_properties'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_energies_properties'
 
       INTEGER                                            :: handle, natom
       LOGICAL                                            :: do_bse_props, do_et, do_et_proj, &
@@ -303,7 +303,7 @@ CONTAINS
    SUBROUTINE ks_xc_correction(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ks_xc_correction'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ks_xc_correction'
 
       INTEGER                                            :: handle, iatom, ispin, natom, nspins
       LOGICAL                                            :: gapw, gapw_xc

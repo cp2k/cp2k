@@ -117,7 +117,7 @@ MODULE qs_neighbor_lists
       INTEGER, DIMENSION(:), POINTER           :: list => NULL()
    END TYPE local_lists
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_neighbor_lists'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_neighbor_lists'
 
    ! private counter, used to version qs neighbor lists
    INTEGER, SAVE, PRIVATE :: last_qs_neighbor_list_id_nr = 0
@@ -136,7 +136,7 @@ CONTAINS
    SUBROUTINE atom2d_cleanup(atom2d)
       TYPE(local_atoms_type), DIMENSION(:)               :: atom2d
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom2d_cleanup'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom2d_cleanup'
 
       INTEGER                                            :: handle, ikind
 
@@ -184,7 +184,7 @@ CONTAINS
       LOGICAL                                            :: molecule_only
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom2d_build'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom2d_build'
 
       INTEGER                                            :: atom_a, handle, ia, iat, iatom, &
                                                             iatom_local, ikind, imol, natom, &
@@ -295,7 +295,7 @@ CONTAINS
       LOGICAL, OPTIONAL                                  :: molecular
       TYPE(section_vals_type), POINTER                   :: force_env_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_qs_neighbor_lists'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_qs_neighbor_lists'
 
       CHARACTER(LEN=2)                                   :: element_symbol, element_symbol2
       CHARACTER(LEN=default_string_length)               :: print_key_path
@@ -1101,7 +1101,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: atomb_to_keep
       LOGICAL, INTENT(IN), OPTIONAL                      :: stable_images
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_neighbor_lists'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_neighbor_lists'
 
       INTEGER :: atom_a, atom_b, handle, i, iab, iatom, iatom_local, iatom_subcell, icell, ikind, &
          inode, j, jatom, jatom_local, jcell, jkind, k, kcell, maxat, mol_a, mol_b, natom, nentry, &
@@ -1731,10 +1731,10 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: ab
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_neighbor_distribution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_neighbor_distribution'
       LOGICAL, PARAMETER                                 :: full_output = .FALSE.
 
       INTEGER                                            :: handle, ikind, inode, ipe, jkind, n, &

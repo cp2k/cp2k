@@ -21,7 +21,7 @@ MODULE qs_uspp_types
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_uspp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_uspp_types'
 
    TYPE qs_uspp_type
       INTEGER, ALLOCATABLE :: center_atoms(:), center_kinds(:), projector_sizes(:)

@@ -29,7 +29,7 @@ MODULE xc_functionals_utilities
                                f53 = 5.0_dp*f13
    REAL(KIND=dp), PARAMETER :: fxfac = 1.923661050931536319759455_dp ! 1/(2^(4/3) - 2)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_functionals_utilities'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_functionals_utilities'
 
    PUBLIC :: set_util, calc_rs, calc_fx, &
              calc_wave_vector, calc_z, calc_rs_pw, calc_srs_pw
@@ -147,7 +147,7 @@ CONTAINS
 
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT)           :: x
-      INTEGER, INTENT(in)                                :: n
+      INTEGER, INTENT(IN)                                :: n
 
       INTEGER                                            :: ip
 
@@ -171,7 +171,7 @@ CONTAINS
 
 !   wave vector s = |nabla rho| / (2(3pi^2)^1/3 * rho^4/3)
 
-      CHARACTER(len=*), INTENT(IN)                       :: tag
+      CHARACTER(LEN=*), INTENT(IN)                       :: tag
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, grho
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: s
 

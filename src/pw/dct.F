@@ -27,7 +27,7 @@ MODULE dct
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dct'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dct'
 
    TYPE :: dct_type
       INTEGER, DIMENSION(:), POINTER     :: dests_expand => NULL()
@@ -85,7 +85,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: neumann_directions
       TYPE(dct_type), INTENT(INOUT)                      :: dct_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'dct_type_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dct_type_init'
 
       INTEGER                                            :: handle, maxn_sendrecv
 
@@ -131,7 +131,7 @@ CONTAINS
 
       TYPE(dct_type), INTENT(INOUT)                      :: dct_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'dct_type_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dct_type_release'
 
       INTEGER                                            :: handle
 

@@ -213,15 +213,15 @@ CONTAINS
       USE kubo_hall, ONLY: hall_response
 
       IMPLICIT NONE
-      COMPLEX(dp), PARAMETER :: iu = (0.0_dp, 1.0_dp)
-      REAL(dp), PARAMETER :: pi = 3.1415926535897932384626433832795_dp
-      REAL(dp) :: energies(4), hall(3, 3), check(3, 3), reference(3, 3), rotation(3, 3)
-      REAL(dp) :: analytic, error, gauge_error, mass, kx, ky, radius, omega, integrated, curvature, gamma
-      REAL(dp) :: e2(2), masses(3), expected(3), unit(3)
-      COMPLEX(dp) :: current(4, 4, 3), changed(4, 4, 3), u(4, 4)
-      COMPLEX(dp) :: h2(2, 2), s2(2, 2), dh2(2, 2, 3), ds2(2, 2, 3), d2(2, 2, 3), j2(2, 2, 3)
-      INTEGER :: a, b, i, j, imass, ix, iy, status
-      INTEGER, PARAMETER :: mesh = 48
+      COMPLEX(dp), PARAMETER                             :: iu = (0.0_dp, 1.0_dp)
+      REAL(dp), PARAMETER                                :: pi = 3.1415926535897932384626433832795_dp
+      REAL(dp)                                           :: energies(4), hall(3, 3), check(3, 3), reference(3, 3), rotation(3, 3)
+      REAL(dp)                                           :: analytic, error, gauge_error, mass, kx, ky, radius, omega, integrated, curvature, gamma
+      REAL(dp)                                           :: e2(2), masses(3), expected(3), unit(3)
+      COMPLEX(dp)                                        :: current(4, 4, 3), changed(4, 4, 3), u(4, 4)
+      COMPLEX(dp)                                        :: h2(2, 2), s2(2, 2), dh2(2, 2, 3), ds2(2, 2, 3), d2(2, 2, 3), j2(2, 2, 3)
+      INTEGER                                            :: a, b, i, j, imass, ix, iy, status
+      INTEGER, PARAMETER                                 :: mesh = 48
 
       ! A two-level response fixes the sign, occupation factor and relaxation denominator.
       j2 = 0.0_dp

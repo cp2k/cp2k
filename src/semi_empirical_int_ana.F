@@ -58,7 +58,7 @@ MODULE semi_empirical_int_ana
 
    #:include 'semi_empirical_int_debug.fypp'
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_ana'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_ana'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    PUBLIC :: rotnuc_ana, rotint_ana, corecore_ana, corecore_el_ana
 

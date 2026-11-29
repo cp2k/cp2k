@@ -74,7 +74,7 @@ MODULE cp_log_handling
              cp_logger_set_log_level, cp_logger_generate_filename, &
              cp_to_string
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_log_handling'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_log_handling'
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
    !! level of an error
@@ -143,8 +143,8 @@ MODULE cp_log_handling
       INTEGER :: default_local_unit_nr = -1
       INTEGER :: default_global_unit_nr = -1
       LOGICAL :: close_local_unit_on_dealloc = .FALSE., close_global_unit_on_dealloc = .FALSE.
-      CHARACTER(len=default_string_length)  :: suffix = ""
-      CHARACTER(len=default_path_length)    :: local_filename = "", global_filename = ""
+      CHARACTER(LEN=default_string_length)  :: suffix = ""
+      CHARACTER(LEN=default_path_length)    :: local_filename = "", global_filename = ""
       TYPE(mp_para_env_type), POINTER       :: para_env => NULL()
       TYPE(cp_iteration_info_type), POINTER :: iter_info => NULL()
    END TYPE cp_logger_type
@@ -187,7 +187,7 @@ CONTAINS
    SUBROUTINE cp_add_default_logger(logger)
       TYPE(cp_logger_type), INTENT(INOUT), TARGET        :: logger
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_add_default_logger', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_add_default_logger', &
          routineP = moduleN//':'//routineN
 
       IF (stack_pointer + 1 > max_stack_pointer) THEN
@@ -284,16 +284,16 @@ CONTAINS
                                close_local_unit_on_dealloc, suffix, template_logger)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env
-      INTEGER, INTENT(in), OPTIONAL                      :: print_level, default_global_unit_nr, &
+      INTEGER, INTENT(IN), OPTIONAL                      :: print_level, default_global_unit_nr, &
                                                             default_local_unit_nr
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: global_filename, local_filename
-      LOGICAL, INTENT(in), OPTIONAL                      :: close_global_unit_on_dealloc
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: global_filename, local_filename
+      LOGICAL, INTENT(IN), OPTIONAL                      :: close_global_unit_on_dealloc
       TYPE(cp_iteration_info_type), OPTIONAL, POINTER    :: iter_info
-      LOGICAL, INTENT(in), OPTIONAL                      :: close_local_unit_on_dealloc
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: suffix
+      LOGICAL, INTENT(IN), OPTIONAL                      :: close_local_unit_on_dealloc
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: suffix
       TYPE(cp_logger_type), OPTIONAL, POINTER            :: template_logger
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_logger_create', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_logger_create', &
          routineP = moduleN//':'//routineN
 
       ALLOCATE (logger)
@@ -409,7 +409,7 @@ CONTAINS
    SUBROUTINE cp_logger_retain(logger)
       TYPE(cp_logger_type), INTENT(INOUT)                :: logger
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_logger_retain', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_logger_retain', &
          routineP = moduleN//':'//routineN
 
       IF (logger%ref_count < 1) THEN
@@ -428,7 +428,7 @@ CONTAINS
    SUBROUTINE cp_logger_release(logger)
       TYPE(cp_logger_type), POINTER                      :: logger
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_logger_release', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_logger_release', &
          routineP = moduleN//':'//routineN
 
       IF (ASSOCIATED(logger)) THEN
@@ -473,10 +473,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION cp_logger_would_log(logger, level) RESULT(res)
       TYPE(cp_logger_type), POINTER                      :: logger
-      INTEGER, INTENT(in)                                :: level
+      INTEGER, INTENT(IN)                                :: level
       LOGICAL                                            :: res
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_logger_would_log', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_logger_would_log', &
          routineP = moduleN//':'//routineN
 
       TYPE(cp_logger_type), POINTER                      :: lggr
@@ -504,7 +504,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION cp_logger_get_unit_nr(logger, local) RESULT(res)
       TYPE(cp_logger_type), POINTER                      :: logger
-      LOGICAL, INTENT(in), OPTIONAL                      :: local
+      LOGICAL, INTENT(IN), OPTIONAL                      :: local
       INTEGER                                            :: res
 
       res = cp_logger_get_default_unit_nr(logger, local=local)
@@ -557,9 +557,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_logger_set_log_level(logger, level)
       TYPE(cp_logger_type), INTENT(INOUT)                :: logger
-      INTEGER, INTENT(in)                                :: level
+      INTEGER, INTENT(IN)                                :: level
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_logger_set_log_level', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_logger_set_log_level', &
          routineP = moduleN//':'//routineN
 
       IF (logger%ref_count < 1) THEN
@@ -581,13 +581,13 @@ CONTAINS
 ! **************************************************************************************************
    RECURSIVE FUNCTION cp_logger_get_default_unit_nr(logger, local, skip_not_ionode) RESULT(res)
       TYPE(cp_logger_type), OPTIONAL, POINTER            :: logger
-      LOGICAL, INTENT(in), OPTIONAL                      :: local, skip_not_ionode
+      LOGICAL, INTENT(IN), OPTIONAL                      :: local, skip_not_ionode
       INTEGER                                            :: res
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_logger_get_default_unit_nr', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_logger_get_default_unit_nr', &
          routineP = moduleN//':'//routineN
 
-      CHARACTER(len=default_path_length)                 :: filename, host_name
+      CHARACTER(LEN=default_path_length)                 :: filename, host_name
       INTEGER                                            :: iostat, pid
       LOGICAL                                            :: loc, skip
       TYPE(cp_logger_type), POINTER                      :: lggr
@@ -694,11 +694,11 @@ CONTAINS
    SUBROUTINE cp_logger_generate_filename(logger, res, root, postfix, &
                                           local)
       TYPE(cp_logger_type), POINTER                      :: logger
-      CHARACTER(len=*), INTENT(inout)                    :: res
-      CHARACTER(len=*), INTENT(in)                       :: root, postfix
-      LOGICAL, INTENT(in), OPTIONAL                      :: local
+      CHARACTER(LEN=*), INTENT(INOUT)                    :: res
+      CHARACTER(LEN=*), INTENT(IN)                       :: root, postfix
+      LOGICAL, INTENT(IN), OPTIONAL                      :: local
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_logger_generate_filename', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_logger_generate_filename', &
          routineP = moduleN//':'//routineN
 
       LOGICAL                                            :: loc
@@ -733,7 +733,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_logger_set(logger, local_filename, global_filename)
       TYPE(cp_logger_type), INTENT(INOUT)                :: logger
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: local_filename, global_filename
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: local_filename, global_filename
 
       IF (PRESENT(local_filename)) logger%local_filename = local_filename
       IF (PRESENT(global_filename)) logger%global_filename = global_filename
@@ -751,11 +751,11 @@ CONTAINS
 !> \author Fawzi Mohamed, MK
 ! **************************************************************************************************
    FUNCTION cp_int_to_string(i, fmt) RESULT(res)
-      INTEGER, INTENT(in)                                :: i
-      CHARACTER(len=*), OPTIONAL                         :: fmt
-      CHARACTER(len=25)                                  :: res
+      INTEGER, INTENT(IN)                                :: i
+      CHARACTER(LEN=*), OPTIONAL                         :: fmt
+      CHARACTER(LEN=25)                                  :: res
 
-      CHARACTER(len=25)                                  :: t_res
+      CHARACTER(LEN=25)                                  :: t_res
       INTEGER                                            :: iostat
       REAL(KIND=dp)                                      :: tmp_r
 
@@ -788,9 +788,9 @@ CONTAINS
 !> \author Fawzi Mohamed, MK
 ! **************************************************************************************************
    FUNCTION cp_real_dp_to_string(val, fmt) RESULT(res)
-      REAL(KIND=dp), INTENT(in)                          :: val
-      CHARACTER(len=*), OPTIONAL                         :: fmt
-      CHARACTER(len=25)                                  :: res
+      REAL(KIND=dp), INTENT(IN)                          :: val
+      CHARACTER(LEN=*), OPTIONAL                         :: fmt
+      CHARACTER(LEN=25)                                  :: res
 
       INTEGER                                            :: iostat
 
@@ -813,8 +813,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    ELEMENTAL FUNCTION cp_logical_to_string(val) RESULT(res)
-      LOGICAL, INTENT(in)                                :: val
-      CHARACTER(len=1)                                   :: res
+      LOGICAL, INTENT(IN)                                :: val
+      CHARACTER(LEN=1)                                   :: res
 
       IF (val) THEN
          res = 'T'

@@ -24,7 +24,7 @@ MODULE ai_overlap3
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_overlap3'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_overlap3'
 
    PUBLIC :: overlap3
 
@@ -86,7 +86,7 @@ CONTAINS
          INTENT(INOUT), OPTIONAL                         :: sdabc, sabdc
       REAL(dp), INTENT(OUT), OPTIONAL                    :: int_abc_ext
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'overlap3'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'overlap3'
 
       INTEGER :: a_first, a_last, avec(3), axis, b_first, b_last, bvec(3), c_first, c_last, coa, &
          cob, coc, cvec(3), handle, ia, ib, ic, ipgf, jaxis, jpgf, kaxis, kpgf, la_max, lc_max, &

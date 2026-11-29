@@ -59,7 +59,7 @@ MODULE pw_types
       #:endfor
    #:endfor
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_types'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
 CONTAINS
@@ -75,7 +75,7 @@ CONTAINS
 !>      see doc/ReferenceCounting.html
 ! **************************************************************************************************
          SUBROUTINE pw_release_${kind}$_${space}$(pw)
-            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw
+            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)   :: pw
 
             IF (ASSOCIATED(pw%array)) DEALLOCATE (pw%array)
             CALL pw_grid_release(pw%pw_grid)
@@ -91,11 +91,11 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
          SUBROUTINE pw_create_${kind}$_${space}$(pw, pw_grid, array_ptr)
-            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)                         :: pw
+            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)   :: pw
             TYPE(pw_grid_type), INTENT(IN), POINTER            :: pw_grid
-            ${type}$, CONTIGUOUS, INTENT(IN), OPTIONAL, POINTER                   :: array_ptr
+            ${type}$, CONTIGUOUS, INTENT(IN), OPTIONAL, POINTER :: array_ptr
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_create_${kind}$'
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_create_${kind}$'
 
             INTEGER                                            :: handle
 

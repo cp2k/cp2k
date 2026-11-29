@@ -44,7 +44,7 @@ MODULE glbopt_worker
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_worker'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_worker'
 
    PUBLIC :: glbopt_worker_init, glbopt_worker_finalize
    PUBLIC :: glbopt_worker_execute
@@ -88,10 +88,10 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: root_section
       CHARACTER(LEN=*), INTENT(IN)                       :: input_path
-      INTEGER, INTENT(in)                                :: worker_id, iw
+      INTEGER, INTENT(IN)                                :: worker_id, iw
 
       INTEGER                                            :: i
-      REAL(kind=dp)                                      :: dist_in_angstrom
+      REAL(KIND=dp)                                      :: dist_in_angstrom
       TYPE(section_vals_type), POINTER                   :: glbopt_section
 
       worker%root_section => root_section
@@ -141,7 +141,7 @@ CONTAINS
       TYPE(swarm_message_type), INTENT(IN)               :: cmd
       TYPE(swarm_message_type), INTENT(INOUT)            :: report
 
-      CHARACTER(len=default_string_length)               :: command
+      CHARACTER(LEN=default_string_length)               :: command
 
       CALL swarm_message_get(cmd, "command", command)
       IF (TRIM(command) == "md_and_gopt") THEN
@@ -166,7 +166,7 @@ CONTAINS
 
       INTEGER                                            :: gopt_steps, iframe, md_steps, &
                                                             n_fragments, prev_iframe
-      REAL(kind=dp)                                      :: Epot, temperature
+      REAL(KIND=dp)                                      :: Epot, temperature
       REAL(KIND=dp), DIMENSION(:), POINTER               :: positions
       TYPE(glbopt_mdctrl_data_type), TARGET              :: mdctrl_data
       TYPE(mdctrl_type), POINTER                         :: mdctrl_p

@@ -63,7 +63,7 @@ MODULE atom_energy
    PRIVATE
    PUBLIC  :: atom_energy_opt
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_energy'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_energy'
 
 CONTAINS
 
@@ -83,7 +83,7 @@ CONTAINS
    SUBROUTINE atom_energy_opt(atom_section)
       TYPE(section_vals_type), POINTER                   :: atom_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom_energy_opt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom_energy_opt'
 
       CHARACTER(LEN=2)                                   :: elem
       CHARACTER(LEN=default_string_length)               :: filename, xcfstr
@@ -1092,12 +1092,12 @@ CONTAINS
 !>    * 09.2012 created [Juerg Hutter]
 ! **************************************************************************************************
    SUBROUTINE compose(string, tag, counter, rval, ival, cval, isfinal)
-      CHARACTER(len=*), INTENT(OUT)                      :: string
-      CHARACTER(len=*), INTENT(IN)                       :: tag
+      CHARACTER(LEN=*), INTENT(OUT)                      :: string
+      CHARACTER(LEN=*), INTENT(IN)                       :: tag
       INTEGER, INTENT(IN), OPTIONAL                      :: counter
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: rval
       INTEGER, INTENT(IN), OPTIONAL                      :: ival
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: cval
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: cval
       LOGICAL, INTENT(IN), OPTIONAL                      :: isfinal
 
       CHARACTER(LEN=default_string_length)               :: str

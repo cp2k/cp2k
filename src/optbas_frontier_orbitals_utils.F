@@ -44,7 +44,7 @@ MODULE optbas_frontier_orbitals_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optbas_frontier_orbitals_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optbas_frontier_orbitals_utils'
 
    TYPE, PUBLIC :: frontier_orbitals_result_type
       REAL(KIND=dp) :: loss_occupied_subspace = 0.0_dp

@@ -74,7 +74,7 @@ MODULE qs_tddfpt2_fprint
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_fprint'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_fprint'
 
    PUBLIC :: tddfpt_print_forces
 
@@ -100,8 +100,8 @@ CONTAINS
    SUBROUTINE tddfpt_print_forces(qs_env, evects, evals, ostrength, print_section, &
                                   gs_mos, kernel_env, sub_env, work_matrices)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals, ostrength
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals, ostrength
       TYPE(section_vals_type), POINTER                   :: print_section
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          POINTER                                         :: gs_mos
@@ -284,7 +284,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: gs_force
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'gs_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gs_forces'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_w_b, matrix_w_kp

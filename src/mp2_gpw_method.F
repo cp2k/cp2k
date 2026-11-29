@@ -61,7 +61,7 @@ MODULE mp2_gpw_method
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_gpw_method'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_gpw_method'
 
    PUBLIC :: mp2_gpw_compute
 

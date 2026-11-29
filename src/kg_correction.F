@@ -67,7 +67,7 @@ MODULE kg_correction
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kg_correction'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kg_correction'
 
    PUBLIC :: kg_ekin_subset
 
@@ -90,7 +90,7 @@ CONTAINS
    SUBROUTINE kg_ekin_subset(qs_env, ks_matrix, ekin_mol, calc_force, do_kernel, pmat_ext)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix
-      REAL(KIND=dp), INTENT(out)                         :: ekin_mol
+      REAL(KIND=dp), INTENT(OUT)                         :: ekin_mol
       LOGICAL, INTENT(IN)                                :: calc_force, do_kernel
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: pmat_ext
@@ -163,7 +163,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kg_environment_type), POINTER                 :: kg_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix
-      REAL(KIND=dp), INTENT(out)                         :: ekin_mol
+      REAL(KIND=dp), INTENT(OUT)                         :: ekin_mol
       LOGICAL, INTENT(IN)                                :: calc_force, do_kernel
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: pmat_ext
@@ -479,7 +479,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kg_environment_type), POINTER                 :: kg_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix
-      REAL(KIND=dp), INTENT(out)                         :: ekin_mol
+      REAL(KIND=dp), INTENT(OUT)                         :: ekin_mol
       LOGICAL                                            :: calc_force
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kg_ekin_embed_lri'
@@ -649,7 +649,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kg_environment_type), POINTER                 :: kg_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix
-      REAL(KIND=dp), INTENT(out)                         :: ekin_mol
+      REAL(KIND=dp), INTENT(OUT)                         :: ekin_mol
       LOGICAL                                            :: calc_force, do_kernel
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: pmat_ext
@@ -950,7 +950,7 @@ CONTAINS
    SUBROUTINE kg_ekin_atomic(qs_env, ks_matrix, ekin_mol)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix
-      REAL(KIND=dp), INTENT(out)                         :: ekin_mol
+      REAL(KIND=dp), INTENT(OUT)                         :: ekin_mol
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kg_ekin_atomic'
 

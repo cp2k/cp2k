@@ -57,7 +57,7 @@ MODULE pao_ml
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml'
 
    PUBLIC :: pao_ml_init, pao_ml_predict, pao_ml_forces
 
@@ -482,7 +482,7 @@ CONTAINS
    SUBROUTINE pao_ml_train(pao)
       TYPE(pao_env_type), POINTER                        :: pao
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_ml_train'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_ml_train'
 
       INTEGER                                            :: handle
 
@@ -512,7 +512,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_ml_predict'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_ml_predict'
 
       INTEGER                                            :: acol, arow, handle, iatom, ikind, natoms
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: descriptor, variances
@@ -633,7 +633,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_G
       REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_ml_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_ml_forces'
 
       INTEGER                                            :: acol, arow, handle, iatom, ikind
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: descr_grad, descriptor

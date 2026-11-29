@@ -218,7 +218,7 @@ MODULE energy_corrections
 
    ! Global parameters
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'energy_corrections'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'energy_corrections'
 
    PUBLIC :: energy_correction
 
@@ -241,7 +241,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: ec_init, calculate_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'energy_correction'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'energy_correction'
 
       INTEGER                                            :: handle, unit_nr
       LOGICAL                                            :: my_calc_forces

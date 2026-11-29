@@ -59,7 +59,7 @@ MODULE qs_kinetic
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kinetic'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kinetic'
 
 ! *** Public subroutines ***
 
@@ -174,7 +174,7 @@ CONTAINS
       REAL(dp), INTENT(OUT), OPTIONAL                    :: force_response(:, :), &
                                                             virial_response(3, 3)
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_kinetic_matrix_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_kinetic_matrix_low'
 
       INTEGER :: atom_a, handle, i, iatom, ic, icol, ikind, irow, iset, jatom, jkind, jset, ldsab, &
          maxder, ncoa, ncob, nder, nimg, nkind, nseta, nsetb, sgfa, sgfb, slot

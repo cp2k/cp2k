@@ -46,7 +46,7 @@ MODULE ipi_environment_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ipi_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ipi_environment_types'
 
    ! *** Public data types ***
    PUBLIC :: ipi_environment_type
@@ -130,7 +130,7 @@ CONTAINS
                           force_env_input, cell, cell_ref, virial, sockfd)
 
       TYPE(ipi_environment_type), INTENT(IN)             :: ipi_env
-      REAL(kind=dp), OPTIONAL                            :: ipi_energy
+      REAL(KIND=dp), OPTIONAL                            :: ipi_energy
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: ipi_forces
       TYPE(cp_subsys_type), OPTIONAL, POINTER            :: subsys
       TYPE(atomic_kind_type), DIMENSION(:), OPTIONAL, &

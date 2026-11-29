@@ -40,7 +40,7 @@ MODULE fde_main
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fde_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fde_main'
 
    PUBLIC :: fde_run
 
@@ -53,9 +53,9 @@ CONTAINS
    SUBROUTINE fde_run(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fde_run'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fde_run'
 
-      CHARACTER(len=default_path_length)                 :: grid_path, input, res_path, rho_path, &
+      CHARACTER(LEN=default_path_length)                 :: grid_path, input, res_path, rho_path, &
                                                             v_path
       INTEGER                                            :: handle, i_a, iounit, iter, max_iter, n_a
       LOGICAL                                            :: converged

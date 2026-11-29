@@ -22,7 +22,7 @@ MODULE statistical_methods
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'statistical_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'statistical_methods'
    INTEGER, PARAMETER, PUBLIC           :: min_sample_size = 20
    PUBLIC :: sw_test, &
              k_test, &

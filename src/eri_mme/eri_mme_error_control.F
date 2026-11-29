@@ -30,7 +30,7 @@ MODULE eri_mme_error_control
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_error_control'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_error_control'
 
    PUBLIC :: calibrate_cutoff, cutoff_minimax_error, minimax_error, cutoff_error
 CONTAINS

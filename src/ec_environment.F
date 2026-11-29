@@ -86,7 +86,7 @@ MODULE ec_environment
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ec_environment'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ec_environment'
 
    PUBLIC :: ec_env_create
    PUBLIC :: ec_write_input

@@ -65,7 +65,7 @@ MODULE qs_density_fit
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_density_fit'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_density_fit'
 
    PUBLIC :: fit_constrained_density, fit_relative_entropy_density
 

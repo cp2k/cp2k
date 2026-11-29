@@ -77,7 +77,7 @@ MODULE qmmm_create
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_create'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_create'
 
    PUBLIC :: qmmm_env_create
 
@@ -110,12 +110,12 @@ CONTAINS
                                                             subsys_section
       LOGICAL, INTENT(IN)                                :: use_motion_section
       TYPE(cp_subsys_type), OPTIONAL, POINTER            :: prev_subsys
-      LOGICAL, INTENT(in), OPTIONAL                      :: ignore_outside_box
+      LOGICAL, INTENT(IN), OPTIONAL                      :: ignore_outside_box
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qmmm_env_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qmmm_env_create'
       REAL(KIND=dp), PARAMETER                           :: eps_cell = 1.0E-12_dp
 
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: qm_atom_type
       INTEGER                                            :: center_i, delta_charge, handle, iw, iw2, &
                                                             orig_charge, qmmm_coupl_type, &

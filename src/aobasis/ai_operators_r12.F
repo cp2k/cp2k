@@ -46,7 +46,7 @@ MODULE ai_operators_r12
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_operators_r12'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_operators_r12'
    PRIVATE
 
    ! *** Public subroutines ***
@@ -121,7 +121,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: maxder
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL           :: vac_plus
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'operator2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'operator2'
 
       INTEGER                                            :: ipgf, jpgf, na, nap, nc, ncp, nmax, handle
       REAL(KIND=dp)                                      :: rho, zetp, zetq, zetw

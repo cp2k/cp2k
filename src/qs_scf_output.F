@@ -88,7 +88,7 @@ MODULE qs_scf_output
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_output'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_output'
 
    PUBLIC :: qs_scf_loop_info, &
              qs_scf_print_summary, &
@@ -646,7 +646,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_print_scf_summary'
 
       INTEGER                                            :: bc, handle, ispin, psolver
-      REAL(kind=dp)                                      :: e_extrapolated, exc1_energy, exc_energy, &
+      REAL(KIND=dp)                                      :: e_extrapolated, exc1_energy, exc_energy, &
                                                             implicit_ps_ehartree, tot1_h, tot1_s
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tot_rho_r
       TYPE(pw_env_type), POINTER                         :: pw_env

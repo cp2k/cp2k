@@ -48,7 +48,7 @@ MODULE qs_mo_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_mo_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_mo_types'
 
    TYPE mo_set_type
       ! The actual MO coefficients as a matrix
@@ -263,7 +263,7 @@ CONTAINS
       TYPE(cp_fm_pool_type), INTENT(IN), OPTIONAL        :: fm_pool
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: fm_ref
       TYPE(cp_fm_struct_type), OPTIONAL, POINTER         :: fm_struct
-      CHARACTER(LEN=*), INTENT(in)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
       INTEGER, INTENT(INOUT), OPTIONAL                   :: counter
       LOGICAL, INTENT(IN), OPTIONAL                      :: complex_coeff
 
@@ -350,7 +350,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE mo_set_restrict(mo_array, convert_dbcsr)
       TYPE(mo_set_type), DIMENSION(2), INTENT(IN)        :: mo_array
-      LOGICAL, INTENT(in), OPTIONAL                      :: convert_dbcsr
+      LOGICAL, INTENT(IN), OPTIONAL                      :: convert_dbcsr
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mo_set_restrict'
 

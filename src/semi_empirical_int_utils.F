@@ -33,7 +33,7 @@ MODULE semi_empirical_int_utils
    #:include 'semi_empirical_int_debug.fypp'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_utils'
 
    PUBLIC ::   ijkl_sp, ijkl_d, rotmat, rot_2el_2c_first, store_2el_2c_diag, &
              d_ijkl_sp, d_ijkl_d
@@ -387,9 +387,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION charg_int_nri(r, l1_i, l2_i, m1_i, m2_i, da_i, db_i, add0, fact_screen) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1_i, l2_i, m1_i, m2_i
-      REAL(KIND=dp), INTENT(in)                          :: da_i, db_i, add0, fact_screen
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1_i, l2_i, m1_i, m2_i
+      REAL(KIND=dp), INTENT(IN)                          :: da_i, db_i, add0, fact_screen
       REAL(KIND=dp)                                      :: charg
 
       INTEGER                                            :: l1, l2, m1, m2
@@ -589,9 +589,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION dcharg_int_nri(r, l1_i, l2_i, m1_i, m2_i, da_i, db_i, add0, fact_screen) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1_i, l2_i, m1_i, m2_i
-      REAL(KIND=dp), INTENT(in)                          :: da_i, db_i, add0, fact_screen
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1_i, l2_i, m1_i, m2_i
+      REAL(KIND=dp), INTENT(IN)                          :: da_i, db_i, add0, fact_screen
       REAL(KIND=dp)                                      :: charg
 
       INTEGER                                            :: l1, l2, m1, m2
@@ -792,9 +792,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION dcharg_int_nri_fs(r, l1_i, l2_i, m1_i, m2_i, da_i, db_i, add0, fact_screen) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1_i, l2_i, m1_i, m2_i
-      REAL(KIND=dp), INTENT(in)                          :: da_i, db_i, add0, fact_screen
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1_i, l2_i, m1_i, m2_i
+      REAL(KIND=dp), INTENT(IN)                          :: da_i, db_i, add0, fact_screen
       REAL(KIND=dp)                                      :: charg
 
       INTEGER                                            :: l1, l2, m1, m2
@@ -1288,9 +1288,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION charg_int_ri(r, l1_i, l2_i, m, da_i, db_i, add0, fact_screen) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1_i, l2_i, m
-      REAL(KIND=dp), INTENT(in)                          :: da_i, db_i, add0, fact_screen
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1_i, l2_i, m
+      REAL(KIND=dp), INTENT(IN)                          :: da_i, db_i, add0, fact_screen
       REAL(KIND=dp)                                      :: charg
 
       INTEGER                                            :: l1, l2
@@ -1421,9 +1421,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION dcharg_int_ri(r, l1_i, l2_i, m, da_i, db_i, add0, fact_screen) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1_i, l2_i, m
-      REAL(KIND=dp), INTENT(in)                          :: da_i, db_i, add0, fact_screen
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1_i, l2_i, m
+      REAL(KIND=dp), INTENT(IN)                          :: da_i, db_i, add0, fact_screen
       REAL(KIND=dp)                                      :: charg
 
       INTEGER                                            :: l1, l2
@@ -1556,9 +1556,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION dcharg_int_ri_fs(r, l1_i, l2_i, m, da_i, db_i, add0, fact_screen) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1_i, l2_i, m
-      REAL(KIND=dp), INTENT(in)                          :: da_i, db_i, add0, fact_screen
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1_i, l2_i, m
+      REAL(KIND=dp), INTENT(IN)                          :: da_i, db_i, add0, fact_screen
       REAL(KIND=dp)                                      :: charg
 
       INTEGER                                            :: l1, l2

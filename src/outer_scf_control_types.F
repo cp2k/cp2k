@@ -28,7 +28,7 @@ MODULE outer_scf_control_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'outer_scf_control_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'outer_scf_control_types'
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
    ! Public data types

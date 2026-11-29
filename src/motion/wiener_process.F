@@ -45,7 +45,7 @@ MODULE wiener_process
    PRIVATE
 
    ! Global parameters in this module
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'wiener_process'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'wiener_process'
 
    ! Public subroutines
    PUBLIC :: create_wiener_process, create_wiener_process_cv
@@ -162,7 +162,7 @@ CONTAINS
                                       work_section)
 
       TYPE(distribution_1d_type), POINTER                :: distribution_1d
-      INTEGER, INTENT(in)                                :: nparticle_kind
+      INTEGER, INTENT(IN)                                :: nparticle_kind
       TYPE(section_vals_type), POINTER                   :: work_section
 
       CHARACTER(LEN=rng_record_length)                   :: rng_record

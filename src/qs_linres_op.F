@@ -98,7 +98,7 @@ MODULE qs_linres_op
              fm_scale_by_pbc_AC, polar_operators, polar_operators_local, &
              polar_operators_local_wannier, polar_operators_berry
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_op'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_op'
 
 ! **************************************************************************************************
 
@@ -1364,7 +1364,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fm_scale_by_pbc_AC(matrix, ra, rc, cell, ixyz)
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(in)         :: ra, rc
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: ra, rc
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: ixyz
 

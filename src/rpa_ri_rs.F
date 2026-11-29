@@ -35,7 +35,7 @@ MODULE rpa_ri_rs
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_ri_rs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_ri_rs'
 
    PUBLIC :: run_ri_rs_rpa
 

@@ -25,7 +25,7 @@ MODULE double_double
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'double_double'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'double_double'
 
    ! clears the lowest 27 of the 52 stored mantissa bits; splitting by bit masking instead of
    ! Dekker's multiplication keeps the split exact when the compiler contracts to FMA

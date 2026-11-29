@@ -35,7 +35,7 @@ MODULE pw_env_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_env_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_env_types'
 
    PUBLIC :: pw_env_type
    PUBLIC :: pw_env_retain, pw_env_release, pw_env_get
@@ -119,7 +119,7 @@ CONTAINS
          POINTER                                         :: cube_info
       TYPE(gridlevel_info_type), OPTIONAL, POINTER       :: gridlevel_info
       TYPE(pw_pool_type), OPTIONAL, POINTER              :: auxbas_pw_pool
-      INTEGER, INTENT(out), OPTIONAL                     :: auxbas_grid
+      INTEGER, INTENT(OUT), OPTIONAL                     :: auxbas_grid
       TYPE(realspace_grid_desc_type), OPTIONAL, POINTER  :: auxbas_rs_desc
       TYPE(realspace_grid_type), OPTIONAL, POINTER       :: auxbas_rs_grid
       TYPE(realspace_grid_desc_p_type), DIMENSION(:), &

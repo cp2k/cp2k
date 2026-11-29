@@ -65,7 +65,7 @@ MODULE qs_kubo_transport
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kubo_transport'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kubo_transport'
 
    PUBLIC :: qs_scf_post_kubo_transport
 
@@ -134,7 +134,7 @@ CONTAINS
    SUBROUTINE qs_scf_post_kubo_transport(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_kubo_transport'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_kubo_transport'
 
       CHARACTER(LEN=32)                                  :: density_unit, measure_unit, method, &
                                                             periodic_label, sigma_iso_unit, &

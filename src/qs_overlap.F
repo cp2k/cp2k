@@ -70,7 +70,7 @@ MODULE qs_overlap
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_overlap'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_overlap'
 
    ! should be a parameter, but this triggers a bug in OMPed code with gfortran 4.9
    INTEGER, DIMENSION(1:56), SAVE :: ndod = [0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, &
@@ -185,7 +185,7 @@ CONTAINS
       TYPE(kpoint_type), OPTIONAL, POINTER               :: ext_kpoints
       INTEGER, INTENT(IN)                                :: natom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_overlap_matrix_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_overlap_matrix_low'
 
       INTEGER :: atom_a, handle, i, iatom, ic, icol, ikind, irow, iset, jatom, jkind, jset, ldsab, &
          maxder, maxs, n1, n2, ncoa, ncob, nder, nimg, nkind, nseta, nsetb, sgfa, sgfb, slot
@@ -580,7 +580,7 @@ CONTAINS
          POINTER                                         :: sab_nl
       LOGICAL, OPTIONAL                                  :: lcart
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_overlap_matrix_simple'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_overlap_matrix_simple'
 
       INTEGER                                            :: handle, iatom, icol, ikind, irow, iset, &
                                                             jatom, jkind, jset, ldsab, m1, m2, n1, &
@@ -831,7 +831,7 @@ CONTAINS
       TYPE(dbcsr_type), OPTIONAL                         :: matrix_p
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL         :: matrixkp_p
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_overlap_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_overlap_force'
 
       INTEGER :: handle, iatom, ic, icol, ikind, irow, iset, jatom, jkind, jset, ldsab, n1, n2, &
          natom, ncoa, ncob, nder, nimg, nkind, nseta, nsetb, sgfa, sgfb, slot
@@ -1168,7 +1168,7 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       LOGICAL, INTENT(IN)                                :: symmetric
-      LOGICAL, INTENT(in), OPTIONAL                      :: lcart
+      LOGICAL, INTENT(IN), OPTIONAL                      :: lcart
 
       CHARACTER(LEN=12)                                  :: cgfsym
       CHARACTER(LEN=32)                                  :: symmetry_string

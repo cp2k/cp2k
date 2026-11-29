@@ -33,7 +33,7 @@ MODULE gw
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw'
 
    PUBLIC :: run_gw
 

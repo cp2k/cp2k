@@ -18,7 +18,7 @@ MODULE hfx_contract_block
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_contract_block'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_contract_block'
    PUBLIC :: contract_block
 CONTAINS
 
@@ -105,7 +105,7 @@ CONTAINS
 !> \param scale ...
 ! **************************************************************************************************
       SUBROUTINE contract_block(ma_max, mb_max, mc_max, md_max, kbd, kbc, kad, kac, pbd, pbc, pad, pac, prim, scale)
-         INTEGER                                  :: ma_max, mb_max, mc_max, md_max
+         INTEGER                                            :: ma_max, mb_max, mc_max, md_max
          REAL(KIND=dp) :: kbd(mb_max*md_max), kbc(mb_max*mc_max), &
                           kad(ma_max*md_max), kac(ma_max*mc_max), pbd(mb_max*md_max), &
                           pbc(mb_max*mc_max), pad(ma_max*md_max), pac(ma_max*mc_max), &

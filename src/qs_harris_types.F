@@ -28,7 +28,7 @@ MODULE qs_harris_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_harris_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_harris_types'
 
 ! *****************************************************************************
    TYPE rho_vec_type

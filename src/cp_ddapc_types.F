@@ -42,7 +42,7 @@ MODULE cp_ddapc_types
    IMPLICIT NONE
    PRIVATE
    LOGICAL, PRIVATE, PARAMETER          :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc_types'
 
    PUBLIC :: cp_ddapc_type, cp_ddapc_create, cp_ddapc_release
    PUBLIC :: cp_ddapc_ewald_type, cp_ddapc_ewald_create, cp_ddapc_ewald_release
@@ -100,7 +100,7 @@ CONTAINS
       TYPE(cp_ddapc_type), INTENT(OUT)                   :: cp_ddapc_env
       TYPE(cp_ddapc_ewald_type), POINTER                 :: cp_ddapc_ewald
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      REAL(kind=dp), DIMENSION(:), POINTER               :: radii
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: radii
       TYPE(cell_type), POINTER                           :: cell, super_cell
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_tot_g
       REAL(KIND=dp), INTENT(IN)                          :: gcut
@@ -108,7 +108,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: Vol
       TYPE(section_vals_type), POINTER                   :: force_env_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_ddapc_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_ddapc_create'
 
       INTEGER                                            :: handle
       TYPE(section_vals_type), POINTER                   :: param_section, solvation_section

@@ -48,7 +48,7 @@ MODULE iterate_matrix
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'iterate_matrix'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'iterate_matrix'
 
    TYPE :: eigbuf
       REAL(KIND=dp), DIMENSION(:), ALLOCATABLE    :: eigvals

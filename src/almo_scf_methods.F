@@ -65,7 +65,7 @@ MODULE almo_scf_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_methods'
 
    PUBLIC almo_scf_ks_to_ks_blk, almo_scf_p_blk_to_t_blk, &
       almo_scf_t_to_proj, almo_scf_ks_blk_to_tv_blk, &
@@ -746,8 +746,8 @@ CONTAINS
 
       INTEGER                                            :: handle, iblock_size, idomain, info, &
                                                             ispin, lwork, ndomains
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy
       TYPE(domain_submatrix_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: subm_ks_xx_orthog, subm_t, subm_tmp
 
@@ -893,9 +893,9 @@ CONTAINS
                                                             iblock_size, info, ispin, lwork, &
                                                             nocc_of_block, nvirt_of_block, orbital
       LOGICAL                                            :: block_needed
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy, new_block
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: data_p
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy, new_block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_p
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_type)                                   :: matrix_ks_blk_orthog, &
                                                             matrix_t_blk_orthog, matrix_tmp, &
@@ -1080,8 +1080,8 @@ CONTAINS
 
       INTEGER                                            :: handle, iblock_col, iblock_row, &
                                                             iblock_size, methodID
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: data_p
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_p
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
@@ -1144,9 +1144,9 @@ CONTAINS
                                                             iblock_size, info, ispin, lwork, &
                                                             nocc_of_block, unit_nr
       LOGICAL                                            :: block_needed
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: data_p
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, work
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: data_copy
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_p
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_type)                                   :: matrix_t_blk_tmp
@@ -2056,7 +2056,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN), OPTIONAL             :: matrix_trimmer
       LOGICAL, INTENT(IN), OPTIONAL                      :: use_trimmer
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_domain_operators'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_domain_operators'
 
       INTEGER                                            :: handle, ndomains
       LOGICAL                                            :: matrix_trimmer_required, my_use_trimmer, &
@@ -2180,7 +2180,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: my_action
       LOGICAL, INTENT(IN), OPTIONAL                      :: skip_inversion
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'construct_domain_preconditioner'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'construct_domain_preconditioner'
 
       INTEGER                                            :: handle, idomain, index1_end, &
                                                             index1_start, n_domain_mos, naos, &
@@ -2374,7 +2374,7 @@ CONTAINS
       TYPE(domain_map_type), INTENT(IN)                  :: map
       INTEGER, DIMENSION(:), INTENT(IN)                  :: node_of_domain
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'construct_domain_s_sqrt'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'construct_domain_s_sqrt'
 
       INTEGER                                            :: handle, idomain, naos, ndomains
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Ssqrt, Ssqrtinv
@@ -2446,7 +2446,7 @@ CONTAINS
       TYPE(domain_map_type), INTENT(IN)                  :: map
       INTEGER, DIMENSION(:), INTENT(IN)                  :: node_of_domain
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'construct_domain_s_inv'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'construct_domain_s_inv'
 
       INTEGER                                            :: handle, idomain, naos, ndomains
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Sinv
@@ -2518,7 +2518,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: node_of_domain
       REAL(KIND=dp)                                      :: filter_eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'construct_domain_r_down'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'construct_domain_r_down'
 
       INTEGER                                            :: handle, ndomains
       TYPE(dbcsr_type)                                   :: m_tmp_no_1, m_tmp_no_2, matrix_r
@@ -2574,7 +2574,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: Asqrt, Asqrtinv
       INTEGER, INTENT(IN)                                :: N
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_sqrt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_sqrt'
 
       INTEGER                                            :: handle, INFO, jj, LWORK, unit_nr
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues, WORK
@@ -2666,7 +2666,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: s_inv_half, s_half
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pseudo_invert_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pseudo_invert_matrix'
 
       INTEGER                                            :: handle, INFO, jj, LWORK, range1_eiv, &
                                                             range2_eiv, range3_eiv, unit_nr
@@ -2868,7 +2868,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: range1
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: range1_thr, shift
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pseudo_matrix_power'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pseudo_matrix_power'
 
       INTEGER                                            :: handle, INFO, jj, LWORK, range1_eiv, &
                                                             range2_eiv, unit_nr
@@ -3002,7 +3002,7 @@ CONTAINS
 
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'distribute_domains'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_domains'
 
       INTEGER                                            :: handle, idomain, least_loaded, nao, &
                                                             ncpus, ndomains
@@ -3059,7 +3059,7 @@ CONTAINS
       TYPE(domain_map_type), INTENT(IN)                  :: map
       INTEGER, DIMENSION(:), INTENT(IN)                  :: node_of_domain
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'construct_test'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'construct_test'
 
       INTEGER                                            :: handle, ndomains
       TYPE(dbcsr_type)                                   :: copy1
@@ -3138,7 +3138,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: max_iter_lanczos
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: nocc_of_domain
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xalmo_initial_guess'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xalmo_initial_guess'
 
       INTEGER                                            :: handle, iaspc, ispin, istore, naspc, &
                                                             unit_nr

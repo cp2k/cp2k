@@ -71,28 +71,28 @@ MODULE wannier90
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'wannier90'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'wannier90'
 
    !Input
    INTEGER            :: iprint
-   CHARACTER(len=20)  :: length_unit
+   CHARACTER(LEN=20)  :: length_unit
    INTEGER            :: stdout
 
    !parameters dervied from input
    INTEGER            :: num_kpts
-   REAL(kind=dp)      :: real_lattice(3, 3)
-   REAL(kind=dp)      :: recip_lattice(3, 3)
-   REAL(kind=dp)      :: cell_volume
-   REAL(kind=dp), ALLOCATABLE     ::kpt_cart(:, :) !kpoints in cartesians
-   REAL(kind=dp)      :: lenconfac
+   REAL(KIND=dp)      :: real_lattice(3, 3)
+   REAL(KIND=dp)      :: recip_lattice(3, 3)
+   REAL(KIND=dp)      :: cell_volume
+   REAL(KIND=dp), ALLOCATABLE     ::kpt_cart(:, :) !kpoints in cartesians
+   REAL(KIND=dp)      :: lenconfac
    INTEGER            :: num_exclude_bands
 
-   REAL(kind=dp)      :: kmesh_tol
+   REAL(KIND=dp)      :: kmesh_tol
    INTEGER            :: num_shells
    INTEGER            :: mp_grid(3)
    INTEGER            :: search_shells
    INTEGER, ALLOCATABLE :: shell_list(:)
-   REAL(kind=dp), ALLOCATABLE     :: kpt_latt(:, :) !kpoints in lattice vecs
+   REAL(KIND=dp), ALLOCATABLE     :: kpt_latt(:, :) !kpoints in lattice vecs
 
    ! kmesh parameters (set in kmesh)
    INTEGER                     :: nnh ! the number of b-directions (bka)
@@ -100,10 +100,10 @@ MODULE wannier90
    INTEGER, ALLOCATABLE :: nnlist(:, :) ! list of neighbours for each k-point
    INTEGER, ALLOCATABLE :: neigh(:, :)
    INTEGER, ALLOCATABLE :: nncell(:, :, :) ! gives BZ of each neighbour of each k-point
-   REAL(kind=dp)               :: wbtot
-   REAL(kind=dp), ALLOCATABLE :: wb(:) ! weights associated with neighbours of each k-point
-   REAL(kind=dp), ALLOCATABLE :: bk(:, :, :) ! the b-vectors that go from each k-point to its neighbours
-   REAL(kind=dp), ALLOCATABLE :: bka(:, :) ! the b-directions from 1st k-point to its neighbours
+   REAL(KIND=dp)               :: wbtot
+   REAL(KIND=dp), ALLOCATABLE :: wb(:) ! weights associated with neighbours of each k-point
+   REAL(KIND=dp), ALLOCATABLE :: bk(:, :, :) ! the b-vectors that go from each k-point to its neighbours
+   REAL(KIND=dp), ALLOCATABLE :: bka(:, :) ! the b-directions from 1st k-point to its neighbours
 
    ! The maximum number of shells we need to satisfy B1 condition in kmesh
    INTEGER, PARAMETER :: max_shells = 6
@@ -112,9 +112,9 @@ MODULE wannier90
    INTEGER, PARAMETER :: nsupcell = 5
    INTEGER            :: lmn(3, (2*nsupcell + 1)**3)
 
-   REAL(kind=dp), PARAMETER    :: eps5 = 1.0e-5_dp
-   REAL(kind=dp), PARAMETER    :: eps6 = 1.0e-6_dp
-   REAL(kind=dp), PARAMETER    :: eps8 = 1.0e-8_dp
+   REAL(KIND=dp), PARAMETER    :: eps5 = 1.0e-5_dp
+   REAL(KIND=dp), PARAMETER    :: eps6 = 1.0e-6_dp
+   REAL(KIND=dp), PARAMETER    :: eps8 = 1.0e-8_dp
 
    PUBLIC :: w90_write_header, wannier_setup
 
@@ -138,17 +138,17 @@ CONTAINS
                             real_lattice_loc, recip_lattice_loc, kpt_latt_loc, &
                             nntot_loc, nnlist_loc, nncell_loc, iounit)
 
-      INTEGER, DIMENSION(3), INTENT(in)                  :: mp_grid_loc
-      INTEGER, INTENT(in)                                :: num_kpts_loc
-      REAL(kind=dp), DIMENSION(3, 3), INTENT(in)         :: real_lattice_loc, recip_lattice_loc
-      REAL(kind=dp), DIMENSION(3, num_kpts_loc), &
-         INTENT(in)                                      :: kpt_latt_loc
-      INTEGER, INTENT(out)                               :: nntot_loc
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: mp_grid_loc
+      INTEGER, INTENT(IN)                                :: num_kpts_loc
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: real_lattice_loc, recip_lattice_loc
+      REAL(KIND=dp), DIMENSION(3, num_kpts_loc), &
+         INTENT(IN)                                      :: kpt_latt_loc
+      INTEGER, INTENT(OUT)                               :: nntot_loc
       INTEGER, DIMENSION(num_kpts_loc, num_nnmax), &
-         INTENT(out)                                     :: nnlist_loc
+         INTENT(OUT)                                     :: nnlist_loc
       INTEGER, DIMENSION(3, num_kpts_loc, num_nnmax), &
-         INTENT(out)                                     :: nncell_loc
-      INTEGER, INTENT(in)                                :: iounit
+         INTENT(OUT)                                     :: nncell_loc
+      INTEGER, INTENT(IN)                                :: iounit
 
       INTEGER                                            :: nkp
 
@@ -344,15 +344,15 @@ CONTAINS
 
       ! Variables that are private
 
-      REAL(kind=dp), PARAMETER                           :: eta = 99999999.0_dp
+      REAL(KIND=dp), PARAMETER                           :: eta = 99999999.0_dp
 
       INTEGER :: counter, i, ifound, j, l, loop, loop_b, loop_s, m, multi(search_shells), n, na, &
          nap, ndnn, ndnntot, ndnnx, nkp, nkp2, nlist, nn, nnsh, nnshell(num_kpts, search_shells), &
          nnx, shell
       LOGICAL                                            :: isneg, ispos
-      REAL(kind=dp) :: bb1, bbn, bk_local(3, num_nnmax, num_kpts), bweight(max_shells), ddelta, &
+      REAL(KIND=dp) :: bb1, bbn, bk_local(3, num_nnmax, num_kpts), bweight(max_shells), ddelta, &
          dist, dnn(search_shells), dnn0, dnn1, vkpp(3), vkpp2(3), wb_local(num_nnmax)
-      REAL(kind=dp), ALLOCATABLE                         :: bvec_tmp(:, :)
+      REAL(KIND=dp), ALLOCATABLE                         :: bvec_tmp(:, :)
 
       WRITE (stdout, '(/1x,a)') &
          '*---------------------------------- K-MESH ----------------------------------*'
@@ -659,7 +659,7 @@ CONTAINS
       INTEGER                                            :: counter, indx(1), l, &
                                                             lmn_cp(3, (2*nsupcell + 1)**3), loop, &
                                                             m, n
-      REAL(kind=dp)                                      :: dist((2*nsupcell + 1)**3), &
+      REAL(KIND=dp)                                      :: dist((2*nsupcell + 1)**3), &
                                                             dist_cp((2*nsupcell + 1)**3), pos(3)
 
       counter = 1
@@ -701,7 +701,7 @@ CONTAINS
       !                                                                         !
       !=========================================================================!
 
-      REAL(kind=dp), INTENT(in)                          :: dist((2*nsupcell + 1)**3)
+      REAL(KIND=dp), INTENT(IN)                          :: dist((2*nsupcell + 1)**3)
       INTEGER                                            :: internal_maxloc
 
       INTEGER                                            :: counter, guess(1), &
@@ -742,20 +742,20 @@ CONTAINS
       !                                                                          !
       !==========================================================================!
 
-      INTEGER, INTENT(in)                                :: multi(search_shells)
-      REAL(kind=dp), INTENT(in)                          :: dnn(search_shells)
-      REAL(kind=dp), INTENT(out)                         :: bweight(max_shells)
+      INTEGER, INTENT(IN)                                :: multi(search_shells)
+      REAL(KIND=dp), INTENT(IN)                          :: dnn(search_shells)
+      REAL(KIND=dp), INTENT(OUT)                         :: bweight(max_shells)
 
       INTEGER, PARAMETER                                 :: lwork = max_shells*10
-      REAL(kind=dp), PARAMETER :: TARGET(6) = [1.0_dp, 1.0_dp, 1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp]
+      REAL(KIND=dp), PARAMETER :: TARGET(6) = [1.0_dp, 1.0_dp, 1.0_dp, 0.0_dp, 0.0_dp, 0.0_dp]
 
       INTEGER                                            :: cur_shell, info, loop_b, loop_bn, &
                                                             loop_i, loop_j, loop_s, shell
       LOGICAL                                            :: b1sat, lpar
-      REAL(kind=dp)                                      :: delta, work(lwork)
-      REAL(kind=dp), ALLOCATABLE                         :: bvector(:, :, :)
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: singv
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: amat, smat, umat, vmat
+      REAL(KIND=dp)                                      :: delta, work(lwork)
+      REAL(KIND=dp), ALLOCATABLE                         :: bvector(:, :, :)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: singv
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: amat, smat, umat, vmat
 
       ALLOCATE (bvector(3, MAXVAL(multi), max_shells))
       bvector = 0.0_dp; bweight = 0.0_dp
@@ -912,12 +912,12 @@ CONTAINS
       !                                                                  !
       !===================================================================
 
-      INTEGER, INTENT(in)                                :: multi, kpt
-      REAL(kind=dp), INTENT(in)                          :: shell_dist
-      REAL(kind=dp), INTENT(out)                         :: bvector(3, multi)
+      INTEGER, INTENT(IN)                                :: multi, kpt
+      REAL(KIND=dp), INTENT(IN)                          :: shell_dist
+      REAL(KIND=dp), INTENT(OUT)                         :: bvector(3, multi)
 
       INTEGER                                            :: loop, nkp2, num_bvec
-      REAL(kind=dp)                                      :: dist, vkpp(3), vkpp2(3)
+      REAL(KIND=dp)                                      :: dist, vkpp(3), vkpp2(3)
 
       bvector = 0.0_dp
 
@@ -949,8 +949,8 @@ CONTAINS
 !> \param isneg true if |a+b|^2 < eps8, otherwise false
 ! **************************************************************************************************
    PURE SUBROUTINE utility_compar(a, b, ispos, isneg)
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: a, b
-      LOGICAL, INTENT(out)                               :: ispos, isneg
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a, b
+      LOGICAL, INTENT(OUT)                               :: ispos, isneg
 
       ispos = SUM((a - b)**2) < eps8
       isneg = SUM((a + b)**2) < eps8

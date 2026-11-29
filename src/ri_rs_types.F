@@ -23,7 +23,7 @@ MODULE ri_rs_types
    PRIVATE
    PUBLIC :: ri_rs_env, ri_rs_grid_opt_type, rirs_grid_type, ri_rs_release, gamma_corr_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_types'
 
    ! Atom-relative RI-RS grids
    TYPE rirs_grid_type

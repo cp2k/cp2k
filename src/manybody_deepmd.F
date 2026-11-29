@@ -34,7 +34,7 @@ MODULE manybody_deepmd
    PRIVATE
    PUBLIC deepmd_energy_store_force_virial, deepmd_add_force_virial
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'manybody_deepmd'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'manybody_deepmd'
 
 CONTAINS
 
@@ -55,7 +55,7 @@ CONTAINS
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind_set(:)
       TYPE(pair_potential_pp_type), POINTER              :: potparm
       TYPE(fist_nonbond_env_type), POINTER               :: fist_nonbond_env
-      REAL(kind=dp)                                      :: pot_deepmd
+      REAL(KIND=dp)                                      :: pot_deepmd
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'deepmd_energy_store_force_virial'
@@ -65,8 +65,8 @@ CONTAINS
                                                             output_unit
       INTEGER, ALLOCATABLE                               :: dpmd_atype(:), use_atom_type(:)
       LOGICAL, ALLOCATABLE                               :: use_atom(:)
-      REAL(kind=dp)                                      :: lattice(3, 3)
-      REAL(kind=dp), ALLOCATABLE                         :: dpmd_atomic_energy(:), &
+      REAL(KIND=dp)                                      :: lattice(3, 3)
+      REAL(KIND=dp), ALLOCATABLE                         :: dpmd_atomic_energy(:), &
                                                             dpmd_atomic_virial(:), dpmd_cell(:), &
                                                             dpmd_coord(:), dpmd_force(:), &
                                                             dpmd_virial(:)

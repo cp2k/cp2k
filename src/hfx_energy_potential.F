@@ -112,7 +112,7 @@ MODULE hfx_energy_potential
 
    PUBLIC :: integrate_four_center
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_energy_potential'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_energy_potential'
 
 !***
 
@@ -162,7 +162,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_four_center'
 
-      CHARACTER(len=default_string_length)               :: eps_scaling_str, eps_schwarz_min_str
+      CHARACTER(LEN=default_string_length)               :: eps_scaling_str, eps_schwarz_min_str
       INTEGER :: act_atomic_block_offset, act_set_offset, atomic_offset_ac, atomic_offset_ad, &
          atomic_offset_bc, atomic_offset_bd, bin, bits_max_val, buffer_left, buffer_size, &
          buffer_start, cache_size, current_counter, handle, handle_bin, handle_dist_ks, &

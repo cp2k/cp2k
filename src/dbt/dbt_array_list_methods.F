@@ -30,7 +30,7 @@ MODULE dbt_array_list_methods
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_array_list_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_array_list_methods'
 
    PUBLIC  :: &
       array_eq_i, &
@@ -101,10 +101,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE create_array_list(list, ndata, ${varlist("data")}$)
-      TYPE(array_list), INTENT(OUT)               :: list
-      INTEGER, INTENT(IN)                         :: ndata
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL :: ${varlist("data")}$
-      INTEGER                                     :: ptr, size_all
+      TYPE(array_list), INTENT(OUT)                      :: list
+      INTEGER, INTENT(IN)                                :: ndata
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("data")}$
+      INTEGER                                            :: ptr, size_all
 
       size_all = 0
 
@@ -138,11 +138,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION array_sublist(list, i_selected)
-      TYPE(array_list), INTENT(IN)                           :: list
-      INTEGER, DIMENSION(:), INTENT(IN)                      :: i_selected
-      TYPE(array_list)                                       :: array_sublist
-      INTEGER :: ndata
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: ${varlist("data")}$
+      TYPE(array_list), INTENT(IN)                       :: list
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: i_selected
+      TYPE(array_list)                                   :: array_sublist
+      INTEGER                                            :: ndata
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ${varlist("data")}$
 
       ndata = SIZE(i_selected)
 
@@ -295,9 +295,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE reorder_arrays(list_in, list_out, order)
-      TYPE(array_list), INTENT(IN)                     :: list_in
-      TYPE(array_list), INTENT(OUT)                    :: list_out
-      INTEGER, ALLOCATABLE, DIMENSION(:)               :: ${varlist("data")}$
+      TYPE(array_list), INTENT(IN)                       :: list_in
+      TYPE(array_list), INTENT(OUT)                      :: list_out
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ${varlist("data")}$
       INTEGER, DIMENSION(number_of_arrays(list_in)), &
          INTENT(IN)                                    :: order
 
@@ -327,9 +327,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE_ARRAY_EQ FUNCTION array_eq_i(arr1, arr2)
-      INTEGER, INTENT(IN), DIMENSION(:) :: arr1
-      INTEGER, INTENT(IN), DIMENSION(:) :: arr2
-      LOGICAL                           :: array_eq_i
+      INTEGER, INTENT(IN), DIMENSION(:)                  :: arr1
+      INTEGER, INTENT(IN), DIMENSION(:)                  :: arr2
+      LOGICAL                                            :: array_eq_i
 
 #if defined(__LIBXS)
       array_eq_i = .NOT. libxs_diff(arr1, arr2)

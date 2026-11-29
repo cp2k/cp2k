@@ -35,7 +35,7 @@ MODULE skala_gpw_features
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'skala_gpw_features'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'skala_gpw_features'
    REAL(KIND=dp), PARAMETER, PRIVATE    :: layout_tol = 1.0E-12_dp
    INTEGER, PARAMETER, PRIVATE          :: ndynamic_per_point = 10, nrks_dynamic_per_point = 5, &
                                            nstatic_per_point = 5, ngrad_per_point = 10
@@ -46,12 +46,12 @@ MODULE skala_gpw_features
                                            10.0_dp*smooth_partition_eps
 
    PUBLIC :: skala_gpw_atom_subchunk_count, skala_gpw_atom_subchunk_layout, &
-             skala_gpw_features_release_cache, &
-             skala_gpw_feature_build, skala_gpw_feature_build_atom_subchunk, &
-             skala_gpw_feature_build_atom_subchunk_bounds, skala_gpw_feature_release, &
-             skala_gpw_feature_type, skala_gpw_smooth_partition_derivatives, &
-             build_periodic_atom_image_layout, periodic_atom_image_partition, &
-             periodic_atom_image_partition_from_layout, skala_periodic_partition_type, smooth_atom_partition, &
+             skala_gpw_features_release_cache, skala_gpw_feature_build, &
+             skala_gpw_feature_build_atom_subchunk, skala_gpw_feature_build_atom_subchunk_bounds, &
+             skala_gpw_feature_release, skala_gpw_feature_type, &
+             skala_gpw_smooth_partition_derivatives, build_periodic_atom_image_layout, &
+             periodic_atom_image_partition, periodic_atom_image_partition_from_layout, &
+             skala_periodic_partition_type, smooth_atom_partition, &
              smooth_partition_atomic_weight_scale, smooth_partition_atomic_weight_scale_derivative
 
    TYPE skala_gpw_layout_cache_type
@@ -1288,21 +1288,15 @@ CONTAINS
    SUBROUTINE build_atom_chunk_routes(cache, local_to_global, group)
       TYPE(skala_gpw_layout_cache_type), INTENT(INOUT)   :: cache
       INTEGER, DIMENSION(:), INTENT(IN)                  :: local_to_global
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
 
-      INTEGER                                            :: chunk_row, dest, feature_begin, feature_end, &
-                                                            feature_pos, local_feature, local_row, meta_pos, &
-                                                            nflat_local, nproc, nrecv, nsend, pe, point_pos, &
-                                                            route_index, row, row_position
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: chunk_cursor, chunk_route_counts, &
-                                                            feature_cursor, feature_recv_counts, &
-                                                            feature_recv_displs, feature_send_counts, &
-                                                            feature_send_displs, meta_recv_counts, &
-                                                            meta_recv_displs, meta_send_counts, &
-                                                            meta_send_displs, recv_meta, route_cursor, &
-                                                            route_feature_dest, route_last_row, &
-                                                            route_last_position, send_meta
+      INTEGER :: chunk_row, dest, feature_begin, feature_end, feature_pos, local_feature, &
+         local_row, meta_pos, nflat_local, nproc, nrecv, nsend, pe, point_pos, route_index, row, &
+         row_position
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: chunk_cursor, chunk_route_counts, feature_cursor, &
+         feature_recv_counts, feature_recv_displs, feature_send_counts, feature_send_displs, &
+         meta_recv_counts, meta_recv_displs, meta_send_counts, meta_send_displs, recv_meta, &
+         route_cursor, route_feature_dest, route_last_position, route_last_row, send_meta
 
       nflat_local = SIZE(cache%local_feature_offsets) - 1
       nproc = SIZE(cache%route_point_send_counts)
@@ -1493,14 +1487,14 @@ CONTAINS
    SUBROUTINE route_atom_chunk_dynamics(features, local_dynamic, group, collapse_spin_dynamics)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: local_dynamic
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(IN)                                :: collapse_spin_dynamics
 
       INTEGER                                            :: chunk_row, dyn_base, local_row, &
-                                                            ndynamic_route_per_point, nrecv, nsend, &
-                                                            point_pos, src_base
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: recv_counts, recv_displs, send_counts, send_displs
+                                                            ndynamic_route_per_point, nrecv, &
+                                                            nsend, point_pos, src_base
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: recv_counts, recv_displs, send_counts, &
+                                                            send_displs
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_dynamic, send_dynamic
 
       nsend = SIZE(cached_layout%route_send_local_rows)

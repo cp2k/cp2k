@@ -76,7 +76,7 @@ MODULE qs_cdft_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_utils'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
 ! *** Public subroutines ***
@@ -96,9 +96,9 @@ CONTAINS
    SUBROUTINE becke_constraint_init(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'becke_constraint_init'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'becke_constraint_init'
 
-      CHARACTER(len=2)                                   :: element_symbol
+      CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER :: atom_a, bounds(2), handle, i, iatom, iex, igroup, ikind, ip, ithread, iw, j, &
          jatom, katom, natom, nkind, npme, nthread, numexp, unit_nr
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -986,9 +986,9 @@ CONTAINS
    SUBROUTINE hirshfeld_constraint_init(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'hirshfeld_constraint_init'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hirshfeld_constraint_init'
 
-      CHARACTER(len=2)                                   :: element_symbol
+      CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: handle, iat, iatom, igroup, ikind, ip, &
                                                             iw, natom, nkind
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
@@ -1115,11 +1115,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cdft_constraint_print(qs_env, electronic_charge)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: electronic_charge
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: electronic_charge
 
-      CHARACTER(len=2)                                   :: element_symbol
+      CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: iatom, ikind, iw, jatom
-      REAL(kind=dp)                                      :: tc(2), zeff
+      REAL(KIND=dp)                                      :: tc(2), zeff
       TYPE(cdft_control_type), POINTER                   :: cdft_control
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control

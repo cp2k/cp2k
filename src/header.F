@@ -93,7 +93,7 @@ CONTAINS
 !> \param iw ...
 ! **************************************************************************************************
    SUBROUTINE qmmm_header(iw)
-      INTEGER, INTENT(in)                                :: iw
+      INTEGER, INTENT(IN)                                :: iw
 
       IF (iw < 0) RETURN
       WRITE (iw, '(/,(T2,A79))') &
@@ -119,7 +119,7 @@ CONTAINS
 !> \param iw ...
 ! **************************************************************************************************
    SUBROUTINE tddfpt_header(iw)
-      INTEGER, INTENT(in)                                :: iw
+      INTEGER, INTENT(IN)                                :: iw
 
       IF (iw < 0) RETURN
       WRITE (iw, '(/,(T2,A79))') &
@@ -140,7 +140,7 @@ CONTAINS
 !> \param iw ...
 ! **************************************************************************************************
    SUBROUTINE tddfpt_soc_header(iw)
-      INTEGER, INTENT(in)                                :: iw
+      INTEGER, INTENT(IN)                                :: iw
 
       IF (iw < 0) RETURN
       WRITE (iw, '(/,(T2,A79))') &
@@ -161,7 +161,7 @@ CONTAINS
 !> \param iw ...
 ! **************************************************************************************************
    SUBROUTINE fist_header(iw)
-      INTEGER, INTENT(in)                                :: iw
+      INTEGER, INTENT(IN)                                :: iw
 
       IF (iw > 0) THEN
          WRITE (iw, '( / )')
@@ -190,7 +190,7 @@ CONTAINS
 !> \param iw ...
 ! **************************************************************************************************
    SUBROUTINE dftb_header(iw)
-      INTEGER, INTENT(in)                                :: iw
+      INTEGER, INTENT(IN)                                :: iw
 
       IF (iw < 0) RETURN
       WRITE (iw, '( / )')
@@ -214,7 +214,7 @@ CONTAINS
 !> \param gfn_type ...
 ! **************************************************************************************************
    SUBROUTINE xtb_header(iw, gfn_type)
-      INTEGER, INTENT(in)                                :: iw, gfn_type
+      INTEGER, INTENT(IN)                                :: iw, gfn_type
 
       IF (iw < 0) RETURN
       WRITE (iw, '( / )')
@@ -249,7 +249,7 @@ CONTAINS
 !> \param tb_type ...
 ! **************************************************************************************************
    SUBROUTINE tblite_header(iw, tb_type)
-      INTEGER, INTENT(in)                                :: iw, tb_type
+      INTEGER, INTENT(IN)                                :: iw, tb_type
 
       IF (iw < 0) RETURN
       WRITE (iw, '( / )')
@@ -283,7 +283,7 @@ CONTAINS
 !> \param iw ...
 ! **************************************************************************************************
    SUBROUTINE se_header(iw)
-      INTEGER, INTENT(in)                                :: iw
+      INTEGER, INTENT(IN)                                :: iw
 
       IF (iw < 0) RETURN
       WRITE (iw, '( / )')

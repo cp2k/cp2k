@@ -144,7 +144,7 @@ MODULE qs_tddfpt2_fhxc_forces
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_fhxc_forces'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_fhxc_forces'
 
    PUBLIC :: fhxc_force, stda_force
 
@@ -1518,7 +1518,7 @@ CONTAINS
       TYPE(tddfpt_work_matrices)                         :: work
       LOGICAL, INTENT(IN)                                :: debug_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'stda_force'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'stda_force'
 
       INTEGER                                            :: atom_i, atom_j, ewald_type, handle, i, &
                                                             ia, iatom, idimk, ikind, iounit, is, &

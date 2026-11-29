@@ -71,7 +71,7 @@ MODULE rpa_rse
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_rse'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_rse'
 
    PUBLIC :: rse_energy
 

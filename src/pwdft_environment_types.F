@@ -35,7 +35,7 @@ MODULE pwdft_environment_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pwdft_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pwdft_environment_types'
 
    ! *** Public data types ***
    PUBLIC :: pwdft_environment_type, pwdft_energy_type
@@ -75,7 +75,7 @@ MODULE pwdft_environment_types
       REAL(KIND=dp), DIMENSION(3, 3)                   :: stress = 0.0_dp
       LOGICAL                                          :: ignore_convergence_failure = .FALSE.
 !     16 different functionals should be enough
-      CHARACTER(len=80), DIMENSION(16)                 :: xc_func = ""
+      CHARACTER(LEN=80), DIMENSION(16)                 :: xc_func = ""
 #if defined(__SIRIUS)
       TYPE(sirius_context_handler)                     :: sctx
       TYPE(sirius_ground_state_handler)                :: gs_handler
@@ -99,7 +99,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pwdft_env_release(pwdft_env)
 
-      TYPE(pwdft_environment_type), INTENT(INOUT)          :: pwdft_env
+      TYPE(pwdft_environment_type), INTENT(INOUT)        :: pwdft_env
 
 #if defined(__SIRIUS)
 

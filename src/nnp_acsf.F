@@ -44,7 +44,7 @@ MODULE nnp_acsf
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nnp_acsf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nnp_acsf'
 
    ! Cutoff-equality tolerance for grouping symmetry functions in
    ! nnp_init_acsf_groups: SFs whose cutoffs agree to within this absolute
@@ -94,7 +94,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT), &
          OPTIONAL                                        :: stress
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_calc_acsf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_calc_acsf'
 
       INTEGER                                            :: handle, handle_nlist, handle_sf, ii, &
                                                             ind, izeta_il, j, k, l, m, n_ang1_s, &
@@ -1059,7 +1059,7 @@ CONTAINS
 
       TYPE(nnp_type), INTENT(INOUT), POINTER             :: nnp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_build_radial_splines'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nnp_build_radial_splines'
 
       INTEGER                                            :: handle, ind, k, n_symf, p, s, sf
       REAL(KIND=dp)                                      :: arg, cutoff, dfcutdr, dr, eta, exp_term, &
@@ -1338,10 +1338,10 @@ CONTAINS
 !> \author Christoph Schran (christoph.schran@rub.de)
 ! **************************************************************************************************
    SUBROUTINE nnp_sort_ele(ele, nuc_ele)
-      CHARACTER(len=2), DIMENSION(:), INTENT(INOUT)      :: ele
+      CHARACTER(LEN=2), DIMENSION(:), INTENT(INOUT)      :: ele
       INTEGER, DIMENSION(:), INTENT(INOUT)               :: nuc_ele
 
-      CHARACTER(len=2)                                   :: tmp_ele
+      CHARACTER(LEN=2)                                   :: tmp_ele
       INTEGER                                            :: i, j, loc, minimum, tmp_nuc_ele
 
       DO i = 1, SIZE(ele)
@@ -1518,7 +1518,7 @@ CONTAINS
       TYPE(nnp_acsf_rad_type), INTENT(INOUT)             :: rad
       INTEGER, INTENT(IN)                                :: i, j
 
-      CHARACTER(len=2)                                   :: tmpc
+      CHARACTER(LEN=2)                                   :: tmpc
       INTEGER                                            :: tmpi
       REAL(KIND=dp)                                      :: tmpr
 
@@ -1556,7 +1556,7 @@ CONTAINS
       TYPE(nnp_acsf_ang_type), INTENT(INOUT)             :: ang
       INTEGER, INTENT(IN)                                :: i, j
 
-      CHARACTER(len=2)                                   :: tmpc
+      CHARACTER(LEN=2)                                   :: tmpc
       INTEGER                                            :: tmpi
       REAL(KIND=dp)                                      :: tmpr
 
@@ -1784,7 +1784,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       CHARACTER(LEN=*), INTENT(IN)                       :: printtag
 
-      CHARACTER(len=default_string_length)               :: my_label
+      CHARACTER(LEN=default_string_length)               :: my_label
       INTEGER                                            :: i, j, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 

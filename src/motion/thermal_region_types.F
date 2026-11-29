@@ -38,15 +38,15 @@ MODULE thermal_region_types
    END TYPE thermal_regions_type
 
    TYPE thermal_region_type
-      CHARACTER(len=default_path_length) :: temperature_function = ""
-      CHARACTER(len=default_string_length), DIMENSION(:), ALLOCATABLE :: temperature_function_parameters
+      CHARACTER(LEN=default_path_length) :: temperature_function = ""
+      CHARACTER(LEN=default_string_length), DIMENSION(:), ALLOCATABLE :: temperature_function_parameters
       INTEGER :: region_index = 0, npart = 0
       INTEGER, DIMENSION(:), ALLOCATABLE :: part_index
       REAL(KIND=dp) :: ekin = 0.0_dp, noisy_gamma_region = 0.0_dp, temperature = 0.0_dp, temp_expected = 0.0_dp, temp_tol = 0.0_dp
       REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: temperature_function_values
    END TYPE thermal_region_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'thermal_region_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'thermal_region_types'
 CONTAINS
 
 ! **************************************************************************************************

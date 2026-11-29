@@ -40,7 +40,7 @@ MODULE external_potential_methods
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'external_potential_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'external_potential_methods'
    PUBLIC :: add_external_potential
 
 CONTAINS
@@ -54,7 +54,7 @@ CONTAINS
    SUBROUTINE add_external_potential(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'add_external_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_external_potential'
 
       CHARACTER(LEN=default_path_length)                 :: coupling_function
       CHARACTER(LEN=default_string_length)               :: def_error, this_error

@@ -61,7 +61,7 @@ MODULE qs_fb_filter_matrix_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_filter_matrix_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_filter_matrix_methods'
 
    PUBLIC :: fb_fltrmat_build, &
              fb_fltrmat_build_2
@@ -490,7 +490,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: tfns
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: recv_buf, send_buf
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: atomic_filter_mat, atomic_H, atomic_S
-      REAL(kind=dp), DIMENSION(:), POINTER               :: vector
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: vector
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(fb_com_atom_pairs_obj)                        :: com_pairs_recv, com_pairs_send
 

@@ -35,7 +35,7 @@ MODULE qs_kernel_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kernel_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kernel_methods'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
@@ -58,12 +58,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_kernel_env(kernel_env, xc_section, is_rks_triplets, rho_struct_sub, &
                                 sub_env, qs_env)
-      TYPE(full_kernel_env_type), INTENT(inout)          :: kernel_env
+      TYPE(full_kernel_env_type), INTENT(INOUT)          :: kernel_env
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL, INTENT(in)                                :: is_rks_triplets
+      LOGICAL, INTENT(IN)                                :: is_rks_triplets
       TYPE(qs_rho_type), POINTER                         :: rho_struct_sub
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
-      TYPE(qs_environment_type), INTENT(in), POINTER     :: qs_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
+      TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_kernel_env'
 

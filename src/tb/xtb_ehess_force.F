@@ -63,7 +63,7 @@ MODULE xtb_ehess_force
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_ehess_force'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_ehess_force'
 
    PUBLIC :: calc_xtb_ehess_force
 
@@ -87,13 +87,13 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p0, matrix_p1
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(in)         :: charges0
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: mcharge0
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(in)         :: charges1
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: mcharge1
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: charges0
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mcharge0
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: charges1
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mcharge1
       LOGICAL, INTENT(IN)                                :: debug_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_xtb_ehess_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_xtb_ehess_force'
 
       INTEGER :: atom_i, atom_j, ewald_type, handle, i, ia, iatom, icol, ikind, iounit, irow, j, &
          jatom, jkind, la, lb, lmaxa, lmaxb, natom, natorb_a, natorb_b, ni, nimg, nj, nkind, nmat, &
@@ -477,7 +477,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrixp0, matrixp1
       REAL(dp), DIMENSION(:)                             :: xgamma
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'dftb3_diagonal_hessian_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dftb3_diagonal_hessian_force'
 
       INTEGER                                            :: atom_i, atom_j, handle, i, icol, ikind, &
                                                             irow, jkind

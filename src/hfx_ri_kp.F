@@ -120,7 +120,7 @@ MODULE hfx_ri_kp
 
    PUBLIC :: hfx_ri_update_ks_kp, hfx_ri_update_forces_kp
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_kp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri_kp'
 CONTAINS
 
 ! **************************************************************************************************
@@ -2700,7 +2700,7 @@ CONTAINS
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'contract_pmat_3c'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'contract_pmat_3c'
 
       INTEGER                                            :: apc_img, b_img, batch_size, handle, &
                                                             i_batch, i_img, i_spin, idx, j_batch, &
@@ -2831,7 +2831,7 @@ CONTAINS
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'precontract_3c_ints'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'precontract_3c_ints'
 
       INTEGER                                            :: batch_size, handle, i_batch, i_img, &
                                                             i_RI, iatom, is, n_batch, natom, &
@@ -3170,7 +3170,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'gather_ks_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gather_ks_matrix'
 
       INTEGER                                            :: b_img, dest, handle, i, i_spin, iatom, &
                                                             igroup, ir, is, jatom, n_mess, natom, &
@@ -3292,7 +3292,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env_sub
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_subgroup_ks_tensors'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_subgroup_ks_tensors'
 
       INTEGER                                            :: handle, i_img, i_spin, nimg, nspins
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: dist1, dist2
@@ -3345,7 +3345,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env_sub
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_subgroup_3c_tensors'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_subgroup_3c_tensors'
 
       INTEGER                                            :: batch_size, handle, handle2, i_img, &
                                                             i_RI, i_spin, ib, natom, nblks_AO, &
@@ -3480,7 +3480,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_sub
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_subgroup_2c_derivs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_subgroup_2c_derivs'
 
       INTEGER                                            :: handle, i, i_img, i_RI, i_spin, i_xyz, &
                                                             iatom, iproc, j, natom, nblks, nimg, &
@@ -3665,7 +3665,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env_sub
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_subgroup_3c_derivs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_subgroup_3c_derivs'
 
       INTEGER                                            :: batch_size, handle, i_img, i_RI, i_spin, &
                                                             i_xyz, ib, nblks_AO, nblks_RI, nimg, &
@@ -4604,7 +4604,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: images
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fill_2c_stack'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fill_2c_stack'
 
       INTEGER                                            :: dest(2), handle, i_img, icol, ind(2), &
                                                             irow, nblks, nimg
@@ -4649,7 +4649,7 @@ CONTAINS
       TYPE(dbt_type), INTENT(INOUT)                      :: t_stacked
       INTEGER, DIMENSION(:), INTENT(IN)                  :: img_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'accumulate_3c_stack'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'accumulate_3c_stack'
 
       INTEGER                                            :: handle, idx, ndata
       INTEGER, DIMENSION(3)                              :: dest, ind, nblks_3c, sizes

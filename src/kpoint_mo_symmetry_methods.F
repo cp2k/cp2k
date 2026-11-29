@@ -25,7 +25,7 @@ MODULE kpoint_mo_symmetry_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_mo_symmetry_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_mo_symmetry_methods'
 
    PUBLIC :: kpoint_same_periodic, &
              kpoint_transform_scf_mo, kpoint_cell_gauge_action

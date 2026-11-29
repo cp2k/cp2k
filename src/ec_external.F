@@ -69,7 +69,7 @@ MODULE ec_external
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ec_external'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ec_external'
 
    PUBLIC :: ec_ext_energy, matrix_r_forces
 
@@ -89,7 +89,7 @@ CONTAINS
       TYPE(energy_correction_type), POINTER              :: ec_env
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ec_ext_energy'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ec_ext_energy'
 
       INTEGER                                            :: funit, handle, ia, ispin, iter, nao, &
                                                             nocc, ns, nsample, nspins, unit_nr

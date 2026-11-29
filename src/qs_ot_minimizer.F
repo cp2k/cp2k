@@ -72,7 +72,7 @@ MODULE qs_ot_minimizer
               ot_mini_prepare, &
               ot_mini_prepare_gradient
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_minimizer'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_minimizer'
 
 CONTAINS
 
@@ -152,7 +152,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: gradient_only, gradient_prepared, &
                                                             restart_history
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ot_mini'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_mini'
 
       INTEGER                                            :: handle, ispin, npasses, nspin, pass
       LOGICAL                                            :: do_ener, do_ks, evaluate_gradient_only, &
@@ -1292,7 +1292,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: ds
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'take_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'take_step'
 
       INTEGER                                            :: handle, ispin, nspin
       LOGICAL                                            :: do_ener, do_ks
@@ -1367,7 +1367,7 @@ CONTAINS
 
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'do_line_search_gold'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'do_line_search_gold'
       REAL(KIND=dp), PARAMETER                           :: gold_sec = 0.3819_dp
 
       INTEGER                                            :: count, handle
@@ -1470,7 +1470,7 @@ CONTAINS
 
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'do_line_search_3pnt'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'do_line_search_3pnt'
 
       INTEGER                                            :: best_index, count, handle, i
       REAL(KIND=dp)                                      :: best_energy, denom, ds, fa, fb, fc, nom, &
@@ -1550,7 +1550,7 @@ CONTAINS
 
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'do_line_search_2pnt'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'do_line_search_2pnt'
 
       INTEGER                                            :: count, handle
       REAL(KIND=dp)                                      :: a, b, c, ds, pos, val, x0, x1
@@ -1608,7 +1608,7 @@ CONTAINS
 
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'do_line_search_adapt'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'do_line_search_adapt'
       REAL(KIND=dp), PARAMETER                           :: grow_factor = 2.0_dp, &
                                                             shrink_factor = 0.5_dp
 
@@ -1743,7 +1743,7 @@ CONTAINS
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ot_new_sd_direction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_new_sd_direction'
 
       INTEGER                                            :: handle, ispin, nspin
       LOGICAL                                            :: do_ener, do_ks, use_occupation_response
@@ -1895,7 +1895,7 @@ CONTAINS
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ot_new_cg_direction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_new_cg_direction'
 
       INTEGER                                            :: handle, ispin, nspin
       LOGICAL                                            :: do_ener, do_ks, &
@@ -2584,7 +2584,7 @@ CONTAINS
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ot_new_lbfgs_direction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_new_lbfgs_direction'
       REAL(KIND=dp), PARAMETER                           :: rotation_scale_max = 1.0E3_dp, &
                                                             rotation_scale_min = 1.0E-3_dp
 
@@ -3364,14 +3364,14 @@ CONTAINS
       TYPE(qs_ot_type), DIMENSION(:), POINTER            :: qs_ot_env
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env_inter_kp
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ot_diis_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_diis_step'
 
       INTEGER                                            :: component, diis_bound, diis_m, handle, i, info, &
                                                             ispin, j, m, nmat, nspin
       LOGICAL                                            :: do_ener, do_ks, do_ot_sd, local_history
       REAL(KIND=dp)                                      :: nvariables, overlap, tmp, tr_xnew_gx, &
                                                             tr_xold_gx
-      REAL(dp), ALLOCATABLE                               :: coefficients(:), dots(:), dots_new(:), weights(:)
+      REAL(dp), ALLOCATABLE                              :: coefficients(:), dots(:), dots_new(:), weights(:)
       TYPE(dbcsr_p_type), ALLOCATABLE                    :: positions(:), gradients(:), history(:, :)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(mp_comm_type)                                 :: group

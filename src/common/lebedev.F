@@ -64,7 +64,7 @@ MODULE lebedev
    SAVE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lebedev'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lebedev'
 
    INTEGER, PARAMETER  :: na1 = 6, &
                           na2 = 12, &
@@ -346,7 +346,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE init_lebedev_grids()
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_lebedev_grids'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_lebedev_grids'
 
       INTEGER                                            :: handle, ilg
 

@@ -45,7 +45,7 @@ MODULE qs_loc_dipole
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_dipole'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_dipole'
    PUBLIC :: loc_dipole
 
 ! **************************************************************************************************
@@ -67,7 +67,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'loc_dipole'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'loc_dipole'
 
       CHARACTER(LEN=default_string_length)               :: description, descriptionThisDip, iter
       COMPLEX(KIND=dp)                                   :: zeta

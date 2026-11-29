@@ -76,7 +76,7 @@ MODULE qs_dcdr
    PRIVATE
    PUBLIC :: prepare_per_atom, dcdr_response_dR, dcdr_build_op_dR, apt_dR, apt_dR_localization
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dcdr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dcdr'
 
 CONTAINS
 

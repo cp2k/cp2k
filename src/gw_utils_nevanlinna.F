@@ -30,7 +30,7 @@ MODULE gw_utils_nevanlinna
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_nevanlinna'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_nevanlinna'
 
    ! imaginary shifts delta*max|Sigma| tried in turn until the samples admit an interpolant
    REAL(KIND=dp), DIMENSION(9), PARAMETER :: nevanlinna_deltas = [0.0_dp, 1.0E-14_dp, 1.0E-12_dp, &
@@ -109,7 +109,7 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: x, y
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: pick_min
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nevanlinna_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nevanlinna_create'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: xx, yy
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: pick, pick_vec

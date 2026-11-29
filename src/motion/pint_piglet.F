@@ -48,7 +48,7 @@ MODULE pint_piglet
              pint_piglet_release, &
              pint_calc_piglet_energy
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_piglet'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_piglet'
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !                                           !
@@ -145,9 +145,9 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: dt
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=20)                                  :: default_format, read_unit
-      CHARACTER(len=default_path_length)                 :: matrices_file_name
-      CHARACTER(len=default_string_length)               :: msg, temp_input
+      CHARACTER(LEN=20)                                  :: default_format, read_unit
+      CHARACTER(LEN=default_path_length)                 :: matrices_file_name
+      CHARACTER(LEN=default_string_length)               :: msg, temp_input
       CHARACTER(LEN=rng_record_length)                   :: rng_record
       INTEGER                                            :: cbrac, i, ibead, idim, imode, &
                                                             input_unit, isp, j, matrix_init, ns, &
@@ -410,10 +410,10 @@ CONTAINS
    SUBROUTINE pint_piglet_step(vold, vnew, first_mode, masses, piglet_therm)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vold, vnew
       INTEGER, INTENT(IN)                                :: first_mode
-      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: masses
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: masses
       TYPE(piglet_therm_type), POINTER                   :: piglet_therm
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pint_piglet_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pint_piglet_step'
 
       INTEGER                                            :: handle, i, ibead, idim, j, ndim, ndimp, &
                                                             nsp1, p
@@ -617,11 +617,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE check_temperature(line, propagator, targettemp)
 
-      CHARACTER(len=*), INTENT(IN)                       :: line
+      CHARACTER(LEN=*), INTENT(IN)                       :: line
       INTEGER, INTENT(IN)                                :: propagator
       REAL(KIND=dp), INTENT(IN)                          :: targettemp
 
-      CHARACTER(len=default_string_length)               :: msg
+      CHARACTER(LEN=default_string_length)               :: msg
       INTEGER                                            :: posnumber
       REAL(KIND=dp)                                      :: convttemp, deviation, matrixtemp, ttemp
 

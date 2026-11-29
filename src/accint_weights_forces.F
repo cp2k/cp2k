@@ -73,7 +73,7 @@ MODULE accint_weights_forces
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'accint_weights_forces'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'accint_weights_forces'
 
    PUBLIC :: accint_weight_force, weight_function_pwgrid
 
@@ -97,7 +97,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: triplet
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: force_scale
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'accint_weight_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'accint_weight_force'
 
       INTEGER                                            :: atom_a, handle, i, iatom, ikind, natom, &
                                                             natom_of_kind, nkind, ounit, oweight
@@ -280,7 +280,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: aforce
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: avirial
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'gauss_grid_force'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gauss_grid_force'
 
       INTEGER                                            :: atom_a, handle, iatom, igrid, ikind, j, &
                                                             natom_of_kind, ni, npme, on
@@ -417,7 +417,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: order
       REAL(KIND=dp), DIMENSION(:)                        :: calpha, ccore
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'weight_function_pwgrid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'weight_function_pwgrid'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, ithread, &
                                                             j, natom, ni, npme, nthread, on, &
@@ -533,9 +533,9 @@ CONTAINS
 !> \param alpha  ...
 ! **************************************************************************************************
    SUBROUTINE set_polynom_coefs(pf, order, alpha)
-      REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: pf
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: pf
       INTEGER, INTENT(IN)                                :: order
-      REAL(kind=dp), INTENT(IN)                          :: alpha
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
 
       INTEGER                                            :: i
       REAL(KIND=dp)                                      :: ap
@@ -606,7 +606,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: triplet
       TYPE(pw_r3d_rs_type)                               :: exc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_density'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xc_density'
 
       INTEGER                                            :: handle, ispin, myfun, nspins
       LOGICAL                                            :: native_skala_grid, rho1_g_valid, &

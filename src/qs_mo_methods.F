@@ -60,7 +60,7 @@ MODULE qs_mo_methods
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_mo_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_mo_methods'
 
    PUBLIC :: make_basis_simple, make_basis_cholesky, make_basis_sv, make_basis_sm, &
              make_basis_lowdin, calculate_subspace_eigenvalues, &
@@ -420,7 +420,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: co_rotate
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: co_rotate_dbcsr
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'subspace_eigenvalues_ks_fm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'subspace_eigenvalues_ks_fm'
 
       INTEGER                                            :: handle, i, j, n, ncol_global, nrow_global
       LOGICAL                                            :: compute_evecs, do_rotation_local
@@ -561,7 +561,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'subspace_eigenvalues_ks_dbcsr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'subspace_eigenvalues_ks_dbcsr'
 
       INTEGER                                            :: handle, i, j, ncol_global, nrow_global
       LOGICAL                                            :: compute_evecs, do_rotation_local
@@ -692,7 +692,7 @@ CONTAINS
       TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mo_array
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: matrix_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_orthonormality'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_orthonormality'
 
       INTEGER                                            :: handle, i, ispin, j, k, n, ncol_local, &
                                                             nrow_local, nspin
@@ -770,7 +770,7 @@ CONTAINS
       TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mo_array
       REAL(KIND=dp)                                      :: mo_mag_min, mo_mag_max
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_magnitude'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_magnitude'
 
       INTEGER                                            :: handle, ispin, k, n, nspin
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals
@@ -834,7 +834,7 @@ CONTAINS
       TYPE(hairy_probes_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: probe
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'make_mo_eig'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_mo_eig'
 
       INTEGER                                            :: handle, homo, ispin, nmo, output_unit
       REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
@@ -914,7 +914,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: orbital_energies
       REAL(KIND=dp), INTENT(OUT)                         :: max_offdiag
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_orbital_fock_elements'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_orbital_fock_elements'
 
       INTEGER                                            :: handle, i, ncol_global, nrow_global
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: fock
@@ -984,7 +984,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: max_offdiag
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: mo_derivs
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_mo_set_canonical'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_mo_set_canonical'
       REAL(KIND=dp), PARAMETER                           :: eps_occ = 1.0E-10_dp
 
       INTEGER                                            :: first, handle, i, iblock, n, nmo, nocc, &

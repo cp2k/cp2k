@@ -50,14 +50,15 @@ MODULE qs_tddfpt2_restart
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_restart'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_restart'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
    INTEGER, PARAMETER, PRIVATE          :: nderivs = 3
    INTEGER, PARAMETER, PRIVATE          :: maxspins = 2
 
-   PUBLIC :: tddfpt_write_restart, tddfpt_read_restart, tddfpt_write_newtonx_output, tddfpt_check_orthonormality
+   PUBLIC :: tddfpt_write_restart, tddfpt_read_restart, tddfpt_write_newtonx_output, &
+             tddfpt_check_orthonormality
 
 ! **************************************************************************************************
 
@@ -75,10 +76,10 @@ CONTAINS
 !>    * 08.2016 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE tddfpt_write_restart(evects, evals, gs_mos, logger, tddfpt_print_section)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: tddfpt_print_section
 
@@ -159,26 +160,26 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION tddfpt_read_restart(evects, evals, gs_mos, logger, tddfpt_section, tddfpt_print_section, &
                                 fm_pool_ao_mo_active, blacs_env_global) RESULT(nstates_read)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(inout)   :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(out)           :: evals
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: evals
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: tddfpt_section, tddfpt_print_section
-      TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(in)  :: fm_pool_ao_mo_active
+      TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(IN)  :: fm_pool_ao_mo_active
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
       INTEGER                                            :: nstates_read
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_read_restart'
 
-      CHARACTER(len=20)                                  :: read_str, ref_str
+      CHARACTER(LEN=20)                                  :: read_str, ref_str
       CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER                                            :: handle, ispin, istate, iunit, n_rep_val, &
                                                             nao, nao_read, nspins, nspins_read, &
                                                             nstates
       INTEGER, DIMENSION(maxspins)                       :: nmo_active, nmo_active_read
       LOGICAL                                            :: file_exists
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals_read
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals_read
       TYPE(cp_fm_type)                                   :: evtest
       TYPE(mp_para_env_type), POINTER                    :: para_env_global
       TYPE(section_vals_type), POINTER                   :: print_key
@@ -316,15 +317,15 @@ CONTAINS
    SUBROUTINE tddfpt_write_newtonx_output(evects, evals, gs_mos, logger, tddfpt_print_section, &
                                           matrix_s, S_evects, sub_env)
 
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      TYPE(cp_logger_type), INTENT(in), POINTER          :: logger
-      TYPE(section_vals_type), INTENT(in), POINTER       :: tddfpt_print_section
-      TYPE(dbcsr_type), INTENT(in), POINTER              :: matrix_s
+         INTENT(IN)                                      :: gs_mos
+      TYPE(cp_logger_type), INTENT(IN), POINTER          :: logger
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: tddfpt_print_section
+      TYPE(dbcsr_type), INTENT(IN), POINTER              :: matrix_s
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: S_evects
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_write_newtonx_output'
 
@@ -333,7 +334,7 @@ CONTAINS
       INTEGER, DIMENSION(maxspins)                       :: nmo_active, nmo_occ, nmo_virt
       LOGICAL                                            :: print_phases, print_virtuals, &
                                                             scale_with_phases
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: phase_evects
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: phase_evects
       TYPE(cp_fm_struct_type), POINTER                   :: fmstruct
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: evects_mo
 
@@ -523,18 +524,18 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_check_orthonormality(evects, ounit, S_evects, matrix_s)
 
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      INTEGER, INTENT(in)                                :: ounit
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      INTEGER, INTENT(IN)                                :: ounit
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: S_evects
-      TYPE(dbcsr_type), INTENT(in), POINTER              :: matrix_s
+      TYPE(dbcsr_type), INTENT(IN), POINTER              :: matrix_s
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_check_orthonormality'
 
       INTEGER                                            :: handle, ispin, ivect, jvect, nspins, &
                                                             nvects_total
       INTEGER, DIMENSION(maxspins)                       :: nactive
-      REAL(kind=dp)                                      :: norm
-      REAL(kind=dp), DIMENSION(maxspins)                 :: weights
+      REAL(KIND=dp)                                      :: norm
+      REAL(KIND=dp), DIMENSION(maxspins)                 :: weights
 
       CALL timeset(routineN, handle)
 
@@ -589,19 +590,19 @@ CONTAINS
 
       ! copied from parts of tddgpt_init_ground_state_mos by S. Chulkov
 
-      TYPE(cp_fm_type), INTENT(in)                       :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(out)           :: phase_evects
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(cp_fm_type), INTENT(IN)                       :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: phase_evects
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_phase_eigenvectors'
-      REAL(kind=dp), PARAMETER                           :: eps_dp = EPSILON(0.0_dp)
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_phase_eigenvectors'
+      REAL(KIND=dp), PARAMETER                           :: eps_dp = EPSILON(0.0_dp)
 
       INTEGER :: handle, icol_global, icol_local, irow_global, irow_local, ncol_global, &
          ncol_local, nrow_global, nrow_local, sign_int
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: minrow_neg_array, minrow_pos_array, &
                                                             sum_sign_array
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(kind=dp)                                      :: element
+      REAL(KIND=dp)                                      :: element
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: my_block
 

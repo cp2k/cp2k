@@ -43,7 +43,7 @@ MODULE extended_system_dynamics
              lnhc_barostat, &
              lnhc_shells
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'extended_system_dynamics'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'extended_system_dynamics'
 
 CONTAINS
 
@@ -64,7 +64,7 @@ CONTAINS
          INTENT(INOUT)                                   :: npt
       TYPE(mp_comm_type), INTENT(IN)                     :: group
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'lnhc_barostat'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'lnhc_barostat'
 
       INTEGER                                            :: handle
       TYPE(map_info_type), POINTER                       :: map_info
@@ -118,7 +118,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: vel(:, :), shell_vel(:, :), &
                                                             core_vel(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'lnhc_particles'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'lnhc_particles'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: my_shell_adiabatic
@@ -173,7 +173,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: vel(:, :), shell_vel(:, :), &
                                                             core_vel(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'lnhc_shells'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'lnhc_shells'
 
       INTEGER                                            :: handle
       TYPE(map_info_type), POINTER                       :: map_info

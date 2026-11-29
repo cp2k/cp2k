@@ -68,10 +68,10 @@ MODULE rpa_util
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_util'
 
-   PUBLIC :: compute_Erpa_by_freq_int, alloc_im_time, calc_mat_Q, &
-             dealloc_im_time, contract_P_omega_with_mat_L, calc_fm_mat_S_rpa, remove_scaling_factor_rpa
+   PUBLIC :: compute_Erpa_by_freq_int, alloc_im_time, calc_mat_Q, dealloc_im_time, &
+             contract_P_omega_with_mat_L, calc_fm_mat_S_rpa, remove_scaling_factor_rpa
 
 CONTAINS
 
@@ -878,7 +878,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: dimen_RI
       INTEGER, INTENT(OUT)                               :: ikp_local, first_ikp_local
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sub_para_kp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_sub_para_kp'
 
       INTEGER                                            :: color_sub_kp, handle, num_proc_per_kp
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_sub_kp

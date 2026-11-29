@@ -68,7 +68,7 @@ MODULE libint_wrapper
              cp_libint_get_3eri_derivs, cp_libint_init_3eri1, cp_libint_cleanup_3eri1, &
              cp_libint_get_2eri_derivs, cp_libint_init_2eri1, cp_libint_cleanup_2eri1
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'libint_wrapper'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'libint_wrapper'
 
 #if(__LIBINT)
    INTEGER, PARAMETER :: libint_max_am = libint2_max_am_eri
@@ -305,9 +305,9 @@ CONTAINS
 !> \param m_max requested radial order, not exceeding the prepared order
 ! **************************************************************************************************
    SUBROUTINE cp_libint_set_params_eri(libint, params, permutation, m_max)
-      TYPE(cp_libint_t), INTENT(INOUT) :: libint
-      TYPE(eri_primitive_data_type), INTENT(IN) :: params
-      INTEGER, INTENT(IN) :: permutation(4), m_max
+      TYPE(cp_libint_t), INTENT(INOUT)                   :: libint
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params
+      INTEGER, INTENT(IN)                                :: permutation(4), m_max
 
 #if(__LIBINT)
       $:pack_eri_fields("libint%prv(1)", False)
@@ -330,10 +330,10 @@ CONTAINS
 !> \param displacements shared pair displacements in backend order
 ! **************************************************************************************************
    SUBROUTINE set_eri_primitive(record, params, permutation, m_max, displacements)
-      TYPE(libint_t), INTENT(INOUT) :: record
-      TYPE(eri_primitive_data_type), INTENT(IN) :: params
-      INTEGER, INTENT(IN) :: permutation(4), m_max
-      REAL(dp), INTENT(IN) :: displacements(3, 2)
+      TYPE(libint_t), INTENT(INOUT)                      :: record
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params
+      INTEGER, INTENT(IN)                                :: permutation(4), m_max
+      REAL(dp), INTENT(IN)                               :: displacements(3, 2)
 
       $:pack_eri_fields("record", True)
    END SUBROUTINE set_eri_primitive
@@ -474,11 +474,11 @@ CONTAINS
    SUBROUTINE cp_libint_get_3eri_derivs(n_c, n_b, n_a, lib, p_work)
       INTEGER, INTENT(IN)                                :: n_c, n_b, n_a
       TYPE(cp_libint_t)                                  :: lib
-      REAL(dp), DIMENSION(:, :), INTENT(OUT)              :: p_work
+      REAL(dp), DIMENSION(:, :), INTENT(OUT)             :: p_work
 
 #if(__LIBINT)
       REAL(dp), DIMENSION(:), POINTER                    :: p_work_tmp
-      INTEGER :: i, ncart
+      INTEGER                                            :: i, ncart
 
       ncart = nco(n_a)*nco(n_b)*nco(n_c)
       CPASSERT(SIZE(p_work, 1) >= ncart)
@@ -513,11 +513,11 @@ CONTAINS
    SUBROUTINE cp_libint_get_2eri_derivs(n_b, n_a, lib, p_work)
       INTEGER, INTENT(IN)                                :: n_b, n_a
       TYPE(cp_libint_t)                                  :: lib
-      REAL(dp), DIMENSION(:, :), INTENT(OUT)              :: p_work
+      REAL(dp), DIMENSION(:, :), INTENT(OUT)             :: p_work
 
 #if(__LIBINT)
       REAL(dp), DIMENSION(:), POINTER                    :: p_work_tmp
-      INTEGER :: i, ncart
+      INTEGER                                            :: i, ncart
 
       ncart = nco(n_a)*nco(n_b)
       CPASSERT(SIZE(p_work, 1) >= ncart)
@@ -641,12 +641,12 @@ CONTAINS
 !> \param p_work grouped Cartesian integrals, valid until the workspace is reused
 ! **************************************************************************************************
    SUBROUTINE cp_libint_get_image_eris(lib, images, angular_momenta, params, permutation, displacements, p_work)
-      TYPE(cp_libint_t), INTENT(IN) :: lib
+      TYPE(cp_libint_t), INTENT(IN)                      :: lib
       TYPE(cp_libint_image_workspace_type), INTENT(INOUT) :: images
-      INTEGER, INTENT(IN) :: angular_momenta(4), permutation(4)
-      TYPE(eri_primitive_data_type), INTENT(IN) :: params(:)
-      REAL(dp), INTENT(IN) :: displacements(3, 2)
-      REAL(dp), POINTER :: p_work(:)
+      INTEGER, INTENT(IN)                                :: angular_momenta(4), permutation(4)
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params(:)
+      REAL(dp), INTENT(IN)                               :: displacements(3, 2)
+      REAL(dp), POINTER                                  :: p_work(:)
 
 #if CP2K_LIBINT_IMAGE_CONTRACTION
       CALL pack_image_group(lib, images, params, permutation, SUM(angular_momenta), displacements, .FALSE.)
@@ -675,12 +675,12 @@ CONTAINS
 !> \param work_forces grouped derivative blocks in canonical center order
 ! **************************************************************************************************
    SUBROUTINE cp_libint_get_image_derivs(lib, images, angular_momenta, params, permutation, displacements, work_forces)
-      TYPE(cp_libint_t), INTENT(IN) :: lib
+      TYPE(cp_libint_t), INTENT(IN)                      :: lib
       TYPE(cp_libint_image_workspace_type), INTENT(INOUT) :: images
-      INTEGER, INTENT(IN) :: angular_momenta(4), permutation(4)
-      TYPE(eri_primitive_data_type), INTENT(IN) :: params(:)
-      REAL(dp), INTENT(IN) :: displacements(3, 2)
-      REAL(dp), INTENT(OUT) :: work_forces(PRODUCT(nco(angular_momenta)), 12)
+      INTEGER, INTENT(IN)                                :: angular_momenta(4), permutation(4)
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: params(:)
+      REAL(dp), INTENT(IN)                               :: displacements(3, 2)
+      REAL(dp), INTENT(OUT)                              :: work_forces(PRODUCT(nco(angular_momenta)), 12)
 
 #if CP2K_LIBINT_IMAGE_CONTRACTION
       CALL pack_image_group(lib, images, params, permutation, SUM(angular_momenta) + 1, displacements, .TRUE.)
@@ -742,8 +742,8 @@ CONTAINS
 #endif
 
    SUBROUTINE cp_libint_init_eri(lib, max_am)
-      TYPE(cp_libint_t)               :: lib
-      INTEGER                         :: max_am
+      TYPE(cp_libint_t)                                  :: lib
+      INTEGER                                            :: max_am
 #if(__LIBINT)
       CALL libint2_init_eri(lib%prv, max_am, C_NULL_PTR)
 #else
@@ -754,8 +754,8 @@ CONTAINS
    END SUBROUTINE cp_libint_init_eri
 
    SUBROUTINE cp_libint_set_contrdepth(lib, contrdepth)
-      TYPE(cp_libint_t) :: lib
-      INTEGER           :: contrdepth
+      TYPE(cp_libint_t)                                  :: lib
+      INTEGER                                            :: contrdepth
 #if(__LIBINT)
 #if LIBINT_CONTRACTED_INTS
       lib%prv(1)%contrdepth = contrdepth
@@ -772,8 +772,8 @@ CONTAINS
    END SUBROUTINE cp_libint_set_contrdepth
 
    SUBROUTINE cp_libint_init_eri1(lib, max_am)
-      TYPE(cp_libint_t)               :: lib
-      INTEGER                         :: max_am
+      TYPE(cp_libint_t)                                  :: lib
+      INTEGER                                            :: max_am
 #if(__LIBINT)
       CALL libint2_init_eri1(lib%prv, max_am, C_NULL_PTR)
 #else
@@ -784,8 +784,8 @@ CONTAINS
    END SUBROUTINE cp_libint_init_eri1
 
    SUBROUTINE cp_libint_init_3eri(lib, max_am)
-      TYPE(cp_libint_t)               :: lib
-      INTEGER                         :: max_am
+      TYPE(cp_libint_t)                                  :: lib
+      INTEGER                                            :: max_am
 #if(__LIBINT)
       CALL libint2_init_3eri(lib%prv, max_am, C_NULL_PTR)
 #else
@@ -796,8 +796,8 @@ CONTAINS
    END SUBROUTINE cp_libint_init_3eri
 
    SUBROUTINE cp_libint_init_3eri1(lib, max_am)
-      TYPE(cp_libint_t)               :: lib
-      INTEGER                         :: max_am
+      TYPE(cp_libint_t)                                  :: lib
+      INTEGER                                            :: max_am
 #if(__LIBINT)
       CALL libint2_init_3eri1(lib%prv, max_am, C_NULL_PTR)
 #else
@@ -808,8 +808,8 @@ CONTAINS
    END SUBROUTINE cp_libint_init_3eri1
 
    SUBROUTINE cp_libint_init_2eri1(lib, max_am)
-      TYPE(cp_libint_t)               :: lib
-      INTEGER                         :: max_am
+      TYPE(cp_libint_t)                                  :: lib
+      INTEGER                                            :: max_am
 #if(__LIBINT)
       CALL libint2_init_2eri1(lib%prv, max_am, C_NULL_PTR)
 #else
@@ -820,8 +820,8 @@ CONTAINS
    END SUBROUTINE cp_libint_init_2eri1
 
    SUBROUTINE cp_libint_init_2eri(lib, max_am)
-      TYPE(cp_libint_t)               :: lib
-      INTEGER                         :: max_am
+      TYPE(cp_libint_t)                                  :: lib
+      INTEGER                                            :: max_am
 #if(__LIBINT)
       CALL libint2_init_2eri(lib%prv, max_am, C_NULL_PTR)
 #else
@@ -832,7 +832,7 @@ CONTAINS
    END SUBROUTINE cp_libint_init_2eri
 
    SUBROUTINE cp_libint_cleanup_eri(lib)
-      TYPE(cp_libint_t)               :: lib
+      TYPE(cp_libint_t)                                  :: lib
 #if(__LIBINT)
       CALL libint2_cleanup_eri(lib%prv)
 #else
@@ -842,7 +842,7 @@ CONTAINS
    END SUBROUTINE cp_libint_cleanup_eri
 
    SUBROUTINE cp_libint_cleanup_eri1(lib)
-      TYPE(cp_libint_t)               :: lib
+      TYPE(cp_libint_t)                                  :: lib
 #if(__LIBINT)
       CALL libint2_cleanup_eri1(lib%prv)
 #else
@@ -852,7 +852,7 @@ CONTAINS
    END SUBROUTINE cp_libint_cleanup_eri1
 
    SUBROUTINE cp_libint_cleanup_3eri(lib)
-      TYPE(cp_libint_t)               :: lib
+      TYPE(cp_libint_t)                                  :: lib
 #if(__LIBINT)
       CALL libint2_cleanup_3eri(lib%prv)
 #else
@@ -862,7 +862,7 @@ CONTAINS
    END SUBROUTINE cp_libint_cleanup_3eri
 
    SUBROUTINE cp_libint_cleanup_3eri1(lib)
-      TYPE(cp_libint_t)               :: lib
+      TYPE(cp_libint_t)                                  :: lib
 #if(__LIBINT)
       CALL libint2_cleanup_3eri1(lib%prv)
 #else
@@ -872,7 +872,7 @@ CONTAINS
    END SUBROUTINE cp_libint_cleanup_3eri1
 
    SUBROUTINE cp_libint_cleanup_2eri1(lib)
-      TYPE(cp_libint_t)               :: lib
+      TYPE(cp_libint_t)                                  :: lib
 #if(__LIBINT)
       CALL libint2_cleanup_2eri1(lib%prv)
 #else
@@ -882,7 +882,7 @@ CONTAINS
    END SUBROUTINE cp_libint_cleanup_2eri1
 
    SUBROUTINE cp_libint_cleanup_2eri(lib)
-      TYPE(cp_libint_t)               :: lib
+      TYPE(cp_libint_t)                                  :: lib
 #if(__LIBINT)
       CALL libint2_cleanup_2eri(lib%prv)
 #else

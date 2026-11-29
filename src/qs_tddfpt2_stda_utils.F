@@ -84,7 +84,7 @@ MODULE qs_tddfpt2_stda_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_stda_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_stda_utils'
 
    PUBLIC:: stda_init_matrices, stda_calculate_kernel, get_lowdin_x, get_lowdin_mo_coefficients, &
             setup_gamma
@@ -103,11 +103,11 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(stda_env_type)                                :: stda_kernel
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
       TYPE(tddfpt_work_matrices)                         :: work
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'stda_init_matrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'stda_init_matrices'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: do_coulomb
@@ -162,11 +162,11 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(stda_env_type)                                :: stda_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: gamma_matrix
       INTEGER, INTENT(IN), OPTIONAL                      :: ndim
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'setup_gamma'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'setup_gamma'
       REAL(KIND=dp), PARAMETER                           :: eps_dr = 1.0E-06_dp, rsmooth = 1.0_dp
 
       INTEGER                                            :: handle, i, iatom, icol, ikind, imat, &
@@ -329,10 +329,10 @@ CONTAINS
    SUBROUTINE get_lowdin_mo_coefficients(qs_env, sub_env, work)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
       TYPE(tddfpt_work_matrices)                         :: work
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_lowdin_mo_coefficients'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_lowdin_mo_coefficients'
 
       INTEGER                                            :: handle, i, iounit, ispin, j, &
                                                             max_iter_lanczos, nactive, ndep, nsgf, &
@@ -474,7 +474,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: xvec
       TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: xt
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_lowdin_x'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_lowdin_x'
 
       INTEGER                                            :: handle, ispin, nactive, nspins
 
@@ -518,7 +518,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: X
       TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: res
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'stda_calculate_kernel'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'stda_calculate_kernel'
       REAL(KIND=dp), PARAMETER                           :: eps_dr = 1.0E-06_dp
 
       INTEGER                                            :: ewald_type, handle, ia, iatom, ikind, &

@@ -29,7 +29,7 @@ MODULE rpa_im_time_force_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_im_time_force_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_im_time_force_types'
 
    PUBLIC :: im_time_force_type, im_time_force_release
 

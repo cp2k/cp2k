@@ -34,7 +34,7 @@ MODULE pao_ml_descriptor
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml_descriptor'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml_descriptor'
 
    PUBLIC :: pao_ml_calc_descriptor
 
@@ -61,7 +61,7 @@ CONTAINS
       REAL(dp), DIMENSION(:), INTENT(IN), OPTIONAL       :: descr_grad
       REAL(dp), DIMENSION(:, :), INTENT(INOUT), OPTIONAL :: forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_ml_calc_descriptor'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_ml_calc_descriptor'
 
       INTEGER                                            :: handle
 
@@ -102,7 +102,7 @@ CONTAINS
       REAL(dp), DIMENSION(:), INTENT(IN), OPTIONAL       :: descr_grad
       REAL(dp), DIMENSION(:, :), INTENT(INOUT), OPTIONAL :: forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_descriptor_pot'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_descriptor_pot'
 
       INTEGER                                            :: handle, i, idesc, ikind, jatom, jkind, &
                                                             k, N, natoms, ndesc
@@ -205,7 +205,7 @@ CONTAINS
       REAL(dp), DIMENSION(:), INTENT(IN), OPTIONAL       :: descr_grad
       REAL(dp), DIMENSION(:, :), INTENT(INOUT), OPTIONAL :: forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_descriptor_overlap'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_descriptor_overlap'
 
       INTEGER                                            :: handle, idesc, ikind, j, jatom, jkind, &
                                                             k, katom, kkind, N, natoms, ndesc

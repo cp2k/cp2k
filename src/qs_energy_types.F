@@ -20,7 +20,7 @@ MODULE qs_energy_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_types'
 
    TYPE qs_energy_type
       REAL(KIND=dp) :: core = 0.0_dp, &
@@ -107,7 +107,7 @@ CONTAINS
 
       TYPE(qs_energy_type), POINTER                      :: qs_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_qs_energy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_qs_energy'
 
       INTEGER                                            :: handle
 

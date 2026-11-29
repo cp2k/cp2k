@@ -41,7 +41,7 @@ MODULE tmc_calculations
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_calculations'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_calculations'
 
    PUBLIC :: calc_potential_energy
    PUBLIC :: get_scaled_cell, get_cell_scaling
@@ -411,11 +411,11 @@ CONTAINS
 !> \author Mandes 12.2012
 ! **************************************************************************************************
    SUBROUTINE three_point_extrapolate(v1, v2, v3, extrapolate, res_err)
-      REAL(KIND=dp)                            :: v1, v2, v3
-      REAL(KIND=dp), INTENT(OUT)               :: extrapolate, res_err
+      REAL(KIND=dp)                                      :: v1, v2, v3
+      REAL(KIND=dp), INTENT(OUT)                         :: extrapolate, res_err
 
-      REAL(KIND=dp)                            :: e1, e2, e3
-      REAL(KIND=dp)                            :: a, b, c, d12, d23, ddd
+      REAL(KIND=dp)                                      :: e1, e2, e3
+      REAL(KIND=dp)                                      :: a, b, c, d12, d23, ddd
 
       extrapolate = HUGE(extrapolate)
 

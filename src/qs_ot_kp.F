@@ -80,7 +80,7 @@ MODULE qs_ot_kp
    PUBLIC :: qs_ot_symmetric_abs_solve
    PUBLIC :: qs_ot_project_gradient
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_kp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_kp'
 
    INTERFACE qs_ot_complex_multiply_local
       MODULE PROCEDURE qs_ot_complex_multiply_pair_local, qs_ot_complex_multiply_parts_local
@@ -1139,7 +1139,7 @@ CONTAINS
       TYPE(qs_ot_type)                                   :: qs_ot_env
       TYPE(qs_ot_type), OPTIONAL                         :: qs_ot_env1
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_orbitals_ref_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_orbitals_ref_complex'
 
       INTEGER                                            :: handle, i, k, n
       LOGICAL                                            :: update
@@ -1266,7 +1266,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_hc, matrix_hc_im
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_derivative_ref_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative_ref_complex'
 
       INTEGER                                            :: handle, k, n
       TYPE(dbcsr_type)                                   :: tmp_nk
@@ -1416,7 +1416,7 @@ CONTAINS
                                                             gradient_re, gradient_im
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_add_ref_vertical_response_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_add_ref_vertical_response_complex'
 
       INTEGER                                            :: col, handle, i, j, k, row
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_offset, row_blk_offset
@@ -1545,7 +1545,7 @@ CONTAINS
 
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_generate_rotation_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_generate_rotation_complex'
 
       INTEGER                                            :: handle, k
       REAL(KIND=dp)                                      :: rot_norm
@@ -1624,7 +1624,7 @@ CONTAINS
    SUBROUTINE qs_ot_rot_mat_derivative_complex(qs_ot_env)
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_rot_mat_derivative_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_rot_mat_derivative_complex'
 
       INTEGER                                            :: handle, k
       REAL(KIND=dp)                                      :: rot_norm
@@ -1735,7 +1735,7 @@ CONTAINS
       TYPE(qs_ot_type)                                   :: qs_ot_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: zero_coordinates
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_p_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_p_complex'
 
       INTEGER                                            :: handle
 
@@ -1789,7 +1789,7 @@ CONTAINS
                                                             matrix_s_im
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_orbitals_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_orbitals_complex'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_type)                                   :: rotated_im, rotated_re, rotation_tmp
@@ -2086,7 +2086,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_hc, matrix_hc_im
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_derivative_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative_complex'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_distribution_type)                      :: dist

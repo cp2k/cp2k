@@ -51,9 +51,10 @@ MODULE lri_integrals
    END TYPE dint_type
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lri_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lri_integrals'
 
-   PUBLIC :: lri_int, lri_int2, lri_dint, lri_dint2, int_type, dint_type, allocate_int_type, deallocate_int_type
+   PUBLIC :: lri_int, lri_int2, lri_dint, lri_dint2, int_type, dint_type, allocate_int_type, &
+             deallocate_int_type
 
 ! **************************************************************************************************
 

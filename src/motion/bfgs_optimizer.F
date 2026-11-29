@@ -86,7 +86,7 @@ MODULE bfgs_optimizer
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bfgs_optimizer'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bfgs_optimizer'
    ! Parameters of the Lindh 1995 model Hessian (atom rows H/C/O-N, pair
    ! columns). Screening constants for construct_initial_hess.
    REAL(KIND=dp), PARAMETER, PRIVATE :: lindh_alpha(3, 3) = &
@@ -132,7 +132,7 @@ CONTAINS
       TYPE(gopt_f_type), POINTER                         :: gopt_env
       REAL(KIND=dp), DIMENSION(:), POINTER               :: x0
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'geoopt_bfgs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'geoopt_bfgs'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       CHARACTER(LEN=5)                                   :: wildcard

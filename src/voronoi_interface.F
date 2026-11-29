@@ -65,7 +65,7 @@ MODULE voronoi_interface
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'voronoi_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'voronoi_interface'
    PUBLIC :: entry_voronoi_or_bqb, finalize_libvori
    INTEGER :: step_count = 0
 
@@ -317,11 +317,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input_voro, input_bqb
       INTEGER, INTENT(IN)                                :: unit_voro
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(pw_r3d_rs_type)                             :: rspace_pw
+      TYPE(pw_r3d_rs_type)                               :: rspace_pw
 
 #if defined(__LIBVORI)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'entry_voronoi_or_bqb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'entry_voronoi_or_bqb'
       INTEGER                                            :: handle, iounit, &
                                                             ret, i, tag, &
                                                             nkind, natom, ikind, iat, ord, source, dest, &
@@ -358,8 +358,8 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: voro_wrapped_pos
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: voro_charge_center
       REAL(KIND=dp), DIMENSION(:), POINTER               :: user_radii
-      CHARACTER(len=default_path_length)                 :: bqb_file_name, mp_file_name
-      CHARACTER(len=128)                                 :: bqb_parm_string
+      CHARACTER(LEN=default_path_length)                 :: bqb_file_name, mp_file_name
+      CHARACTER(LEN=128)                                 :: bqb_parm_string
       TYPE(rho0_mpole_type), POINTER                     :: rho0_mpole
 #if defined(__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: halt
@@ -812,7 +812,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE finalize_libvori()
 #if defined(__LIBVORI)
-      INTEGER(KIND=C_INT) :: ret
+      INTEGER(KIND=C_INT)                                :: ret
       ret = libvori_finalize()
 #endif
    END SUBROUTINE finalize_libvori
@@ -841,10 +841,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :)                     :: particles_r
       REAL(KIND=dp), DIMENSION(:)                        :: particles_c, voro_charge
       REAL(KIND=dp), DIMENSION(:, :)                     :: voro_charge_center
-      CHARACTER(len=default_path_length)                 :: mp_file_name
+      CHARACTER(LEN=default_path_length)                 :: mp_file_name
 
-      CHARACTER(len=3)                                   :: fstatus
-      CHARACTER(len=default_path_length)                 :: fname
+      CHARACTER(LEN=3)                                   :: fstatus
+      CHARACTER(LEN=default_path_length)                 :: fname
       INTEGER                                            :: ia, imol, mk, mpunit, na, na1, na2, &
                                                             nmolecule
       REAL(KIND=dp)                                      :: cm, ddip

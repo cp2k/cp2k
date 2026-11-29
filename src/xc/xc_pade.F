@@ -62,7 +62,7 @@ MODULE xc_pade
                                db3 = 0.2052004607777787E+0_dp, &
                                db4 = 0.4200005045691381E-2_dp
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_pade'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_pade'
 
    PUBLIC :: pade_lda_pw_eval, pade_lsd_pw_eval, pade_info, pade_init, pade_fxc_eval
 
@@ -106,8 +106,8 @@ CONTAINS
 
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
       LOGICAL, INTENT(IN), OPTIONAL                      :: lsd
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "S. Goedecker, M. Teter and J. Hutter," &

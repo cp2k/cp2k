@@ -53,7 +53,7 @@ MODULE preconditioner_solvers
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner_solvers'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner_solvers'
 
    PUBLIC :: solve_preconditioner, transfer_fm_to_dbcsr, transfer_dbcsr_to_fm
 
@@ -153,7 +153,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: matrix_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_full_inverse_cholesky'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_full_inverse_cholesky'
 
       INTEGER                                            :: handle, info
       TYPE(cp_fm_type)                                   :: fm_work
@@ -204,7 +204,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: matrix_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_full_fact_cholesky'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_full_fact_cholesky'
 
       INTEGER                                            :: handle, info_out
       TYPE(cp_fm_type), POINTER                          :: fm
@@ -246,7 +246,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type), POINTER                          :: matrix_h
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_inverse_update'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_inverse_update'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: use_guess
@@ -295,7 +295,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: cond_num
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: max_eigenvalue, min_eigenvalue
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'estimate_cond_num'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'estimate_cond_num'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: max_ev, min_ev
@@ -339,7 +339,7 @@ CONTAINS
       TYPE(cp_fm_type), POINTER                          :: fm_matrix
       TYPE(dbcsr_type), POINTER                          :: dbcsr_matrix, template_mat
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transfer_fm_to_dbcsr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transfer_fm_to_dbcsr'
 
       INTEGER                                            :: handle
 
@@ -375,7 +375,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_blacs_env_type), POINTER                   :: context
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transfer_dbcsr_to_fm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transfer_dbcsr_to_fm'
 
       INTEGER                                            :: handle, n
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp

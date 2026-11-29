@@ -32,7 +32,7 @@ MODULE min_basis_set
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'min_basis_set'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'min_basis_set'
 
    PUBLIC ::  create_minbas_set
 
@@ -138,10 +138,10 @@ CONTAINS
       INTEGER, DIMENSION(0:3)                            :: econf
       INTEGER, INTENT(IN)                                :: mao, ngau
 
-      CHARACTER(len=1), DIMENSION(0:3), PARAMETER        :: lnam = ["S", "P", "D", "F"]
+      CHARACTER(LEN=1), DIMENSION(0:3), PARAMETER        :: lnam = ["S", "P", "D", "F"]
 
-      CHARACTER(len=6)                                   :: str
-      CHARACTER(len=6), DIMENSION(:), POINTER            :: sym
+      CHARACTER(LEN=6)                                   :: str
+      CHARACTER(LEN=6), DIMENSION(:), POINTER            :: sym
       CHARACTER(LEN=default_string_length)               :: bname
       INTEGER                                            :: i, iss, l, lm, n, nmao, nn, nss
       INTEGER, DIMENSION(0:3)                            :: nae, nco, npe

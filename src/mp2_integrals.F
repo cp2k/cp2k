@@ -108,7 +108,7 @@ MODULE mp2_integrals
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_integrals'
 
    PUBLIC :: mp2_ri_gpw_compute_in, compute_kpoints
 
@@ -963,7 +963,6 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: sizes_B, sizes_L
       INTEGER, DIMENSION(2), INTENT(IN)                  :: blk_size
       INTEGER, INTENT(IN)                                :: ngroup, igroup
-
       CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env_sub
 
@@ -977,13 +976,13 @@ CONTAINS
                                                             sizes_i
       INTEGER, DIMENSION(2)                              :: map_B_2, pdims_L
       INTEGER, DIMENSION(3)                              :: pdims_B
-      LOGICAL                                            :: found
       INTEGER, DIMENSION(ngroup)                         :: dist_L_P, dist_L_R
-      INTEGER, DIMENSION(para_env_sub%num_pe)            :: dist_B_a
+      LOGICAL                                            :: found
       TYPE(dbt_distribution_type)                        :: dist_B, dist_L
       TYPE(dbt_pgrid_type)                               :: mp_comm_B, mp_comm_L
       TYPE(dbt_type)                                     :: tB_in, tB_in_split, tB_out, &
                                                             tB_out_split, tL, tL_split
+      INTEGER, DIMENSION(para_env_sub%num_pe)            :: dist_B_a
 
       CALL timeset(routineN, handle)
 

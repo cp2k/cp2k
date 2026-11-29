@@ -21,7 +21,7 @@ MODULE pint_transformations
 
    PRIVATE
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_transformations'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_transformations'
 
    PUBLIC :: pint_x2u, &
              pint_u2x, &
@@ -41,12 +41,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pint_x2u(pint_env, ux, x)
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL, TARGET                                :: ux
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: x
 
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: my_ux, my_x
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: my_ux, my_x
 
       my_x => pint_env%x
       my_ux => pint_env%ux
@@ -73,12 +73,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pint_u2x(pint_env, ux, x)
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: ux
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL, TARGET                                :: x
 
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: my_ux, my_x
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: my_ux, my_x
 
       my_x => pint_env%x
       my_ux => pint_env%ux
@@ -108,12 +108,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pint_f2uf(pint_env, uf, f)
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL, TARGET                                :: uf
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: f
 
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: my_f, my_uf
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: my_f, my_uf
 
       my_f => pint_env%f
       my_uf => pint_env%uf

@@ -86,7 +86,7 @@ MODULE neb_utils
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'neb_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'neb_utils'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
    PUBLIC :: build_replica_coords, &
@@ -154,7 +154,7 @@ CONTAINS
       TYPE(global_environment_type), POINTER             :: globenv
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_replica_coords'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_replica_coords'
 
       CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER :: handle, i_rep, iatom, ic, input_nr_replica, interp_method, is, ivar, j, jtarg, k, &
@@ -488,7 +488,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       INTEGER, INTENT(IN)                                :: output_unit
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'neb_calc_energy_forces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'neb_calc_energy_forces'
       CHARACTER(LEN=1), DIMENSION(3), PARAMETER          :: lab = ["X", "Y", "Z"]
 
       INTEGER                                            :: handle, i, ihist, ilocal, irep, j, &
@@ -668,7 +668,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: irep, n_rep_neb
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: cvalues, Mmatrix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'perform_replica_md'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'perform_replica_md'
 
       INTEGER                                            :: handle, handle2, ierr, j, n_el
       LOGICAL                                            :: explicit
@@ -743,7 +743,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: irep, n_rep_neb
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: cvalues, Mmatrix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'perform_replica_geo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'perform_replica_geo'
 
       INTEGER                                            :: handle, handle2, ierr, j, n_el
       LOGICAL                                            :: explicit
@@ -823,7 +823,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: energies
       INTEGER, INTENT(IN)                                :: iw
 
-      REAL(KINd=dp)                                      :: distance0, distance1, distance2, DVmax, &
+      REAL(KIND=dp)                                      :: distance0, distance1, distance2, DVmax, &
                                                             Dvmin
 
       CPASSERT(ASSOCIATED(coords))

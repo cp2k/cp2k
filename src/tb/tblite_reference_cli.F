@@ -57,7 +57,7 @@ MODULE tblite_reference_cli
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tblite_reference_cli'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tblite_reference_cli'
 
    PUBLIC :: tb_reference_cli_compare
 

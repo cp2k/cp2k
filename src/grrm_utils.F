@@ -24,7 +24,7 @@ MODULE grrm_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'grrm_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'grrm_utils'
 
    PUBLIC :: write_grrm
 

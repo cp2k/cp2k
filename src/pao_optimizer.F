@@ -105,7 +105,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       INTEGER, INTENT(IN)                                :: icycle
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_opt_new_dir'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_opt_new_dir'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_type)                                   :: matrix_G_preconed
@@ -233,7 +233,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: icycle
       TYPE(dbcsr_type)                                   :: matrix_G, matrix_G_prev, matrix_D
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_opt_newdir_bfgs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_opt_newdir_bfgs'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: arnoldi_converged

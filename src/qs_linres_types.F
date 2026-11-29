@@ -354,7 +354,7 @@ MODULE qs_linres_types
                                                  op_dB => NULL()
    END TYPE vcd_env_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_types'
 
 ! *** Public data types ***
 
@@ -889,7 +889,7 @@ CONTAINS
       TYPE(jrho_atom_type), POINTER                      :: jrho1_atom
       INTEGER, INTENT(IN)                                :: ispin, nr, na, max_iso_not0
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_jrho_atom_rad'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_jrho_atom_rad'
 
       INTEGER                                            :: handle, idir
 
@@ -984,7 +984,7 @@ CONTAINS
       TYPE(jrho_atom_type), DIMENSION(:), POINTER        :: jrho1_atom_set
       INTEGER, INTENT(IN)                                :: iatom, nsotot
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_jrho_coeff'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_jrho_coeff'
 
       INTEGER                                            :: handle, i
 
@@ -1023,7 +1023,7 @@ CONTAINS
       TYPE(jrho_atom_type), DIMENSION(:), POINTER        :: jrho1_atom_set
       INTEGER, INTENT(IN)                                :: iatom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'deallocate_jrho_coeff'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'deallocate_jrho_coeff'
 
       INTEGER                                            :: handle, i
 
@@ -1092,7 +1092,7 @@ CONTAINS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       INTEGER, INTENT(IN)                                :: nspins
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_jrho_atom_set'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_jrho_atom_set'
 
       INTEGER                                            :: handle, iat, iatom, ikind, nat, natom, &
                                                             nkind
@@ -1166,7 +1166,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       INTEGER, INTENT(IN)                                :: nspins
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_nablavks_atom_set'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_nablavks_atom_set'
 
       INTEGER                                            :: handle, iat, iatom, idir, ikind, ispin, &
                                                             max_iso_not0, maxso, na, nat, natom, &

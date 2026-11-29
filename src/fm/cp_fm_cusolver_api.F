@@ -41,7 +41,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_diag_cusolver'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_diag_cusolver'
 
       INTEGER                                            :: handle, n, nmo
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues_buffer
@@ -53,16 +53,16 @@ CONTAINS
             BIND(C, name="cp_fm_diag_cusolver")
             IMPORT :: C_INT, C_DOUBLE, C_PTR
             TYPE(C_PTR), INTENT(INOUT)                 :: cusolver_context
-            INTEGER(kind=C_INT), VALUE                :: fortran_comm
-            INTEGER(kind=C_INT), DIMENSION(*)         :: matrix_desc
-            INTEGER(kind=C_INT), VALUE                :: nprow
-            INTEGER(kind=C_INT), VALUE                :: npcol
-            INTEGER(kind=C_INT), VALUE                :: myprow
-            INTEGER(kind=C_INT), VALUE                :: mypcol
-            INTEGER(kind=C_INT), VALUE                :: n
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: matrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: eigenvectors
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: eigenvalues
+            INTEGER(KIND=C_INT), VALUE                :: fortran_comm
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: matrix_desc
+            INTEGER(KIND=C_INT), VALUE                :: nprow
+            INTEGER(KIND=C_INT), VALUE                :: npcol
+            INTEGER(KIND=C_INT), VALUE                :: myprow
+            INTEGER(KIND=C_INT), VALUE                :: mypcol
+            INTEGER(KIND=C_INT), VALUE                :: n
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: eigenvectors
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: eigenvalues
          END SUBROUTINE cp_fm_diag_cusolver_c
       END INTERFACE
 
@@ -117,9 +117,9 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: aMatrix, bMatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_general_cusolver'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_general_cusolver'
 
-      INTEGER(kind=C_INT)                                :: handle, n
+      INTEGER(KIND=C_INT)                                :: handle, n
       TYPE(cp_blacs_env_type), POINTER                   :: context
       INTERFACE
          SUBROUTINE cp_fm_general_cusolver_c(cusolver_context, fortran_comm, a_matrix_desc, b_matrix_desc, &
@@ -128,18 +128,18 @@ CONTAINS
             BIND(C, name="cp_fm_diag_cusolver_sygvd")
             IMPORT :: C_INT, C_DOUBLE, C_PTR
             TYPE(C_PTR), INTENT(INOUT)                 :: cusolver_context
-            INTEGER(kind=C_INT), VALUE                :: fortran_comm
-            INTEGER(kind=C_INT), DIMENSION(*)         :: a_matrix_desc, b_matrix_desc
-            INTEGER(kind=C_INT), VALUE                :: nprow
-            INTEGER(kind=C_INT), VALUE                :: npcol
-            INTEGER(kind=C_INT), VALUE                :: myprow
-            INTEGER(kind=C_INT), VALUE                :: mypcol
-            INTEGER(kind=C_INT), VALUE                :: n
-            INTEGER(kind=C_INT), VALUE                :: nmo
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: aMatrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: bMatrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: eigenvectors
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: eigenvalues
+            INTEGER(KIND=C_INT), VALUE                :: fortran_comm
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: a_matrix_desc, b_matrix_desc
+            INTEGER(KIND=C_INT), VALUE                :: nprow
+            INTEGER(KIND=C_INT), VALUE                :: npcol
+            INTEGER(KIND=C_INT), VALUE                :: myprow
+            INTEGER(KIND=C_INT), VALUE                :: mypcol
+            INTEGER(KIND=C_INT), VALUE                :: n
+            INTEGER(KIND=C_INT), VALUE                :: nmo
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: aMatrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: bMatrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: eigenvectors
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: eigenvalues
          END SUBROUTINE cp_fm_general_cusolver_c
       END INTERFACE
 
@@ -190,9 +190,9 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: aMatrix, bMatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_general_cusolver'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_general_cusolver'
 
-      INTEGER(kind=C_INT)                                :: handle, n
+      INTEGER(KIND=C_INT)                                :: handle, n
       TYPE(cp_blacs_env_type), POINTER                   :: context
       INTERFACE
          SUBROUTINE cp_cfm_general_cusolver_c(cusolver_context, fortran_comm, a_matrix_desc, b_matrix_desc, &
@@ -201,18 +201,18 @@ CONTAINS
             BIND(C, name="cp_cfm_diag_cusolver_hegvd")
             IMPORT :: C_DOUBLE, C_DOUBLE_COMPLEX, C_INT, C_PTR
             TYPE(C_PTR), INTENT(INOUT)                 :: cusolver_context
-            INTEGER(kind=C_INT), VALUE                :: fortran_comm
-            INTEGER(kind=C_INT), DIMENSION(*)         :: a_matrix_desc, b_matrix_desc
-            INTEGER(kind=C_INT), VALUE                :: nprow
-            INTEGER(kind=C_INT), VALUE                :: npcol
-            INTEGER(kind=C_INT), VALUE                :: myprow
-            INTEGER(kind=C_INT), VALUE                :: mypcol
-            INTEGER(kind=C_INT), VALUE                :: n
-            INTEGER(kind=C_INT), VALUE                :: nmo
-            COMPLEX(kind=C_DOUBLE_COMPLEX), DIMENSION(*) :: aMatrix
-            COMPLEX(kind=C_DOUBLE_COMPLEX), DIMENSION(*) :: bMatrix
-            COMPLEX(kind=C_DOUBLE_COMPLEX), DIMENSION(*) :: eigenvectors
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: eigenvalues
+            INTEGER(KIND=C_INT), VALUE                :: fortran_comm
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: a_matrix_desc, b_matrix_desc
+            INTEGER(KIND=C_INT), VALUE                :: nprow
+            INTEGER(KIND=C_INT), VALUE                :: npcol
+            INTEGER(KIND=C_INT), VALUE                :: myprow
+            INTEGER(KIND=C_INT), VALUE                :: mypcol
+            INTEGER(KIND=C_INT), VALUE                :: n
+            INTEGER(KIND=C_INT), VALUE                :: nmo
+            COMPLEX(KIND=C_DOUBLE_COMPLEX), DIMENSION(*) :: aMatrix
+            COMPLEX(KIND=C_DOUBLE_COMPLEX), DIMENSION(*) :: bMatrix
+            COMPLEX(KIND=C_DOUBLE_COMPLEX), DIMENSION(*) :: eigenvectors
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: eigenvalues
          END SUBROUTINE cp_cfm_general_cusolver_c
       END INTERFACE
 

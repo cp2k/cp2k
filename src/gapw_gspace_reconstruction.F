@@ -57,7 +57,7 @@ MODULE gapw_gspace_reconstruction
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gapw_gspace_reconstruction'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gapw_gspace_reconstruction'
 
    PUBLIC :: calculate_rhotot_elec_gspace, &
              integrate_gapw_composite_vxc_gspace
@@ -742,7 +742,7 @@ CONTAINS
       REAL(dp), DIMENSION(3), INTENT(INOUT), OPTIONAL    :: center_force
       REAL(dp), DIMENSION(3, 3), INTENT(INOUT), OPTIONAL :: strain_virial
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'collocate_pgf_product_gspace'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'collocate_pgf_product_gspace'
 
       COMPLEX(dp)                                        :: plane_product, rag, rbg, shifted_product, &
                                                             tau_product

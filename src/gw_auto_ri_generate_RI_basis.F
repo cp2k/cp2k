@@ -73,7 +73,7 @@ MODULE gw_auto_ri_generate_RI_basis
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_auto_ri_generate_RI_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_auto_ri_generate_RI_basis'
 
    ! Numerical cutoffs for the reference M_PQ eigenspace and final M_pq pseudoinverse.
    REAL(KIND=dp), PARAMETER :: reference_M_eigenval_threshold = 1.0E-10_dp

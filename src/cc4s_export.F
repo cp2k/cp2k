@@ -76,7 +76,7 @@ MODULE cc4s_export
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: write_cc4s
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cc4s_export'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cc4s_export'
    ! MPI statistics count bytes in default integers. DBT/DBM also use default-integer
    ! counts and grow buffers by up to 30%; leave a factor of two for data storage.
    INTEGER(int_8), PARAMETER :: output_count_limit = INT(HUGE(0), int_8)/dp_size
@@ -96,11 +96,11 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: converged
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'write_cc4s'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_cc4s'
       REAL(dp), PARAMETER :: hf_fraction_tolerance = 1.0e-14_dp
 
-      CHARACTER(len=8)                                   :: method
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=8)                                   :: method
+      CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER :: frozen, functional, handle, homo, max_iter, method_id, nao, nmo, nri, nstored, &
          output_unit, poisson_periodic, stage_handle
       INTEGER(KIND=int_8)                                :: buffer_elements, total_elements
@@ -435,7 +435,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE print_vertex_file_size(output_unit, filename)
       INTEGER, INTENT(IN)                                :: output_unit
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
 
       INTEGER                                            :: io_status
       INTEGER(int_8)                                     :: file_size
@@ -1092,7 +1092,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nocc, max_iter
       REAL(dp), INTENT(IN)                               :: energy_conv, amp_conv
 
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER                                            :: iunit
 
       iunit = cp_print_key_unit_nr(logger, print_section, extension='.in', &
@@ -1196,7 +1196,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE write_tensor_read(iunit, filename, destination)
       INTEGER, INTENT(IN)                                :: iunit
-      CHARACTER(len=*), INTENT(IN)                       :: filename, destination
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename, destination
 
       INTEGER                                            :: i
 

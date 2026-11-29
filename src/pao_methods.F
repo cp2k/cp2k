@@ -75,7 +75,7 @@ MODULE pao_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_methods'
 
    PUBLIC :: pao_print_atom_info, pao_init_kinds
    PUBLIC :: pao_build_orthogonalizer, pao_build_selector
@@ -97,7 +97,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_init_kinds'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_init_kinds'
 
       CHARACTER(LEN=default_path_length)                 :: pao_model_file
       INTEGER                                            :: handle, i, ikind, pao_basis_size
@@ -181,7 +181,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_build_orthogonalizer'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_build_orthogonalizer'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, j, k, N
       LOGICAL                                            :: found
@@ -265,7 +265,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_build_selector'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_build_selector'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, ikind, M, &
                                                             natoms
@@ -333,7 +333,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_build_diag_distribution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_build_diag_distribution'
 
       INTEGER                                            :: handle, iatom, natoms, pgrid_cols, &
                                                             pgrid_rows
@@ -374,7 +374,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_build_matrix_X'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_build_matrix_X'
 
       INTEGER                                            :: handle, iatom, ikind, natoms
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_size, row_blk_size
@@ -498,7 +498,7 @@ CONTAINS
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
       REAL(KIND=dp), INTENT(OUT)                         :: energy
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_energy'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_energy'
 
       INTEGER                                            :: handle, ispin
       REAL(KIND=dp)                                      :: penalty, trace_PH
@@ -538,7 +538,7 @@ CONTAINS
    SUBROUTINE pao_check_trace_PS(ls_scf_env)
       TYPE(ls_scf_env_type)                              :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_check_trace_PS'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_check_trace_PS'
 
       INTEGER                                            :: handle, ispin
       REAL(KIND=dp)                                      :: tmp, trace_PS
@@ -572,7 +572,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_read_preopt_dm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_read_preopt_dm'
 
       INTEGER                                            :: handle, ispin
       REAL(KIND=dp)                                      :: cs_pos
@@ -626,7 +626,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_rebuild_S'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_rebuild_S'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -652,7 +652,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_dm_trs4'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_dm_trs4'
 
       CHARACTER(LEN=default_path_length)                 :: project_name
       INTEGER                                            :: handle, ispin, nelectron_spin_real, nspin
@@ -698,7 +698,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_check_grad'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_check_grad'
 
       INTEGER                                            :: handle, i, iatom, j, natoms
       INTEGER, DIMENSION(:), POINTER                     :: blk_sizes_col, blk_sizes_row
@@ -822,7 +822,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_store_P'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_store_P'
 
       INTEGER                                            :: handle, ispin, istore
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -870,7 +870,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_guess_initial_P'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_guess_initial_P'
 
       INTEGER                                            :: handle
 
@@ -907,7 +907,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_aspc_guess_P'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_aspc_guess_P'
 
       INTEGER                                            :: handle, iaspc, ispin, istore, naspc
       REAL(dp)                                           :: alpha
@@ -972,7 +972,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_add_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_add_forces'
 
       INTEGER                                            :: handle, iatom, natoms
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: forces

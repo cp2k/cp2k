@@ -38,7 +38,7 @@ MODULE input_cp2k_opt
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_opt'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_opt'
 
    PUBLIC :: create_optimize_lri_basis_section
    PUBLIC :: create_optimize_embed

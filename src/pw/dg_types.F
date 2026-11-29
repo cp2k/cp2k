@@ -25,7 +25,7 @@ MODULE dg_types
       TYPE(dg_rho0_type), POINTER :: dg_rho0 => NULL()
    END TYPE dg_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dg_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dg_types'
 
    PRIVATE
    PUBLIC :: dg_type, dg_get, &

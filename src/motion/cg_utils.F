@@ -36,7 +36,7 @@ MODULE cg_utils
 
    PUBLIC :: cg_linmin, get_conjugate_direction
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cg_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cg_utils'
 
 CONTAINS
 
@@ -64,7 +64,7 @@ CONTAINS
       TYPE(gopt_param_type), POINTER                     :: gopt_param
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cg_linmin'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cg_linmin'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: use_only_grad
@@ -142,7 +142,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: use_only_grad
       INTEGER, INTENT(IN)                                :: output_unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'linmin_2pnt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'linmin_2pnt'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: my_use_only_grad, &
@@ -242,7 +242,7 @@ CONTAINS
       TYPE(gopt_param_type), POINTER                     :: gopt_param
       INTEGER, INTENT(IN)                                :: output_unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'tslmin_2pnt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tslmin_2pnt'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: dx, dx_min, dx_min_acc, dx_min_save, &
@@ -323,7 +323,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: x0, theta
       REAL(KIND=dp), INTENT(INOUT)                       :: opt_energy
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rotmin_2pnt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rotmin_2pnt'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: a0, a1, angle, b1, curvature0, &
@@ -400,7 +400,7 @@ CONTAINS
       TYPE(global_environment_type), POINTER             :: globenv
       LOGICAL, INTENT(IN)                                :: use_fit
 
-      CHARACTER(len=*), PARAMETER                        :: fit_routineN = 'linmin_fit', &
+      CHARACTER(LEN=*), PARAMETER                        :: fit_routineN = 'linmin_fit', &
                                                             gold_routineN = 'linmin_gold'
 
       INTEGER                                            :: handle, loc_iter, odim
@@ -510,7 +510,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: histpoint
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cg_mnbrak'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cg_mnbrak'
 
       INTEGER                                            :: handle, loc_iter, odim
       LOGICAL                                            :: hist, should_stop
@@ -699,7 +699,7 @@ CONTAINS
       TYPE(global_environment_type), POINTER             :: globenv
       REAL(KIND=dp)                                      :: dbrent
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cg_dbrent'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cg_dbrent'
       REAL(KIND=dp), PARAMETER                           :: zeps = 1.0E-8_dp
 
       INTEGER                                            :: handle, iter, loc_iter
@@ -865,7 +865,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: pcom, xicom
       REAL(KIND=dp)                                      :: my_val
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cg_eval1d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cg_eval1d'
 
       INTEGER                                            :: handle
 
@@ -896,7 +896,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: pcom, xicom
       REAL(KIND=dp)                                      :: fval, my_val
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cg_deval1d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cg_deval1d'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: energy
@@ -924,17 +924,17 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
    FUNCTION FindMin(x, y, dy) RESULT(res)
-      REAL(kind=dp), DIMENSION(:)                        :: x, y, dy
-      REAL(kind=dp)                                      :: res
+      REAL(KIND=dp), DIMENSION(:)                        :: x, y, dy
+      REAL(KIND=dp)                                      :: res
 
       INTEGER                                            :: i, info, iwork(8*3), lwork, min_pos, np
-      REAL(kind=dp)                                      :: diag(3), res1(3), res2(3), res3(3), &
+      REAL(KIND=dp)                                      :: diag(3), res1(3), res2(3), res3(3), &
                                                             spread, sum_x, sum_xx, tmpw(1), &
                                                             vt(3, 3)
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: work
-      REAL(kind=dp), DIMENSION(2*SIZE(x), 3)             :: f
-      REAL(kind=dp), DIMENSION(2*SIZE(x))                :: b, w
-      REAL(kind=dp)                                      :: u(2*SIZE(x), 3)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: work
+      REAL(KIND=dp), DIMENSION(2*SIZE(x), 3)             :: f
+      REAL(KIND=dp), DIMENSION(2*SIZE(x))                :: b, w
+      REAL(KIND=dp)                                      :: u(2*SIZE(x), 3)
 
       np = SIZE(x)
       CPASSERT(np > 1)
@@ -997,7 +997,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: Fletcher_Reeves
       REAL(KIND=dp), DIMENSION(:), POINTER               :: g, xi, h
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_conjugate_direction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_conjugate_direction'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: check

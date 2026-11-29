@@ -37,7 +37,7 @@ MODULE basis_set_output
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'basis_set_output'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'basis_set_output'
    PUBLIC :: print_basis_set_file
 
 ! **************************************************************************************************

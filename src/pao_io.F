@@ -60,7 +60,7 @@ MODULE pao_io
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_io'
 
    PUBLIC :: pao_read_restart, pao_write_restart
    PUBLIC :: pao_read_raw, pao_kinds_ensure_equal
@@ -417,7 +417,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(dp)                                           :: energy
 
-      CHARACTER(len=*), PARAMETER :: printkey_section = 'DFT%LS_SCF%PAO%PRINT%RESTART', &
+      CHARACTER(LEN=*), PARAMETER :: printkey_section = 'DFT%LS_SCF%PAO%PRINT%RESTART', &
          routineN = 'pao_write_restart'
 
       INTEGER                                            :: handle, unit_max, unit_nr
@@ -590,7 +590,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_write_ks_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_write_ks_matrix_csr'
 
       CHARACTER(LEN=default_path_length)                 :: file_name, fileformat
       INTEGER                                            :: handle, ispin, output_unit, unit_nr
@@ -665,7 +665,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_write_s_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_write_s_matrix_csr'
 
       CHARACTER(LEN=default_path_length)                 :: file_name, fileformat
       INTEGER                                            :: handle, output_unit, unit_nr
@@ -737,7 +737,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_write_hcore_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_write_hcore_matrix_csr'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: do_h_csr_write, do_kpoints
@@ -779,7 +779,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_write_p_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_write_p_matrix_csr'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: do_kpoints, do_p_csr_write

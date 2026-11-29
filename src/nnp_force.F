@@ -55,7 +55,7 @@ MODULE nnp_force
    PRIVATE
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nnp_force'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nnp_force'
 
    PUBLIC :: nnp_calc_energy_force, nnp_scatter_dgdr_to_forces
 
@@ -73,7 +73,7 @@ CONTAINS
       TYPE(nnp_type), INTENT(INOUT), POINTER             :: nnp
       LOGICAL, INTENT(IN)                                :: calc_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_calc_energy_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nnp_calc_energy_force'
 
       INTEGER                                            :: handle, handle_loop, i, i_com, ie, ig, &
                                                             il, ind, istart, j, k, m, &
@@ -443,7 +443,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          OPTIONAL                                        :: gpu_stress
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_gpu_validate'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_validate'
 
       CHARACTER(LEN=2*default_string_length)             :: message
       INTEGER                                            :: handle, unit_nr
@@ -512,7 +512,7 @@ CONTAINS
       TYPE(nnp_type), INTENT(INOUT)                      :: nnp
       LOGICAL, INTENT(IN)                                :: calc_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_bias_sigma'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_bias_sigma'
 
       INTEGER                                            :: handle, i
       REAL(KIND=dp)                                      :: avrg, pref, sigma
@@ -676,7 +676,7 @@ CONTAINS
       TYPE(nnp_type), INTENT(INOUT)                      :: nnp
       TYPE(section_vals_type), INTENT(IN), POINTER       :: print_key
 
-      CHARACTER(len=default_path_length)                 :: fmt_string, middle_name
+      CHARACTER(LEN=default_path_length)                 :: fmt_string, middle_name
       INTEGER                                            :: i, j, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -745,7 +745,7 @@ CONTAINS
       TYPE(nnp_type), INTENT(INOUT)                      :: nnp
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=default_path_length)                 :: fmt_string
+      CHARACTER(LEN=default_path_length)                 :: fmt_string
       INTEGER                                            :: i
       REAL(KIND=dp)                                      :: mass, unit_conv
       REAL(KIND=dp), DIMENSION(3)                        :: com
@@ -832,7 +832,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN)                                :: file_is_new
 
-      CHARACTER(len=default_path_length)                 :: fmt_string
+      CHARACTER(LEN=default_path_length)                 :: fmt_string
       INTEGER                                            :: i
 
       IF (file_is_new) THEN
@@ -865,7 +865,7 @@ CONTAINS
       TYPE(nnp_type), INTENT(INOUT)                      :: nnp
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=default_path_length)                 :: fmt_string
+      CHARACTER(LEN=default_path_length)                 :: fmt_string
       INTEGER                                            :: i
 
       WRITE (unit_nr, *) nnp%num_atoms
@@ -893,7 +893,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN)                                :: file_is_new
 
-      CHARACTER(len=default_path_length)                 :: fmt_string
+      CHARACTER(LEN=default_path_length)                 :: fmt_string
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: atomlist
       INTEGER                                            :: i, ig, j, n

@@ -93,7 +93,7 @@ MODULE qs_mo_io
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_mo_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_mo_io'
 
    PUBLIC :: wfn_restart_file_name, &
              write_rt_mos_to_restart, &
@@ -700,7 +700,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       INTEGER, INTENT(IN)                                :: natom, rst_unit
-      INTEGER, INTENT(in), OPTIONAL                      :: multiplicity
+      INTEGER, INTENT(IN), OPTIONAL                      :: multiplicity
       TYPE(cp_fm_type), DIMENSION(:), OPTIONAL, POINTER  :: rt_mos
       LOGICAL, INTENT(OUT), OPTIONAL                     :: natom_mismatch
 

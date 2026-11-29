@@ -52,7 +52,7 @@ MODULE minbas_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'minbas_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'minbas_methods'
 
    PUBLIC ::  minbas_calculation
 
@@ -80,7 +80,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: full_ortho
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: eps_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'minbas_calculation'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'minbas_calculation'
 
       INTEGER                                            :: handle, homo, i, iab, ispin, nao, natom, &
                                                             ndep, nmao, nmo, nmx, np, np1, nspin, &

@@ -44,7 +44,7 @@ MODULE pw_pool_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_pool_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_pool_types'
    INTEGER, PARAMETER :: default_max_cache = 75, max_max_cache = 150
 
    PUBLIC :: pw_pool_type, pw_pool_p_type
@@ -146,7 +146,7 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
    SUBROUTINE pw_pool_retain(pool)
-      CLASS(pw_pool_type), INTENT(INOUT)                  :: pool
+      CLASS(pw_pool_type), INTENT(INOUT)                 :: pool
 
       CPASSERT(pool%ref_count > 0)
 
@@ -237,13 +237,13 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
          SUBROUTINE pw_pool_create_pw_${kind}$_${space}$(pool, pw)
-            CLASS(pw_pool_type), INTENT(IN)                     :: pool
-            TYPE(pw_${kind}$_${space}$_type), INTENT(OUT)                         :: pw
+            CLASS(pw_pool_type), INTENT(IN)                    :: pool
+            TYPE(pw_${kind}$_${space}$_type), INTENT(OUT)      :: pw
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_pool_create_pw'
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_pool_create_pw'
 
-            INTEGER                                            :: handle
             ${type}$, CONTIGUOUS, POINTER                      :: array_ptr
+            INTEGER                                            :: handle
 
             CALL timeset(routineN, handle)
             NULLIFY (array_ptr)
@@ -264,10 +264,10 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
          SUBROUTINE pw_pool_give_back_pw_${kind}$_${space}$(pool, pw)
-            CLASS(pw_pool_type), INTENT(IN)                     :: pool
-            TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw
+            CLASS(pw_pool_type), INTENT(IN)                    :: pool
+            TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'pw_pool_give_back_pw'
+            CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_pool_give_back_pw'
 
             INTEGER                                            :: handle
 
@@ -343,8 +343,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE pw_pool_create_cr3d(pw_pool, cr3d)
-      CLASS(pw_pool_type), INTENT(IN)                     :: pw_pool
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: cr3d
+      CLASS(pw_pool_type), INTENT(IN)                    :: pw_pool
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: cr3d
 
       IF (ASSOCIATED(pw_pool%r3d_array)) THEN
          cr3d => cp_sll_3d_r_get_first_el(pw_pool%r3d_array)
@@ -367,8 +367,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE pw_pool_give_back_cr3d(pw_pool, cr3d)
-      CLASS(pw_pool_type), INTENT(IN)                     :: pw_pool
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      CLASS(pw_pool_type), INTENT(IN)                    :: pw_pool
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: cr3d
 
       LOGICAL                                            :: compatible

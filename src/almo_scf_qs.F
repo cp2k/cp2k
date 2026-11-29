@@ -83,7 +83,7 @@ MODULE almo_scf_qs
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_qs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_qs'
 
    PUBLIC :: matrix_almo_create, &
              almo_scf_construct_quencher, &
@@ -117,13 +117,13 @@ CONTAINS
 
       TYPE(dbcsr_type)                                   :: matrix_new, matrix_qs
       TYPE(almo_scf_env_type), INTENT(IN)                :: almo_scf_env
-      CHARACTER(len=*), INTENT(IN)                       :: name_new
+      CHARACTER(LEN=*), INTENT(IN)                       :: name_new
       INTEGER, DIMENSION(2), INTENT(IN)                  :: size_keys
       CHARACTER, INTENT(IN)                              :: symmetry_new
       INTEGER, INTENT(IN)                                :: spin_key
       LOGICAL, INTENT(IN)                                :: init_domains
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'matrix_almo_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'matrix_almo_create'
 
       INTEGER                                            :: dimen, handle, hold, iatom, iblock_col, &
                                                             iblock_row, imol, mynode, natoms, &
@@ -366,7 +366,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_qs, matrix_almo
       INTEGER                                            :: mat_distr_aos
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_qs_to_almo'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_qs_to_almo'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_type)                                   :: matrix_qs_nosym
@@ -415,7 +415,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_almo, matrix_qs
       INTEGER, INTENT(IN)                                :: mat_distr_aos
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'matrix_almo_to_qs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matrix_almo_to_qs'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_type)                                   :: matrix_almo_redist
@@ -457,7 +457,7 @@ CONTAINS
       INTEGER                                            :: mat_distr_aos
       REAL(KIND=dp)                                      :: eps_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_almo_ks_matrix_via_qs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_almo_ks_matrix_via_qs'
 
       INTEGER                                            :: handle, ispin, nspin
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_qs_ks, matrix_qs_s
@@ -516,7 +516,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'construct_qs_mos'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'construct_qs_mos'
 
       INTEGER                                            :: handle, ispin, ncol_fm, nrow_fm
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
@@ -597,7 +597,7 @@ CONTAINS
       TYPE(dbcsr_type), DIMENSION(:)                     :: matrix_p
       INTEGER, INTENT(IN)                                :: mat_distr_aos
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'almo_dm_to_qs_env'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'almo_dm_to_qs_env'
 
       INTEGER                                            :: handle, ispin, nspins
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
@@ -645,7 +645,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: smear
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: kTS_sum
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'almo_dm_to_qs_ks'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'almo_dm_to_qs_ks'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: smearing
@@ -710,7 +710,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: smear
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: kTS_sum
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_dm_to_almo_ks'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_dm_to_almo_ks'
 
       INTEGER                                            :: handle, ispin, nspins
       LOGICAL                                            :: smearing
@@ -794,7 +794,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_construct_quencher'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_construct_quencher'
 
       CHARACTER                                          :: sym
       INTEGER :: col, contact_atom_1, contact_atom_2, domain_col, domain_map_local_entries, &
@@ -1457,7 +1457,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_w
       TYPE(almo_scf_env_type)                            :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_w_matrix_almo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_w_matrix_almo'
 
       INTEGER                                            :: handle, ispin
       REAL(KIND=dp)                                      :: scaling

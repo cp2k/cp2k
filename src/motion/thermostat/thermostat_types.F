@@ -94,7 +94,7 @@ MODULE thermostat_types
       INTEGER, POINTER, DIMENSION(:)       :: map_loc_thermo_gen => NULL()
    END TYPE thermostat_info_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'thermostat_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'thermostat_types'
 
 CONTAINS
 

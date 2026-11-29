@@ -34,7 +34,7 @@ MODULE linesearch
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'linesearch'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'linesearch'
 
    PUBLIC :: linesearch_type
 
@@ -339,7 +339,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: step_size
       LOGICAL, INTENT(OUT)                               :: is_done
       INTEGER, INTENT(IN)                                :: unit_nr
-      CHARACTER(len=*), INTENT(IN)                       :: label
+      CHARACTER(LEN=*), INTENT(IN)                       :: label
 
       REAL(KIND=dp)                                      :: a, b, c, pred_energy, x2
 
@@ -402,7 +402,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: step_size
       LOGICAL, INTENT(OUT)                               :: is_done
       INTEGER, INTENT(IN)                                :: unit_nr
-      CHARACTER(len=*), INTENT(IN)                       :: label
+      CHARACTER(LEN=*), INTENT(IN)                       :: label
 
       REAL(KIND=dp)                                      :: a, b, c, denom, pred_energy, x1, x2, x3, &
                                                             y1, y2, y3
@@ -487,7 +487,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: step_size
       LOGICAL, INTENT(OUT)                               :: is_done
       INTEGER, INTENT(IN)                                :: unit_nr
-      CHARACTER(len=*), INTENT(IN)                       :: label
+      CHARACTER(LEN=*), INTENT(IN)                       :: label
 
       REAL(KIND=dp), PARAMETER                           :: grow_factor = 2.0_dp, &
                                                             shrink_factor = 0.5_dp
@@ -602,7 +602,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: step_size
       LOGICAL, INTENT(OUT)                               :: is_done
       INTEGER, INTENT(IN)                                :: unit_nr
-      CHARACTER(len=*), INTENT(IN)                       :: label
+      CHARACTER(LEN=*), INTENT(IN)                       :: label
 
       REAL(KIND=dp), PARAMETER :: eps_phi = 1.0E-10_dp, phi = (1.0_dp + SQRT(5.0_dp))/2.0_dp, &
          step_size_thre = 1.0E-10_dp

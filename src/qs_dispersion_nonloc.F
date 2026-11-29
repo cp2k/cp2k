@@ -62,7 +62,7 @@ MODULE qs_dispersion_nonloc
    REAL(KIND=dp), PARAMETER :: epsr = 1.e-12_dp
    INTEGER, DIMENSION(3, 3), PARAMETER :: nd = RESHAPE([1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3])
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_nonloc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_nonloc'
 
    PUBLIC :: qs_dispersion_nonloc_init, calculate_vxc_nlvdw
    PUBLIC :: qs_fxc_nlvdw_fdiff, qs_fxc_nlvdw_apply
@@ -81,7 +81,7 @@ CONTAINS
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_dispersion_nonloc_init'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_dispersion_nonloc_init'
 
       CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER                                            :: funit, handle, ipair, itable, nqs, &
@@ -360,7 +360,7 @@ CONTAINS
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho0_r, rho1_r, fxc_rho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_fxc_nlvdw_apply'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_fxc_nlvdw_apply'
 
       INTEGER                                            :: handle, ispin, nspins, nsteps, order, vdw
       LOGICAL                                            :: vdW_nl
@@ -435,7 +435,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: epsrho
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_fxc_nlvdw_fdiff'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_fxc_nlvdw_fdiff'
 
       INTEGER                                            :: handle, ispin, istep, np, nspins, nstep
       REAL(KIND=dp)                                      :: beta, edisp, oeps1
@@ -882,16 +882,16 @@ CONTAINS
    SUBROUTINE get_potential(q0, dq0_drho, dq0_dgradrho, total_rho, q_low_grid, u_contract, potential, h_prefactor, &
                             dispersion_env, drho, dvol, virial)
 
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: q0, dq0_drho, dq0_dgradrho, total_rho
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: q0, dq0_drho, dq0_dgradrho, total_rho
       INTEGER, DIMENSION(:), INTENT(IN)                  :: q_low_grid
-      REAL(dp), DIMENSION(:, :), INTENT(in)              :: u_contract
-      REAL(dp), DIMENSION(:), INTENT(out)                :: potential, h_prefactor
+      REAL(dp), DIMENSION(:, :), INTENT(IN)              :: u_contract
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: potential, h_prefactor
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
-      REAL(dp), DIMENSION(:, :), INTENT(in), OPTIONAL    :: drho
+      REAL(dp), DIMENSION(:, :), INTENT(IN), OPTIONAL    :: drho
       REAL(dp), INTENT(IN), OPTIONAL                     :: dvol
       TYPE(virial_type), OPTIONAL, POINTER               :: virial
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_potential'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_potential'
 
       INTEGER                                            :: handle, i_grid, l, m, nl_type, nqs, &
                                                             q_hi, q_low
@@ -1002,9 +1002,9 @@ CONTAINS
 !>     Created:  MTucker, Aug 2016
 ! **************************************************************************************************
    ELEMENTAL SUBROUTINE calculate_exponent(hi, alpha, exponent)
-      INTEGER, INTENT(in)                                :: hi
-      REAL(dp), INTENT(in)                               :: alpha
-      REAL(dp), INTENT(out)                              :: exponent
+      INTEGER, INTENT(IN)                                :: hi
+      REAL(dp), INTENT(IN)                               :: alpha
+      REAL(dp), INTENT(OUT)                              :: exponent
 
       INTEGER                                            :: i
       REAL(dp)                                           :: multiplier
@@ -1029,9 +1029,9 @@ CONTAINS
 !>     Created:  MTucker, Aug 2016
 ! **************************************************************************************************
    ELEMENTAL SUBROUTINE calculate_exponent_derivative(hi, alpha, exponent, derivative)
-      INTEGER, INTENT(in)                                :: hi
-      REAL(dp), INTENT(in)                               :: alpha
-      REAL(dp), INTENT(out)                              :: exponent, derivative
+      INTEGER, INTENT(IN)                                :: hi
+      REAL(dp), INTENT(IN)                               :: alpha
+      REAL(dp), INTENT(OUT)                              :: exponent, derivative
 
       INTEGER                                            :: i
       REAL(dp)                                           :: multiplier
@@ -1534,8 +1534,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE initialize_spline_interpolation(x, d2y_dx2)
 
-      REAL(dp), INTENT(in)                               :: x(:)
-      REAL(dp), INTENT(inout)                            :: d2y_dx2(:, :)
+      REAL(dp), INTENT(IN)                               :: x(:)
+      REAL(dp), INTENT(INOUT)                            :: d2y_dx2(:, :)
 
       INTEGER                                            :: index, Nx, P_i
       REAL(dp)                                           :: temp1, temp2

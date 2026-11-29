@@ -49,7 +49,7 @@ MODULE smeagol_matrix_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_matrix_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_matrix_utils'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
    INTEGER, PARAMETER, PRIVATE          :: neighbor_list_iatom_index = 1
@@ -63,7 +63,8 @@ MODULE smeagol_matrix_utils
    PUBLIC :: siesta_struct_create, siesta_struct_release
    PUBLIC :: convert_dbcsr_to_distributed_siesta, convert_distributed_siesta_to_dbcsr
 
-   PRIVATE :: get_negf_cell_ijk, index_in_canonical_enumeration, number_from_canonical_enumeration, pbc_0_1
+PRIVATE :: get_negf_cell_ijk, index_in_canonical_enumeration, number_from_canonical_enumeration, &
+           pbc_0_1
    PRIVATE :: get_number_of_mpi_sendrecv_requests, assign_nonzero_elements_to_requests
 
    !> number of DBCSR matrix elements to receive from a given rank
@@ -73,8 +74,8 @@ MODULE smeagol_matrix_utils
    INTEGER, PARAMETER, PRIVATE          :: nelements_dbcsr_dim2 = nelements_dbcsr_send
 
    ! 128 MiB (to limit memory usage for matrix redistribution)
-   INTEGER(kind=int_8), PARAMETER, PRIVATE :: max_mpi_packet_size_bytes = 134217728
-   INTEGER(kind=int_8), PARAMETER, PRIVATE :: max_mpi_packet_size_dp = max_mpi_packet_size_bytes/INT(dp_size, kind=int_8)
+   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: max_mpi_packet_size_bytes = 134217728
+   INTEGER(KIND=int_8), PARAMETER, PRIVATE :: max_mpi_packet_size_dp = max_mpi_packet_size_bytes/INT(dp_size, KIND=int_8)
 
    ! a portable way to determine the upper bound for tag value is to call
    ! MPI_COMM_GET_ATTR(comm, MPI_TAG_UB, max_mpi_rank, flag, ierror).
@@ -115,10 +116,10 @@ MODULE smeagol_matrix_utils
 
       !> number of DBCSR non-zero matrix elements that should be received/sent from each MPI rank
       !> (0:num_pe-1, 1:nelements_dbcsr_dim2)
-      INTEGER(kind=int_8), ALLOCATABLE, DIMENSION(:, :)   :: nelements_per_proc
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:, :)   :: nelements_per_proc
 
       !> number of non-zero matrix elements local to this MPI rank.
-      INTEGER(kind=int_8)                                :: n_nonzero_elements = 0_int_8
+      INTEGER(KIND=int_8)                                :: n_nonzero_elements = 0_int_8
       INTEGER                                            :: nrows = 0, ncols = 0
       !> Number of non-zero matrix elements (columns) on each row
       !> n_nonzero_cols(1:nrows); same as 'numh' in SMEAGOL code.
@@ -134,13 +135,13 @@ MODULE smeagol_matrix_utils
       !> index of the non-zero matrix element in a communication buffer for each rank
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: packed_index
       !> R_atom_row - R_atom_col
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)         :: xij
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)         :: xij
       !> equivalent atomic orbitals
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: indxuo
       !> atomic index on which the orbital is centred
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: iaorb
       !> coordinates of all atoms in the supercell
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)         :: xa
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)         :: xa
    END TYPE siesta_distrib_csc_struct_type
 
 CONTAINS
@@ -162,29 +163,29 @@ CONTAINS
    SUBROUTINE siesta_struct_create(siesta_struct, matrix_dbcsr_kp, subsys, cell_to_index, &
                                    sab_nl, para_env, max_ij_cell_image, do_merge, gather_root)
       TYPE(siesta_distrib_csc_struct_type), &
-         INTENT(inout)                                   :: siesta_struct
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_dbcsr_kp
+         INTENT(INOUT)                                   :: siesta_struct
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_dbcsr_kp
       TYPE(qs_subsys_type), POINTER                      :: subsys
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      INTEGER, DIMENSION(2), INTENT(inout)               :: max_ij_cell_image
-      LOGICAL, INTENT(in)                                :: do_merge
-      INTEGER, INTENT(in)                                :: gather_root
+      INTEGER, DIMENSION(2), INTENT(INOUT)               :: max_ij_cell_image
+      LOGICAL, INTENT(IN)                                :: do_merge
+      INTEGER, INTENT(IN)                                :: gather_root
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'siesta_struct_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'siesta_struct_create'
 
-      CHARACTER(len=20)                                  :: str_nelem, str_nelem_max
+      CHARACTER(LEN=20)                                  :: str_nelem, str_nelem_max
       INTEGER :: handle, iatom, icol, icol_blk, icol_local, image, image_j, image_k, irow, &
          irow_local, natoms, ncells_siesta_total, ncols_blk, ncols_total, nrows_local, &
          nrows_total, offset
-      INTEGER(kind=int_8)                                :: n_nonzero_elements_local
+      INTEGER(KIND=int_8)                                :: n_nonzero_elements_local
       INTEGER, DIMENSION(3)                              :: max_ijk_cell_image, ncells_siesta
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_offset, col_blk_size
       LOGICAL                                            :: do_distribute, is_root_rank
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: particle_coords
-      REAL(kind=dp), DIMENSION(3)                        :: real_cell_shift, scaled_cell_shift
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: particle_coords
+      REAL(KIND=dp), DIMENSION(3)                        :: real_cell_shift, scaled_cell_shift
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
@@ -245,7 +246,7 @@ CONTAINS
 
       ! as SMEAGOL uses 32-bits integers, the number of non-zero matrix elements is limited by 2^31 per MPI rank.
       ! Abort CP2K if we are about to exceed this limit.
-      IF (n_nonzero_elements_local > INT(HUGE(0), kind=int_8)) THEN
+      IF (n_nonzero_elements_local > INT(HUGE(0), KIND=int_8)) THEN
          WRITE (str_nelem, '(I0)') n_nonzero_elements_local
          WRITE (str_nelem_max, '(I0)') HUGE(0)
          CALL cp_abort(__LOCATION__, &
@@ -330,11 +331,11 @@ CONTAINS
       ALLOCATE (siesta_struct%xa(3, natoms*ncells_siesta_total))
       DO image_k = 1, ncells_siesta(3)
          !icell_siesta(3) = image_k
-         scaled_cell_shift(3) = REAL(number_from_canonical_enumeration(image_k), kind=dp) ! SIESTA -> actual cell index
+         scaled_cell_shift(3) = REAL(number_from_canonical_enumeration(image_k), KIND=dp) ! SIESTA -> actual cell index
          DO image_j = 1, ncells_siesta(2)
-            scaled_cell_shift(2) = REAL(number_from_canonical_enumeration(image_j), kind=dp)
+            scaled_cell_shift(2) = REAL(number_from_canonical_enumeration(image_j), KIND=dp)
             DO image = 1, ncells_siesta(1)
-               scaled_cell_shift(1) = REAL(number_from_canonical_enumeration(image), kind=dp)
+               scaled_cell_shift(1) = REAL(number_from_canonical_enumeration(image), KIND=dp)
                CALL scaled_to_real(real_cell_shift, scaled_cell_shift, cell)
                offset = (((image_k - 1)*ncells_siesta(2) + image_j - 1)*ncells_siesta(1) + image - 1)*natoms
                DO iatom = 1, natoms
@@ -379,9 +380,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE siesta_struct_release(siesta_struct)
       TYPE(siesta_distrib_csc_struct_type), &
-         INTENT(inout)                                   :: siesta_struct
+         INTENT(INOUT)                                   :: siesta_struct
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'siesta_struct_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'siesta_struct_release'
 
       INTEGER                                            :: handle
 
@@ -420,22 +421,22 @@ CONTAINS
 !> \param para_env           MPI parallel environment
 ! **************************************************************************************************
    SUBROUTINE convert_dbcsr_to_distributed_siesta(matrix_siesta, matrix_dbcsr_kp, siesta_struct, para_env)
-      REAL(kind=dp), DIMENSION(:), INTENT(out)           :: matrix_siesta
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_dbcsr_kp
-      TYPE(siesta_distrib_csc_struct_type), INTENT(in)   :: siesta_struct
-      TYPE(mp_para_env_type), INTENT(in), POINTER        :: para_env
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: matrix_siesta
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_dbcsr_kp
+      TYPE(siesta_distrib_csc_struct_type), INTENT(IN)   :: siesta_struct
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'convert_dbcsr_to_distributed_siesta'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'convert_dbcsr_to_distributed_siesta'
 
       INTEGER :: first_col_minus_one, first_row_minus_one, handle, icol_blk, icol_local, &
          image_dbcsr, image_ind, image_ind_offset, image_siesta, image_siesta_transp, inode, &
          inode_proc, iproc, irequest, irow_blk, irow_local, irow_proc, mepos, n_image_ind, &
          ncols_blk, ncols_local, nnodes_proc, node_offset, nprocs, nrequests_recv, &
          nrequests_total, nrows_blk, nrows_local
-      INTEGER(kind=int_8)                                :: n_nonzero_elements_dbcsr, &
+      INTEGER(KIND=int_8)                                :: n_nonzero_elements_dbcsr, &
                                                             n_nonzero_elements_siesta, &
                                                             offset_recv_mepos, offset_send_mepos
-      INTEGER(kind=int_8), ALLOCATABLE, DIMENSION(:)     :: n_packed_elements_per_proc, &
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: n_packed_elements_per_proc, &
                                                             nelements_per_request, &
                                                             offset_per_proc, offset_per_request
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: next_nonzero_element_offset, peer_rank, &
@@ -444,9 +445,9 @@ CONTAINS
                                                             row_blk_offset, row_blk_size
       LOGICAL                                            :: do_distribute, found, is_root_rank, &
                                                             symmetric
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: recv_buffer, reorder_recv_buffer, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_buffer, reorder_recv_buffer, &
                                                             send_buffer
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: sm_block, sm_block_merged
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sm_block, sm_block_merged
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: requests
 
       CALL timeset(routineN, handle)
@@ -803,21 +804,21 @@ CONTAINS
 !> \param para_env           MPI parallel environment
 ! **************************************************************************************************
    SUBROUTINE convert_distributed_siesta_to_dbcsr(matrix_dbcsr_kp, matrix_siesta, siesta_struct, para_env)
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_dbcsr_kp
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: matrix_siesta
-      TYPE(siesta_distrib_csc_struct_type), INTENT(in)   :: siesta_struct
-      TYPE(mp_para_env_type), INTENT(in), POINTER        :: para_env
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_dbcsr_kp
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: matrix_siesta
+      TYPE(siesta_distrib_csc_struct_type), INTENT(IN)   :: siesta_struct
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'convert_distributed_siesta_to_dbcsr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'convert_distributed_siesta_to_dbcsr'
 
       INTEGER :: first_col_minus_one, first_row_minus_one, handle, icol_blk, icol_local, &
          image_dbcsr, image_siesta, image_siesta_transp, inode, inode_proc, iproc, irequest, &
          irow_blk, irow_local, irow_proc, mepos, n_image_ind, ncols_blk, ncols_local, nnodes_proc, &
          node_offset, nprocs, nrequests_recv, nrequests_total, nrows_blk, nrows_local
-      INTEGER(kind=int_8)                                :: n_nonzero_elements_dbcsr, &
+      INTEGER(KIND=int_8)                                :: n_nonzero_elements_dbcsr, &
                                                             n_nonzero_elements_siesta, &
                                                             offset_recv_mepos, offset_send_mepos
-      INTEGER(kind=int_8), ALLOCATABLE, DIMENSION(:)     :: n_packed_elements_per_proc, &
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: n_packed_elements_per_proc, &
                                                             nelements_per_request, &
                                                             offset_per_proc, offset_per_request
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: next_nonzero_element_offset, peer_rank, &
@@ -826,9 +827,9 @@ CONTAINS
                                                             row_blk_offset, row_blk_size
       LOGICAL                                            :: do_distribute, found, is_root_rank, &
                                                             symmetric
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: recv_buffer, reorder_send_buffer, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_buffer, reorder_send_buffer, &
                                                             send_buffer
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: sm_block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sm_block
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: requests
 
       CALL timeset(routineN, handle)
@@ -1139,22 +1140,22 @@ CONTAINS
 !> \param cell                      simulation unit cell [in]
 ! **************************************************************************************************
    SUBROUTINE get_nnodes_local(nnodes_local, max_ijk_cell_image_local, max_ijk_cell_image, sab_nl, para_env, particle_coords, cell)
-      INTEGER, INTENT(out)                               :: nnodes_local
-      INTEGER, DIMENSION(3), INTENT(out)                 :: max_ijk_cell_image_local
-      INTEGER, DIMENSION(3), INTENT(inout)               :: max_ijk_cell_image
+      INTEGER, INTENT(OUT)                               :: nnodes_local
+      INTEGER, DIMENSION(3), INTENT(OUT)                 :: max_ijk_cell_image_local
+      INTEGER, DIMENSION(3), INTENT(INOUT)               :: max_ijk_cell_image
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         INTENT(in), POINTER                             :: sab_nl
-      TYPE(mp_para_env_type), INTENT(in), POINTER        :: para_env
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
-         INTENT(in)                                      :: particle_coords
-      TYPE(cell_type), INTENT(in), POINTER               :: cell
+         INTENT(IN), POINTER                             :: sab_nl
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(IN)                                      :: particle_coords
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_nnodes_local'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_nnodes_local'
 
       INTEGER                                            :: handle, iatom, icoord, jatom
       INTEGER, DIMENSION(3)                              :: cell_ijk, max_ijk_cell_image_tmp
       LOGICAL                                            :: update_ncells
-      REAL(kind=dp), DIMENSION(3)                        :: r_ij
+      REAL(KIND=dp), DIMENSION(3)                        :: r_ij
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
 
@@ -1217,29 +1218,29 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_nl_nodes_local(nl_local, max_ijk_cell_image_local, max_ijk_cell_image, sab_nl, particle_coords, &
                                  cell, cell_to_index, do_merge, node_merged_indices, k_cells)
-      INTEGER, DIMENSION(:, :), INTENT(out)              :: nl_local
-      INTEGER, DIMENSION(3), INTENT(in)                  :: max_ijk_cell_image_local, &
+      INTEGER, DIMENSION(:, :), INTENT(OUT)              :: nl_local
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: max_ijk_cell_image_local, &
                                                             max_ijk_cell_image
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         INTENT(in), POINTER                             :: sab_nl
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
-         INTENT(in)                                      :: particle_coords
-      TYPE(cell_type), INTENT(in), POINTER               :: cell
-      INTEGER, DIMENSION(:, :, :), INTENT(in), POINTER   :: cell_to_index
-      LOGICAL, INTENT(in)                                :: do_merge
-      INTEGER(kind=int_8), DIMENSION(:), INTENT(out)     :: node_merged_indices
-      INTEGER, DIMENSION(:), INTENT(out)                 :: k_cells
+         INTENT(IN), POINTER                             :: sab_nl
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(IN)                                      :: particle_coords
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
+      INTEGER, DIMENSION(:, :, :), INTENT(IN), POINTER   :: cell_to_index
+      LOGICAL, INTENT(IN)                                :: do_merge
+      INTEGER(KIND=int_8), DIMENSION(:), INTENT(OUT)     :: node_merged_indices
+      INTEGER, DIMENSION(:), INTENT(OUT)                 :: k_cells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_nl_nodes_local'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_nl_nodes_local'
 
       INTEGER                                            :: handle, iatom, icol_blk, image, inode, &
                                                             irow_blk, jatom, natoms
-      INTEGER(kind=8), DIMENSION(2)                      :: ncells_siesta_local
+      INTEGER(KIND=8), DIMENSION(2)                      :: ncells_siesta_local
       INTEGER, DIMENSION(2)                              :: ncells_siesta
       INTEGER, DIMENSION(3)                              :: cell_ijk_abs, cell_ijk_dbcsr, &
                                                             cell_ijk_siesta
       LOGICAL                                            :: do_symmetric
-      REAL(kind=dp), DIMENSION(3)                        :: r_ij
+      REAL(KIND=dp), DIMENSION(3)                        :: r_ij
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
 
@@ -1249,7 +1250,7 @@ CONTAINS
       CALL get_neighbor_list_set_p(neighbor_list_sets=sab_nl, symmetric=do_symmetric)
       ncells_siesta(1:2) = 2*max_ijk_cell_image(1:2) + 1
 
-      ncells_siesta_local(1:2) = INT(2*max_ijk_cell_image_local(1:2) + 1, kind=int_8)
+      ncells_siesta_local(1:2) = INT(2*max_ijk_cell_image_local(1:2) + 1, KIND=int_8)
 
       inode = 0
       CALL neighbor_list_iterator_create(nl_iterator, sab_nl)
@@ -1282,12 +1283,12 @@ CONTAINS
 
             IF (do_merge) THEN
                node_merged_indices(inode) = (((cell_ijk_siesta(2) - 1)*ncells_siesta_local(1) + cell_ijk_siesta(1) - 1)* &
-                                     INT(natoms, kind=int_8) + icol_blk - 1)*INT(natoms, kind=int_8) + INT(irow_blk - 1, kind=int_8)
+                                     INT(natoms, KIND=int_8) + icol_blk - 1)*INT(natoms, KIND=int_8) + INT(irow_blk - 1, KIND=int_8)
                image = cell_ijk_siesta(1) + ncells_siesta(1)*(cell_ijk_siesta(2) - 1)
             ELSE
                node_merged_indices(inode) = ((((cell_ijk_siesta(3) - 1)*ncells_siesta_local(2) + &
                                                cell_ijk_siesta(2) - 1)*ncells_siesta_local(1) + cell_ijk_siesta(1) - 1)* &
-                                     INT(natoms, kind=int_8) + icol_blk - 1)*INT(natoms, kind=int_8) + INT(irow_blk - 1, kind=int_8)
+                                     INT(natoms, KIND=int_8) + icol_blk - 1)*INT(natoms, KIND=int_8) + INT(irow_blk - 1, KIND=int_8)
                image = cell_ijk_siesta(1) + ncells_siesta(1)*(cell_ijk_siesta(2) - 1 + ncells_siesta(2)*(cell_ijk_siesta(3) - 1))
             END IF
             k_cells(inode) = cell_ijk_siesta(3)
@@ -1331,26 +1332,26 @@ CONTAINS
                                        nnodes_per_proc, max_ijk_cell_image, sab_nl, para_env, particle_coords, &
                                        cell, cell_to_index, do_merge)
       INTEGER, ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(inout)                                   :: repl_nl
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(inout)  :: n_dbcsr_cell_images_to_merge, &
+         INTENT(INOUT)                                   :: repl_nl
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(INOUT)  :: n_dbcsr_cell_images_to_merge, &
                                                             dbcsr_cell_image_to_merge
-      INTEGER, DIMENSION(0:), INTENT(out)                :: nnodes_per_proc
-      INTEGER, DIMENSION(3), INTENT(inout)               :: max_ijk_cell_image
+      INTEGER, DIMENSION(0:), INTENT(OUT)                :: nnodes_per_proc
+      INTEGER, DIMENSION(3), INTENT(INOUT)               :: max_ijk_cell_image
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         INTENT(in), POINTER                             :: sab_nl
-      TYPE(mp_para_env_type), INTENT(in), POINTER        :: para_env
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
-         INTENT(in)                                      :: particle_coords
-      TYPE(cell_type), INTENT(in), POINTER               :: cell
-      INTEGER, DIMENSION(:, :, :), INTENT(in), POINTER   :: cell_to_index
-      LOGICAL, INTENT(in)                                :: do_merge
+         INTENT(IN), POINTER                             :: sab_nl
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(IN)                                      :: particle_coords
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
+      INTEGER, DIMENSION(:, :, :), INTENT(IN), POINTER   :: cell_to_index
+      LOGICAL, INTENT(IN)                                :: do_merge
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'replicate_neighbour_list'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'replicate_neighbour_list'
 
       INTEGER                                            :: handle, inode, iproc, kcell_closest, &
                                                             nnodes_local, nnodes_merged, &
                                                             nnodes_repl, offset_inode
-      INTEGER(kind=int_8), ALLOCATABLE, DIMENSION(:)     :: node_merged_indices
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: node_merged_indices
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inodes_orig, k_cells
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: nl_local
       INTEGER, DIMENSION(3)                              :: max_ijk_cell_image_local
@@ -1458,15 +1459,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE count_remote_dbcsr_elements(nelements_per_proc, nnodes_per_proc, nl_repl, matrix_dbcsr_kp, &
                                           symmetric, para_env, gather_root)
-      INTEGER(kind=int_8), DIMENSION(0:, :), INTENT(out) :: nelements_per_proc
-      INTEGER, DIMENSION(0:), INTENT(in)                 :: nnodes_per_proc
-      INTEGER, DIMENSION(:, :), INTENT(in)               :: nl_repl
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_dbcsr_kp
-      LOGICAL, INTENT(in)                                :: symmetric
-      TYPE(mp_para_env_type), INTENT(in), POINTER        :: para_env
-      INTEGER, INTENT(in)                                :: gather_root
+      INTEGER(KIND=int_8), DIMENSION(0:, :), INTENT(OUT) :: nelements_per_proc
+      INTEGER, DIMENSION(0:), INTENT(IN)                 :: nnodes_per_proc
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: nl_repl
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_dbcsr_kp
+      LOGICAL, INTENT(IN)                                :: symmetric
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      INTEGER, INTENT(IN)                                :: gather_root
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'count_remote_dbcsr_elements'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'count_remote_dbcsr_elements'
 
       INTEGER :: first_row_minus_one, handle, icol_blk, image, image_transp, inode, inode_proc, &
          iproc, iproc_orb, irow_blk, irow_local, mepos, ncols_blk, ncols_local, nnodes_proc, &
@@ -1575,15 +1576,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_nonzero_element_indices(n_nonzero_cols, row_offset, col_index, packed_index, &
                                           nl_repl, matrix_dbcsr_kp, symmetric, para_env, gather_root)
-      INTEGER, DIMENSION(:), INTENT(out)                 :: n_nonzero_cols, row_offset, col_index, &
+      INTEGER, DIMENSION(:), INTENT(OUT)                 :: n_nonzero_cols, row_offset, col_index, &
                                                             packed_index
-      INTEGER, DIMENSION(:, :), INTENT(in)               :: nl_repl
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_dbcsr_kp
-      LOGICAL, INTENT(in)                                :: symmetric
-      TYPE(mp_para_env_type), INTENT(in), POINTER        :: para_env
-      INTEGER, INTENT(in)                                :: gather_root
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: nl_repl
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_dbcsr_kp
+      LOGICAL, INTENT(IN)                                :: symmetric
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      INTEGER, INTENT(IN)                                :: gather_root
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_nonzero_element_indices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_nonzero_element_indices'
 
       INTEGER :: first_col_minus_one, first_row_minus_one, handle, icol_blk, icol_local, &
          icol_offset, image, image_transp, inode, irow_blk, irow_local, irow_proc, mepos, &
@@ -1764,11 +1765,11 @@ CONTAINS
 !> \param cell          unit cell
 ! **************************************************************************************************
    SUBROUTINE get_negf_cell_ijk(cell_ijk, r_ij, r_i, r_j, cell)
-      INTEGER, DIMENSION(3), INTENT(out)                 :: cell_ijk
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: r_ij, r_i, r_j
-      TYPE(cell_type), INTENT(in), POINTER               :: cell
+      INTEGER, DIMENSION(3), INTENT(OUT)                 :: cell_ijk
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: r_ij, r_i, r_j
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
 
-      REAL(kind=dp), DIMENSION(3)                        :: coords_scaled, r
+      REAL(KIND=dp), DIMENSION(3)                        :: coords_scaled, r
 
       r(:) = r_ij(:) + r_i(:) - r_j(:)
       CALL real_to_scaled(coords_scaled, r, cell)
@@ -1785,7 +1786,7 @@ CONTAINS
 !>       into its corresponding SIESTA's index.
 ! **************************************************************************************************
    ELEMENTAL FUNCTION index_in_canonical_enumeration(inum) RESULT(ind)
-      INTEGER, INTENT(in)                                :: inum
+      INTEGER, INTENT(IN)                                :: inum
       INTEGER                                            :: ind
 
       INTEGER                                            :: inum_abs, is_non_positive
@@ -1810,7 +1811,7 @@ CONTAINS
 !>       into the corresponding absolute index.
 ! **************************************************************************************************
    ELEMENTAL FUNCTION number_from_canonical_enumeration(ind) RESULT(inum)
-      INTEGER, INTENT(in)                                :: ind
+      INTEGER, INTENT(IN)                                :: ind
       INTEGER                                            :: inum
 
       ! ind < 1 is invalid
@@ -1829,9 +1830,9 @@ CONTAINS
 !> \param cell    simulation unit cell [in]
 ! **************************************************************************************************
    PURE SUBROUTINE pbc_0_1(r_pbc, r, cell)
-      REAL(KIND=dp), DIMENSION(3), INTENT(out)           :: r_pbc
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: r
-      TYPE(cell_type), INTENT(in), POINTER               :: cell
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: r_pbc
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: r
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
 
       REAL(KIND=dp), DIMENSION(3)                        :: s
 
@@ -1862,9 +1863,9 @@ CONTAINS
 !> \return number of MPI requests
 ! **************************************************************************************************
    PURE FUNCTION get_number_of_mpi_sendrecv_requests(mepos, nelements_per_proc, max_nelements_per_packet) RESULT(nrequests)
-      INTEGER, INTENT(in)                                :: mepos
-      INTEGER(kind=int_8), DIMENSION(0:), INTENT(in)     :: nelements_per_proc
-      INTEGER(kind=int_8), INTENT(in)                    :: max_nelements_per_packet
+      INTEGER, INTENT(IN)                                :: mepos
+      INTEGER(KIND=int_8), DIMENSION(0:), INTENT(IN)     :: nelements_per_proc
+      INTEGER(KIND=int_8), INTENT(IN)                    :: max_nelements_per_packet
       INTEGER                                            :: nrequests
 
       INTEGER                                            :: iproc
@@ -1893,15 +1894,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE assign_nonzero_elements_to_requests(element_offset, nelements_per_request, peer_rank, tag, &
                                                   mepos, nelements_per_proc, max_nelements_per_packet)
-      INTEGER(kind=int_8), DIMENSION(:), INTENT(out)     :: element_offset, nelements_per_request
-      INTEGER, DIMENSION(:), INTENT(out)                 :: peer_rank, tag
-      INTEGER, INTENT(in)                                :: mepos
-      INTEGER(kind=int_8), DIMENSION(0:), INTENT(in)     :: nelements_per_proc
-      INTEGER(kind=int_8), INTENT(in)                    :: max_nelements_per_packet
+      INTEGER(KIND=int_8), DIMENSION(:), INTENT(OUT)     :: element_offset, nelements_per_request
+      INTEGER, DIMENSION(:), INTENT(OUT)                 :: peer_rank, tag
+      INTEGER, INTENT(IN)                                :: mepos
+      INTEGER(KIND=int_8), DIMENSION(0:), INTENT(IN)     :: nelements_per_proc
+      INTEGER(KIND=int_8), INTENT(IN)                    :: max_nelements_per_packet
 
       INTEGER                                            :: iproc, irequest, nrequests, &
                                                             request_offset
-      INTEGER(kind=int_8)                                :: element_offset_tmp, nelements
+      INTEGER(KIND=int_8)                                :: element_offset_tmp, nelements
 
       request_offset = 0
       element_offset_tmp = 0

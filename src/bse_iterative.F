@@ -54,7 +54,7 @@ MODULE bse_iterative
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_iterative'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_iterative'
 
    PUBLIC :: solve_bse_iteratively
 

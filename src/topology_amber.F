@@ -47,7 +47,7 @@ MODULE topology_amber
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_amber'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_amber'
    REAL(KIND=dp), PARAMETER, PRIVATE    :: amber_conv_factor = 20.4550_dp, &
                                            amber_conv_charge = 18.2223_dp
    INTEGER, PARAMETER, PRIVATE          :: buffer_size = 1
@@ -102,7 +102,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_coordinate_crd'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_coordinate_crd'
 
       CHARACTER(LEN=default_string_length)               :: string
       INTEGER                                            :: handle, iw, j, natom
@@ -289,7 +289,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_connectivity_amber'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_connectivity_amber'
 
       INTEGER                                            :: handle, iw
       TYPE(atom_info_type), POINTER                      :: atom_info
@@ -377,7 +377,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: particle_set
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rdparm_amber_8'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rdparm_amber_8'
 
       CHARACTER(LEN=default_string_length)               :: input_format, section
       CHARACTER(LEN=default_string_length), &
@@ -989,7 +989,7 @@ CONTAINS
       INTEGER, INTENT(INOUT)                             :: istart
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: charges
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'conform_atom_type_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'conform_atom_type_low'
 
       INTEGER                                            :: counter, gind, handle, iend, ind, isize, &
                                                             j, k, kend, kstart
@@ -1063,7 +1063,7 @@ CONTAINS
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), INTENT(IN)                        :: raw_isymbl
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'resolve_atom_type_collisions'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'resolve_atom_type_collisions'
 
       CHARACTER(LEN=default_string_length)               :: base_name, candidate, suffix
       CHARACTER(LEN=default_string_length), &
@@ -1554,7 +1554,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: ib, jb, icb
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: rk, req
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'post_process_bonds_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'post_process_bonds_info'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b
       CHARACTER(LEN=default_string_length), &
@@ -1642,7 +1642,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: it, jt, kt, ict
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: tk, teq
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'post_process_bends_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'post_process_bends_info'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b, name_atm_c
       CHARACTER(LEN=default_string_length), &
@@ -1745,7 +1745,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: ip, jp, kp, lp, icp
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: pk, pn, phase
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'post_process_torsions_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'post_process_torsions_info'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b, name_atm_c, &
                                                             name_atm_d
@@ -1868,7 +1868,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: cn1, cn2
       INTEGER, INTENT(IN)                                :: natom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'post_process_LJ_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'post_process_LJ_info'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a
       CHARACTER(LEN=default_string_length), &

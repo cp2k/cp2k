@@ -36,7 +36,7 @@ MODULE gw_ri_rs_small_cell_full_kp
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp'
 
    PUBLIC :: gw_calc_ri_rs_small_cell_full_kp
 

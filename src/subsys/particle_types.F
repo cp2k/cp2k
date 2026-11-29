@@ -28,7 +28,7 @@ MODULE particle_types
 
    ! Global parameters (in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'particle_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'particle_types'
 
    ! Data types
 ! **************************************************************************************************
@@ -106,12 +106,11 @@ CONTAINS
    SUBROUTINE update_particle_set(particle_set, int_group, pos, vel, for, add)
 
       TYPE(particle_type), INTENT(INOUT)                 :: particle_set(:)
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: int_group
+      CLASS(mp_comm_type), INTENT(IN)                    :: int_group
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: pos(:, :), vel(:, :), for(:, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: add
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_particle_set'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'update_particle_set'
 
       INTEGER                                            :: handle, iparticle, nparticle
       LOGICAL                                            :: my_add, update_for, update_pos, &

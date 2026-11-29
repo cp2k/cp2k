@@ -21,7 +21,7 @@ MODULE cp_dlaf_utils_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dlaf_utils_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dlaf_utils_api'
 
    PUBLIC :: cp_dlaf_initialize, cp_dlaf_finalize
    PUBLIC :: cp_dlaf_create_grid, cp_dlaf_free_grid, cp_dlaf_free_all_grids
@@ -35,7 +35,7 @@ CONTAINS
 !> \author Mathieu Taillefumier
 ! **************************************************************************************************
    SUBROUTINE cp_dlaf_initialize()
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_dlaf_initialize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dlaf_initialize'
 
       INTEGER                                            :: handle
 
@@ -53,7 +53,7 @@ CONTAINS
 !> \author Mathieu Taillefumier
 ! **************************************************************************************************
    SUBROUTINE cp_dlaf_finalize()
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_dlaf_finalize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dlaf_finalize'
 
       INTEGER                                            :: handle
 
@@ -74,7 +74,7 @@ CONTAINS
    SUBROUTINE cp_dlaf_create_grid(blacs_context)
       INTEGER, INTENT(IN)                                :: blacs_context
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_dlaf_create_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dlaf_create_grid'
 
       INTEGER                                            :: handle
 
@@ -98,7 +98,7 @@ CONTAINS
    SUBROUTINE cp_dlaf_free_grid(blacs_context)
       INTEGER, INTENT(IN)                                :: blacs_context
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_dlaf_free_grid'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dlaf_free_grid'
 
       INTEGER                                            :: handle
 
@@ -117,7 +117,7 @@ CONTAINS
 !> \author Rocco Meli
 ! **************************************************************************************************
    SUBROUTINE cp_dlaf_free_all_grids()
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_dlaf_free_all_grids'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dlaf_free_all_grids'
 
       INTEGER                                            :: handle
 

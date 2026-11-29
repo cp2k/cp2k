@@ -62,7 +62,7 @@ MODULE cell_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cell_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cell_methods'
 
    PUBLIC :: cell_create, &
              canonicalize_cell_matrix, &
@@ -758,11 +758,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_cell_cif(cif_file_name, cell, para_env)
 
-      CHARACTER(len=*)                                   :: cif_file_name
+      CHARACTER(LEN=*)                                   :: cif_file_name
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_cell_cif'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_cell_cif'
 
       INTEGER                                            :: handle
       INTEGER, DIMENSION(3)                              :: periodic
@@ -900,11 +900,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_cell_xyz(xyz_file_name, cell, para_env)
 
-      CHARACTER(len=*)                                   :: xyz_file_name
+      CHARACTER(LEN=*)                                   :: xyz_file_name
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_cell_xyz'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_cell_xyz'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: has_cell
@@ -1183,11 +1183,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_cell_pdb(pdb_file_name, cell, para_env)
 
-      CHARACTER(len=*)                                   :: pdb_file_name
+      CHARACTER(LEN=*)                                   :: pdb_file_name
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_cell_pdb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_cell_pdb'
 
       CHARACTER(LEN=default_string_length)               :: cryst
       INTEGER                                            :: handle, i, ios
@@ -1237,11 +1237,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_cell_cp2k(cp2k_file_name, cell, para_env)
 
-      CHARACTER(len=*)                                   :: cp2k_file_name
+      CHARACTER(LEN=*)                                   :: cp2k_file_name
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_cell_cp2k'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_cell_cp2k'
 
       INTEGER                                            :: handle, i, idum, j
       LOGICAL                                            :: my_end
@@ -1282,11 +1282,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_cell_xsc(xsc_file_name, cell, para_env)
 
-      CHARACTER(len=*)                                   :: xsc_file_name
+      CHARACTER(LEN=*)                                   :: xsc_file_name
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_cell_xsc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_cell_xsc'
 
       INTEGER                                            :: handle, i, idum, j
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat

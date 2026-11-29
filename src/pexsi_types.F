@@ -41,7 +41,7 @@ MODULE pexsi_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pexsi_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pexsi_types'
 
    LOGICAL, PARAMETER, PRIVATE          :: careful_mod = .FALSE.
 
@@ -120,14 +120,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE lib_pexsi_init(pexsi_env, mp_group, nspin)
       TYPE(lib_pexsi_env), INTENT(INOUT)                 :: pexsi_env
-
       CLASS(mp_comm_type), INTENT(IN)                    :: mp_group
       INTEGER, INTENT(IN)                                :: nspin
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'lib_pexsi_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'lib_pexsi_init'
 
-      INTEGER                                            :: handle, ispin, npSymbFact, &
-                                                            unit_nr
+      INTEGER                                            :: handle, ispin, npSymbFact, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
       logger => cp_get_default_logger()
@@ -202,7 +200,7 @@ CONTAINS
    SUBROUTINE lib_pexsi_finalize(pexsi_env)
       TYPE(lib_pexsi_env), INTENT(INOUT)                 :: pexsi_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'lib_pexsi_finalize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'lib_pexsi_finalize'
 
       INTEGER                                            :: handle, ispin
 
@@ -237,7 +235,7 @@ CONTAINS
       TYPE(dbcsr_p_type), INTENT(INOUT), OPTIONAL        :: matrix_w
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: kTS
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'convert_nspin_cp2k_pexsi'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'convert_nspin_cp2k_pexsi'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: scaling

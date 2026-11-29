@@ -26,51 +26,51 @@ MODULE spglib_f08
       FUNCTION spg_get_symmetry(rotation, translation, max_size, lattice, &
                                 position, types, num_atom, symprec) bind(c)
          import c_int, c_double
-         INTEGER(c_int), INTENT(inout) :: rotation(3, 3, *)
-         REAL(c_double), INTENT(inout) :: translation(3, *)
-         INTEGER(c_int), INTENT(in), value :: max_size
-         REAL(c_double), INTENT(in) :: lattice(3, 3), position(3, *)
-         INTEGER(c_int), INTENT(in) :: types(*)
-         INTEGER(c_int), INTENT(in), value :: num_atom
-         REAL(c_double), INTENT(in), value :: symprec
+         INTEGER(c_int), INTENT(INOUT) :: rotation(3, 3, *)
+         REAL(c_double), INTENT(INOUT) :: translation(3, *)
+         INTEGER(c_int), INTENT(IN), value :: max_size
+         REAL(c_double), INTENT(IN) :: lattice(3, 3), position(3, *)
+         INTEGER(c_int), INTENT(IN) :: types(*)
+         INTEGER(c_int), INTENT(IN), value :: num_atom
+         REAL(c_double), INTENT(IN), value :: symprec
          INTEGER(c_int) :: spg_get_symmetry
       END FUNCTION spg_get_symmetry
 
       FUNCTION spg_get_multiplicity(lattice, position, types, num_atom, symprec) bind(c)
          import c_int, c_double
-         REAL(c_double), INTENT(in) :: lattice(3, 3), position(3, *)
-         INTEGER(c_int), INTENT(in) :: types(*)
-         INTEGER(c_int), INTENT(in), value :: num_atom
-         REAL(c_double), INTENT(in), value :: symprec
+         REAL(c_double), INTENT(IN) :: lattice(3, 3), position(3, *)
+         INTEGER(c_int), INTENT(IN) :: types(*)
+         INTEGER(c_int), INTENT(IN), value :: num_atom
+         REAL(c_double), INTENT(IN), value :: symprec
          INTEGER(c_int) :: spg_get_multiplicity
       END FUNCTION spg_get_multiplicity
 
       FUNCTION spg_get_international(symbol, lattice, position, types, num_atom, symprec) bind(c)
          import c_char, c_int, c_double
-         CHARACTER(kind=c_char), INTENT(out) :: symbol(11)
-         REAL(c_double), INTENT(in) :: lattice(3, 3), position(3, *)
-         INTEGER(c_int), INTENT(in) :: types(*)
-         INTEGER(c_int), INTENT(in), value :: num_atom
-         REAL(c_double), INTENT(in), value :: symprec
+         CHARACTER(KIND=c_char), INTENT(OUT) :: symbol(11)
+         REAL(c_double), INTENT(IN) :: lattice(3, 3), position(3, *)
+         INTEGER(c_int), INTENT(IN) :: types(*)
+         INTEGER(c_int), INTENT(IN), value :: num_atom
+         REAL(c_double), INTENT(IN), value :: symprec
          INTEGER(c_int) :: spg_get_international ! the number corresponding to 'symbol'. 0 on failure
       END FUNCTION spg_get_international
 
       FUNCTION spg_get_schoenflies(symbol, lattice, position, types, num_atom, symprec) bind(c)
          import c_char, c_int, c_double
-         CHARACTER(kind=c_char), INTENT(out) :: symbol(7)
-         REAL(c_double), INTENT(in) :: lattice(3, 3), position(3, *)
-         INTEGER(c_int), INTENT(in) :: types(*)
-         INTEGER(c_int), INTENT(in), value :: num_atom
-         REAL(c_double), INTENT(in), value :: symprec
+         CHARACTER(KIND=c_char), INTENT(OUT) :: symbol(7)
+         REAL(c_double), INTENT(IN) :: lattice(3, 3), position(3, *)
+         INTEGER(c_int), INTENT(IN) :: types(*)
+         INTEGER(c_int), INTENT(IN), value :: num_atom
+         REAL(c_double), INTENT(IN), value :: symprec
          INTEGER(c_int) :: spg_get_schoenflies ! the number corresponding to 'symbol'. 0 on failure
       END FUNCTION spg_get_schoenflies
 
       FUNCTION spg_get_pointgroup(symbol, trans_mat, rotations, num_rotations) bind(c)
          import c_char, c_int, c_double
-         CHARACTER(kind=c_char) :: symbol(6)
-         INTEGER(c_int), INTENT(inout) :: trans_mat(3, 3)
-         INTEGER(c_int), INTENT(in) :: rotations(3, 3, *)
-         INTEGER(c_int), INTENT(in), value :: num_rotations
+         CHARACTER(KIND=c_char) :: symbol(6)
+         INTEGER(c_int), INTENT(INOUT) :: trans_mat(3, 3)
+         INTEGER(c_int), INTENT(IN) :: rotations(3, 3, *)
+         INTEGER(c_int), INTENT(IN), value :: num_rotations
          INTEGER(c_int) :: spg_get_pointgroup
       END FUNCTION spg_get_pointgroup
 
@@ -78,13 +78,13 @@ MODULE spglib_f08
                                           is_shift, is_time_reversal, lattice, position, types, num_atom, symprec) bind(c)
          import c_int, c_double
 !   Beware the map refers to positions starting at 0
-         INTEGER(c_int), INTENT(out) :: grid_point(3, *), map(*) ! size is product(mesh)
-         INTEGER(c_int), INTENT(in) :: mesh(3), is_shift(3)
-         INTEGER(c_int), INTENT(in), value :: is_time_reversal
-         REAL(c_double), INTENT(in) :: lattice(3, 3), position(3, *)
-         INTEGER(c_int), INTENT(in) :: types(*)
-         INTEGER(c_int), INTENT(in), value :: num_atom
-         REAL(c_double), INTENT(in), value :: symprec
+         INTEGER(c_int), INTENT(OUT) :: grid_point(3, *), map(*) ! size is product(mesh)
+         INTEGER(c_int), INTENT(IN) :: mesh(3), is_shift(3)
+         INTEGER(c_int), INTENT(IN), value :: is_time_reversal
+         REAL(c_double), INTENT(IN) :: lattice(3, 3), position(3, *)
+         INTEGER(c_int), INTENT(IN) :: types(*)
+         INTEGER(c_int), INTENT(IN), value :: num_atom
+         REAL(c_double), INTENT(IN), value :: symprec
          INTEGER(c_int) :: spg_get_ir_reciprocal_mesh ! the number of points in the reduced mesh
       END FUNCTION spg_get_ir_reciprocal_mesh
 
@@ -144,12 +144,12 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION spg_get_symmetry(rotation, translation, max_size, lattice, &
                              position, types, num_atom, symprec)
-      INTEGER, INTENT(inout)                             :: rotation(:, :, :)
-      REAL(KIND=dp), INTENT(inout)                       :: translation(:, :)
-      INTEGER, INTENT(in)                                :: max_size
-      REAL(KIND=dp), INTENT(in)                          :: lattice(:, :), position(:, :)
-      INTEGER, INTENT(in)                                :: types(:), num_atom
-      REAL(KIND=dp), INTENT(in)                          :: symprec
+      INTEGER, INTENT(INOUT)                             :: rotation(:, :, :)
+      REAL(KIND=dp), INTENT(INOUT)                       :: translation(:, :)
+      INTEGER, INTENT(IN)                                :: max_size
+      REAL(KIND=dp), INTENT(IN)                          :: lattice(:, :), position(:, :)
+      INTEGER, INTENT(IN)                                :: types(:), num_atom
+      REAL(KIND=dp), INTENT(IN)                          :: symprec
       INTEGER                                            :: spg_get_symmetry
 
       MARK_USED(rotation)
@@ -174,9 +174,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION spg_get_multiplicity(lattice, position, types, num_atom, symprec)
-      REAL(KIND=dp), INTENT(in)                          :: lattice(:, :), position(:, :)
-      INTEGER, INTENT(in)                                :: types(:), num_atom
-      REAL(KIND=dp), INTENT(in)                          :: symprec
+      REAL(KIND=dp), INTENT(IN)                          :: lattice(:, :), position(:, :)
+      INTEGER, INTENT(IN)                                :: types(:), num_atom
+      REAL(KIND=dp), INTENT(IN)                          :: symprec
       INTEGER                                            :: spg_get_multiplicity
 
       MARK_USED(lattice)
@@ -199,10 +199,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION spg_get_international(symbol, lattice, position, types, num_atom, symprec)
-      CHARACTER, INTENT(out)                             :: symbol(11)
-      REAL(KIND=dp), INTENT(in)                          :: lattice(:, :), position(:, :)
-      INTEGER, INTENT(in)                                :: types(:), num_atom
-      REAL(KIND=dp), INTENT(in)                          :: symprec
+      CHARACTER, INTENT(OUT)                             :: symbol(11)
+      REAL(KIND=dp), INTENT(IN)                          :: lattice(:, :), position(:, :)
+      INTEGER, INTENT(IN)                                :: types(:), num_atom
+      REAL(KIND=dp), INTENT(IN)                          :: symprec
       INTEGER                                            :: spg_get_international
 
 ! the number corresponding to 'symbol'. 0 on failure
@@ -227,10 +227,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION spg_get_schoenflies(symbol, lattice, position, types, num_atom, symprec)
-      CHARACTER, INTENT(out)                             :: symbol(7)
-      REAL(KIND=dp), INTENT(in)                          :: lattice(:, :), position(:, :)
-      INTEGER, INTENT(in)                                :: types(:), num_atom
-      REAL(KIND=dp), INTENT(in)                          :: symprec
+      CHARACTER, INTENT(OUT)                             :: symbol(7)
+      REAL(KIND=dp), INTENT(IN)                          :: lattice(:, :), position(:, :)
+      INTEGER, INTENT(IN)                                :: types(:), num_atom
+      REAL(KIND=dp), INTENT(IN)                          :: symprec
       INTEGER                                            :: spg_get_schoenflies
 
 ! the number corresponding to 'symbol'. 0 on failure
@@ -254,8 +254,8 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION spg_get_pointgroup(symbol, trans_mat, rotations, num_rotations)
       CHARACTER                                          :: symbol(6)
-      INTEGER, INTENT(inout)                             :: trans_mat(:, :)
-      INTEGER, INTENT(in)                                :: rotations(:, :, :), num_rotations
+      INTEGER, INTENT(INOUT)                             :: trans_mat(:, :)
+      INTEGER, INTENT(IN)                                :: rotations(:, :, :), num_rotations
       INTEGER                                            :: spg_get_pointgroup
 
       MARK_USED(trans_mat)
@@ -282,11 +282,11 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION spg_get_ir_reciprocal_mesh(grid_point, map, mesh, &
                                        is_shift, is_time_reversal, lattice, position, types, num_atom, symprec)
-      INTEGER, INTENT(out)                               :: grid_point(:, :), map(:)
-      INTEGER, INTENT(in)                                :: mesh(:), is_shift(:), is_time_reversal
-      REAL(KIND=dp), INTENT(in)                          :: lattice(:, :), position(:, :)
-      INTEGER, INTENT(in)                                :: types(:), num_atom
-      REAL(KIND=dp), INTENT(in)                          :: symprec
+      INTEGER, INTENT(OUT)                               :: grid_point(:, :), map(:)
+      INTEGER, INTENT(IN)                                :: mesh(:), is_shift(:), is_time_reversal
+      REAL(KIND=dp), INTENT(IN)                          :: lattice(:, :), position(:, :)
+      INTEGER, INTENT(IN)                                :: types(:), num_atom
+      REAL(KIND=dp), INTENT(IN)                          :: symprec
       INTEGER                                            :: spg_get_ir_reciprocal_mesh
 
 ! size is product(mesh)

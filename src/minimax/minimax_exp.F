@@ -46,7 +46,7 @@ MODULE minimax_exp
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'minimax_exp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'minimax_exp'
 
    INTEGER, PARAMETER :: mm_k15 = 0, mm_k53 = 1
 

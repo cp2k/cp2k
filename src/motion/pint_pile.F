@@ -38,7 +38,7 @@ MODULE pint_pile
              pint_pile_release, &
              pint_calc_pile_energy
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_pile'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_pile'
 
 CONTAINS
 
@@ -148,10 +148,10 @@ CONTAINS
    SUBROUTINE pint_pile_step(vold, vnew, p, ndim, first_mode, masses, pile_therm)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: vold, vnew
       INTEGER, INTENT(IN)                                :: p, ndim, first_mode
-      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: masses
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: masses
       TYPE(pile_therm_type), POINTER                     :: pile_therm
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pint_pile_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pint_pile_step'
 
       INTEGER                                            :: handle, ibead, idim
       REAL(KIND=dp)                                      :: delta_ekin

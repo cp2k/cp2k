@@ -35,7 +35,7 @@ MODULE input_cp2k_ri_rs
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ri_rs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ri_rs'
 
    PUBLIC :: add_eps_filter_keyword, &
              add_minimax_keywords, &

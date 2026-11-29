@@ -19,7 +19,7 @@ MODULE negf_vectors
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_vectors'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_vectors'
 
    PUBLIC :: contact_direction_vector, projection_on_direction_vector
 
@@ -41,17 +41,17 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE contact_direction_vector(origin, direction_vector, origin_bias, direction_vector_bias, &
                                        atomlist_screening, atomlist_bulk, subsys)
-      REAL(kind=dp), DIMENSION(3), INTENT(out)           :: origin, direction_vector, origin_bias, &
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: origin, direction_vector, origin_bias, &
                                                             direction_vector_bias
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atomlist_screening, atomlist_bulk
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atomlist_screening, atomlist_bulk
       TYPE(qs_subsys_type), POINTER                      :: subsys
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'contact_direction_vector'
 
       INTEGER                                            :: handle, iatom, natoms_bulk, &
                                                             natoms_screening, nparticles
-      REAL(kind=dp)                                      :: proj, proj_max, proj_min, proj_min_bias
-      REAL(kind=dp), DIMENSION(3)                        :: vector
+      REAL(KIND=dp)                                      :: proj, proj_max, proj_min, proj_min_bias
+      REAL(KIND=dp), DIMENSION(3)                        :: vector
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
       CALL timeset(routineN, handle)
@@ -70,14 +70,14 @@ CONTAINS
       DO iatom = 2, natoms_screening
          origin = origin + particle_set(atomlist_screening(iatom))%r
       END DO
-      origin = origin/REAL(natoms_screening, kind=dp)
+      origin = origin/REAL(natoms_screening, KIND=dp)
 
       ! geometrical centre of the second contact unit cell
       direction_vector = particle_set(atomlist_bulk(1))%r
       DO iatom = 2, natoms_bulk
          direction_vector = direction_vector + particle_set(atomlist_bulk(iatom))%r
       END DO
-      direction_vector = direction_vector/REAL(natoms_bulk, kind=dp)
+      direction_vector = direction_vector/REAL(natoms_bulk, KIND=dp)
 
       ! vector between the geometrical centers of the first and the second contact unit cells
       direction_vector = direction_vector - origin
@@ -131,11 +131,11 @@ CONTAINS
 !>\endparblock
 ! **************************************************************************************************
    PURE FUNCTION projection_on_direction_vector(vector, vector0) RESULT(proj)
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: vector, vector0
-      REAL(kind=dp)                                      :: proj
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: vector, vector0
+      REAL(KIND=dp)                                      :: proj
 
-      REAL(kind=dp)                                      :: len2, len2_v0, len2_v1
-      REAL(kind=dp), DIMENSION(3)                        :: vector1
+      REAL(KIND=dp)                                      :: len2, len2_v0, len2_v1
+      REAL(KIND=dp), DIMENSION(3)                        :: vector1
 
       vector1 = vector - vector0
       len2 = DOT_PRODUCT(vector, vector)

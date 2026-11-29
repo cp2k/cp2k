@@ -38,7 +38,7 @@ MODULE ai_overlap_aabb
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_overlap_aabb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_overlap_aabb'
 
 ! *** Public subroutines ***
    PUBLIC :: overlap_aabb
@@ -95,7 +95,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: dab
       REAL(KIND=dp), DIMENSION(:, :, :, :), INTENT(OUT)  :: saabb
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'overlap_aabb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'overlap_aabb'
 
       INTEGER :: coa, cob, handle, ia, ib, ipgf, ja, jb, jpgf, jpgf_start, kpgf, la_max, la_min, &
          lb_max, lb_min, ldrr, lpgf, lpgf_start, ncoa1, ncoa2, ncob1, ncob2

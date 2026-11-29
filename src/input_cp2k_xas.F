@@ -51,7 +51,7 @@ MODULE input_cp2k_xas
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_xas'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_xas'
 
    PUBLIC :: create_xas_section, create_xas_tdp_section
 

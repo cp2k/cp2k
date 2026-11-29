@@ -79,7 +79,7 @@ MODULE qs_chargemol
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_chargemol'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_chargemol'
    LOGICAL, PARAMETER                   :: debug_this_module = .FALSE.
 
    INTEGER, PARAMETER                   :: chargemol_lmax = 5
@@ -100,8 +100,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_wfx'
 
       CHARACTER(LEN=12), DIMENSION(:), POINTER           :: bcgf_symbol
-      CHARACTER(len=2)                                   :: asym
-      CHARACTER(len=20), ALLOCATABLE, DIMENSION(:)       :: atom_symbols
+      CHARACTER(LEN=2)                                   :: asym
+      CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: atom_symbols
       CHARACTER(LEN=6), DIMENSION(:), POINTER            :: bsgf_symbol
       CHARACTER(LEN=default_path_length)                 :: filename
       CHARACTER(LEN=timestamp_length)                    :: timestamp
@@ -979,7 +979,7 @@ CONTAINS
 ! **************************************************************************************************
    INTEGER FUNCTION pgf_type_chargemol(l_symb) RESULT(label)
       !INTEGER, INTENT(OUT)                                 :: label
-      CHARACTER(len=*), INTENT(IN)                       :: l_symb
+      CHARACTER(LEN=*), INTENT(IN)                       :: l_symb
 
       SELECT CASE (l_symb)
       CASE ("s")

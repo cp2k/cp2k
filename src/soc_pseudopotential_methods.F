@@ -40,7 +40,7 @@ MODULE soc_pseudopotential_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'soc_pseudopotential_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'soc_pseudopotential_methods'
 
    PUBLIC :: V_SOC_xyz_from_pseudopotential, &
              remove_soc_outside_energy_window_mo

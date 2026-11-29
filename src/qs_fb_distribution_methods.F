@@ -40,7 +40,7 @@ MODULE qs_fb_distribution_methods
 
    PUBLIC :: fb_distribution_build
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_distribution_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_distribution_methods'
 
 ! **************************************************************************************************
 !> \brief derived type containing cost data used for process distribution
@@ -121,7 +121,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: scf_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fb_distribution_build'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fb_distribution_build'
 
       INTEGER :: handle, i_common_set, iatom, ii, ipe, lb, lowest_cost_ind, my_pe, n_common_sets, &
          natoms, nhalo_atoms, nkinds, nprocs, owner_id_in_halo, pref_pe, ub

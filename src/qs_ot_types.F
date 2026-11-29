@@ -301,7 +301,7 @@ MODULE qs_ot_types
       REAL(KIND=dp), POINTER, DIMENSION(:, :) :: ener_h_x => NULL()
    END TYPE qs_ot_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_types'
 
 CONTAINS
 
@@ -1623,7 +1623,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: output_unit
       LOGICAL, INTENT(IN), OPTIONAL                      :: complex_kpoints, eigensolver
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ot_readwrite_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_readwrite_input'
 
       INTEGER                                            :: handle, ls_method, ot_algorithm, &
                                                             ot_method, ot_ortho_irac

@@ -79,10 +79,10 @@ MODULE hfx_exx
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_exx'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_exx'
 
-   PUBLIC :: calculate_exx, add_exx_to_rhs, calc_exx_admm_xc_contributions, exx_pre_hfx, exx_post_hfx, &
-             remove_exc_energy
+   PUBLIC :: calculate_exx, add_exx_to_rhs, calc_exx_admm_xc_contributions, exx_pre_hfx, &
+             exx_post_hfx, remove_exc_energy
 
 CONTAINS
 
@@ -112,7 +112,7 @@ CONTAINS
                                                             do_im_time
       REAL(KIND=dp), INTENT(IN)                          :: E_ex_from_GW, E_admm_from_GW(2), t3
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calculate_exx'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_exx'
 
       INTEGER                                            :: handle, i, irep, ispin, mspin, n_rep_hf, &
                                                             nspins

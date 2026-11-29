@@ -28,7 +28,7 @@ MODULE exstates_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'exstates_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'exstates_types'
 
    PUBLIC :: excited_energy_type, exstate_release, exstate_create
    PUBLIC :: exstate_matrix_release, exstate_potential_release
@@ -74,7 +74,7 @@ MODULE exstates_types
       TYPE(wfn_history_type)                             :: wfn_history = wfn_history_type()
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_w_matrix_MO => NULL()
       TYPE(cp_fm_type), POINTER, DIMENSION(:, :)         :: bse_a_matrix_MO => NULL()
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: gw_eigen
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: gw_eigen
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks => NULL()
    END TYPE excited_energy_type
 

@@ -34,7 +34,7 @@ MODULE dbt_reshape_ops
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_reshape_ops'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_reshape_ops'
 
    PUBLIC :: dbt_reshape, dbt_copy_indexed, dbt_reshape_release
 
@@ -132,29 +132,31 @@ CONTAINS
 
       TYPE(tensor_source_type), INTENT(IN)               :: sources(:)
       TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
+      CLASS(mp_comm_type), INTENT(IN)                    :: comm
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation, move_data
+      INTEGER, INTENT(IN), OPTIONAL                      :: bounds(:, :), index_map(:, :), stack_dim
+      LOGICAL, INTENT(IN), OPTIONAL                      :: group_mask(:, :)
+      INTEGER, INTENT(IN), OPTIONAL                      :: group_dim
 
-      CLASS(mp_comm_type), INTENT(IN) :: comm
-      LOGICAL, INTENT(IN), OPTIONAL                    :: summation
-      LOGICAL, INTENT(IN), OPTIONAL                    :: move_data
-      INTEGER, INTENT(IN), OPTIONAL :: bounds(:, :), index_map(:, :), stack_dim, group_dim
-      LOGICAL, INTENT(IN), OPTIONAL :: group_mask(:, :)
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reshape_sources'
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reshape'
-
-      INTEGER                                            :: iproc, numnodes, nindex, &
-                                                            handle, handle2, iblk, offset, ndata, &
-                                                            isource, d, igroup, ngroups, group_size, peer, first_offset
-      INTEGER, DIMENSION(2)                              :: block_range
-      TYPE(dbt_iterator_type)                            :: iter
       CHARACTER(LEN=32)                                  :: name_pack, name_unpack
-      INTEGER, DIMENSION(ndims_tensor(tensor_out)) :: blk_size, blk_offset, ind_nd, dest, dest_size
-      INTEGER, DIMENSION(2, ndims_tensor(tensor_out)) :: bounds_prv
-      LOGICAL :: found, summation_prv, move_prv, do_bounds, overlap, inside
-      TYPE(dbt_type), POINTER :: tensor_in
+      INTEGER                                            :: d, first_offset, group_size, handle, &
+                                                            handle2, iblk, igroup, iproc, isource, &
+                                                            ndata, ngroups, nindex, numnodes, &
+                                                            offset, peer
+      INTEGER, ALLOCATABLE                               :: counts_recv(:, :), counts_send(:, :), &
+                                                            nblks_send_mythread(:), &
+                                                            ndata_send_mythread(:)
+      INTEGER, DIMENSION(2)                              :: block_range
+      LOGICAL                                            :: do_bounds, found, inside, move_prv, &
+                                                            overlap, summation_prv
+      TYPE(dbt_iterator_type)                            :: iter
+      INTEGER, DIMENSION(ndims_tensor(tensor_out))       :: blk_offset, blk_size, dest, dest_size, &
+                                                            ind_nd
+      INTEGER, DIMENSION(2, ndims_tensor(tensor_out))    :: bounds_prv
       INTEGER :: source_shape(ndims_tensor(tensor_out))
-
-      INTEGER, ALLOCATABLE :: counts_send(:, :), counts_recv(:, :)
-      INTEGER, ALLOCATABLE :: nblks_send_mythread(:), ndata_send_mythread(:)
+      TYPE(dbt_type), POINTER                            :: tensor_in
 
       CALL timeset(routineN, handle)
 
@@ -444,20 +446,20 @@ CONTAINS
                CALL dbt_copy_block(tensor_in, tensor_out, ind, summation=summation, ind_out=dest)
             ELSE
                ndata = PRODUCT(sizes)
-               IF (.NOT. ALLOCATED(DATA)) ALLOCATE (DATA(ndata))
-               IF (SIZE(DATA) < ndata) THEN
-                  DEALLOCATE (DATA)
-                  ALLOCATE (DATA(ndata))
+               IF (.NOT. ALLOCATED(data)) ALLOCATE (data(ndata))
+               IF (SIZE(data) < ndata) THEN
+                  DEALLOCATE (data)
+                  ALLOCATE (data(ndata))
                END IF
-               CALL dbt_get_block_data(tensor_in, ind, sizes, DATA(:ndata), found)
+               CALL dbt_get_block_data(tensor_in, ind, sizes, data(:ndata), found)
                CPASSERT(found)
-               IF (.NOT. inside) CALL block_crop(bounds, offsets, sizes, DATA(:ndata))
-               CALL dbt_put_block_data(tensor_out, dest, sizes, DATA(:ndata), summation=summation)
+               IF (.NOT. inside) CALL block_crop(bounds, offsets, sizes, data(:ndata))
+               CALL dbt_put_block_data(tensor_out, dest, sizes, data(:ndata), summation=summation)
             END IF
          END DO
          CALL dbt_iterator_stop(iter)
       END DO
-      IF (ALLOCATED(DATA)) DEALLOCATE (DATA)
+      IF (ALLOCATED(data)) DEALLOCATE (data)
 !$OMP END PARALLEL
    END SUBROUTINE dbt_reshape_local
 
@@ -503,7 +505,7 @@ CONTAINS
 !> \brief Zero the elements of a block (column-major data) outside the bounds (as dbt_crop).
 !> \author Hans Pabst
 ! **************************************************************************************************
-   PURE SUBROUTINE block_crop(bounds, blk_offset, blk_size, DATA)
+   PURE SUBROUTINE block_crop(bounds, blk_offset, blk_size, data)
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: bounds
       INTEGER, DIMENSION(:), INTENT(IN)                  :: blk_offset, blk_size
       REAL(dp), DIMENSION(:), INTENT(INOUT)              :: data
@@ -514,8 +516,8 @@ CONTAINS
       lo(:) = MAX(bounds(1, :) - blk_offset + 1, 1)
       hi(:) = MIN(bounds(2, :) - blk_offset + 1, blk_size)
       idx(:) = 1
-      DO i = 1, SIZE(DATA)
-         IF (ANY(idx < lo .OR. hi < idx)) DATA(i) = 0.0_dp
+      DO i = 1, SIZE(data)
+         IF (ANY(idx < lo .OR. hi < idx)) data(i) = 0.0_dp
          DO d = 1, SIZE(idx) ! next column-major index
             idx(d) = idx(d) + 1
             IF (idx(d) <= blk_size(d)) EXIT

@@ -27,7 +27,7 @@ MODULE dg_rho0_types
    PUBLIC:: dg_rho0_type, dg_rho0_init, dg_rho0_set, dg_rho0_get, &
             dg_rho0_create, dg_rho0_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dg_rho0_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dg_rho0_types'
 
 ! **************************************************************************************************
 !> \brief   Type for Gaussian Densities

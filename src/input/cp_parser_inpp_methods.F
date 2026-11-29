@@ -32,7 +32,7 @@ MODULE cp_parser_inpp_methods
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_inpp_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_inpp_methods'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    INTEGER, PARAMETER, PRIVATE          :: max_message_length = 400
 
@@ -653,7 +653,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION inpp_find_variable(inpp, varname) RESULT(idx)
       TYPE(inpp_type), POINTER                           :: inpp
-      CHARACTER(len=*), INTENT(IN)                       :: varname
+      CHARACTER(LEN=*), INTENT(IN)                       :: varname
       INTEGER                                            :: idx
 
       INTEGER                                            :: i

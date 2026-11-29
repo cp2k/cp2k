@@ -40,7 +40,7 @@ MODULE swarm_mpi
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'swarm_mpi'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'swarm_mpi'
 
    PUBLIC :: swarm_mpi_type, swarm_mpi_init, swarm_mpi_finalize
    PUBLIC :: swarm_mpi_send_report, swarm_mpi_recv_report
@@ -204,7 +204,7 @@ CONTAINS
       INTEGER                                            :: worker_id
 
       CHARACTER(LEN=default_path_length)                 :: output_path
-      CHARACTER(len=default_string_length)               :: new_project_name, project_name, &
+      CHARACTER(LEN=default_string_length)               :: new_project_name, project_name, &
                                                             worker_name
       TYPE(cp_iteration_info_type), POINTER              :: new_iter_info
       TYPE(cp_logger_type), POINTER                      :: old_logger

@@ -37,7 +37,7 @@ MODULE input_cp2k_se
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_se'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_se'
 
    PUBLIC :: create_se_control_section
 

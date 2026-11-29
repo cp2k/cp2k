@@ -87,7 +87,7 @@ MODULE qmmm_tb_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_tb_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_tb_methods'
 
    PUBLIC :: build_tb_qmmm_matrix, build_tb_qmmm_matrix_gauss, build_tb_qmmm_matrix_zero, &
              build_tb_qmmm_matrix_pc, deriv_tb_qmmm_matrix, deriv_tb_qmmm_matrix_gauss, &
@@ -112,7 +112,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: mm_cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_tb_qmmm_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_tb_qmmm_matrix'
 
       INTEGER                                            :: handle, i, iatom, ikind, jatom, natom, &
                                                             natorb, nkind
@@ -253,7 +253,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_tb_qmmm_matrix_zero'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_tb_qmmm_matrix_zero'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: do_dftb, do_xtb
@@ -369,7 +369,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       LOGICAL, INTENT(IN)                                :: gaussian
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_tb_qmmm_matrix_smeared'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_tb_qmmm_matrix_smeared'
 
       INTEGER :: do_ipol, ewald_type, handle, i, iatom, ikind, imm, imp, indmm, ipot, jatom, &
          natom, natorb, nkind, nmm, nonperiodic_pot_type, short_range_pot_type
@@ -664,10 +664,10 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles_mm
       TYPE(cell_type), POINTER                           :: mm_cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: calc_force
+      LOGICAL, INTENT(IN), OPTIONAL                      :: calc_force
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: Forces, Forces_added_charges
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'deriv_tb_qmmm_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'deriv_tb_qmmm_matrix'
 
       INTEGER                                            :: atom_a, handle, i, iatom, ikind, iqm, &
                                                             jatom, natom, natorb, nkind, nspins, &
@@ -960,11 +960,11 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles_mm
       TYPE(cell_type), POINTER                           :: mm_cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: calc_force
+      LOGICAL, INTENT(IN), OPTIONAL                      :: calc_force
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: Forces, Forces_added_charges
       LOGICAL, INTENT(IN)                                :: gaussian
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'deriv_tb_qmmm_matrix_smeared'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'deriv_tb_qmmm_matrix_smeared'
 
       INTEGER :: atom_a, do_ipol, ewald_type, handle, i, iatom, ikind, imm, imp, indmm, ipot, iqm, &
          jatom, natom, natorb, nkind, nmm, nonperiodic_pot_type, nspins, number_qm_atoms, &
@@ -1416,7 +1416,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: qmmm_spherical_cutoff(2)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles_qm
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_mm_pot'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_mm_pot'
       REAL(KIND=dp), PARAMETER                           :: qsmall = 1.0e-15_dp
 
       INTEGER                                            :: handle, Imm, Imp, IndMM, Ipot
@@ -1508,7 +1508,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: qmmm_spherical_cutoff(2)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles_qm
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_mm_dpot'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_mm_dpot'
       REAL(KIND=dp), PARAMETER                           :: qsmall = 1.0e-15_dp
 
       INTEGER                                            :: handle, Imm, Imp, IndMM, Ipot

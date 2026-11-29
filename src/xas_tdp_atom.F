@@ -135,7 +135,7 @@ MODULE xas_tdp_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_atom'
 
    PUBLIC :: init_xas_atom_env, &
              integrate_fxc_atoms, &
@@ -163,7 +163,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, OPTIONAL                                  :: ltddfpt
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'init_xas_atom_env'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_xas_atom_env'
 
       INTEGER                                            :: handle, ikind, natom, nex_atoms, &
                                                             nex_kinds, nkind, nspins
@@ -238,7 +238,7 @@ CONTAINS
    SUBROUTINE init_xas_atom_grid_harmo(xas_atom_env, grid_info, do_xc, qs_env)
 
       TYPE(xas_atom_env_type), POINTER                   :: xas_atom_env
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:, :), POINTER                        :: grid_info
       LOGICAL, INTENT(IN)                                :: do_xc
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -398,7 +398,7 @@ CONTAINS
    SUBROUTINE compute_sphi_so(ikind, basis_type, sphi_so, qs_env)
 
       INTEGER, INTENT(IN)                                :: ikind
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       REAL(dp), DIMENSION(:, :), POINTER                 :: sphi_so
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
@@ -624,7 +624,7 @@ CONTAINS
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_ri
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_exat_ri_sinv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_exat_ri_sinv'
 
       INTEGER                                            :: blk, dest, group_handle, handle, iat, &
                                                             ikind, inb, ir, is, jat, jnb, natom, &
@@ -810,7 +810,7 @@ CONTAINS
       TYPE(xas_atom_env_type), POINTER                   :: xas_atom_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_density_coeffs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_density_coeffs'
 
       INTEGER                                            :: exat, handle, i, iat, iatom, iex, inb, &
                                                             ind(3), ispin, jatom, jnb, katom, &
@@ -1088,7 +1088,7 @@ CONTAINS
       TYPE(xas_atom_env_type), POINTER                   :: xas_atom_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'put_density_on_atomic_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'put_density_on_atomic_grid'
 
       INTEGER                                            :: dir, handle, ipgf, iset, iso, iso_proc, &
                                                             ispin, maxso, n, na, nr, nset, nsgfi, &
@@ -1275,7 +1275,7 @@ CONTAINS
       TYPE(xas_atom_env_type), POINTER                   :: xas_atom_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'put_density_on_other_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'put_density_on_other_grid'
 
       INTEGER                                            :: dir, handle, ia, ico, ipgf, ir, iset, &
                                                             isgf, lx, ly, lz, n, na, nr, nset, &
@@ -1661,7 +1661,7 @@ CONTAINS
       TYPE(xas_atom_env_type), POINTER                   :: xas_atom_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'precompute_so_dso'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'precompute_so_dso'
 
       INTEGER                                            :: bo(2), dir, handle, ikind, ipgf, iset, &
                                                             iso, iso_proc, l, maxso, n, na, nkind, &
@@ -1827,7 +1827,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_fxc_atoms'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_fxc_atoms'
 
       INTEGER :: batch_size, dir, er, ex_bo(2), handle, i, iatom, ibatch, iex, ikind, inb, ipe, &
          mepos, na, natom, nb, nb_bo(2), nbatch, nbk, nex_atom, nr, num_pe, sr
@@ -2015,7 +2015,7 @@ CONTAINS
       TYPE(xas_atom_env_type), POINTER                   :: xas_atom_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'integrate_gga_fxc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_gga_fxc'
 
       INTEGER                                            :: bo(2), dir, handle, i, ia, ir, jpgf, &
                                                             jset, jso, l, maxso, na, nr, nset, &
@@ -2223,7 +2223,7 @@ CONTAINS
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
       REAL(dp), DIMENSION(:, :), POINTER                 :: weight
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_vxc_vxg'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_vxc_vxg'
 
       INTEGER                                            :: dir, handle, i, ia, ir, ub
       REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: dot_proda, dot_prodb, tmp
@@ -3042,7 +3042,7 @@ CONTAINS
       TYPE(xas_atom_env_type), POINTER                   :: xas_atom_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'integrate_so_prod'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_so_prod'
 
       INTEGER :: handle, ia, ic, icg, ipgf1, ipgf2, iset1, iset2, iso, iso1, iso2, l, ld, lmax12, &
          lmin12, m1, m2, max_iso_not0, max_iso_not0_local, max_s_harm, maxl, maxso, n1, n2, na, &
@@ -3336,7 +3336,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(soc_atom_env_type), OPTIONAL, POINTER         :: soc_atom_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_soc_atoms'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_soc_atoms'
 
       INTEGER                                            :: handle, i, iat, ikind, ir, jat, maxso, &
                                                             na, nkind, nr, nset, nsgf

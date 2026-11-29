@@ -18,7 +18,7 @@ MODULE dbt_index
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_index'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_index'
 
    PUBLIC :: &
       combine_tensor_index, &

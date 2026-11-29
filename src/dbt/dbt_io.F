@@ -30,7 +30,7 @@ MODULE dbt_io
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_io'
 
    PUBLIC :: &
       dbt_write_tensor_info, &
@@ -49,17 +49,17 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_write_tensor_info(tensor, unit_nr, full_info)
-      TYPE(dbt_type), INTENT(IN) :: tensor
-      INTEGER, INTENT(IN)            :: unit_nr
-      LOGICAL, OPTIONAL, INTENT(IN)  :: full_info
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: nblks_total, nfull_total, pdims, my_ploc, nblks_local, nfull_local
+      TYPE(dbt_type), INTENT(IN)                         :: tensor
+      INTEGER, INTENT(IN)                                :: unit_nr
+      LOGICAL, OPTIONAL, INTENT(IN)                      :: full_info
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: nblks_total, nfull_total, pdims, my_ploc, nblks_local, nfull_local
 
       #:for idim in range(1, maxdim+1)
          INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)) :: proc_dist_${idim}$
          INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)) :: blk_size_${idim}$
          INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)) :: blks_local_${idim}$
       #:endfor
-      CHARACTER(len=default_string_length)                     :: name
+      CHARACTER(LEN=default_string_length)                     :: name
       INTEGER                                                  :: idim
       INTEGER                                                  :: iblk
       INTEGER                                                  :: unit_nr_prv
@@ -172,10 +172,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_write_blocks(tensor, io_unit_master, io_unit_all, write_int)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, INTENT(IN)                                :: io_unit_master, io_unit_all
       LOGICAL, INTENT(IN), OPTIONAL                      :: write_int
-      INTEGER, DIMENSION(ndims_tensor(tensor))          :: blk_index, blk_size
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: blk_index, blk_size
       #:for ndim in ndims
          REAL(KIND=dp), ALLOCATABLE, &
             DIMENSION(${shape_colon(ndim)}$)                :: blk_values_${ndim}$
@@ -271,10 +271,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_write_block_indices(tensor, io_unit_master, io_unit_all)
-            TYPE(dbt_type), INTENT(INOUT)                  :: tensor
+            TYPE(dbt_type), INTENT(INOUT)                      :: tensor
             INTEGER, INTENT(IN)                                :: io_unit_master, io_unit_all
-            TYPE(dbt_iterator_type)                        :: iterator
-            INTEGER, DIMENSION(ndims_tensor(tensor))          :: blk_index, blk_size
+            TYPE(dbt_iterator_type)                            :: iterator
+            INTEGER, DIMENSION(ndims_tensor(tensor))           :: blk_index, blk_size
             INTEGER                                            :: mynode, proc
 
             IF (io_unit_master > 0) THEN

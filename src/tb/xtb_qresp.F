@@ -68,7 +68,7 @@ MODULE xtb_qresp
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_qresp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_qresp'
 
    PUBLIC :: build_xtb_qresp
 

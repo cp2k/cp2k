@@ -27,7 +27,8 @@ MODULE four_center_integral_preparation
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: min_image_gap_sq, prepare_eri4_contraction, prepare_eri4_pair, prepare_eri4_product, prepare_eri4_primitive
+   PUBLIC :: min_image_gap_sq, prepare_eri4_contraction, prepare_eri4_pair, prepare_eri4_product, &
+             prepare_eri4_primitive
 
 CONTAINS
 

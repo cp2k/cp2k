@@ -47,7 +47,7 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_numeric'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_numeric'
 
    ! Uniform d_lP integration grid: spacing prefactor calibrated on the AO exponents
    ! (including the matched reference RI basis) and safety factor of the Gaussian padding.

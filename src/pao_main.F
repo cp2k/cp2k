@@ -63,7 +63,7 @@ MODULE pao_main
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_main'
 
    PUBLIC :: pao_init, pao_update, pao_post_scf, pao_optimization_start, pao_optimization_end
 
@@ -78,7 +78,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_init'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -112,7 +112,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_optimization_start'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_optimization_start'
 
       INTEGER                                            :: handle
       TYPE(ls_mstruct_type), POINTER                     :: ls_mstruct
@@ -194,7 +194,7 @@ CONTAINS
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
       LOGICAL, INTENT(OUT)                               :: pao_is_done
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_update'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_update'
 
       INTEGER                                            :: handle, icycle
       LOGICAL                                            :: cycle_converged, do_mixing, should_stop
@@ -330,7 +330,7 @@ CONTAINS
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
       LOGICAL, INTENT(IN)                                :: pao_is_done
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_post_scf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_post_scf'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: use_virial
@@ -367,7 +367,7 @@ CONTAINS
    SUBROUTINE pao_optimization_end(ls_scf_env)
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_optimization_end'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_optimization_end'
 
       INTEGER                                            :: handle
       TYPE(ls_mstruct_type), POINTER                     :: ls_mstruct

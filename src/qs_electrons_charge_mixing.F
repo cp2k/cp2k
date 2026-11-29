@@ -56,7 +56,7 @@ MODULE qs_electrons_charge_mixing
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_charge_mixing'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_charge_mixing'
 
    PUBLIC :: qs_electrons_charge_mixing_lambda, &
              push_lambda_to_mixed_env, &

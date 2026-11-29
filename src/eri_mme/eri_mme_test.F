@@ -34,7 +34,7 @@ MODULE eri_mme_test
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_test'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_test'
 
    PUBLIC :: eri_mme_2c_perf_acc_test, &
              eri_mme_3c_perf_acc_test

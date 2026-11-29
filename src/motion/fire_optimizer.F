@@ -55,7 +55,7 @@ MODULE fire_optimizer
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fire_optimizer'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fire_optimizer'
 
    PUBLIC :: geoopt_fire
 

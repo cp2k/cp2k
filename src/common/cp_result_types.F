@@ -25,7 +25,7 @@ MODULE cp_result_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_result_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_result_types'
 
    INTEGER, PARAMETER, PUBLIC :: result_type_logical = 1, &
                                  result_type_integer = 2, &
@@ -95,7 +95,7 @@ CONTAINS
    SUBROUTINE cp_result_create(results)
       TYPE(cp_result_type), POINTER                      :: results
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_result_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_result_create'
 
       INTEGER                                            :: handle
 
@@ -119,7 +119,7 @@ CONTAINS
    SUBROUTINE cp_result_release(results)
       TYPE(cp_result_type), POINTER                      :: results
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_result_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_result_release'
 
       INTEGER                                            :: handle, i
 
@@ -153,7 +153,7 @@ CONTAINS
    SUBROUTINE cp_result_clean(results)
       TYPE(cp_result_type), INTENT(INOUT)                :: results
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_result_clean'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_result_clean'
 
       INTEGER                                            :: handle, i
 
@@ -194,7 +194,7 @@ CONTAINS
    SUBROUTINE cp_result_value_create(value)
       TYPE(cp_result_value_type), POINTER                :: value
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_result_value_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_result_value_create'
 
       INTEGER                                            :: handle
 
@@ -214,7 +214,7 @@ CONTAINS
       TYPE(cp_result_value_type), INTENT(INOUT)          :: value
       INTEGER, INTENT(IN)                                :: type_in_use, size_value
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_result_value_init'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_result_value_init'
 
       INTEGER                                            :: handle
 
@@ -241,7 +241,7 @@ CONTAINS
    SUBROUTINE cp_result_value_release(value)
       TYPE(cp_result_value_type), POINTER                :: value
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_result_value_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_result_value_release'
 
       INTEGER                                            :: handle
 
@@ -283,7 +283,7 @@ CONTAINS
    SUBROUTINE cp_result_copy(results_in, results_out)
       TYPE(cp_result_type), INTENT(INOUT)                :: results_in, results_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_result_copy'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_result_copy'
 
       INTEGER                                            :: handle, i, ndim
       LOGICAL                                            :: check
@@ -314,7 +314,7 @@ CONTAINS
    SUBROUTINE cp_result_value_copy(value_out, value_in)
       TYPE(cp_result_value_type), INTENT(INOUT)          :: value_out, value_in
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_result_value_copy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_result_value_copy'
 
       INTEGER                                            :: handle, isize
 
@@ -349,9 +349,9 @@ CONTAINS
    SUBROUTINE cp_result_value_p_reallocate(result_value, istart, iend)
       TYPE(cp_result_value_p_type), DIMENSION(:), &
          POINTER                                         :: result_value
-      INTEGER, INTENT(in)                                :: istart, iend
+      INTEGER, INTENT(IN)                                :: istart, iend
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_result_value_p_reallocate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_result_value_p_reallocate'
 
       INTEGER                                            :: handle, i, lb_size, ub_size
       TYPE(cp_result_value_p_type), DIMENSION(:), &

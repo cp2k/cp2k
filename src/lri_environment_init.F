@@ -48,7 +48,7 @@ MODULE lri_environment_init
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lri_environment_init'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lri_environment_init'
 
    PUBLIC :: lri_env_init, lri_env_basis, lri_basis_init
 
@@ -124,7 +124,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE lri_env_basis(ri_type, qs_env, lri_env, qs_kind_set)
 
-      CHARACTER(len=*), INTENT(IN)                       :: ri_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: ri_type
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(lri_environment_type), POINTER                :: lri_env
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set

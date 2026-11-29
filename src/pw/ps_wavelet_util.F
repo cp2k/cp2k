@@ -24,7 +24,7 @@ MODULE ps_wavelet_util
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_util'
 
    ! *** Public data types ***
 
@@ -80,11 +80,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE PSolver(geocode, iproc, nproc, n01, n02, n03, hx, hy, hz, &
                       rhopot, karray, pw_grid)
-      CHARACTER(len=1), INTENT(in)                       :: geocode
-      INTEGER, INTENT(in)                                :: iproc, nproc, n01, n02, n03
-      REAL(KIND=dp), INTENT(in)                          :: hx, hy, hz
-      REAL(KIND=dp), DIMENSION(*), INTENT(inout)         :: rhopot
-      REAL(KIND=dp), DIMENSION(*), INTENT(in)            :: karray
+      CHARACTER(LEN=1), INTENT(IN)                       :: geocode
+      INTEGER, INTENT(IN)                                :: iproc, nproc, n01, n02, n03
+      REAL(KIND=dp), INTENT(IN)                          :: hx, hy, hz
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: rhopot
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: karray
       TYPE(pw_grid_type), POINTER                        :: pw_grid
 
       INTEGER                                            :: i1, i2, i3, iend, istart, j2, m1, m2, &
@@ -229,12 +229,12 @@ CONTAINS
 !>     The dimensions 2 and 3 are exchanged.
 ! **************************************************************************************************
    SUBROUTINE P_FFT_dimensions(n01, n02, n03, m1, m2, m3, n1, n2, n3, md1, md2, md3, nd1, nd2, nd3, nproc)
-      INTEGER, INTENT(in)                                :: n01, n02, n03
-      INTEGER, INTENT(out)                               :: m1, m2, m3, n1, n2, n3, md1, md2, md3, &
+      INTEGER, INTENT(IN)                                :: n01, n02, n03
+      INTEGER, INTENT(OUT)                               :: m1, m2, m3, n1, n2, n3, md1, md2, md3, &
                                                             nd1, nd2, nd3
-      INTEGER, INTENT(in)                                :: nproc
+      INTEGER, INTENT(IN)                                :: nproc
 
-      CHARACTER(len=80)                                  :: err
+      CHARACTER(LEN=80)                                  :: err
       INTEGER                                            :: l1, l2, l3
 
 !dimensions of the density in the real space
@@ -323,14 +323,14 @@ CONTAINS
 !>     Dimensions n02 and n03 were exchanged
 ! **************************************************************************************************
    SUBROUTINE S_FFT_dimensions(n01, n02, n03, m1, m2, m3, n1, n2, n3, md1, md2, md3, nd1, nd2, nd3, nproc)
-      INTEGER, INTENT(in)                                :: n01, n02, n03
-      INTEGER, INTENT(out)                               :: m1, m2, m3, n1, n2, n3, md1, md2, md3, &
+      INTEGER, INTENT(IN)                                :: n01, n02, n03
+      INTEGER, INTENT(OUT)                               :: m1, m2, m3, n1, n2, n3, md1, md2, md3, &
                                                             nd1, nd2, nd3
-      INTEGER, INTENT(in)                                :: nproc
+      INTEGER, INTENT(IN)                                :: nproc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'S_FFT_dimensions'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'S_FFT_dimensions'
 
-      CHARACTER(len=80)                                  :: err
+      CHARACTER(LEN=80)                                  :: err
       INTEGER                                            :: handle, l1, l2, l3
 
 !dimensions of the density in the real space
@@ -429,10 +429,10 @@ CONTAINS
 !>     (md1,md3,md2/nproc)
 ! **************************************************************************************************
    SUBROUTINE F_FFT_dimensions(n01, n02, n03, m1, m2, m3, n1, n2, n3, md1, md2, md3, nd1, nd2, nd3, nproc)
-      INTEGER, INTENT(in)                                :: n01, n02, n03
-      INTEGER, INTENT(out)                               :: m1, m2, m3, n1, n2, n3, md1, md2, md3, &
+      INTEGER, INTENT(IN)                                :: n01, n02, n03
+      INTEGER, INTENT(OUT)                               :: m1, m2, m3, n1, n2, n3, md1, md2, md3, &
                                                             nd1, nd2, nd3
-      INTEGER, INTENT(in)                                :: nproc
+      INTEGER, INTENT(IN)                                :: nproc
 
       INTEGER                                            :: l1, l2, l3
 
@@ -507,12 +507,12 @@ CONTAINS
                                    rhopot, zf, nproc, factor)
 
       !Arguments----------------------
-      INTEGER, INTENT(in)                                :: m1, m3, md1, md2, md3, nxc, nproc
+      INTEGER, INTENT(IN)                                :: m1, m3, md1, md2, md3, nxc, nproc
       REAL(KIND=dp), DIMENSION(md1, md3, md2/nproc), &
-         INTENT(inout)                                   :: zf, rhopot
-      REAL(KIND=dp), INTENT(in)                          :: factor
+         INTENT(INOUT)                                   :: zf, rhopot
+      REAL(KIND=dp), INTENT(IN)                          :: factor
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'scale_and_distribute'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'scale_and_distribute'
 
       INTEGER                                            :: handle, j1, j3, jp2
 

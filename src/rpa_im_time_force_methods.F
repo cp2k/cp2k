@@ -174,7 +174,7 @@ MODULE rpa_im_time_force_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_im_time_force_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_im_time_force_methods'
 
    PUBLIC :: init_im_time_forces, calc_laplace_loop_forces, calc_post_loop_forces, &
              keep_initial_quad, calc_rpa_loop_forces
@@ -2189,7 +2189,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_post_loop_forces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_post_loop_forces'
 
       INTEGER                                            :: handle, ispin, nao, nao_aux, nocc, nspins
       LOGICAL                                            :: do_exx
@@ -2693,7 +2693,7 @@ CONTAINS
       TYPE(mp2_type), INTENT(INOUT)                      :: mp2_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_2c_gpw_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_2c_gpw_forces'
 
       INTEGER :: atom_a, color, handle, i, i_RI, i_xyz, iatom, igrid_level, ikind, ipgf, iset, j, &
          j_RI, jatom, lb_RI, n_RI, natom, ncoa, ncoms, nkind, nproc, nseta, o1, offset, pdims(2), &
@@ -3001,7 +3001,7 @@ CONTAINS
       TYPE(mp2_type), INTENT(INOUT)                      :: mp2_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_2c_mme_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_2c_mme_forces'
 
       INTEGER :: atom_a, atom_b, G_count, handle, i_xyz, iatom, ikind, iset, jatom, jkind, jset, &
          natom, nkind, nseta, nsetb, offset_hab_a, offset_hab_b, R_count, sgfa, sgfb
@@ -3139,7 +3139,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hz, matrix_p_F, matrix_p_F_admm
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'update_im_time_forces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'update_im_time_forces'
 
       INTEGER                                            :: handle, i, idens, ispin, n_rep_hf, nao, &
                                                             nao_aux, nder, nimages, nocc, nspins

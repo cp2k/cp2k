@@ -109,7 +109,7 @@ MODULE rt_propagation_output
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_output'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_output'
 
    PUBLIC :: rt_prop_output, &
              rt_convergence, &
@@ -135,8 +135,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rt_prop_output(qs_env, run_type, delta_iter, used_time)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      INTEGER, INTENT(in)                                :: run_type
-      REAL(dp), INTENT(in), OPTIONAL                     :: delta_iter, used_time
+      INTEGER, INTENT(IN)                                :: run_type
+      REAL(dp), INTENT(IN), OPTIONAL                     :: delta_iter, used_time
 
       INTEGER                                            :: i, n_electrons, n_proj, natom, nspin, &
                                                             output_unit, spin, unit_nr
@@ -145,7 +145,7 @@ CONTAINS
       INTEGER, DIMENSION(2)                              :: nelectron_spin
       LOGICAL                                            :: new_file
       REAL(dp)                                           :: orthonormality, strace, tot_rho_r, trace
-      REAL(kind=dp), DIMENSION(3)                        :: field, reference_point, vec_pot
+      REAL(KIND=dp), DIMENSION(3)                        :: field, reference_point, vec_pot
       REAL(KIND=dp), DIMENSION(:), POINTER               :: qs_tot_rho_r
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: j_int
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -265,7 +265,7 @@ CONTAINS
                ! Save the field value
                IF (dft_control%apply_efield_field) THEN
                   CALL make_field(dft_control, field, qs_env%sim_step, qs_env%sim_time)
-                  rtp%fields(:, rtp%istep + rtp%i_start + 1) = CMPLX(field(:), 0.0, kind=dp)
+                  rtp%fields(:, rtp%istep + rtp%i_start + 1) = CMPLX(field(:), 0.0, KIND=dp)
                END IF
                IF (.NOT. dft_control%rtp_control%fixed_ions) THEN
                   CALL build_local_moment_matrix(qs_env, rtp%local_moments, 1, reference_point)
@@ -488,11 +488,11 @@ CONTAINS
 !> \author Florian Schiffmann (02.09)
 ! **************************************************************************************************
    SUBROUTINE rt_calculate_orthonormality(orthonormality, mos_new, matrix_s)
-      REAL(KIND=dp), INTENT(out)                         :: orthonormality
+      REAL(KIND=dp), INTENT(OUT)                         :: orthonormality
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_new
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: matrix_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rt_calculate_orthonormality'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_calculate_orthonormality'
 
       INTEGER                                            :: handle, i, im, ispin, j, k, n, &
                                                             ncol_local, nrow_local, nspin, re
@@ -569,9 +569,9 @@ CONTAINS
       TYPE(rt_prop_type), POINTER                        :: rtp
       TYPE(dbcsr_type), POINTER                          :: matrix_s
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: delta_mos
-      REAL(dp), INTENT(out)                              :: delta_eps
+      REAL(dp), INTENT(OUT)                              :: delta_eps
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rt_convergence'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rt_convergence'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, icol, im, ispin, j, lcol, &
@@ -680,9 +680,9 @@ CONTAINS
 
       TYPE(rt_prop_type), POINTER                        :: rtp
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: delta_P
-      REAL(dp), INTENT(out)                              :: delta_eps
+      REAL(dp), INTENT(OUT)                              :: delta_eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rt_convergence_density'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_convergence_density'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: col_atom, handle, i, ispin, row_atom
@@ -746,7 +746,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'make_moment'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_moment'
 
       INTEGER                                            :: handle, output_unit
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -782,7 +782,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: filter_eps
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'report_density_occupation'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'report_density_occupation'
 
       INTEGER                                            :: handle, i, im, ispin, re, unit_nr
       REAL(KIND=dp)                                      :: eps, occ
@@ -899,11 +899,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: dft_section
       INTEGER                                            :: spin, nspin
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rt_current'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rt_current'
 
-      CHARACTER(len=1)                                   :: char_spin
-      CHARACTER(len=14)                                  :: ext
-      CHARACTER(len=2)                                   :: sdir
+      CHARACTER(LEN=1)                                   :: char_spin
+      CHARACTER(LEN=14)                                  :: ext
+      CHARACTER(LEN=2)                                   :: sdir
       INTEGER                                            :: dir, handle, print_unit
       INTEGER, DIMENSION(:), POINTER                     :: stride
       LOGICAL                                            :: mpi_io
@@ -1000,7 +1000,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(rt_prop_type), POINTER                        :: rtp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_available_results'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_available_results'
 
       INTEGER                                            :: handle
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
@@ -1038,7 +1038,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER                                            :: i, i_step, output_unit, unit_nr
       LOGICAL                                            :: new_file
-      REAL(kind=dp)                                      :: field(3)
+      REAL(KIND=dp)                                      :: field(3)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(rt_prop_type), POINTER                        :: rtp
@@ -1173,13 +1173,13 @@ CONTAINS
    SUBROUTINE print_moments(moments_section, info_unit, moments, time, imag_opt, append_opt)
       TYPE(section_vals_type), POINTER                   :: moments_section
       INTEGER                                            :: info_unit
-      COMPLEX(kind=dp), DIMENSION(:, :)                  :: moments
-      REAL(kind=dp), OPTIONAL                            :: time
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: moments
+      REAL(KIND=dp), OPTIONAL                            :: time
       LOGICAL, OPTIONAL                                  :: imag_opt, append_opt
 
-      CHARACTER(len=14), DIMENSION(4)                    :: file_extensions
-      CHARACTER(len=21)                                  :: prefix
-      COMPLEX(kind=dp), DIMENSION(3, 1)                  :: moment_t
+      CHARACTER(LEN=14), DIMENSION(4)                    :: file_extensions
+      CHARACTER(LEN=21)                                  :: prefix
+      COMPLEX(KIND=dp), DIMENSION(3, 1)                  :: moment_t
       INTEGER                                            :: i, ndir, nspin, print_unit
       LOGICAL                                            :: append, imaginary
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1297,12 +1297,12 @@ CONTAINS
    SUBROUTINE calc_local_moment(moment_matrices, density_matrices, work, moment, imag_opt)
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: moment_matrices, density_matrices
       TYPE(dbcsr_type)                                   :: work
-      COMPLEX(kind=dp), DIMENSION(:, :)                  :: moment
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: moment
       LOGICAL, OPTIONAL                                  :: imag_opt
 
       INTEGER                                            :: i, k, nspin
       LOGICAL                                            :: imag
-      REAL(kind=dp)                                      :: real_moment
+      REAL(KIND=dp)                                      :: real_moment
 
       imag = .FALSE.
       IF (PRESENT(imag_opt)) imag = imag_opt
@@ -1314,13 +1314,13 @@ CONTAINS
                                 density_matrices(2*i - 1)%matrix, moment_matrices(k)%matrix, &
                                 0.0_dp, work)
             CALL dbcsr_trace(work, real_moment)
-            moment(i, k) = CMPLX(real_moment, 0.0, kind=dp)
+            moment(i, k) = CMPLX(real_moment, 0.0, KIND=dp)
             IF (imag) THEN
                CALL dbcsr_multiply("N", "N", -1.0_dp, &
                                    density_matrices(2*i)%matrix, moment_matrices(k)%matrix, &
                                    0.0_dp, work)
                CALL dbcsr_trace(work, real_moment)
-               moment(i, k) = moment(i, k) + CMPLX(0.0, real_moment, kind=dp)
+               moment(i, k) = moment(i, k) + CMPLX(0.0, real_moment, KIND=dp)
             END IF
          END DO
       END DO
@@ -1341,30 +1341,30 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE print_ft(rtp_section, moments, times, fields, rtc, info_opt, cell)
       TYPE(section_vals_type), POINTER                   :: rtp_section
-      COMPLEX(kind=dp), DIMENSION(:, :, :), POINTER      :: moments
-      REAL(kind=dp), DIMENSION(:), POINTER               :: times
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: fields
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: moments
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: times
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: fields
       TYPE(rtp_control_type), POINTER                    :: rtc
       INTEGER, OPTIONAL                                  :: info_opt
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'print_ft'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'print_ft'
 
-      CHARACTER(len=11), DIMENSION(2)                    :: file_extensions
-      CHARACTER(len=20), ALLOCATABLE, DIMENSION(:)       :: headers
-      CHARACTER(len=21)                                  :: prefix
-      CHARACTER(len=5)                                   :: prefix_format
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: omegas_complex, omegas_pade
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :) :: field_results, field_results_pade, &
+      CHARACTER(LEN=11), DIMENSION(2)                    :: file_extensions
+      CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: headers
+      CHARACTER(LEN=21)                                  :: prefix
+      CHARACTER(LEN=5)                                   :: prefix_format
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: omegas_complex, omegas_pade
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :) :: field_results, field_results_pade, &
          pol_results, pol_results_pade, pol_results_pade_spin_total, pol_results_spin_total, &
          results, results_pade, results_pade_spin_total, results_spin_total, value_series
       INTEGER                                            :: ft_unit, handle, i, idx_omega_zero, &
                                                             info_unit, k, k_static, n, n_elems, &
                                                             n_pade, nspin
       LOGICAL                                            :: do_moments_ft, do_polarizability
-      REAL(kind=dp)                                      :: damping, t0
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: omegas, omegas_pade_real
-      REAL(kind=dp), DIMENSION(3)                        :: delta_vec
+      REAL(KIND=dp)                                      :: damping, t0
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: omegas, omegas_pade_real
+      REAL(KIND=dp), DIMENSION(3)                        :: delta_vec
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: moment_ft_section, pol_section
 
@@ -1403,15 +1403,15 @@ CONTAINS
          IF (rtc%apply_delta_pulse) THEN
             ! Constant real FT
             IF (PRESENT(cell)) THEN
-               delta_vec(:) = (REAL(rtc%delta_pulse_direction(1), kind=dp)*cell%h_inv(1, :) + &
-                               REAL(rtc%delta_pulse_direction(2), kind=dp)*cell%h_inv(2, :) + &
-                               REAL(rtc%delta_pulse_direction(3), kind=dp)*cell%h_inv(3, :)) &
+               delta_vec(:) = (REAL(rtc%delta_pulse_direction(1), KIND=dp)*cell%h_inv(1, :) + &
+                               REAL(rtc%delta_pulse_direction(2), KIND=dp)*cell%h_inv(2, :) + &
+                               REAL(rtc%delta_pulse_direction(3), KIND=dp)*cell%h_inv(3, :)) &
                               *twopi*rtc%delta_pulse_scale
             ELSE
-               delta_vec(:) = REAL(rtc%delta_pulse_direction(:), kind=dp)*rtc%delta_pulse_scale
+               delta_vec(:) = REAL(rtc%delta_pulse_direction(:), KIND=dp)*rtc%delta_pulse_scale
             END IF
             DO k = 1, 3
-               field_results(k, :) = CMPLX(delta_vec(k), 0.0, kind=dp)
+               field_results(k, :) = CMPLX(delta_vec(k), 0.0, KIND=dp)
             END DO
          ELSE
             ! Do explicit FT
@@ -1501,16 +1501,16 @@ CONTAINS
 
       IF (rtc%pade_requested .AND. (do_moments_ft .OR. do_polarizability)) THEN
          ALLOCATE (omegas_complex(SIZE(omegas)))
-         omegas_complex(:) = CMPLX(omegas(:), 0.0, kind=dp)
+         omegas_complex(:) = CMPLX(omegas(:), 0.0, KIND=dp)
          n_pade = INT((rtc%pade_e_max - rtc%pade_e_min)/rtc%pade_e_step)
          ALLOCATE (omegas_pade(n_pade))
          ALLOCATE (omegas_pade_real(n_pade))
          ! Construct omegas_pade and omegas_complex
          DO i = 1, n_pade
             omegas_pade_real(i) = (i - 1)*rtc%pade_e_step + rtc%pade_e_min
-            omegas_pade(i) = CMPLX(omegas_pade_real(i), 0.0, kind=dp)
+            omegas_pade(i) = CMPLX(omegas_pade_real(i), 0.0, KIND=dp)
          END DO
-         ALLOCATE (results_pade(nspin*3, n_pade), source=CMPLX(0.0, 0.0, kind=dp))
+         ALLOCATE (results_pade(nspin*3, n_pade), source=CMPLX(0.0, 0.0, KIND=dp))
          DO i = 1, nspin
             DO k = 1, 3
                CALL greenx_refine_ft(rtc%pade_fit_e_min, rtc%pade_fit_e_max, omegas_complex, results(3*(i - 1) + k, :), &
@@ -1626,7 +1626,7 @@ CONTAINS
                      " STATIC_POL|", i, &
                      rtc%print_pol_elements(k_static, 1), &
                      rtc%print_pol_elements(k_static, 2), &
-                     REAL(pol_results(k_static, idx_omega_zero), kind=dp), &
+                     REAL(pol_results(k_static, idx_omega_zero), KIND=dp), &
                      AIMAG(pol_results(k_static, idx_omega_zero))
                END DO
             END IF
@@ -1678,7 +1678,7 @@ CONTAINS
                      " STATIC_POL|", "TOT", &
                      rtc%print_pol_elements(k_static, 1), &
                      rtc%print_pol_elements(k_static, 2), &
-                     REAL(pol_results_spin_total(k_static, idx_omega_zero), kind=dp), &
+                     REAL(pol_results_spin_total(k_static, idx_omega_zero), KIND=dp), &
                      AIMAG(pol_results_spin_total(k_static, idx_omega_zero))
                END DO
             END IF
@@ -1692,7 +1692,7 @@ CONTAINS
          ALLOCATE (field_results_pade(3, n_pade))
          IF (rtc%apply_delta_pulse) THEN
             DO k = 1, 3
-               field_results_pade(k, :) = CMPLX(delta_vec(k), 0.0, kind=dp)
+               field_results_pade(k, :) = CMPLX(delta_vec(k), 0.0, KIND=dp)
             END DO
          ELSE
             DO k = 1, 3
@@ -1817,18 +1817,18 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE print_rt_file(rt_unit, headers, xvals, yvals, prefix, prefix_format, xscale_opt, comp_opt)
       INTEGER, INTENT(IN)                                :: rt_unit
-      CHARACTER(len=20), DIMENSION(:), INTENT(IN), &
+      CHARACTER(LEN=20), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: headers
-      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: xvals
-      COMPLEX(kind=dp), DIMENSION(:, :), INTENT(IN)      :: yvals
-      CHARACTER(len=21), INTENT(IN), OPTIONAL            :: prefix
-      CHARACTER(len=5), INTENT(IN), OPTIONAL             :: prefix_format
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: xscale_opt
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: xvals
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: yvals
+      CHARACTER(LEN=21), INTENT(IN), OPTIONAL            :: prefix
+      CHARACTER(LEN=5), INTENT(IN), OPTIONAL             :: prefix_format
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: xscale_opt
       INTEGER, OPTIONAL                                  :: comp_opt
 
       INTEGER                                            :: do_comp, i, j, ncols, nrows
       LOGICAL                                            :: do_headers, do_prefix
-      REAL(kind=dp)                                      :: xscale
+      REAL(KIND=dp)                                      :: xscale
 
       do_prefix = .FALSE.
       IF (PRESENT(prefix)) THEN

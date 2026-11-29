@@ -23,7 +23,7 @@ MODULE cp_realspace_grid_openpmd
 
    PUBLIC :: cp_pw_to_openpmd
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_realspace_grid_openpmd'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_realspace_grid_openpmd'
 
 CONTAINS
 

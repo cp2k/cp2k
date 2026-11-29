@@ -65,7 +65,7 @@ MODULE bse_davidson
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_davidson'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_davidson'
 
    ! energies closer than this belong to one multiplet (Hartree)
    REAL(KIND=dp), PARAMETER, PRIVATE :: deg_thresh = 1.0E-6_dp

@@ -36,7 +36,7 @@ MODULE tmc_dot_tree
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_dot_tree'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_dot_tree'
 
    PUBLIC :: init_draw_trees, finalize_draw_tree
    PUBLIC :: create_dot_color, create_global_tree_dot_color
@@ -188,7 +188,7 @@ CONTAINS
       INTEGER                                            :: node_nr, stat
       CHARACTER(LEN=50)                                  :: filename
 
-      CHARACTER(len=11)                                  :: label
+      CHARACTER(LEN=11)                                  :: label
       INTEGER                                            :: file_ptr
 
       CPASSERT(filename /= "")
@@ -299,7 +299,7 @@ CONTAINS
       TYPE(global_tree_type), POINTER                    :: new_element
       TYPE(tmc_param_type), POINTER                      :: tmc_params
 
-      CHARACTER(len=1000)                                :: list_of_nr
+      CHARACTER(LEN=1000)                                :: list_of_nr
       INTEGER                                            :: file_ptr, i, ref_count
       TYPE(gt_elem_list_type), POINTER                   :: tmp_pt_list_elem
 
@@ -377,7 +377,7 @@ CONTAINS
       TYPE(tree_type), POINTER                           :: tree_element
       TYPE(tmc_param_type), POINTER                      :: tmc_params
 
-      CHARACTER(len=1000)                                :: list_of_nr
+      CHARACTER(LEN=1000)                                :: list_of_nr
       INTEGER                                            :: ref_count
       TYPE(gt_elem_list_type), POINTER                   :: tmp_pt_list_elem
 

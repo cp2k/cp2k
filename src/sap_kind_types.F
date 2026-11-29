@@ -41,7 +41,7 @@ MODULE sap_kind_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sap_kind_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'sap_kind_types'
 
    #:for type_suffix, integral_type in [('', 'REAL'), ('_complex', 'COMPLEX')]
       TYPE clist${type_suffix}$_type

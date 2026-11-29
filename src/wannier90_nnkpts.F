@@ -18,7 +18,7 @@ MODULE wannier90_nnkpts
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'wannier90_nnkpts'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'wannier90_nnkpts'
    ! Absolute file-format tolerances: Angstrom and reciprocal Angstrom, respectively.
    REAL(KIND=dp), PARAMETER :: real_lattice_tol = 1.e-6_dp, recip_lattice_tol = 1.e-6_dp
    PUBLIC :: read_wannier90_nnkpts
@@ -34,13 +34,13 @@ CONTAINS
 !> \param nncell reciprocal lattice translation for each connection
 ! **************************************************************************************************
    SUBROUTINE read_wannier90_nnkpts(filename, real_lattice, recip_lattice, kpt, nnlist, nncell)
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       REAL(KIND=dp), INTENT(IN)                          :: real_lattice(3, 3), recip_lattice(3, 3)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: kpt(:, :)
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: nnlist(:, :), nncell(:, :, :)
 
-      CHARACTER(len=1024)                                :: line
-      CHARACTER(len=64)                                  :: block, marker
+      CHARACTER(LEN=1024)                                :: line
+      CHARACTER(LEN=64)                                  :: block, marker
       INTEGER                                            :: i, ios, j, n, nexclude, nneigh, origin, &
                                                             shift(3), TARGET, unit
       INTEGER, ALLOCATABLE                               :: counts(:)
@@ -160,7 +160,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE next_line(unit, line, ios)
       INTEGER, INTENT(IN)                                :: unit
-      CHARACTER(len=*), INTENT(OUT)                      :: line
+      CHARACTER(LEN=*), INTENT(OUT)                      :: line
       INTEGER, INTENT(OUT)                               :: ios
 
       INTEGER                                            :: i
@@ -182,7 +182,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE required_line(unit, line)
       INTEGER, INTENT(IN)                                :: unit
-      CHARACTER(len=*), INTENT(OUT)                      :: line
+      CHARACTER(LEN=*), INTENT(OUT)                      :: line
 
       INTEGER                                            :: ios
 
@@ -197,10 +197,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE end_block(unit, block)
       INTEGER, INTENT(IN)                                :: unit
-      CHARACTER(len=*), INTENT(IN)                       :: block
+      CHARACTER(LEN=*), INTENT(IN)                       :: block
 
-      CHARACTER(len=1024)                                :: line
-      CHARACTER(len=64)                                  :: marker, name
+      CHARACTER(LEN=1024)                                :: line
+      CHARACTER(LEN=64)                                  :: marker, name
       INTEGER                                            :: ios
 
       CALL required_line(unit, line)

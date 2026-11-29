@@ -48,7 +48,7 @@ MODULE dbt_types
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_types'
 
    PUBLIC  :: &
       blk_dims_tensor, &
@@ -235,11 +235,12 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION tas_dist_t(t, rowcol)
-      CLASS(dbt_tas_dist_t), INTENT(IN) :: t
-      INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-      INTEGER, DIMENSION(${maxrank}$) :: ind_blk
-      INTEGER, DIMENSION(${maxrank}$) :: dist_blk
-      INTEGER :: tas_dist_t
+      CLASS(dbt_tas_dist_t), INTENT(IN)                  :: t
+      INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+      INTEGER                                            :: tas_dist_t
+
+      INTEGER, DIMENSION(${maxrank}$)                    :: ind_blk
+      INTEGER, DIMENSION(${maxrank}$)                    :: dist_blk
 
       ind_blk(:SIZE(t%dims)) = split_tensor_index(rowcol, t%dims)
       dist_blk(:SIZE(t%dims)) = get_array_elements(t%nd_dist, ind_blk(:SIZE(t%dims)))
@@ -250,14 +251,14 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION tas_rowcols_t(t, dist)
-      CLASS(dbt_tas_dist_t), INTENT(IN) :: t
-      INTEGER, INTENT(IN) :: dist
-      INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE :: tas_rowcols_t
-      INTEGER, DIMENSION(${maxrank}$) :: dist_blk
-      INTEGER, DIMENSION(:), ALLOCATABLE :: ${varlist("dist")}$, ${varlist("blks")}$, blks_tmp, nd_ind
-      INTEGER :: ${varlist("i")}$, i, iblk, iblk_count, nblks
-      INTEGER(KIND=int_8) :: nrowcols
-      TYPE(array_list) :: blks
+      CLASS(dbt_tas_dist_t), INTENT(IN)                  :: t
+      INTEGER, INTENT(IN)                                :: dist
+      INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE     :: tas_rowcols_t
+      INTEGER, DIMENSION(${maxrank}$)                    :: dist_blk
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("dist")}$, ${varlist("blks")}$, blks_tmp, nd_ind
+      INTEGER                                            :: ${varlist("i")}$, i, iblk, iblk_count, nblks
+      INTEGER(KIND=int_8)                                :: nrowcols
+      TYPE(array_list)                                   :: blks
 
       dist_blk(:SIZE(t%dims)) = split_pgrid_index(dist, t%dims_grid)
 
@@ -358,11 +359,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          FUNCTION tas_blk_size_t(t, rowcol)
-            CLASS(dbt_tas_blk_size_t), INTENT(IN) :: t
-            INTEGER(KIND=int_8), INTENT(IN) :: rowcol
-            INTEGER :: tas_blk_size_t
-            INTEGER, DIMENSION(SIZE(t%dims)) :: ind_blk
-            INTEGER, DIMENSION(SIZE(t%dims)) :: blk_size
+            CLASS(dbt_tas_blk_size_t), INTENT(IN)              :: t
+            INTEGER(KIND=int_8), INTENT(IN)                    :: rowcol
+            INTEGER                                            :: tas_blk_size_t
+
+            INTEGER, DIMENSION(SIZE(t%dims))                   :: blk_size, ind_blk
 
             ind_blk(:) = split_tensor_index(rowcol, t%dims)
             blk_size(:) = get_array_elements(t%blk_size, ind_blk)
@@ -503,17 +504,18 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_pgrid_create_expert(mp_comm, dims, pgrid, map1_2d, map2_2d, tensor_dims, nsplit, dimsplit)
-            CLASS(mp_comm_type), INTENT(IN) :: mp_comm
-            INTEGER, DIMENSION(:), INTENT(INOUT) :: dims
-            TYPE(dbt_pgrid_type), INTENT(OUT) :: pgrid
-            INTEGER, DIMENSION(:), INTENT(IN) :: map1_2d, map2_2d
-            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL :: tensor_dims
-            INTEGER, INTENT(IN), OPTIONAL :: nsplit, dimsplit
-            INTEGER, DIMENSION(2) :: pdims_2d
-            INTEGER :: nproc, ndims, handle
-            TYPE(dbt_tas_split_info) :: info
+            CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
+            INTEGER, DIMENSION(:), INTENT(INOUT)               :: dims
+            TYPE(dbt_pgrid_type), INTENT(OUT)                  :: pgrid
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d, map2_2d
+            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: tensor_dims
+            INTEGER, INTENT(IN), OPTIONAL                      :: nsplit, dimsplit
 
             CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_pgrid_create_expert'
+
+            INTEGER                                            :: handle, ndims, nproc
+            INTEGER, DIMENSION(2)                              :: pdims_2d
+            TYPE(dbt_tas_split_info)                           :: info
 
             CALL timeset(routineN, handle)
 
@@ -562,25 +564,27 @@ CONTAINS
 ! **************************************************************************************************
          FUNCTION dbt_nd_mp_comm(comm_2d, map1_2d, map2_2d, dims_nd, dims1_nd, dims2_nd, pdims_2d, tdims, &
                                  nsplit, dimsplit)
-            CLASS(mp_comm_type), INTENT(IN)                               :: comm_2d
-            INTEGER, DIMENSION(:), INTENT(IN)                 :: map1_2d, map2_2d
-            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)), &
-               INTENT(IN), OPTIONAL                           :: dims_nd
-            INTEGER, DIMENSION(SIZE(map1_2d)), INTENT(IN), OPTIONAL :: dims1_nd
-            INTEGER, DIMENSION(SIZE(map2_2d)), INTENT(IN), OPTIONAL :: dims2_nd
-            INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL           :: pdims_2d
-            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)), &
-               INTENT(IN), OPTIONAL                           :: tdims
-            INTEGER, INTENT(IN), OPTIONAL :: nsplit, dimsplit
-            INTEGER                                           :: ndim1, ndim2
-            INTEGER, DIMENSION(2)                             :: dims_2d
+            CLASS(mp_comm_type), INTENT(IN)                    :: comm_2d
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d, map2_2d
+            INTEGER, DIMENSION(SIZE(map1_2d)+SIZE(map2_2d)), &
+               INTENT(IN), OPTIONAL                            :: dims_nd
+            INTEGER, DIMENSION(SIZE(map1_2d)), INTENT(IN), &
+               OPTIONAL                                        :: dims1_nd
+            INTEGER, DIMENSION(SIZE(map2_2d)), INTENT(IN), &
+               OPTIONAL                                        :: dims2_nd
+            INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: pdims_2d
+            INTEGER, DIMENSION(SIZE(map1_2d)+SIZE(map2_2d)), &
+               INTENT(IN), OPTIONAL                            :: tdims
+            INTEGER, INTENT(IN), OPTIONAL                      :: nsplit, dimsplit
+            TYPE(dbt_pgrid_type)                               :: dbt_nd_mp_comm
 
-            INTEGER, DIMENSION(SIZE(map1_2d)) :: dims1_nd_prv
-            INTEGER, DIMENSION(SIZE(map2_2d)) :: dims2_nd_prv
-            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)) :: dims_nd_prv
-            INTEGER                                           :: handle
-            CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_nd_mp_comm'
-            TYPE(dbt_pgrid_type)                          :: dbt_nd_mp_comm
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_nd_mp_comm'
+
+            INTEGER                                            :: handle, ndim1, ndim2
+            INTEGER, DIMENSION(2)                              :: dims_2d
+            INTEGER, DIMENSION(SIZE(map1_2d))                  :: dims1_nd_prv
+            INTEGER, DIMENSION(SIZE(map1_2d)+SIZE(map2_2d))    :: dims_nd_prv
+            INTEGER, DIMENSION(SIZE(map2_2d))                  :: dims2_nd_prv
 
             CALL timeset(routineN, handle)
 
@@ -701,26 +705,26 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_distribution_new_expert(dist, pgrid, map1_2d, map2_2d, ${varlist("nd_dist")}$, own_comm)
-            TYPE(dbt_distribution_type), INTENT(OUT)    :: dist
-            TYPE(dbt_pgrid_type), INTENT(IN)            :: pgrid
-            INTEGER, DIMENSION(:), INTENT(IN)               :: map1_2d
-            INTEGER, DIMENSION(:), INTENT(IN)               :: map2_2d
-            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL     :: ${varlist("nd_dist")}$
-            LOGICAL, INTENT(IN), OPTIONAL                   :: own_comm
-            INTEGER                                         :: ndims
-            TYPE(mp_cart_type)                              :: comm_2d
+            TYPE(dbt_distribution_type), INTENT(OUT)           :: dist
+            TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: map2_2d
+            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("nd_dist")}$
+            LOGICAL, INTENT(IN), OPTIONAL                      :: own_comm
+            INTEGER                                            :: ndims
+            TYPE(mp_cart_type)                                 :: comm_2d
             INTEGER, DIMENSION(2)                           :: pdims_2d_check, &
                                                                pdims_2d
-            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)) :: dims, nblks_nd, task_coor
-            TYPE(array_list)                                :: nd_dist
-            TYPE(nd_to_2d_mapping)                          :: map_blks, map_grid
-            INTEGER                                         :: handle
-            TYPE(dbt_tas_dist_t)                          :: row_dist_obj, col_dist_obj
-            TYPE(dbt_pgrid_type)                        :: pgrid_prv
-            LOGICAL                                         :: need_pgrid_remap
+            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d))  :: dims, nblks_nd, task_coor
+            TYPE(array_list)                                   :: nd_dist
+            TYPE(nd_to_2d_mapping)                             :: map_blks, map_grid
+            INTEGER                                            :: handle
+            TYPE(dbt_tas_dist_t)                               :: row_dist_obj, col_dist_obj
+            TYPE(dbt_pgrid_type)                               :: pgrid_prv
+            LOGICAL                                            :: need_pgrid_remap
             INTEGER, DIMENSION(ndims_mapping_row(pgrid%nd_index_grid)) :: map1_2d_check
             INTEGER, DIMENSION(ndims_mapping_column(pgrid%nd_index_grid)) :: map2_2d_check
-            CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_distribution_new_expert'
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_distribution_new_expert'
 
             CALL timeset(routineN, handle)
             ndims = SIZE(map1_2d) + SIZE(map2_2d)
@@ -789,12 +793,12 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_distribution_new(dist, pgrid, ${varlist("nd_dist")}$)
-            TYPE(dbt_distribution_type), INTENT(OUT)    :: dist
-            TYPE(dbt_pgrid_type), INTENT(IN)            :: pgrid
-            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL     :: ${varlist("nd_dist")}$
+            TYPE(dbt_distribution_type), INTENT(OUT)           :: dist
+            TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
+            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("nd_dist")}$
             INTEGER, DIMENSION(ndims_mapping_row(pgrid%nd_index_grid)) :: map1_2d
             INTEGER, DIMENSION(ndims_mapping_column(pgrid%nd_index_grid)) :: map2_2d
-            INTEGER :: ndims
+            INTEGER                                            :: ndims
 
             CALL dbt_get_mapping_info(pgrid%nd_index_grid, map1_2d=map1_2d, map2_2d=map2_2d, ndim_nd=ndims)
 
@@ -901,11 +905,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_distribution_remap(dist_in, map1_2d, map2_2d, dist_out)
-            TYPE(dbt_distribution_type), INTENT(IN)    :: dist_in
-            INTEGER, DIMENSION(:), INTENT(IN) :: map1_2d, map2_2d
-            TYPE(dbt_distribution_type), INTENT(OUT)    :: dist_out
-            INTEGER, DIMENSION(:), ALLOCATABLE :: ${varlist("dist")}$
-            INTEGER :: ndims
+            TYPE(dbt_distribution_type), INTENT(IN)            :: dist_in
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d, map2_2d
+            TYPE(dbt_distribution_type), INTENT(OUT)           :: dist_out
+            INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("dist")}$
+            INTEGER                                            :: ndims
             ndims = SIZE(map1_2d) + SIZE(map2_2d)
             #:for ndim in range(1, maxdim+1)
                IF (ndims == ${ndim}$) THEN
@@ -927,25 +931,25 @@ CONTAINS
 ! **************************************************************************************************
          SUBROUTINE dbt_create_new(tensor, name, dist, map1_2d, map2_2d, &
                                    ${varlist("blk_size")}$)
-            TYPE(dbt_type), INTENT(OUT)                   :: tensor
-            CHARACTER(len=*), INTENT(IN)                      :: name
-            TYPE(dbt_distribution_type), INTENT(INOUT)    :: dist
-            INTEGER, DIMENSION(:), INTENT(IN)                 :: map1_2d
-            INTEGER, DIMENSION(:), INTENT(IN)                 :: map2_2d
-            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL       :: ${varlist("blk_size")}$
-            INTEGER                                           :: ndims
-            INTEGER(KIND=int_8), DIMENSION(2)                             :: dims_2d
-            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)) :: dims, pdims, task_coor
-            TYPE(dbt_tas_blk_size_t)                        :: col_blk_size_obj, row_blk_size_obj
-            TYPE(dbt_distribution_type)                   :: dist_new
-            TYPE(array_list)                                  :: blk_size, blks_local
-            TYPE(nd_to_2d_mapping)                            :: map
-            INTEGER                                   :: handle
-            CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_create_new'
-            INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("blks_local")}$
-            INTEGER, DIMENSION(:), ALLOCATABLE              :: ${varlist("dist")}$
-            INTEGER                                         :: iblk_count, iblk
-            INTEGER, DIMENSION(:), ALLOCATABLE              :: nblks_local, nfull_local
+            TYPE(dbt_type), INTENT(OUT)                        :: tensor
+            CHARACTER(LEN=*), INTENT(IN)                       :: name
+            TYPE(dbt_distribution_type), INTENT(INOUT)         :: dist
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: map2_2d
+            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("blk_size")}$
+            INTEGER                                            :: ndims
+            INTEGER(KIND=int_8), DIMENSION(2)                  :: dims_2d
+            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d))  :: dims, pdims, task_coor
+            TYPE(dbt_tas_blk_size_t)                           :: col_blk_size_obj, row_blk_size_obj
+            TYPE(dbt_distribution_type)                        :: dist_new
+            TYPE(array_list)                                   :: blk_size, blks_local
+            TYPE(nd_to_2d_mapping)                             :: map
+            INTEGER                                            :: handle
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_create_new'
+            INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("blks_local")}$
+            INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("dist")}$
+            INTEGER                                            :: iblk_count, iblk
+            INTEGER, DIMENSION(:), ALLOCATABLE                 :: nblks_local, nfull_local
 
             CALL timeset(routineN, handle)
             ndims = SIZE(map1_2d) + SIZE(map2_2d)
@@ -1102,19 +1106,19 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_create_template(tensor_in, tensor, name, dist, map1_2d, map2_2d)
-            TYPE(dbt_type), INTENT(INOUT)      :: tensor_in
-            TYPE(dbt_type), INTENT(OUT)        :: tensor
-            CHARACTER(len=*), INTENT(IN), OPTIONAL :: name
+            TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+            TYPE(dbt_type), INTENT(OUT)                        :: tensor
+            CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
             TYPE(dbt_distribution_type), &
                INTENT(INOUT), OPTIONAL             :: dist
             INTEGER, DIMENSION(:), INTENT(IN), &
                OPTIONAL                            :: map1_2d, map2_2d
-            INTEGER                                :: handle
-            CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_create_template'
-            INTEGER, DIMENSION(:), ALLOCATABLE     :: ${varlist("bsize")}$
-            INTEGER, DIMENSION(:), ALLOCATABLE     :: map1_2d_prv, map2_2d_prv
-            CHARACTER(len=default_string_length)   :: name_prv
-            TYPE(dbt_distribution_type)        :: dist_prv
+            INTEGER                                            :: handle
+            CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_create_template'
+            INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("bsize")}$
+            INTEGER, DIMENSION(:), ALLOCATABLE                 :: map1_2d_prv, map2_2d_prv
+            CHARACTER(LEN=default_string_length)               :: name_prv
+            TYPE(dbt_distribution_type)                        :: dist_prv
 
             CALL timeset(routineN, handle)
 
@@ -1191,11 +1195,11 @@ CONTAINS
             TYPE(dbcsr_type), INTENT(IN)                       :: matrix_in
             TYPE(dbt_type), INTENT(OUT)                        :: tensor
             INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: order
-            CHARACTER(len=*), INTENT(IN), OPTIONAL             :: name
+            CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
 
             CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_create_matrix'
 
-            CHARACTER(len=default_string_length)               :: name_in
+            CHARACTER(LEN=default_string_length)               :: name_in
             INTEGER                                            :: comm_2d_handle, handle
             INTEGER, DIMENSION(2)                              :: order_in, pdims_2d
             INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, col_dist, &
@@ -1365,12 +1369,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_pgrid_create(mp_comm, dims, pgrid, tensor_dims)
-            CLASS(mp_comm_type), INTENT(IN) :: mp_comm
-            INTEGER, DIMENSION(:), INTENT(INOUT) :: dims
-            TYPE(dbt_pgrid_type), INTENT(OUT) :: pgrid
-            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL :: tensor_dims
-            INTEGER, DIMENSION(:), ALLOCATABLE :: map1_2d, map2_2d
-            INTEGER :: i, ndims
+            CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
+            INTEGER, DIMENSION(:), INTENT(INOUT)               :: dims
+            TYPE(dbt_pgrid_type), INTENT(OUT)                  :: pgrid
+            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: tensor_dims
+
+            INTEGER                                            :: i, ndims
+            INTEGER, ALLOCATABLE, DIMENSION(:)                 :: map1_2d, map2_2d
 
             ndims = SIZE(dims)
 
@@ -1500,7 +1505,7 @@ CONTAINS
                                  ${varlist("blk_offset")}$, &
                                  distribution, &
                                  name)
-            TYPE(dbt_type), INTENT(IN) :: tensor
+            TYPE(dbt_type), INTENT(IN)                         :: tensor
             INTEGER, INTENT(OUT), OPTIONAL, DIMENSION(ndims_tensor(tensor)) :: nblks_total
             INTEGER, INTENT(OUT), OPTIONAL, DIMENSION(ndims_tensor(tensor)) :: nfull_total
             INTEGER, INTENT(OUT), OPTIONAL, DIMENSION(ndims_tensor(tensor)) :: nblks_local
@@ -1514,7 +1519,7 @@ CONTAINS
                INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)), INTENT(OUT), OPTIONAL :: blk_offset_${idim}$
             #:endfor
             TYPE(dbt_distribution_type), INTENT(OUT), OPTIONAL    :: distribution
-            CHARACTER(len=*), INTENT(OUT), OPTIONAL                   :: name
+            CHARACTER(LEN=*), INTENT(OUT), OPTIONAL                   :: name
             INTEGER, DIMENSION(ndims_tensor(tensor))                  :: pdims_tmp, my_ploc_tmp
 
             IF (PRESENT(nblks_total)) CALL dbt_get_mapping_info(tensor%nd_index_blk, dims_nd=nblks_total)

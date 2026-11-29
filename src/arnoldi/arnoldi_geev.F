@@ -26,7 +26,7 @@ MODULE arnoldi_geev
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_geev'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_geev'
 
    PUBLIC :: arnoldi_general_local_diag, arnoldi_tridiag_local_diag, arnoldi_symm_local_diag
 

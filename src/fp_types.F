@@ -31,7 +31,7 @@ MODULE fp_types
    PUBLIC :: fp_type
    PUBLIC :: fp_env_create, fp_env_release, fp_env_read, fp_env_write
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fp_types'
 
 ! **************************************************************************************************
    TYPE fp_type
@@ -97,7 +97,7 @@ CONTAINS
       TYPE(fp_type), INTENT(INOUT)                       :: fp_env
       TYPE(section_vals_type), POINTER                   :: fp_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fp_env_read'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fp_env_read'
 
       INTEGER                                            :: handle
       INTEGER, DIMENSION(:), POINTER                     :: tmplist
@@ -140,7 +140,7 @@ CONTAINS
       TYPE(fp_type), INTENT(IN)                          :: fp_env
       TYPE(section_vals_type), POINTER                   :: fp_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fp_env_write'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fp_env_write'
 
       INTEGER                                            :: handle, output_unit
       TYPE(cp_logger_type), POINTER                      :: logger

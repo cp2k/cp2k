@@ -71,7 +71,7 @@ MODULE input_cp2k_scf
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_scf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_scf'
 
    PUBLIC :: create_scf_section, create_cdft_control_section
 

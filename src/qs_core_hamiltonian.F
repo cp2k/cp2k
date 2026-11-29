@@ -138,7 +138,7 @@ MODULE qs_core_hamiltonian
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_core_hamiltonian'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_core_hamiltonian'
 
    PUBLIC :: build_core_hamiltonian_matrix
    PUBLIC :: dump_info_core_hamiltonian, qs_matrix_h_allocate_imag_from_real
@@ -551,8 +551,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_matrix_h_allocate(qs_env, template, is_complex)
       TYPE(qs_environment_type)                          :: qs_env
-      TYPE(dbcsr_type), INTENT(in)                       :: template
-      LOGICAL, INTENT(in)                                :: is_complex
+      TYPE(dbcsr_type), INTENT(IN)                       :: template
+      LOGICAL, INTENT(IN)                                :: is_complex
 
       CHARACTER(LEN=default_string_length)               :: headline
       INTEGER                                            :: img, nimages

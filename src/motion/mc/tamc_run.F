@@ -129,7 +129,7 @@ MODULE tamc_run
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tamc_run'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tamc_run'
 
    PUBLIC :: qs_tamc
 
@@ -605,10 +605,10 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: An
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'tamc_velocities_colvar'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tamc_velocities_colvar'
 
       INTEGER                                            :: handle, i_c
-      REAL(kind=dp)                                      :: dt, fft, sigma
+      REAL(KIND=dp)                                      :: dt, fft, sigma
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(meta_env_type), POINTER                       :: meta_env
       TYPE(metavar_type), POINTER                        :: cv
@@ -644,10 +644,10 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: xieta
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'tamc_position_colvar'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tamc_position_colvar'
 
       INTEGER                                            :: handle, i_c
-      REAL(kind=dp)                                      :: dt, sigma
+      REAL(KIND=dp)                                      :: dt, sigma
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(meta_env_type), POINTER                       :: meta_env
       TYPE(metavar_type), POINTER                        :: cv
@@ -687,13 +687,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tamc_force(force_env, zpot)
       TYPE(force_env_type), POINTER                      :: force_env
-      REAL(KIND=dp), INTENT(inout), OPTIONAL             :: zpot
+      REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: zpot
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'tamc_force'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tamc_force'
 
       INTEGER                                            :: handle, i, i_c, icolvar, ii
       LOGICAL                                            :: explicit
-      REAL(kind=dp)                                      :: diff_ss, dt, rval
+      REAL(KIND=dp)                                      :: diff_ss, dt, rval
       TYPE(colvar_p_type), DIMENSION(:), POINTER         :: colvar_p
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -1176,10 +1176,10 @@ CONTAINS
    SUBROUTINE metadyn_write_colvar_header(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'metadyn_write_colvar_header'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_write_colvar_header'
 
-      CHARACTER(len=100)                                 :: aux, fmt
-      CHARACTER(len=255)                                 :: label1, label2, label3, label4, label5, &
+      CHARACTER(LEN=100)                                 :: aux, fmt
+      CHARACTER(LEN=255)                                 :: label1, label2, label3, label4, label5, &
                                                             label6
       INTEGER                                            :: handle, i, iw, m
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1255,7 +1255,7 @@ CONTAINS
    SUBROUTINE metadyn_write_colvar(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'metadyn_write_colvar'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_write_colvar'
 
       INTEGER                                            :: handle, i, i_c, iw
       REAL(KIND=dp)                                      :: temp
@@ -1334,7 +1334,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
 
       INTEGER                                            :: i_c
-      REAL(kind=dp)                                      :: ekin_w, fac_t
+      REAL(KIND=dp)                                      :: ekin_w, fac_t
       TYPE(meta_env_type), POINTER                       :: meta_env
       TYPE(metavar_type), POINTER                        :: cv
 

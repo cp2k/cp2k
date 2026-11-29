@@ -25,7 +25,7 @@ MODULE qs_fb_trial_fns_types
              fb_trial_fns_get, &
              fb_trial_fns_set
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_trial_fns_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_trial_fns_types'
 
 ! **************************************************************************************************
 !> \brief data containing information on trial functions used by filter

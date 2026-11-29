@@ -49,7 +49,7 @@ MODULE gopt_f_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gopt_f_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gopt_f_types'
 
    PUBLIC :: gopt_f_type, gopt_f_create, gopt_f_retain, gopt_f_release
 

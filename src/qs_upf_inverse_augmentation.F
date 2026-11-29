@@ -43,7 +43,8 @@ MODULE qs_upf_inverse_augmentation
    PUBLIC :: qs_upf_inverse_augmentation_type, qs_upf_inverse_augmentation_prepare
    PUBLIC :: qs_upf_inverse_augmentation_collocate, qs_upf_inverse_augmentation_integrate
    PUBLIC :: qs_upf_inverse_augmentation_response, qs_upf_inverse_augmentation_release
-   PUBLIC :: qs_upf_inverse_augmentation_fourier_collocate, qs_upf_inverse_augmentation_fourier_integrate
+   PUBLIC :: qs_upf_inverse_augmentation_fourier_collocate, &
+             qs_upf_inverse_augmentation_fourier_integrate
    PUBLIC :: qs_upf_inverse_augmentation_fourier_response
 
 CONTAINS

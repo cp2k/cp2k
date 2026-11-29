@@ -43,7 +43,7 @@ MODULE qs_mixing_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_mixing_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_mixing_utils'
    INTEGER, PARAMETER, PRIVATE          :: max_dftb_scc_vars = 1, &
                                            max_xtb_scc_vars = 28
 
@@ -66,7 +66,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: p_out
       REAL(KIND=dp), INTENT(INOUT)                       :: delta
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'self_consistency_check'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'self_consistency_check'
 
       INTEGER                                            :: handle, ic, ispin, nimg, nspins
       REAL(KIND=dp)                                      :: tmp
@@ -467,7 +467,7 @@ CONTAINS
          POINTER                                         :: rho_atom
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: auxiliary(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mixing_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mixing_init'
 
       INTEGER :: handle, iat, ib, icoef1, icoef2, ig, ig1, ig_count, iproc, ispin, n1, n2, natom, &
          nbuffer, ncoef_h1, ncoef_h2, ncoef_s1, ncoef_s2, ng, nimg, nspin, nvec

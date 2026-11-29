@@ -37,7 +37,7 @@ MODULE constraint_vsite
              shake_vsite_ext, &
              vsite_force_control
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'constraint_vsite'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constraint_vsite'
 
 CONTAINS
 

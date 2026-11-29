@@ -52,7 +52,7 @@ MODULE ri_rs_matrices
              panel_template_elems, panel_mem_estimate_GB, resolve_grid_panels, &
              build_ri_rs_bare_aux_interaction, place_blocks_on_owners
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_matrices'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_matrices'
 
 CONTAINS
 
@@ -870,11 +870,11 @@ CONTAINS
 !> \param msg largest per-rank message of the panel template (elements; 0 without a cutoff)
 ! **************************************************************************************************
       SUBROUTINE panel_estimate(b0, b1, mem, msg)
-      INTEGER, INTENT(IN)                                :: b0, b1
-      REAL(KIND=dp), INTENT(OUT)                         :: mem
-      INTEGER(KIND=int_8), INTENT(OUT)                   :: msg
+         INTEGER, INTENT(IN)                                :: b0, b1
+         REAL(KIND=dp), INTENT(OUT)                         :: mem
+         INTEGER(KIND=int_8), INTENT(OUT)                   :: msg
 
-      INTEGER                                            :: prow
+         INTEGER                                            :: prow
 
          prow = SUM(r_blk_sizes(b0:b1))
          IF (use_cutoff) THEN
@@ -1560,7 +1560,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'resolve_grid_panels'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'resolve_grid_panels'
       REAL(KIND=dp), PARAMETER                           :: budget_fraction = 0.8_dp, &
                                                             min_mem_GB = 1.0E-3_dp
 
@@ -1688,10 +1688,10 @@ CONTAINS
 !> \return the trimmed string
 ! **************************************************************************************************
       FUNCTION gb_str(x) RESULT(str)
-      REAL(KIND=dp), INTENT(IN)                          :: x
-      CHARACTER(LEN=:), ALLOCATABLE                      :: str
+         REAL(KIND=dp), INTENT(IN)                          :: x
+         CHARACTER(LEN=:), ALLOCATABLE                      :: str
 
-      CHARACTER(LEN=32)                                  :: buf
+         CHARACTER(LEN=32)                                  :: buf
 
          WRITE (buf, '(F32.2)') x
          str = TRIM(ADJUSTL(buf))

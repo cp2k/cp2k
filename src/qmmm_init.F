@@ -75,7 +75,7 @@ MODULE qmmm_init
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_init'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_init'
 
    PUBLIC :: assign_mm_charges_and_radius, &
              print_qmmm_charges, &
@@ -629,7 +629,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: qmmm_section
       TYPE(qmmm_env_qm_type), POINTER                    :: qmmm_env
       TYPE(cp_subsys_type), POINTER                      :: subsys_mm
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: qm_atom_type
       INTEGER, DIMENSION(:), POINTER                     :: qm_atom_index, mm_atom_index
       TYPE(cell_type), POINTER                           :: qm_cell_small
@@ -638,7 +638,7 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: qmmm_link
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=default_string_length)               :: atmname, mm_atom_kind
+      CHARACTER(LEN=default_string_length)               :: atmname, mm_atom_kind
       INTEGER                                            :: i, icount, ikind, ikindr, my_type, &
                                                             n_rep_val, nkind, size_mm_system
       INTEGER, DIMENSION(:), POINTER                     :: mm_link_atoms
@@ -976,14 +976,14 @@ CONTAINS
                                  mm_link_atoms, mm_link_scale_factor, qmmm_link, fist_scale_charge_link)
       TYPE(section_vals_type), POINTER                   :: qmmm_section
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: qm_atom_index
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), OPTIONAL, POINTER                 :: qm_atom_type
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: mm_link_atoms
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: mm_link_scale_factor
       LOGICAL, INTENT(OUT), OPTIONAL                     :: qmmm_link
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: fist_scale_charge_link
 
-      CHARACTER(len=default_string_length)               :: qm_atom_kind, qm_link_element
+      CHARACTER(LEN=default_string_length)               :: qm_atom_kind, qm_link_element
       INTEGER                                            :: ikind, k, link_involv_mm, link_type, &
                                                             mm_index, n_var, nkind, nlinks, &
                                                             num_qm_atom_tot
@@ -1361,7 +1361,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: mm_atom_chrg, mm_el_pot_radius, &
                                                             mm_el_pot_radius_corr
       INTEGER, DIMENSION(:), POINTER                     :: mm_atom_index
-      INTEGER, INTENT(in), OPTIONAL                      :: move
+      INTEGER, INTENT(IN), OPTIONAL                      :: move
       INTEGER, INTENT(OUT), OPTIONAL                     :: ind1
 
       INTEGER                                            :: i, my_move
@@ -1409,11 +1409,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: qmmm_section
       TYPE(qmmm_env_qm_type), POINTER                    :: qmmm_env
       TYPE(cell_type), POINTER                           :: qm_cell_small
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: dr
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: dr
 
       LOGICAL                                            :: center_grid
       REAL(KIND=dp), DIMENSION(3)                        :: tmp
-      REAL(KINd=dp), DIMENSION(:), POINTER               :: vec
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: vec
 
 ! This is the vector that corrects position to apply properly the PBC
 

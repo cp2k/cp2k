@@ -36,7 +36,7 @@ MODULE almo_scf_env_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_env_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_env_methods'
 
    PUBLIC :: almo_scf_env_create
 
@@ -52,7 +52,7 @@ CONTAINS
    SUBROUTINE almo_scf_env_create(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_env_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_env_create'
 
       INTEGER                                            :: handle, nallocate
       TYPE(almo_scf_env_type), POINTER                   :: almo_scf_env
@@ -104,7 +104,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_init_read_write_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_init_read_write_input'
 
       INTEGER                                            :: handle, i, ndomain
       LOGICAL                                            :: explicit

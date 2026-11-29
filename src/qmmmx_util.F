@@ -56,7 +56,7 @@ MODULE qmmmx_util
    PRIVATE
 
    LOGICAL, PRIVATE :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmmx_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmmx_util'
 
    PUBLIC :: setup_force_mixing_qmmm_sections, update_force_mixing_labels, &
              apply_qmmmx_translate
@@ -435,7 +435,7 @@ CONTAINS
                                                             set_label_val
       REAL(dp)                                           :: r_inout(2)
       INTEGER                                            :: max_n_qm
-      CHARACTER(len=*), POINTER                          :: adaptive_exclude_molecules(:)
+      CHARACTER(LEN=*), POINTER                          :: adaptive_exclude_molecules(:)
       TYPE(molecule_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: molecule_set
       INTEGER, OPTIONAL, POINTER                         :: broken_bonds(:)
@@ -594,7 +594,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: qmmm_section, qmmm_core_section, &
                                                             qmmm_extended_section
 
-      CHARACTER(len=default_string_length), POINTER      :: elem_mapping(:, :), elem_mapping_entry(:)
+      CHARACTER(LEN=default_string_length), POINTER      :: elem_mapping(:, :), elem_mapping_entry(:)
       INTEGER :: delta_charge, i_rep_section_core, i_rep_section_extended, i_rep_val_core, &
          i_rep_val_extended, ielem, ip, n_elements, output_unit
       INTEGER, POINTER                                   :: cur_indices(:), cur_labels(:)

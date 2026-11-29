@@ -76,7 +76,7 @@ MODULE qs_dftb_coulomb
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_coulomb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_coulomb'
 
    ! screening for gamma function
    REAL(dp), PARAMETER                    :: tol_gamma = 1.e-4_dp
@@ -106,9 +106,9 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho
       REAL(dp), DIMENSION(:)                             :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_dftb_coulomb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_dftb_coulomb'
 
       INTEGER :: atom_i, atom_j, ewald_type, handle, i, ia, iac, iatom, ic, icol, ikind, img, &
          irow, is, jatom, jkind, llm, lmaxi, lmaxj, n1, n2, natom, natorb_a, natorb_b, ngrd, &
@@ -605,7 +605,7 @@ CONTAINS
 !> \version 1.1
 ! **************************************************************************************************
    FUNCTION gamma_rab_sr(r, ga, gb, hb_para) RESULT(gamma)
-      REAL(dp), INTENT(in)                               :: r, ga, gb, hb_para
+      REAL(dp), INTENT(IN)                               :: r, ga, gb, hb_para
       REAL(dp)                                           :: gamma
 
       REAL(dp)                                           :: a, b, fac, g_sum

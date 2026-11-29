@@ -42,7 +42,7 @@ MODULE qs_tddfpt2_bse_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_bse_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_bse_utils'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
@@ -68,15 +68,15 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects, S_evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      TYPE(dbcsr_type), INTENT(in), POINTER              :: matrix_s
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_ks
+         INTENT(IN)                                      :: gs_mos
+      TYPE(dbcsr_type), INTENT(IN), POINTER              :: matrix_s
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_ks
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'zeroth_order_gw'
 
       INTEGER                                            :: handle, i, ispin, ivect, j, nactive, &
                                                             nao, nmo, nspins, nvects, occ, virt
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: gw_occ, gw_virt
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: gw_occ, gw_virt
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fmstruct, matrix_struct
       TYPE(cp_fm_type)                                   :: fms, hevec, matrixtmp, matrixtmp2, &
@@ -203,7 +203,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_apply_bse_debug'
@@ -402,7 +402,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: S_evects
 
@@ -530,7 +530,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: evects_mo
       TYPE(cp_fm_type), INTENT(INOUT)                    :: evects_unsplit
       INTEGER                                            :: nactive, nvirt
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'contract_bse'
 

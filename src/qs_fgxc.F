@@ -82,7 +82,7 @@ MODULE qs_fgxc
    ! *** Public subroutines ***
    PUBLIC :: qs_fgxc_create, qs_fgxc_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fgxc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fgxc'
 
 ! **************************************************************************************************
 
@@ -120,7 +120,7 @@ CONTAINS
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rhof_atom_set, rhog_atom_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_fgxc_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_fgxc_create'
 
       INTEGER                                            :: handle, ispin, nspins, nsteps, order
       LOGICAL                                            :: analytic_2nd_deriv, analytic_3rd_deriv, &
@@ -369,7 +369,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: is_triplet, spinflip
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rho, fxc_tau, gxc_rho, gxc_tau
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_fgxc_analytic'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_fgxc_analytic'
 
       INTEGER                                            :: handle, ispin, nspins, spindim
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -534,7 +534,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: is_triplet, spinflip
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rho, fxc_tau, gxc_rho, gxc_tau
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_fgxc_gdiff'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_fgxc_gdiff'
 
       INTEGER                                            :: handle, ispin, istep, nspins, nstep
       LOGICAL                                            :: do_sf
@@ -692,7 +692,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: is_triplet, spinflip
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rho, fxc_tau, gxc_rho, gxc_tau
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_fgxc_fgdiff'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_fgxc_fgdiff'
       REAL(KIND=dp), PARAMETER                           :: epsrho = 5.e-4_dp
 
       INTEGER                                            :: handle, ispin, istep, nspins, nstep

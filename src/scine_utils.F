@@ -25,7 +25,7 @@ MODULE scine_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'scine_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'scine_utils'
 
    PUBLIC :: write_scine
 

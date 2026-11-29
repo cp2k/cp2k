@@ -73,7 +73,7 @@ MODULE qs_electrons_types
       TYPE(rng_stream_type)    :: gaussian_rng_stream = rng_stream_type()
    END TYPE qs_electrons_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_types'
 
 CONTAINS
 

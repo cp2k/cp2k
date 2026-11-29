@@ -97,7 +97,7 @@ MODULE cp_control_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_control_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_control_utils'
 
    PUBLIC :: read_dft_control, &
              read_rixs_control, &
@@ -121,7 +121,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: dft_section
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
-      CHARACTER(len=default_path_length)                 :: basis_set_file_name, gauxc_model_name, &
+      CHARACTER(LEN=default_path_length)                 :: basis_set_file_name, gauxc_model_name, &
                                                             intensities_file_name, &
                                                             potential_file_name
       CHARACTER(LEN=default_string_length)               :: line
@@ -963,7 +963,7 @@ CONTAINS
       TYPE(qs_control_type), INTENT(INOUT)               :: qs_control
       TYPE(section_vals_type), POINTER                   :: dft_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_mgrid_section'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_mgrid_section'
 
       INTEGER                                            :: handle, igrid_level, interp_kind, &
                                                             ngrid_level
@@ -1059,7 +1059,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: qs_section
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_qs_section'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_qs_section'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_string_length)               :: cval
@@ -2491,12 +2491,12 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(section_vals_type), POINTER                   :: dft_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'write_dft_control'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_dft_control'
 
       CHARACTER(LEN=20)                                  :: tmpStr
       INTEGER                                            :: handle, i, i_rep, max_mtlr_iter, n_rep, &
                                                             output_unit
-      REAL(kind=dp)                                      :: density_cut, density_smooth_cut_range, &
+      REAL(KIND=dp)                                      :: density_cut, density_smooth_cut_range, &
                                                             eps_u_j_loop, gradient_cut, tau_cut
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(enumeration_type), POINTER                    :: enum
@@ -2893,7 +2893,7 @@ CONTAINS
       TYPE(xtb_control_type), POINTER                    :: xtb_control
       TYPE(section_vals_type), POINTER                   :: dft_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'write_xtb_control'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_xtb_control'
 
       CHARACTER(LEN=16)                                  :: scc_mixer_name, solver_name
       INTEGER                                            :: handle, output_unit
@@ -3017,9 +3017,9 @@ CONTAINS
       TYPE(qs_control_type), INTENT(IN)                  :: qs_control
       TYPE(section_vals_type), POINTER                   :: dft_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'write_qs_control'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_qs_control'
 
-      CHARACTER(len=20)                                  :: method, quadrature
+      CHARACTER(LEN=20)                                  :: method, quadrature
       INTEGER                                            :: handle, i, igrid_level, ngrid_level, &
                                                             output_unit
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -3382,7 +3382,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: efield_section
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
-      CHARACTER(len=default_path_length)                 :: file_name
+      CHARACTER(LEN=default_path_length)                 :: file_name
       INTEGER                                            :: i, io, j, n, unit_nr
       LOGICAL                                            :: amplitude_explicit, intensity_explicit
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tmp_vals
@@ -3684,13 +3684,13 @@ CONTAINS
 
       INTEGER                                            :: i, i_nonzero, n_nonzero
       LOGICAL                                            :: pol_vector_known
-      REAL(kind=dp), DIMENSION(3)                        :: pol_vector
+      REAL(KIND=dp), DIMENSION(3)                        :: pol_vector
 
       pol_vector_known = .FALSE.
 
       ! TODO : More relevant elements for magnetic pulse?
       IF (dftc%rtp_control%apply_delta_pulse .OR. dftc%rtp_control%apply_delta_pulse_mag) THEN
-         pol_vector(:) = REAL(dftc%rtp_control%delta_pulse_direction(:), kind=dp)
+         pol_vector(:) = REAL(dftc%rtp_control%delta_pulse_direction(:), KIND=dp)
       ELSE
          ! Maybe RT field is applied?
          IF (.NOT. ASSOCIATED(dftc%efield_fields)) THEN

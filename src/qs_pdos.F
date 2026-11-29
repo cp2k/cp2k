@@ -90,7 +90,7 @@ MODULE qs_pdos
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_pdos'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_pdos'
 
 ! **************************************************************************************************
    ! *** Public subroutines ***
@@ -167,7 +167,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: pdos_print_key
       LOGICAL, INTENT(IN), OPTIONAL                      :: write_pdos, write_pdos_curve
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_projected_dos'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_projected_dos'
 
       CHARACTER(LEN=16)                                  :: energy_label, fmtstr2
       CHARACTER(LEN=27)                                  :: fmtstr1
@@ -1076,7 +1076,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: pdos_print_key
       LOGICAL, INTENT(IN), OPTIONAL                      :: write_pdos, write_pdos_curve
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_projected_dos_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_projected_dos_kp'
 
       CHARACTER(LEN=32)                                  :: zero_label
       CHARACTER(LEN=default_string_length)               :: kind_name, my_act, my_mittle, my_pos, &

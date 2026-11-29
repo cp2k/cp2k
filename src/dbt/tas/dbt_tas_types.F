@@ -24,7 +24,7 @@ MODULE dbt_tas_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_types'
 
    PUBLIC :: &
       dbt_tas_distribution_type, &

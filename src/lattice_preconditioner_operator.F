@@ -24,7 +24,7 @@ MODULE lattice_preconditioner_operator
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lattice_preconditioner_operator'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lattice_preconditioner_operator'
 
    INTEGER, PARAMETER, PUBLIC           :: lattice_fft_auto_min_cells = 8
    REAL(KIND=dp), PARAMETER, PUBLIC     :: lattice_fft_auto_max_error = 1.0E-3_dp

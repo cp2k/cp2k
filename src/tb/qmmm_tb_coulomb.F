@@ -52,7 +52,7 @@ MODULE qmmm_tb_coulomb
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_tb_coulomb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_tb_coulomb'
 
    PUBLIC :: build_tb_coulomb_qmqm
 
@@ -76,9 +76,9 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho
       REAL(dp), DIMENSION(:)                             :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_tb_coulomb_qmqm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_tb_coulomb_qmqm'
 
       INTEGER                                            :: atom_i, atom_j, ewald_type, handle, i, &
                                                             ia, iatom, ikind, jatom, jkind, natom, &

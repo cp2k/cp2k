@@ -50,7 +50,7 @@ MODULE xas_tdp_kernel
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_kernel'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_kernel'
 
    PUBLIC :: kernel_coulomb_xc, kernel_exchange, contract2_AO_to_doMO, &
              reserve_contraction_blocks, ri_all_blocks_mm
@@ -86,7 +86,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'kernel_coulomb_xc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kernel_coulomb_xc'
 
       INTEGER                                            :: batch_size, bo(2), handle, i, ibatch, &
                                                             iex, lb, natom, nbatch, ndo_mo, &
@@ -600,7 +600,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'kernel_exchange'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kernel_exchange'
 
       INTEGER                                            :: handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_size
@@ -972,13 +972,13 @@ CONTAINS
    SUBROUTINE contract2_AO_to_doMO(contr_int, op_type, donor_state, xas_tdp_env, xas_tdp_control, qs_env)
 
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: contr_int
-      CHARACTER(len=*), INTENT(IN)                       :: op_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: op_type
       TYPE(donor_state_type), POINTER                    :: donor_state
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'contract2_AO_to_doMO'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'contract2_AO_to_doMO'
 
       INTEGER                                            :: handle, i, imo, ispin, katom, kkind, &
                                                             natom, ndo_mo, ndo_so, nkind, nspins
@@ -1097,7 +1097,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: mat_abIJ
       INTEGER, INTENT(IN)                                :: atom_k
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'contract3_RI_to_doMOs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'contract3_RI_to_doMOs'
 
       INTEGER                                            :: handle, i, iatom, ind(3), j, jatom, katom
       LOGICAL                                            :: found, t_found

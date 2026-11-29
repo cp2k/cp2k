@@ -23,7 +23,7 @@ MODULE hirshfeld_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hirshfeld_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hirshfeld_types'
 
    PUBLIC :: hirshfeld_type
    PUBLIC :: create_hirshfeld_type, release_hirshfeld_type

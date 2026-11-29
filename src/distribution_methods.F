@@ -73,7 +73,7 @@ MODULE distribution_methods
 
 ! *** Global parameters (in this module) ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'distribution_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'distribution_methods'
 
 ! *** Public subroutines ***
 
@@ -117,7 +117,7 @@ CONTAINS
          POINTER                                         :: prev_molecule_kind_set
       TYPE(distribution_1d_type), OPTIONAL, POINTER      :: prev_local_molecules
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'distribute_molecules_1d'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_molecules_1d'
 
       INTEGER :: atom_a, bin, handle, iatom, imolecule, imolecule_kind, imolecule_local, &
          imolecule_prev_kind, iparticle_kind, ipe, iw, kind_a, molecule_a, n, natom, nbins, nload, &
@@ -487,7 +487,7 @@ CONTAINS
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(section_vals_type), POINTER                   :: force_env_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'distribute_molecules_2d'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_molecules_2d'
 
       INTEGER :: cluster_price, cost_model, handle, iatom, iatom_mol, iatom_one, ikind, imol, &
          imolecule, imolecule_kind, iparticle_kind, ipcol, iprow, iw, kind_a, n, natom, natom_mol, &
@@ -847,7 +847,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: npcols
       INTEGER, DIMENSION(:), INTENT(OUT)                 :: col_distribution
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_basic_distribution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_basic_distribution'
 
       INTEGER                                            :: bin, cluster, cluster_index, &
                                                             cluster_price, nbins, nclusters, pcol, &
@@ -915,7 +915,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: npcols
       INTEGER, DIMENSION(:), INTENT(OUT)                 :: col_distribution
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_basic_spatial_distribution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_basic_spatial_distribution'
 
       INTEGER                                            :: handle, iatom, natoms, nbins, pgrid_gcd
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bin_costs, distribution
@@ -1025,7 +1025,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: npcols
       INTEGER, DIMENSION(:, :), INTENT(OUT)              :: col_distribution
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_cluster_distribution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_cluster_distribution'
 
       INTEGER                                            :: handle, i, icluster, level, natom, &
                                                             output_unit
@@ -1125,7 +1125,7 @@ CONTAINS
                                                             cluster_assign
       INTEGER                                            :: nproc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'assign_clusters'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'assign_clusters'
 
       INTEGER                                            :: handle, i, ilevel, offset, &
                                                             piv_pcost(nproc), sort_proc_cost(nproc)
@@ -1294,7 +1294,7 @@ CONTAINS
       INTEGER                                            :: seed
       REAL(KIND=dp)                                      :: tot_var
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'kmeans'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kmeans'
 
       INTEGER                                            :: handle, i, ind, itn, j, nat, oldc
       LOGICAL                                            :: changed

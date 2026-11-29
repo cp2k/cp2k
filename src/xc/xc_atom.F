@@ -34,7 +34,7 @@ MODULE xc_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_atom'
 
    PUBLIC :: vxc_of_r_new, vxc_of_r_epr, xc_rho_set_atom_update, xc_2nd_deriv_of_r, fill_rho_set
 
@@ -75,11 +75,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xc_fun_section
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: deriv_order
+      INTEGER, INTENT(IN)                                :: deriv_order
       TYPE(xc_rho_cflags_type), INTENT(IN)               :: needs
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: w
       LOGICAL, INTENT(IN)                                :: lsd
-      INTEGER, INTENT(in)                                :: na, nr
+      INTEGER, INTENT(IN)                                :: na, nr
       REAL(dp)                                           :: exc
       REAL(dp), DIMENSION(:, :, :), POINTER              :: vxc
       REAL(dp), DIMENSION(:, :, :, :), POINTER           :: vxg
@@ -317,7 +317,7 @@ CONTAINS
       TYPE(xc_rho_cflags_type), INTENT(IN)               :: needs
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: w
       LOGICAL, INTENT(IN)                                :: lsd
-      INTEGER, INTENT(in)                                :: na, nr
+      INTEGER, INTENT(IN)                                :: na, nr
       REAL(dp)                                           :: exc
       REAL(dp), DIMENSION(:, :, :), POINTER              :: vxc
       REAL(dp), DIMENSION(:, :, :, :), POINTER           :: vxg

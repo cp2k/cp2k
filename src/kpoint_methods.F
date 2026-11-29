@@ -133,7 +133,7 @@ MODULE kpoint_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_methods'
 
    ! Non-owning view of one symmetry contribution; valid while kpoint metadata is unchanged.
    TYPE :: kp_symmetry_op_type
@@ -154,7 +154,7 @@ MODULE kpoint_methods
       REAL(KIND=dp), ALLOCATABLE :: xkp(:, :), weight(:)
    END TYPE kp_density_group_type
 
-   PUBLIC :: kpoint_initialize, kpoint_env_initialize, kpoint_initialize_mos, kpoint_initialize_mo_set
+PUBLIC :: kpoint_initialize, kpoint_env_initialize, kpoint_initialize_mos, kpoint_initialize_mo_set
    PUBLIC :: kpoint_init_cell_index, kpoint_set_mo_occupation
    PUBLIC :: kpoint_smearing_edge_status
    PUBLIC :: kpoint_density_matrices, kpoint_density_transform, calibrate_symmetry_phases
@@ -663,7 +663,7 @@ CONTAINS
       TYPE(cp_blacs_env_type), INTENT(IN), TARGET        :: blacs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: with_aux_fit
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'kpoint_env_initialize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kpoint_env_initialize'
 
       INTEGER                                            :: handle, igr, ngr, niogrp, nkp, &
                                                             nkp_grp, nkp_loc, npe, unit_nr

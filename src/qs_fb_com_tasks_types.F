@@ -60,7 +60,7 @@ MODULE qs_fb_com_tasks_types
              fb_com_atom_pairs_gather_blks, &
              fb_com_atom_pairs_distribute_blks
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_com_tasks_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_com_tasks_types'
 
 ! **********************************************************************
 ! explanation on format of task lists (same for tasks_recv and tasks_send):
@@ -641,7 +641,7 @@ CONTAINS
       TYPE(fb_com_tasks_obj), INTENT(IN)                 :: com_tasks
       TYPE(fb_com_atom_pairs_obj), INTENT(INOUT)         :: atom_pairs
       INTEGER, INTENT(IN)                                :: natoms_encode
-      CHARACTER(len=*), INTENT(IN)                       :: send_or_recv
+      CHARACTER(LEN=*), INTENT(IN)                       :: send_or_recv
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'fb_com_tasks_build_atom_pairs'
 
@@ -1123,7 +1123,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: col_block_size_data, row_block_size_data
       LOGICAL                                            :: check_ok, found
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: recv_buf, send_buf
-      REAL(kind=dp), DIMENSION(:), POINTER               :: vector
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: vector
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mat_block
 
       CALL timeset(routineN, handle)

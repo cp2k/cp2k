@@ -34,7 +34,7 @@ MODULE cryssym
    PUBLIC :: csym_type, release_csym_type, print_crys_symmetry, print_kp_symmetry
    PUBLIC :: crys_sym_gen, kpoint_gen, kpoint_gen_general
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cryssym'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cryssym'
 
 ! **************************************************************************************************
 !> \brief CSM type
@@ -66,9 +66,9 @@ MODULE cryssym
       INTEGER, DIMENSION(:, :), ALLOCATABLE       :: kplink
       INTEGER, DIMENSION(:), ALLOCATABLE          :: kpop
       !SPGLIB
-      CHARACTER(len=11)                           :: international_symbol = ""
-      CHARACTER(len=6)                            :: pointgroup_symbol = ""
-      CHARACTER(len=10)                           :: schoenflies = ""
+      CHARACTER(LEN=11)                           :: international_symbol = ""
+      CHARACTER(LEN=6)                            :: pointgroup_symbol = ""
+      CHARACTER(LEN=10)                           :: schoenflies = ""
       INTEGER                                     :: n_operations = 0
       INTEGER, DIMENSION(:, :, :), ALLOCATABLE    :: rotations
       REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE :: translations

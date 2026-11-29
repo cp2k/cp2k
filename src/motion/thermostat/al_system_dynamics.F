@@ -33,7 +33,7 @@ MODULE al_system_dynamics
    LOGICAL, PARAMETER :: debug_this_module = .FALSE.
    PUBLIC :: al_particles
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'al_system_dynamics'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'al_system_dynamics'
 
 CONTAINS
 
@@ -62,7 +62,7 @@ CONTAINS
       TYPE(mp_comm_type), INTENT(IN)                     :: group
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: vel(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'al_particles'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'al_particles'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: my_shell_adiabatic
@@ -139,7 +139,7 @@ CONTAINS
       TYPE(distribution_1d_type), POINTER                :: local_molecules
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(dp), OPTIONAL                                 :: vel(:, :)
-      CHARACTER(len=*)                                   :: label
+      CHARACTER(LEN=*)                                   :: label
 
       INTEGER                                            :: first_atom, ikind, imol, imol_local, &
                                                             ipart, last_atom, nmol_local
@@ -178,7 +178,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE al_OU_step(step, al, force_env, map_info, molecule_kind_set, molecule_set, &
                          particle_set, local_molecules, local_particles, vel)
-      REAL(dp), INTENT(in)                               :: step
+      REAL(dp), INTENT(IN)                               :: step
       TYPE(al_system_type), POINTER                      :: al
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(map_info_type), POINTER                       :: map_info
@@ -274,7 +274,7 @@ CONTAINS
    SUBROUTINE al_NH_quarter_step(al, map_info, set_half_step_vel_factors)
       TYPE(al_system_type), POINTER                      :: al
       TYPE(map_info_type), POINTER                       :: map_info
-      LOGICAL, INTENT(in)                                :: set_half_step_vel_factors
+      LOGICAL, INTENT(IN)                                :: set_half_step_vel_factors
 
       INTEGER                                            :: i, imap
       REAL(KIND=dp)                                      :: decay, delta_K

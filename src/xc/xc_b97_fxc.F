@@ -37,7 +37,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: cx
       REAL(KIND=dp), INTENT(IN)                          :: eps_rho
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'b97_fxc_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'b97_fxc_eval'
 
       INTEGER                                            :: handle, i, io, j, k, norder
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -91,7 +91,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: cco
       REAL(KIND=dp), INTENT(IN)                          :: eps_rho
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'b97_fcc_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'b97_fcc_eval'
 
       INTEGER                                            :: handle, i, io, j, k, norder
       INTEGER, DIMENSION(2, 3)                           :: bo

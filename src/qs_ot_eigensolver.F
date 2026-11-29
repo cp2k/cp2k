@@ -82,7 +82,7 @@ MODULE qs_ot_eigensolver
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_eigensolver'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_eigensolver'
 
 ! *** Public subroutines ***
 
@@ -119,7 +119,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: silent
       TYPE(qs_ot_settings_type), INTENT(IN), OPTIONAL    :: ot_settings
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ot_eigensolver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ot_eigensolver'
       INTEGER, PARAMETER                                 :: max_iter_inner_loop = 40
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
@@ -413,7 +413,7 @@ CONTAINS
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: matrix_t, matrix_t_im
       TYPE(mo_set_type), INTENT(IN), OPTIONAL            :: mo_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ot_eigensolver_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_eigensolver_complex'
       INTEGER, PARAMETER                                 :: max_iter_inner_loop = 40
 
       INTEGER                                            :: handle, ieigensolver, iter_total, k, n, &

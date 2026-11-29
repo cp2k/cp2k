@@ -120,7 +120,7 @@ MODULE qs_loc_methods
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_methods'
 
 ! *** Public ***
    PUBLIC :: qs_print_cubes, centers_spreads_berry, centers_second_moments_loc, &
@@ -178,7 +178,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: nextra, nmo
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: vectors_2, guess_mos
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'optimize_loc_berry'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_loc_berry'
 
       INTEGER                                            :: handle, idim1, idim2, max_iter, nao, &
                                                             nmoloc, out_each, output_unit, sweeps
@@ -361,7 +361,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ispin
       TYPE(section_vals_type), POINTER                   :: print_loc_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'optimize_loc_pipek'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_loc_pipek'
 
       INTEGER                                            :: handle, iatom, isgf, ldz, max_iter, nao, &
                                                             natom, ncol, nmoloc, out_each, &
@@ -635,7 +635,7 @@ CONTAINS
       TYPE(cp_cfm_p_type), INTENT(INOUT), OPTIONAL       :: c_zij(:, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: only_initial_out
 
-      CHARACTER(len=default_path_length)                 :: file_tmp, iter
+      CHARACTER(LEN=default_path_length)                 :: file_tmp, iter
       COMPLEX(KIND=dp)                                   :: z
       INTEGER                                            :: idir, istate, jdir, nstates, &
                                                             output_unit, unit_out_s
@@ -769,7 +769,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ispin
       TYPE(section_vals_type), POINTER                   :: print_loc_section
 
-      CHARACTER(len=default_path_length)                 :: file_tmp, iter
+      CHARACTER(LEN=default_path_length)                 :: file_tmp, iter
       INTEGER                                            :: iatom, istate, natom, nstate, unit_out_s
       INTEGER, DIMENSION(:), POINTER                     :: atom_of_state
       REAL(dp)                                           :: r(3)
@@ -872,7 +872,7 @@ CONTAINS
       INTEGER, OPTIONAL                                  :: state0
       CHARACTER(LEN=default_string_length), OPTIONAL     :: file_position
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_print_cubes'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_print_cubes'
       CHARACTER, DIMENSION(3), PARAMETER                 :: labels = ['x', 'y', 'z']
 
       CHARACTER                                          :: label
@@ -1090,7 +1090,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: init_traj
       REAL(KIND=dp), INTENT(IN)                          :: unit_conv
 
-      CHARACTER(len=default_string_length)               :: iter, remark1, remark2, title
+      CHARACTER(LEN=default_string_length)               :: iter, remark1, remark2, title
       INTEGER                                            :: i, iskip, natom, ntot, outformat
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
@@ -1173,7 +1173,7 @@ CONTAINS
       INTEGER, PARAMETER                                 :: norder = 2
       LOGICAL, PARAMETER :: debug_this_subroutine = .FALSE.
 
-      CHARACTER(len=default_path_length)                 :: file_tmp
+      CHARACTER(LEN=default_path_length)                 :: file_tmp
       INTEGER                                            :: icoeff, imoment, istate, ncol_global, &
                                                             nm, nmoloc, nrow_global, output_unit, &
                                                             output_unit_sm
@@ -1319,7 +1319,7 @@ CONTAINS
       INTEGER, PARAMETER                                 :: taylor_order = 1
       LOGICAL, PARAMETER :: debug_this_subroutine = .FALSE.
 
-      CHARACTER(len=default_path_length)                 :: file_tmp
+      CHARACTER(LEN=default_path_length)                 :: file_tmp
       COMPLEX(KIND=dp)                                   :: z
       INTEGER                                            :: icoeff, icov, imoment, istate, &
                                                             ncol_global, nm, nmoloc, norder, &

@@ -25,7 +25,7 @@ MODULE mscfg_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mscfg_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mscfg_types'
 
    INTEGER, PARAMETER, PUBLIC               :: mscfg_max_moset_size = 2
 
@@ -126,7 +126,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_out
       INTEGER, INTENT(IN)                                :: iset
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_matrix_from_submatrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_matrix_from_submatrices'
 
       INTEGER                                            :: handle, ifrag
       INTEGER, DIMENSION(2)                              :: matrix_size, offset, submatrix_size

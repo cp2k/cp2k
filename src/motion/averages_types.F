@@ -63,7 +63,7 @@ MODULE averages_types
              compute_averages
 
 ! *** Global parameters ***
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'averages_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'averages_types'
 
 CONTAINS
 
@@ -174,7 +174,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: time
       CHARACTER(LEN=default_string_length), INTENT(IN)   :: my_pos, my_act
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'compute_averages'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_averages'
 
       CHARACTER(LEN=default_string_length)               :: ctmp
       INTEGER                                            :: delta_t, handle, i, nint, output_unit

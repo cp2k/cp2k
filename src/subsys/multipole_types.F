@@ -49,7 +49,7 @@ MODULE multipole_types
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER :: quadrupoles => NULL()
    END TYPE multipole_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'multipole_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'multipole_types'
 
 CONTAINS
 

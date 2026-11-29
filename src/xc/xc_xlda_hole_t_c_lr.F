@@ -48,7 +48,7 @@ MODULE xc_xlda_hole_t_c_lr
                                D = 0.57786348_dp, &
                                E = -0.051955731_dp
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_xlda_hole_t_c_lr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_xlda_hole_t_c_lr'
 
 CONTAINS
 
@@ -65,8 +65,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xlda_hole_t_c_lr_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "{LDA version}"
@@ -94,8 +94,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xlda_hole_t_c_lr_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "{LSD version}"
@@ -128,12 +128,12 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: params
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xlda_hole_t_c_lr_lda_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xlda_hole_t_c_lr_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho, R, sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_rho, R, sx
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0, e_rho, rho
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
@@ -192,9 +192,9 @@ CONTAINS
    SUBROUTINE xlda_hole_t_c_lr_lda_calc(npoints, order, rho, e_0, e_rho, &
                                         epsilon_rho, sx, R)
 
-      INTEGER, INTENT(in)                                :: npoints, order
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: rho, e_0, e_rho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, R
+      INTEGER, INTENT(IN)                                :: npoints, order
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: rho, e_0, e_rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, R
 
       INTEGER                                            :: ip
       REAL(dp)                                           :: my_rho
@@ -232,7 +232,7 @@ CONTAINS
                                           sx, R)
       INTEGER, INTENT(IN)                                :: order
       REAL(KIND=dp), INTENT(IN)                          :: rho
-      REAL(kind=dp), INTENT(INOUT)                       :: e_0, e_rho
+      REAL(KIND=dp), INTENT(INOUT)                       :: e_0, e_rho
       REAL(KIND=dp), INTENT(IN)                          :: sx, R
 
       REAL(KIND=dp)                                      :: t1, t12, t14, t15, t19, t2, t22, t23, &
@@ -303,12 +303,12 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: params
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xlda_hole_t_c_lr_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xlda_hole_t_c_lr_lsd_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho, R, sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_rho, R, sx
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0, e_rhoa, e_rhob, rhoa, rhob
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
@@ -381,9 +381,9 @@ CONTAINS
    SUBROUTINE xlda_hole_t_c_lr_lsd_calc(npoints, order, rho, e_0, e_rho, &
                                         epsilon_rho, sx, R)
 
-      INTEGER, INTENT(in)                                :: npoints, order
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: rho, e_0, e_rho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, R
+      INTEGER, INTENT(IN)                                :: npoints, order
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: rho, e_0, e_rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, R
 
       INTEGER                                            :: ip
       REAL(dp)                                           :: e_tmp, my_rho

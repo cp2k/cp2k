@@ -99,7 +99,7 @@ MODULE gw_ri_rs_large_cell_Gamma_q0_corr
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_large_cell_Gamma_q0_corr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_large_cell_Gamma_q0_corr'
 
    ! Relative eigenvalue cut for V_b^(±1/2), V_b = Π V(0) Π: removes the charge null direction
    ! and the linear dependence of the RI basis.
@@ -2021,14 +2021,14 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: n_tab
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_tabulate_remainder_2d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gamma_corr_tabulate_remainder_2d'
       INTEGER, PARAMETER :: n_angle = 512, n_chunk = 32, n_face = 24, n_grid_phi = 4096, &
                             n_radial = 192, n_radial_cell = 32, n_sigma = 3
       REAL(KIND=dp), DIMENSION(n_sigma), PARAMETER :: &
          sigma_frac = [1.0_dp/16.0_dp, 1.0_dp/20.0_dp, 1.0_dp/24.0_dp]
       REAL(KIND=dp), PARAMETER                           :: q_cut_sigma = 6.0_dp
 
-      INTEGER :: i_item, last_pass, n_chunks
+      INTEGER                                            :: i_item, last_pass, n_chunks
       INTEGER :: cls_a, cls_b, handle, i_a, i_c, i_dir, i_g, i_pair, i_pass, i_q, i_r, i_s, &
                  i_tab, i_u, i_v, i_w, j_s, m1, m2, m_max, n_c, n_cell, n_dir, n_g, n_half, n_pair, n_pass, &
                  n_q, n_t, n_w
@@ -2279,13 +2279,13 @@ CONTAINS
 !> \param is σ index
 ! **************************************************************************************************
       SUBROUTINE node_weights(i_q, qq, qh, w, is)
-      INTEGER, INTENT(IN)                                :: i_q
-      REAL(KIND=dp), INTENT(IN)                          :: qq
-      REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qh
-      REAL(KIND=dp), INTENT(IN)                          :: w
-      INTEGER, INTENT(IN)                                :: is
+         INTEGER, INTENT(IN)                                :: i_q
+         REAL(KIND=dp), INTENT(IN)                          :: qq
+         REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qh
+         REAL(KIND=dp), INTENT(IN)                          :: w
+         INTEGER, INTENT(IN)                                :: is
 
-      INTEGER                                            :: ic, iw
+         INTEGER                                            :: ic, iw
 
          DO iw = 1, n_t
             a_q = DOT_PRODUCT(qh, MATMUL(gc%S_head(1:2, 1:2, iw), qh))*gamma_corr_head_ratio(gc, qq, iw)
@@ -2303,11 +2303,11 @@ CONTAINS
 !> \param out φ at the nodes
 ! **************************************************************************************************
       SUBROUTINE interpolate_phi(cls, out)
-      INTEGER, INTENT(IN)                                :: cls
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: out
+         INTEGER, INTENT(IN)                                :: cls
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: out
 
-      INTEGER                                            :: ig, iq
-      REAL(KIND=dp)                                      :: x
+         INTEGER                                            :: ig, iq
+         REAL(KIND=dp)                                      :: x
 
          DO iq = 1, n_q
             x = q_abs(iq)/dq_phi
@@ -2589,7 +2589,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: fm_W_folded_time
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_add_folded_to_W'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gamma_corr_add_folded_to_W'
 
       INTEGER :: A_at, B_at, handle, i_atom, i_col, i_row, i_t, I_glob, J_glob, k, l, n_atom, n_ea, &
                  n_RI, n_t, ncol_local, nrow_local
@@ -2771,12 +2771,12 @@ CONTAINS
 !> \param w weights (w00, w10, w01, w11)
 ! **************************************************************************************************
       SUBROUTINE pair_weights(X, Y, n, k00, w)
-      INTEGER, INTENT(IN)                                :: X, Y, n
-      INTEGER, INTENT(OUT)                               :: k00
-      REAL(KIND=dp), DIMENSION(4), INTENT(OUT)           :: w
+         INTEGER, INTENT(IN)                                :: X, Y, n
+         INTEGER, INTENT(OUT)                               :: k00
+         REAL(KIND=dp), DIMENSION(4), INTENT(OUT)           :: w
 
-      INTEGER                                            :: i_u, i_v
-      REAL(KIND=dp)                                      :: du, dv, f_u, f_v
+         INTEGER                                            :: i_u, i_v
+         REAL(KIND=dp)                                      :: du, dv, f_u, f_v
 
          du = frac_atom(1, X) - frac_atom(1, Y)
          dv = frac_atom(2, X) - frac_atom(2, Y)
@@ -2805,11 +2805,11 @@ CONTAINS
 !> \param v kernel per frequency
 ! **************************************************************************************************
       SUBROUTINE head_element(X, Y, k, l, v)
-      INTEGER, INTENT(IN)                                :: X, Y, k, l
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
+         INTEGER, INTENT(IN)                                :: X, Y, k, l
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
 
-      INTEGER                                            :: cls_hi, cls_lo, i_pair, k00, kl, n
-      REAL(KIND=dp), DIMENSION(4)                        :: w
+         INTEGER                                            :: cls_hi, cls_lo, i_pair, k00, kl, n
+         REAL(KIND=dp), DIMENSION(4)                        :: w
 
          v(:) = 0.0_dp
          kl = 10*MIN(k, l) + MAX(k, l)
@@ -2854,8 +2854,8 @@ CONTAINS
 !> \param v_at aT form per frequency
 ! **************************************************************************************************
       SUBROUTINE wing_element(X, Y, alpha, l, v_ta, v_at)
-      INTEGER, INTENT(IN)                                :: X, Y, alpha, l
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v_ta, v_at
+         INTEGER, INTENT(IN)                                :: X, Y, alpha, l
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v_ta, v_at
 
          v_ta(:) = 0.0_dp
          v_at(:) = 0.0_dp
@@ -2875,11 +2875,11 @@ CONTAINS
 !> \param v kernel per frequency
 ! **************************************************************************************************
       SUBROUTINE wing_kernel(X, Y, Z, alpha, l, v)
-      INTEGER, INTENT(IN)                                :: X, Y, Z, alpha, l
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
+         INTEGER, INTENT(IN)                                :: X, Y, Z, alpha, l
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
 
-      INTEGER                                            :: k00, n
-      REAL(KIND=dp), DIMENSION(4)                        :: w
+         INTEGER                                            :: k00, n
+         REAL(KIND=dp), DIMENSION(4)                        :: w
 
          n = gc%n_tab(1)
          CALL pair_weights(X, Y, n, k00, w)
@@ -3136,14 +3136,14 @@ CONTAINS
 !> \return F_n(d)
 ! **************************************************************************************************
       PURE FUNCTION z_abs_moment(n, alpha, d, mu) RESULT(f)
-      INTEGER, INTENT(IN)                                :: n
-      REAL(KIND=dp), INTENT(IN)                          :: alpha, d
-      REAL(KIND=dp), DIMENSION(0:), INTENT(IN)           :: mu
-      REAL(KIND=dp)                                      :: f
+         INTEGER, INTENT(IN)                                :: n
+         REAL(KIND=dp), INTENT(IN)                          :: alpha, d
+         REAL(KIND=dp), DIMENSION(0:), INTENT(IN)           :: mu
+         REAL(KIND=dp)                                      :: f
 
-      INTEGER                                            :: k
-      REAL(KIND=dp)                                      :: a, gauss
-      REAL(KIND=dp), DIMENSION(0:n+1)                    :: i_tail, j_sign
+         INTEGER                                            :: k
+         REAL(KIND=dp)                                      :: a, gauss
+         REAL(KIND=dp), DIMENSION(0:n+1)                    :: i_tail, j_sign
 
          ! I_k(a) at a = −d by the upward recurrence
          a = -d

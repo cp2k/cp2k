@@ -117,7 +117,7 @@ MODULE qs_collocate_density
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_collocate_density'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_collocate_density'
 ! *** Public subroutines ***
 
    PUBLIC :: calculate_ppl_grid, &
@@ -157,7 +157,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: rho_nlcc
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_nlcc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_nlcc'
 
       INTEGER                                            :: atom_a, handle, iatom, iexp_nlcc, ikind, &
                                                             j, n, natom, nc, nexp_nlcc, ni, npme, &
@@ -330,7 +330,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: vppl
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ppl_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ppl_grid'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, ithread, &
                                                             j, lppl, n, natom, ni, npme, nthread, &
@@ -518,12 +518,12 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(lri_kind_type), DIMENSION(:), POINTER         :: lri_coef
       REAL(KIND=dp), INTENT(OUT)                         :: total_rho
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       LOGICAL, INTENT(IN)                                :: exact_1c_terms
       TYPE(dbcsr_type), OPTIONAL                         :: pmat
       INTEGER, DIMENSION(:), OPTIONAL                    :: atomlist
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_lri_rho_elec'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_lri_rho_elec'
 
       INTEGER :: atom_a, group_size, handle, iatom, igrid_level, ikind, ipgf, iset, jpgf, jset, &
          m1, maxco, maxsgf_set, my_pos, na1, natom, nb1, ncoa, ncob, nseta, offset, sgfa, sgfb
@@ -792,13 +792,13 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE calculate_rho_core_${kind}$(rho_core, total_rho, qs_env, calpha, ccore, only_nopaw)
 
-         TYPE(pw_${kind}$_type), INTENT(INOUT)                       :: rho_core
+         TYPE(pw_${kind}$_type), INTENT(INOUT)              :: rho_core
          REAL(KIND=dp), INTENT(OUT)                         :: total_rho
          TYPE(qs_environment_type), POINTER                 :: qs_env
          REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: calpha, ccore
          LOGICAL, INTENT(IN), OPTIONAL                      :: only_nopaw
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_core'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_rho_core'
 
          INTEGER                                            :: atom_a, handle, iatom, ikind, ithread, &
                                                                j, natom, npme, nthread, &
@@ -955,7 +955,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: beta, lambda
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_drho_core'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_drho_core'
 
       INTEGER                                            :: atom_a, dabqadb_func, handle, iatom, &
                                                             ikind, ithread, j, natom, npme, &
@@ -1092,7 +1092,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: iatom_in
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_single_gaussian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_single_gaussian'
 
       INTEGER                                            :: atom_a, handle, iatom, npme, &
                                                             subpatch_pattern
@@ -1183,7 +1183,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: total_rho_metal
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_metal'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_metal'
 
       INTEGER                                            :: atom_a, handle, iatom, j, natom, npme, &
                                                             subpatch_pattern
@@ -1290,7 +1290,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eta
       INTEGER, INTENT(IN)                                :: iatom_in
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_single'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_resp_single'
 
       INTEGER                                            :: handle, iatom, npme, subpatch_pattern
       REAL(KIND=dp)                                      :: eps_rho_rspace, radius
@@ -1384,7 +1384,7 @@ CONTAINS
          REAL(KIND=dp), INTENT(IN)                          :: eta
          TYPE(qs_environment_type), POINTER                 :: qs_env
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_all'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_resp_all'
 
          INTEGER                                            :: handle, iatom, j, npme, &
                                                                subpatch_pattern
@@ -1511,7 +1511,7 @@ CONTAINS
       TYPE(task_list_type), OPTIONAL, POINTER            :: task_list_external
       TYPE(pw_env_type), OPTIONAL, POINTER               :: pw_env_external
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_elec'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_elec'
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER                                            :: ga_gb_function, handle, img, nimages
@@ -1661,7 +1661,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: soft_valid
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_drho_elec'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_drho_elec'
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER :: bcol, brow, dabqadb_func, handle, iatom, iatom_old, idir, igrid_level, ikind, &
@@ -2048,7 +2048,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
       INTEGER, INTENT(IN)                                :: beta, lambda
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_drho_elec_dR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_drho_elec_dR'
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER :: bcol, brow, dabqadb_func, handle, iatom, iatom_old, igrid_level, ikind, &

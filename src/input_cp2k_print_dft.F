@@ -70,7 +70,7 @@ MODULE input_cp2k_print_dft
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_print_dft'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_print_dft'
 
    PUBLIC :: add_dos_keywords, create_print_dft_section
 
@@ -2573,11 +2573,11 @@ CONTAINS
       print_level, do_write_keyname)
 
       TYPE(section_type), POINTER                        :: print_key
-      CHARACTER(len=*), INTENT(IN)                       :: section_name, description
+      CHARACTER(LEN=*), INTENT(IN)                       :: section_name, description
       INTEGER, DIMENSION(3), INTENT(IN)                  :: stride_default
-      CHARACTER(len=*), INTENT(IN)                       :: stride_usage
+      CHARACTER(LEN=*), INTENT(IN)                       :: stride_usage
       INTEGER, INTENT(IN)                                :: print_level
-      CHARACTER(len=*), INTENT(IN)                       :: do_write_keyname
+      CHARACTER(LEN=*), INTENT(IN)                       :: do_write_keyname
 
       TYPE(keyword_type), POINTER                        :: keyword
 
@@ -2644,9 +2644,9 @@ CONTAINS
       stride_usage, print_level)
 
       TYPE(section_type), POINTER                        :: print_key
-      CHARACTER(len=*), INTENT(IN)                       :: section_name, description
+      CHARACTER(LEN=*), INTENT(IN)                       :: section_name, description
       INTEGER, DIMENSION(3), INTENT(IN)                  :: stride_default
-      CHARACTER(len=*), INTENT(IN)                       :: stride_usage
+      CHARACTER(LEN=*), INTENT(IN)                       :: stride_usage
       INTEGER, INTENT(IN)                                :: print_level
 
       TYPE(keyword_type), POINTER                        :: keyword
@@ -2710,11 +2710,11 @@ CONTAINS
       print_key, section_name, description, stride_default, stride_usage, print_level, filename)
 
       TYPE(section_type), POINTER                        :: print_key
-      CHARACTER(len=*), INTENT(IN)                       :: section_name, description
+      CHARACTER(LEN=*), INTENT(IN)                       :: section_name, description
       INTEGER, DIMENSION(3), INTENT(IN)                  :: stride_default
-      CHARACTER(len=*), INTENT(IN)                       :: stride_usage
+      CHARACTER(LEN=*), INTENT(IN)                       :: stride_usage
       INTEGER, INTENT(IN)                                :: print_level
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
 
       TYPE(keyword_type), POINTER                        :: keyword
 

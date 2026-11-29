@@ -37,7 +37,7 @@ MODULE admm_utils
    PUBLIC :: admm_correct_for_eigenvalues, &
              admm_uncorrect_for_eigenvalues
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'admm_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'admm_utils'
 
 !***
 

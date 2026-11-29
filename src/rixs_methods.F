@@ -59,7 +59,7 @@ MODULE rixs_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rixs_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rixs_methods'
 
    PUBLIC :: rixs
 
@@ -75,7 +75,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rixs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rixs'
 
       INTEGER                                            :: handle, output_unit
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -120,7 +120,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: rixs_section
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rixs_core'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rixs_core'
 
       INTEGER :: ax, c_nstates, current_state_index, handle, iatom, ispin, istate, k, &
          n_states_donor, nactive_max, nao, nex_atoms, nspins, output_unit, td_state, v_nstates

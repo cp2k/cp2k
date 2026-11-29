@@ -66,7 +66,7 @@ MODULE qs_spectral_localizer
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_spectral_localizer'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_spectral_localizer'
    PUBLIC :: qs_scf_post_localizer
 
 CONTAINS
@@ -78,8 +78,8 @@ CONTAINS
    SUBROUTINE qs_scf_post_localizer(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_localizer'
-      CHARACTER(len=1), PARAMETER                        :: axes(3) = ['X', 'Y', 'Z']
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_localizer'
+      CHARACTER(LEN=1), PARAMETER                        :: axes(3) = ['X', 'Y', 'Z']
       INTEGER, PARAMETER :: plane_periodicity(3) = [use_perd_xy, use_perd_xz, use_perd_yz]
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: local_dense(:, :), metric_dense(:, :)

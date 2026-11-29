@@ -40,7 +40,7 @@ MODULE atom_operators
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_operators'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_operators'
 
    PUBLIC :: atom_int_setup, atom_ppint_setup, atom_int_release, atom_ppint_release
    PUBLIC :: atom_relint_setup, atom_relint_release, atom_basis_projection_overlap
@@ -65,7 +65,7 @@ CONTAINS
       TYPE(atom_potential_type), INTENT(IN), OPTIONAL    :: potential
       LOGICAL, INTENT(IN), OPTIONAL                      :: eri_coulomb, eri_exchange, all_nu
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom_int_setup'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom_int_setup'
 
       INTEGER                                            :: handle, i, ii, info, ipiv(1000), l, l1, &
                                                             l2, ll, lwork, m, m1, m2, mm1, mm2, n, &
@@ -337,7 +337,7 @@ CONTAINS
       TYPE(atom_basis_type), INTENT(INOUT)               :: basis
       TYPE(atom_potential_type), INTENT(IN)              :: potential
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom_ppint_setup'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom_ppint_setup'
 
       INTEGER                                            :: handle, i, ii, j, k, l, m, n
       REAL(KIND=dp)                                      :: al, alpha, rc
@@ -663,7 +663,7 @@ CONTAINS
       TYPE(atom_basis_type), INTENT(INOUT)               :: basis
       TYPE(atom_potential_type), INTENT(IN)              :: potential
 
-      CHARACTER(len=4)                                   :: ptype
+      CHARACTER(LEN=4)                                   :: ptype
       INTEGER                                            :: i, j, k1, k2, la, lb, m, n
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: spot
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: spmat
@@ -820,7 +820,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: zcore
       REAL(dp), INTENT(IN), OPTIONAL                     :: alpha
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom_relint_setup'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom_relint_setup'
 
       INTEGER                                            :: dkhorder, handle, i, k1, k2, l, m, n, nl
       REAL(dp)                                           :: ascal

@@ -134,12 +134,12 @@ MODULE xas_tdp_types
       LOGICAL                                 :: do_spin_flip = .FALSE.
       LOGICAL                                 :: is_periodic = .FALSE.
       INTEGER, DIMENSION(:), POINTER          :: list_ex_atoms => NULL()
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER    :: list_ex_kinds => NULL()
       INTEGER, DIMENSION(:, :), POINTER        :: state_types => NULL()
       TYPE(section_vals_type), POINTER        :: loc_subsection => NULL()
       TYPE(section_vals_type), POINTER        :: print_loc_subsection => NULL()
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:, :), POINTER  :: grid_info => NULL()
       TYPE(qs_ot_settings_type), POINTER      :: ot_settings => NULL()
 
@@ -192,7 +192,7 @@ MODULE xas_tdp_types
 !> \param lumo_evals the associated LUMO evals
 !> *************************************************************************************************
    TYPE xas_tdp_env_type
-      CHARACTER(len=2), DIMENSION(3)          :: state_type_char = ""
+      CHARACTER(LEN=2), DIMENSION(3)          :: state_type_char = ""
       INTEGER                                 :: nex_atoms = 0
       INTEGER                                 :: nex_kinds = 0
       INTEGER, DIMENSION(:), POINTER          :: ex_atom_indices => NULL()
@@ -363,7 +363,7 @@ MODULE xas_tdp_types
       TYPE(cp_3d_r_p_type), DIMENSION(:), POINTER     :: dga1 => NULL(), dga2 => NULL()
    END TYPE xas_atom_env_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_types'
 
 ! *** Public data types ***
    PUBLIC :: xas_tdp_env_type, donor_state_type, xas_tdp_control_type, xas_atom_env_type, &
@@ -487,7 +487,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(section_vals_type), POINTER                   :: xas_tdp_section
 
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: k_list
       INTEGER                                            :: excitation, irep, nexc, nrep, ot_method, &
                                                             xc_param

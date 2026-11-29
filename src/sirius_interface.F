@@ -85,7 +85,7 @@ MODULE sirius_interface
 
    ! Global parameters
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sirius_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'sirius_interface'
 
    ! Public subroutines
 
@@ -138,8 +138,8 @@ CONTAINS
       TYPE(pwdft_environment_type), POINTER              :: pwdft_env
 #if defined(__SIRIUS)
 
-      CHARACTER(len=2)                                   :: element_symbol
-      CHARACTER(len=default_string_length)               :: label
+      CHARACTER(LEN=2)                                   :: element_symbol
+      CHARACTER(LEN=default_string_length)               :: label
       INTEGER                                            :: i, ii, jj, iatom, ibeta, ifun, ikind, iwf, j, l, &
                                                             n, ns, natom, nbeta, nbs, nkind, nmesh, &
                                                             num_mag_dims, sirius_mpi_comm, vdw_func, nu, lu, output_unit
@@ -648,12 +648,12 @@ CONTAINS
    SUBROUTINE cp_sirius_fill_in_section(sctx, section, section_name)
       TYPE(sirius_context_handler), INTENT(INOUT)        :: sctx
       TYPE(section_vals_type), POINTER                   :: section
-      CHARACTER(*), INTENT(in)                           :: section_name
+      CHARACTER(*), INTENT(IN)                           :: section_name
 
-      CHARACTER(len=256), TARGET                         :: option_name
-      CHARACTER(len=4096)                                :: description, usage
-      CHARACTER(len=80), DIMENSION(:), POINTER           :: tmp
-      CHARACTER(len=80), TARGET                          :: str
+      CHARACTER(LEN=256), TARGET                         :: option_name
+      CHARACTER(LEN=4096)                                :: description, usage
+      CHARACTER(LEN=80), DIMENSION(:), POINTER           :: tmp
+      CHARACTER(LEN=80), TARGET                          :: str
       INTEGER                                            :: ctype, elem, ic, j
       INTEGER, DIMENSION(:), POINTER                     :: ivals
       INTEGER, TARGET                                    :: enum_length, ival, length, &
@@ -661,8 +661,8 @@ CONTAINS
       LOGICAL                                            :: explicit
       LOGICAL, DIMENSION(:), POINTER                     :: lvals
       LOGICAL, TARGET                                    :: found, lval
-      REAL(kind=dp), DIMENSION(:), POINTER               :: rvals
-      REAL(kind=dp), TARGET                              :: rval
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: rvals
+      REAL(KIND=dp), TARGET                              :: rval
 
       NULLIFY (rvals)
       NULLIFY (ivals)

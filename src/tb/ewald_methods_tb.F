@@ -61,7 +61,7 @@ MODULE ewald_methods_tb
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ewald_methods_tb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ewald_methods_tb'
 
    PUBLIC :: tb_spme_evaluate, tb_ewald_overlap, tb_spme_zforce
 
@@ -86,13 +86,13 @@ CONTAINS
       TYPE(ewald_pw_type), POINTER                       :: ewald_pw
       TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set
       TYPE(cell_type), POINTER                           :: box
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: gmcharge
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: mcharge
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: gmcharge
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mcharge
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(virial_type), POINTER                         :: virial
-      LOGICAL, INTENT(in)                                :: use_virial
+      LOGICAL, INTENT(IN)                                :: use_virial
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'tb_spme_evaluate'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tb_spme_evaluate'
 
       INTEGER                                            :: handle, i, ipart, j, n, npart, o_spline, &
                                                             p1
@@ -289,9 +289,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tb_ewald_overlap(gmcharge, mcharge, alpha, n_list, virial, use_virial)
 
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: gmcharge
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: mcharge
-      REAL(KIND=dp), INTENT(in)                          :: alpha
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: gmcharge
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mcharge
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: n_list
       TYPE(virial_type), POINTER                         :: virial
@@ -357,10 +357,10 @@ CONTAINS
       TYPE(ewald_pw_type), POINTER                       :: ewald_pw
       TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set
       TYPE(cell_type), POINTER                           :: box
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: gmcharge
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: mcharge
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: gmcharge
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mcharge
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'tb_spme_zforce'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tb_spme_zforce'
 
       INTEGER                                            :: handle, i, ipart, n, npart, o_spline, p1
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: center

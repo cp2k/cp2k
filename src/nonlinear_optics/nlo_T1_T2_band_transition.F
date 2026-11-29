@@ -23,7 +23,7 @@ MODULE nlo_T1_T2_band_transition
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nlo_T1_T2_band_transition'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nlo_T1_T2_band_transition'
 
    PUBLIC :: nlo_band_transition_type, nlo_band_transition_prepare, &
              nlo_band_transition_correction, &

@@ -52,7 +52,7 @@ MODULE qs_fermi_contact
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fermi_contact'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fermi_contact'
 
 ! *** Public subroutines ***
 
@@ -77,7 +77,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_fc
       REAL(dp), DIMENSION(3), INTENT(IN)                 :: rc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_fermi_contact_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_fermi_contact_matrix'
 
       INTEGER :: after, handle, iatom, icol, ikind, inode, irow, iset, iw, jatom, jkind, jset, &
          last_jatom, ldai, ldfc, maxco, maxlgto, maxsgf, natom, ncoa, ncob, nkind, nseta, nsetb, &

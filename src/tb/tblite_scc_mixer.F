@@ -97,8 +97,9 @@ CONTAINS
 !> \param qvec SCC-variable vector
 ! **************************************************************************************************
    SUBROUTINE cp2k_tblite_mixer_set_1d(self, qvec)
-      CLASS(cp2k_tblite_broyden_mixer_type), INTENT(INOUT) :: self
-      REAL(wp), DIMENSION(:), INTENT(IN)                  :: qvec
+      CLASS(cp2k_tblite_broyden_mixer_type), &
+         INTENT(INOUT)                                   :: self
+      REAL(wp), DIMENSION(:), INTENT(IN)                 :: qvec
 
       self%q_in(self%iset + 1:self%iset + SIZE(qvec)) = qvec
       self%iset = self%iset + SIZE(qvec)
@@ -111,8 +112,9 @@ CONTAINS
 !> \param qvec output SCC-variable vector before mixing
 ! **************************************************************************************************
    SUBROUTINE cp2k_tblite_mixer_diff_1d(self, qvec)
-      CLASS(cp2k_tblite_broyden_mixer_type), INTENT(INOUT) :: self
-      REAL(wp), DIMENSION(:), INTENT(IN)                  :: qvec
+      CLASS(cp2k_tblite_broyden_mixer_type), &
+         INTENT(INOUT)                                   :: self
+      REAL(wp), DIMENSION(:), INTENT(IN)                 :: qvec
 
       self%dq(self%idif + 1:self%idif + SIZE(qvec)) = &
          qvec - self%q_in(self%idif + 1:self%idif + SIZE(qvec))
@@ -126,8 +128,9 @@ CONTAINS
 !> \param error error handling
 ! **************************************************************************************************
    SUBROUTINE cp2k_tblite_mixer_next(self, error)
-      CLASS(cp2k_tblite_broyden_mixer_type), INTENT(INOUT) :: self
-      TYPE(error_type), ALLOCATABLE, INTENT(OUT)          :: error
+      CLASS(cp2k_tblite_broyden_mixer_type), &
+         INTENT(INOUT)                                   :: self
+      TYPE(error_type), ALLOCATABLE, INTENT(OUT)         :: error
 
       INTEGER                                            :: info
 
@@ -149,8 +152,9 @@ CONTAINS
 !> \param qvec mixed SCC-variable vector
 ! **************************************************************************************************
    SUBROUTINE cp2k_tblite_mixer_get_1d(self, qvec)
-      CLASS(cp2k_tblite_broyden_mixer_type), INTENT(INOUT) :: self
-      REAL(wp), DIMENSION(:), INTENT(OUT)                 :: qvec
+      CLASS(cp2k_tblite_broyden_mixer_type), &
+         INTENT(INOUT)                                   :: self
+      REAL(wp), DIMENSION(:), INTENT(OUT)                :: qvec
 
       qvec(:) = self%q_in(self%iget + 1:self%iget + SIZE(qvec))
       self%iget = self%iget + SIZE(qvec)

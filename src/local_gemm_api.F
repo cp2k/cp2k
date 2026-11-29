@@ -33,7 +33,7 @@ MODULE local_gemm_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'local_gemm_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'local_gemm_api'
 
    PUBLIC :: local_gemm_ctxt_type, local_gemm_pool_type, &
              local_gemm_set_library
@@ -75,6 +75,7 @@ CONTAINS
    SUBROUTINE local_gemm_pool_prepare(pool, nworkers)
       CLASS(local_gemm_pool_type), INTENT(INOUT)         :: pool
       INTEGER, INTENT(IN)                                :: nworkers
+
       INTEGER                                            :: j
 
       IF (ALLOCATED(pool%worker)) THEN
@@ -94,6 +95,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE local_gemm_pool_release(pool)
       CLASS(local_gemm_pool_type), INTENT(INOUT)         :: pool
+
       INTEGER                                            :: j
 
       IF (.NOT. ALLOCATED(pool%worker)) RETURN
@@ -124,23 +126,17 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE local_${prefix}$gemm(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc, ctx)
          CHARACTER, INTENT(IN)                              :: opA, opB
-         INTEGER, INTENT(IN)                                :: m, n, k
-         ${scalar}$(KIND=dp), INTENT(IN)                    :: alpha
-         INTEGER, INTENT(IN)                                :: lda
-         ${scalar}$(KIND=dp), INTENT(IN), TARGET            :: A(lda, *)
-         INTEGER, INTENT(IN)                                :: ldb
-         ${scalar}$(KIND=dp), INTENT(IN), TARGET            :: B(ldb, *)
-         ${scalar}$(KIND=dp), INTENT(IN)                    :: beta
-         INTEGER, INTENT(IN)                                :: ldc
+         INTEGER, INTENT(IN)                                :: m, n, k, lda, ldb, ldc
+         ${scalar}$(KIND=dp), INTENT(IN)                    :: alpha, beta
+         ${scalar}$(KIND=dp), INTENT(IN), TARGET            :: A(lda, *), B(ldb, *)
          ${scalar}$(KIND=dp), INTENT(INOUT), TARGET         :: C(ldc, *)
-
-         CLASS(local_gemm_ctxt_type), INTENT(INOUT)        :: ctx
+         CLASS(local_gemm_ctxt_type), INTENT(INOUT)         :: ctx
 
          INTEGER                                            :: handle
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)
          INTEGER                                            :: spla_error
 #endif
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'local_gemm'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'local_gemm'
 
          IF (m == 0 .OR. n == 0) RETURN
          IF (ctx%timing) CALL timeset(routineN, handle)

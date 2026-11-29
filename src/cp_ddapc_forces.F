@@ -45,7 +45,7 @@ MODULE cp_ddapc_forces
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc_forces'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc_forces'
    PUBLIC :: ewald_ddapc_force, &
              reset_ch_pulay, &
              evaluate_restraint_functional, &
@@ -85,7 +85,7 @@ CONTAINS
          POINTER                                         :: dq
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: charges
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ewald_ddapc_force'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ewald_ddapc_force'
 
       INTEGER                                            :: handle, idim, ip1, ip2, iparticle1, &
                                                             iparticle2, k1, k2, k3, n_rep, r1, r2, &
@@ -254,7 +254,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: d_el
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_decpl_ddapc_forces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_decpl_ddapc_forces'
 
       INTEGER                                            :: handle, i, iatom, ikind, j, k, natom
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
@@ -305,7 +305,7 @@ CONTAINS
    SUBROUTINE reset_ch_pulay(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'reset_ch_pulay'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'reset_ch_pulay'
 
       INTEGER                                            :: handle, ind
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
@@ -336,7 +336,7 @@ CONTAINS
    SUBROUTINE evaluate_restraint_functional(ddapc_restraint_control, n_gauss, uv, &
                                             charges, energy_res)
       TYPE(ddapc_restraint_type), INTENT(INOUT)          :: ddapc_restraint_control
-      INTEGER, INTENT(in)                                :: n_gauss
+      INTEGER, INTENT(IN)                                :: n_gauss
       REAL(KIND=dp), DIMENSION(:)                        :: uv
       REAL(KIND=dp), DIMENSION(:), POINTER               :: charges
       REAL(KIND=dp), INTENT(INOUT)                       :: energy_res
@@ -400,14 +400,14 @@ CONTAINS
       TYPE(ddapc_restraint_type), INTENT(INOUT)          :: ddapc_restraint_control
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: dq
       REAL(KIND=dp), DIMENSION(:), POINTER               :: charges
-      INTEGER, INTENT(in)                                :: n_gauss
+      INTEGER, INTENT(IN)                                :: n_gauss
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'restraint_functional_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'restraint_functional_force'
 
       INTEGER                                            :: handle, i, iatom, ikind, j, k, natom
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
-      REAL(kind=dp)                                      :: dum
+      REAL(KIND=dp)                                      :: dum
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: uv
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: chf
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set

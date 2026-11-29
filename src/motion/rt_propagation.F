@@ -115,7 +115,7 @@ MODULE rt_propagation
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation'
 
    PUBLIC :: rt_prop_setup
 
@@ -380,8 +380,8 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'run_propagation'
-      CHARACTER(len=17), DIMENSION(9), PARAMETER :: loc_print_keys = ["MOLECULAR_DIPOLES", &
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_propagation'
+      CHARACTER(LEN=17), DIMENSION(9), PARAMETER :: loc_print_keys = ["MOLECULAR_DIPOLES", &
          "TOTAL_DIPOLE     ", "WANNIER_CENTERS  ", "WANNIER_SPREADS  ", "WANNIER_CUBES    ", &
          "MOLECULAR_STATES ", "MOLECULAR_MOMENTS", "LOCALIZED_MOMENTS", "WANNIER_STATES   "]
 
@@ -390,7 +390,7 @@ CONTAINS
                                                             output_unit, unit_nr
       LOGICAL                                            :: explicit, loc_print, magnetic, &
                                                             moments_read, should_stop, vel_reprs
-      REAL(Kind=dp)                                      :: eps_ener, time_iter_start, &
+      REAL(KIND=dp)                                      :: eps_ener, time_iter_start, &
                                                             time_iter_stop, used_time
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_new
@@ -555,7 +555,7 @@ CONTAINS
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=default_path_length)                 :: file_name
+      CHARACTER(LEN=default_path_length)                 :: file_name
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tmp_vals
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -683,7 +683,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rt_init_complex_quantities(qs_env, imag_p, imag_ks, imag_h)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: imag_p, imag_ks, imag_h
+      LOGICAL, INTENT(IN)                                :: imag_p, imag_ks, imag_h
 
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
@@ -726,7 +726,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       INTEGER                                            :: k, nspin, output_unit
-      REAL(kind=dp), DIMENSION(3)                        :: reference_point
+      REAL(KIND=dp), DIMENSION(3)                        :: reference_point
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, rho_old
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -770,11 +770,11 @@ CONTAINS
       ! Allocate the moments trace and output start moments
       CALL get_rtp(rtp, rho_old=rho_old)
       nspin = SIZE(rho_old)/2
-      ALLOCATE (rtp%moments(SIZE(rho_old)/2, 3, rtp%nsteps + 1), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (rtp%moments(SIZE(rho_old)/2, 3, rtp%nsteps + 1), source=CMPLX(0.0, 0.0, KIND=dp))
       NULLIFY (rtp%times)
       ALLOCATE (rtp%times(rtp%nsteps + 1))
       NULLIFY (rtp%fields)
-      ALLOCATE (rtp%fields(3, rtp%nsteps + 1), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (rtp%fields(3, rtp%nsteps + 1), source=CMPLX(0.0, 0.0, KIND=dp))
 
    END SUBROUTINE rt_init_local_moments
 

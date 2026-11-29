@@ -51,7 +51,7 @@ MODULE input_cp2k_tb
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_tb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_tb'
 
    PUBLIC :: create_dftb_control_section, create_xtb_control_section
 

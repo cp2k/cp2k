@@ -25,7 +25,7 @@ MODULE mdctrl_methods
 
    PUBLIC :: mdctrl_callback
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mdctrl_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mdctrl_methods'
 
 CONTAINS
 
@@ -38,7 +38,7 @@ CONTAINS
    SUBROUTINE mdctrl_callback(mdctrl, md_env, should_stop)
       TYPE(mdctrl_type), POINTER                         :: mdctrl
       TYPE(md_environment_type), POINTER                 :: md_env
-      LOGICAL, INTENT(inout)                             :: should_stop
+      LOGICAL, INTENT(INOUT)                             :: should_stop
 
       CPASSERT(ASSOCIATED(md_env))
       CPASSERT(ASSOCIATED(mdctrl))

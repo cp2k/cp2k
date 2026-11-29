@@ -34,9 +34,9 @@ CONTAINS
    SUBROUTINE scaling_function(itype, nd, nrange, a, x)
 
       !Type of interpolating functions
-      INTEGER, INTENT(in)                                :: itype, nd
-      INTEGER, INTENT(out)                               :: nrange
-      REAL(KIND=dp), DIMENSION(0:nd), INTENT(out)        :: a, x
+      INTEGER, INTENT(IN)                                :: itype, nd
+      INTEGER, INTENT(OUT)                               :: nrange
+      REAL(KIND=dp), DIMENSION(0:nd), INTENT(OUT)        :: a, x
 
       INTEGER                                            :: i, i_all, m, ni, nt
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: y
@@ -88,8 +88,8 @@ CONTAINS
    SUBROUTINE wavelet_function(itype, nd, a, x)
 
       !Type of the interpolating scaling function
-      INTEGER, INTENT(in)                                :: itype, nd
-      REAL(KIND=dp), DIMENSION(0:nd), INTENT(out)        :: a, x
+      INTEGER, INTENT(IN)                                :: itype, nd
+      REAL(KIND=dp), DIMENSION(0:nd), INTENT(OUT)        :: a, x
 
       INTEGER                                            :: i, i_all, m, ni, nt
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: y
@@ -141,9 +141,9 @@ CONTAINS
 !> \param kern_1_scf ...
 ! **************************************************************************************************
    PURE SUBROUTINE scf_recursion(itype, n_iter, n_range, kernel_scf, kern_1_scf)
-      INTEGER, INTENT(in)                                :: itype, n_iter, n_range
-      REAL(KIND=dp), INTENT(inout)                       :: kernel_scf(-n_range:n_range)
-      REAL(KIND=dp), INTENT(out)                         :: kern_1_scf(-n_range:n_range)
+      INTEGER, INTENT(IN)                                :: itype, n_iter, n_range
+      REAL(KIND=dp), INTENT(INOUT)                       :: kernel_scf(-n_range:n_range)
+      REAL(KIND=dp), INTENT(OUT)                         :: kern_1_scf(-n_range:n_range)
 
       INTEGER                                            :: m
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cg, cgt, ch, cht
@@ -162,8 +162,8 @@ CONTAINS
 !> \param x ...
 ! **************************************************************************************************
    PURE SUBROUTINE zero(n, x)
-      INTEGER, INTENT(in)                                :: n
-      REAL(KIND=dp), INTENT(out)                         :: x(n)
+      INTEGER, INTENT(IN)                                :: n
+      REAL(KIND=dp), INTENT(OUT)                         :: x(n)
 
       INTEGER                                            :: i
 
@@ -187,10 +187,10 @@ CONTAINS
 !> \param cht ...
 ! **************************************************************************************************
    PURE SUBROUTINE for_trans(nd, nt, x, y, m, cgt, cht)
-      INTEGER, INTENT(in)                                :: nd, nt
-      REAL(KIND=dp), INTENT(in)                          :: x(0:nd - 1)
-      REAL(KIND=dp), INTENT(out)                         :: y(0:nd - 1)
-      INTEGER, INTENT(in)                                :: m
+      INTEGER, INTENT(IN)                                :: nd, nt
+      REAL(KIND=dp), INTENT(IN)                          :: x(0:nd - 1)
+      REAL(KIND=dp), INTENT(OUT)                         :: y(0:nd - 1)
+      INTEGER, INTENT(IN)                                :: m
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cgt, cht
 
       INTEGER                                            :: i, ind, j
@@ -240,10 +240,10 @@ CONTAINS
       ! nt length of data in data set to be transformed
       ! m filter length (m has to be even!)
       ! x input data, y output data
-      INTEGER, INTENT(in)                                :: nd, nt
-      REAL(KIND=dp), INTENT(in)                          :: x(0:nd - 1)
-      REAL(KIND=dp), INTENT(out)                         :: y(0:nd - 1)
-      INTEGER, INTENT(in)                                :: m
+      INTEGER, INTENT(IN)                                :: nd, nt
+      REAL(KIND=dp), INTENT(IN)                          :: x(0:nd - 1)
+      REAL(KIND=dp), INTENT(OUT)                         :: y(0:nd - 1)
+      INTEGER, INTENT(IN)                                :: m
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ch, cg
 
       INTEGER                                            :: i, ind, j
@@ -289,10 +289,10 @@ CONTAINS
 !> \param ch ...
 ! **************************************************************************************************
    PURE SUBROUTINE scf_recurs(n_iter, n_range, kernel_scf, kern_1_scf, m, ch)
-      INTEGER, INTENT(in)                                :: n_iter, n_range
-      REAL(KIND=dp), INTENT(inout)                       :: kernel_scf(-n_range:n_range)
-      REAL(KIND=dp), INTENT(out)                         :: kern_1_scf(-n_range:n_range)
-      INTEGER, INTENT(in)                                :: m
+      INTEGER, INTENT(IN)                                :: n_iter, n_range
+      REAL(KIND=dp), INTENT(INOUT)                       :: kernel_scf(-n_range:n_range)
+      REAL(KIND=dp), INTENT(OUT)                         :: kern_1_scf(-n_range:n_range)
+      INTEGER, INTENT(IN)                                :: m
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ch
 
       INTEGER                                            :: i, i_iter, ind, j

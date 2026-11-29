@@ -70,10 +70,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE ${prefix}$_init(hash_map, initial_capacity)
-         TYPE(${prefix}$_type), INTENT(inout)                 :: hash_map
-         INTEGER, INTENT(in), OPTIONAL                             :: initial_capacity
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+         INTEGER, INTENT(IN), OPTIONAL                      :: initial_capacity
 
-         INTEGER :: initial_capacity_
+         INTEGER                                            :: initial_capacity_
 
          IF (PRESENT(initial_capacity)) THEN
             initial_capacity_ = initial_capacity
@@ -101,8 +101,9 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION ${prefix}$_isready(hash_map) RESULT(res)
-         TYPE(${prefix}$_type), INTENT(inout)             :: hash_map
-         LOGICAL                                               :: res
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+         LOGICAL                                            :: res
+
          res = ASSOCIATED(hash_map%buckets)
       END FUNCTION ${prefix}$_isready
 
@@ -114,9 +115,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE ${prefix}$_destroy(hash_map)
-         TYPE(${prefix}$_type), INTENT(inout)  :: hash_map
-         TYPE(private_item_type), POINTER           :: item, prev_item
-         INTEGER :: i
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+
+         INTEGER                                            :: i
+         TYPE(private_item_type), POINTER                   :: item, prev_item
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
@@ -141,10 +143,12 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE ${prefix}$_set(hash_map, key, value)
-         TYPE(${prefix}$_type), INTENT(inout)             :: hash_map
-         ${key_type}$, INTENT(in)                            :: key
-         ${value_type}$, INTENT(in)                            :: value
-         INTEGER(KIND=int_8)                                   :: hash
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+         ${key_type}$, INTENT(IN)                           :: key
+         ${value_type}$, INTENT(IN)                         :: value
+
+         INTEGER(KIND=int_8)                                :: hash
+
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
          hash = ${prefix}$_hash_function(key)
@@ -160,12 +164,13 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       RECURSIVE SUBROUTINE ${prefix}$_set_hashed(hash_map, key, value, hash)
-         TYPE(${prefix}$_type), INTENT(inout)               :: hash_map
-         ${key_type}$, INTENT(in)                              :: key
-         ${value_type}$, INTENT(in)                              :: value
-         INTEGER(KIND=int_8), INTENT(in)                         :: hash
-         TYPE(private_item_type), POINTER                        :: item, new_item
-         INTEGER(KIND=int_8)                                     :: idx
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+         ${key_type}$, INTENT(IN)                           :: key
+         ${value_type}$, INTENT(IN)                         :: value
+         INTEGER(KIND=int_8), INTENT(IN)                    :: hash
+
+         INTEGER(KIND=int_8)                                :: idx
+         TYPE(private_item_type), POINTER                   :: item, new_item
 
          idx = MOD(hash, INT(SIZE(hash_map%buckets), KIND=int_8)) + 1
 
@@ -205,11 +210,13 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       RECURSIVE SUBROUTINE ${prefix}$_change_capacity(hash_map, new_capacity)
-         TYPE(${prefix}$_type), INTENT(inout)         :: hash_map
-         INTEGER, INTENT(in)                               :: new_capacity
-         INTEGER                                           :: i, old_size, new_cap
-         TYPE(private_item_type), POINTER                  :: item, prev_item
-         TYPE(private_item_p_type), DIMENSION(:), POINTER  :: old_buckets
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+         INTEGER, INTENT(IN)                                :: new_capacity
+
+         INTEGER                                            :: i, new_cap, old_size
+         TYPE(private_item_p_type), DIMENSION(:), POINTER   :: old_buckets
+         TYPE(private_item_type), POINTER                   :: item, prev_item
+
          new_cap = new_capacity
          ! pre checks
          IF (new_cap > HUGE(i)) THEN
@@ -249,12 +256,13 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION ${prefix}$_get(hash_map, key, default_value) RESULT(value)
-         TYPE(${prefix}$_type), INTENT(in)              :: hash_map
-         ${key_type}$, INTENT(in)                            :: key
-         ${value_type}$, INTENT(in), OPTIONAL                :: default_value
-         ${value_type}$                                      :: value
-         TYPE(private_item_type), POINTER                    :: item
-         INTEGER(KIND=int_8)                                 :: hash, idx
+         TYPE(${prefix}$_type), INTENT(IN)                  :: hash_map
+         ${key_type}$, INTENT(IN)                           :: key
+         ${value_type}$, INTENT(IN), OPTIONAL               :: default_value
+         ${value_type}$                                     :: value
+
+         INTEGER(KIND=int_8)                                :: hash, idx
+         TYPE(private_item_type), POINTER                   :: item
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
@@ -288,10 +296,11 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE ${prefix}$_del(hash_map, key)
-         TYPE(${prefix}$_type), INTENT(inout)               :: hash_map
-         ${key_type}$, INTENT(in)                                :: key
-         TYPE(private_item_type), POINTER                        :: item, prev_item
-         INTEGER(KIND=int_8)                                     :: hash, idx
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+         ${key_type}$, INTENT(IN)                           :: key
+
+         INTEGER(KIND=int_8)                                :: hash, idx
+         TYPE(private_item_type), POINTER                   :: item, prev_item
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
@@ -327,8 +336,8 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION ${prefix}$_size(hash_map) RESULT(size)
-         TYPE(${prefix}$_type), INTENT(IN)  :: hash_map
-         INTEGER                                 :: size
+         TYPE(${prefix}$_type), INTENT(IN)                  :: hash_map
+         INTEGER                                            :: size
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
          size = hash_map%size
@@ -342,11 +351,12 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION ${prefix}$_haskey(hash_map, key) RESULT(res)
-         TYPE(${prefix}$_type), INTENT(IN)                :: hash_map
-         ${key_type}$, INTENT(IN)                              :: key
-         LOGICAL                                               :: res
-         TYPE(private_item_type), POINTER                      :: item
-         INTEGER(KIND=int_8)                                   :: hash, idx
+         TYPE(${prefix}$_type), INTENT(IN)                  :: hash_map
+         ${key_type}$, INTENT(IN)                           :: key
+         LOGICAL                                            :: res
+
+         INTEGER(KIND=int_8)                                :: hash, idx
+         TYPE(private_item_type), POINTER                   :: item
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
@@ -377,11 +387,11 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION ${prefix}$_items(hash_map) RESULT(items)
-         TYPE(${prefix}$_type), INTENT(IN)                 :: hash_map
-         TYPE(${prefix}$_item_type), DIMENSION(:), POINTER :: items
+         TYPE(${prefix}$_type), INTENT(IN)                  :: hash_map
+         TYPE(${prefix}$_item_type), DIMENSION(:), POINTER  :: items
 
-         TYPE(private_item_type), POINTER  :: item
-         INTEGER :: i, j
+         INTEGER                                            :: i, j
+         TYPE(private_item_type), POINTER                   :: item
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
 
@@ -410,10 +420,11 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE ${prefix}$_update(hash_map, from_hash_map)
-         TYPE(${prefix}$_type), INTENT(inout)              :: hash_map
-         TYPE(${prefix}$_type), INTENT(in)                 :: from_hash_map
-         TYPE(${prefix}$_item_type), DIMENSION(:), POINTER :: from_items
-         INTEGER :: i
+         TYPE(${prefix}$_type), INTENT(INOUT)               :: hash_map
+         TYPE(${prefix}$_type), INTENT(IN)                  :: from_hash_map
+
+         INTEGER                                            :: i
+         TYPE(${prefix}$_item_type), DIMENSION(:), POINTER  :: from_items
 
          CPASSERT(ASSOCIATED(hash_map%buckets))
          CPASSERT(ASSOCIATED(from_hash_map%buckets))

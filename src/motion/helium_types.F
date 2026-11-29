@@ -32,7 +32,7 @@ MODULE helium_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_types'
 
    !> Energy contributions - symbolic names for indexing energy arrays
    INTEGER, PARAMETER, PUBLIC :: &
@@ -317,7 +317,7 @@ MODULE helium_types
    TYPE density_properties_type
 
       !> name of this density function
-      CHARACTER(len=default_string_length) :: name = ""
+      CHARACTER(LEN=default_string_length) :: name = ""
 
       !> flag indicating whether this function should be calculated
       LOGICAL :: is_calculated = .FALSE.
@@ -326,10 +326,10 @@ MODULE helium_types
       INTEGER :: num_components = 0
 
       !> suffixes for the filenames storing components of this function
-      CHARACTER(len=default_string_length), DIMENSION(:), POINTER :: filename_suffix => NULL()
+      CHARACTER(LEN=default_string_length), DIMENSION(:), POINTER :: filename_suffix => NULL()
 
       !> component names
-      CHARACTER(len=default_string_length), DIMENSION(:), POINTER :: component_name => NULL()
+      CHARACTER(LEN=default_string_length), DIMENSION(:), POINTER :: component_name => NULL()
 
       !> indices locating the components of this function in the global density arrays
       INTEGER, DIMENSION(:), POINTER :: component_index => NULL()

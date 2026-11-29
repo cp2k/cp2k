@@ -88,7 +88,7 @@ MODULE qs_integrate_potential_single
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_integrate_potential_single'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_integrate_potential_single'
 
 ! *** Public subroutines ***
 ! *** Don't include this routines directly, use the interface to
@@ -113,7 +113,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: rho_rspace
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_ppl_rspace'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_ppl_rspace'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, j, lppl, &
                                                             n, natom_of_kind, ni, npme
@@ -303,11 +303,11 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: rho_rspace
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: debug_forces, debug_stress
-      CHARACTER(len=*), OPTIONAL                         :: iotag
+      CHARACTER(LEN=*), OPTIONAL                         :: iotag
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_rho_nlcc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_rho_nlcc'
 
-      CHARACTER(len=30)                                  :: ftag, stag
+      CHARACTER(LEN=30)                                  :: ftag, stag
       INTEGER                                            :: atom_a, handle, iatom, iexp_nlcc, ikind, &
                                                             iounit, j, n, natom, nc, nexp_nlcc, &
                                                             ni, npme
@@ -545,7 +545,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: atecc, calpha, ccore
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_v_core_rspace'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_v_core_rspace'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, j, natom, &
                                                             natom_of_kind, npme
@@ -778,7 +778,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: alpha, ccore
       REAL(KIND=dp), DIMENSION(:)                        :: atecc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_v_gaussian_rspace'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_v_gaussian_rspace'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, j, natom, &
                                                             natom_of_kind, npme
@@ -895,10 +895,10 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(lri_kind_type), DIMENSION(:), POINTER         :: int_res
       LOGICAL, INTENT(IN)                                :: calculate_forces
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       INTEGER, DIMENSION(:), OPTIONAL                    :: atomlist
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_v_rspace_one_center'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_v_rspace_one_center'
 
       INTEGER :: atom_a, group_size, handle, i, iatom, igrid_level, ikind, ipgf, iset, m1, &
          max_npgf, maxco, maxsgf_set, my_pos, na1, natom_of_kind, ncoa, nkind, nseta, offset, sgfa
@@ -1102,9 +1102,9 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(INOUT)                    :: ksmat, pmat
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: calculate_forces
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_v_rspace_diagonal'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_v_rspace_diagonal'
 
       INTEGER :: atom_a, group_size, handle, iatom, igrid_level, ikind, ipgf, iset, jpgf, jset, &
          m1, maxco, maxsgf_set, my_pos, na1, na2, natom_of_kind, nb1, nb2, ncoa, ncob, nkind, &
@@ -1320,9 +1320,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: f_coef
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: f_integral
       LOGICAL, INTENT(IN)                                :: calculate_forces
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_function'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_function'
 
       INTEGER :: atom_a, group_size, handle, i, iatom, igrid_level, ikind, ipgf, iset, maxco, &
          maxsgf_set, my_pos, na1, natom, ncoa, nkind, nseta, offset, sgfa

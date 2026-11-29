@@ -72,7 +72,7 @@ MODULE qs_electric_field_gradient
    PRIVATE
    PUBLIC :: qs_efg_calc
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_electric_field_gradient'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electric_field_gradient'
 
 CONTAINS
 
@@ -405,7 +405,7 @@ CONTAINS
       ! calculate : Limit(r->0) V_hartree(r)/r^2
 
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      REAL(dp), DIMENSION(:, -2:), INTENT(inout)         :: vlimit
+      REAL(dp), DIMENSION(:, -2:), INTENT(INOUT)         :: vlimit
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho_atom_set
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_list
@@ -552,8 +552,8 @@ CONTAINS
 !> \param eout ...
 ! **************************************************************************************************
    SUBROUTINE efgsort(ein, eout)
-      REAL(dp), DIMENSION(3), INTENT(in)                 :: ein
-      REAL(dp), DIMENSION(3), INTENT(inout)              :: eout
+      REAL(dp), DIMENSION(3), INTENT(IN)                 :: ein
+      REAL(dp), DIMENSION(3), INTENT(INOUT)              :: eout
 
       INTEGER                                            :: i
       INTEGER, DIMENSION(3)                              :: ind

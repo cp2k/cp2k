@@ -21,7 +21,7 @@ MODULE dgemm_counter_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dgemm_counter_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dgemm_counter_types'
 
    PUBLIC :: dgemm_counter_type, &
              dgemm_counter_init, &

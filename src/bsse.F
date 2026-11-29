@@ -55,7 +55,7 @@ MODULE bsse
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bsse'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bsse'
 
    PUBLIC :: do_bsse_calculation
 
@@ -223,7 +223,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: energy
 
       CHARACTER(LEN=default_string_length)               :: name
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: atom_type
       INTEGER                                            :: i, ir, isize, j, k, method_name_id, &
                                                             my_targ, n_rep, num_of_frag, old_size, &
@@ -349,14 +349,14 @@ CONTAINS
    SUBROUTINE dump_bsse_info(atom_index, atom_type, conf, conf_loc, bsse_section, &
                              present_charge, present_multpl)
       INTEGER, DIMENSION(:), POINTER                     :: atom_index
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: atom_type
       INTEGER, DIMENSION(:), INTENT(IN)                  :: conf, conf_loc
       TYPE(section_vals_type), POINTER                   :: bsse_section
       INTEGER, INTENT(IN)                                :: present_charge, present_multpl
 
       INTEGER                                            :: i, istat, iw
-      CHARACTER(len=20*SIZE(conf))                       :: conf_loc_s, conf_s
+      CHARACTER(LEN=20*SIZE(conf))                       :: conf_loc_s, conf_s
       TYPE(cp_logger_type), POINTER                      :: logger
 
       NULLIFY (logger)

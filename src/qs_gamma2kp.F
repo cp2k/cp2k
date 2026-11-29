@@ -48,7 +48,7 @@ MODULE qs_gamma2kp
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_gamma2kp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_gamma2kp'
 
    PUBLIC :: create_kp_from_gamma
 

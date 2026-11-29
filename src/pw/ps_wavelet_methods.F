@@ -35,7 +35,7 @@ MODULE ps_wavelet_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_methods'
 
 ! *** Public data types ***
 
@@ -59,7 +59,7 @@ CONTAINS
       TYPE(ps_wavelet_type), POINTER                     :: wavelet
       TYPE(pw_grid_type), POINTER                        :: pw_grid
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ps_wavelet_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ps_wavelet_create'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: hx, hy, hz
@@ -113,7 +113,7 @@ CONTAINS
       TYPE(ps_wavelet_type), POINTER                     :: wavelet
       TYPE(pw_grid_type), POINTER                        :: pw_grid
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'RS_z_slice_distribution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'RS_z_slice_distribution'
 
       CHARACTER(LEN=1)                                   :: geocode
       INTEGER                                            :: handle, iproc, m1, m2, m3, md1, md2, &
@@ -162,7 +162,7 @@ CONTAINS
       TYPE(ps_wavelet_type), POINTER                     :: wavelet
       TYPE(pw_grid_type), POINTER                        :: pw_grid
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp2k_distribution_to_z_slices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp2k_distribution_to_z_slices'
 
       INTEGER                                            :: dest, handle, i, ii, iproc, j, k, l, &
                                                             local_z_dim, loz, m, m2, md2, nproc, &
@@ -863,7 +863,7 @@ CONTAINS
       TYPE(ps_wavelet_type), POINTER                     :: wavelet
       TYPE(pw_grid_type), POINTER                        :: pw_grid
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ps_wavelet_solve'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ps_wavelet_solve'
 
       CHARACTER(LEN=1)                                   :: geocode
       INTEGER                                            :: handle, iproc, nproc, nx, ny, nz

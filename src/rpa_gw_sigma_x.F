@@ -92,7 +92,7 @@ MODULE rpa_gw_sigma_x
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_sigma_x'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_sigma_x'
 
    PUBLIC :: compute_vec_Sigma_x_minus_vxc_gw
 
@@ -118,7 +118,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: energy_ex, energy_xc_admm(2), t3
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_vec_Sigma_x_minus_vxc_gw'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_vec_Sigma_x_minus_vxc_gw'
 
       CHARACTER(4)                                       :: occ_virt
       CHARACTER(LEN=40)                                  :: line
@@ -764,7 +764,7 @@ CONTAINS
                   END IF
 
                   eigval_dft = Eigenval_kp(n_level_gw_ref, ikp, 1)*evolt
-                  exx_minus_vxc = REAL(vec_Sigma_x_minus_vxc_gw(n_level_gw_ref, 1, ikp)*evolt, kind=dp)
+                  exx_minus_vxc = REAL(vec_Sigma_x_minus_vxc_gw(n_level_gw_ref, 1, ikp)*evolt, KIND=dp)
                   eigval_hf_at_dft = Eigenval_kp_HF_at_DFT(n_level_gw_ref, ikp)*evolt
 
                   WRITE (unit_nr, '(T4,I4,3A,3F21.3,3F21.3,3F21.3)') &
@@ -950,7 +950,7 @@ CONTAINS
 
                   IF (j_global == i_global .AND. i_global <= nmo) THEN
 
-                     reval = REAL(cfm_sigma_x_minus_vxc_mo_basis%local_data(iiB, jjB), kind=dp)
+                     reval = REAL(cfm_sigma_x_minus_vxc_mo_basis%local_data(iiB, jjB), KIND=dp)
                      imval = AIMAG(cfm_sigma_x_minus_vxc_mo_basis%local_data(iiB, jjB))
 
                      vec_Sigma_x_minus_vxc_gw(i_global, ispin, ikp) = reval
@@ -1022,7 +1022,7 @@ CONTAINS
                                                             matrix_ks_kp_im
       TYPE(kpoint_type), POINTER                         :: kpoints
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transform_matrix_ks_to_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transform_matrix_ks_to_kp'
 
       INTEGER                                            :: handle, nkp
       INTEGER, DIMENSION(3)                              :: nkp_grid
@@ -1060,7 +1060,7 @@ CONTAINS
                                                             matrix_ks_kp_im
       TYPE(kpoint_type), POINTER                         :: kpoints
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_matrix_ks_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_matrix_ks_kp'
 
       INTEGER                                            :: handle, ikp, ispin, nkp, nspin
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index

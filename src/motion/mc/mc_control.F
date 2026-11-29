@@ -57,7 +57,7 @@ MODULE mc_control
    PRIVATE
    ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_control'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_control'
 
    PUBLIC :: write_mc_restart, read_mc_restart, mc_create_force_env, &
              mc_create_bias_force_env
@@ -82,7 +82,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: nchains
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'write_mc_restart'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_mc_restart'
 
       CHARACTER(LEN=20)                                  :: ensemble
       CHARACTER(LEN=default_path_length)                 :: restart_file_name
@@ -174,7 +174,7 @@ CONTAINS
       INTEGER, INTENT(INOUT)                             :: mc_nunits_tot
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_mc_restart'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_mc_restart'
 
       CHARACTER(default_string_length), &
          DIMENSION(:, :), POINTER                        :: atom_names

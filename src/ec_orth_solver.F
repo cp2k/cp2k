@@ -79,7 +79,7 @@ MODULE ec_orth_solver
 
    ! Global parameters
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ec_orth_solver'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ec_orth_solver'
 
    ! Public subroutines
 
@@ -120,7 +120,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iounit
       LOGICAL, INTENT(IN), OPTIONAL                      :: silent
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ec_preconditioner'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ec_preconditioner'
 
       INTEGER                                            :: handle, i, ispin, max_iter, nao, nspins
       LOGICAL                                            :: converged, my_silent
@@ -377,7 +377,7 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: should_stop
       LOGICAL, INTENT(IN), OPTIONAL                      :: silent
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ec_response_ao'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ec_response_ao'
 
       INTEGER                                            :: handle, i, ispin, max_iter_lanczos, nao, &
                                                             nspins, s_sqrt_method, s_sqrt_order
@@ -882,7 +882,7 @@ CONTAINS
          POINTER                                         :: matrix_wz
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ec_wz_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ec_wz_matrix'
 
       INTEGER                                            :: handle, ispin, nspins
       REAL(KIND=dp)                                      :: scaling
@@ -973,7 +973,7 @@ CONTAINS
          POINTER                                         :: matrix_b, matrix_Ax
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'hessian_op1'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hessian_op1'
 
       INTEGER                                            :: handle
 
@@ -1028,7 +1028,7 @@ CONTAINS
          POINTER                                         :: matrix_Ax
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_hessian_op'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_hessian_op'
 
       INTEGER                                            :: handle, ispin, nspins
       REAL(KIND=dp)                                      :: chksum
@@ -1142,7 +1142,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_s_sqrt_inv
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'hessian_op2'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hessian_op2'
 
       INTEGER                                            :: handle, ispin, nspins
       REAL(KIND=dp)                                      :: ekin_mol
@@ -1437,7 +1437,7 @@ CONTAINS
          POINTER                                         :: matrix_io
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'projector'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'projector'
 
       INTEGER                                            :: handle, ispin, nspins
       TYPE(dbcsr_type)                                   :: matrix_q, matrix_tmp

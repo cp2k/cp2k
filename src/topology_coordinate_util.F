@@ -56,7 +56,7 @@ MODULE topology_coordinate_util
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_coordinate_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_coordinate_util'
 
    PRIVATE
    PUBLIC :: topology_coordinate_pack
@@ -96,7 +96,7 @@ CONTAINS
          POINTER                                         :: exclusions
       LOGICAL, INTENT(IN), OPTIONAL                      :: ignore_outside_box
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_coordinate_pack'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_coordinate_pack'
 
       CHARACTER(LEN=default_string_length)               :: atmname, err
       INTEGER                                            :: atom_i, atom_j, counter, dim0, dim1, &

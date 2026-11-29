@@ -23,8 +23,9 @@ MODULE spectral_localizer_dbcsr
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'spectral_localizer_dbcsr'
-   PUBLIC :: localizer_dbcsr_build, localizer_dbcsr_dense, localizer_dbcsr_release, localizer_matrix_type
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'spectral_localizer_dbcsr'
+   PUBLIC :: localizer_dbcsr_build, localizer_dbcsr_dense, localizer_dbcsr_release, &
+             localizer_matrix_type
    PUBLIC :: localizer_dbcsr_check
    PUBLIC :: localizer_ao_operators
    PUBLIC :: localizer_dbcsr_realify, localizer_dbcsr_from_real
@@ -504,14 +505,14 @@ CONTAINS
 !>        HUGE for nonfinite entries or residuals
 ! **************************************************************************************************
    SUBROUTINE localizer_dbcsr_check(matrix, para_env, tolerance, valid, relative_error)
-      TYPE(localizer_matrix_type), INTENT(INOUT) :: matrix
-      TYPE(mp_para_env_type), POINTER :: para_env
-      REAL(KIND=dp), INTENT(IN) :: tolerance
-      LOGICAL, INTENT(OUT) :: valid
-      REAL(KIND=dp), INTENT(OUT), OPTIONAL :: relative_error
+      TYPE(localizer_matrix_type), INTENT(INOUT)         :: matrix
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      REAL(KIND=dp), INTENT(IN)                          :: tolerance
+      LOGICAL, INTENT(OUT)                               :: valid
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: relative_error
 
-      LOGICAL :: valid_real, valid_imaginary
-      REAL(KIND=dp) :: real_norm, imaginary_norm, real_error, imaginary_error
+      LOGICAL                                            :: valid_real, valid_imaginary
+      REAL(KIND=dp)                                      :: real_norm, imaginary_norm, real_error, imaginary_error
 
       CALL check_component(matrix%real_part, -1.0_dp, real_norm, real_error, valid_real)
       CALL check_component(matrix%imaginary_part, 1.0_dp, imaginary_norm, imaginary_error, valid_imaginary)

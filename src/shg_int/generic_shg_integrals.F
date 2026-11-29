@@ -41,7 +41,7 @@ MODULE generic_shg_integrals
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'generic_shg_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'generic_shg_integrals'
 
    PUBLIC :: int_operators_r12_ab_shg, int_overlap_ab_shg, &
              int_ra2m_ab_shg, int_overlap_aba_shg, int_overlap_abb_shg, &

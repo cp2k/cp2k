@@ -26,7 +26,7 @@ MODULE topology_phason_analysis
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_phason_analysis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_phason_analysis'
    PRIVATE
    TYPE :: phason_result_type
       INTEGER :: dimension = 0, rank = 0, SHAPE(4) = 0, nat = 0, point = 0
@@ -83,23 +83,23 @@ CONTAINS
 !> \param io_unit Unit receiving mesh diagnostics
 ! **************************************************************************************************
    SUBROUTINE analyze_mesh(path, physical, report, io_unit)
-      CHARACTER(LEN=*), INTENT(IN) :: path
-      LOGICAL, INTENT(IN) :: physical
-      TYPE(phason_result_type), INTENT(OUT) :: report
-      INTEGER, INTENT(IN) :: io_unit
-      CHARACTER(LEN=256) :: header
-      CHARACTER(LEN=default_path_length), ALLOCATABLE :: files(:)
-      INTEGER :: input, store, stat, dim, rank, nvertex, nframe, nat, vertex, axis, mu, nu, p, i, j, na, nb, nbase, idx
-      INTEGER, ALLOCATABLE :: shape(:), extended(:), INDEX(:), next(:), zero(:), points(:), permutation(:, :)
-      LOGICAL, ALLOCATABLE :: checked(:)
-      REAL(KIND=dp), ALLOCATABLE :: offsets(:), directions(:, :)
+      CHARACTER(LEN=*), INTENT(IN)                       :: path
+      LOGICAL, INTENT(IN)                                :: physical
+      TYPE(phason_result_type), INTENT(OUT)              :: report
+      INTEGER, INTENT(IN)                                :: io_unit
+      CHARACTER(LEN=256)                                 :: header
+      CHARACTER(LEN=default_path_length), ALLOCATABLE    :: files(:)
+      INTEGER                                            :: input, store, stat, dim, rank, nvertex, nframe, nat, vertex, axis, mu, nu, p, i, j, na, nb, nbase, idx
+      INTEGER, ALLOCATABLE                               :: shape(:), extended(:), INDEX(:), next(:), zero(:), points(:), permutation(:, :)
+      LOGICAL, ALLOCATABLE                               :: checked(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: offsets(:), directions(:, :)
       REAL(KIND=dp) :: origin(3), ka(3), kb(3), tol_metric, tol_gap, tol_sv, phase_limit, minimum, local_min, &
                        max_metric, min_gap, err, gap, value, contribution, max_phase, local_phase, seam_error, &
                        valence_max, conduction_min, energy_shift, compensation, y, t
-      COMPLEX(KIND=dp), ALLOCATABLE :: raw(:, :), link(:, :), sewing(:, :), u(:, :, :), pqs(:, :, :)
-      TYPE(snapshot_type), ALLOCATABLE :: a, b, base
-      LOGICAL :: common_reference, prefix
-      INTEGER(KIND=int64) :: record_size, record_start, total
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: raw(:, :), link(:, :), sewing(:, :), u(:, :, :), pqs(:, :, :)
+      TYPE(snapshot_type), ALLOCATABLE                   :: a, b, base
+      LOGICAL                                            :: common_reference, prefix
+      INTEGER(KIND=int64)                                :: record_size, record_start, total
 
       CALL open_file(path, unit_number=input, file_status='OLD', file_action='READ')
       READ (input, '(A)', IOSTAT=stat) header

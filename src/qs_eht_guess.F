@@ -64,7 +64,7 @@ MODULE qs_eht_guess
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_eht_guess'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_eht_guess'
 
    PUBLIC ::  calculate_eht_guess
 

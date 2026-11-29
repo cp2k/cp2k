@@ -26,7 +26,7 @@ MODULE input_cp2k_projection_rtp
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_projection_rtp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_projection_rtp'
 
    PUBLIC :: create_projection_rtp_section
 

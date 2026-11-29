@@ -42,8 +42,8 @@ MODULE xc_gauxc_cache
       CHARACTER(LEN=default_string_length)         :: lb_exec_space = ""
       CHARACTER(LEN=default_string_length)         :: int_exec_space = ""
       CHARACTER(LEN=default_path_length)           :: model_eval_name = ""
-      CHARACTER(len=default_string_length)         :: lwd_kernel = ""
-      CHARACTER(len=default_string_length)         :: gradient_runtime = "AUTO"
+      CHARACTER(LEN=default_string_length)         :: lwd_kernel = ""
+      CHARACTER(LEN=default_string_length)         :: gradient_runtime = "AUTO"
       LOGICAL                                      :: need_xc_gradient = .FALSE.
       LOGICAL                                      :: gapw_method = .FALSE.
       LOGICAL                                      :: force_fd_gradient = .FALSE.
@@ -89,8 +89,8 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION gauxc_cache_type_has_gradient_grid(this) RESULT(res)
-      class(cp_gauxc_cache_type) :: this
-      LOGICAL :: res
+      class(cp_gauxc_cache_type)                         :: this
+      LOGICAL                                            :: res
 
       res = this%gradient_is_init
    END FUNCTION gauxc_cache_type_has_gradient_grid
@@ -101,8 +101,8 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION gauxc_cache_type_max_l(this) RESULT(res)
-      class(cp_gauxc_cache_type) :: this
-      INTEGER :: res
+      class(cp_gauxc_cache_type)                         :: this
+      INTEGER                                            :: res
 
       res = this%basisset%max_l
    END FUNCTION gauxc_cache_type_max_l
@@ -124,14 +124,14 @@ CONTAINS
       qs_kind_set, &
       status)
 
-      TYPE(cp_gauxc_cache_type), INTENT(inout)           :: cache
-      TYPE(cp_gauxc_cache_params), INTENT(inout)         :: params
-      TYPE(mp_para_env_type), INTENT(in), POINTER        :: para_env
-      TYPE(particle_type), DIMENSION(:), INTENT(in), &
+      TYPE(cp_gauxc_cache_type), INTENT(INOUT)           :: cache
+      TYPE(cp_gauxc_cache_params), INTENT(INOUT)         :: params
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      TYPE(particle_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), INTENT(in), &
+      TYPE(qs_kind_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: qs_kind_set
-      TYPE(cp_gauxc_status_type), INTENT(inout)          :: status
+      TYPE(cp_gauxc_status_type), INTENT(INOUT)          :: status
 
 #ifdef __GAUXC
       INTEGER                                            :: gradient_error, unit_nr
@@ -482,15 +482,15 @@ CONTAINS
       particle_set) &
       RESULT(cache_valid)
 
-      TYPE(cp_gauxc_cache_type), INTENT(IN)                :: cache
-      TYPE(cp_gauxc_cache_params), INTENT(in)              :: params
-      TYPE(mp_para_env_type), INTENT(in), POINTER          :: para_env
-      TYPE(particle_type), DIMENSION(:), POINTER           :: particle_set
-      LOGICAL                                              :: cache_valid
+      TYPE(cp_gauxc_cache_type), INTENT(IN)              :: cache
+      TYPE(cp_gauxc_cache_params), INTENT(IN)            :: params
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      LOGICAL                                            :: cache_valid
 
 #ifdef __GAUXC
-      INTEGER                                              :: iatom
-      REAL(c_double), PARAMETER                            :: pos_tol = 1.0E-8_c_double
+      INTEGER                                            :: iatom
+      REAL(c_double), PARAMETER                          :: pos_tol = 1.0E-8_c_double
 
       cache_valid = .FALSE.
       IF (.NOT. cache%is_init) RETURN

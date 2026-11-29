@@ -69,7 +69,7 @@ MODULE qs_harris_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_harris_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_harris_methods'
 
    PUBLIC :: harris_direct_density_matrix_energy, harris_energy_correction, &
              harris_relative_entropy_reconstruction

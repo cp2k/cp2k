@@ -36,7 +36,7 @@ MODULE input_optimize_basis
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_optimize_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_optimize_basis'
    PUBLIC :: create_optimize_basis_section
 
 CONTAINS
@@ -168,7 +168,7 @@ CONTAINS
    SUBROUTINE create_frontier_orbitals_section(section)
       TYPE(section_type), POINTER                        :: section
 
-      CHARACTER(len=2), PARAMETER :: paragraph_break = NEW_LINE("A")//NEW_LINE("A")
+      CHARACTER(LEN=2), PARAMETER :: paragraph_break = NEW_LINE("A")//NEW_LINE("A")
 
       TYPE(keyword_type), POINTER                        :: keyword
 

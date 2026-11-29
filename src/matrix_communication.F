@@ -17,7 +17,7 @@ MODULE matrix_communication
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'matrix_communication'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'matrix_communication'
    PUBLIC :: matrix_buffer_type, allocate_matrix_buffers, exchange_matrix_buffers
 
    TYPE matrix_buffer_type

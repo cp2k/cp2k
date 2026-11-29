@@ -341,7 +341,7 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE timings_report_callgraph(filename)
-      CHARACTER(len=*), INTENT(in)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
 
       INTEGER, PARAMETER                                 :: E = 1000, T = 100000
 

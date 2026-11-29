@@ -63,8 +63,9 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_isready(list) RESULT(res)
-         TYPE(list_${valuetype}$_type), INTENT(in)  :: list
-         LOGICAL                                     :: res
+         TYPE(list_${valuetype}$_type), INTENT(IN)          :: list
+         LOGICAL                                            :: res
+
          res = ASSOCIATED(list%arr)
       END FUNCTION list_${valuetype}$_isready
 
@@ -79,10 +80,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_init(list, initial_capacity)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         INTEGER, INTENT(in), OPTIONAL               :: initial_capacity
-         INTEGER                                     :: stat
-         INTEGER                                     :: initial_capacity_
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         INTEGER, INTENT(IN), OPTIONAL                      :: initial_capacity
+
+         INTEGER                                            :: initial_capacity_, stat
 
          initial_capacity_ = 11
          IF (PRESENT(initial_capacity)) initial_capacity_ = initial_capacity
@@ -113,8 +114,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_destroy(list)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         INTEGER :: i
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+
+         INTEGER                                            :: i
+
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_destroy: list is not initialized.")
          END IF
@@ -138,9 +141,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_set(list, value, pos)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         ${valuetype_in}$, INTENT(in) :: value
-         INTEGER, INTENT(in) :: pos
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_in}$, INTENT(IN)                       :: value
+         INTEGER, INTENT(IN)                                :: pos
+
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_set: list is not initialized.")
          END IF
@@ -162,9 +166,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_push(list, value)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         ${valuetype_in}$, INTENT(in)                  :: value
-         INTEGER                                     :: stat
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_in}$, INTENT(IN)                       :: value
+
+         INTEGER                                            :: stat
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_push: list is not initialized.")
@@ -192,10 +197,11 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_insert(list, value, pos)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         ${valuetype_in}$, INTENT(in) :: value
-         INTEGER, INTENT(in) :: pos
-         INTEGER :: i, stat
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_in}$, INTENT(IN)                       :: value
+         INTEGER, INTENT(IN)                                :: pos
+
+         INTEGER                                            :: i, stat
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_insert: list is not initialized.")
@@ -233,8 +239,8 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_peek(list) RESULT(value)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         ${valuetype_out}$  :: value
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_out}$                                  :: value
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_peek: list is not initialized.")
@@ -259,8 +265,8 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_pop(list) RESULT(value)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         ${valuetype_out}$  :: value
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_out}$                                  :: value
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_pop: list is not initialized.")
@@ -282,8 +288,9 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_clear(list)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         INTEGER :: i
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+
+         INTEGER                                            :: i
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_clear: list is not initialized.")
@@ -306,9 +313,9 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_get(list, pos) RESULT(value)
-         TYPE(list_${valuetype}$_type), INTENT(in)  :: list
-         INTEGER, INTENT(in) :: pos
-         ${valuetype_out}$ :: value
+         TYPE(list_${valuetype}$_type), INTENT(IN)          :: list
+         INTEGER, INTENT(IN)                                :: pos
+         ${valuetype_out}$                                  :: value
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_get: list is not initialized.")
@@ -333,9 +340,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_del(list, pos)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         INTEGER, INTENT(in) :: pos
-         INTEGER :: i
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         INTEGER, INTENT(IN)                                :: pos
+
+         INTEGER                                            :: i
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_del: list is not initialized.")
@@ -365,8 +373,8 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_size(list) RESULT(size)
-         TYPE(list_${valuetype}$_type), INTENT(in)  :: list
-         INTEGER :: size
+         TYPE(list_${valuetype}$_type), INTENT(IN)          :: list
+         INTEGER                                            :: size
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_size: list is not initialized.")
@@ -384,10 +392,12 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE change_capacity_${valuetype}$(list, new_capacity)
-         TYPE(list_${valuetype}$_type), INTENT(inout)  :: list
-         INTEGER, INTENT(in) :: new_capacity
-         INTEGER :: i, new_cap, stat
-         TYPE(private_item_p_type_${valuetype}$), DIMENSION(:), POINTER :: old_arr
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         INTEGER, INTENT(IN)                                :: new_capacity
+
+         INTEGER                                            :: i, new_cap, stat
+         TYPE(private_item_p_type_${valuetype}$), &
+            DIMENSION(:), POINTER                           :: old_arr
 
          new_cap = new_capacity
          IF (new_cap < 0) THEN

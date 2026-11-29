@@ -23,7 +23,7 @@ MODULE cell_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cell_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cell_types'
 
    ! Impose cell symmetry
    INTEGER, PARAMETER, PUBLIC               :: cell_sym_none = 0, &

@@ -31,7 +31,7 @@ MODULE input_cp2k_skala
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_skala'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_skala'
 
    PUBLIC :: create_gauxc_section, create_skala_native_section
 

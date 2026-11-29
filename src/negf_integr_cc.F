@@ -42,7 +42,7 @@ MODULE negf_integr_cc
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_integr_cc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_integr_cc'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    INTEGER, PARAMETER, PUBLIC :: cc_interval_full = 0, &
@@ -64,7 +64,7 @@ MODULE negf_integr_cc
 ! **************************************************************************************************
    TYPE ccquad_type
       !> integration lower and upper bounds
-      COMPLEX(kind=dp)                                   :: a = z_zero, b = z_zero
+      COMPLEX(KIND=dp)                                   :: a = z_zero, b = z_zero
       !> integration interval:
       !>   cc_interval_full -- [a .. b],
       !>       grid density: 'a' .. .  .   .   .  . .. 'b';
@@ -74,7 +74,7 @@ MODULE negf_integr_cc
       !> integration shape
       INTEGER                                            :: shape_id = -1
       !> estimated error
-      REAL(kind=dp)                                      :: error = -1.0_dp
+      REAL(KIND=dp)                                      :: error = -1.0_dp
       !> approximate integral value
       TYPE(cp_cfm_type), POINTER                         :: integral => NULL()
       !> error estimate for every element of the 'integral' matrix
@@ -84,7 +84,7 @@ MODULE negf_integr_cc
       !> integrand value at grid points. Due to symmetry of Clenshaw-Curtis quadratures,
       !> we only need to keep the left half-interval
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)     :: zdata_cache
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes
    END TYPE ccquad_type
 
 CONTAINS
@@ -110,20 +110,20 @@ CONTAINS
 !>       Fermi function), so we do not actually need a fine grid spacing on this tail.
 ! **************************************************************************************************
    SUBROUTINE ccquad_init(cc_env, xnodes, nnodes, a, b, interval_id, shape_id, weights, tnodes_restart)
-      TYPE(ccquad_type), INTENT(out)                     :: cc_env
-      INTEGER, INTENT(inout)                             :: nnodes
-      COMPLEX(kind=dp), DIMENSION(nnodes), INTENT(out)   :: xnodes
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      INTEGER, INTENT(in)                                :: interval_id, shape_id
+      TYPE(ccquad_type), INTENT(OUT)                     :: cc_env
+      INTEGER, INTENT(INOUT)                             :: nnodes
+      COMPLEX(KIND=dp), DIMENSION(nnodes), INTENT(OUT)   :: xnodes
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      INTEGER, INTENT(IN)                                :: interval_id, shape_id
       TYPE(cp_fm_type), INTENT(IN)                       :: weights
-      REAL(kind=dp), DIMENSION(nnodes), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(nnodes), INTENT(IN), &
          OPTIONAL                                        :: tnodes_restart
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ccquad_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ccquad_init'
 
       INTEGER                                            :: handle, icol, ipoint, irow, ncols, &
                                                             nnodes_half, nrows
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: w_data, w_data_my
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
 
@@ -200,9 +200,9 @@ CONTAINS
 !>   * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE ccquad_release(cc_env)
-      TYPE(ccquad_type), INTENT(inout)                   :: cc_env
+      TYPE(ccquad_type), INTENT(INOUT)                   :: cc_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ccquad_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ccquad_release'
 
       INTEGER                                            :: handle, ipoint
 
@@ -248,15 +248,15 @@ CONTAINS
 !>   * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE ccquad_double_number_of_points(cc_env, xnodes_next)
-      TYPE(ccquad_type), INTENT(inout)                   :: cc_env
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:), &
-         INTENT(inout)                                   :: xnodes_next
+      TYPE(ccquad_type), INTENT(INOUT)                   :: cc_env
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(INOUT)                                   :: xnodes_next
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ccquad_double_number_of_points'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ccquad_double_number_of_points'
 
       INTEGER                                            :: handle, ipoint, nnodes_exist, &
                                                             nnodes_half, nnodes_next
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes, tnodes_old
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes, tnodes_old
 
       CALL timeset(routineN, handle)
 
@@ -284,8 +284,8 @@ CONTAINS
       ALLOCATE (xnodes_next(nnodes_next))
       ALLOCATE (tnodes(nnodes_next))
 
-      CALL equidistant_nodes_a_b(0.5_dp/REAL(nnodes_half, kind=dp) - 1.0_dp, &
-                                 -0.5_dp/REAL(nnodes_half, kind=dp), &
+      CALL equidistant_nodes_a_b(0.5_dp/REAL(nnodes_half, KIND=dp) - 1.0_dp, &
+                                 -0.5_dp/REAL(nnodes_half, KIND=dp), &
                                  nnodes_half, tnodes)
 
       CALL rescale_nodes_cos(nnodes_half, tnodes)
@@ -331,13 +331,13 @@ CONTAINS
 !>       matrices or reuse them but taking into account the missed ones.
 ! **************************************************************************************************
    SUBROUTINE ccquad_reduce_and_append_zdata(cc_env, zdata_next)
-      TYPE(ccquad_type), INTENT(inout)                   :: cc_env
-      TYPE(cp_cfm_type), DIMENSION(:), INTENT(inout)     :: zdata_next
+      TYPE(ccquad_type), INTENT(INOUT)                   :: cc_env
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: zdata_next
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ccquad_reduce_and_append_zdata'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ccquad_reduce_and_append_zdata'
       TYPE(cp_cfm_type), PARAMETER                       :: cfm_null = cp_cfm_type()
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: zscale
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: zscale
       INTEGER                                            :: handle, ipoint, nnodes_exist, &
                                                             nnodes_half, nnodes_next
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: zdata_tmp
@@ -426,17 +426,17 @@ CONTAINS
 !>   * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE ccquad_refine_integral(cc_env)
-      TYPE(ccquad_type), INTENT(inout)                   :: cc_env
+      TYPE(ccquad_type), INTENT(INOUT)                   :: cc_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ccquad_refine_integral'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ccquad_refine_integral'
 
-      COMPLEX(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: ztmp, ztmp_dct
       INTEGER :: handle, icol, ipoint, irow, ncols_local, nintervals, nintervals_half, &
          nintervals_half_plus_1, nintervals_half_plus_2, nintervals_plus_2, nrows_local
       LOGICAL                                            :: equiv
-      REAL(kind=dp)                                      :: rscale
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: weights
+      REAL(KIND=dp)                                      :: rscale
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: weights
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
 
       CALL timeset(routineN, handle)
@@ -475,11 +475,11 @@ CONTAINS
 
       ! omit the trivial weights(1) = 0.5
       DO ipoint = 2, nintervals_half
-         rscale = REAL(2*(ipoint - 1), kind=dp)
+         rscale = REAL(2*(ipoint - 1), KIND=dp)
          weights(ipoint) = 1.0_dp/(1.0_dp - rscale*rscale)
       END DO
       ! weights(1) <- weights(intervals_half + 1)
-      rscale = REAL(nintervals, kind=dp)
+      rscale = REAL(nintervals, KIND=dp)
       weights(1) = 1.0_dp/(1.0_dp - rscale*rscale)
 
       ! 1.0 / nintervals

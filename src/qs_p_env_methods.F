@@ -101,7 +101,7 @@ MODULE qs_p_env_methods
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_p_env_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_p_env_methods'
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
    PRIVATE
@@ -131,10 +131,10 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: p1_option, p1_admm_option
-      LOGICAL, INTENT(in), OPTIONAL                      :: orthogonal_orbitals
+      LOGICAL, INTENT(IN), OPTIONAL                      :: orthogonal_orbitals
       TYPE(linres_control_type), OPTIONAL, POINTER       :: linres_control
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'p_env_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'p_env_create'
 
       INTEGER                                            :: handle, n_ao, n_mo, n_spins, natom, spin
       TYPE(admm_gapw_r3d_rs_type), POINTER               :: admm_gapw_env
@@ -314,9 +314,9 @@ CONTAINS
       TYPE(qs_p_env_type)                                :: p_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'p_env_check_i_alloc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'p_env_check_i_alloc'
 
-      CHARACTER(len=25)                                  :: name
+      CHARACTER(LEN=25)                                  :: name
       INTEGER                                            :: handle, ispin, nspins
       LOGICAL                                            :: gapw_xc
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -480,7 +480,7 @@ CONTAINS
       TYPE(qs_p_env_type)                                :: p_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'p_env_psi0_changed'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'p_env_psi0_changed'
 
       INTEGER                                            :: handle, iounit, lfomo, n_spins, nmo, spin
       LOGICAL                                            :: was_present
@@ -675,10 +675,10 @@ CONTAINS
 
       TYPE(qs_p_env_type)                                :: p_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(inout)      :: v
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: n_cols
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: v
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: n_cols
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'p_preortho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'p_preortho'
 
       INTEGER                                            :: cols, handle, max_cols, maxnmo, n_spins, &
                                                             nmo2, spin, v_cols, v_rows
@@ -767,10 +767,10 @@ CONTAINS
 
       TYPE(qs_p_env_type)                                :: p_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(inout)      :: v
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: n_cols
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: v
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: n_cols
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'p_postortho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'p_postortho'
 
       INTEGER                                            :: cols, handle, max_cols, maxnmo, n_spins, &
                                                             nmo2, spin, v_cols, v_rows
@@ -853,7 +853,7 @@ CONTAINS
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
       TYPE(qs_p_env_type), INTENT(IN)                    :: p_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'p_env_finish_kpp1'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'p_env_finish_kpp1'
 
       INTEGER                                            :: handle, ispin, nao, nao_aux
       TYPE(admm_type), POINTER                           :: admm_env

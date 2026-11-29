@@ -28,7 +28,7 @@ MODULE hairy_probes
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hairy_probes'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hairy_probes'
 
    INTEGER, PARAMETER, PRIVATE          :: BISECT_MAX_ITER = 400
    PUBLIC :: probe_occupancy, probe_occupancy_kp, AO_boundaries
@@ -51,7 +51,7 @@ CONTAINS
    SUBROUTINE probe_occupancy(occ, fermi, kTS, energies, coeff, maxocc, probe, N)
 
       !i/o variables and arrays
-      REAL(KIND=dp), INTENT(out)                         :: occ(:), fermi, kTS
+      REAL(KIND=dp), INTENT(OUT)                         :: occ(:), fermi, kTS
       REAL(KIND=dp), INTENT(IN)                          :: energies(:)
       TYPE(cp_fm_type), INTENT(IN), POINTER              :: coeff
       REAL(KIND=dp), INTENT(IN)                          :: maxocc
@@ -543,8 +543,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fermi_distribution(E, pot, temp, f_p)
 
-      REAL(kind=dp), INTENT(IN)                          :: E, pot, temp
-      REAL(kind=dp), INTENT(OUT)                         :: f_p
+      REAL(KIND=dp), INTENT(IN)                          :: E, pot, temp
+      REAL(KIND=dp), INTENT(OUT)                         :: f_p
 
       REAL(KIND=dp)                                      :: arg, exponential, exponential_plus_1, f, &
                                                             one_minus_f
@@ -584,10 +584,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE three_point_zero(y0, y1, y2, h, delta)
 
-      REAL(kind=dp), INTENT(IN)                          :: y0, y1, y2, h
-      REAL(kind=dp), INTENT(OUT)                         :: delta
+      REAL(KIND=dp), INTENT(IN)                          :: y0, y1, y2, h
+      REAL(KIND=dp), INTENT(OUT)                         :: delta
 
-      REAL(kind=dp)                                      :: a, b, c, d, u0
+      REAL(KIND=dp)                                      :: a, b, c, d, u0
 
       a = (y2 - 2.0_dp*y1 + y0)/(2.0_dp*h*h)
       b = (4.0_dp*y1 - 3.0_dp*y0 - y2)/(2.0_dp*h)

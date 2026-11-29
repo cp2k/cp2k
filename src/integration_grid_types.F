@@ -14,7 +14,7 @@ MODULE integration_grid_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'integration_grid_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'integration_grid_types'
 
    TYPE grid_batch_val_1d_type
       INTEGER                                                  :: np1 = -1

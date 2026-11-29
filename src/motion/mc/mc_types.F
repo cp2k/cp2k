@@ -239,7 +239,7 @@ MODULE mc_types
    END TYPE mc_moves_p_type
 
 ! *** Global parameters ***
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_types'
 
 CONTAINS
 
@@ -692,8 +692,7 @@ CONTAINS
                                                             max_val, pmhmc, pmhmc_box
       LOGICAL, INTENT(IN), OPTIONAL                      :: lhmc, ionode
       INTEGER, INTENT(IN), OPTIONAL                      :: source
-
-      CLASS(mp_comm_type), INTENT(IN), OPTIONAL           :: group
+      CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: group
       INTEGER, INTENT(IN), OPTIONAL                      :: rand2skip
 
       INTEGER                                            :: iparm
@@ -1207,7 +1206,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: input_file_name
       TYPE(section_vals_type), POINTER                   :: input_file, force_env_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_mc_section'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_mc_section'
 
       CHARACTER(LEN=5)                                   :: box_string, molecule_string, &
                                                             tab_box_string, tab_string, &

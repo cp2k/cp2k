@@ -30,7 +30,7 @@ MODULE cp_spline_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_spline_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_spline_utils'
 
    PUBLIC ::  pw_prolongate_s3, pw_restrict_s3
 
@@ -58,14 +58,14 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: coarse_pool
       TYPE(section_vals_type), POINTER                   :: param_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_restrict_s3'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_restrict_s3'
 
       INTEGER                                            :: aint_precond, handle, interp_kind, &
                                                             max_iter, precond_kind
       INTEGER, DIMENSION(2, 3)                           :: bo
       INTEGER, SAVE                                      :: ifile = 0
       LOGICAL                                            :: pbc, safe_computation, success
-      REAL(kind=dp)                                      :: eps_r, eps_x
+      REAL(KIND=dp)                                      :: eps_r, eps_x
       TYPE(pw_r3d_rs_type)                               :: coeffs, values
       TYPE(pw_spline_precond_type)                       :: precond
 
@@ -139,14 +139,14 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: coarse_pool
       TYPE(section_vals_type), POINTER                   :: param_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_prolongate_s3'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_prolongate_s3'
 
       INTEGER                                            :: aint_precond, handle, interp_kind, &
                                                             max_iter, precond_kind
       INTEGER, DIMENSION(2, 3)                           :: bo
       INTEGER, SAVE                                      :: ifile = 0
       LOGICAL                                            :: pbc, safe_computation, success
-      REAL(kind=dp)                                      :: eps_r, eps_x
+      REAL(KIND=dp)                                      :: eps_r, eps_x
       TYPE(pw_r3d_rs_type)                               :: coeffs
       TYPE(pw_spline_precond_type)                       :: precond
 

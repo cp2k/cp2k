@@ -49,7 +49,7 @@ MODULE geo_opt
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'geo_opt'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'geo_opt'
 
    PUBLIC :: cp_geo_opt, gopt_dispatch_optimizer
 
@@ -68,7 +68,7 @@ CONTAINS
       TYPE(global_environment_type), POINTER             :: globenv
       LOGICAL, INTENT(IN), OPTIONAL                      :: eval_opt_geo, rm_restart_info
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_geo_opt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_geo_opt'
 
       INTEGER                                            :: handle, step_start_val
       LOGICAL                                            :: my_rm_restart_info
@@ -135,7 +135,7 @@ CONTAINS
       TYPE(gopt_param_type), POINTER                     :: gopt_param
       TYPE(section_vals_type), POINTER                   :: geo_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_rot_opt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_rot_opt'
 
       INTEGER                                            :: handle, step_start_val
       TYPE(cp_logger_type), POINTER                      :: logger

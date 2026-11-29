@@ -44,7 +44,7 @@ MODULE cp_dbcsr_diag
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_diag'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_diag'
 
    ! Public subroutines
 
@@ -75,7 +75,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_dbcsr_syevd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dbcsr_syevd'
 
       INTEGER                                            :: handle, nfullrows_total
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -190,7 +190,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_dbcsr_heevd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dbcsr_heevd'
 
       INTEGER                                            :: handle, nfullrows_total
       TYPE(cp_cfm_type)                                  :: cfm_eigenvectors, cfm_matrix
@@ -285,7 +285,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(INOUT), OPTIONAL          :: eigenvectors
       REAL(KIND=dp), DIMENSION(2), INTENT(OUT), OPTIONAL :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_dbcsr_power'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dbcsr_power'
 
       INTEGER                                            :: handle, nfullrows_total
       REAL(KIND=dp), DIMENSION(2)                        :: eigenvalues_prv

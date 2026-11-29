@@ -56,7 +56,7 @@ MODULE xtb_spinpol
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_spinpol'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_spinpol'
 
    PUBLIC :: build_xtb_spinpol, xtb_spinpol_hessian, xtb_spinpol_hforce
 
@@ -79,9 +79,9 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix, matrix_p
       TYPE(qs_energy_type), POINTER                      :: energy
       TYPE(sap_int_type), DIMENSION(:), POINTER          :: sap_int
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_xtb_spinpol'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_xtb_spinpol'
 
       INTEGER :: atom_a, atom_i, atom_j, handle, i, ia, iac, iatom, ib, ic, icol, ikind, iknd, &
          irow, jatom, jkind, jknd, la, lb, na, natom, natorb, nb, nimg, nkind, nsgf, nspins
@@ -456,7 +456,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix, matrix_p1
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xtb_spinpol_hessian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xtb_spinpol_hessian'
 
       INTEGER                                            :: handle, ia, ib, icol, ikind, irow, &
                                                             jkind, la, lb, na, natom, natorb, nb, &
@@ -567,7 +567,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p0, matrix_p1
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xtb_spinpol_hforce'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xtb_spinpol_hforce'
 
       INTEGER                                            :: atom_i, atom_j, handle, i, ia, ib, icol, &
                                                             ikind, irow, jkind, la, lb, na, natom, &

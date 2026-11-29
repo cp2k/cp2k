@@ -18,13 +18,13 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE ${prefix}$_sort(arr, n, indices)
-         INTEGER, INTENT(IN)                      :: n
-         ${type}$, DIMENSION(1:n), INTENT(INOUT)  :: arr
-         INTEGER, DIMENSION(1:n), INTENT(INOUT)   :: indices
+         INTEGER, INTENT(IN)                                :: n
+         ${type}$, DIMENSION(1:n), INTENT(INOUT)            :: arr
+         INTEGER, DIMENSION(1:n), INTENT(INOUT)             :: indices
 
-         INTEGER                                  :: i
-         ${type}$, ALLOCATABLE                    :: tmp_arr(:)
-         INTEGER, ALLOCATABLE                     :: tmp_idx(:)
+         ${type}$, ALLOCATABLE                              :: tmp_arr(:)
+         INTEGER                                            :: i
+         INTEGER, ALLOCATABLE                               :: tmp_idx(:)
 
          IF (n > 1) THEN
             ! scratch space used during the merge step
@@ -52,13 +52,16 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       RECURSIVE SUBROUTINE ${prefix}$_sort_low(arr, indices, tmp_arr, tmp_idx)
-         ${type}$, DIMENSION(:), INTENT(INOUT)                 :: arr
-         INTEGER, DIMENSION(SIZE(arr)), INTENT(INOUT)          :: indices
-         ${type}$, DIMENSION((SIZE(arr) + 1)/2), INTENT(INOUT)   :: tmp_arr
-         INTEGER, DIMENSION((SIZE(arr) + 1)/2), INTENT(INOUT)    :: tmp_idx
-         ${type}$                                              :: a
-         INTEGER                                               :: t, m, i, j, k
-         LOGICAL                                               :: swapped
+         ${type}$, DIMENSION(:), INTENT(INOUT)              :: arr
+         INTEGER, DIMENSION(SIZE(arr)), INTENT(INOUT)       :: indices
+         ${type}$, DIMENSION((SIZE(arr)+1)/2), &
+            INTENT(INOUT)                                   :: tmp_arr
+         INTEGER, DIMENSION((SIZE(arr)+1)/2), INTENT(INOUT) :: tmp_idx
+
+         ${type}$                                           :: a
+         INTEGER                                            :: i, j, k, m, t
+         LOGICAL                                            :: swapped
+
          ! a,t:  used during swaping of elements in arr and indices
 
          swapped = .TRUE.

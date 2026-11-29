@@ -69,7 +69,7 @@ MODULE ri_rs_setup
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_setup'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_setup'
 
    PUBLIC :: compute_Z_lP, ensure_ri_rs_representation
 

@@ -105,7 +105,7 @@ MODULE input_cp2k_dft
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_dft'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_dft'
 
    PUBLIC :: create_dft_section
    PUBLIC :: create_bsse_section
@@ -1287,7 +1287,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_mgrid_section(section, create_subsections)
       TYPE(section_type), POINTER                        :: section
-      LOGICAL, INTENT(in)                                :: create_subsections
+      LOGICAL, INTENT(IN)                                :: create_subsections
 
       TYPE(keyword_type), POINTER                        :: keyword
       TYPE(section_type), POINTER                        :: subsection

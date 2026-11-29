@@ -31,7 +31,7 @@ MODULE nnp_gpu
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nnp_gpu'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nnp_gpu'
 
    ! Initial per-element neighbour-list width for the device walk; grown and
    ! retried on overflow, then reused across MD steps.
@@ -415,7 +415,7 @@ CONTAINS
       INTEGER                                            :: handle
 
 #if (defined(__OFFLOAD) || defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_NNP)
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_gpu_init_device'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_init_device'
       INTEGER                                            :: ierr
 
       CALL timeset(routineN, handle)
@@ -551,7 +551,7 @@ CONTAINS
       INTEGER                                            :: handle
 
 #if (defined(__OFFLOAD) || defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_NNP)
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_gpu_run_walk'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_run_walk'
       INTEGER :: attempts, e_w, ec, gg, ie, ii, je, mag, mpg, mrg, n_atoms_in_e_max, ne, &
                  pflat, rc_walk, slot_w, ss
       INTEGER(KIND=c_int), DIMENSION(3)                  :: epbc_buf, nbin_buf, perd_buf, span_buf
@@ -781,7 +781,7 @@ CONTAINS
       INTEGER                                            :: handle
 
 #if (defined(__OFFLOAD) || defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_NNP)
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_gpu_upload_descriptor_statics'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_upload_descriptor_statics'
       INTEGER :: e, ec, m, max_n_anggrp, max_n_radgrp, n_ang_se_total, n_input_max, &
                  n_rad_se_total, n_symf_g, s, se_flat, se_off, sf, total_ang_symf, total_rad_symf
       INTEGER(KIND=c_int), ALLOCATABLE, DIMENSION(:) :: ang_offsets, ang_packed, n_in_buf, &
@@ -940,10 +940,10 @@ CONTAINS
       INTEGER                                            :: handle
 
 #if (defined(__OFFLOAD) || defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_NNP)
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_gpu_build_descriptor'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_build_descriptor'
       INTEGER :: cut_int, e, ec, i, i_local, max_n_ang1, max_n_ang2, max_n_anggrp, max_n_kk, &
                  max_n_neigh, max_n_radgrp, n_atoms_e, s, scaling_mode
-      LOGICAL :: homo, splines_ready
+      LOGICAL                                            :: homo, splines_ready
       REAL(KIND=dp)                                      :: cutoff_s, cutoff_sqr
       INTEGER(KIND=c_int), ALLOCATABLE, DIMENSION(:)     :: ele_ind_buf, izeta_buf
       CHARACTER(KIND=c_char), ALLOCATABLE, DIMENSION(:)  :: use_int_zeta_buf
@@ -1121,8 +1121,8 @@ CONTAINS
       INTEGER                                            :: handle
 
 #if (defined(__OFFLOAD) || defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_NNP)
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_gpu_upload_network'
-      INTEGER :: c, e, ec, i, idx_b, idx_W, j, l, max_n_nodes, n_com, n_ele, n_in, n_layer, n_out
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_upload_network'
+      INTEGER                                            :: c, e, ec, i, idx_b, idx_W, j, l, max_n_nodes, n_com, n_ele, n_in, n_layer, n_out
       INTEGER(KIND=c_int), ALLOCATABLE, DIMENSION(:)     :: act_fnct_buf, n_nodes_buf
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: b_packed_buf, w_packed_buf
 
@@ -1228,8 +1228,8 @@ CONTAINS
       INTEGER                                            :: handle
 
 #if (defined(__OFFLOAD) || defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_NNP)
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_gpu_predict'
-      INTEGER :: atom_local, c, e, ec, i, l, max_n_nodes, n_com, n_ele, n_layer
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_predict'
+      INTEGER                                            :: atom_local, c, e, ec, i, l, max_n_nodes, n_com, n_ele, n_layer
       INTEGER(KIND=c_int), ALLOCATABLE, DIMENSION(:)     :: ele_ind_buf
       REAL(KIND=c_double), ALLOCATABLE, DIMENSION(:)     :: h_atomic_energy
 
@@ -1327,7 +1327,7 @@ CONTAINS
       INTEGER                                            :: handle
 
 #if (defined(__OFFLOAD) || defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) && !defined(__NO_OFFLOAD_NNP)
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_gpu_energy_force'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gpu_energy_force'
       INTEGER :: accumulate_virial, e, ec, iva, ivb, ivc, max_n_ang1, max_n_ang2, max_n_anggrp, &
                  max_n_kk, max_n_neigh_per_se, max_n_radgrp, n_atoms_e, s, scaling_mode
       LOGICAL                                            :: homo

@@ -28,7 +28,7 @@ MODULE upf_local_integrals
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'upf_local_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'upf_local_integrals'
 
    TYPE upf_local_type
       TYPE(upf_projector_type) :: radial

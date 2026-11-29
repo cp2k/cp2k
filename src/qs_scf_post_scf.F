@@ -29,7 +29,7 @@ MODULE qs_scf_post_scf
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_scf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_scf'
 
    PUBLIC:: qs_scf_compute_properties
 

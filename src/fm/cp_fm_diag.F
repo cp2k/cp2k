@@ -80,7 +80,7 @@ MODULE cp_fm_diag
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_diag'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_diag'
 
    REAL(KIND=dp), PARAMETER, PUBLIC :: eps_check_diag_default = 5.0E-14_dp
 
@@ -588,23 +588,23 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_syevd(matrix, eigenvectors, eigenvalues, info)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix, eigenvectors
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT) :: eigenvalues
-      INTEGER, INTENT(OUT), OPTIONAL           :: info
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
+      INTEGER, INTENT(OUT), OPTIONAL                     :: info
 
-      CHARACTER(LEN=*), PARAMETER              :: routineN = 'cp_fm_syevd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_syevd'
 
-      INTEGER                                  :: handle, myinfo, n, nmo
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: eig
+      INTEGER                                            :: handle, myinfo, n, nmo
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eig
 #if defined(__parallel)
-      TYPE(cp_fm_type)                         :: eigenvectors_new, matrix_new
+      TYPE(cp_fm_type)                                   :: eigenvectors_new, matrix_new
 #else
-      INTEGER                                  :: liwork, lwork
-      INTEGER, DIMENSION(:), POINTER           :: iwork
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: m
-      REAL(KIND=dp), DIMENSION(:), POINTER     :: work
-      INTEGER, TARGET                          :: v(1)
-      REAL(KIND=dp), TARGET                    :: w(1)
+      INTEGER                                            :: liwork, lwork
+      INTEGER, DIMENSION(:), POINTER                     :: iwork
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: m
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: work
+      INTEGER, TARGET                                    :: v(1)
+      REAL(KIND=dp), TARGET                              :: w(1)
 #endif
 
       CALL timeset(routineN, handle)
@@ -690,23 +690,23 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_syevd_base(matrix, eigenvectors, eigenvalues, info)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix, eigenvectors
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT) :: eigenvalues
-      INTEGER, INTENT(OUT), OPTIONAL           :: info
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
+      INTEGER, INTENT(OUT), OPTIONAL                     :: info
 
-      CHARACTER(LEN=*), PARAMETER              :: routineN = 'cp_fm_syevd_base'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_syevd_base'
 
-      INTEGER                                  :: handle, myinfo
+      INTEGER                                            :: handle, myinfo
 #if defined(__parallel)
-      TYPE(cp_blacs_env_type), POINTER         :: context
-      INTEGER                                  :: liwork, lwork, n
-      INTEGER, DIMENSION(9)                    :: descm, descv
-      INTEGER, DIMENSION(:), POINTER           :: iwork
-      REAL(KIND=dp), DIMENSION(:), POINTER     :: work
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: m, v
-      REAL(KIND=dp), TARGET                    :: w(1)
+      TYPE(cp_blacs_env_type), POINTER                   :: context
+      INTEGER                                            :: liwork, lwork, n
+      INTEGER, DIMENSION(9)                              :: descm, descv
+      INTEGER, DIMENSION(:), POINTER                     :: iwork
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: work
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: m, v
+      REAL(KIND=dp), TARGET                              :: w(1)
 #if defined (__HAS_IEEE_EXCEPTIONS)
-      LOGICAL, DIMENSION(5)                    :: halt
+      LOGICAL, DIMENSION(5)                              :: halt
 #endif
 #endif
 
@@ -814,46 +814,46 @@ CONTAINS
 
       ! Diagonalise the symmetric n by n matrix using the LAPACK library.
 
-      TYPE(cp_fm_type), INTENT(IN)                 :: matrix
-      TYPE(cp_fm_type), OPTIONAL, INTENT(IN)       :: eigenvectors
-      REAL(KIND=dp), OPTIONAL, INTENT(IN)          :: work_syevx
-      INTEGER, INTENT(IN), OPTIONAL                :: neig
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)     :: eigenvalues
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      TYPE(cp_fm_type), OPTIONAL, INTENT(IN)             :: eigenvectors
+      REAL(KIND=dp), OPTIONAL, INTENT(IN)                :: work_syevx
+      INTEGER, INTENT(IN), OPTIONAL                      :: neig
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(LEN=*), PARAMETER                  :: routineN = "cp_fm_syevx"
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = "cp_fm_syevx"
 
 #if defined(__parallel)
-      REAL(KIND=dp), PARAMETER                     :: orfac = -1.0_dp
+      REAL(KIND=dp), PARAMETER                           :: orfac = -1.0_dp
 #endif
       REAL(KIND=dp), PARAMETER                     :: vl = 0.0_dp, &
                                                       vu = 0.0_dp
 
-      TYPE(cp_blacs_env_type), POINTER             :: context
-      TYPE(cp_logger_type), POINTER                :: logger
-      CHARACTER(LEN=1)                             :: job_type
-      REAL(KIND=dp)                                :: abstol, work_syevx_local
+      TYPE(cp_blacs_env_type), POINTER                   :: context
+      TYPE(cp_logger_type), POINTER                      :: logger
+      CHARACTER(LEN=1)                                   :: job_type
+      REAL(KIND=dp)                                      :: abstol, work_syevx_local
       INTEGER                                      :: handle, info, liwork, lwork, &
                                                       m, n, nb, npcol, nprow, &
                                                       output_unit, neig_local
-      LOGICAL                                      :: ionode, needs_evecs
-      INTEGER, DIMENSION(:), ALLOCATABLE           :: ifail, iwork
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE     :: w, work
-      REAL(KIND=dp), DIMENSION(:, :), POINTER      :: a, z
+      LOGICAL                                            :: ionode, needs_evecs
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ifail, iwork
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: w, work
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, z
 
-      REAL(KIND=dp), EXTERNAL                      :: dlamch
+      REAL(KIND=dp), EXTERNAL                            :: dlamch
 
 #if defined(__parallel)
-      INTEGER                                      :: nn, np0, npe, nq0, nz
-      INTEGER, DIMENSION(9)                        :: desca, descz
-      INTEGER, DIMENSION(:), ALLOCATABLE           :: iclustr
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE     :: gap
-      INTEGER, EXTERNAL                            :: iceil, numroc
+      INTEGER                                            :: nn, np0, npe, nq0, nz
+      INTEGER, DIMENSION(9)                              :: desca, descz
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: iclustr
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: gap
+      INTEGER, EXTERNAL                                  :: iceil, numroc
 #else
-      INTEGER                                      :: nla, nlz
-      INTEGER, EXTERNAL                            :: ilaenv
+      INTEGER                                            :: nla, nlz
+      INTEGER, EXTERNAL                                  :: ilaenv
 #endif
 #if defined (__HAS_IEEE_EXCEPTIONS)
-      LOGICAL, DIMENSION(5)                        :: halt
+      LOGICAL, DIMENSION(5)                              :: halt
 #endif
 
       ! by default all
@@ -1045,21 +1045,21 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_svd(matrix_a, matrix_eigvl, matrix_eigvr_t, eigval, info)
 
-      TYPE(cp_fm_type), INTENT(IN)              :: matrix_a
-      TYPE(cp_fm_type), INTENT(INOUT)           :: matrix_eigvl, matrix_eigvr_t
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
+      TYPE(cp_fm_type), INTENT(INOUT)                    :: matrix_eigvl, matrix_eigvr_t
       REAL(KIND=dp), DIMENSION(:), POINTER, &
          INTENT(INOUT)                          :: eigval
-      INTEGER, INTENT(OUT), OPTIONAL            :: info
+      INTEGER, INTENT(OUT), OPTIONAL                     :: info
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_svd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_svd'
 
-      INTEGER                                   :: handle, n, m, myinfo, lwork
-      REAL(KIND=dp), DIMENSION(:, :), POINTER   :: a
-      TYPE(cp_fm_type)                          :: matrix_lu
-      REAL(KIND=dp), DIMENSION(:), POINTER      :: work
-      REAL(KIND=dp), TARGET                     :: w(1)
+      INTEGER                                            :: handle, n, m, myinfo, lwork
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
+      TYPE(cp_fm_type)                                   :: matrix_lu
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: work
+      REAL(KIND=dp), TARGET                              :: w(1)
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                     :: desca, descu, descvt
+      INTEGER, DIMENSION(9)                              :: desca, descu, descvt
 #endif
 
       CALL timeset(routineN, handle)
@@ -1149,26 +1149,26 @@ CONTAINS
       ! - Creation (29.03.1999, Matthias Krack)
       ! - Parallelised using BLACS and ScaLAPACK (06.06.2001,MK)
 
-      TYPE(cp_fm_type), INTENT(IN)               :: matrix, work
-      REAL(KIND=dp), INTENT(IN)                  :: exponent, threshold
-      INTEGER, INTENT(OUT)                       :: n_dependent
-      LOGICAL, INTENT(IN), OPTIONAL              :: verbose
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, work
+      REAL(KIND=dp), INTENT(IN)                          :: exponent, threshold
+      INTEGER, INTENT(OUT)                               :: n_dependent
+      LOGICAL, INTENT(IN), OPTIONAL                      :: verbose
       REAL(KIND=dp), DIMENSION(2), INTENT(OUT), &
          OPTIONAL                                :: eigvals
 
-      CHARACTER(LEN=*), PARAMETER                :: routineN = 'cp_fm_power'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_power'
 
       INTEGER                                    :: handle, icol_global, &
                                                     mypcol, myprow, &
                                                     ncol_global, nrow_global
-      LOGICAL                                    :: my_verbose
-      REAL(KIND=dp)                              :: condition_number, f, p
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE   :: eigenvalues
-      REAL(KIND=dp), DIMENSION(:, :), POINTER    :: eigenvectors
-      TYPE(cp_blacs_env_type), POINTER           :: context
+      LOGICAL                                            :: my_verbose
+      REAL(KIND=dp)                                      :: condition_number, f, p
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigenvalues
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: eigenvectors
+      TYPE(cp_blacs_env_type), POINTER                   :: context
 
 #if defined(__parallel)
-      INTEGER           :: icol_local, ipcol, iprow, irow_global, irow_local
+      INTEGER                                            :: icol_local, ipcol, iprow, irow_global, irow_local
 #endif
 
       CALL timeset(routineN, handle)
@@ -1312,32 +1312,32 @@ CONTAINS
       ! - Creation (07.10.2002, Martin Fengler)
       ! - Cosmetics (05.04.06, MK)
 
-      TYPE(cp_fm_type), INTENT(IN)              :: eigenvectors, matrix
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)   :: eigval
-      INTEGER, INTENT(IN)                       :: start_sec_block
-      REAL(KIND=dp), INTENT(IN)                 :: thresh
+      TYPE(cp_fm_type), INTENT(IN)                       :: eigenvectors, matrix
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigval
+      INTEGER, INTENT(IN)                                :: start_sec_block
+      REAL(KIND=dp), INTENT(IN)                          :: thresh
 
-      CHARACTER(len=*), PARAMETER               :: routineN = 'cp_fm_block_jacobi'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_block_jacobi'
 
-      INTEGER :: handle
-      REAL(KIND=dp), DIMENSION(:, :), POINTER   :: a, ev
+      INTEGER                                            :: handle
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, ev
 
-      REAL(KIND=dp) :: tan_theta, tau, c, s
-      INTEGER  :: q, p, N
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE  :: c_ip
+      REAL(KIND=dp)                                      :: tan_theta, tau, c, s
+      INTEGER                                            :: q, p, N
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: c_ip
 
 #if defined(__parallel)
-      TYPE(cp_blacs_env_type), POINTER :: context
+      TYPE(cp_blacs_env_type), POINTER                   :: context
 
       INTEGER :: nprow, npcol, block_dim_row, block_dim_col, info, &
                  ev_row_block_size, iam, mynumrows, mype, npe, q_loc
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE  :: a_loc, ev_loc
+      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: a_loc, ev_loc
       INTEGER, DIMENSION(9)                        :: desca, descz, &
                                                       desc_a_block, &
                                                       desc_ev_loc
-      TYPE(mp_comm_type):: allgrp
-      TYPE(cp_blacs_type) :: ictxt_loc
-      INTEGER, EXTERNAL :: numroc
+      TYPE(mp_comm_type)                                 :: allgrp
+      TYPE(cp_blacs_type)                                :: ictxt_loc
+      INTEGER, EXTERNAL                                  :: numroc
 #endif
 
       ! -------------------------------------------------------------------------
@@ -1505,7 +1505,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:)                        :: eigenvalues
       TYPE(cp_fm_type), INTENT(IN)                       :: work
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_fm_geeig'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_geeig'
 
       INTEGER                                            :: handle, nao, nmo
       LOGICAL                                            :: check_eigenvectors
@@ -1600,7 +1600,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: amatrix, bmatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_fm_geeig_scalapack'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_geeig_scalapack'
 
 #if defined(__parallel)
       REAL(KIND=dp), PARAMETER                           :: orfac = -1.0_dp, &
@@ -1722,7 +1722,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: epseig
       INTEGER, INTENT(OUT), OPTIONAL                     :: nmo_retained
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_fm_geeig_canon'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_geeig_canon'
 
       INTEGER                                            :: handle, i, icol, irow, nao, nc, ncol, &
                                                             nmo, nx

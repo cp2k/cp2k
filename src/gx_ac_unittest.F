@@ -28,7 +28,7 @@ PROGRAM gx_ac_unittest
 #else
    ! Create the dataset containing the fitting data
    ! Two Lorentzian peaks with some overlap
-   COMPLEX(kind=dp)                   :: damp_one = (2, 0), &
+   COMPLEX(KIND=dp)                   :: damp_one = (2, 0), &
                                          damp_two = (4, 0), &
                                          center_one = (2, 0), &
                                          center_two = (8, 0), &
@@ -42,24 +42,24 @@ PROGRAM gx_ac_unittest
                                          n_fit = 100, &
                                          n_param = 10
    INTEGER                            :: i
-   COMPLEX(kind=dp)                   :: d_source, &
+   COMPLEX(KIND=dp)                   :: d_source, &
                                          d_fit
-   COMPLEX(kind=dp), DIMENSION(n_source) :: x_source, &
+   COMPLEX(KIND=dp), DIMENSION(n_source) :: x_source, &
                                             y_source
-   COMPLEX(kind=dp), DIMENSION(n_fit)    :: x_fit, &
+   COMPLEX(KIND=dp), DIMENSION(n_fit)    :: x_fit, &
                                             y_fit
    TYPE(params)                       :: fit_params
 
-   d_source = (max_source - min_source)/CMPLX(n_source - 1, kind=dp)
-   d_fit = (max_fit - min_fit)/CMPLX(n_fit - 1, kind=dp)
+   d_source = (max_source - min_source)/CMPLX(n_source - 1, KIND=dp)
+   d_fit = (max_fit - min_fit)/CMPLX(n_fit - 1, KIND=dp)
 
    PRINT '(A12)', "#Source data"
 
    DO i = 1, n_source
-      x_source(i) = min_source + CMPLX(i - 1, 0.0, kind=dp)*d_source
+      x_source(i) = min_source + CMPLX(i - 1, 0.0, KIND=dp)*d_source
       y_source(i) = amp_one/(damp_one*damp_one + (x_source(i) - center_one)*(x_source(i) - center_one))
       y_source(i) = y_source(i) + amp_two/(damp_two*damp_two + (x_source(i) - center_two)*(x_source(i) - center_two))
-      PRINT '(E20.8E3,E20.8E3)', REAL(x_source(i), kind=dp), REAL(y_source(i), kind=dp)
+      PRINT '(E20.8E3,E20.8E3)', REAL(x_source(i), KIND=dp), REAL(y_source(i), KIND=dp)
    END DO
 
    PRINT '(A9)', "#Fit data"
@@ -70,13 +70,13 @@ PROGRAM gx_ac_unittest
 
    ! Create the evaluation grid
    DO i = 1, n_fit
-      x_fit(i) = min_fit + d_fit*CMPLX(i - 1, 0, kind=dp)
+      x_fit(i) = min_fit + d_fit*CMPLX(i - 1, 0, KIND=dp)
    END DO
 
    y_fit(1:n_fit) = evaluate_thiele_pade_at(fit_params, x_fit)
 
    DO i = 1, n_fit
-      PRINT '(E20.8E3,E20.8E3)', REAL(x_fit(i), kind=dp), REAL(y_fit(i), kind=dp)
+      PRINT '(E20.8E3,E20.8E3)', REAL(x_fit(i), KIND=dp), REAL(y_fit(i), KIND=dp)
    END DO
 
    CALL free_params(fit_params)

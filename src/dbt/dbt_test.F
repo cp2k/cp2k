@@ -40,7 +40,7 @@ MODULE dbt_test
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_test'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_test'
 
    PUBLIC :: &
       dbt_setup_test_tensor, &
@@ -136,10 +136,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE permute(n, p)
-      INTEGER, INTENT(IN)                              :: n
-      INTEGER                                          :: i, c
-      INTEGER, DIMENSION(n)                            :: pp
-      INTEGER, DIMENSION(n, factorial(n)), INTENT(OUT) :: p
+      INTEGER, INTENT(IN)                                :: n
+      INTEGER                                            :: i, c
+      INTEGER, DIMENSION(n)                              :: pp
+      INTEGER, DIMENSION(n, factorial(n)), INTENT(OUT)   :: p
 
       pp = [(i, i=1, n)]
       c = 1
@@ -370,8 +370,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_setup_test_tensor(tensor, mp_comm, enumerate, ${varlist("blk_ind")}$)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor
-      CLASS(mp_comm_type), INTENT(IN)                     :: mp_comm
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       LOGICAL, INTENT(IN)                                :: enumerate
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("blk_ind")}$
       INTEGER                                            :: mynode
@@ -380,7 +380,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ${varlist("my_blk_ind")}$
       INTEGER, DIMENSION(ndims_tensor(tensor))          :: blk_index, blk_offset, blk_size, &
                                                            tensor_dims
-      INTEGER, DIMENSION(:, :), ALLOCATABLE               :: ind_nd
+      INTEGER, DIMENSION(:, :), ALLOCATABLE              :: ind_nd
       #:for ndim in ndims
          REAL(KIND=dp), ALLOCATABLE, &
             DIMENSION(${shape_colon(ndim)}$)                :: blk_values_${ndim}$
@@ -578,27 +578,27 @@ CONTAINS
                                       bounds_1, bounds_2, bounds_3, &
                                       log_verbose, write_int)
 
-            REAL(dp), INTENT(IN) :: alpha
-            TYPE(dbt_type), INTENT(INOUT)    :: tensor_1, tensor_2, tensor_3
-            REAL(dp), INTENT(IN) :: beta
+            REAL(dp), INTENT(IN)                               :: alpha
+            TYPE(dbt_type), INTENT(INOUT)                      :: tensor_1, tensor_2, tensor_3
+            REAL(dp), INTENT(IN)                               :: beta
             INTEGER, DIMENSION(:), INTENT(IN)    :: contract_1, contract_2, &
                                                     notcontract_1, notcontract_2, &
                                                     map_1, map_2
-            INTEGER, INTENT(IN)                  :: unit_nr
+            INTEGER, INTENT(IN)                                :: unit_nr
             INTEGER, DIMENSION(2, SIZE(contract_1)), &
                OPTIONAL                          :: bounds_1
             INTEGER, DIMENSION(2, SIZE(notcontract_1)), &
                OPTIONAL                          :: bounds_2
             INTEGER, DIMENSION(2, SIZE(notcontract_2)), &
                OPTIONAL                          :: bounds_3
-            LOGICAL, INTENT(IN), OPTIONAL        :: log_verbose
-            LOGICAL, INTENT(IN), OPTIONAL        :: write_int
-            INTEGER                              :: io_unit, mynode
-            TYPE(mp_comm_type) :: mp_comm
+            LOGICAL, INTENT(IN), OPTIONAL                      :: log_verbose
+            LOGICAL, INTENT(IN), OPTIONAL                      :: write_int
+            INTEGER                                            :: io_unit, mynode
+            TYPE(mp_comm_type)                                 :: mp_comm
             INTEGER, DIMENSION(:), ALLOCATABLE   :: size_1, size_2, size_3, &
                                                     order_t1, order_t2, order_t3
-            INTEGER, DIMENSION(2, ndims_tensor(tensor_1)) :: bounds_t1
-            INTEGER, DIMENSION(2, ndims_tensor(tensor_2)) :: bounds_t2
+            INTEGER, DIMENSION(2, ndims_tensor(tensor_1))      :: bounds_t1
+            INTEGER, DIMENSION(2, ndims_tensor(tensor_2))      :: bounds_t2
 
             #:for ndim in ndims
                REAL(KIND=dp), ALLOCATABLE, &

@@ -77,7 +77,7 @@ MODULE ewalds_multipole
    LOGICAL, PRIVATE, PARAMETER :: debug_g_space = .FALSE.
    LOGICAL, PRIVATE, PARAMETER :: debug_e_field = .FALSE.
    LOGICAL, PRIVATE, PARAMETER :: debug_e_field_en = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ewalds_multipole'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ewalds_multipole'
 
    PUBLIC :: ewald_multipole_evaluate
 
@@ -159,7 +159,7 @@ CONTAINS
          POINTER                                         :: atomic_kind_set
       TYPE(section_vals_type), OPTIONAL, POINTER         :: mm_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_evaluate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_evaluate'
 
       INTEGER                                            :: handle, i, j, size1, size2
       LOGICAL                                            :: check_debug, check_efield, check_forces, &
@@ -379,7 +379,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_SR'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ewald_multipole_SR'
 
       INTEGER :: a, atom_a, atom_b, b, c, d, e, handle, i, iend, igrp, ikind, ilist, ipair, &
                  istart, itype_ij, itype_ji, jkind, k, kind_a, kind_b, kk, nkdamp_ij, nkdamp_ji, nkinds, &
@@ -555,7 +555,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_bonded'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ewald_multipole_bonded'
 
       INTEGER                                            :: a, atom_a, atom_b, b, c, d, e, handle, &
                                                             i, iend, igrp, ilist, ipair, istart, &
@@ -671,7 +671,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_LR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_LR'
 
       COMPLEX(KIND=dp)                                   :: atm_factor, atm_factor_st(3), cnjg_fac, &
                                                             fac, summe_tmp
@@ -1288,28 +1288,28 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE debug_ewald_multipoles(ewald_env, ewald_pw, nonbond_env, cell, &
                                      particle_set, local_particles, iw, debug_r_space)
-      TYPE(ewald_environment_type), POINTER    :: ewald_env
-      TYPE(ewald_pw_type), POINTER             :: ewald_pw
-      TYPE(fist_nonbond_env_type), POINTER     :: nonbond_env
-      TYPE(cell_type), POINTER                 :: cell
+      TYPE(ewald_environment_type), POINTER              :: ewald_env
+      TYPE(ewald_pw_type), POINTER                       :: ewald_pw
+      TYPE(fist_nonbond_env_type), POINTER               :: nonbond_env
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), &
          POINTER                                :: particle_set
-      TYPE(distribution_1d_type), POINTER      :: local_particles
-      INTEGER, INTENT(IN)                      :: iw
-      LOGICAL, INTENT(IN)                      :: debug_r_space
+      TYPE(distribution_1d_type), POINTER                :: local_particles
+      INTEGER, INTENT(IN)                                :: iw
+      LOGICAL, INTENT(IN)                                :: debug_r_space
 
-      INTEGER                                  :: nparticles
-      LOGICAL, DIMENSION(3)                    :: task
+      INTEGER                                            :: nparticles
+      LOGICAL, DIMENSION(3)                              :: task
       REAL(KIND=dp)                            :: e_neut, e_self, g_energy, &
                                                   r_energy, debug_energy
-      REAL(KIND=dp), POINTER, DIMENSION(:)     :: charges
+      REAL(KIND=dp), POINTER, DIMENSION(:)               :: charges
       REAL(KIND=dp), POINTER, &
          DIMENSION(:, :)                     :: dipoles, g_forces, g_pv, &
                                                 r_forces, r_pv, e_field1, &
                                                 e_field2
       REAL(KIND=dp), POINTER, &
          DIMENSION(:, :, :)                  :: quadrupoles
-      TYPE(rng_stream_type)                    :: random_stream
+      TYPE(rng_stream_type)                              :: random_stream
       TYPE(multi_charge_type), DIMENSION(:), &
          POINTER                             :: multipoles
 

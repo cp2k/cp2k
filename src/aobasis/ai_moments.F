@@ -46,7 +46,7 @@ MODULE ai_moments
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_moments'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_moments'
 
    PUBLIC :: expikr, moment, diff_momop, contract_expikr, dipole_force
 

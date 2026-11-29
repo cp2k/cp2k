@@ -37,7 +37,7 @@ MODULE negf_integr_simpson
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_integr_simpson'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_integr_simpson'
    ! adaptive Simpson method requires 5 points per subinterval for the error estimate.
    ! So, in principle, at the end we can compute the value of the integral using
    ! Boole's rule and possibly improve the actual accuracy by up to one order of magnitude.
@@ -47,18 +47,19 @@ MODULE negf_integr_simpson
                                  sr_shape_arc = contour_shape_arc
 
    PUBLIC :: simpsonrule_type
-   PUBLIC :: simpsonrule_init, simpsonrule_release, simpsonrule_get_next_nodes, simpsonrule_refine_integral
+   PUBLIC :: simpsonrule_init, simpsonrule_release, simpsonrule_get_next_nodes, &
+             simpsonrule_refine_integral
 
 ! **************************************************************************************************
 !> \brief A structure to store data for non-converged sub-interval.
 ! **************************************************************************************************
    TYPE simpsonrule_subinterval_type
       !> unscaled lower and upper boundaries within the interval [-1 .. 1]
-      REAL(kind=dp)                                      :: lb = -1.0_dp, ub = -1.0_dp
+      REAL(KIND=dp)                                      :: lb = -1.0_dp, ub = -1.0_dp
       !> target accuracy for this sub-interval
-      REAL(kind=dp)                                      :: conv = -1.0_dp
+      REAL(KIND=dp)                                      :: conv = -1.0_dp
       !> estimated error value on this sub-interval
-      REAL(kind=dp)                                      :: error = -1.0_dp
+      REAL(KIND=dp)                                      :: error = -1.0_dp
       !> integrand values at equally spaced points [a, b, c, d, e] located on the curve shape([lb .. ub])
       TYPE(cp_cfm_type)                        :: fa = cp_cfm_type(), fb = cp_cfm_type(), fc = cp_cfm_type(), &
                                                   fd = cp_cfm_type(), fe = cp_cfm_type()
@@ -69,14 +70,14 @@ MODULE negf_integr_simpson
 ! **************************************************************************************************
    TYPE simpsonrule_type
       !> lower and upper boundaries of the curve on the complex plane
-      COMPLEX(kind=dp)                                   :: a = z_zero, b = z_zero
+      COMPLEX(KIND=dp)                                   :: a = z_zero, b = z_zero
       !> ID number which determines the shape of a curve along which the integral will be evaluated
       INTEGER                                            :: shape_id = -1
       !> target accuracy
-      REAL(kind=dp)                                      :: conv = -1.0_dp
+      REAL(KIND=dp)                                      :: conv = -1.0_dp
       !> estimated error value on the entire integration interval,
       !> as well as on converged sub-intervals only
-      REAL(kind=dp)                                      :: error = -1.0_dp, error_conv = -1.0_dp
+      REAL(KIND=dp)                                      :: error = -1.0_dp, error_conv = -1.0_dp
       !> the estimated value of the integral on the entire interval
       TYPE(cp_cfm_type), POINTER                         :: integral => NULL()
       !> work matrix to store the contribution to the integral on converged sub-intervals
@@ -93,10 +94,10 @@ MODULE negf_integr_simpson
       !> complete list of nodes over the normalised interval [-1 .. 1] needed to restart
       !> Useful when a series of similar integrals need to be computed at an identical set
       !> of points, so intermediate quantities can be saved and reused.
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes
    END TYPE simpsonrule_type
 
-   COMPLEX(kind=dp), PARAMETER, PRIVATE :: z_four = 4.0_dp*z_one
+   COMPLEX(KIND=dp), PARAMETER, PRIVATE :: z_four = 4.0_dp*z_one
 
 CONTAINS
 
@@ -119,20 +120,20 @@ CONTAINS
 !>       ('conv') becomes the maximum error in the total number of electrons multiplied by pi.
 ! **************************************************************************************************
    SUBROUTINE simpsonrule_init(sr_env, xnodes, nnodes, a, b, shape_id, conv, weights, tnodes_restart)
-      TYPE(simpsonrule_type), INTENT(out)                :: sr_env
-      INTEGER, INTENT(inout)                             :: nnodes
-      COMPLEX(kind=dp), DIMENSION(nnodes), INTENT(out)   :: xnodes
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      INTEGER, INTENT(in)                                :: shape_id
-      REAL(kind=dp), INTENT(in)                          :: conv
+      TYPE(simpsonrule_type), INTENT(OUT)                :: sr_env
+      INTEGER, INTENT(INOUT)                             :: nnodes
+      COMPLEX(KIND=dp), DIMENSION(nnodes), INTENT(OUT)   :: xnodes
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      INTEGER, INTENT(IN)                                :: shape_id
+      REAL(KIND=dp), INTENT(IN)                          :: conv
       TYPE(cp_fm_type), INTENT(IN)                       :: weights
-      REAL(kind=dp), DIMENSION(nnodes), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(nnodes), INTENT(IN), &
          OPTIONAL                                        :: tnodes_restart
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'simpsonrule_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'simpsonrule_init'
 
       INTEGER                                            :: handle, icol, irow, ncols, nrows
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: w_data, w_data_my
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
 
@@ -186,9 +187,9 @@ CONTAINS
 !>   * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE simpsonrule_release(sr_env)
-      TYPE(simpsonrule_type), INTENT(inout)              :: sr_env
+      TYPE(simpsonrule_type), INTENT(INOUT)              :: sr_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'simpsonrule_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'simpsonrule_release'
 
       INTEGER                                            :: handle, interval
 
@@ -257,14 +258,14 @@ CONTAINS
 !>       un exit nnodes == 0 means that the target accuracy has been achieved.
 ! **************************************************************************************************
    SUBROUTINE simpsonrule_get_next_nodes(sr_env, xnodes_next, nnodes)
-      TYPE(simpsonrule_type), INTENT(inout)              :: sr_env
-      INTEGER, INTENT(inout)                             :: nnodes
-      COMPLEX(kind=dp), DIMENSION(nnodes), INTENT(out)   :: xnodes_next
+      TYPE(simpsonrule_type), INTENT(INOUT)              :: sr_env
+      INTEGER, INTENT(INOUT)                             :: nnodes
+      COMPLEX(KIND=dp), DIMENSION(nnodes), INTENT(OUT)   :: xnodes_next
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'simpsonrule_get_next_nodes'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'simpsonrule_get_next_nodes'
 
       INTEGER                                            :: handle, nnodes_old
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes, tnodes_old
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes, tnodes_old
 
       CALL timeset(routineN, handle)
       ALLOCATE (tnodes(nnodes))
@@ -295,11 +296,11 @@ CONTAINS
 !>   * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE simpsonrule_get_next_nodes_real(sr_env, xnodes_unity, nnodes)
-      TYPE(simpsonrule_type), INTENT(in)                 :: sr_env
-      REAL(kind=dp), DIMENSION(:), INTENT(out)           :: xnodes_unity
-      INTEGER, INTENT(out)                               :: nnodes
+      TYPE(simpsonrule_type), INTENT(IN)                 :: sr_env
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: xnodes_unity
+      INTEGER, INTENT(OUT)                               :: nnodes
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'simpsonrule_get_next_nodes_real'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'simpsonrule_get_next_nodes_real'
 
       INTEGER                                            :: handle, interval, nintervals
 
@@ -339,22 +340,22 @@ CONTAINS
 !>   * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE simpsonrule_refine_integral(sr_env, zdata_next)
-      TYPE(simpsonrule_type), INTENT(inout)              :: sr_env
-      TYPE(cp_cfm_type), DIMENSION(:), INTENT(inout)     :: zdata_next
+      TYPE(simpsonrule_type), INTENT(INOUT)              :: sr_env
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(INOUT)     :: zdata_next
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'simpsonrule_refine_integral'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'simpsonrule_refine_integral'
       TYPE(cp_cfm_type), PARAMETER                       :: cfm_null = cp_cfm_type()
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: zscale
-      COMPLEX(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: zscale
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: error_zdata
       INTEGER                                            :: handle, interval, ipoint, jpoint, &
                                                             nintervals, nintervals_exist, npoints
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inds
       LOGICAL                                            :: interval_converged, interval_exists
-      REAL(kind=dp)                                      :: my_bound, rscale
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: errors
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp)                                      :: my_bound, rscale
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: errors
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: error_rdata
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(simpsonrule_subinterval_type), ALLOCATABLE, &
@@ -441,7 +442,7 @@ CONTAINS
 
          ALLOCATE (subintervals(nintervals))
 
-         rscale = 1.0_dp/REAL(nintervals, kind=dp)
+         rscale = 1.0_dp/REAL(nintervals, KIND=dp)
 
          DO interval = 1, nintervals
             ! lower bound: point with indices 1, 5, 9, ..., 4*nintervals+1
@@ -633,7 +634,7 @@ CONTAINS
    SUBROUTINE do_simpson_rule(integral, fa, fb, fc, length)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: integral
       TYPE(cp_cfm_type), INTENT(IN)                      :: fa, fb, fc
-      REAL(kind=dp), INTENT(IN)                          :: length
+      REAL(KIND=dp), INTENT(IN)                          :: length
 
       CALL cp_cfm_to_cfm(fa, integral)
       CALL cp_cfm_scale_and_add(z_one, integral, z_four, fb)
@@ -658,10 +659,10 @@ CONTAINS
    SUBROUTINE do_boole_rule(integral, fa, fb, fc, fd, fe, length, work)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: integral
       TYPE(cp_cfm_type), INTENT(IN)                      :: fa, fb, fc, fd, fe
-      REAL(kind=dp), INTENT(IN)                          :: length
+      REAL(KIND=dp), INTENT(IN)                          :: length
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: work
 
-      REAL(kind=dp)                                      :: rscale
+      REAL(KIND=dp)                                      :: rscale
 
       rscale = length/90.0_dp
 

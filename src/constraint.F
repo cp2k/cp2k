@@ -71,7 +71,7 @@ MODULE constraint
              rattle_roll_control, &
              shake_update_targets
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'constraint'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constraint'
    INTEGER, PARAMETER, PRIVATE :: Max_Shake_Iter = 1000
 
 CONTAINS
@@ -106,12 +106,11 @@ CONTAINS
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind_set(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt, shake_tol
-      INTEGER, INTENT(in)                                :: log_unit, lagrange_mult
+      REAL(KIND=dp), INTENT(IN)                          :: dt, shake_tol
+      INTEGER, INTENT(IN)                                :: log_unit, lagrange_mult
       LOGICAL, INTENT(IN)                                :: dump_lm
       TYPE(cell_type), POINTER                           :: cell
-
-      CLASS(mp_comm_type), INTENT(in)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       TYPE(distribution_1d_type), POINTER                :: local_particles
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'shake_control'
@@ -246,12 +245,11 @@ CONTAINS
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind_set(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt, rattle_tol
-      INTEGER, INTENT(in)                                :: log_unit, lagrange_mult
+      REAL(KIND=dp), INTENT(IN)                          :: dt, rattle_tol
+      INTEGER, INTENT(IN)                                :: log_unit, lagrange_mult
       LOGICAL, INTENT(IN)                                :: dump_lm
       TYPE(cell_type), POINTER                           :: cell
-
-      CLASS(mp_comm_type), INTENT(in)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       TYPE(distribution_1d_type), POINTER                :: local_particles
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rattle_control'
@@ -380,8 +378,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: roll_tol
       INTEGER, INTENT(INOUT)                             :: iroll
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: vector_r, vector_v
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: u
       TYPE(cell_type), POINTER                           :: cell
@@ -390,7 +387,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'shake_roll_control'
 
       INTEGER :: handle, i, ikind, imol, ishake_ext, ishake_int, k, lagrange_mult, log_unit, &
-                 n3x3con, n4x6con, nconstraint, nkind, nmol_per_kind, nvsitecon
+         n3x3con, n4x6con, nconstraint, nkind, nmol_per_kind, nvsitecon
       LOGICAL                                            :: do_ext_constraint, dump_lm
       REAL(KIND=dp)                                      :: int_max_sigma, mass, max_sigma, shake_tol
       REAL(KIND=dp), DIMENSION(3, 3)                     :: r_shake, v_shake
@@ -668,13 +665,13 @@ CONTAINS
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(cell_type), POINTER                           :: cell
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
+      REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pos(:, :), vel(:, :), rmat(:, :), &
+                                                            veps(:, :)
 
-      CLASS(mp_comm_type), INTENT(IN) :: group
-      REAL(KIND=dp), INTENT(INOUT) :: max_sigma
-      REAL(KIND=dp), INTENT(IN), OPTIONAL :: pos(:, :), vel(:, :), rmat(:, :), veps(:, :)
-
-      INTEGER :: ikind, imol, i
-      TYPE(molecule_type), POINTER :: molecule
+      INTEGER                                            :: i, ikind, imol
+      TYPE(molecule_type), POINTER                       :: molecule
 
       ! Global corrections can invalidate already-converged local collective variables.
       DO ikind = 1, SIZE(local_molecules%n_el)
@@ -709,8 +706,7 @@ CONTAINS
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind_set(:)
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       CHARACTER(LEN=1), INTENT(IN)                       :: id_type
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dump_lagrange_mult'
@@ -932,7 +928,7 @@ CONTAINS
       TYPE(distribution_1d_type), POINTER                :: local_molecules
       TYPE(molecule_type), POINTER                       :: molecule_set(:)
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind_set(:)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       TYPE(section_vals_type), POINTER                   :: root_section
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'shake_update_targets'

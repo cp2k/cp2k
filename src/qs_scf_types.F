@@ -51,7 +51,7 @@ MODULE qs_scf_types
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_types'
 
    INTEGER, PARAMETER, PUBLIC :: general_diag_method_nr = 1, &
                                  special_diag_method_nr = 2, &
@@ -126,7 +126,7 @@ MODULE qs_scf_types
       REAL(KIND=dp) :: step_norm = -1.0_dp, raw_map_delta = -1.0_dp
       ! Occupied-space regularization used only to generate ADIIS candidates.
       REAL(KIND=dp) :: adiis_shift = 0.0_dp
-      CHARACTER(len=15) :: iter_method = ""
+      CHARACTER(LEN=15) :: iter_method = ""
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER :: cc_buffer => NULL()
       LOGICAL :: print_iter_line = .FALSE., skip_mixing = .FALSE., skip_diis = .FALSE., needs_ortho = .FALSE., &
                  adiis_check_next = .FALSE., adiis_validated = .FALSE., &
@@ -185,7 +185,7 @@ CONTAINS
    SUBROUTINE scf_env_create(scf_env)
       TYPE(qs_scf_env_type), INTENT(OUT)                 :: scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'scf_env_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'scf_env_create'
 
       INTEGER                                            :: handle
 
@@ -262,7 +262,7 @@ CONTAINS
    SUBROUTINE scf_env_did_change(scf_env)
       TYPE(qs_scf_env_type), INTENT(INOUT)               :: scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'scf_env_did_change'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'scf_env_did_change'
 
       INTEGER                                            :: handle
 
@@ -297,7 +297,7 @@ CONTAINS
 
       TYPE(qs_scf_env_type), INTENT(INOUT)               :: scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'scf_env_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'scf_env_release'
 
       INTEGER                                            :: handle, i
 

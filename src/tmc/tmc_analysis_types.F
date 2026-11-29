@@ -25,7 +25,7 @@ MODULE tmc_analysis_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_analysis_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_analysis_types'
 
    PUBLIC :: tmc_analysis_env, tmc_ana_list_type
    PUBLIC :: tmc_ana_env_create, tmc_ana_env_release
@@ -51,7 +51,7 @@ MODULE tmc_analysis_types
 
    TYPE tmc_analysis_env
       INTEGER                                       :: io_unit = -1
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                       :: dirs => NULL()
       CHARACTER(LEN=default_path_length)          :: out_file_prefix = ""
       INTEGER                                       :: conf_offset = 0

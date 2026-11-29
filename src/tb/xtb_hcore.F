@@ -37,7 +37,7 @@ MODULE xtb_hcore
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_hcore'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_hcore'
 
    PUBLIC :: gfn0_huckel, gfn1_huckel, gfn0_kpair, gfn1_kpair
 

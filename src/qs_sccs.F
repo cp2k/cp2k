@@ -111,7 +111,7 @@ MODULE qs_sccs
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_sccs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_sccs'
 
    PUBLIC :: print_sccs_results, sccs, sccs_core_fill_coefficients
 

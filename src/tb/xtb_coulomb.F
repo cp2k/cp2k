@@ -82,7 +82,7 @@ MODULE xtb_coulomb
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_coulomb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_coulomb'
 
    PUBLIC :: build_xtb_coulomb, gamma_rab_sr, dgamma_rab_sr, xtb_dsint_list
 
@@ -105,12 +105,12 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
       TYPE(qs_rho_type), POINTER                         :: rho
-      REAL(dp), DIMENSION(:, :), INTENT(in)              :: charges
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: mcharge
+      REAL(dp), DIMENSION(:, :), INTENT(IN)              :: charges
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_xtb_coulomb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_xtb_coulomb'
 
       INTEGER :: atom_i, atom_j, ewald_type, handle, i, ia, iac, iatom, ic, icol, ikind, img, &
          irow, is, j, jatom, jkind, la, lb, lmaxa, lmaxb, natom, natorb_a, natorb_b, ni, nimg, nj, &
