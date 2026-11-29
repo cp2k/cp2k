@@ -11,6 +11,9 @@
 !>      09.2026 created Jan Wilhelm
 ! **************************************************************************************************
 MODULE ri_rs_fitting
+   USE OMP_LIB,                         ONLY: omp_get_max_threads,&
+                                              omp_get_num_threads,&
+                                              omp_get_thread_num
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_put_block,&
                                               dbcsr_type
@@ -204,22 +207,25 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: atom_env
       REAL(KIND=dp), INTENT(OUT)                         :: normalized_error
       LOGICAL, INTENT(OUT)                               :: fit_successful
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: ao_gradient
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
+         TARGET                                          :: ao_gradient
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: max_abs_error
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_ri_rs_fit'
-      INTEGER, PARAMETER                                 :: residual_block_size = 64, &
-                                                            ri_panel_size = 16
+      INTEGER, PARAMETER :: max_workspace_values = 8*1024**2, min_worker_panel = 4, &
+         residual_block_size = 64, ri_panel_size = 16
 
-      INTEGER                                            :: first, handle, handle2, i, icache, imu, &
-                                                            info, inu, ip, j, last, n_ao, n_grid, &
-                                                            n_ri, panel_first, panel_last
+      INTEGER :: first, handle, handle2, i, icache, imu, info, inu, ip, j, last, n_ao, n_grid, &
+         n_ri, nworkers, panel_first, panel_last, panel_size, worker, workspace_slots
       REAL(KIND=dp)                                      :: error_scale, projection, residual_max, &
                                                             residual_norm2, roundoff_estimate, &
                                                             row_norm2, value, weight
-      REAL(KIND=dp), ALLOCATABLE :: coefficient_work(:, :), factor(:, :), jacobi_scale(:), &
-         overlap(:, :), partial_norm2(:), products(:, :, :), residual(:, :), v(:, :), z_prime(:, :)
+      REAL(KIND=dp), ALLOCATABLE :: coefficient_work(:, :), column_terms(:, :), factor(:, :), &
+         jacobi_scale(:), overlap(:, :), partial_norm2(:), products(:, :, :), residual(:, :), &
+         v(:, :), weighted_v(:, :), z_prime(:, :)
+      REAL(KIND=dp), ALLOCATABLE, TARGET                 :: gradient_parts(:, :, :)
       REAL(KIND=dp), DIMENSION(2)                        :: fit_terms
+      REAL(KIND=dp), POINTER                             :: gradient(:, :)
 
       CALL timeset(routineN, handle)
       n_grid = SIZE(phi, 1)
@@ -243,7 +249,7 @@ CONTAINS
          CALL timestop(handle)
          RETURN
       END IF
-      ALLOCATE (v(n_grid, n_ao), products(n_grid, n_ao, MAX(1, MIN(ri_panel_size, n_ri))), &
+      ALLOCATE (v(n_grid, n_ao), &
                 coefficient_work(n_grid, n_ri), z_prime(n_grid, n_ri))
       !$OMP PARALLEL DO DEFAULT(NONE) &
       !$OMP SHARED(n_ao, n_grid, v, jacobi_scale, phi) PRIVATE(imu, i) SCHEDULE(STATIC)
@@ -256,14 +262,31 @@ CONTAINS
       ! Keep Z' and the coefficient response for the final grid-space symmetric product.
       fit_terms(:) = 0.0_dp
       CALL timeset(routineN//'_ri_panels', handle2)
-      DO panel_first = 1, n_ri, ri_panel_size
-         panel_last = MIN(panel_first + ri_panel_size - 1, n_ri)
-         ! Each panel caches one product V B_P per RI function. The functions are independent, so
-         ! each thread forms whole products and immediately sums its b_lP over μ in a fixed order.
-         ! BLAS is called from inside the parallel region.
-         !$OMP PARALLEL DO DEFAULT(NONE) &
-         !$OMP SHARED(panel_first, panel_last, n_grid, n_ao, int_3c, v, products, coefficient_work) &
-         !$OMP PRIVATE(ip, icache, imu) SCHEDULE(STATIC)
+      ! Limit products and extra gradients to 64 MiB per rank or the original cache, whichever is larger.
+      workspace_slots = MAX(MIN(ri_panel_size, n_ri), max_workspace_values/n_grid/MAX(1, n_ao))
+      nworkers = MAX(1, MIN(omp_get_max_threads(), n_ri, workspace_slots/(min_worker_panel + 1)))
+      ALLOCATE (column_terms(2, n_ri))
+      !$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nworkers) IF(nworkers > 1) &
+      !$OMP SHARED(n_grid, n_ao, n_ri, nworkers, workspace_slots, panel_size, v, int_3c, factor, &
+      !$OMP        tikhonov, z_prime, coefficient_work, column_terms, ao_gradient, gradient_parts) &
+      !$OMP PRIVATE(worker, gradient, products, panel_first, panel_last, ip, icache, imu, i, info)
+      !$OMP SINGLE
+      nworkers = omp_get_num_threads()
+      panel_size = MIN(ri_panel_size, MAX(1, n_ri))
+      IF (nworkers > 1) panel_size = MIN(8, n_ri/nworkers, workspace_slots/nworkers - 1)
+      ALLOCATE (gradient_parts(n_grid, n_ao, 2:nworkers))
+      !$OMP END SINGLE
+      worker = omp_get_thread_num() + 1
+      gradient => ao_gradient
+      IF (worker > 1) THEN
+         gradient => gradient_parts(:, :, worker)
+         gradient = 0.0_dp
+      END IF
+      ALLOCATE (products(n_grid, n_ao, MIN(panel_size, n_ri)))
+      !$OMP DO SCHEDULE(STATIC)
+      DO panel_first = 1, n_ri, panel_size
+         panel_last = MIN(panel_first + panel_size - 1, n_ri)
+         ! Each worker builds and solves whole RI panels, reusing V B_P for the gradient.
          DO ip = panel_first, panel_last
             icache = ip - panel_first + 1
             CALL dgemm('N', 'N', n_grid, n_ao, n_ao, 1.0_dp, v, n_grid, int_3c(:, :, ip), n_ao, &
@@ -273,14 +296,13 @@ CONTAINS
                coefficient_work(:, ip) = coefficient_work(:, ip) + v(:, imu)*products(:, imu, icache)
             END DO
          END DO
-         !$OMP END PARALLEL DO
          z_prime(:, panel_first:panel_last) = coefficient_work(:, panel_first:panel_last)
          CALL dpotrs('L', n_grid, panel_last - panel_first + 1, factor, n_grid, &
                      z_prime(:, panel_first:panel_last), n_grid, info)
          IF (info /= 0) CPABORT("RI-RS grid fit Cholesky solve failed")
          DO ip = panel_first, panel_last
-            fit_terms(1) = fit_terms(1) + DOT_PRODUCT(z_prime(:, ip), coefficient_work(:, ip))
-            fit_terms(2) = fit_terms(2) + DOT_PRODUCT(z_prime(:, ip), z_prime(:, ip))
+            column_terms(1, ip) = DOT_PRODUCT(z_prime(:, ip), coefficient_work(:, ip))
+            column_terms(2, ip) = DOT_PRODUCT(z_prime(:, ip), z_prime(:, ip))
          END DO
          ! Reuse the RHS for Y = K^-1 Z' and then C = Z' + λY; λ=0 needs no response solve.
          coefficient_work(:, panel_first:panel_last) = z_prime(:, panel_first:panel_last)
@@ -292,25 +314,31 @@ CONTAINS
                                                           tikhonov*coefficient_work(:, panel_first:panel_last)
          END IF
          ! Accumulate -Σ_P C_lP (V B_P)_l while the panel products are still available.
-         ! Own AO columns, keeping RI accumulation order within every gradient element.
-         !$OMP PARALLEL DO DEFAULT(NONE) &
-         !$OMP SHARED(n_ao, n_grid, panel_first, panel_last, ao_gradient, coefficient_work, products) &
-         !$OMP PRIVATE(imu, ip, icache, i) SCHEDULE(STATIC)
          DO imu = 1, n_ao
             DO ip = panel_first, panel_last
                icache = ip - panel_first + 1
                DO i = 1, n_grid
-                  ao_gradient(i, imu) = ao_gradient(i, imu) - coefficient_work(i, ip)*products(i, imu, icache)
+                  gradient(i, imu) = gradient(i, imu) - coefficient_work(i, ip)*products(i, imu, icache)
                END DO
             END DO
          END DO
-         !$OMP END PARALLEL DO
          IF (tikhonov > 0.0_dp) THEN
             ! Retain T = C - Z'/2 = Z'/2 + λY for M = Z'T^T + TZ'^T below.
             coefficient_work(:, panel_first:panel_last) = coefficient_work(:, panel_first:panel_last) - &
                                                           0.5_dp*z_prime(:, panel_first:panel_last)
          END IF
       END DO
+      !$OMP END DO NOWAIT
+      DEALLOCATE (products)
+      !$OMP END PARALLEL
+      DO worker = 2, nworkers
+         ao_gradient = ao_gradient + gradient_parts(:, :, worker)
+      END DO
+      ! Sum the objective in RI column order, independently of the panel and team sizes.
+      DO ip = 1, n_ri
+         fit_terms = fit_terms + column_terms(:, ip)
+      END DO
+      DEALLOCATE (gradient_parts, column_terms)
       CALL timestop(handle2)
       CALL atom_env%sum(fit_terms)
       ! K Z' = b implies ||B-AZ'||² = ||B||² - tr(Z'^T b) - λ ||Z'||².
@@ -327,22 +355,23 @@ CONTAINS
       IF (PRESENT(max_abs_error) .OR. &
           residual_norm2 <= MAX(SQRT(EPSILON(1.0_dp))*error_scale, roundoff_estimate)) THEN
          CALL timeset(routineN//'_residual', handle2)
-         ALLOCATE (residual(n_ao, MIN(residual_block_size, n_ao)), partial_norm2(MIN(residual_block_size, n_ao)))
+         ALLOCATE (weighted_v(n_grid, MIN(residual_block_size, n_ao)), &
+                   residual(n_ao, MIN(residual_block_size, n_ao)), partial_norm2(MIN(residual_block_size, n_ao)))
          residual_norm2 = 0.0_dp
          residual_max = 0.0_dp
          DO ip = 1, n_ri
             DO first = 1, n_ao, residual_block_size
                last = MIN(first + residual_block_size - 1, n_ao)
                !$OMP PARALLEL DO DEFAULT(NONE) &
-               !$OMP SHARED(first, last, n_grid, products, z_prime, ip, v) &
+               !$OMP SHARED(first, last, n_grid, weighted_v, z_prime, ip, v) &
                !$OMP PRIVATE(inu, i) SCHEDULE(STATIC)
                DO inu = first, last
                   DO i = 1, n_grid
-                     products(i, inu - first + 1, 1) = z_prime(i, ip)*v(i, inu)
+                     weighted_v(i, inu - first + 1) = z_prime(i, ip)*v(i, inu)
                   END DO
                END DO
                !$OMP END PARALLEL DO
-               CALL dgemm('T', 'N', n_ao, last - first + 1, n_grid, -1.0_dp, v, n_grid, products(:, :, 1), n_grid, &
+               CALL dgemm('T', 'N', n_ao, last - first + 1, n_grid, -1.0_dp, v, n_grid, weighted_v, n_grid, &
                           0.0_dp, residual, n_ao)
                !$OMP PARALLEL DO DEFAULT(NONE) &
                !$OMP SHARED(first, last, int_3c, ip, residual, partial_norm2) PRIVATE(inu, imu, value, weight) &
@@ -367,9 +396,9 @@ CONTAINS
             max_abs_error = residual_max
             CALL atom_env%max(max_abs_error)
          END IF
+         DEALLOCATE (weighted_v, residual, partial_norm2)
          CALL timestop(handle2)
       END IF
-      DEALLOCATE (products)
       normalized_error = residual_norm2/integral_norm2
 
       CALL timeset(routineN//'_gradient', handle2)
