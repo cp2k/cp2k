@@ -43,13 +43,15 @@ MODULE input_cp2k_dft
         numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
         real_time_propagation, rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, &
         rel_trans_atom, rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, &
-        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
-        rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_tddft, sccs_andreussi, &
-        sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, sccs_derivative_fft, &
-        sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, sic_list_all, sic_list_unpaired, &
-        sic_mauri_spz, sic_mauri_us, sic_none, slater, use_mom_ref_coac, use_mom_ref_com, &
-        use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, &
-        weight_type_mass, weight_type_unit
+        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_bse, rtp_bse_header_ipa, &
+        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
+        rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
+        rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, rtp_method_tddft, &
+        sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, &
+        sccs_derivative_fft, sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, &
+        sic_list_all, sic_list_unpaired, sic_mauri_spz, sic_mauri_us, sic_none, slater, &
+        use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, &
+        use_rt_restart, use_scf_wfn, weight_type_mass, weight_type_unit
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
@@ -2077,8 +2079,9 @@ CONTAINS
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: subsection
 
-      NULLIFY (keyword)
+      NULLIFY (keyword, subsection)
       CPASSERT(.NOT. ASSOCIATED(section))
 
       CALL section_create(section, __LOCATION__, name="RTBSE", &
@@ -2296,7 +2299,89 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL create_rtbse_kernel_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
    END SUBROUTINE create_rtbse_section
+
+! **************************************************************************************************
+!> \brief Creates the KERNEL subsection of RTBSE: kernel header, energies and screening
+!> \param section the created KERNEL section
+! **************************************************************************************************
+   SUBROUTINE create_rtbse_kernel_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      NULLIFY (keyword)
+      ! section_create allocates the section into this pointer
+      CPASSERT(.NOT. ASSOCIATED(section))
+
+      CALL section_create(section, __LOCATION__, name="KERNEL", &
+                          description="Kernel of the linearized RT-BSE. The header selects the method, ENERGIES the "// &
+                          "single-particle energies of the propagation and SCREENING the interaction of the "// &
+                          "exchange kernel. ENERGIES and SCREENING follow the header unless set: BSE takes GW "// &
+                          "energies and the screened interaction, RPA SCF energies and no exchange kernel, TDHF "// &
+                          "SCF energies and the bare Coulomb interaction, IPA GW energies and no kernel at all.", &
+                          repeats=.FALSE.)
+
+      CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
+                          description="Method of the linearized RT-BSE kernel; it sets the defaults of "// &
+                          "ENERGIES and SCREENING.", &
+                          usage="&KERNEL TDHF", &
+                          default_i_val=rtp_bse_header_bse, &
+                          lone_keyword_i_val=rtp_bse_header_bse, &
+                          enum_c_vals=s2a("BSE", "RPA", "TDHF", "IPA"), &
+                          enum_i_vals=[rtp_bse_header_bse, rtp_bse_header_rpa, rtp_bse_header_tdhf, &
+                                       rtp_bse_header_ipa], &
+                          enum_desc=s2a("Hartree and screened exchange kernel on GW energies.", &
+                                        "Hartree kernel only, on SCF energies.", &
+                                        "Hartree and bare exchange kernel on SCF energies; on a Hartree-Fock "// &
+                                        "SCF this is TDHF.", &
+                                        "No kernel: independent transitions on GW energies."))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="ENERGIES", &
+                          description="Single-particle energies of the propagation. Unless set, GW for the "// &
+                          "headers BSE and IPA, SCF for RPA and TDHF. The GW energies are the quasiparticle "// &
+                          "energies of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) "// &
+                          "from its highest GW flavour.", &
+                          usage="ENERGIES SCF", &
+                          default_i_val=rtp_bse_ham_gw, &
+                          enum_c_vals=s2a("SCF", "GW"), &
+                          enum_i_vals=[rtp_bse_ham_ks, rtp_bse_ham_gw], &
+                          enum_desc=s2a("Orbital energies of the SCF.", &
+                                        "Quasiparticle energies of PROPERTIES%BANDSTRUCTURE%GW."))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SCREENING", &
+                          description="Interaction of the exchange kernel. Unless set, SCREENED for the "// &
+                          "header BSE, BARE for TDHF, NONE for RPA and IPA.", &
+                          usage="SCREENING BARE", &
+                          default_i_val=rtp_bse_screening_screened, &
+                          enum_c_vals=s2a("SCREENED", "BARE", "ALPHA", "NONE"), &
+                          enum_i_vals=[rtp_bse_screening_screened, rtp_bse_screening_bare, &
+                                       rtp_bse_screening_alpha, rtp_bse_screening_none], &
+                          enum_desc=s2a("$W = V + W^c(\omega=0)$, with the correlation part from the GW "// &
+                                        "of PROPERTIES%BANDSTRUCTURE%GW.", &
+                                        "$W = V$, the bare Coulomb interaction.", &
+                                        "$W = \alpha V$, with $\alpha$ from ALPHA.", &
+                                        "No exchange kernel."))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
+                          description="Scale $\alpha$ of the bare Coulomb interaction under SCREENING ALPHA, "// &
+                          "$W = \alpha V$; read only with SCREENING ALPHA.", &
+                          usage="ALPHA 0.25", &
+                          type_of_var=real_t, default_r_val=-1.0_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE create_rtbse_kernel_section
 ! **************************************************************************************************
 !> \brief Creates the subsection for Fourier transform options applicable to RTP output
 !> \param ft_section The created FT section

@@ -1040,6 +1040,18 @@ MODULE input_constants
                                                rtp_bse_kernel_ri_rs = 1, &
                                                rtp_bse_kernel_ri_ao = 2
 
+   ! header of RTBSE%KERNEL, the method of the linearized RT-BSE kernel
+   INTEGER, PARAMETER, PUBLIC               :: rtp_bse_header_bse = 1, &
+                                               rtp_bse_header_rpa = 2, &
+                                               rtp_bse_header_tdhf = 3, &
+                                               rtp_bse_header_ipa = 4
+
+   ! RTBSE%KERNEL%SCREENING, the interaction of the exchange kernel
+   INTEGER, PARAMETER, PUBLIC               :: rtp_bse_screening_screened = 1, &
+                                               rtp_bse_screening_bare = 2, &
+                                               rtp_bse_screening_alpha = 3, &
+                                               rtp_bse_screening_none = 4
+
    ! how to solve polarizable force fields
    INTEGER, PARAMETER, PUBLIC               :: do_fist_pol_none = 1, &
                                                do_fist_pol_sc = 2, &
