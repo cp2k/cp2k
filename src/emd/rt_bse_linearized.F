@@ -764,6 +764,7 @@ CONTAINS
                WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| Exchange V, RI-RS: plain Coulomb, M^-1 V M^-1'
             END IF
          END IF
+         WRITE (rtbse_env%unit_nr, '(A)') ''
       END IF
 
       ! 5. Warnings and the hint, on every rank
