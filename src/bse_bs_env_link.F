@@ -45,7 +45,8 @@ MODULE bse_bs_env_link
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
-                                              cp_logger_type
+                                              cp_logger_type,&
+                                              cp_to_string
    USE dbt_api,                         ONLY: &
         dbt_batched_contract_finalize, dbt_batched_contract_init, dbt_clear, dbt_contract, &
         dbt_create, dbt_destroy, dbt_get_block, dbt_get_stored_coordinates, &
@@ -62,7 +63,8 @@ MODULE bse_bs_env_link
    USE mo_window,                       ONLY: mo_window_type
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: count_gw_level_marks,&
+                                              post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
@@ -96,7 +98,7 @@ CONTAINS
 !>        B_ia,jb =                       α sum_P B^P_ia B^P_jb - w sum_P \bar{B}^P_ib B^P_ja
 !>        V_PQ: bare Coulomb and M_PQ: RI metric in the RI basis, W^c = W - V: the correlation part
 !>        of the GW's static screened interaction. Order: checks, section, window, screening,
-!>        per-spin slabs, seam, solve, release
+!>        per-spin slabs, the GW marks of the window, seam, solve, release
 !> \param qs_env source of bs_env; the slab build reads its blacs context and matrix distribution
 !> \param bse_section PROPERTIES%BSE
 ! **************************************************************************************************
@@ -106,8 +108,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'bse_from_bs_env'
 
-      INTEGER                                            :: handle, ispin, n_mo_real, n_RI, n_spin, &
-                                                            n_window, unit_nr
+      CHARACTER(LEN=13), DIMENSION(2)                    :: marked_frontier
+      INTEGER                                            :: handle, ispin, n_levels, n_marked, &
+                                                            n_mo_real, n_RI, n_spin, n_window, &
+                                                            unit_nr
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: homo_full, homo_red, virt_red
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenval_dft, eigenval_qp
       TYPE(bse_env_type)                                 :: bse_env
@@ -166,6 +170,23 @@ CONTAINS
          eigenval_dft(:, ispin) = bs_env%eigenval_scf_Gamma(window%first_mo:window%last_mo, ispin)
          homo_full(ispin) = bs_env%n_occ(ispin)
       END DO
+      ! the Nevanlinna marks of the window's GW levels, reported as the linearized RT-BSE reports them
+      IF (bs_env%gw_marks_assessed) THEN
+         CALL count_gw_level_marks(bs_env, window%first_mo, window%last_mo, n_marked, n_levels, marked_frontier)
+         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A4,T7,A,T68,I5,A3,I5)') 'BSE|', &
+            'GW levels of the active window marked * or m', n_marked, ' of', n_levels
+         DO ispin = 1, n_spin
+            IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
+            CALL cp_warn(__LOCATION__, &
+                         "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
+                         " of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution "// &
+                         "(* or m in its table), and PROPERTIES%BSE builds on these energies: check the GW "// &
+                         "convergence, such as NUM_TIME_FREQ_POINTS, before trusting the excitations near the gap")
+         END DO
+      ELSE IF (unit_nr > 0) THEN
+         WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
+            'GW levels not assessed for * and m (ANALYTIC_CONTINUATION NEVANLINNA)'
+      END IF
       CALL cp_fm_release(fm_M_inv_V_sqrt)
       CALL neighbor_list_3c_destroy(bs_env%nl_3c)
 
