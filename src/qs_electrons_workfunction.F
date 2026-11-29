@@ -219,20 +219,6 @@ CONTAINS
          CPABORT("workfunction update could not access QS energy data.")
       END IF
 
-      ! matrix_ks is deliberately NOT in the call above.  ks_env stores it in a
-      ! kpoint_transitional_type, and get_ks_env resolves that through
-      ! get_1d_pointer, which does
-      !
-      !     IF (ASSOCIATED(t%ptr_2d)) CPABORT("Method not implemented for k-points")
-      !
-      ! (kpoint_transitional.F).  Under k-points the 2-D pointer is the one that
-      ! is set, so merely ASKING for matrix_ks aborts -- before any branch below
-      ! can decide not to use it.  Only the OT fallback needs it, and that lives
-      ! on the non-k-point side, so it is fetched there.
-      IF (.NOT. do_kpoints) THEN
-         CALL get_qs_env(qs_env, matrix_ks=matrix_ks)
-      END IF
-
       IF (do_kpoints) THEN
          ! Tier 0: k-point run (including GAMMA-only, which is how OT reaches
          ! ADDED_MOS + SMEARING: qs_scf_initialization refuses OT with added
@@ -285,6 +271,10 @@ CONTAINS
             CPABORT("Fermi level unavailable from the k-point MO sets.")
          END IF
       ELSE
+         ! matrix_ks is not requested in the get_qs_env call above: asking for it aborts
+         ! under k-points (get_1d_pointer in kpoint_transitional.F), and only the OT
+         ! fallback below needs it.
+         CALL get_qs_env(qs_env, matrix_ks=matrix_ks)
          ! Tier 1: standard diagonalization sets energy%efermi directly.
          fermi_hartree = energy%efermi
          IF (fermi_hartree == 0.0_dp) THEN
