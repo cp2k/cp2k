@@ -5,11 +5,11 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486735267}
 ]
 "h2_linrtbse_tda_ks.inp"                          = [
-  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 8.6363},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 19.9550},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 29.9832},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 15.738825398},
-  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-05, ref = 3.37273908486e-05}
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 8.6363},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 2e-05, ref = 19.9550},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 29.9832},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 15.738823704},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 9e-08, ref = 3.37273690471e-05}
 ]
 "h2_linrtbse_abba.inp"                            = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 16.8474},
@@ -52,18 +52,18 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 8.0549},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 2e-05, ref = 19.7615},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 29.7568},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 10.87645389},
-  {matcher = "LinRTBSE_dipole_response_x", tol = 2e-05, ref = 2.48391958486e-05}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 10.876455256},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 3e-07, ref = 2.48391900471e-05}
 ]
 "h2o_linrtbse_tda.inp"                            = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 8e-05, ref = 2.5005},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 5e-05, ref = 4.5373},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 4e-05, ref = 5.0307},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 10.13760718}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-09, ref = 10.137591475}
 ]
 "h2o_linrtbse_abba.inp"                           = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 9e-05, ref = 2.4310},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 5e-05, ref = 4.5269},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-05, ref = 4.9155},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-05, ref = 8.597052557}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 3e-09, ref = 8.5970409448}
 ]

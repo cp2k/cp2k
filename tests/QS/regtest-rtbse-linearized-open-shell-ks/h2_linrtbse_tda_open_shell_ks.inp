@@ -61,7 +61,8 @@
     &END REAL_TIME_PROPAGATION
     &SCF
       ADDED_MOS -1 -1
-      EPS_SCF 1.0E-6
+      ! the tolerances assume this: alpha(0) moves by about 5e-7 between SCF paths at 1.0E-6
+      EPS_SCF 1.0E-10
       MAX_SCF 200
       SCF_GUESS ATOMIC
       &DIAGONALIZATION ON

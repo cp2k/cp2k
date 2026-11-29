@@ -28,11 +28,11 @@
   {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-03, ref = 0.8486739598}
 ]
 "h2_linrtbse_abba_rirs_open_shell_hartree_off.inp" = [
-  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 2.7536},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 2.7536},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 15.622},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.1250906186},
-  {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-03, ref = 0.2501812371}
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 8e-05, ref = 2.7537},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 8e-05, ref = 2.7537},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 2e-05, ref = 15.6221},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 0.12509083105},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 7e-10, ref = 0.2501816621}
 ]
 # AUTO_RI and RI-RS grid optimization in the GW step and the RT-BSE kernels
 "h2_linrtbse_tda_full_rirs_open_shell_auto_ri.inp" = [
