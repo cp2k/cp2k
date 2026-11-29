@@ -186,9 +186,9 @@ CONTAINS
       use_cutoff_w0 = rtbse_env%cutoff_radius_w0 > 0.0_dp
 
       IF (use_cutoff_w0) THEN
-         ! the cut uses grid-block centroids, which exist only without periodic images
+         ! the input check refuses the cut for a periodic cell, and the RI-RS setup builds the centroids otherwise
          IF (.NOT. ALLOCATED(rtbse_env%bs_env%ri_rs%chunk_centroids)) THEN
-            CPABORT("RI-RS W0 cut: grid-block centroids not built; please report")
+            CPABORT("CUTOFF_RADIUS_W0 needs a non-periodic cell")
          END IF
          CALL reserve_blocks_within_radius(rtbse_env%mat_W0_grid, &
                                            rtbse_env%bs_env%ri_rs%chunk_centroids, &
@@ -280,7 +280,7 @@ CONTAINS
 
       ! rt_bse_ri_rs_ensure_W0_grid builds W^0 during initialization, before any SEX call
       IF (.NOT. rtbse_env%W0_grid_built) THEN
-         CPABORT("RI-RS SEX: the W0 grid kernel is not built; please report")
+         CPABORT("RI-RS screened exchange needs the W0 kernel built at init")
       END IF
 
       ! 1. Δρ as an AO DBCSR matrix, filtered by EPS_FILTER_RHO
@@ -434,7 +434,7 @@ CONTAINS
 
       ! rt_bse_ri_rs_ensure_V_aux builds V^aux during initialization, before any Hartree call
       IF (.NOT. rtbse_env%V_aux_built) THEN
-         CPABORT("RI-RS Hartree: the V_aux kernel is not built; please report")
+         CPABORT("RI-RS Hartree needs the V_aux kernel built at init")
       END IF
 
       CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
@@ -505,7 +505,7 @@ CONTAINS
 
       ! rt_bse_ri_rs_ensure_V_aux builds V^aux during initialization, before any grid-density use
       IF (.NOT. rtbse_env%V_aux_built) THEN
-         CPABORT("Grid-density Hartree: V_aux kernel not built; please report")
+         CPABORT("RI-RS Hartree needs the V_aux kernel built at init")
       END IF
 
       CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &

@@ -1456,7 +1456,11 @@ CONTAINS
       CHARACTER(len=*), INTENT(IN)                       :: label
       LOGICAL, INTENT(IN)                                :: check_real
 
+      LOGICAL                                            :: rho_filtered
       REAL(kind=dp)                                      :: residual_hermitian, residual_real
+
+      ! EPS_FILTER_RHO filters the RI-RS probe density, which breaks the symmetries first
+      rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%eps_filter_rho >= 0.0_dp
 
       ! X^H - X
       CALL cp_cfm_transpose(abba_matrix, 'C', rtbse_env%eigvecs_pairs)
@@ -1467,15 +1471,15 @@ CONTAINS
          WRITE (rtbse_env%unit_nr, '(A,T65,ES16.6)') &
             ' RTBSE| Hermitian residual ||'//label//' - '//label//'^H||_max', residual_hermitian
       END IF
-      ! a filtered probe breaks the symmetry first
-      IF (residual_hermitian > 1.0E-6_dp) THEN
+      IF (residual_hermitian > 1.0E-6_dp .AND. rho_filtered) THEN
          CALL cp_abort(__LOCATION__, &
                        "The linearized RT-BSE diagnostic found "//label//" not Hermitian (||"//label// &
                        " - "//label//"^H||_max = "// &
-                       TRIM(ADJUSTL(cp_to_string(residual_hermitian, '(ES10.3)')))//"): lower "// &
-                       "DFT%REAL_TIME_PROPAGATION%RTBSE%EPS_FILTER_RHO, which filters the probe "// &
-                       "density; if it is unset, please report")
+                       TRIM(ADJUSTL(cp_to_string(residual_hermitian, '(ES10.3)')))//"): lower or remove "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%EPS_FILTER_RHO, which filters the probe density")
       END IF
+      ! unfiltered, the kernels are Hermitian and a residual above rounding is a defect
+      CPASSERT(residual_hermitian <= 1.0E-6_dp)
       IF (check_real) THEN
          ! X^T - X
          CALL cp_cfm_transpose(abba_matrix, 'T', rtbse_env%eigvecs_pairs)
@@ -1486,11 +1490,14 @@ CONTAINS
             WRITE (rtbse_env%unit_nr, '(A,T65,ES16.6)') &
                ' RTBSE| Reality residual   ||'//label//' - '//label//'^T||_max', residual_real
          END IF
-         IF (residual_real > 1.0E-6_dp) THEN
+         IF (residual_real > 1.0E-6_dp .AND. rho_filtered) THEN
             CALL cp_abort(__LOCATION__, &
-                          "Internal consistency check of the linearized RT-BSE diagnostic failed: "// &
-                          label//" is not real, which the ABBA reduction assumes; please report")
+                          "The linearized RT-BSE diagnostic found "//label//" not real, which its ABBA "// &
+                          "reduction needs: lower or remove DFT%REAL_TIME_PROPAGATION%RTBSE%EPS_FILTER_RHO, "// &
+                          "which filters the probe density")
          END IF
+         ! unfiltered, A+B and A-B are real for real orbitals and a residual above rounding is a defect
+         CPASSERT(residual_real <= 1.0E-6_dp)
       END IF
    END SUBROUTINE check_abba_matrix
 
