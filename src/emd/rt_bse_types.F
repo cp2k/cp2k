@@ -178,7 +178,7 @@ MODULE rt_bse_types
       LOGICAL                                                   :: rirs_kernel = .FALSE.
       ! RI-RS Hartree kernel V^aux_PQ = [M^-1 V^tr M^-1]_PQ, applied as Z V^aux Z^T, never formed
       TYPE(dbcsr_type)                                          :: mat_V_aux = dbcsr_type()
-      ! RI-RS SEX kernel on the grid, W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q
+      ! RI-RS SEX kernel on the grid, W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q, W^aux = V + W^c(ω=0) or V
       TYPE(dbcsr_type)                                          :: mat_W0_grid = dbcsr_type()
       ! .TRUE. once the matrix of the same name is built; release_rtbse_env releases only those
       LOGICAL                                                   :: V_aux_built = .FALSE., &
@@ -271,8 +271,8 @@ MODULE rt_bse_types
       ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested
       ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
       ! compute_hartree_ri_rs_from_diag_complex so Hartree never rebuilds the grid product. Re/Im; sized
-      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel and the Hartree kernel is
-      ! on, the Im part only for TDA. Passed as accumulators
+      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel and the Hartree and SEX
+      ! kernels are on, the Im part only for TDA. Passed as accumulators
       ! beside rtbse_env; no routine that takes both reads them through rtbse_env.
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)                 :: hartree_diag_re, hartree_diag_im
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
@@ -318,7 +318,7 @@ MODULE rt_bse_types
       REAL(KIND=dp), DIMENSION(:), POINTER                      :: time_trace => NULL()
       ! Index 1 : direction, Index 2 : time point
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER                 :: field_trace => NULL()
-      ! RI-basis Coulomb matrices of the AO-RI kernels: v_dbcsr = V, w_dbcsr = W^c, then V + W^c
+      ! RI-basis Coulomb matrices of the AO-RI kernels: v_dbcsr = V, w_dbcsr = the W of KERNEL%SCREENING
       TYPE(dbcsr_type)                                          :: v_dbcsr = dbcsr_type(), &
                                                                    w_dbcsr = dbcsr_type()
 #if defined(FTN_NO_DEFAULT_INIT)

@@ -9,7 +9,8 @@
 !> \brief RT-BSE RI-RS kernels: SEX and Hartree evaluated by collocation on grid points r_l.
 !>        Once-built grid objects:
 !>          φ_µ(r_l)  [grid×AO],   Z_lP  [grid×RI],
-!>          V^aux_PQ = [M^-1 V^tr M^-1]_PQ  [RI×RI],  W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q.
+!>          V^aux_PQ = [M^-1 V^tr M^-1]_PQ  [RI×RI],  W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q,
+!>          W^aux = V + W^c(ω=0) under SCREENED, else V.
 !>        Per-call kernels, collocation X = φ_µ(r_l) (AO domain, written φ_lµ below):
 !>          SEX:      ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν ;
 !>                    Σ_µν = pref * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν

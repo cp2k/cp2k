@@ -249,8 +249,8 @@ CONTAINS
 !>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
 !>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, CUTOFF_RADIUS_W0
 !>        with the RI-RS kernel on a periodic cell, and the static COHSEX of
-!>        PROPERTIES%BANDSTRUCTURE%GW without RI_RS, which keeps no W(omega=0), where the GW
-!>        reference or the RI-RS kernel reads it, an explicit RTBSE_HAMILTONIAN, whose energies
+!>        PROPERTIES%BANDSTRUCTURE%GW without RI_RS, which keeps no W(omega=0), where the
+!>        screened-exchange kernel reads it under SCREENING SCREENED, an explicit RTBSE_HAMILTONIAN, whose energies
 !>        KERNEL%ENERGIES sets, and the KERNEL inputs that do not run
 !> \param input_file the parsed input, for GLOBAL%RUN_TYPE and MOTION%MD
 !> \param force_env_sections the FORCE_EVAL sections

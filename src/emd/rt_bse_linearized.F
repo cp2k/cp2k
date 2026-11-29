@@ -843,7 +843,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Sets up the Hartree kernel the propagation and the diagnostic apply: on RI-RS the V^aux
 !>        kernel and the grid-density harvest arrays, on AO-RI the bare RI Coulomb v_dbcsr, which the
-!>        AO-RI screened exchange also reads (W = V + W^c).
+!>        AO-RI screened exchange also reads (W = V + W^c under SCREENED).
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26)
@@ -886,7 +886,7 @@ CONTAINS
                       "screened exchange, is not applied")
       END IF
 
-      ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (W = V + W^c assembly)
+      ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (the W of KERNEL%SCREENING)
       IF (.NOT. rtbse_env%rirs_kernel) THEN
          CALL init_hartree(rtbse_env, rtbse_env%v_dbcsr)
       END IF
@@ -928,7 +928,7 @@ CONTAINS
       IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_sex) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
-      ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
+      ! For RI-RS the W kernel of KERNEL%SCREENING is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. rtbse_env%rirs_kernel) THEN
          ! the correlation W^c(omega=0) only under SCREENED; every other SCREENING keeps none
          IF (rtbse_env%screening == rtp_bse_screening_screened) THEN
