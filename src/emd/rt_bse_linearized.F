@@ -36,6 +36,7 @@ MODULE rt_bse_linearized
         cp_cfm_create, cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_release, cp_cfm_set_all, &
         cp_cfm_set_element, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, &
         cp_fm_to_cfm
+   USE cp_control_utils,                ONLY: rtbse_kernel_defaults
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_copy,&
                                               dbcsr_get_info,&
@@ -64,13 +65,12 @@ MODULE rt_bse_linearized
    USE dbt_api,                         ONLY: dbt_copy_matrix_to_tensor
    USE force_env_methods,               ONLY: force_env_calc_energy_force
    USE force_env_types,                 ONLY: force_env_type
-   USE input_constants,                 ONLY: evGW0,&
-                                              rtp_bse_ham_gw,&
-                                              rtp_bse_screening_alpha,&
-                                              rtp_bse_screening_screened,&
-                                              use_mom_ref_zero,&
-                                              use_rt_restart
-   USE kinds,                           ONLY: dp
+   USE input_constants,                 ONLY: &
+        do_potential_truncated, evGW0, rtp_bse_ham_gw, rtp_bse_header_bse, rtp_bse_header_ipa, &
+        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
+        rtp_bse_screening_none, rtp_bse_screening_screened, use_mom_ref_zero, use_rt_restart
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: gaussi,&
                                               twopi,&
@@ -79,7 +79,8 @@ MODULE rt_bse_linearized
                                               z_zero
    USE moments_utils,                   ONLY: get_reference_point
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE physcon,                         ONLY: evolt,&
+   USE physcon,                         ONLY: angstrom,&
+                                              evolt,&
                                               seconds
    USE qs_environment_types,            ONLY: get_qs_env
    USE qs_moments,                      ONLY: build_local_moment_matrix
@@ -511,8 +512,8 @@ CONTAINS
    END SUBROUTINE initialize_timestep
 
 ! **************************************************************************************************
-!> \brief Prints the linRTBSE run header to stdout: active-MO window (first/last/count) and the
-!>        occupied/virtual energy cutoffs.
+!> \brief Prints the linRTBSE run header to stdout: active-MO window (first/last/count), the
+!>        occupied/virtual energy cutoffs and the kernel that runs.
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_linrtbse_header_info(rtbse_env)
@@ -529,6 +530,7 @@ CONTAINS
       !   3. Time step, propagation time and frequency limits
       !   4. Single-particle eigenvalues the propagation uses
       !   5. Active MO window and its KS and QP edges
+      !   6. The kernel that runs, with its warnings on every rank
 
       ! 1. Propagation window, FFT resolution and Nyquist frequency
       n_steps = MAX(0, rtbse_env%sim_nsteps)
@@ -597,7 +599,7 @@ CONTAINS
             END IF
          ELSE
             WRITE (rtbse_env%unit_nr, '(A,T75,A6)') &
-               ' Single-particle eigenvalues used in RT-BSE:', '    KS'
+               ' Single-particle eigenvalues used in RT-BSE:', '   SCF'
          END IF
 
          ! 5. Active MO window and its KS and QP edges
@@ -642,7 +644,138 @@ CONTAINS
          END IF
       END IF
 
+      ! 6. The kernel that runs, with its warnings on every rank
+      CALL print_kernel_choice(rtbse_env)
+
    END SUBROUTINE print_linrtbse_header_info
+
+! **************************************************************************************************
+!> \brief Prints the kernel the linearized RT-BSE runs: the KERNEL header, ENERGIES, SCREENING and,
+!>        under SCREENING ALPHA, ALPHA; a line where ENERGIES or SCREENING departs from the header's
+!>        default; under SCREENING BARE or ALPHA the Coulomb operator V of the exchange kernel.
+!>        Warns where CUTOFF_RADIUS_W0 has no effect or cuts an unscreened V, and hints that W^c
+!>        goes unused outside SCREENING SCREENED.
+!> \param rtbse_env Entry point - rtbse environment
+! **************************************************************************************************
+   SUBROUTINE print_kernel_choice(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=24)                                  :: exchange
+      CHARACTER(len=8)                                   :: energies_name, header_name, &
+                                                            screening_name
+      CHARACTER(len=default_string_length)               :: departs, runs
+      INTEGER                                            :: default_energies, default_screening, &
+                                                            header
+      LOGICAL                                            :: bare_v
+
+      header = rtbse_env%dft_control%rtp_control%rtbse_kernel
+      CALL rtbse_kernel_defaults(header, default_energies, default_screening)
+      bare_v = rtbse_env%screening == rtp_bse_screening_bare .OR. &
+               rtbse_env%screening == rtp_bse_screening_alpha
+      SELECT CASE (header)
+      CASE (rtp_bse_header_bse)
+         header_name = "BSE"
+      CASE (rtp_bse_header_rpa)
+         header_name = "RPA"
+      CASE (rtp_bse_header_tdhf)
+         header_name = "TDHF"
+      CASE DEFAULT
+         header_name = "IPA"
+      END SELECT
+      IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
+         energies_name = "GW"
+      ELSE
+         energies_name = "SCF"
+      END IF
+      ! the SCREENING keyword value and the exchange kernel it runs, in the words of the contradiction line
+      SELECT CASE (rtbse_env%screening)
+      CASE (rtp_bse_screening_screened)
+         screening_name = "SCREENED"
+         exchange = "screened exchange"
+      CASE (rtp_bse_screening_bare)
+         screening_name = "BARE"
+         exchange = "bare exchange"
+      CASE (rtp_bse_screening_alpha)
+         screening_name = "ALPHA"
+         exchange = "alpha-scaled exchange"
+      CASE DEFAULT
+         screening_name = "NONE"
+         exchange = "no exchange"
+      END SELECT
+
+      IF (rtbse_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%unit_nr, '(A)') ''
+         WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL header', ADJUSTR(header_name)
+         WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL%ENERGIES', ADJUSTR(energies_name)
+         WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL%SCREENING', ADJUSTR(screening_name)
+         IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T71,F10.4)') ' RTBSE| KERNEL%ALPHA', rtbse_env%alpha_screening
+         END IF
+         ! an explicit ENERGIES or SCREENING that departs from the header's default: what runs
+         IF (rtbse_env%ham_reference_type /= default_energies .OR. &
+             rtbse_env%screening /= default_screening) THEN
+            IF (rtbse_env%ham_reference_type /= default_energies) THEN
+               departs = TRIM(energies_name)//" energies"
+            ELSE
+               departs = ""
+            END IF
+            IF (rtbse_env%screening /= default_screening) THEN
+               IF (LEN_TRIM(departs) > 0) departs = TRIM(departs)//" and"
+               departs = TRIM(departs)//" "//TRIM(exchange)
+            END IF
+            departs = TRIM(header_name)//" header with "//TRIM(ADJUSTL(departs))//":"
+            IF (.NOT. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
+               runs = "no kernel"
+            ELSE IF (.NOT. rtbse_env%kernel_sex) THEN
+               runs = "Hartree only"
+            ELSE
+               runs = exchange
+            END IF
+            runs = TRIM(runs)//" on "//TRIM(energies_name)//" energies"
+            ! one line where it fits 80 columns, else the departure and what runs on two
+            IF (8 + LEN_TRIM(departs) + 1 + LEN_TRIM(runs) <= 80) THEN
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departs)//' '//TRIM(runs)
+            ELSE
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departs)
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|   '//TRIM(runs)
+            END IF
+         END IF
+         ! the V the exchange kernel takes, scaled by ALPHA under SCREENING ALPHA
+         IF (bare_v) THEN
+            IF (.NOT. rtbse_env%rirs_kernel) THEN
+               WRITE (rtbse_env%unit_nr, '(A)') &
+                  ' RTBSE| Exchange V, AO-RI: full Coulomb in the RI metric, M^-1 V M^-1'
+            ELSE IF (rtbse_env%bs_env%trunc_coulomb%potential_type == do_potential_truncated) THEN
+               WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
+                  ' RTBSE| Exchange V, RI-RS: truncated Coulomb, radius [Angstrom]', &
+                  rtbse_env%bs_env%trunc_coulomb%cutoff_radius*angstrom
+            ELSE
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| Exchange V, RI-RS: plain Coulomb, M^-1 V M^-1'
+            END IF
+         END IF
+      END IF
+
+      IF (bare_v .AND. rtbse_env%rirs_kernel .AND. rtbse_env%cutoff_radius_w0 > 0.0_dp) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 cuts the unscreened V of "// &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "//TRIM(screening_name)// &
+                      " on the RI-RS grid, while the cut is validated on the screened W only: compare with a "// &
+                      "run without CUTOFF_RADIUS_W0")
+      END IF
+      IF (rtbse_env%cutoff_radius_w0 > 0.0_dp .AND. &
+          (rtbse_env%screening == rtp_bse_screening_none .OR. header == rtp_bse_header_ipa)) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 has no effect under SCREENING NONE "// &
+                      "or the KERNEL header IPA, which run no exchange kernel: remove CUTOFF_RADIUS_W0")
+      END IF
+      IF (rtbse_env%screening /= rtp_bse_screening_screened) THEN
+         CALL cp_hint(__LOCATION__, &
+                      "PROPERTIES%BANDSTRUCTURE%GW computes the correlation W^c of W = V + W^c, which "// &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "//TRIM(screening_name)// &
+                      " leaves unused")
+      END IF
+
+   END SUBROUTINE print_kernel_choice
 
 ! **************************************************************************************************
 !> \brief Populates rtbse_env%C_active(ispin) (n_ao x mo_active) by extracting columns
