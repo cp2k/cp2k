@@ -667,7 +667,7 @@ CONTAINS
 
       ! Steps:
       !   1. Names of the header, ENERGIES and SCREENING, and the header's defaults
-      !   2. The KERNEL lines, ALPHA under SCREENING ALPHA
+      !   2. The KERNEL lines, ALPHA under SCREENING ALPHA, and DEBUG_DISABLE_HARTREE where set
       !   3. Where ENERGIES or SCREENING departs from the header's default: what runs
       !   4. The V the exchange kernel takes under SCREENING BARE or ALPHA
       !   5. Warnings and the hint, on every rank
@@ -708,7 +708,7 @@ CONTAINS
          exchange = "no exchange"
       END SELECT
 
-      ! 2. The KERNEL lines, ALPHA under SCREENING ALPHA
+      ! 2. The KERNEL lines, ALPHA under SCREENING ALPHA, and DEBUG_DISABLE_HARTREE where set
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A)') ''
          WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL header', ADJUSTR(header_name)
@@ -716,6 +716,10 @@ CONTAINS
          WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL%SCREENING', ADJUSTR(screening_name)
          IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
             WRITE (rtbse_env%unit_nr, '(A,T71,F10.4)') ' RTBSE| KERNEL%ALPHA', rtbse_env%alpha_screening
+         END IF
+         ! outside IPA only DEBUG_DISABLE_HARTREE turns the Hartree kernel off
+         IF (.NOT. rtbse_env%kernel_hartree .AND. header /= rtp_bse_header_ipa) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| DEBUG_DISABLE_HARTREE', 'T'
          END IF
          ! 3. Where ENERGIES or SCREENING departs from the header's default: what runs
          IF (rtbse_env%ham_reference_type /= default_energies .OR. &
