@@ -1596,7 +1596,8 @@ void torch_c_tensor_hessian_vector(const torch_c_tensor_t *tensor,
                                    const torch_c_tensor_t *const inputs[],
                                    const torch_c_tensor_t *const directions[],
                                    torch_c_tensor_t *responses[],
-                                   const bool to_host, int *status) {
+                                   const bool single_pass, const bool to_host,
+                                   int *status) {
   *status = 0;
   for (int i = 0; i < count; i++)
     responses[i] = nullptr;
@@ -1616,28 +1617,48 @@ void torch_c_tensor_hessian_vector(const torch_c_tensor_t *tensor,
                   "shapes and devices");
       variables.push_back(*inputs[i]);
     }
-    // Accumulate the Hessian-vector product one input at a time.  This keeps at
-    // most one first-order (create_graph) result alive instead of holding the
-    // first-order gradients for every input simultaneously, lowering peak
-    // memory for the full-grid response at the cost of one backward per input.
-    // A zero direction contributes nothing, so every input is included without
-    // a per-input device synchronization to detect all-zero directions.
     std::vector<torch::Tensor> second(count);
     if (tensor->requires_grad()) {
-      for (int i = 0; i < count; ++i) {
-        std::vector<torch::Tensor> first = torch::autograd::grad(
-            {*tensor}, {variables[i]}, {}, true, true, true);
-        if (first.empty() || !first[0].defined() || !first[0].requires_grad())
-          continue;
-        auto term = (first[0] * directions[i]->detach()).sum();
-        std::vector<torch::Tensor> partial =
-            torch::autograd::grad({term}, variables, {}, true, false, true);
-        term = torch::Tensor();
+      if (single_pass) {
+        // Compute all first-order graphs in one backward pass and apply a
+        // single second backward. This is cheaper but holds every first-order
+        // gradient simultaneously, so it is used when memory is plentiful (host
+        // CPU).
+        std::vector<torch::Tensor> first =
+            torch::autograd::grad({*tensor}, variables, {}, true, true, true);
+        torch::Tensor term;
+        for (int i = 0; i < count; ++i) {
+          if (!first[i].defined() || !first[i].requires_grad())
+            continue;
+          auto t = (first[i] * directions[i]->detach()).sum();
+          term = term.defined() ? term + t : t;
+        }
         first.clear();
-        for (int j = 0; j < count; j++) {
-          if (partial[j].defined())
-            second[j] =
-                second[j].defined() ? second[j] + partial[j] : partial[j];
+        if (term.defined()) {
+          std::vector<torch::Tensor> partial =
+              torch::autograd::grad({term}, variables, {}, true, false, true);
+          for (int j = 0; j < count; j++)
+            second[j] = partial[j];
+        }
+      } else {
+        // Accumulate one input at a time: at most one first-order
+        // (create_graph) result stays alive, lowering peak memory at the cost
+        // of one backward per input. A zero direction contributes nothing.
+        for (int i = 0; i < count; ++i) {
+          std::vector<torch::Tensor> first = torch::autograd::grad(
+              {*tensor}, {variables[i]}, {}, true, true, true);
+          if (first.empty() || !first[0].defined() || !first[0].requires_grad())
+            continue;
+          auto term = (first[0] * directions[i]->detach()).sum();
+          std::vector<torch::Tensor> partial =
+              torch::autograd::grad({term}, variables, {}, true, false, true);
+          term = torch::Tensor();
+          first.clear();
+          for (int j = 0; j < count; j++) {
+            if (partial[j].defined())
+              second[j] =
+                  second[j].defined() ? second[j] + partial[j] : partial[j];
+          }
         }
       }
     }

@@ -42,9 +42,10 @@ MODULE skala_gpw_functional
    USE skala_gpw_features,              ONLY: &
         allocate_empty_bound_shape, grid_coordinate, skala_execution_target_type, &
         skala_gpw_atom_subchunk_count, skala_gpw_atom_subchunk_layout, skala_gpw_feature_build, &
-        skala_gpw_feature_build_atom_subchunk_bounds, skala_gpw_feature_release, &
-        skala_gpw_feature_type, skala_gpw_features_release_cache, skala_gpw_state_type, &
-        skala_model_context_type, skala_state, skala_weight_grad_cache_type, &
+        skala_gpw_feature_build_atom_subchunk_bounds, skala_gpw_feature_copy_routing, &
+        skala_gpw_feature_release, skala_gpw_feature_type, skala_gpw_features_release_cache, &
+        skala_gpw_state_type, skala_model_context_type, skala_response_reference_invalidate, &
+        skala_state, skala_weight_grad_cache_type, &
         smooth_partition_atomic_weight_scale_derivative, smooth_partition_derivative_action, &
         smooth_partition_weights, sort_chunks_by_padded_rows
    USE skala_model_selection,           ONLY: get_gauxc_section,&
@@ -436,6 +437,7 @@ CONTAINS
 
       virial_xc = 0.0_dp
       exc = 0.0_dp
+      skala_state%response_epoch = skala_state%response_epoch + 1
       my_just_energy = .FALSE.
       IF (PRESENT(just_energy)) my_just_energy = just_energy
       needs_atom_force = PRESENT(atom_force)
@@ -2692,6 +2694,127 @@ CONTAINS
    END SUBROUTINE skala_gpw_fxc_prep
 
 ! **************************************************************************************************
+!> \brief True if the cached reference atom-chunk bundle can be reused for this response.
+!> \param env ...
+!> \param collapsed_ref ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION response_reference_cache_matches(env, collapsed_ref) RESULT(matches)
+      TYPE(skala_gpw_state_type), INTENT(IN)             :: env
+      LOGICAL, INTENT(IN)                                :: collapsed_ref
+      LOGICAL                                            :: matches
+
+      matches = env%response_reference%valid .AND. &
+                env%response_reference%bundle%active .AND. &
+                env%response_reference%epoch == env%response_epoch .AND. &
+                env%response_reference%generation == env%layout%generation .AND. &
+                env%response_reference%chunk_feature_count == env%layout%chunk_feature_count .AND. &
+                (env%response_reference%bundle%uses_collapsed_rks_dynamic .EQV. collapsed_ref)
+
+   END FUNCTION response_reference_cache_matches
+
+! **************************************************************************************************
+!> \brief Release the cached reference subchunk view bundles and their exc graphs.
+!> \param env ...
+! **************************************************************************************************
+   SUBROUTINE invalidate_cached_response_subchunks(env)
+      TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
+
+      INTEGER                                            :: isub
+
+      IF (ALLOCATED(env%response_reference%subchunk_exc)) THEN
+         DO isub = 1, SIZE(env%response_reference%subchunk_exc)
+            CALL torch_tensor_release(env%response_reference%subchunk_exc(isub))
+         END DO
+         DEALLOCATE (env%response_reference%subchunk_exc)
+      END IF
+      IF (ALLOCATED(env%response_reference%subchunks)) THEN
+         DO isub = 1, SIZE(env%response_reference%subchunks)
+            CALL skala_gpw_feature_release(env%response_reference%subchunks(isub))
+         END DO
+         DEALLOCATE (env%response_reference%subchunks)
+      END IF
+      env%response_reference%subchunks_active = .FALSE.
+      env%response_reference%max_rows = -1
+      env%response_reference%nsubchunks = 0
+
+   END SUBROUTINE invalidate_cached_response_subchunks
+
+! **************************************************************************************************
+!> \brief Build (or reuse) the cached reference subchunk views and their exc graphs.
+!> \param env ...
+!> \param max_rows ...
+!> \param nsubchunks ...
+!> \param sub_atom_begin ...
+!> \param sub_atom_count ...
+!> \param sub_row_begin ...
+!> \param sub_row_count ...
+! **************************************************************************************************
+   SUBROUTINE ensure_cached_response_subchunks(env, max_rows, nsubchunks, sub_atom_begin, &
+                                               sub_atom_count, sub_row_begin, sub_row_count)
+      TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
+      INTEGER, INTENT(IN)                                :: max_rows, nsubchunks
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: sub_atom_begin, sub_atom_count, &
+                                                            sub_row_begin, sub_row_count
+
+      INTEGER                                            :: isub
+
+      CPASSERT(env%response_reference%bundle%active)
+      IF (env%response_reference%subchunks_active) THEN
+         IF (env%response_reference%max_rows == max_rows .AND. &
+             env%response_reference%nsubchunks == nsubchunks) RETURN
+         CALL invalidate_cached_response_subchunks(env)
+      END IF
+      ALLOCATE (env%response_reference%subchunks(nsubchunks), &
+                env%response_reference%subchunk_exc(nsubchunks))
+      DO isub = 1, nsubchunks
+         CALL skala_gpw_feature_build_atom_subchunk_bounds(env%response_reference%bundle, &
+                                                           env%response_reference%subchunks(isub), &
+                                                           sub_atom_begin(isub), sub_atom_count(isub), &
+                                                           sub_row_begin(isub), sub_row_count(isub))
+         CALL skala_torch_model_get_exc_device(skala_state%model, &
+                                               env%response_reference%subchunks(isub)%inputs, &
+                                               env%response_reference%subchunks(isub)%grid_weights_t, &
+                                               env%response_reference%subchunk_exc(isub))
+      END DO
+      env%response_reference%max_rows = max_rows
+      env%response_reference%nsubchunks = nsubchunks
+      env%response_reference%subchunks_active = .TRUE.
+
+   END SUBROUTINE ensure_cached_response_subchunks
+
+! **************************************************************************************************
+!> \brief Cache owned copies of the ground-state reference dynamic tensors for reuse.
+!> \param env ...
+!> \param reference ...
+! **************************************************************************************************
+   SUBROUTINE cache_response_reference(env, reference)
+      TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
+      TYPE(skala_gpw_feature_type), INTENT(IN)           :: reference
+
+      CALL skala_response_reference_invalidate(env)
+      IF (reference%chunk_feature_count <= 0) RETURN
+      env%response_reference%valid = .TRUE.
+      env%response_reference%epoch = env%response_epoch
+      env%response_reference%generation = env%layout%generation
+      env%response_reference%chunk_feature_count = reference%chunk_feature_count
+      env%response_reference%bundle%active = .TRUE.
+      env%response_reference%bundle%uses_atom_chunks = .TRUE.
+      env%response_reference%bundle%uses_collapsed_rks_dynamic = &
+         reference%uses_collapsed_rks_dynamic
+      env%response_reference%bundle%owns_dynamic_tensors = .TRUE.
+      env%response_reference%bundle%owns_inputs = .FALSE.
+      env%response_reference%bundle%owns_static_tensors = .FALSE.
+      CALL torch_tensor_clone(reference%density_t, env%response_reference%bundle%density_t)
+      CALL torch_tensor_clone(reference%grad_t, env%response_reference%bundle%grad_t)
+      CALL torch_tensor_clone(reference%kin_t, env%response_reference%bundle%kin_t)
+      CALL torch_tensor_to_device_leaf(env%response_reference%bundle%density_t, .TRUE.)
+      CALL torch_tensor_to_device_leaf(env%response_reference%bundle%grad_t, .TRUE.)
+      CALL torch_tensor_to_device_leaf(env%response_reference%bundle%kin_t, .TRUE.)
+
+   END SUBROUTINE cache_response_reference
+
+! **************************************************************************************************
 !> \brief Apply the nonlocal Skala Hessian to a density and kinetic-density response.
 !> \param rho0_set Reference fields.
 !> \param rho1_r Density response.
@@ -2722,7 +2845,8 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER :: route_grad_return_recv_counts, &
          route_grad_return_recv_displs, route_grad_return_send_counts, &
          route_grad_return_send_displs
-      LOGICAL                                            :: collapse_spin_grads, fp64, use_cuda
+      LOGICAL                                            :: collapse_spin_grads, fp64, &
+                                                            use_cached_reference, use_cuda
       REAL(KIND=dp), ALLOCATABLE :: density_grad(:, :), grad_grad(:, :, :), kin_grad(:, :), &
          resp_density(:, :), resp_grad(:, :, :), resp_kin(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: recv_grad_buffer, send_grad_buffer
@@ -2763,9 +2887,28 @@ CONTAINS
          CALL torch_tensor_clone(direction%grad_t, directions(2))
          CALL torch_tensor_clone(direction%kin_t, directions(3))
       END IF
-      CALL skala_gpw_feature_build(reference, rho0_set, rho1_r, particle_set, cell, &
-                                   requires_grad=.TRUE., weights=weights, atom_partition=partition, &
-                                   use_atom_chunks=.TRUE., cuda_device=selected_device)
+      use_cached_reference = .FALSE.
+      IF (.NOT. use_cuda) THEN
+         use_cached_reference = response_reference_cache_matches(skala_state, SIZE(rho1_r) == 1)
+      END IF
+      IF (use_cached_reference) THEN
+         CALL skala_gpw_feature_copy_routing(reference)
+         reference%active = .TRUE.
+         reference%uses_atom_chunks = .TRUE.
+         reference%owns_dynamic_tensors = .FALSE.
+         reference%owns_inputs = .FALSE.
+         reference%owns_static_tensors = .FALSE.
+         reference%uses_collapsed_rks_dynamic = &
+            skala_state%response_reference%bundle%uses_collapsed_rks_dynamic
+         reference%density_t = skala_state%response_reference%bundle%density_t
+         reference%grad_t = skala_state%response_reference%bundle%grad_t
+         reference%kin_t = skala_state%response_reference%bundle%kin_t
+      ELSE
+         CALL skala_gpw_feature_build(reference, rho0_set, rho1_r, particle_set, cell, &
+                                      requires_grad=.TRUE., weights=weights, atom_partition=partition, &
+                                      use_atom_chunks=.TRUE., cuda_device=selected_device)
+         IF (.NOT. use_cuda) CALL cache_response_reference(skala_state, reference)
+      END IF
       collapse_spin_grads = reference%uses_collapsed_rks_dynamic
       spin_dim = 2
       IF (collapse_spin_grads) spin_dim = 1
@@ -2799,19 +2942,39 @@ CONTAINS
          resp_density = 0.0_dp
          resp_grad = 0.0_dp
          resp_kin = 0.0_dp
+         IF (.NOT. use_cuda) THEN
+            CALL ensure_cached_response_subchunks(skala_state, max_rows, nsubchunks, &
+                                                  sub_atom_begin, sub_atom_count, sub_row_begin, sub_row_count)
+         END IF
          DO isub = 1, nsubchunks
-            CALL skala_gpw_feature_build_atom_subchunk_bounds(reference, ref_sub, &
-                                                              sub_atom_begin(isub), sub_atom_count(isub), &
-                                                              sub_row_begin(isub), sub_row_count(isub))
-            CALL skala_gpw_feature_build_atom_subchunk_bounds(direction, dir_sub, &
-                                                              sub_atom_begin(isub), sub_atom_count(isub), &
-                                                              sub_row_begin(isub), sub_row_count(isub))
-            CALL skala_torch_model_get_exc_device(skala_state%model, ref_sub%inputs, &
-                                                  ref_sub%grid_weights_t, exc_sub_t)
-            CALL torch_tensor_hessian_vector(exc_sub_t, &
-                                             [ref_sub%density_t, ref_sub%grad_t, ref_sub%kin_t], &
-                                             [dir_sub%density_t, dir_sub%grad_t, dir_sub%kin_t], &
-                                             sub_resp, to_host=.TRUE.)
+            IF (.NOT. use_cuda) THEN
+               CALL skala_gpw_feature_build_atom_subchunk_bounds(direction, dir_sub, &
+                                                                 sub_atom_begin(isub), sub_atom_count(isub), &
+                                                                 sub_row_begin(isub), sub_row_count(isub))
+               CALL torch_tensor_hessian_vector(skala_state%response_reference%subchunk_exc(isub), &
+                                                [skala_state%response_reference%subchunks(isub)%density_t, &
+                                                 skala_state%response_reference%subchunks(isub)%grad_t, &
+                                                 skala_state%response_reference%subchunks(isub)%kin_t], &
+                                                [dir_sub%density_t, dir_sub%grad_t, dir_sub%kin_t], &
+                                                sub_resp, to_host=.TRUE., single_pass=.TRUE.)
+               CALL skala_gpw_feature_release(dir_sub)
+            ELSE
+               CALL skala_gpw_feature_build_atom_subchunk_bounds(reference, ref_sub, &
+                                                                 sub_atom_begin(isub), sub_atom_count(isub), &
+                                                                 sub_row_begin(isub), sub_row_count(isub))
+               CALL skala_gpw_feature_build_atom_subchunk_bounds(direction, dir_sub, &
+                                                                 sub_atom_begin(isub), sub_atom_count(isub), &
+                                                                 sub_row_begin(isub), sub_row_count(isub))
+               CALL skala_torch_model_get_exc_device(skala_state%model, ref_sub%inputs, &
+                                                     ref_sub%grid_weights_t, exc_sub_t)
+               CALL torch_tensor_hessian_vector(exc_sub_t, &
+                                                [ref_sub%density_t, ref_sub%grad_t, ref_sub%kin_t], &
+                                                [dir_sub%density_t, dir_sub%grad_t, dir_sub%kin_t], &
+                                                sub_resp, to_host=.TRUE.)
+               CALL torch_tensor_release(exc_sub_t)
+               CALL skala_gpw_feature_release(ref_sub)
+               CALL skala_gpw_feature_release(dir_sub)
+            END IF
             NULLIFY (sub_density, sub_grad, sub_kin)
             CALL torch_tensor_data_ptr(sub_resp(1), sub_density)
             CALL torch_tensor_data_ptr(sub_resp(2), sub_grad)
@@ -2823,9 +2986,6 @@ CONTAINS
             DO i = 1, SIZE(sub_resp)
                CALL torch_tensor_release(sub_resp(i))
             END DO
-            CALL torch_tensor_release(exc_sub_t)
-            CALL skala_gpw_feature_release(ref_sub)
-            CALL skala_gpw_feature_release(dir_sub)
          END DO
       END IF
 

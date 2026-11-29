@@ -491,26 +491,28 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Applies the Hessian of a scalar tensor to the given direction tensors.
 ! **************************************************************************************************
-   SUBROUTINE torch_tensor_hessian_vector(tensor, inputs, directions, responses, status, to_host)
+   SUBROUTINE torch_tensor_hessian_vector(tensor, inputs, directions, responses, status, to_host, &
+                                          single_pass)
       TYPE(torch_tensor_type), INTENT(IN)                :: tensor, inputs(:), directions(:)
       TYPE(torch_tensor_type), INTENT(INOUT)             :: responses(:)
       INTEGER, OPTIONAL, INTENT(OUT)                     :: status
-      LOGICAL, OPTIONAL, INTENT(IN)                      :: to_host
+      LOGICAL, OPTIONAL, INTENT(IN)                      :: to_host, single_pass
 #if defined(__LIBTORCH)
       TYPE(C_PTR)                                        :: input_ptrs(SIZE(inputs)), &
                                                             direction_ptrs(SIZE(inputs)), response_ptrs(SIZE(inputs))
       INTEGER                                            :: i
       INTEGER(C_INT)                                     :: c_status
-      LOGICAL                                            :: host
+      LOGICAL                                            :: host, single
       INTERFACE
-         SUBROUTINE torch_c_tensor_hessian_vector(tensor, count, inputs, directions, responses, to_host, status) &
+         SUBROUTINE torch_c_tensor_hessian_vector(tensor, count, inputs, directions, responses, &
+                                                  single_pass, to_host, status) &
             BIND(C, name="torch_c_tensor_hessian_vector")
             IMPORT :: C_INT, C_PTR, C_BOOL
             TYPE(C_PTR), VALUE                           :: tensor
             INTEGER(C_INT), VALUE                        :: count
             TYPE(C_PTR), INTENT(IN)                      :: inputs(*), directions(*)
             TYPE(C_PTR), INTENT(OUT)                     :: responses(*)
-            LOGICAL(C_BOOL), VALUE                       :: to_host
+            LOGICAL(C_BOOL), VALUE                       :: single_pass, to_host
             INTEGER(C_INT), INTENT(OUT)                  :: status
          END SUBROUTINE torch_c_tensor_hessian_vector
       END INTERFACE
@@ -528,8 +530,11 @@ CONTAINS
       response_ptrs = C_NULL_PTR
       host = .TRUE.
       IF (PRESENT(to_host)) host = to_host
+      single = .FALSE.
+      IF (PRESENT(single_pass)) single = single_pass
       CALL torch_c_tensor_hessian_vector(tensor%c_ptr, INT(SIZE(inputs), C_INT), &
-                                         input_ptrs, direction_ptrs, response_ptrs, LOGICAL(host, C_BOOL), c_status)
+                                         input_ptrs, direction_ptrs, response_ptrs, &
+                                         LOGICAL(single, C_BOOL), LOGICAL(host, C_BOOL), c_status)
       IF (PRESENT(status)) THEN
          status = c_status
       ELSE
@@ -548,6 +553,7 @@ CONTAINS
       MARK_USED(responses)
       MARK_USED(status)
       MARK_USED(to_host)
+      MARK_USED(single_pass)
       CPABORT("CP2K was compiled without LibTorch support.")
 #endif
    END SUBROUTINE torch_tensor_hessian_vector

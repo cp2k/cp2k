@@ -80,10 +80,9 @@ hf download microsoft/skala-1.1 skala-1.1-rev1-cuda.fun --local-dir .
 
 Select a downloaded checkpoint explicitly with `MODEL ./skala-1.1-rev1.fun`. Alternatively, set
 `SKALA_MODEL` to the CPU checkpoint and use `MODEL SKALA` for host execution. For GPU execution, set
-`SKALA_CUDA_MODEL` to the CUDA checkpoint; it is required for GPU runs and CP2K does not fall back to
-`SKALA_MODEL` (the CPU checkpoint is not device-compatible). An explicit `.fun` path in `MODEL`
-overrides both environment variables. For the model interface and available checkpoints,
-consult
+`SKALA_CUDA_MODEL` to the CUDA checkpoint; it is required for GPU runs and CP2K does not fall back
+to `SKALA_MODEL` (the CPU checkpoint is not device-compatible). An explicit `.fun` path in `MODEL`
+overrides both environment variables. For the model interface and available checkpoints, consult
 [GauXC/Skala model documentation](https://microsoft.github.io/skala/gauxc/c-library.html#download-checkpoint-from-huggingface)
 and obtain `.fun` files only from trusted sources.
 
@@ -333,8 +332,8 @@ blocks on distinct visible GPUs.
 `ATOM_PARTITION` assigns native-grid rows to atomic feature blocks. `SMOOTH`, the default, uses a
 differentiable Becke-like partition. `HARD` assigns each point to its nearest periodic atom and is
 intended for legacy energy/VXC checks: CP2K aborts if forces or the virial are requested with
-`HARD`. Force and stress calculations therefore require `ATOM_PARTITION SMOOTH`, because
-derivatives of the partition weights contribute to the Skala response.
+`HARD`. Force and stress calculations therefore require `ATOM_PARTITION SMOOTH`, because derivatives
+of the partition weights contribute to the Skala response.
 
 `GAPW_DENSITY_PARTITION` is independent of that spatial atom partition. It selects the one-center
 primitive-field term for PAW-like `METHOD GAPW` and `METHOD GAPW_XC` calculations.

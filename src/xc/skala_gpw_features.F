@@ -63,7 +63,8 @@ MODULE skala_gpw_features
              skala_model_context_type, atom_chunk_layout_cache_type, &
              skala_grad_scratch_type, skala_weight_grad_cache_type, &
              sort_chunks_by_padded_rows, grid_coordinate, allocate_empty_bound_shape, &
-             skala_gpw_features_release_cache, &
+             skala_gpw_features_release_cache, skala_response_reference_invalidate, &
+             skala_gpw_feature_copy_routing, &
              skala_gpw_feature_build, skala_gpw_feature_build_atom_subchunk_bounds, &
              skala_gpw_feature_release, &
              smooth_partition_derivative_action, &
@@ -639,7 +640,9 @@ CONTAINS
                                                             point_partition_weights
       REAL(KIND=dp), DIMENSION(3)                        :: grid_point
 
+      CALL skala_response_reference_invalidate(skala_state)
       CALL release_layout_cache(skala_state%layout)
+      skala_state%layout%generation = skala_state%layout%generation + 1
 
       my_atom_partition = skala_gpw_atom_partition_hard
       IF (PRESENT(atom_partition)) my_atom_partition = atom_partition
@@ -1288,6 +1291,18 @@ CONTAINS
    END SUBROUTINE copy_cached_layout
 
 ! **************************************************************************************************
+!> \brief Attach the cached atom-chunk routing metadata and layout to a feature bundle.
+!> \param features ...
+! **************************************************************************************************
+   SUBROUTINE skala_gpw_feature_copy_routing(features)
+      TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
+
+      CALL copy_cached_layout(features, use_atom_chunk_routing=.TRUE., &
+                              needs_coordinate_array=.FALSE., needs_grid_coordinate_array=.FALSE.)
+
+   END SUBROUTINE skala_gpw_feature_copy_routing
+
+! **************************************************************************************************
 !> \brief Copy the full (non-routing) cached layout into a feature bundle.
 !> \param features ...
 !> \param needs_grid_coordinate_array ...
@@ -1828,10 +1843,50 @@ CONTAINS
 !> \brief Release the module-level layout cache.
 !> \param env ...
 ! **************************************************************************************************
+   SUBROUTINE skala_response_reference_invalidate(env)
+      TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
+
+      INTEGER                                            :: isub
+
+      IF (ALLOCATED(env%response_reference%subchunk_exc)) THEN
+         DO isub = 1, SIZE(env%response_reference%subchunk_exc)
+            CALL torch_tensor_release(env%response_reference%subchunk_exc(isub))
+         END DO
+         DEALLOCATE (env%response_reference%subchunk_exc)
+      END IF
+      IF (ALLOCATED(env%response_reference%subchunks)) THEN
+         DO isub = 1, SIZE(env%response_reference%subchunks)
+            CALL skala_gpw_feature_release(env%response_reference%subchunks(isub))
+         END DO
+         DEALLOCATE (env%response_reference%subchunks)
+      END IF
+      env%response_reference%subchunks_active = .FALSE.
+      IF (env%response_reference%bundle%active) THEN
+         ! Only the owned dynamic clones exist; the cached bundle never creates
+         ! the collapsed input views, so release the three tensors directly.
+         CALL torch_tensor_release(env%response_reference%bundle%density_t)
+         CALL torch_tensor_release(env%response_reference%bundle%grad_t)
+         CALL torch_tensor_release(env%response_reference%bundle%kin_t)
+         env%response_reference%bundle%active = .FALSE.
+      END IF
+      env%response_reference%valid = .FALSE.
+      env%response_reference%epoch = -1
+      env%response_reference%generation = -1
+      env%response_reference%chunk_feature_count = -1
+      env%response_reference%max_rows = -1
+      env%response_reference%nsubchunks = 0
+
+   END SUBROUTINE skala_response_reference_invalidate
+
+! **************************************************************************************************
+!> \brief ...
+!> \param env ...
+! **************************************************************************************************
    SUBROUTINE skala_gpw_features_release_cache(env)
       TYPE(skala_gpw_state_type), INTENT(INOUT), POINTER :: env
 
       IF (.NOT. ASSOCIATED(env)) RETURN
+      CALL skala_response_reference_invalidate(env)
       CALL release_layout_cache(env%layout)
       IF (ALLOCATED(env%scratch%local_dynamic)) THEN
          DEALLOCATE (env%scratch%local_dynamic)

@@ -43,7 +43,7 @@ MODULE skala_env_types
                                                             chunk_feature_begin = 1, &
                                                             chunk_feature_count = 0, chunk_natom = 0, &
                                                             natom = 0, nflat = 0, nflat_local = 0, &
-                                                            npoint = 0, nproc = 0, &
+                                                            npoint = 0, nproc = 0, generation = 0, &
                                                             cuda_device = -3, &
                                                             atom_partition = skala_gpw_atom_partition_hard
       INTEGER, DIMENSION(2, 3)                           :: bo = 0, bounds = 0
@@ -262,6 +262,16 @@ MODULE skala_env_types
                                                     has_weights = .FALSE.
    END TYPE skala_weight_grad_cache_type
 
+   TYPE :: skala_response_reference_cache_type
+      LOGICAL :: valid = .FALSE.
+      LOGICAL :: subchunks_active = .FALSE.
+      INTEGER :: epoch = -1, generation = -1, chunk_feature_count = -1, &
+                 max_rows = -1, nsubchunks = 0
+      TYPE(skala_gpw_feature_type) :: bundle
+      TYPE(skala_gpw_feature_type), ALLOCATABLE :: subchunks(:)
+      TYPE(torch_tensor_type), ALLOCATABLE :: subchunk_exc(:)
+   END TYPE skala_response_reference_cache_type
+
    TYPE :: native_need_entry_type
       INTEGER(int_8) :: lin = 0_int_8
       INTEGER :: pos = 0
@@ -304,6 +314,8 @@ MODULE skala_env_types
       TYPE(skala_gpw_layout_cache_type)          :: layout
       LOGICAL                                    :: layout_mode_known = .FALSE.
       LOGICAL                                    :: layout_mode_full = .FALSE.
+      INTEGER                                    :: response_epoch = 0
+      TYPE(skala_response_reference_cache_type)  :: response_reference
       TYPE(skala_gpw_scratch_type)               :: scratch
       TYPE(skala_gpw_feature_type)               :: features
       TYPE(skala_torch_model_type)               :: model
