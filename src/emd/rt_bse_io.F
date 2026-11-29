@@ -1184,11 +1184,12 @@ CONTAINS
       END IF
       ! 3. Stored active eigenvalues, kept for check_restart_eps_consistency
       IF (hdr%n_eps > 0) THEN
-         ALLOCATE (eps_file(hdr%n_eps, rtbse_env%n_spin))
-         READ (trace_unit) eps_file
+         ! the size first: a record of another window does not fit eps_file
          IF (hdr%n_eps /= rtbse_env%mo_active) THEN
             CALL cp_abort(__LOCATION__, "RESTART.trace: active-window size mismatch")
          END IF
+         ALLOCATE (eps_file(hdr%n_eps, rtbse_env%n_spin))
+         READ (trace_unit) eps_file
          ! stashed for check_restart_eps_consistency, which compares the same array of this run
          ALLOCATE (rtbse_env%eps_active_restart(hdr%n_eps, rtbse_env%n_spin))
          rtbse_env%eps_active_restart(:, :) = eps_file
@@ -1212,7 +1213,9 @@ CONTAINS
          ! a corrupt header can ask for more records than the trace holds
          IF (n > SIZE(rtbse_env%time_trace)) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RESTART.trace: record index exceeds trace size - increase MOTION%MD%STEPS")
+                          "RT_RESTART: RESTART.trace holds a record index beyond the trace; restore your own "// &
+                          "copy of a complete restart set of the run being continued, all files from one step, "// &
+                          "or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
          END IF
          rtbse_env%time_trace(n) = t_rec
          rtbse_env%field_trace(:, n) = field_rec
