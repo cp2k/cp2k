@@ -3545,6 +3545,24 @@ CONTAINS
          CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ALPHA", &
                                    r_val=dft_control%rtp_control%rtbse_alpha)
       END IF
+      ! warned here, not in check_cp2k_input, which runs twice per run and would print each twice
+      IF (dft_control%rtp_control%rtp_method == rtp_method_bse_linearized) THEN
+         CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ALPHA", explicit=is_present)
+         IF (is_present .AND. dft_control%rtp_control%rtbse_screening /= rtp_bse_screening_alpha) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ALPHA has no effect without "// &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING ALPHA: remove ALPHA, or set "// &
+                         "SCREENING ALPHA under the header BSE, RPA or TDHF")
+         END IF
+         ! ALPHA 1 is the bare interaction of SCREENING BARE
+         IF (dft_control%rtp_control%rtbse_screening == rtp_bse_screening_alpha .AND. &
+             dft_control%rtp_control%rtbse_alpha > 1.0_dp) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ALPHA above 1 makes the interaction stronger "// &
+                         "than the bare Coulomb interaction of SCREENING BARE, which no screening does; the run "// &
+                         "continues with it")
+         END IF
+      END IF
 
       CALL section_vals_val_get(rtp_section, "PROPAGATOR", &
                                 i_val=dft_control%rtp_control%propagator)

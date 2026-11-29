@@ -431,8 +431,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Refuses, before the SCF, the RTBSE inputs of the linearized RT-BSE that do not run: an
 !>        explicit RTBSE_HAMILTONIAN, which the KERNEL section replaces, a SCREENING under the
-!>        header IPA, and SCREENING ALPHA without an ALPHA of 0 or above; warns on an ALPHA
-!>        without SCREENING ALPHA and on one above 1
+!>        header IPA, and SCREENING ALPHA without an ALPHA of 0 or above
 !> \param rtbse_sec the DFT%REAL_TIME_PROPAGATION%RTBSE section of a linearized run
 !> \author Maximilian Graml
 ! **************************************************************************************************
@@ -440,12 +439,12 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: rtbse_sec
 
       INTEGER                                            :: header, screening
-      LOGICAL                                            :: alpha_set, hamiltonian_set, screening_set
+      LOGICAL                                            :: hamiltonian_set, screening_set
       REAL(KIND=dp)                                      :: alpha
 
       CALL section_vals_val_get(rtbse_sec, "KERNEL%_SECTION_PARAMETERS_", i_val=header)
       CALL section_vals_val_get(rtbse_sec, "KERNEL%SCREENING", i_val=screening, explicit=screening_set)
-      CALL section_vals_val_get(rtbse_sec, "KERNEL%ALPHA", r_val=alpha, explicit=alpha_set)
+      CALL section_vals_val_get(rtbse_sec, "KERNEL%ALPHA", r_val=alpha)
       IF (header == rtp_bse_header_ipa .AND. screening_set) THEN
          CALL cp_abort(__LOCATION__, &
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL IPA runs without the Hartree and exchange kernels, "// &
@@ -465,20 +464,6 @@ CONTAINS
                        "linearized RT-BSE takes its energies from DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ENERGIES. "// &
                        "Remove RTBSE_HAMILTONIAN: RTBSE_HAMILTONIAN KS becomes ENERGIES SCF, with SCREENING BARE on "// &
                        "the AO-RI kernel, where KS ran the bare exchange")
-      END IF
-      ! no KERNEL header defaults to SCREENING ALPHA, so only an explicit one reads ALPHA
-      IF (alpha_set .AND. .NOT. (screening_set .AND. screening == rtp_bse_screening_alpha)) THEN
-         CALL cp_warn(__LOCATION__, &
-                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ALPHA has no effect without "// &
-                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING ALPHA: the kernel keeps the screening "// &
-                      "of its header or of SCREENING")
-      END IF
-      ! ALPHA 1 is the bare interaction of SCREENING BARE; above it the kernel is stronger than bare
-      IF (screening_set .AND. screening == rtp_bse_screening_alpha .AND. alpha > 1.0_dp) THEN
-         CALL cp_warn(__LOCATION__, &
-                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ALPHA above 1 makes the interaction stronger "// &
-                      "than the bare Coulomb interaction of SCREENING BARE, which no screening does; the run "// &
-                      "continues with it")
       END IF
    END SUBROUTINE check_rtbse_kernel_section
 
