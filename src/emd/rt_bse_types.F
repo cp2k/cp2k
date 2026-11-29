@@ -39,13 +39,10 @@ MODULE rt_bse_types
    USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
    USE gw_utils,                        ONLY: rtbse_resolve_rirs_flag
    USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
-   USE input_constants,                 ONLY: do_bch,&
-                                              do_exact,&
-                                              rtp_bse_ham_gw,&
-                                              rtp_bse_header_ipa,&
-                                              rtp_bse_screening_none,&
-                                              rtp_bse_screening_screened,&
-                                              use_mom_ref_coac
+   USE input_constants,                 ONLY: &
+        do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
+        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        use_mom_ref_coac
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
@@ -372,7 +369,8 @@ CONTAINS
       !   2. Read the time step and the RTBSE keywords
       !   3. Reset the linearized-only keywords for full RT-BSE, and the shift outside TDA
       !   4. Check the QP gap, fix the active MO window and its matrix structs
-      !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env
+      !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env,
+      !      and compare the SCF energies with Hartree-Fock
       !   6. Allocate the moments, densities and Hamiltonian workspaces
       !   7. Allocate the matrices of the full propagator
       !   8. Allocate the linearized MO and kernel workspaces and the AO workspaces
@@ -490,7 +488,8 @@ CONTAINS
       ELSE
          mo_struct => bs_env%fm_s_Gamma%matrix_struct
       END IF
-      ! 5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env
+      ! 5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env,
+      !    and compare the SCF energies with Hartree-Fock
       ! Output unit number, recovered from the post_scf_bandstructure_type
       rtbse_env%unit_nr = bs_env%unit_nr
       ! Sim start index and total number of steps as well
@@ -526,6 +525,7 @@ CONTAINS
       ! References to the parent qs_env / bs_env
       rtbse_env%qs_env => force_env%qs_env
       rtbse_env%bs_env => bs_env
+      IF (rtbse_env%linearized) CALL check_hf_consistency(rtbse_env, bs_env)
 
       ! 6. Allocate the moments, densities and Hamiltonian workspaces
       ! In linearized RT-BSE these store the MO-active transformed dipole moments;
@@ -1061,6 +1061,44 @@ CONTAINS
       END DO
 
    END SUBROUTINE check_qp_gap_sanity
+
+! **************************************************************************************************
+!> \brief Prints how far the SCF energies are from Hartree-Fock where the linearized RT-BSE runs the
+!>        bare or no exchange on SCF energies, the TDHF or RPA kernel of a Hartree-Fock SCF.
+!>
+!> delta = max_{s,n} |eps^HF@SCF_{n,s} - eps^SCF_{n,s}| over the active MOs n = first_active_mo ..
+!> last_active_mo and the spins s with occupied and virtual levels; eps^HF@SCF_{n,s} is the
+!> Hartree-Fock energy of SCF orbital n, eigenval_HF of PROPERTIES%BANDSTRUCTURE%GW.
+!> \param rtbse_env RT-BSE environment, with its active MO window and kernel resolved
+!> \param bs_env Bandstructure environment providing eigenval_HF and eigenval_scf_Gamma
+! **************************************************************************************************
+   SUBROUTINE check_hf_consistency(rtbse_env, bs_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      INTEGER                                            :: ispin, n_first, n_last
+      REAL(KIND=dp)                                      :: delta
+
+      IF (rtbse_env%ham_reference_type /= rtp_bse_ham_ks) RETURN
+      ! keyed on the header, since DEBUG_DISABLE_HARTREE can switch the Hartree kernel off too
+      IF (rtbse_env%dft_control%rtp_control%rtbse_kernel == rtp_bse_header_ipa) RETURN
+      IF (rtbse_env%screening /= rtp_bse_screening_bare .AND. &
+          rtbse_env%screening /= rtp_bse_screening_none) RETURN
+
+      n_first = rtbse_env%first_active_mo
+      n_last = rtbse_env%last_active_mo
+      delta = 0.0_dp
+      DO ispin = 1, rtbse_env%n_spin
+         ! a spin without occupied or virtual levels, skipped as in check_qp_gap_sanity
+         IF (rtbse_env%n_occ(ispin) < 1 .OR. rtbse_env%n_occ(ispin) >= rtbse_env%n_ao) CYCLE
+         delta = MAX(delta, MAXVAL(ABS(bs_env%eigenval_HF(n_first:n_last, 1, ispin) - &
+                                       bs_env%eigenval_scf_Gamma(n_first:n_last, ispin))))
+      END DO
+      ! in meV, 1000 meV per eV
+      IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
+         ' RTBSE| max |eps^HF@SCF - eps^SCF| over the active MOs [meV]', delta*evolt*1000.0_dp
+
+   END SUBROUTINE check_hf_consistency
 
 ! **************************************************************************************************
 !> \brief The reference Hamiltonian's eigenvalues of one spin at k = 1: the GW quasiparticle energies
