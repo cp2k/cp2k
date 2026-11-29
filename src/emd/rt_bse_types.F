@@ -1069,14 +1069,15 @@ CONTAINS
 !> \brief Prints how far the SCF energies are from Hartree-Fock where the linearized RT-BSE runs the
 !>        bare or no exchange on SCF energies, and warns when the SCF input is not Hartree-Fock.
 !>
-!> delta = max_{s,n} |eps^HF@SCF_{n,s} - eps^SCF_{n,s}| over the active MOs n = first_active_mo ..
-!> last_active_mo and the spins s with occupied and virtual levels; eps^HF@SCF_{n,s} is the
-!> Hartree-Fock energy of SCF orbital n, eigenval_HF of PROPERTIES%BANDSTRUCTURE%GW. The input is
-!> Hartree-Fock when DFT%XC%HF is explicit with FRACTION 1 and DFT%XC%XC_FUNCTIONAL contributes
-!> nothing: NONE, or no shortcut with every subsection's SCALE keywords at 0; ADMM, the HF potential
-!> and repeated HF sections are not checked.
+!> delta = max_{s,n} |eps^HF@SCF_{n,s} - eps^SCF_{n,s}| = max_{s,n} |Sigma^x_{n,s} - V^xc_{n,s}| over
+!> the active MOs n = first_active_mo .. last_active_mo and the spins s with occupied and virtual
+!> levels, at the first k-point; eps^HF@SCF_{n,s} is the Hartree-Fock energy of SCF orbital n,
+!> eigenval_HF of PROPERTIES%BANDSTRUCTURE%GW, built from eigenval_scf. The input is Hartree-Fock when
+!> DFT%XC%HF is explicit with FRACTION 1 and DFT%XC%XC_FUNCTIONAL contributes nothing: NONE, or no
+!> shortcut and every active subsection has SCALE keywords, all at 0 (one without any contributes).
+!> ADMM, the HF potential, repeated HF sections, nonlocal vdW, DFT+U and SIC are not checked.
 !> \param rtbse_env RT-BSE environment, with its active MO window, kernel and qs_env set
-!> \param bs_env Bandstructure environment providing eigenval_HF and eigenval_scf_Gamma
+!> \param bs_env Bandstructure environment providing eigenval_HF and eigenval_scf
 ! **************************************************************************************************
    SUBROUTINE check_hf_consistency(rtbse_env, bs_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1086,7 +1087,8 @@ CONTAINS
       CHARACTER(LEN=default_string_length)               :: keyword_name
       INTEGER                                            :: i_functional, i_keyword, ispin, n_first, &
                                                             n_last, n_scale, shortcut
-      LOGICAL                                            :: functional_contributes, hf_explicit
+      LOGICAL                                            :: functional_active, &
+                                                            functional_contributes, hf_explicit
       REAL(KIND=dp)                                      :: delta, hf_fraction
       REAL(KIND=dp), DIMENSION(:), POINTER               :: scales
       TYPE(section_vals_type), POINTER                   :: functional, functional_section, &
@@ -1095,7 +1097,7 @@ CONTAINS
       ! Steps:
       !   1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
       !   2. delta over the active MOs of every spin with occupied and virtual levels
-      !   3. Whether DFT%XC_FUNCTIONAL contributes to the SCF
+      !   3. Whether DFT%XC%XC_FUNCTIONAL contributes to the SCF
       !   4. Warn unless the SCF input is Hartree-Fock
 
       ! 1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
@@ -1112,14 +1114,15 @@ CONTAINS
       DO ispin = 1, rtbse_env%n_spin
          ! a spin without occupied or virtual levels, skipped as in check_qp_gap_sanity
          IF (rtbse_env%n_occ(ispin) < 1 .OR. rtbse_env%n_occ(ispin) >= rtbse_env%n_ao) CYCLE
+         ! eigenval_scf at the k-point of eigenval_HF, whose difference is Sigma^x - V^xc
          delta = MAX(delta, MAXVAL(ABS(bs_env%eigenval_HF(n_first:n_last, 1, ispin) - &
-                                       bs_env%eigenval_scf_Gamma(n_first:n_last, ispin))))
+                                       bs_env%eigenval_scf(n_first:n_last, 1, ispin))))
       END DO
       ! in meV, 1000 meV per eV
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
          ' RTBSE| max |eps^HF@SCF - eps^SCF| over the active MOs [meV]', delta*evolt*1000.0_dp
 
-      ! 3. Whether DFT%XC_FUNCTIONAL contributes to the SCF
+      ! 3. Whether DFT%XC%XC_FUNCTIONAL contributes to the SCF
       NULLIFY (input)
       CALL get_qs_env(rtbse_env%qs_env, input=input)
       functional_section => section_vals_get_subs_vals(input, "DFT%XC%XC_FUNCTIONAL")
@@ -1136,6 +1139,9 @@ CONTAINS
             i_functional = i_functional + 1
             functional => section_vals_get_subs_vals2(functional_section, i_section=i_functional)
             IF (.NOT. ASSOCIATED(functional)) EXIT
+            ! the XC evaluation skips a functional whose section parameter is F (xc_derivatives.F)
+            CALL section_vals_val_get(functional, "_SECTION_PARAMETERS_", l_val=functional_active)
+            IF (.NOT. functional_active) CYCLE
             n_scale = 0
             DO i_keyword = 1, functional%section%n_keywords
                keyword_name = functional%section%keywords(i_keyword)%keyword%names(1)
@@ -1162,10 +1168,10 @@ CONTAINS
       IF (functional_contributes .OR. ABS(hf_fraction - 1.0_dp) > 1.0E-12_dp) THEN
          CALL cp_warn(__LOCATION__, &
                       "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL runs SCREENING "//TRIM(screening_name)// &
-                      " on ENERGIES SCF, but the SCF is not Hartree-Fock (DFT%XC%HF FRACTION is not 1, "// &
-                      "or DFT%XC%XC_FUNCTIONAL contributes), so the kernel lacks the exchange-correlation "// &
-                      "response of that SCF; the RTBSE| line on eps^HF@SCF gives how far its energies are "// &
-                      "from Hartree-Fock")
+                      " on ENERGIES SCF, but the SCF is not Hartree-Fock (no DFT%XC%HF with FRACTION 1, "// &
+                      "or DFT%XC%XC_FUNCTIONAL contributes), so the kernel does not match the "// &
+                      "exchange-correlation of that SCF; the RTBSE| line on eps^HF@SCF gives how far its "// &
+                      "energies are from Hartree-Fock")
       END IF
 
    END SUBROUTINE check_hf_consistency
