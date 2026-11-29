@@ -67,3 +67,16 @@
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-05, ref = 4.9155},
   {matcher = "LinRTBSE_static_pol_xx", tol = 3e-09, ref = 8.5970409448}
 ]
+"h2_linrtbse_tda_ks_screened.inp"                 = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 9.2925},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-05, ref = 20.9771},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 31.2973},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 2e-09, ref = 15.867340386},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 1e-07, ref = 3.13491560471e-05}
+]
+"h2_linrtbse_abba_alpha.inp"                      = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 26.1011},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 38.4193},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 49.5517},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 1.0173055516}
+]
