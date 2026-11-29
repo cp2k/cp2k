@@ -160,7 +160,7 @@ CONTAINS
          TYPE(pw_r3d_rs_type), INTENT(INOUT), OPTIONAL      :: pw_out
          TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: tmp_g
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'xc_pw_laplace_${kind}$'
+         CHARACTER(len=*), PARAMETER                        :: routineN = 'xc_pw_laplace'
 
          INTEGER                                            :: handle
          LOGICAL                                            :: owns_tmp_g

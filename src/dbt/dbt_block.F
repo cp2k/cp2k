@@ -278,15 +278,14 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_reserve_blocks_index(tensor, ${varlist("blk_ind")}$)
-      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
-
+      TYPE(dbt_type), INTENT(INOUT)           :: tensor
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL :: ${varlist("blk_ind")}$
+      INTEGER                                     :: iblk, nblk, handle
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)          :: cols, rows
+      INTEGER(KIND=int_8), DIMENSION(2)                       :: ind_2d
+      TYPE(array_list)                            :: blks
+      INTEGER, DIMENSION(ndims_tensor(tensor))   :: iblk_nd, ind_nd, nblk_tmp
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index'
-
-      INTEGER                                            :: handle, iblk, nblk
-      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: cols, rows
-      INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
-      TYPE(array_list)                                   :: blks
-      INTEGER, DIMENSION(ndims_tensor(tensor))           :: iblk_nd, ind_nd, nblk_tmp
 
       CALL timeset(routineN, handle)
       CPASSERT(tensor%valid)

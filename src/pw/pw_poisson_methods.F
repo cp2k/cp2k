@@ -247,7 +247,7 @@ CONTAINS
          TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
          TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'pw_poisson_rebuild_${kindd}$'
+         CHARACTER(len=*), PARAMETER :: routineN = 'pw_poisson_rebuild'
 
          INTEGER                                            :: handle
 
@@ -1257,7 +1257,7 @@ CONTAINS
          TYPE(pw_${kind}$_type), DIMENSION(3), &
             INTENT(INOUT), OPTIONAL                         :: dvhartree
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'calc_stress_and_gradient_${kind}$'
+         CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_set'
 
          INTEGER                                            :: alpha, beta, handle, i
          LOGICAL                                            :: calculate_stress

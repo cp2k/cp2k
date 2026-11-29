@@ -138,13 +138,18 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
    SUBROUTINE dump_reload_check()
-      CHARACTER(len=*), PARAMETER :: name_orig, serialized_string = &
-         "qtb_rng_gaussian                         1 F T F   0.0000000000000000E+00                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0                12.0"&
-         CHARACTER(len=rng_name_length)                     :: name
-
-      CHARACTER(len=rng_record_length)                   :: rng_record
-      REAL(KIND=dp), DIMENSION(3, 2)                     :: bg, bg_orig, cg, cg_orig, ig, ig_orig
-      TYPE(rng_stream_type)                              :: rng_stream
+      TYPE(rng_stream_type)            :: rng_stream
+      CHARACTER(len=rng_record_length) :: rng_record
+      REAL(KIND=dp), DIMENSION(3, 2)   :: ig, ig_orig, cg, cg_orig, bg, bg_orig
+      CHARACTER(len=rng_name_length)   :: name, name_orig
+      CHARACTER(len=*), PARAMETER      :: serialized_string = &
+         "qtb_rng_gaussian                         1 F T F   0.0000000000000000E+00&
+         &                12.0                12.0                12.0&
+         &                12.0                12.0                12.0&
+         &                12.0                12.0                12.0&
+         &                12.0                12.0                12.0&
+         &                12.0                12.0                12.0&
+         &                12.0                12.0                12.0"
 
       WRITE (UNIT=default_output_unit, FMT="(/,/,T2,A)") &
          "Checking dump and load round trip:"

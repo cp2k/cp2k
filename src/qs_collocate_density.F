@@ -1384,7 +1384,7 @@ CONTAINS
          REAL(KIND=dp), INTENT(IN)                          :: eta
          TYPE(qs_environment_type), POINTER                 :: qs_env
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_all_${kind}$'
+         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_all'
 
          INTEGER                                            :: handle, iatom, j, npme, &
                                                                subpatch_pattern

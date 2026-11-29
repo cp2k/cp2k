@@ -701,26 +701,26 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_distribution_new_expert(dist, pgrid, map1_2d, map2_2d, ${varlist("nd_dist")}$, own_comm)
-            TYPE(dbt_distribution_type), INTENT(OUT)           :: dist
-            TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
-            INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d, map2_2d
-            LOGICAL, INTENT(IN), OPTIONAL                      :: own_comm
-
+            TYPE(dbt_distribution_type), INTENT(OUT)    :: dist
+            TYPE(dbt_pgrid_type), INTENT(IN)            :: pgrid
+            INTEGER, DIMENSION(:), INTENT(IN)               :: map1_2d
+            INTEGER, DIMENSION(:), INTENT(IN)               :: map2_2d
+            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL     :: ${varlist("nd_dist")}$
+            LOGICAL, INTENT(IN), OPTIONAL                   :: own_comm
+            INTEGER                                         :: ndims
+            TYPE(mp_cart_type)                              :: comm_2d
+            INTEGER, DIMENSION(2)                           :: pdims_2d_check, &
+                                                               pdims_2d
+            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)) :: dims, nblks_nd, task_coor
+            TYPE(array_list)                                :: nd_dist
+            TYPE(nd_to_2d_mapping)                          :: map_blks, map_grid
+            INTEGER                                         :: handle
+            TYPE(dbt_tas_dist_t)                          :: row_dist_obj, col_dist_obj
+            TYPE(dbt_pgrid_type)                        :: pgrid_prv
+            LOGICAL                                         :: need_pgrid_remap
+            INTEGER, DIMENSION(ndims_mapping_row(pgrid%nd_index_grid)) :: map1_2d_check
+            INTEGER, DIMENSION(ndims_mapping_column(pgrid%nd_index_grid)) :: map2_2d_check
             CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_distribution_new_expert'
-
-            INTEGER                                            :: handle, ndims
-            INTEGER, DIMENSION(2)                              :: pdims_2d, pdims_2d_check
-            INTEGER, DIMENSION(SIZE(map1_2d)+SIZE(map2_2d))    :: dims, nblks_nd, task_coor
-            LOGICAL                                            :: need_pgrid_remap
-            TYPE(array_list)                                   :: nd_dist
-            TYPE(dbt_pgrid_type)                               :: pgrid_prv
-            INTEGER, DIMENSION(ndims_mapping_row(pgrid%&
-               nd_index_grid))                                 :: map1_2d_check
-            INTEGER, DIMENSION(ndims_mapping_column(pgrid%&
-               nd_index_grid))                                 :: map2_2d_check
-            TYPE(dbt_tas_dist_t)                               :: col_dist_obj, row_dist_obj
-            TYPE(mp_cart_type)                                 :: comm_2d
-            TYPE(nd_to_2d_mapping)                             :: map_blks, map_grid
 
             CALL timeset(routineN, handle)
             ndims = SIZE(map1_2d) + SIZE(map2_2d)
@@ -789,14 +789,12 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_distribution_new(dist, pgrid, ${varlist("nd_dist")}$)
-            TYPE(dbt_distribution_type), INTENT(OUT)           :: dist
-            TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
-
-            INTEGER                                            :: ndims
-            INTEGER, DIMENSION(ndims_mapping_row(pgrid%&
-               nd_index_grid))                                 :: map1_2d
-            INTEGER, DIMENSION(ndims_mapping_column(pgrid%&
-               nd_index_grid))                                 :: map2_2d
+            TYPE(dbt_distribution_type), INTENT(OUT)    :: dist
+            TYPE(dbt_pgrid_type), INTENT(IN)            :: pgrid
+            INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL     :: ${varlist("nd_dist")}$
+            INTEGER, DIMENSION(ndims_mapping_row(pgrid%nd_index_grid)) :: map1_2d
+            INTEGER, DIMENSION(ndims_mapping_column(pgrid%nd_index_grid)) :: map2_2d
+            INTEGER :: ndims
 
             CALL dbt_get_mapping_info(pgrid%nd_index_grid, map1_2d=map1_2d, map2_2d=map2_2d, ndim_nd=ndims)
 

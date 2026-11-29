@@ -280,7 +280,7 @@ CONTAINS
 
             TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'pw_zero_${kind}$_${space}$'
+            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_zero'
 
             INTEGER                                            :: handle
 
@@ -310,7 +310,7 @@ CONTAINS
             TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw
             REAL(KIND=dp), INTENT(IN)                          :: a
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'pw_scale_${kind}$_${space}$'
+            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_scale'
 
             INTEGER                                            :: handle
 
@@ -426,7 +426,7 @@ CONTAINS
             TYPE(pw_${kind}$_${space}$_type), INTENT(IN)       :: pw
             REAL(KIND=dp), INTENT(IN)                          :: value
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'pw_set_value_${kind}$_${space}$'
+            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_set_value'
 
             INTEGER                                            :: handle
 
@@ -455,7 +455,7 @@ CONTAINS
                INTENT(IN), TARGET                              :: c
             REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'pw_gather_p_${kind}$'
+            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_gather_p'
 
             COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
                POINTER                                         :: c_1d
@@ -733,8 +733,7 @@ CONTAINS
             TYPE(pw_${kind}$_${space}$_type), INTENT(IN)       :: pw
             ${type2}$, INTENT(IN)                              :: array
 
-            CHARACTER(len=*), PARAMETER :: &
-               routineN = 'pw_copy_from_array_${kind}$_${kind2}$_${space}$'
+            CHARACTER(len=*), PARAMETER :: routineN = 'pw_copy_from_array'
 
             INTEGER                                            :: handle
 
@@ -958,8 +957,7 @@ CONTAINS
                      TYPE(pw_${kind2}$_${space}$_type), INTENT(IN)      :: pw2
                      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: alpha
 
-                     CHARACTER(len=*), PARAMETER :: &
-                        routineN = 'pw_multiply_${kind}$_${kind2}$_${space}$'
+                     CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_multiply'
 
                      INTEGER                                            :: handle
                      REAL(KIND=dp)                                      :: my_alpha
@@ -1003,8 +1001,8 @@ CONTAINS
                      TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw1
                      TYPE(pw_${kind2}$_${space}$_type), INTENT(IN)      :: pw2
 
-                     CHARACTER(LEN=*), PARAMETER :: &
-                        routineN = 'pw_multiply_with_${kind}$_${kind2}$_${space}$'
+                     CHARACTER(LEN=*), PARAMETER                        :: routineN = &
+                                                                           'pw_multiply_with'
 
                      INTEGER                                            :: handle
 

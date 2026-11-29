@@ -72,7 +72,7 @@ MODULE hfx_energy_potential
                                               hfx_library_is_libGint,&
                                               hfx_library_is_libint
    USE input_section_types,             ONLY: section_vals_type
-   USE iso_c_binding,                   ONLY: c_ptr
+   USE, INTRINSIC :: iso_c_binding,     ONLY: c_ptr
    USE kinds,                           ONLY: default_string_length,&
                                               dp,&
                                               int_8

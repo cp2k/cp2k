@@ -118,7 +118,7 @@ CONTAINS
          TYPE(pw_${kind}$_type), INTENT(IN)                 :: rho
          TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core
 
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_periodic_${kind}$'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_periodic'
          REAL(dp), PARAMETER                                :: small_value = EPSILON(1.0_dp)
 
          INTEGER                                            :: derivative_method, &
@@ -300,7 +300,7 @@ CONTAINS
          TYPE(pw_${kind}$_type), INTENT(IN)                 :: rho
          TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core
 
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_neumann_${kind}$'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_neumann'
          REAL(dp), PARAMETER                                :: small_value = EPSILON(1.0_dp)
 
          INTEGER                                            :: derivative_method, &
