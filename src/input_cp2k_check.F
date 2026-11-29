@@ -25,10 +25,11 @@ MODULE input_cp2k_check
         cohsex_off, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
         do_thermo_nose, do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, &
         npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, &
-        rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_method_bse, &
-        rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, &
-        xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, &
-        xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        rtp_bse_header_bse, rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, &
+        rtp_bse_screening_screened, rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, &
+        xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, &
+        xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, &
+        xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -241,8 +242,9 @@ CONTAINS
    END SUBROUTINE check_properties_bse
 
 ! **************************************************************************************************
-!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA or an open-shell
-!>        (UKS or ROKS) run on the full RT-BSE; on the linearized one a DFT%EFIELD, a nonzero
+!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA, an open-shell
+!>        (UKS or ROKS) run or a KERNEL section other than its default on the full RT-BSE; on
+!>        the linearized one a DFT%EFIELD, a nonzero
 !>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
 !>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, CUTOFF_RADIUS_W0
 !>        with the RI-RS kernel on a periodic cell, and the static COHSEX of
@@ -259,12 +261,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
-      INTEGER                                            :: cohsex, handle, kernel_ri, periodic, &
-                                                            rtbse_ham, rtp_method, run_type, &
-                                                            step_start
-      LOGICAL                                            :: efield, gw_ri_rs, kick, kick_mag, &
-                                                            linearized, linearized_keyword, roks, &
-                                                            tda, tda_shift, uks
+      INTEGER :: cohsex, handle, kernel_energies, kernel_header, kernel_ri, kernel_screening, &
+         periodic, rtbse_ham, rtp_method, run_type, step_start
+      LOGICAL :: alpha_set, efield, energies_set, gw_ri_rs, kick, kick_mag, linearized, &
+         linearized_keyword, roks, screening_set, tda, tda_shift, uks
       REAL(KIND=dp)                                      :: cutoff_radius_w0
       TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, properties_sec, &
                                                             rtp_sec, subsys_sec
@@ -272,13 +272,13 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. Full RT-BSE: refuse TDA and an open shell
+      !   1. Full RT-BSE: refuse TDA, an open shell and a KERNEL section other than its default
       !   2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
       !   3. Refuse the first-peak shift for an open shell
       !   4. Refuse CUTOFF_RADIUS_W0 with periodic images
       !   5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
 
-      ! 1. Full RT-BSE: refuse TDA and an open shell
+      ! 1. Full RT-BSE: refuse TDA, an open shell and a KERNEL section other than its default
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
       linearized = .FALSE.
       tda = .FALSE.
@@ -305,6 +305,22 @@ CONTAINS
                           "DFT%UKS and DFT%ROKS require "// &
                           "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
                           "is tested for closed shells only")
+         END IF
+         ! the full RT-BSE takes its energies from RTBSE_HAMILTONIAN and reads no KERNEL section
+         CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL%_SECTION_PARAMETERS_", i_val=kernel_header)
+         CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL%ENERGIES", i_val=kernel_energies, &
+                                   explicit=energies_set)
+         CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL%SCREENING", i_val=kernel_screening, &
+                                   explicit=screening_set)
+         CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL%ALPHA", explicit=alpha_set)
+         IF (rtp_method == rtp_method_bse .AND. .NOT. linearized_keyword .AND. &
+             (kernel_header /= rtp_bse_header_bse .OR. alpha_set .OR. &
+              (energies_set .AND. kernel_energies /= rtp_bse_ham_gw) .OR. &
+              (screening_set .AND. kernel_screening /= rtp_bse_screening_screened))) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL other than its default requires "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
+                          "takes its energies from RTBSE_HAMILTONIAN and always runs the BSE kernel")
          END IF
       END IF
       IF (.NOT. linearized) THEN
