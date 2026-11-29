@@ -1705,10 +1705,13 @@ CONTAINS
                                         " if electronic constraints or restraints are used in the previous calculation, "// &
                                         "since these do not work in the rtp scheme.", &
                                         "use the wavefunction of a real time propagation/ehrenfest run. The "// &
-                                        "linearized RT-BSE continues from the step its restart files store and "// &
-                                        "checks them before the SCF: without any restart file it warns and runs "// &
-                                        "fresh from the SCF, and an incomplete set or one written for another "// &
-                                        "time step, delta kick or number of spins aborts."))
+                                        "linearized RT-BSE (LINEARIZED_BSE_PROPAGATION in "// &
+                                        "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) "// &
+                                        "continues from the step its restart files store and checks them before "// &
+                                        "the SCF: without any restart file it warns and runs fresh from the SCF, "// &
+                                        "and it aborts on a set that does not fit the run, such as an incomplete "// &
+                                        "or unreadable one, or one written for another delta kick, number of "// &
+                                        "spins or, without AUTO_TIMESTEP in RTBSE, time step."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2386,8 +2389,11 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
                           description="Scale $\alpha$ of the bare Coulomb interaction under SCREENING ALPHA, "// &
-                          "$W = \alpha V$; read only with SCREENING ALPHA. ALPHA 0 runs the kernel of SCREENING "// &
-                          "NONE, ALPHA 1 that of SCREENING BARE, and above 1 the run warns and continues. Unlike "// &
+                          "$W = \alpha V$; read only with SCREENING ALPHA. ALPHA 1 runs the kernel of SCREENING "// &
+                          "BARE. ALPHA 0 scales the exchange kernel to zero but, unlike SCREENING NONE, still runs "// &
+                          "it: at the cost of SCREENING BARE, and on RI-RS with the density filter of "// &
+                          "[EPS_FILTER_RHO](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.EPS_FILTER_RHO). "// &
+                          "Above 1 the run warns and continues. Unlike "// &
                           "[ALPHA](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE.SCREENING_IN_W.ALPHA) of the linear-response "// &
                           "BSE, ALPHA given without SCREENING ALPHA warns and has no effect instead of switching the "// &
                           "screening, and under SCREENING ALPHA an ALPHA unset or below 0 aborts instead of falling "// &
