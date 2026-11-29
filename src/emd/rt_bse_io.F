@@ -105,7 +105,7 @@ MODULE rt_bse_io
 
 ! **************************************************************************************************
 !> \brief The RESTART.trace header and the kernel and frame records after the active eigenvalues,
-!>        as write_restart_trace writes them; zero where a record was not read
+!>        as write_restart_trace writes them; zero for the records the reader did not reach
 ! **************************************************************************************************
    TYPE restart_trace_header_type
       ! format version, spin count, active-MO count (linearized) or AO count of the density, AO count
