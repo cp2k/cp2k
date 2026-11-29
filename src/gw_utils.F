@@ -2572,6 +2572,11 @@ CONTAINS
       IF (.NOT. ALLOCATED(bs_env%eigenval_HF)) THEN
          ALLOCATE (bs_env%eigenval_HF(n_ao, nkp, n_spin))
       END IF
+      IF (.NOT. ALLOCATED(bs_env%gw_unreliable)) THEN
+         ALLOCATE (bs_env%gw_unreliable(n_ao, nkp, n_spin), bs_env%gw_multi_solution(n_ao, nkp, n_spin))
+         bs_env%gw_unreliable(:, :, :) = .FALSE.
+         bs_env%gw_multi_solution(:, :, :) = .FALSE.
+      END IF
 
       SELECT CASE (bs_env%gw_flavour)
       CASE (G0W0, evGW0)
@@ -4063,6 +4068,10 @@ CONTAINS
                                      eigenval_G, eigenval_scf, first_mo, ispin, Sigma_c_ikp_n_qp, unstable, &
                                      multi, n_window)
          CALL propagate_unstable_marks(unstable, multi, bs_env%n_occ(ispin))
+         ! kept for the RT-BSE and LR-BSE reports; evGW0 keeps its last cycle's, as eigenval_GW does
+         bs_env%gw_unreliable(:, ikp, ispin) = unstable(:)
+         bs_env%gw_multi_solution(:, ikp, ispin) = multi(:)
+         bs_env%gw_marks_assessed = .TRUE.
 
       ELSE
 
