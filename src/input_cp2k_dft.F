@@ -1645,8 +1645,11 @@ CONTAINS
                                         " only works for density propagation", &
                                         "Uses diagonalisation of the exponent matrices to determine the "// &
                                         "matrix exponential exactly. Only implemented for "// &
-                                        "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE), "// &
-                                        "and not for its linearized propagation."))
+                                        "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE). "// &
+                                        "The linearized propagation runs RK4 and does not read "// &
+                                        "[MAT_EXP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAT_EXP), "// &
+                                        "[EXP_ACCURACY](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.EXP_ACCURACY) "// &
+                                        "or [MAX_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAX_ITER)."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2030,15 +2033,10 @@ CONTAINS
       CALL keyword_release(keyword)
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
-      ! Liouvillian eigenvalue diagnostic (linearized RT-BSE, TDA only)
+      ! Liouvillian eigenvalue diagnostic (linearized RT-BSE, TDA and ABBA)
       CALL cp_print_key_section_create(print_key, __LOCATION__, "LIOUVILLIAN_EIG", &
-                                       description="Prints the eigenvalues of the linearized RT-BSE "// &
-                                       "Liouvillian on the OV subspace, computed once at job init from a "// &
-                                       "matrix-free probe of the kernel (no time propagation). In TDA this "// &
-                                       "equals the Casida-A eigenvalue problem and gives a broadening-free, "// &
-                                       "finite-time-free correctness check against bse_full.F. "// &
-                                       "Activated by RTBSE%DIAGNOSE_LIOUVILLIAN_EIG. Output lists "// &
-                                       "eigenvalues in atomic units and eV.", &
+                                       description="Writes the excitation energies of RTBSE%DIAGNOSE_LIOUVILLIAN_EIG, "// &
+                                       "computed once at initialization without propagation, in atomic units and eV.", &
                                        print_level=medium_print_level, common_iter_levels=0, &
                                        each_iter_names=s2a("MD"), &
                                        each_iter_values=[1], &
@@ -2129,9 +2127,13 @@ CONTAINS
                           "[APPLY_DELTA_PULSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.APPLY_DELTA_PULSE) "// &
                           "and does not support APPLY_DELTA_PULSE_MAG, a "// &
                           "[DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD) "// &
-                          "section, MAT_EXP EXACT or a nonzero "// &
-                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL). A run is continued "// &
-                          "with INITIAL_WFN RT_RESTART.", &
+                          "section or a nonzero "// &
+                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL). "// &
+                          "The linearized propagation runs RK4 and does not read "// &
+                          "[MAT_EXP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAT_EXP), "// &
+                          "[EXP_ACCURACY](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.EXP_ACCURACY) "// &
+                          "or [MAX_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAX_ITER). "// &
+                          "A run is continued with INITIAL_WFN RT_RESTART.", &
                           usage="LINEARIZED_BSE_PROPAGATION .T.", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2164,11 +2166,16 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="ENFORCE_MAX_DT", &
+      CALL keyword_create(keyword, __LOCATION__, name="AUTO_TIMESTEP", &
+                          variants=s2a("ENFORCE_MAX_DT"), &
                           description="For linearized RT-BSE, recompute TIMESTEP and STEPS so the same total "// &
                           "propagation time is covered with the largest timestep that does not exceed the "// &
-                          "estimated RK4 stability limit.", &
-                          usage="ENFORCE_MAX_DT", &
+                          "estimated RK4 stability limit, or a quarter of that limit without TDA. On a continuation, "// &
+                          "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
+                          "RT_RESTART, it keeps the time step stored by the run being continued, rescales "// &
+                          "only STEPS to cover the window STEPS*TIMESTEP, and lets TIMESTEP differ from the "// &
+                          "stored time step, which is refused otherwise.", &
+                          usage="AUTO_TIMESTEP", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -2179,8 +2186,8 @@ CONTAINS
                           description="Apply the Tamm-Dancoff approximation to the linearized RT-BSE kernel: "// &
                           "the Hartree and screened-exchange contributions are restricted so that the OV and VO "// &
                           "blocks of the density response remain decoupled (i.e. only A-block coupling is kept, "// &
-                          "B-block coupling is dropped). Only effective when "// &
-                          "LINEARIZED_BSE_PROPAGATION=.TRUE..", &
+                          "B-block coupling is dropped). Requires LINEARIZED_BSE_PROPAGATION=.TRUE.: the full "// &
+                          "RT-BSE refuses TDA=.TRUE..", &
                           usage="TDA", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2189,12 +2196,16 @@ CONTAINS
 
       ! First-peak shift for the TDA path
       CALL keyword_create(keyword, __LOCATION__, name="TDA_SHIFT_TO_FIRST_PEAK", &
-                          description="For the linearized RT-BSE TDA path, shift the active-MO single-particle "// &
-                          "diagonals by +Omega_0/2 (occupied) and -Omega_0/2 (virtual) with "// &
+                          description="With TDA, propagate the linearized RT-BSE in a frame rotating with the "// &
+                          "lowest active occupied-virtual gap. The active-MO single-particle "// &
+                          "diagonals are shifted by +Omega_0/2 (occupied) and -Omega_0/2 (virtual) with "// &
                           "Omega_0 = eps_min_ai, so the lowest active OV mode oscillates at zero frequency "// &
                           "in the rotating frame (RK4-exact for peak 1). omega_max becomes the full active "// &
                           "OV width Delta = eps_max_ai - eps_min_ai. The rotation is undone at I/O so "// &
-                          "observables remain in the lab frame. Only effective when TDA=.TRUE.. "// &
+                          "observables remain in the lab frame. Only effective when TDA=.TRUE.; refused for an "// &
+                          "open-shell (UKS or ROKS) run. No shift is applied, with a warning, when the active "// &
+                          "window holds no occupied-virtual pair, when its lowest such gap is not positive, or "// &
+                          "when the spread of its gaps is at most 1e-8 times the lowest gap. "// &
                           "Use with caution, additional convergence checks w.r.t. dt needed.", &
                           usage="TDA_SHIFT_TO_FIRST_PEAK", &
                           default_l_val=.FALSE., &
@@ -2203,8 +2214,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_HARTREE", &
-                          description="Debug option for linearized RT-BSE: disables the Hartree kernel in both "// &
-                          "the static reference initialization and the propagation. The Coulomb RI setup is "// &
+                          description="Debug option for linearized RT-BSE: disables the Hartree kernel "// &
+                          "in the propagation and the diagnostic. The Coulomb RI setup is "// &
                           "still built so the run stays internally consistent.", &
                           usage="DEBUG_DISABLE_HARTREE", &
                           default_l_val=.FALSE., &
@@ -2214,26 +2225,29 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="KERNEL_RI", &
                           description="Select the RI framework used to evaluate the linearized RT-BSE "// &
-                          "Hartree and screened-exchange kernels (propagation and reference). "// &
-                          "DEFAULT infers from the GW flavor: RI-RS if the GW_RI_RS section was active, "// &
-                          "AO-RI otherwise. RS/AO force that framework regardless of how GW was run. The "// &
-                          "RI-RS grid (mat_phi_mu_l, mat_Z_lP) and the V_grid/W0_grid kernels are built on "// &
-                          "demand. RI-RS is implemented for linearized RT-BSE only; for full RT-BSE an "// &
+                          "Hartree and screened-exchange kernels. "// &
+                          "DEFAULT infers from the GW: RI-RS if "// &
+                          "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
+                          "is on, else the conventional three-center RI integrals $(\mu\nu|P)$ over atomic orbitals. "// &
+                          "RS and AO select their framework whatever GW was run, except that RS needs a GW that "// &
+                          "keeps W(omega=0): a static COHSEX without RI_RS is refused. The "// &
+                          "RI-RS grid and its V and W0 kernels are built on demand. RI-RS is implemented "// &
+                          "for linearized RT-BSE only; for full RT-BSE an "// &
                           "explicit RS is overridden to AO with a warning. AO is not available with "// &
                           "AUTO_RI (the run aborts before the GW).", &
                           usage="KERNEL_RI RS", &
                           enum_c_vals=s2a("DEFAULT", "RS", "AO"), &
                           enum_i_vals=[rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_kernel_ri_ao], &
-                          enum_desc=s2a("Infer from the GW flavor (GW_RI_RS active -> RS, else AO).", &
+                          enum_desc=s2a("Infer from the GW (PROPERTIES%BANDSTRUCTURE%GW%RI_RS on -> RS, else AO).", &
                                         "Real-space RI grid kernels (linearized RT-BSE only).", &
-                                        "AO-RI kernels."), &
+                                        "Kernels from the conventional three-center RI integrals over atomic orbitals."), &
                           default_i_val=rtp_bse_kernel_ri_default, n_var=1)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_SEX", &
                           description="Debug option for linearized RT-BSE: disables the screened-exchange kernel "// &
-                          "in both the static reference initialization and the propagation.", &
+                          "in the propagation and the diagnostic.", &
                           usage="DEBUG_DISABLE_SEX", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2242,14 +2256,14 @@ CONTAINS
 
       ! Liouvillian eigenvalue diagnostic (matrix-free probe at init; TDA + ABBA)
       CALL keyword_create(keyword, __LOCATION__, name="DIAGNOSE_LIOUVILLIAN_EIG", &
-                          description="Diagnostic for linearized RT-BSE: at job initialization, build the "// &
-                          "Liouvillian on the OV subspace by probing the kernel routine with canonical OV basis "// &
-                          "vectors, then diagonalize. In TDA this equals the Casida-A eigenvalue problem, giving a "// &
-                          "broadening-free, finite-time-free correctness check against bse_full.F. "// &
-                          "In ABBA it builds and diagonalizes the full coupled (A, B) Liouvillian via the "// &
-                          "Furche reduction. "// &
-                          "Output is controlled by the LIOUVILLIAN_EIG print key in the parent "// &
-                          "&REAL_TIME_PROPAGATION%&PRINT section.", &
+                          description="Diagnostic for linearized RT-BSE: at initialization, build the ABBA-matrix "// &
+                          "blocks of the Liouvillian on the active occupied-virtual (OV) pairs, one probe per pair "// &
+                          "with TDA and two without, and print the excitation energies: the eigenvalues of A, or "// &
+                          "the square roots of those of (A-B)(A+B). With TDA they check the linear-response BSE of "// &
+                          "[PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE) free of broadening and "// &
+                          "propagation time. The run stops when an assembled matrix is not Hermitian, as a large "// &
+                          "EPS_FILTER_RHO causes, or when A-B or A+B is not positive definite, where the "// &
+                          "propagation would grow without bound. The print key LIOUVILLIAN_EIG writes the file.", &
                           usage="DIAGNOSE_LIOUVILLIAN_EIG", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2257,10 +2271,13 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="EPS_FILTER_RHO", &
-                          description="RI-RS linearized RT-BSE: block-filter threshold on the propagated "// &
-                          "response density Delta-rho (AO). Applied upstream of the projection the "// &
-                          "Hartree shares, so it cuts the SEX kernel and the Hartree response alike. "// &
-                          "Absolute, so its strength is the ratio to the Delta-rho scale.", &
+                          description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the "// &
+                          "kernels act on, the propagated response density Delta-rho and the probe density of "// &
+                          "DIAGNOSE_LIOUVILLIAN_EIG. The Hartree reuses the filtered grid density of the SEX "// &
+                          "kernel, so the filter cuts both alike; with "// &
+                          "[DEBUG_DISABLE_SEX](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.DEBUG_DISABLE_SEX) "// &
+                          "the Hartree projects the unfiltered density and nothing is filtered. "// &
+                          "Absolute, so its strength is the ratio to the scale of the filtered density.", &
                           usage="EPS_FILTER_RHO 1.0E-6", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)

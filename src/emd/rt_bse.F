@@ -14,104 +14,86 @@
 MODULE rt_bse
    USE bibliography, ONLY: Marek2025, &
                            cite_reference
-   USE qs_environment_types, ONLY: get_qs_env
-   USE force_env_types, ONLY: force_env_type
-   USE post_scf_bandstructure_types, ONLY: post_scf_bandstructure_type
-   USE cp_fm_types, ONLY: cp_fm_type, &
-                          cp_fm_to_fm, &
-                          cp_fm_create, &
-                          cp_fm_set_all, &
-                          cp_fm_release
-   USE cp_cfm_types, ONLY: cp_cfm_type, &
-                           cp_fm_to_cfm, &
+   USE cp_cfm_basic_linalg, ONLY: cp_cfm_column_scale, &
+                                  cp_cfm_norm, &
+                                  cp_cfm_scale, &
+                                  cp_cfm_scale_and_add, &
+                                  cp_cfm_trace, &
+                                  cp_cfm_transpose
+   USE cp_cfm_diag, ONLY: cp_cfm_geeig
+   USE cp_cfm_types, ONLY: cp_cfm_create, &
+                           cp_cfm_get_info, &
+                           cp_cfm_release, &
                            cp_cfm_to_cfm, &
                            cp_cfm_to_fm, &
-                           cp_cfm_create, &
-                           cp_cfm_get_info, &
-                           cp_cfm_release
-   USE kinds, ONLY: dp
-   USE cp_dbcsr_api, ONLY: dbcsr_p_type, &
-                           dbcsr_type, &
-                           dbcsr_create, &
-                           dbcsr_release, &
-                           dbcsr_copy, &
-                           dbcsr_add, &
-                           dbcsr_set, &
-                           dbcsr_clear, &
-                           dbcsr_iterator_type, &
-                           dbcsr_iterator_start, &
-                           dbcsr_iterator_stop, &
-                           dbcsr_iterator_next_block, &
-                           dbcsr_reserve_blocks, &
-                           dbcsr_get_num_blocks, &
-                           dbcsr_get_block_p, &
-                           dbcsr_get_info
+                           cp_cfm_type, &
+                           cp_fm_to_cfm
+   USE cp_dbcsr_api, ONLY: &
+      dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_get_block_p, dbcsr_get_info, &
+      dbcsr_get_num_blocks, dbcsr_iterator_next_block, dbcsr_iterator_start, &
+      dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_release, &
+      dbcsr_reserve_blocks, dbcsr_set, dbcsr_type
+   USE cp_dbcsr_operations, ONLY: copy_dbcsr_to_fm, &
+                                  copy_fm_to_dbcsr, &
+                                  cp_dbcsr_sm_fm_multiply
+   USE cp_fm_basic_linalg, ONLY: cp_fm_column_scale, &
+                                 cp_fm_invert, &
+                                 cp_fm_scale, &
+                                 cp_fm_scale_and_add, &
+                                 cp_fm_transpose
+   USE cp_fm_types, ONLY: cp_fm_create, &
+                          cp_fm_release, &
+                          cp_fm_set_all, &
+                          cp_fm_to_fm, &
+                          cp_fm_type
+   USE cp_log_handling, ONLY: cp_get_default_logger, &
+                              cp_logger_type
+   USE cp_output_handling, ONLY: cp_add_iter_level, &
+                                 cp_iterate, &
+                                 cp_rm_iter_level
    USE dbt_api, ONLY: dbt_clear, &
                       dbt_contract, &
                       dbt_copy_matrix_to_tensor, &
                       dbt_copy_tensor_to_matrix, &
                       dbt_type
+   USE efield_utils, ONLY: make_field
+   USE force_env_methods, ONLY: force_env_calc_energy_force
+   USE force_env_types, ONLY: force_env_type
+   USE input_constants, ONLY: do_bch, &
+                              do_exact, &
+                              rtp_bse_ham_gw, &
+                              use_mom_ref_zero, &
+                              use_rt_restart
    USE integral_library_types, ONLY: coulomb_operator_type
-   USE qs_tensors, ONLY: build_2c_integrals, &
-                         build_2c_neighbor_lists
+   USE kinds, ONLY: dp
+   USE message_passing, ONLY: mp_para_env_type
+   USE moments_utils, ONLY: get_reference_point
+   USE parallel_gemm_api, ONLY: parallel_gemm
+   USE post_scf_bandstructure_types, ONLY: post_scf_bandstructure_type
+   USE qs_environment_types, ONLY: get_qs_env
+   USE qs_moments, ONLY: build_local_moment_matrix
    USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type, &
                                      release_neighbor_list_sets
-   USE cp_dbcsr_operations, ONLY: copy_dbcsr_to_fm, &
-                                  copy_fm_to_dbcsr, &
-                                  cp_dbcsr_sm_fm_multiply
-   USE cp_fm_basic_linalg, ONLY: cp_fm_scale, &
-                                 cp_fm_invert, &
-                                 cp_fm_transpose, &
-                                 cp_fm_column_scale, &
-                                 cp_fm_scale_and_add
-   USE cp_cfm_basic_linalg, ONLY: cp_cfm_scale_and_add, &
-                                  cp_cfm_scale, &
-                                  cp_cfm_transpose, &
-                                  cp_cfm_norm, &
-                                  cp_cfm_trace, &
-                                  cp_cfm_column_scale
-   USE cp_cfm_diag, ONLY: cp_cfm_geeig
-   USE parallel_gemm_api, ONLY: parallel_gemm
-   USE qs_moments, ONLY: build_local_moment_matrix
-   USE moments_utils, ONLY: get_reference_point
-   USE force_env_methods, ONLY: force_env_calc_energy_force
-   USE efield_utils, ONLY: make_field
-   USE message_passing, ONLY: mp_para_env_type
-   USE input_constants, ONLY: rtp_bse_ham_gw, &
-                              use_mom_ref_zero, &
-                              do_bch, &
-                              do_exact, &
-                              use_rt_restart
-   USE rt_bse_types, ONLY: rtbse_env_type, &
-                           create_rtbse_env, &
-                           release_rtbse_env, &
-                           multiply_fm_cfm
+   USE qs_tensors, ONLY: build_2c_integrals, &
+                         build_2c_neighbor_lists
+   USE rt_bse_io, ONLY: &
+      output_field, output_moments, output_mos_contravariant, output_restart, print_etrs_info, &
+      print_etrs_info_header, print_rtbse_header_info, print_timestep_info, read_field, &
+      read_restart
    USE rt_bse_ri_rs, ONLY: compute_sigma_ri_rs_complex
-   USE rt_bse_io, ONLY: output_moments, &
-                        output_field, &
-                        output_mos_contravariant, &
-                        read_field, &
-                        read_restart, &
-                        output_restart, &
-                        print_timestep_info, &
-                        print_etrs_info_header, &
-                        print_etrs_info, &
-                        print_rtbse_header_info
-   USE cp_log_handling, ONLY: cp_logger_type, &
-                              cp_get_default_logger
-   USE cp_output_handling, ONLY: cp_add_iter_level, &
-                                 cp_rm_iter_level, &
-                                 cp_iterate
+   USE rt_bse_types, ONLY: create_rtbse_env, &
+                           multiply_fm_cfm, &
+                           release_rtbse_env, &
+                           rtbse_env_type
    USE rt_propagation_output, ONLY: print_ft
    USE rt_propagation_utils, ONLY: read_moments
-
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = "rt_bse"
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse'
 
    #:include "rt_bse_macros.fypp"
 
@@ -149,13 +131,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE run_propagation_bse(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'run_propagation_bse'
-      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      INTEGER                                            :: i, j, k, handle
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'run_propagation_bse'
+
+      INTEGER                                            :: handle, i, j, k
       LOGICAL                                            :: converged
-      REAL(kind=dp)                                      :: metric, enum_re, enum_im, &
-                                                            idempotence_dev, a_metric_1, a_metric_2
+      REAL(kind=dp)                                      :: a_metric_1, a_metric_2, enum_im, &
+                                                            enum_re, idempotence_dev, metric
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       CALL timeset(routineN, handle)
 
@@ -269,11 +253,13 @@ CONTAINS
 !> \author Stepan Marek (09.24)
 ! **************************************************************************************************
    SUBROUTINE initialize_rtbse_env(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      CHARACTER(len=*), PARAMETER                  :: routineN = "initialize_rtbse_env"
-      TYPE(post_scf_bandstructure_type), POINTER   :: bs_env
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER    :: matrix_s
-      INTEGER                                      :: handle
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_rtbse_env'
+
+      INTEGER                                            :: handle
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
 
@@ -296,13 +282,14 @@ CONTAINS
 !> \author Maximilian Graml (03.26) - refactor in prep. of linearized propagation
 ! **************************************************************************************************
    SUBROUTINE initialize_moments(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      CHARACTER(len=*), PARAMETER                  :: routineN = "initialize_moments"
-      TYPE(post_scf_bandstructure_type), POINTER   :: bs_env
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER    :: moments_dbcsr_p
-      INTEGER                                      :: i, k, handle
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER    :: matrix_s
-      REAL(kind=dp), DIMENSION(3)                  :: rpoint
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_moments'
+
+      INTEGER                                            :: handle, i, k
+      REAL(kind=dp), DIMENSION(3)                        :: rpoint
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments_dbcsr_p
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
       ! Get pointers to parameters from qs_env
@@ -361,11 +348,13 @@ CONTAINS
 !> \author Maximilian Graml (03.26) - refactor in prep. of linearized propagation
 ! **************************************************************************************************
    SUBROUTINE initialize_density_matrix(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      CHARACTER(len=*), PARAMETER                  :: routineN = "initialize_density_matrix"
-      TYPE(post_scf_bandstructure_type), POINTER   :: bs_env
-      REAL(kind=dp), DIMENSION(:), POINTER         :: occupations
-      INTEGER                                      :: i, handle
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_density_matrix'
+
+      INTEGER                                            :: handle, i
+      REAL(kind=dp), DIMENSION(:), POINTER               :: occupations
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
       ! Get pointers to parameters from qs_env
@@ -407,10 +396,12 @@ CONTAINS
 !> \author Maximilian Graml (03.26) - refactor in prep. of linearized propagation
 ! **************************************************************************************************
    SUBROUTINE initialize_singleparticle_hamiltonian(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      CHARACTER(len=*), PARAMETER                  :: routineN = "initialize_singleparticle_hamiltonian"
-      TYPE(post_scf_bandstructure_type), POINTER   :: bs_env
-      INTEGER                                      :: i, handle
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_singleparticle_hamiltonian'
+
+      INTEGER                                            :: handle, i
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
       ! Get pointers to parameters from qs_env
@@ -454,10 +445,12 @@ CONTAINS
 !> \author Maximilian Graml (03.26) - refactor in prep. of linearized propagation
 ! **************************************************************************************************
    SUBROUTINE initialize_hartree_potential(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      CHARACTER(len=*), PARAMETER                  :: routineN = "initialize_hartree_potential"
-      TYPE(post_scf_bandstructure_type), POINTER   :: bs_env
-      INTEGER                                      :: i, handle
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_hartree_potential'
+
+      INTEGER                                            :: handle, i
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
       ! Get pointers to parameters from qs_env
@@ -489,10 +482,12 @@ CONTAINS
 !> \author Maximilian Graml (03.26) - refactor in prep. of linearized propagation
 ! **************************************************************************************************
    SUBROUTINE initialize_cohsex_selfenergy(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      CHARACTER(len=*), PARAMETER                  :: routineN = "initialize_cohsex_selfenergy"
-      TYPE(post_scf_bandstructure_type), POINTER   :: bs_env
-      INTEGER                                      :: i, handle
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_cohsex_selfenergy'
+
+      INTEGER                                            :: handle, i
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CALL timeset(routineN, handle)
       ! Get pointers to parameters from qs_env
@@ -540,11 +535,13 @@ CONTAINS
 !> \author Stepan Marek (09.24)
 ! **************************************************************************************************
    SUBROUTINE apply_delta_pulse(rtbse_env)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      CHARACTER(len=*), PARAMETER                  :: routineN = "apply_delta_pulse"
-      REAL(kind=dp)                                :: intensity, metric
-      REAL(kind=dp), DIMENSION(3)                  :: kvec
-      INTEGER                                      :: i, k, handle
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_delta_pulse'
+
+      INTEGER                                            :: handle, i, k
+      REAL(kind=dp)                                      :: intensity, metric
+      REAL(kind=dp), DIMENSION(3)                        :: kvec
 
       CALL timeset(routineN, handle)
 
@@ -600,17 +597,19 @@ CONTAINS
 !> \param rho_old Array of old density matrices (one for each spin index)
 !> \param nspin Number of spin indices
 !> \param workspace_opt Optionally provide external workspace to save some allocation time
+!> \return Cartesian sum over the spins of max_mn |rho_new - rho_old|_mn
 ! **************************************************************************************************
    FUNCTION rho_metric(rho_new, rho_old, nspin, workspace_opt) RESULT(metric)
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER, INTENT(IN):: rho_new, &
-                                                             rho_old
+      TYPE(cp_cfm_type), DIMENSION(:), INTENT(IN), &
+         POINTER                                         :: rho_new, rho_old
       INTEGER, INTENT(IN)                                :: nspin
-      TYPE(cp_cfm_type), POINTER, OPTIONAL               :: workspace_opt
-      TYPE(cp_cfm_type)                                  :: workspace
+      TYPE(cp_cfm_type), OPTIONAL, POINTER               :: workspace_opt
       REAL(kind=dp)                                      :: metric
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE           :: partial_metric
-      INTEGER                                            :: j
+
       COMPLEX(kind=dp)                                   :: scale_factor
+      INTEGER                                            :: j
+      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: partial_metric
+      TYPE(cp_cfm_type)                                  :: workspace
 
       ALLOCATE (partial_metric(nspin))
 
@@ -643,13 +642,16 @@ CONTAINS
 !> \brief Determines the metric of the antihermitian part of the matrix
 !> \param real_fm Real part of the full matrix
 !> \param imag_fm Imaginary part of the full matrix
+!> \param workspace Two complex scratch matrices, overwritten
+!> \param metric max_mn |X - X^H|_mn of X = real_fm + i imag_fm
 ! **************************************************************************************************
    SUBROUTINE antiherm_metric(real_fm, imag_fm, workspace, metric)
-      TYPE(cp_fm_type), INTENT(IN)                      :: real_fm
-      TYPE(cp_fm_type), INTENT(IN), OPTIONAL            :: imag_fm
-      REAL(kind=dp), INTENT(OUT)                        :: metric
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: workspace
-      COMPLEX(kind=dp)                                  :: complex_one
+      TYPE(cp_fm_type), INTENT(IN)                       :: real_fm
+      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: imag_fm
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: workspace
+      REAL(kind=dp), INTENT(OUT)                         :: metric
+
+      COMPLEX(kind=dp)                                   :: complex_one
 
       ! Get the complex and complex conjugate matrix
       IF (PRESENT(imag_fm)) THEN
@@ -671,13 +673,17 @@ CONTAINS
 !> \param rtbse_env Entry point of the calculation. Uses rho_workspace for Taylor and BCH. For exact,
 !>                  uses complex_workspace, complex_ham, complex_s, real_eigvals and exp_eigvals.
 !>                  Results are stored in ham_workspace.
+!> \param ham Effective Hamiltonian per spin, the input
+!> \param ham_exp Overwritten per spin with the exponential for Taylor and Exact, with the Hamiltonian for BCH
 ! **************************************************************************************************
    SUBROUTINE ham_to_exp(rtbse_env, ham, ham_exp)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: ham, &
-                                                            ham_exp
-      CHARACTER(len=*), PARAMETER                        :: routineN = "ham_to_exp"
-      INTEGER                                            :: j, handle
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: ham, ham_exp
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'ham_to_exp'
+
+      INTEGER                                            :: handle, j
+
       CALL timeset(routineN, handle)
       DO j = 1, rtbse_env%n_spin
          IF (rtbse_env%mat_exp_method == do_bch) THEN
@@ -705,14 +711,15 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Updates the effective Hamiltonian, given a density matrix rho
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
-!> \param qs_env QS env
 !> \param rho Real and imaginary parts ( + spin) of the density at current time
 ! **************************************************************************************************
    SUBROUTINE update_effective_ham(rtbse_env, rho)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
-      CHARACTER(len=*), PARAMETER                        :: routineN = "update_effective_ham"
-      INTEGER                                            :: k, j, nspin, handle
+
+      CHARACTER(len=*), PARAMETER :: routineN = 'update_effective_ham'
+
+      INTEGER                                            :: handle, j, k, nspin
 
       CALL timeset(routineN, handle)
       ! Shorthand
@@ -766,24 +773,25 @@ CONTAINS
    END SUBROUTINE update_effective_ham
 ! **************************************************************************************************
 !> \brief Self-consistently (ETRS) propagates the density to the next timestep
-!> \note Uses rtbse_env%rho_new_last, assumes correct timestep information is given in rtbse_env
+!> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param rho_start Initial density matrix
 !> \param rho_mid Midpoint density (propagated to by the initial Hamiltonian)
 !> \param rho_end Endpoint density (propagated to by endpoint Hamiltonian)
 !> \param converged Whether the resulting rho_end is self-consistent
 !> \param k How many SC iterations were done
 !> \param metric The difference metric from the last self-consistent iteration (for printing/evaluation)
+!> \note Uses rtbse_env%rho_new_last, assumes correct timestep information is given in rtbse_env
 ! **************************************************************************************************
    SUBROUTINE etrs_scf_loop(rtbse_env, rho_start, rho_mid, rho_end, converged, k, metric)
-      TYPE(rtbse_env_type), POINTER                     :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: rho_start, &
-                                                           rho_mid, &
-                                                           rho_end
-      LOGICAL                                           :: converged
-      INTEGER                                           :: k
-      REAL(kind=dp)                                     :: metric
-      CHARACTER(len=*), PARAMETER                       :: routineN = "etrs_scf_loop"
-      INTEGER                                           :: j, handle
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_start, rho_mid, rho_end
+      LOGICAL                                            :: converged
+      INTEGER                                            :: k
+      REAL(kind=dp)                                      :: metric
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'etrs_scf_loop'
+
+      INTEGER                                            :: handle, j
 
       CALL timeset(routineN, handle)
 
@@ -851,20 +859,22 @@ CONTAINS
       ! Array of complex propagator matrix X, such that
       ! the propagated matrix will follow Y' = e^X Y e^(-X), for each spin
       ! effect of e^(-X) is calculated - provide the X on the left hand side
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: propagator_matrix
-      ! Matrix Y to be propagated into matrix Y'
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: target_matrix
-      ! Matrix Y' is stored here on exit
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: result_matrix, workspace
-      ! Threshold for the metric which decides when to truncate the BCH expansion
-      REAL(kind=dp), OPTIONAL                           :: threshold_opt
-      INTEGER, OPTIONAL                                 :: max_iter_opt
-      CHARACTER(len=*), PARAMETER                       :: routineN = "bch_propagate"
-      REAL(kind=dp)                                     :: threshold, prefactor, metric
-      INTEGER                                           :: max_iter, i, n_spin, n_ao, k, &
-                                                           w_stride, handle
-      LOGICAL                                           :: converged
-      CHARACTER(len=77)                                 :: error
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: propagator_matrix, target_matrix, &
+                                                            result_matrix, workspace
+      REAL(kind=dp), OPTIONAL                            :: threshold_opt
+      INTEGER, OPTIONAL                                  :: max_iter_opt
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'bch_propagate'
+
+      CHARACTER(len=77)                                  :: error
+      INTEGER                                            :: handle, i, k, max_iter, n_ao, n_spin, &
+                                                            w_stride
+      LOGICAL                                            :: converged
+      REAL(kind=dp)                                      :: metric, prefactor, threshold
+
+! Matrix Y to be propagated into matrix Y'
+! Matrix Y' is stored here on exit
+! Threshold for the metric which decides when to truncate the BCH expansion
 
       CALL timeset(routineN, handle)
 
@@ -932,14 +942,16 @@ CONTAINS
 !>        The new density is saved to a different matrix, which enables for comparison of matrices
 !> \param rtbse_env Entry point of the calculation - contains current state of variables
 !> \param exponential Real and imaginary parts ( + spin) of the exponential propagator
+!> \param rho_old Density per spin before the step, the input
+!> \param rho_new Overwritten per spin with the propagated density
 ! **************************************************************************************************
    SUBROUTINE propagate_density(rtbse_env, exponential, rho_old, rho_new)
       TYPE(rtbse_env_type)                               :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: exponential, &
-                                                            rho_old, &
-                                                            rho_new
-      CHARACTER(len=*), PARAMETER                        :: routineN = "propagate_density"
-      INTEGER                                            :: j, handle
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: exponential, rho_old, rho_new
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'propagate_density'
+
+      INTEGER                                            :: handle, j
 
       CALL timeset(routineN, handle)
       IF (rtbse_env%mat_exp_method == do_exact) THEN
@@ -954,7 +966,7 @@ CONTAINS
                                CMPLX(1.0, 0.0, kind=dp), exponential(j), rtbse_env%rho_workspace(1), &
                                CMPLX(0.0, 0.0, kind=dp), rho_new(j))
          END DO
-      ELSE IF (rtbse_env%mat_exp_method == do_bch .OR. rtbse_env%linearized) THEN
+      ELSE IF (rtbse_env%mat_exp_method == do_bch) THEN
          ! Same number of iterations as ETRS
          CALL bch_propagate(exponential, rho_old, rho_new, rtbse_env%rho_workspace, threshold_opt=rtbse_env%exp_accuracy, &
                             max_iter_opt=rtbse_env%etrs_max_iter)
@@ -967,16 +979,17 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Outputs the number of electrons in the system from the density matrix
-!> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho Density matrix in AO basis
 !> \param electron_n_re Real number of electrons
 !> \param electron_n_im Imaginary number of electrons, which can arise from numerical non-hermiticity
+!> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
 ! **************************************************************************************************
    SUBROUTINE get_electron_number(rtbse_env, rho, electron_n_re, electron_n_im)
       TYPE(rtbse_env_type)                               :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
       REAL(kind=dp), INTENT(OUT)                         :: electron_n_re, electron_n_im
+
       COMPLEX(kind=dp)                                   :: electron_n_buffer
       INTEGER                                            :: j
 
@@ -994,19 +1007,19 @@ CONTAINS
    END SUBROUTINE get_electron_number
 ! **************************************************************************************************
 !> \brief Outputs the deviation from idempotence of density matrix
-!> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho Density matrix in AO basis
-!> \param electron_n_re Real number of electrons
-!> \param electron_n_im Imaginary number of electrons, which can arise from numerical non-hermiticity
+!> \param deviation_metric sqrt(sum_spin |Tr(S rho S rho)|^2) - sqrt(sum_spin |Tr(S rho)|^2), zero for an idempotent rho
+!> \note  Moments matrix is provided by the rtbse_env, uses rho_workspace(1:3)
 ! **************************************************************************************************
    SUBROUTINE get_idempotence_deviation(rtbse_env, rho, deviation_metric)
-      TYPE(rtbse_env_type)                              :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER          :: rho
-      REAL(kind=dp), INTENT(OUT)                        :: deviation_metric
-      COMPLEX(kind=dp)                                  :: buffer_1, buffer_2
-      REAL(kind=dp)                                     :: buffer_dev
-      INTEGER                                           :: j
+      TYPE(rtbse_env_type)                               :: rtbse_env
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
+      REAL(kind=dp), INTENT(OUT)                         :: deviation_metric
+
+      COMPLEX(kind=dp)                                   :: buffer_1, buffer_2
+      INTEGER                                            :: j
+      REAL(kind=dp)                                      :: buffer_dev
 
       deviation_metric = 0.0_dp
       buffer_dev = 0.0_dp
@@ -1035,24 +1048,29 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Calculates the self-energy by contraction of screened potential, for complex density
-!> \note Can be used for both the Coulomb hole part and screened exchange part
 !> \param rtbse_env Quickstep environment data, entry point of the calculation
 !> \param sigma_cfm Pointer to the self-energy full matrix, which is overwritten by this routine
 !> \param prefactor_opt Optional scaling factor applied to the contraction, defaults to 1.0
 !> \param greens_cfm Pointer to the Green's function matrix, which is used as input data
 !> \param grid_diag_re_accum Optional accumulator for the real part of the RI-RS grid diagonal
 !> \param grid_diag_im_accum Optional accumulator for the imaginary part of the RI-RS grid diagonal
-!> \author Stepan Marek
 !> \date 09.2024
+!> \author Stepan Marek
+!> \note Can be used for both the Coulomb hole part and screened exchange part
 ! **************************************************************************************************
    SUBROUTINE get_sigma_complex(rtbse_env, sigma_cfm, prefactor_opt, greens_cfm, &
                                 grid_diag_re_accum, grid_diag_im_accum)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type)                                  :: sigma_cfm ! resulting self energy
+      TYPE(cp_cfm_type)                                  :: sigma_cfm
       REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
-      TYPE(cp_cfm_type), INTENT(IN)                      :: greens_cfm ! matrix to contract with RI_W
-      REAL(kind=dp), INTENT(INOUT), OPTIONAL             :: grid_diag_re_accum(:), grid_diag_im_accum(:)
+      TYPE(cp_cfm_type), INTENT(IN)                      :: greens_cfm
+      REAL(kind=dp), INTENT(INOUT), OPTIONAL             :: grid_diag_re_accum(:), &
+                                                            grid_diag_im_accum(:)
+
       REAL(kind=dp)                                      :: prefactor
+
+! resulting self energy
+! matrix to contract with RI_W
 
       prefactor = 1.0_dp
       IF (PRESENT(prefactor_opt)) prefactor = prefactor_opt
@@ -1062,7 +1080,7 @@ CONTAINS
       ! The optional grid_diag_* accumulators harvest diag(φρφ^T) for the Hartree reuse (RI-RS only;
       ! absent on AO-RI calls, which build no grid).
       IF (rtbse_env%rirs_kernel) THEN
-         CALL compute_sigma_ri_rs_complex(rtbse_env%bs_env, sigma_cfm, prefactor, greens_cfm, &
+         CALL compute_sigma_ri_rs_complex(rtbse_env, sigma_cfm, prefactor, greens_cfm, &
                                           grid_diag_re_accum=grid_diag_re_accum, &
                                           grid_diag_im_accum=grid_diag_im_accum)
          RETURN
@@ -1084,21 +1102,26 @@ CONTAINS
    END SUBROUTINE get_sigma_complex
 ! **************************************************************************************************
 !> \brief Calculates the self-energy by contraction of screened potential, for complex density
-!> \note Can be used for both the Coulomb hole part and screened exchange part
 !> \param rtbse_env Quickstep environment data, entry point of the calculation
 !> \param sigma_fm Pointer to the self-energy full matrix, which is overwritten by this routine
+!> \param prefactor_opt Optional scaling factor applied to the contraction, defaults to 1.0
 !> \param greens_fm Pointer to the Green's function matrix, which is used as input data
-!> \author Stepan Marek
 !> \date 09.2024
+!> \author Stepan Marek
+!> \note Can be used for both the Coulomb hole part and screened exchange part
 ! **************************************************************************************************
    SUBROUTINE get_sigma_real(rtbse_env, sigma_fm, prefactor_opt, greens_fm)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_fm_type)                                   :: sigma_fm ! resulting self energy
+      TYPE(cp_fm_type)                                   :: sigma_fm
       REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
-      TYPE(cp_fm_type), INTENT(IN)                       :: greens_fm ! matrix to contract with RI_W
+      TYPE(cp_fm_type), INTENT(IN)                       :: greens_fm
+
       REAL(kind=dp)                                      :: prefactor
       TYPE(dbcsr_type)                                   :: greens_dbcsr_scratch
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+! resulting self energy
+! matrix to contract with RI_W
 
       prefactor = 1.0_dp
       IF (PRESENT(prefactor_opt)) prefactor = prefactor_opt
@@ -1119,18 +1142,23 @@ CONTAINS
    END SUBROUTINE get_sigma_real
 ! **************************************************************************************************
 !> \brief Calculates the self-energy by contraction of screened potential
-!> \note Can be used for both the Coulomb hole part and screened exchange part
-!> \param greens_fm Pointer to the Green's function matrix, which is used as input data
+!> \param rtbse_env RT-BSE environment, holding the screened interaction and the three-centre tensors
 !> \param sigma_fm Pointer to the self-energy full matrix, which is overwritten by this routine
-!> \author Stepan Marek
+!> \param prefactor_opt Optional scaling factor applied to the contraction, defaults to 1.0
+!> \param greens_dbcsr Matrix storing the lesser Green's function elements, used as input data
 !> \date 01.2024
+!> \author Stepan Marek
+!> \note Can be used for both the Coulomb hole part and screened exchange part
 ! **************************************************************************************************
    SUBROUTINE get_sigma_dbcsr(rtbse_env, sigma_fm, prefactor_opt, greens_dbcsr)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_fm_type)                                   :: sigma_fm ! resulting self energy
+      TYPE(cp_fm_type)                                   :: sigma_fm
       REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
       TYPE(dbcsr_type)                                   :: greens_dbcsr
+
       REAL(kind=dp)                                      :: prefactor
+
+! resulting self energy
 
       prefactor = 1.0_dp
       IF (PRESENT(prefactor_opt)) prefactor = prefactor_opt
@@ -1142,8 +1170,6 @@ CONTAINS
    END SUBROUTINE get_sigma_dbcsr
 ! **************************************************************************************************
 !> \brief Calculates the self-energy by contraction of screened potential
-!> \note Can be used for both the Coulomb hole part and screened exchange part
-!> \note Separated from the rtbse_env - can be in principle called outside of the RTBSE code
 !> \param sigma_fm Pointer to the self-energy full matrix, which is overwritten by this routine
 !> \param prefactor_opt Optional argument for the prefactor (used for Coulomb hole calculation)
 !> \param greens_dbcsr Matrix storing the lesser Green's function elements
@@ -1152,23 +1178,27 @@ CONTAINS
 !> \param work_dbt_3c_1 Tensor workspace optimised for RI_AO__AO contractions
 !> \param work_dbt_3c_2 Tensor workspace optimised for RI_AO__AO contractions
 !> \param work_dbt_2c Tensor workspace for 2c integrals (Green's function and self-energy)
-!> \author Stepan Marek
 !> \date 01.2025
+!> \author Stepan Marek
+!> \note Can be used for both the Coulomb hole part and screened exchange part
+!> \note Separated from the rtbse_env - can be in principle called outside of the RTBSE code
 ! **************************************************************************************************
    SUBROUTINE get_sigma_noenv(sigma_fm, prefactor_opt, greens_dbcsr, screened_dbt, &
                               int_3c_dbt, work_dbt_3c_1, work_dbt_3c_2, work_dbt_2c)
-      TYPE(cp_fm_type)                                   :: sigma_fm ! resulting self energy
+      TYPE(cp_fm_type)                                   :: sigma_fm
       REAL(kind=dp), INTENT(IN), OPTIONAL                :: prefactor_opt
       TYPE(dbcsr_type)                                   :: greens_dbcsr
-      TYPE(dbt_type)                                     :: screened_dbt, &
-                                                            int_3c_dbt, &
-                                                            work_dbt_3c_1, &
-                                                            work_dbt_3c_2, &
-                                                            work_dbt_2c
+      TYPE(dbt_type)                                     :: screened_dbt, int_3c_dbt, work_dbt_3c_1, &
+                                                            work_dbt_3c_2, work_dbt_2c
+
+      ! the timer keeps the interface name get_sigma, under which timing reports list this work
       CHARACTER(len=*), PARAMETER                        :: routineN = 'get_sigma'
+
+      INTEGER                                            :: handle
       REAL(kind=dp)                                      :: prefactor
       TYPE(dbcsr_type)                                   :: sigma_dbcsr
-      INTEGER                                            :: handle
+
+! resulting self energy
 
       CALL timeset(routineN, handle)
 
@@ -1228,24 +1258,22 @@ CONTAINS
    END SUBROUTINE get_sigma_noenv
 ! **************************************************************************************************
 !> \brief Creates the RI matrix and populates it with correct values
-!> \note Tensor contains Hartree elements in the auxiliary basis
-!> \param qs_env Quickstep environment - entry point of calculation
-!> \author Stepan Marek
+!> \param rtbse_env RT-BSE environment, entry point of the calculation
+!> \param v_dbcsr Created here and filled with the Hartree matrix in the auxiliary basis
 !> \date 01.2024
+!> \author Stepan Marek
+!> \note Tensor contains Hartree elements in the auxiliary basis
 ! **************************************************************************************************
    SUBROUTINE init_hartree(rtbse_env, v_dbcsr)
-      TYPE(rtbse_env_type), POINTER, INTENT(IN)          :: rtbse_env
+      TYPE(rtbse_env_type), INTENT(IN), POINTER          :: rtbse_env
       TYPE(dbcsr_type)                                   :: v_dbcsr
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
       TYPE(coulomb_operator_type)                        :: coulomb_op
-      TYPE(cp_fm_type)                                   :: V_fm
-      TYPE(cp_fm_type)                                   :: metric_fm
-      TYPE(cp_fm_type)                                   :: metric_inv_fm, &
-                                                            work_fm
-      TYPE(dbcsr_type), DIMENSION(:), ALLOCATABLE        :: V_dbcsr_a, &
-                                                            metric_dbcsr
+      TYPE(cp_fm_type)                                   :: metric_fm, metric_inv_fm, V_fm, work_fm
+      TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:)        :: metric_dbcsr, V_dbcsr_a
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: nl_2c
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       bs_env => rtbse_env%bs_env
 
@@ -1310,17 +1338,17 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Calculates the Hartree matrix in the atomic orbital basis, given a density matrix, in local arrays
 !>        Calculates the values for single spin species present in given rho
-!> \param qs_env Entry point
 !> \param rtbse_env Entry point of GWBSE - uses rho_dbcsr and some complex_workspace
-!> \param rho_ao Density matrix in ao basis
-!> \param v_ao Overwritten by the Hartree matrix in the atomic orbital basis
-!> \author Stepan Marek
+!> \param rho_fm Density matrix in ao basis
+!> \param v_fm Overwritten by the Hartree matrix in the atomic orbital basis
 !> \date 01.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE get_hartree_env(rtbse_env, rho_fm, v_fm)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type)                                  :: rho_fm
       TYPE(cp_fm_type)                                   :: v_fm
+
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
@@ -1342,8 +1370,8 @@ CONTAINS
 !> \param para_env MPI Parallel environment (used for summation across ranks)
 !> \param rho_dbcsr Previously created dbcsr matrix, used as workspace
 !> \param v_ao_dbcsr Previously created dbcsr matrix, used as workspace
-!> \author Stepan Marek
 !> \date 01.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE get_hartree_noenv(v_fm, rho_fm, int_3c, v_dbcsr, n_RI, sizes_RI, para_env, rho_dbcsr, v_ao_dbcsr)
       TYPE(cp_fm_type)                                   :: v_fm
@@ -1354,16 +1382,18 @@ CONTAINS
       INTEGER, DIMENSION(:)                              :: sizes_RI
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(dbcsr_type)                                   :: rho_dbcsr, v_ao_dbcsr
-      CHARACTER(len=*), PARAMETER                        :: routineN = "get_hartree"
-      TYPE(dbcsr_iterator_type)                          :: iterator_matrix
-      INTEGER                                            :: i, j, k, n, nblocks, ind_1, ind_2, row_offset, col_offset, &
-                                                            row_size, col_size, j_n_AO, k_n_AO, i_n_RI, &
-                                                            ri_offset, ind_i, handle
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE           :: Pvector, Qvector
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block_matrix
-      INTEGER                                            :: nblkrows_local, nblkcols_local, j_blk, k_blk, j_offset, k_offset
-      INTEGER, DIMENSION(:), POINTER                     :: local_blk_rows, local_blk_cols
+
+      ! the timer keeps the interface name get_hartree, under which timing reports list this work
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hartree'
+
+      INTEGER :: col_offset, col_size, handle, i, i_n_RI, ind_1, ind_2, ind_i, j, j_blk, j_n_AO, &
+                 j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
+                 ri_offset, row_offset, row_size
+      INTEGER, DIMENSION(:), POINTER                     :: local_blk_cols, local_blk_rows
       LOGICAL                                            :: found
+      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: Pvector, Qvector
+      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block_matrix
+      TYPE(dbcsr_iterator_type)                          :: iterator_matrix
 
       MARK_USED(i_n_RI)
       MARK_USED(ri_offset)
@@ -1398,7 +1428,7 @@ CONTAINS
             ! If the block is not found, then the density matrix here has below threshold values
             IF (.NOT. found) CYCLE
             ! With the block retrieved, add its contributions to the Q-vector
-            !$OMP PARALLEL DO DEFAULT(none) PRIVATE(i,j,k) &
+            !$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(i,j,k) &
             !$OMP SHARED(n_RI, row_size, col_size, Qvector, int_3c, j_offset, k_offset, block_matrix)
             DO i = 1, n_RI
                DO j = 1, row_size
@@ -1429,7 +1459,7 @@ CONTAINS
          j_n_AO = sizes_RI(ind_1)
          k_n_AO = sizes_RI(ind_2)
          ! The allocations are as follows
-         !$OMP PARALLEL DO DEFAULT(none) PRIVATE(j,k) &
+         !$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(j,k) &
          !$OMP SHARED(block_matrix, Pvector, Qvector,j_n_AO,k_n_AO,row_offset,col_offset)
          DO j = 1, j_n_AO
             DO k = 1, k_n_AO
@@ -1461,7 +1491,7 @@ CONTAINS
                                       block=block_matrix, found=found, row_size=row_size, col_size=col_size)
             END IF
             ! With the block retrieved, contract with the P vector
-            !$OMP PARALLEL DO DEFAULT(none) PRIVATE(i,j,k) &
+            !$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(i,j,k) &
             !$OMP SHARED(row_size, col_size, n_RI, block_matrix, Pvector, int_3c, j_offset, k_offset)
             DO j = 1, row_size
                DO k = 1, col_size
@@ -1496,23 +1526,24 @@ CONTAINS
 !> \param exponential Exponential exp(B^(-1) A) is stored here after the routine is finished
 !> \param eig_scale_opt Optionally scale eigenvalues by a complex number before exponentiating them
 !> \param work_opt Optionally provide workspace (of size at least 4) that is used in the calculation
-!> \author Stepan Marek
 !> \date 09.2024
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_gexp(amatrix, bmatrix, exponential, eig_scale_opt, work_opt)
       ! TODO : Do interface for real matrices
-      TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix
-      TYPE(cp_cfm_type), INTENT(IN)                      :: bmatrix
+      TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix, bmatrix
       TYPE(cp_cfm_type)                                  :: exponential
       COMPLEX(kind=dp), INTENT(IN), OPTIONAL             :: eig_scale_opt
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER, OPTIONAL :: work_opt
-      CHARACTER(len=*), PARAMETER                        :: routineN = "cp_cfm_gexp"
+      TYPE(cp_cfm_type), DIMENSION(:), OPTIONAL, POINTER :: work_opt
+
+      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cfm_gexp'
+
       COMPLEX(kind=dp)                                   :: eig_scale
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE           :: eigenvalues
-      COMPLEX(kind=dp), DIMENSION(:), ALLOCATABLE        :: expvalues
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: work
+      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: expvalues
+      INTEGER                                            :: handle, i, nrow
       LOGICAL                                            :: deallocate_work
-      INTEGER                                            :: nrow, i, handle
+      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: work
 
       CALL timeset(routineN, handle)
 

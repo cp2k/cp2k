@@ -22,9 +22,10 @@ MODULE input_cp2k_check
                                               cp_unit_set_release,&
                                               cp_unit_set_type
    USE input_constants,                 ONLY: &
-        do_exact, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
+        cohsex_off, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
         do_thermo_nose, do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, &
-        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_method_bse, &
+        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, &
+        rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_method_bse, &
         rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, &
         xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, &
         xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
@@ -240,9 +241,13 @@ CONTAINS
    END SUBROUTINE check_properties_bse
 
 ! **************************************************************************************************
-!> \brief Refuses, before the SCF, the input combinations linearized RT-BSE cannot run:
-!>        MAT_EXP EXACT, a DFT%EFIELD, a nonzero MOTION%MD%STEP_START_VAL, a run without the
-!>        electric delta kick or with the magnetic one
+!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA or an open-shell
+!>        (UKS or ROKS) run on the full RT-BSE; on the linearized one a DFT%EFIELD, a nonzero
+!>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
+!>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, CUTOFF_RADIUS_W0
+!>        with the RI-RS kernel on a periodic cell, and the static COHSEX of
+!>        PROPERTIES%BANDSTRUCTURE%GW without RI_RS, which keeps no W(omega=0), where the GW
+!>        reference or the RI-RS kernel reads it
 !> \param input_file the parsed input, for GLOBAL%RUN_TYPE and MOTION%MD
 !> \param force_env_sections the FORCE_EVAL sections
 !> \param iforce_eval the repetition checked
@@ -254,15 +259,29 @@ CONTAINS
 
       CHARACTER(len=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
-      INTEGER                                            :: handle, mat_exp, rtp_method, run_type, &
+      INTEGER                                            :: cohsex, handle, kernel_ri, periodic, &
+                                                            rtbse_ham, rtp_method, run_type, &
                                                             step_start
-      LOGICAL                                            :: efield, kick, kick_mag, linearized, &
-                                                            linearized_keyword
-      TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, rtp_sec
+      LOGICAL                                            :: efield, gw_ri_rs, kick, kick_mag, &
+                                                            linearized, linearized_keyword, roks, &
+                                                            tda, tda_shift, uks
+      REAL(KIND=dp)                                      :: cutoff_radius_w0
+      TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, properties_sec, &
+                                                            rtp_sec, subsys_sec
 
       CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Full RT-BSE: refuse TDA and an open shell
+      !   2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
+      !   3. Refuse the first-peak shift for an open shell
+      !   4. Refuse CUTOFF_RADIUS_W0 with periodic images
+      !   5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
+
+      ! 1. Full RT-BSE: refuse TDA and an open shell
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
       linearized = .FALSE.
+      tda = .FALSE.
       IF (run_type == real_time_propagation) THEN
          dft_sec => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=iforce_eval)
          rtp_sec => section_vals_get_subs_vals(dft_sec, "REAL_TIME_PROPAGATION")
@@ -270,18 +289,30 @@ CONTAINS
          CALL section_vals_val_get(rtp_sec, "RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
          CALL section_vals_val_get(rtp_sec, "RTBSE%LINEARIZED_BSE_PROPAGATION", l_val=linearized_keyword)
          linearized = rtp_method == rtp_method_bse .AND. linearized_keyword
+         ! the full RT-BSE propagator has no Tamm-Dancoff branch
+         CALL section_vals_val_get(rtp_sec, "RTBSE%TDA", l_val=tda)
+         IF (rtp_method == rtp_method_bse .AND. tda .AND. .NOT. linearized_keyword) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA requires "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
+                          "propagates without the Tamm-Dancoff approximation")
+         END IF
+         ! the full RT-BSE propagator is tested for closed shells only
+         CALL section_vals_val_get(dft_sec, "UKS", l_val=uks)
+         CALL section_vals_val_get(dft_sec, "ROKS", l_val=roks)
+         IF (rtp_method == rtp_method_bse .AND. (uks .OR. roks) .AND. .NOT. linearized_keyword) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "DFT%UKS and DFT%ROKS require "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
+                          "is tested for closed shells only")
+         END IF
       END IF
       IF (.NOT. linearized) THEN
          CALL timestop(handle)
          RETURN
       END IF
 
-      CALL section_vals_val_get(rtp_sec, "MAT_EXP", i_val=mat_exp)
-      IF (mat_exp == do_exact) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "Linearized RT-BSE does not support MAT_EXP EXACT: "// &
-                       "set DFT%REAL_TIME_PROPAGATION%MAT_EXP to any other value")
-      END IF
+      ! 2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
       efield_sec => section_vals_get_subs_vals(dft_sec, "EFIELD")
       CALL section_vals_get(efield_sec, explicit=efield)
       IF (efield) THEN
@@ -303,6 +334,39 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "Linearized RT-BSE propagates from the electric delta kick only: set "// &
                        "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE T and APPLY_DELTA_PULSE_MAG F")
+      END IF
+      ! 3. Refuse the first-peak shift for an open shell
+      ! the shift takes its gap from one minimum and maximum over both spins
+      CALL section_vals_val_get(rtp_sec, "RTBSE%TDA_SHIFT_TO_FIRST_PEAK", l_val=tda_shift)
+      IF (tda .AND. tda_shift .AND. (uks .OR. roks)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK is not implemented for an "// &
+                       "open-shell (UKS or ROKS) run, whose first-peak gap would mix the spin channels: set it to F")
+      END IF
+      ! 4. Refuse CUTOFF_RADIUS_W0 with periodic images
+      ! the W0 cut measures distances between grid-block centroids, which exist only without periodic images
+      CALL section_vals_val_get(rtp_sec, "RTBSE%CUTOFF_RADIUS_W0", r_val=cutoff_radius_w0)
+      CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL_RI", i_val=kernel_ri)
+      properties_sec => section_vals_get_subs_vals3(force_env_sections, "PROPERTIES", i_rep_section=iforce_eval)
+      CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%RI_RS%_SECTION_PARAMETERS_", l_val=gw_ri_rs)
+      subsys_sec => section_vals_get_subs_vals3(force_env_sections, "SUBSYS", i_rep_section=iforce_eval)
+      CALL section_vals_val_get(subsys_sec, "CELL%PERIODIC", i_val=periodic)
+      IF (cutoff_radius_w0 > 0.0_dp .AND. periodic /= use_perd_none .AND. &
+          (kernel_ri == rtp_bse_kernel_ri_rs .OR. (kernel_ri == rtp_bse_kernel_ri_default .AND. gw_ri_rs))) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 requires a non-periodic cell: set "// &
+                       "&CELL PERIODIC NONE, or remove CUTOFF_RADIUS_W0 to propagate with the uncut W0")
+      END IF
+      ! 5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
+      ! without RI_RS the static COHSEX keeps no W(omega=0), which AO-RI reads for the GW reference, RI-RS always
+      CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%COHSEX%_SECTION_PARAMETERS_", i_val=cohsex)
+      CALL section_vals_val_get(rtp_sec, "RTBSE%RTBSE_HAMILTONIAN", i_val=rtbse_ham)
+      IF (cohsex /= cohsex_off .AND. .NOT. gw_ri_rs .AND. &
+          (rtbse_ham == rtp_bse_ham_gw .OR. kernel_ri == rtp_bse_kernel_ri_rs)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Linearized RT-BSE needs the screened interaction W(omega=0) from the GW of "// &
+                       "PROPERTIES%BANDSTRUCTURE%GW, which the static COHSEX of "// &
+                       "PROPERTIES%BANDSTRUCTURE%GW%COHSEX does not keep: remove the COHSEX section")
       END IF
 
       CALL timestop(handle)

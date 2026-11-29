@@ -3,13 +3,14 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA linRTBSE on the KS Hamiltonian: Liouvillian-diagnostic peaks + propagated alpha(0) in one job.
+! TDA linRTBSE on KS energies with the AO-RI kernel, whose SEX term is then the bare V (no W).
+! Pins the Liouvillian peaks, alpha(0) and the x dipole response after 60 steps of 2.5 as.
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 20
+    STEPS 60
     TEMPERATURE [K] 0.0
-    TIMESTEP [fs] 1e-3
+    TIMESTEP [fs] 2.5e-3
   &END MD
 &END MOTION
 
@@ -39,6 +40,8 @@
         DAMPING 5.0
       &END FT
       &PRINT
+        &MOMENTS ON
+        &END MOMENTS
         &RESTART OFF
         &END RESTART
       &END PRINT

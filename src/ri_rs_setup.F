@@ -36,7 +36,8 @@ MODULE ri_rs_setup
                                               gw_3c_ws_create,&
                                               gw_3c_ws_release,&
                                               gw_3c_ws_type
-   USE input_section_types,             ONLY: section_vals_type
+   USE input_section_types,             ONLY: section_vals_type,&
+                                              section_vals_val_get
    USE kinds,                           ONLY: dp,&
                                               max_line_length
    USE machine,                         ONLY: m_flush,&
@@ -83,13 +84,18 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ensure_ri_rs_representation'
 
       INTEGER                                            :: handle
-      REAL(KIND=dp)                                      :: build_start
+      REAL(KIND=dp)                                      :: build_start, cutoff_radius_w0
+      TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
       IF (.NOT. bs_env%ri_rs%grid_built) THEN
          build_start = m_walltime()
+         NULLIFY (input)
          CALL get_qs_env(qs_env, atomic_kind_set=bs_env%ri_rs%atomic_kind_set, &
-                         cell=bs_env%ri_rs%cell, particle_set=bs_env%ri_rs%particle_set)
+                         cell=bs_env%ri_rs%cell, particle_set=bs_env%ri_rs%particle_set, input=input)
+         ! the RT-BSE W0 cut needs the grid-block centroids, which atomic_basis_at_grid_point builds
+         CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0", &
+                                   r_val=cutoff_radius_w0)
          ! AO/RI support radii determine which atoms and grid points enter each local fit.
          IF (.NOT. ALLOCATED(bs_env%ri_rs%radius_ao_per_atom)) THEN
             CALL precompute_ri_rs_radii(bs_env%ri_rs, bs_env%basis_set_AO, bs_env%basis_set_RI, &
@@ -101,7 +107,8 @@ CONTAINS
          CALL atomic_basis_at_grid_point(bs_env%ri_rs, bs_env%basis_set_AO, &
                                          bs_env%mat_ao_ao%matrix, bs_env%para_env, bs_env%eps_filter, &
                                          bs_env%dbcsr_msg_elem_limit, bs_env%unit_nr, &
-                                         periodic_images=bs_env%do_periodic)
+                                         periodic_images=bs_env%do_periodic, &
+                                         cutoff_radius_w0=cutoff_radius_w0)
          CALL print_matrix_occupation(bs_env%ri_rs%mat_phi_mu_l, 'ϕ_μ(r_l)', &
                                       bs_env%para_env, bs_env%unit_nr, bs_env%dbcsr_msg_elem_limit)
          ! Fit Z_lP using the integration domains and RI basis described in compute_Z_lP below.

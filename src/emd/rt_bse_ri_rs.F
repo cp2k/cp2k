@@ -16,7 +16,7 @@
 !>          Hartree:  n_l = sum_µν φ_lµ Δρ_µν φ_lν ;
 !>                    v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (applied factorized, stage 2) ;
 !>                    V^H_µν = sum_l φ_lµ v_l φ_lν      (diagonal-only, no grid×grid)
-!>        Independent of which GW variant produced bs_env%fm_W_MIC_freq_zero.
+!>        Independent of which GW variant produced rtbse_env%bs_env%fm_W_MIC_freq_zero.
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
 MODULE rt_bse_ri_rs
@@ -32,7 +32,8 @@ MODULE rt_bse_ri_rs
         dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
         dbcsr_multiply, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_contrib,                ONLY: dbcsr_frobenius_norm,&
-                                              dbcsr_get_diag
+                                              dbcsr_get_diag,&
+                                              dbcsr_scale_by_vector
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -44,13 +45,13 @@ MODULE rt_bse_ri_rs
    USE machine,                         ONLY: m_walltime
    USE message_passing,                 ONLY: mp_para_env_type
    USE physcon,                         ONLY: angstrom
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_matrices,                  ONLY: build_ri_rs_bare_aux_interaction,&
                                               release_dbcsr_topology_and_matrices,&
                                               reserve_blocks_within_radius,&
                                               setup_square_topology
    USE ri_rs_setup,                     ONLY: ensure_ri_rs_representation
+   USE rt_bse_types,                    ONLY: rtbse_env_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -59,14 +60,12 @@ MODULE rt_bse_ri_rs
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_ri_rs'
 
-   PUBLIC :: rt_bse_ri_rs_ensure_V_grid, &
+   PUBLIC :: rt_bse_ri_rs_ensure_V_aux, &
              rt_bse_ri_rs_ensure_W0_grid, &
-             compute_sigma_ri_rs, &
              compute_sigma_ri_rs_complex, &
              compute_hartree_ri_rs, &
              compute_hartree_ri_rs_complex, &
-             compute_hartree_ri_rs_from_diag, &
-             hartree_potential_from_diag_ri_rs
+             compute_hartree_ri_rs_from_diag_complex
 
 CONTAINS
 
@@ -76,62 +75,64 @@ CONTAINS
 !>        never materialized -- the Hartree stage applies it factorized:
 !>          v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'
 !>        Needed by RT-BSE RI-RS Hartree.
-!> \param bs_env ...
-!> \param qs_env ...
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
+!> \param qs_env Quickstep environment, for the RI-RS grid and the RI 2c integrals
 ! **************************************************************************************************
-   SUBROUTINE rt_bse_ri_rs_ensure_V_grid(bs_env, qs_env)
+   SUBROUTINE rt_bse_ri_rs_ensure_V_aux(rtbse_env, qs_env)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_bse_ri_rs_ensure_V_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_bse_ri_rs_ensure_V_aux'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: t1
 
       CALL timeset(routineN, handle)
 
-      IF (bs_env%ri_rs%V_grid_built) THEN
+      IF (rtbse_env%V_aux_built) THEN
          CALL timestop(handle)
          RETURN
       END IF
 
-      CALL ensure_ri_rs_representation(qs_env, bs_env)
+      CALL ensure_ri_rs_representation(qs_env, rtbse_env%bs_env)
       t1 = m_walltime()
 
       ! Store the M^-1-sandwiched RI-basis Coulomb M^-1(k=0) V^tr M^-1(k=0), in the AUTO_RI basis
       ! if AUTO_RI is active; the grid kernel Z V Z^T is applied factorized.
-      CALL build_ri_rs_bare_aux_interaction(qs_env, bs_env%fm_Minv_Gamma, bs_env%trunc_coulomb, &
-                                            bs_env%auto_ri, bs_env%ri_rs%mat_Z_lP, &
-                                            bs_env%ri_rs%mat_V_aux_rtbse)
+      CALL build_ri_rs_bare_aux_interaction(qs_env, rtbse_env%bs_env%fm_Minv_Gamma, &
+                                            rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
+                                            rtbse_env%bs_env%ri_rs%mat_Z_lP, rtbse_env%mat_V_aux)
 
-      bs_env%ri_rs%V_grid_built = .TRUE.
+      rtbse_env%V_aux_built = .TRUE.
 
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T57,A,F7.1,A)') &
-            'Precomputed RT-BSE RI-RS V_aux kernel,', ' Execution time', &
+      IF (rtbse_env%bs_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T57,A,F7.1,A)') &
+            ' RTBSE| Precomputed RT-BSE RI-RS V_aux kernel,', ' Execution time', &
             m_walltime() - t1, ' s'
-         WRITE (bs_env%unit_nr, '(A)') ' '
+         WRITE (rtbse_env%bs_env%unit_nr, '(A)') ' '
       END IF
 
       CALL timestop(handle)
 
-   END SUBROUTINE rt_bse_ri_rs_ensure_V_grid
+   END SUBROUTINE rt_bse_ri_rs_ensure_V_aux
 
 ! **************************************************************************************************
 !> \brief Build W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q (statically screened W on the grid).
-!>        Needed by RT-BSE RI-RS SEX/COH. Reuses bs_env%fm_W_MIC_freq_zero which must already
-!>        contain M^-1 W^c(ω=0) M^-1 (built by either GW path under the BSE rtp_method gate).
+!>        Needed by RT-BSE RI-RS SEX. Reuses rtbse_env%bs_env%fm_W_MIC_freq_zero, which must
+!>        already hold M^-1 W^c(ω=0) M^-1, kept for an RT-BSE run by the GW variants of
+!>        PROPERTIES%BANDSTRUCTURE%GW that build it; the static COHSEX does not, and the caller
+!>        initialize_sex_selfenergy refuses a run without it.
 !>        W^0 enters only through the Hadamard ρ^grid ∘ W^0 -- its elements are needed, so it is
 !>        the one persistent grid×grid object of the kernel layer.
 !>        RTBSE%CUTOFF_RADIUS_W0 > 0 keeps only block pairs whose grid centroids lie within that
 !>        radius; the per-step ρ^grid inherits the pattern, so both grid×grid objects shrink.
-!> \param bs_env ...
-!> \param qs_env ...
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
+!> \param qs_env Quickstep environment, for the RI-RS grid and the RI 2c integrals
 ! **************************************************************************************************
-   SUBROUTINE rt_bse_ri_rs_ensure_W0_grid(bs_env, qs_env)
+   SUBROUTINE rt_bse_ri_rs_ensure_W0_grid(rtbse_env, qs_env)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rt_bse_ri_rs_ensure_W0_grid'
@@ -145,86 +146,90 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      IF (bs_env%ri_rs%W0_grid_built) THEN
+      ! Steps:
+      !   1. RI-RS representation and the grid×grid topology
+      !   2. Bare interaction V^aux in the RI basis
+      !   3. W^aux = W^c(ω=0) + V^aux
+      !   4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
+      !   5. Print the occupancy and Frobenius norm of W^0, the radius when cut, and the build summary
+      !   6. Release the temporaries
+
+      IF (rtbse_env%W0_grid_built) THEN
          CALL timestop(handle)
          RETURN
       END IF
 
-      ! W(w=0) is built by the GW step only under its RTBSE rtp_method gate; reaching this consumer
-      ! without it means gate and consumer disagree. Abort rather than read a never-created cp_fm.
-      IF (.NOT. ASSOCIATED(bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RT-BSE RI-RS kernel needs the screened interaction W(w=0), which the GW "// &
-                       "step did not build. Select the RT-BSE propagator with '&RTBSE' or "// &
-                       "'&RTBSE RTBSE', not '&RTBSE TDDFT'.")
-      END IF
-
-      CALL ensure_ri_rs_representation(qs_env, bs_env)
+      ! 1. RI-RS representation and the grid×grid topology
+      CALL ensure_ri_rs_representation(qs_env, rtbse_env%bs_env)
       t1 = m_walltime()
 
-      CALL setup_square_topology(bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, blk_grid, &
-                                 dist_col_grid)
+      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
+                                 blk_grid, dist_col_grid)
 
+      ! 2. Bare interaction V^aux in the RI basis
       ! M^-1(k=0) V^tr M^-1(k=0), in the AUTO_RI basis if AUTO_RI is active
-      CALL build_ri_rs_bare_aux_interaction(qs_env, bs_env%fm_Minv_Gamma, bs_env%trunc_coulomb, &
-                                            bs_env%auto_ri, bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
+      CALL build_ri_rs_bare_aux_interaction(qs_env, rtbse_env%bs_env%fm_Minv_Gamma, &
+                                            rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
+                                            rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
 
+      ! 3. W^aux = W^c(ω=0) + V^aux
       CALL dbcsr_create(matrix_W_aux, name="W_aux_rtbse", template=matrix_V_aux)
-      CALL copy_fm_to_dbcsr(bs_env%fm_W_MIC_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
+      CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
       CALL dbcsr_add(matrix_W_aux, matrix_V_aux, 1.0_dp, 1.0_dp)
 
-      CALL dbcsr_create(bs_env%ri_rs%mat_W0_grid_rtbse, "W0_grid_rtbse", dist_grid_grid, &
+      ! 4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
+      CALL dbcsr_create(rtbse_env%mat_W0_grid, "W0_grid_rtbse", dist_grid_grid, &
                         dbcsr_type_no_symmetry, blk_grid, blk_grid)
 
       ! CUTOFF_RADIUS_W0: pre-seed only the in-radius block pairs, then let retain_sparsity confine
-      ! the contraction to them. Gate on the value, never on ALLOCATED alone -- .AND. does not
-      ! short-circuit in Fortran.
-      use_cutoff_w0 = bs_env%ri_rs%cutoff_radius_w0 > 0.0_dp
-
-      ! chunk_centroids is built only by the non-periodic RI-RS GW driver, so on a periodic cell
-      ! the cut would silently fall through to the exact path while the log reports it as active.
-      IF (use_cutoff_w0 .AND. .NOT. ALLOCATED(bs_env%ri_rs%chunk_centroids)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RTBSE%CUTOFF_RADIUS_W0 needs the per-grid-block centroids, which only the "// &
-                       "non-periodic RI-RS GW driver builds; this cell is periodic. Use '&CELL "// &
-                       "PERIODIC NONE', or drop CUTOFF_RADIUS_W0 to propagate with the exact W0.")
-      END IF
+      ! the contraction to them. Gate on the value: the GW's own grid cutoff builds the centroids too.
+      use_cutoff_w0 = rtbse_env%cutoff_radius_w0 > 0.0_dp
 
       IF (use_cutoff_w0) THEN
-         CALL reserve_blocks_within_radius(bs_env%ri_rs%mat_W0_grid_rtbse, &
-                                           bs_env%ri_rs%chunk_centroids, &
-                                           bs_env%ri_rs%cutoff_radius_w0)
-         ! TODO: eps_filter is INERT here -- DBCSR skips multrec_filtering whenever
-         ! keep_sparsity is set (dbcsr_mm_multrec.F: "IF (use_eps .AND. .NOT. keep_sparsity)").
-         ! So a radius wider than the cell equals the uncut build only while eps_filter prunes
-         ! nothing on W0, which holds for every system measured so far but is not guaranteed.
-         CALL dbcsr_contract_ABA("N", "T", bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
-                                 bs_env%ri_rs%mat_W0_grid_rtbse, bs_env%eps_filter, &
+         ! the input check refuses the cut for a periodic cell, and the RI-RS setup builds the centroids otherwise
+         IF (.NOT. ALLOCATED(rtbse_env%bs_env%ri_rs%chunk_centroids)) THEN
+            CPABORT("CUTOFF_RADIUS_W0 needs a non-periodic cell")
+         END IF
+         CALL reserve_blocks_within_radius(rtbse_env%mat_W0_grid, &
+                                           rtbse_env%bs_env%ri_rs%chunk_centroids, &
+                                           rtbse_env%cutoff_radius_w0)
+         ! under retain_sparsity DBCSR does not filter the second multiply (dbcsr_mm_multrec.F),
+         ! so a radius wider than the cell equals the uncut build only while eps_filter prunes nothing on W0
+         CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
+                                 rtbse_env%mat_W0_grid, rtbse_env%bs_env%eps_filter, &
                                  retain_sparsity=.TRUE.)
       ELSE
-         CALL dbcsr_contract_ABA("N", "T", bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
-                                 bs_env%ri_rs%mat_W0_grid_rtbse, bs_env%eps_filter)
+         CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_W_aux, &
+                                 rtbse_env%mat_W0_grid, rtbse_env%bs_env%eps_filter)
       END IF
 
-      bs_env%ri_rs%W0_grid_built = .TRUE.
+      rtbse_env%W0_grid_built = .TRUE.
 
+      ! 5. Print the occupancy and Frobenius norm of W^0, the radius when cut, and the build summary
       ! Occupancy is a storage statistic with no magnitude, so pair it with the retained Frobenius
-      ! weight -- the two together are the x-axis of a CUTOFF_RADIUS_W0 convergence scan. Both
-      ! reduce over all ranks; occupancy saturates at 1.000 and says nothing about magnitude.
-      occ_w0 = dbcsr_get_occupation(bs_env%ri_rs%mat_W0_grid_rtbse)
-      fnorm_w0 = dbcsr_frobenius_norm(bs_env%ri_rs%mat_W0_grid_rtbse)
-
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T67,F14.4)') &
-            'W0CUT| Cutoff radius, negative = off [angstrom]', bs_env%ri_rs%cutoff_radius_w0*angstrom
-         WRITE (bs_env%unit_nr, '(T2,A,T67,F14.6)') 'W0CUT| Retained block fraction', occ_w0
-         WRITE (bs_env%unit_nr, '(T2,A,T59,ES22.8)') 'W0CUT| Retained Frobenius norm', fnorm_w0
-         WRITE (bs_env%unit_nr, '(T2,A,T57,A,F7.1,A)') &
-            'Precomputed RT-BSE RI-RS W0_grid kernel,', ' Execution time', &
-            m_walltime() - t1, ' s'
-         WRITE (bs_env%unit_nr, '(A)') ' '
+      ! weight: the two, printed uncut as the reference, are the x-axis of a CUTOFF_RADIUS_W0
+      ! convergence scan. Both reduce over all ranks.
+      occ_w0 = dbcsr_get_occupation(rtbse_env%mat_W0_grid)
+      fnorm_w0 = dbcsr_frobenius_norm(rtbse_env%mat_W0_grid)
+      IF (rtbse_env%bs_env%unit_nr > 0) THEN
+         IF (use_cutoff_w0) THEN
+            WRITE (rtbse_env%bs_env%unit_nr, '(A,T67,F14.4)') &
+               ' RTBSE| W0 cutoff radius [angstrom]', rtbse_env%cutoff_radius_w0*angstrom
+         END IF
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T67,F14.6)') &
+            ' RTBSE| W0 retained block fraction', occ_w0
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T59,ES22.8)') &
+            ' RTBSE| W0 retained Frobenius norm', fnorm_w0
       END IF
 
+      IF (rtbse_env%bs_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T57,A,F7.1,A)') &
+            ' RTBSE| Precomputed RT-BSE RI-RS W0_grid kernel,', ' Execution time', &
+            m_walltime() - t1, ' s'
+         WRITE (rtbse_env%bs_env%unit_nr, '(A)') ' '
+      END IF
+
+      ! 6. Release the temporaries
       CALL release_dbcsr_topology_and_matrices(dist=dist_grid_grid, mapped_dist=dist_col_grid, &
                                                m1=matrix_V_aux, m2=matrix_W_aux)
 
@@ -237,18 +242,18 @@ CONTAINS
 !>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no
 !>        factorized application exists (unlike the Hartree V_ll'). Real input, real output;
-!>        used for COH (input S^-1) and the init reference (ρ^0); dynamic Δρ goes through the
-!>        complex variant. Mirrors the AO-RI get_sigma(rtbse_env, sigma_fm, prefactor, rho_fm) API.
-!> \param bs_env ...
+!>        the Re/Im worker of compute_sigma_ri_rs_complex, its only caller.
+!>        Mirrors the AO-RI get_sigma(rtbse_env, sigma_fm, prefactor, rho_fm) API.
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param sigma_AO_fm result, AO x AO
 !> \param prefactor scaling applied to the final result
 !> \param rho_AO_fm input density-like matrix, AO x AO
-!> \param grid_diag_accum ...
+!> \param grid_diag_accum optional: accumulate diag(ρ^grid) = n_l (bare; for the Hartree reuse)
 ! **************************************************************************************************
-   SUBROUTINE compute_sigma_ri_rs(bs_env, sigma_AO_fm, prefactor, rho_AO_fm, &
+   SUBROUTINE compute_sigma_ri_rs(rtbse_env, sigma_AO_fm, prefactor, rho_AO_fm, &
                                   grid_diag_accum)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type), INTENT(INOUT)                    :: sigma_AO_fm
       REAL(KIND=dp), INTENT(IN)                          :: prefactor
       TYPE(cp_fm_type), INTENT(IN)                       :: rho_AO_fm
@@ -265,20 +270,34 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(bs_env%ri_rs%W0_grid_built)
+      ! Steps:
+      !   1. Δρ as an AO DBCSR matrix, filtered by EPS_FILTER_RHO
+      !   2. Project Δρ onto the grid, on the block pattern of W^0
+      !   3. Harvest the grid density n_l for the Hartree
+      !   4. Multiply element-wise by W^0
+      !   5. Project back to the AO basis and scale by the prefactor
+      !   6. Release the temporaries
 
+      ! rt_bse_ri_rs_ensure_W0_grid builds W^0 during initialization, before any SEX call
+      IF (.NOT. rtbse_env%W0_grid_built) THEN
+         CPABORT("RI-RS screened exchange needs the W0 kernel built at init")
+      END IF
+
+      ! 1. Δρ as an AO DBCSR matrix, filtered by EPS_FILTER_RHO
       ! Only the AO×AO topology is built here; ρ^grid takes its grid×grid one from W^0's template.
-      CALL setup_square_topology(bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
+      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
+                                 dist_row_ao)
 
       CALL dbcsr_create(matrix_rho_AO, "rho_AO_ri_rs", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
       CALL copy_fm_to_dbcsr(rho_AO_fm, matrix_rho_AO, keep_sparsity=.FALSE.)
 
       ! The projection below is shared with the Hartree, so this cuts SEX and Hartree alike.
-      IF (bs_env%ri_rs%eps_filter_rho >= 0.0_dp) THEN
-         CALL dbcsr_filter(matrix_rho_AO, bs_env%ri_rs%eps_filter_rho)
+      IF (rtbse_env%eps_filter_rho >= 0.0_dp) THEN
+         CALL dbcsr_filter(matrix_rho_AO, rtbse_env%eps_filter_rho)
       END IF
 
+      ! 2. Project Δρ onto the grid, on the block pattern of W^0
       ! ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν   (the SEX-intrinsic grid×grid transient),
       ! built directly into W^0's block pattern. Exact: the Hadamard below zeroes every block
       ! without a W^0 partner anyway, so restricting the multiply drops only computed zeros.
@@ -286,40 +305,43 @@ CONTAINS
       ! self-adjointness (L non-Hermitian); W^0's pattern is symmetric and Δρ-independent.
       ! TODO: seeds the pattern by copying W0's values and discarding them every RK4 substep --
       ! unquantified overhead, paid even when no cut is set. Cache the zeroed pattern instead.
-      CALL dbcsr_create(matrix_rho_grid, template=bs_env%ri_rs%mat_W0_grid_rtbse)
-      CALL dbcsr_copy(matrix_rho_grid, bs_env%ri_rs%mat_W0_grid_rtbse)
+      CALL dbcsr_create(matrix_rho_grid, template=rtbse_env%mat_W0_grid)
+      CALL dbcsr_copy(matrix_rho_grid, rtbse_env%mat_W0_grid)
       CALL dbcsr_set(matrix_rho_grid, 0.0_dp)
-      CALL dbcsr_contract_ABA("N", "T", bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
+      CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
                               matrix_rho_grid, 0.0_dp, retain_sparsity=.TRUE.)
 
+      ! 3. Harvest the grid density n_l for the Hartree
       ! Harvest n_l = diag(ρ^grid) BEFORE the in-place Hadamard destroys it; the Hartree reuses it
-      ! (compute_hartree_ri_rs_from_diag) instead of rebuilding φρφ^T. Bare accumulate (caller
-      ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and spin_degeneracy is
-      ! applied to the V_H OUTPUT (post-filter, bit-identical) -- never to the diagonal, which would
-      ! shift the stage-3 eps_filter cut (coarse-filter sensitivity).
+      ! (compute_hartree_ri_rs_from_diag_complex) instead of rebuilding φρφ^T. Bare accumulate (caller
+      ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and the consumer
+      ! applies spin_degeneracy to the V_H output, as on the AO-RI path.
       IF (PRESENT(grid_diag_accum)) THEN
          n_grid = SIZE(grid_diag_accum)
          ALLOCATE (diag_local(n_grid))
          diag_local = 0.0_dp
          CALL dbcsr_get_diag(matrix_rho_grid, diag_local)
-         CALL bs_env%para_env%sum(diag_local)
+         CALL rtbse_env%bs_env%para_env%sum(diag_local)
          grid_diag_accum(:) = grid_diag_accum(:) + diag_local(:)
          DEALLOCATE (diag_local)
       END IF
 
+      ! 4. Multiply element-wise by W^0
       ! ρ^grid_ll' <- ρ^grid_ll' * W^0_ll'   (in place; blocks without a W^0 partner zeroed)
-      CALL hadamard_product_inplace(matrix_rho_grid, bs_env%ri_rs%mat_W0_grid_rtbse, &
+      CALL hadamard_product_inplace(matrix_rho_grid, rtbse_env%mat_W0_grid, &
                                     1.0_dp)
 
+      ! 5. Project back to the AO basis and scale by the prefactor
       ! Σ_µν = sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
       CALL dbcsr_create(matrix_Sigma_AO, template=matrix_rho_AO)
-      ! Unfiltered for self-adjointness (see the forward projection above; PERF note there).
-      CALL dbcsr_contract_ABA("T", "N", bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
+      ! Unfiltered for self-adjointness, as the forward projection above.
+      CALL dbcsr_contract_ABA("T", "N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
                               matrix_Sigma_AO, 0.0_dp)
 
       CALL dbcsr_scale(matrix_Sigma_AO, prefactor)
       CALL copy_dbcsr_to_fm(matrix_Sigma_AO, sigma_AO_fm)
 
+      ! 6. Release the temporaries
       CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
                                                m1=matrix_rho_AO, m2=matrix_Sigma_AO)
       CALL release_dbcsr_topology_and_matrices(m1=matrix_rho_grid)
@@ -330,19 +352,19 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Complex-input AO SEX via Re/Im split: the kernel is real, so complex linearity holds as
-!>        Σ[Δρ] = Σ[Re Δρ] + i Σ[Im Δρ].  Required for non-Hermitian Δρ inputs
-!>        (TDA OV-only / ABBA OV+VO).
-!> \param bs_env ...
+!>        Σ[Δρ] = Σ[Re Δρ] + i Σ[Im Δρ].  Required for any Δρ with an imaginary part,
+!>        Hermitian (ABBA OV+VO) or not (TDA OV-only).
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param sigma_AO_cfm result, AO x AO (complex)
 !> \param prefactor scaling applied to the final result
 !> \param rho_AO_cfm input AO x AO complex matrix
 !> \param grid_diag_re_accum optional: accumulate diag(φ.Re(ρ).φ^T) (bare; for the Hartree reuse)
 !> \param grid_diag_im_accum optional: accumulate diag(φ.Im(ρ).φ^T) (bare; for the Hartree reuse)
 ! **************************************************************************************************
-   SUBROUTINE compute_sigma_ri_rs_complex(bs_env, sigma_AO_cfm, prefactor, rho_AO_cfm, &
+   SUBROUTINE compute_sigma_ri_rs_complex(rtbse_env, sigma_AO_cfm, prefactor, rho_AO_cfm, &
                                           grid_diag_re_accum, grid_diag_im_accum)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: sigma_AO_cfm
       REAL(KIND=dp), INTENT(IN)                          :: prefactor
       TYPE(cp_cfm_type), INTENT(IN)                      :: rho_AO_cfm
@@ -357,18 +379,18 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CALL cp_fm_create(fm_rho, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_fm_create(fm_sigma, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(cfm_real_part, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(fm_rho, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(fm_sigma, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_cfm_create(cfm_real_part, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
       ! Re/Im each harvest into their own accumulator; absent optionals propagate as absent.
       CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargetr=fm_rho)
-      CALL compute_sigma_ri_rs(bs_env, fm_sigma, prefactor, fm_rho, &
+      CALL compute_sigma_ri_rs(rtbse_env, fm_sigma, prefactor, fm_rho, &
                                grid_diag_accum=grid_diag_re_accum)
       CALL cp_fm_to_cfm(msourcer=fm_sigma, mtarget=cfm_real_part)
 
       CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargeti=fm_rho)
-      CALL compute_sigma_ri_rs(bs_env, fm_sigma, prefactor, fm_rho, &
+      CALL compute_sigma_ri_rs(rtbse_env, fm_sigma, prefactor, fm_rho, &
                                grid_diag_accum=grid_diag_im_accum)
       CALL cp_fm_to_cfm(msourcei=fm_sigma, mtarget=sigma_AO_cfm)
 
@@ -389,13 +411,13 @@ CONTAINS
 !>          v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (factorized, stage 2) ;
 !>          V^H_µν = sum_l φ_lµ v_l φ_lν   (diagonal-only row-scale, stage 3)
 !>        Real input, real output; complex inputs go through compute_hartree_ri_rs_complex.
-!> \param bs_env ...
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param rho_AO_fm input AO x AO density matrix
 !> \param V_H_AO_fm output AO x AO Hartree potential
 ! **************************************************************************************************
-   SUBROUTINE compute_hartree_ri_rs(bs_env, rho_AO_fm, V_H_AO_fm)
+   SUBROUTINE compute_hartree_ri_rs(rtbse_env, rho_AO_fm, V_H_AO_fm)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type), INTENT(IN)                       :: rho_AO_fm
       TYPE(cp_fm_type), INTENT(INOUT)                    :: V_H_AO_fm
 
@@ -410,11 +432,15 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(bs_env%ri_rs%V_grid_built)
+      ! rt_bse_ri_rs_ensure_V_aux builds V^aux during initialization, before any Hartree call
+      IF (.NOT. rtbse_env%V_aux_built) THEN
+         CPABORT("RI-RS Hartree needs the V_aux kernel built at init")
+      END IF
 
-      CALL setup_square_topology(bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
-      CALL setup_square_topology(bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, blk_grid, &
-                                 dist_col_grid)
+      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
+                                 dist_row_ao)
+      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'ROW', dist_grid_grid, &
+                                 blk_grid, dist_col_grid)
 
       CALL dbcsr_create(matrix_rho_AO, "rho_AO_hartree", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
@@ -430,20 +456,20 @@ CONTAINS
                         dbcsr_type_no_symmetry, blk_grid, blk_grid)
       ! No eps_filter: a Δρ-dependent diagonal-block drop zeroes n_l inconsistently between OV
       ! pairs and breaks Hartree self-adjointness (L non-Hermitian).
-      ! PERF(rirs-selfadjoint): this full grid×grid is built only for its diagonal n_l; a
-      ! diagonal-only build would avoid it. NOT YET APPLIED, needs a perf test.
-      CALL dbcsr_contract_ABA("N", "T", bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
+      ! TODO: this full grid×grid is built only for its diagonal n_l; a diagonal-only build would
+      ! avoid it, once a performance test confirms the gain.
+      CALL dbcsr_contract_ABA("N", "T", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_AO, &
                               matrix_rho_grid, 0.0_dp)
       n_vec = 0.0_dp
       CALL dbcsr_get_diag(matrix_rho_grid, n_vec)
-      CALL bs_env%para_env%sum(n_vec)
+      CALL rtbse_env%bs_env%para_env%sum(n_vec)
       CALL release_dbcsr_topology_and_matrices(dist=dist_grid_grid, mapped_dist=dist_col_grid, &
                                                m1=matrix_rho_grid)
       CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
                                                m1=matrix_rho_AO)
 
       ! stages 2-3: factorized Coulomb v = Z V^aux Z^T n, then V^H = φ^T diag(v) φ.
-      CALL hartree_potential_from_diag_ri_rs(bs_env, n_vec, V_H_AO_fm)
+      CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_vec, V_H_AO_fm)
 
       DEALLOCATE (n_vec)
 
@@ -457,17 +483,17 @@ CONTAINS
 !>          V^H_µν = sum_l φ_lµ v_l φ_lν   (Φ_lν = v_l φ_lν rowscale, then V^H = φ^T Φ).
 !>        n_l is harvested as diag(φρφ^T) inside compute_sigma_ri_rs (the SEX grid kernel), so the
 !>        Hartree never rebuilds the grid×grid product. Real in/out.
-!> \param bs_env ...
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param n_vec grid density n_l (length n_grid, replicated)
 !> \param V_H_AO_fm output AO x AO Hartree potential
 ! **************************************************************************************************
-   SUBROUTINE hartree_potential_from_diag_ri_rs(bs_env, n_vec, V_H_AO_fm)
+   SUBROUTINE compute_hartree_ri_rs_from_diag_real(rtbse_env, n_vec, V_H_AO_fm)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       REAL(KIND=dp), INTENT(IN)                          :: n_vec(:)
       TYPE(cp_fm_type), INTENT(INOUT)                    :: V_H_AO_fm
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'hartree_potential_from_diag_ri_rs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_from_diag_real'
 
       INTEGER                                            :: handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_ao, dist_row_ao
@@ -477,31 +503,37 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(bs_env%ri_rs%V_grid_built)
+      ! rt_bse_ri_rs_ensure_V_aux builds V^aux during initialization, before any grid-density use
+      IF (.NOT. rtbse_env%V_aux_built) THEN
+         CPABORT("RI-RS Hartree needs the V_aux kernel built at init")
+      END IF
 
-      CALL setup_square_topology(bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, dist_row_ao)
+      CALL setup_square_topology(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, 'COL', dist_ao_ao, blk_ao, &
+                                 dist_row_ao)
       ALLOCATE (v_vec(SIZE(n_vec)))
 
       ! stage 2: v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'  (factorized; helper zeroes each output)
-      ALLOCATE (w_ri(bs_env%n_RI), u_ri(bs_env%n_RI))
+      ALLOCATE (w_ri(rtbse_env%bs_env%n_RI), u_ri(rtbse_env%bs_env%n_RI))
       ! w_Q = sum_l Z_lQ n_l
-      CALL dbcsr_matvec_replicated(bs_env%ri_rs%mat_Z_lP, n_vec, w_ri, bs_env%para_env, &
-                                   transposed=.TRUE.)
+      CALL matvec_replicated(rtbse_env%bs_env%ri_rs%mat_Z_lP, n_vec, w_ri, &
+                             rtbse_env%bs_env%para_env, transposed=.TRUE.)
       ! u_P = sum_Q V^aux_PQ w_Q
-      CALL dbcsr_matvec_replicated(bs_env%ri_rs%mat_V_aux_rtbse, w_ri, u_ri, bs_env%para_env)
+      CALL matvec_replicated(rtbse_env%mat_V_aux, w_ri, u_ri, rtbse_env%bs_env%para_env)
       ! v_l = sum_P Z_lP u_P
-      CALL dbcsr_matvec_replicated(bs_env%ri_rs%mat_Z_lP, u_ri, v_vec, bs_env%para_env)
+      CALL matvec_replicated(rtbse_env%bs_env%ri_rs%mat_Z_lP, u_ri, v_vec, &
+                             rtbse_env%bs_env%para_env)
       DEALLOCATE (w_ri, u_ri)
 
       ! stage 3: V^H_µν = sum_l φ_lµ v_l φ_lν  (Φ_lν = v_l φ_lν rowscale, then V^H = φ^T Φ)
-      CALL dbcsr_create(matrix_Phi, template=bs_env%ri_rs%mat_phi_mu_l)
-      CALL dbcsr_copy(matrix_Phi, bs_env%ri_rs%mat_phi_mu_l)
-      CALL dbcsr_scale_rows_replicated(matrix_Phi, v_vec)
+      CALL dbcsr_create(matrix_Phi, template=rtbse_env%bs_env%ri_rs%mat_phi_mu_l)
+      CALL dbcsr_copy(matrix_Phi, rtbse_env%bs_env%ri_rs%mat_phi_mu_l)
+      CALL dbcsr_scale_by_vector(matrix_Phi, v_vec, side='left')
 
       CALL dbcsr_create(matrix_V_H_AO, "V_H_AO_hartree", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
+      ! V^H_µν = sum_l φ_lµ Φ_lν
       ! No eps_filter: a Δρ-dependent block drop breaks Hartree kernel self-adjointness.
-      CALL dbcsr_multiply("T", "N", 1.0_dp, bs_env%ri_rs%mat_phi_mu_l, matrix_Phi, &
+      CALL dbcsr_multiply("T", "N", 1.0_dp, rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_Phi, &
                           0.0_dp, matrix_V_H_AO, filter_eps=0.0_dp)
       CALL dbcsr_release(matrix_Phi)
 
@@ -514,27 +546,27 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE hartree_potential_from_diag_ri_rs
+   END SUBROUTINE compute_hartree_ri_rs_from_diag_real
 
 ! **************************************************************************************************
 !> \brief Complex Hartree from precomputed grid diagonals: V^H = V^H[n_re] + i V^H[n_im], each via
-!>        hartree_potential_from_diag_ri_rs (stages 2-3 only). n_re/n_im are the spin-summed grid
+!>        compute_hartree_ri_rs_from_diag_real (stages 2-3 only). n_re/n_im are the spin-summed grid
 !>        densities harvested in the SEX kernel; this is the cross-spin / TDA complex consumer that
 !>        replaces compute_hartree_ri_rs_complex when SEX already built the grid. n_im optional: when
 !>        absent the result is purely real (matches the Re-only real-input Hartree).
-!> \param bs_env ...
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param n_re grid density Re part (length n_grid, replicated)
 !> \param V_H_AO_cfm output AO x AO complex Hartree potential
 !> \param n_im optional grid density Im part (length n_grid, replicated)
 ! **************************************************************************************************
-   SUBROUTINE compute_hartree_ri_rs_from_diag(bs_env, n_re, V_H_AO_cfm, n_im)
+   SUBROUTINE compute_hartree_ri_rs_from_diag_complex(rtbse_env, n_re, V_H_AO_cfm, n_im)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       REAL(KIND=dp), INTENT(IN)                          :: n_re(:)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: V_H_AO_cfm
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: n_im(:)
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_from_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_hartree_ri_rs_from_diag_complex'
 
       INTEGER                                            :: handle
       TYPE(cp_cfm_type)                                  :: cfm_real_part
@@ -542,13 +574,13 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CALL cp_fm_create(fm_v, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(fm_v, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
-      CALL hartree_potential_from_diag_ri_rs(bs_env, n_re, fm_v)
+      CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_re, fm_v)
       IF (PRESENT(n_im)) THEN
-         CALL cp_cfm_create(cfm_real_part, bs_env%fm_s_Gamma%matrix_struct)
+         CALL cp_cfm_create(cfm_real_part, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=cfm_real_part)
-         CALL hartree_potential_from_diag_ri_rs(bs_env, n_im, fm_v)
+         CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_im, fm_v)
          CALL cp_fm_to_cfm(msourcei=fm_v, mtarget=V_H_AO_cfm)
          CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), V_H_AO_cfm, &
                                    CMPLX(1.0_dp, 0.0_dp, kind=dp), cfm_real_part)
@@ -561,19 +593,20 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_hartree_ri_rs_from_diag
+   END SUBROUTINE compute_hartree_ri_rs_from_diag_complex
 
 ! **************************************************************************************************
-!> \brief Complex-input Hartree potential via RI-RS. Re/Im split: feed each part to the real
+!> \brief Complex-input Hartree potential via RI-RS, V^H[Δρ]_µν = V^H[Re Δρ]_µν + i V^H[Im Δρ]_µν
+!>        with Δρ = rho_AO_cfm and V^H = V_H_AO_cfm. Re/Im split: feed each part to the real
 !>        compute_hartree_ri_rs and reassemble. Real-input Hartree on a non-Hermitian input
 !>        would silently drop Im and break Hermitian conjugacy of OV+VO contributions in TDA.
-!> \param bs_env ...
+!> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param rho_AO_cfm input AO x AO complex density-like matrix
 !> \param V_H_AO_cfm output AO x AO complex Hartree potential
 ! **************************************************************************************************
-   SUBROUTINE compute_hartree_ri_rs_complex(bs_env, rho_AO_cfm, V_H_AO_cfm)
+   SUBROUTINE compute_hartree_ri_rs_complex(rtbse_env, rho_AO_cfm, V_H_AO_cfm)
 
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), INTENT(IN)                      :: rho_AO_cfm
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: V_H_AO_cfm
 
@@ -585,16 +618,16 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      CALL cp_fm_create(fm_rho, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_fm_create(fm_v, bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_create(cfm_real_part, bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(fm_rho, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_fm_create(fm_v, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
+      CALL cp_cfm_create(cfm_real_part, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
       CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargetr=fm_rho)
-      CALL compute_hartree_ri_rs(bs_env, fm_rho, fm_v)
+      CALL compute_hartree_ri_rs(rtbse_env, fm_rho, fm_v)
       CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=cfm_real_part)
 
       CALL cp_cfm_to_fm(msource=rho_AO_cfm, mtargeti=fm_rho)
-      CALL compute_hartree_ri_rs(bs_env, fm_rho, fm_v)
+      CALL compute_hartree_ri_rs(rtbse_env, fm_rho, fm_v)
       CALL cp_fm_to_cfm(msourcei=fm_v, mtarget=V_H_AO_cfm)
 
       CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), V_H_AO_cfm, &
@@ -609,57 +642,16 @@ CONTAINS
    END SUBROUTINE compute_hartree_ri_rs_complex
 
 ! **************************************************************************************************
-!> \brief Scale each row of a dbcsr matrix by a replicated full-length vector:
-!>        block(ir,ic) <- vec(global_row(ir)) * block(ir,ic). Value mutation only.
-!> \param matrix ...
-!> \param vec full-length replicated row-scaling vector
-! **************************************************************************************************
-   SUBROUTINE dbcsr_scale_rows_replicated(matrix, vec)
-
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      REAL(KIND=dp), INTENT(IN)                          :: vec(:)
-
-      INTEGER                                            :: col_blk, ic, ir, nblkrows_total, &
-                                                            row_blk, row_off
-      INTEGER, ALLOCATABLE                               :: row_offset(:)
-      INTEGER, DIMENSION(:), POINTER                     :: row_blk_size
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blk
-      TYPE(dbcsr_iterator_type)                          :: iter
-
-      CALL dbcsr_get_info(matrix, nblkrows_total=nblkrows_total, row_blk_size=row_blk_size)
-      ALLOCATE (row_offset(nblkrows_total + 1))
-      row_offset(1) = 0
-      DO ir = 1, nblkrows_total
-         row_offset(ir + 1) = row_offset(ir) + row_blk_size(ir)
-      END DO
-
-      CALL dbcsr_iterator_start(iter, matrix)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, row_blk, col_blk, blk)
-         row_off = row_offset(row_blk)
-         DO ic = 1, SIZE(blk, 2)
-            DO ir = 1, SIZE(blk, 1)
-               blk(ir, ic) = vec(row_off + ir)*blk(ir, ic)
-            END DO
-         END DO
-      END DO
-      CALL dbcsr_iterator_stop(iter)
-
-      DEALLOCATE (row_offset)
-
-   END SUBROUTINE dbcsr_scale_rows_replicated
-
-! **************************************************************************************************
 !> \brief Replicated matvec: vec_out = matrix * vec_in (or matrix^T * vec_in if transposed) for a
 !>        possibly rectangular distributed dbcsr matrix and replicated full-length vectors.
 !>        Iterates over local blocks and reduces.
 !> \param matrix distributed dbcsr matrix (may be rectangular)
 !> \param vec_in full input vector, replicated on all ranks (column length, or row length if transposed)
 !> \param vec_out full output vector, replicated on all ranks (zeroed on entry; sum-reduced on exit)
-!> \param para_env ...
+!> \param para_env parallel environment of matrix, over which vec_out is sum-reduced
 !> \param transposed if .TRUE. compute vec_out = matrix^T * vec_in
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_matvec_replicated(matrix, vec_in, vec_out, para_env, transposed)
+   SUBROUTINE matvec_replicated(matrix, vec_in, vec_out, para_env, transposed)
 
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
       REAL(KIND=dp), INTENT(IN)                          :: vec_in(:)
@@ -667,7 +659,9 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: transposed
 
-      INTEGER                                            :: col_blk, col_off, ic, ir, &
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'matvec_replicated'
+
+      INTEGER                                            :: col_blk, col_off, handle, i_col, i_row, &
                                                             nblkcols_total, nblkrows_total, &
                                                             row_blk, row_off
       INTEGER, ALLOCATABLE                               :: col_offset(:), row_offset(:)
@@ -676,6 +670,14 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(dbcsr_iterator_type)                          :: iter
 
+      CALL timeset(routineN, handle)
+
+      ! Steps:
+      !   1. Block offsets into the replicated vectors
+      !   2. Accumulate the products of the local blocks, transposed if asked
+      !   3. Sum over the ranks
+
+      ! 1. Block offsets into the replicated vectors
       my_trans = .FALSE.
       IF (PRESENT(transposed)) my_trans = transposed
 
@@ -685,14 +687,15 @@ CONTAINS
 
       ALLOCATE (row_offset(nblkrows_total + 1), col_offset(nblkcols_total + 1))
       row_offset(1) = 0
-      DO ir = 1, nblkrows_total
-         row_offset(ir + 1) = row_offset(ir) + row_blk_size(ir)
+      DO i_row = 1, nblkrows_total
+         row_offset(i_row + 1) = row_offset(i_row) + row_blk_size(i_row)
       END DO
       col_offset(1) = 0
-      DO ic = 1, nblkcols_total
-         col_offset(ic + 1) = col_offset(ic) + col_blk_size(ic)
+      DO i_col = 1, nblkcols_total
+         col_offset(i_col + 1) = col_offset(i_col) + col_blk_size(i_col)
       END DO
 
+      ! 2. Accumulate the products of the local blocks, transposed if asked
       vec_out(:) = 0.0_dp
 
       CALL dbcsr_iterator_start(iter, matrix)
@@ -701,27 +704,30 @@ CONTAINS
          row_off = row_offset(row_blk)
          col_off = col_offset(col_blk)
          IF (my_trans) THEN
-            DO ic = 1, SIZE(block, 2)
-               DO ir = 1, SIZE(block, 1)
-                  vec_out(col_off + ic) = vec_out(col_off + ic) + &
-                                          block(ir, ic)*vec_in(row_off + ir)
+            DO i_col = 1, SIZE(block, 2)
+               DO i_row = 1, SIZE(block, 1)
+                  vec_out(col_off + i_col) = vec_out(col_off + i_col) + &
+                                             block(i_row, i_col)*vec_in(row_off + i_row)
                END DO
             END DO
          ELSE
-            DO ic = 1, SIZE(block, 2)
-               DO ir = 1, SIZE(block, 1)
-                  vec_out(row_off + ir) = vec_out(row_off + ir) + &
-                                          block(ir, ic)*vec_in(col_off + ic)
+            DO i_col = 1, SIZE(block, 2)
+               DO i_row = 1, SIZE(block, 1)
+                  vec_out(row_off + i_row) = vec_out(row_off + i_row) + &
+                                             block(i_row, i_col)*vec_in(col_off + i_col)
                END DO
             END DO
          END IF
       END DO
       CALL dbcsr_iterator_stop(iter)
 
+      ! 3. Sum over the ranks
       DEALLOCATE (row_offset, col_offset)
 
       CALL para_env%sum(vec_out)
 
-   END SUBROUTINE dbcsr_matvec_replicated
+      CALL timestop(handle)
+
+   END SUBROUTINE matvec_replicated
 
 END MODULE rt_bse_ri_rs

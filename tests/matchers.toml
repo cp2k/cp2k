@@ -1429,26 +1429,42 @@ class   = 'GenericMatcher'
 pattern = 'POLARIZABILITY_PADE|     0.30450000E+002'
 col     = 4
 
-# Lowest excitation energy from the linRTBSE Liouvillian diagnostic.
-# Tied to the F12.4 eV column of the n=1 row.
+# 1st, 2nd and 3rd excitation energy [eV] of the linRTBSE Liouvillian diagnostic:
+# the F12.4 field of its table rows, written as (A,T40,I4,T69,F12.4), so no other
+# ' RTBSE|' line with an integer and a number matches.
 [LinRTBSE_1st_excit_ener]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\|\s+1\s+\d+\.\d+\s*$'
+pattern = '^ RTBSE\| {35}1 {25}([ \d]{7}\.\d{4})$'
 col     = 3
 regex   = true
 
-# 2nd and 3rd excitation energy on the same table; the '\s+N\s+' boundary
-# uniquely selects each row (e.g. '12' / '20' / '22' never matches '\s+2\s+').
 [LinRTBSE_2nd_excit_ener]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\|\s+2\s+\d+\.\d+\s*$'
+pattern = '^ RTBSE\| {35}2 {25}([ \d]{7}\.\d{4})$'
 col     = 3
 regex   = true
 
 [LinRTBSE_3rd_excit_ener]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\|\s+3\s+\d+\.\d+\s*$'
+pattern = '^ RTBSE\| {35}3 {25}([ \d]{7}\.\d{4})$'
 col     = 3
+regex   = true
+
+# Step an RT-BSE continuation starts from, printed by the full and the linearized restart
+# readers alike; a continuation that falls back to a fresh run prints no such line. The
+# line is (A31,I25,A24), so a whitespace split reads '10,'; the group takes the digits.
+[LinRTBSE_restart_step]
+class   = 'GenericMatcher'
+pattern = ' RTBSE\| Starting from timestep\s+(\d+), delta kick NOT applied'
+col     = 4
+regex   = true
+
+# Rotating-frame shift of a TDA_SHIFT_TO_FIRST_PEAK run [eV]; a run that applies no shift
+# prints no such line and fails as 'Result not found'.
+[LinRTBSE_first_peak_shift]
+class   = 'GenericMatcher'
+pattern = ' TDA first-peak shift Omega_0 \[eV\]:\s+(-?\d+\.\d+)$'
+col     = 6
 regex   = true
 
 # Static polarizability alpha(0), Re part, spin=1, xx element.
@@ -1464,6 +1480,15 @@ class   = 'GenericMatcher'
 pattern = ' STATIC_POL\|\s+TOT\s+1,\s*1\s+'
 col     = 5
 regex   = true
+
+# Response of the x dipole [a.u.] to the delta kick: x on the last MOMENTS_TRACE_RE| line
+# (columns: time, x, y, z) minus x on the last t = 0 line, which is printed before the
+# kick, so the static dipole of the ground state cancels. Both lines are the last spin's,
+# spin B's on open shell. Needs &MOMENTS ON in the RTP print section.
+[LinRTBSE_dipole_response_x]
+class  = 'TraceResponseMatcher'
+prefix = 'MOMENTS_TRACE_RE|'
+col    = 3
 
 [M126]
 class   = 'GenericMatcher'

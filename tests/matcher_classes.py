@@ -85,6 +85,59 @@ class GenericMatcher(Matcher):
 
 
 # ======================================================================================
+class TraceResponseMatcher(Matcher):
+    """Change of column col of a time trace from its t = 0 line to its last line.
+
+    Data lines start with the token prefix, then the time; headers do not. With one line
+    per spin at each time, the last line and the last t = 0 line are the same spin's.
+    """
+
+    def __init__(self, prefix: str, col: int):
+        self.prefix = prefix
+        self.col = col
+
+    def run(self, output: str, **kwargs: Any) -> MatchResult:
+        tol, ref = kwargs["tol"], kwargs["ref"]
+        assert isinstance(tol, float) or isinstance(tol, int)
+        assert isinstance(ref, float) or isinstance(ref, int)
+        # grep the data lines as (time, value)
+        try:
+            rows = [
+                (
+                    float(f[1].replace("D", "E")),
+                    float(f[self.col - 1].replace("D", "E")),
+                )
+                for f in map(str.split, output.split("\n"))
+                if f and f[0] == self.prefix
+            ]
+        except (IndexError, ValueError):
+            error = f"Could not parse a '{self.prefix}' line as floats.\n"
+            return MatchResult("WRONG RESULT", error, value=None)
+        start = [x for t, x in rows if t == 0.0]
+        if not start:  # e.g. a restarted run, which prints no t = 0 line
+            error = f"Result not found: '{self.prefix}' at t = 0.\n"
+            return MatchResult("WRONG RESULT", error, value=None)
+        t_end = rows[-1][0]
+        if sum(t == t_end for t, _ in rows) != len(start):
+            error = f"Lines at t = {t_end} and t = 0 differ in number.\n"
+            return MatchResult("WRONG RESULT", error, value=None)
+        value = rows[-1][1] - start[-1]
+
+        if not math.isfinite(value):
+            error = f"Result is not finite: '{value}'.\n"
+            return MatchResult("WRONG RESULT", error, value)
+
+        # compare result to reference
+        diff = value - ref
+        rel_error = abs(diff / ref if ref != 0.0 else diff)
+        if rel_error > tol:
+            error = f"Difference too large: {rel_error:.2e} > {tol}, value: {value}.\n"
+            return MatchResult("WRONG RESULT", error, value)
+
+        return MatchResult("OK", error=None, value=value)  # passed
+
+
+# ======================================================================================
 class TextPresenceMatcher(Matcher):
     def __init__(self, text: str):
         self.text = text
@@ -202,6 +255,7 @@ MATCHER_CLASSES: Dict[str, Callable[..., Matcher]] = {
     "GenericMatcher": GenericMatcher,
     "TextPresenceMatcher": TextPresenceMatcher,
     "TextAbsenceMatcher": TextAbsenceMatcher,
+    "TraceResponseMatcher": TraceResponseMatcher,
     "GWOrbitalSelfEnergyMatcher": GWOrbitalSelfEnergyMatcher,
 }
 

@@ -3,11 +3,11 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA without rotating-frame shift + ENFORCE_MAX_DT. Counterpart to the
-! _shift_enforce_dt test: covers the lab-frame branch of the ENFORCE_MAX_DT
-! auto-rescale (omega_max set from lab-frame Liouvillian spectral extent,
-! not the shifted-frame width). Locks alpha(0) for this code path; does
-! not cross-check against the baseline.
+! TDA without rotating-frame shift + AUTO_TIMESTEP, set through its synonym
+! ENFORCE_MAX_DT. Counterpart to the _shift_enforce_dt test: covers the
+! lab-frame branch of the AUTO_TIMESTEP auto-rescale (omega_max set from the
+! lab-frame Liouvillian spectral extent, not the shifted-frame width). Locks
+! alpha(0) for this code path; does not cross-check against the baseline.
 &MOTION
   &MD
     ENSEMBLE NVE

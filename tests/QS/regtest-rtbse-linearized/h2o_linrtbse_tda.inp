@@ -1,0 +1,118 @@
+&GLOBAL
+  PROJECT_NAME H2O_LINRTBSE_TDA
+  RUN_TYPE RT_PROPAGATION
+&END GLOBAL
+
+! H2O, C2 axis and kick along x: unlike H2, the molecule has no mirror plane normal to the kick, so
+! a second order of the kick would move alpha(0) with DELTA_PULSE_SCALE; at 1.0E-3 it would move
+! alpha(0) of both water decks by more than 10x its tolerance. The kick acts at first order, and
+! this broken parity tests it.
+! TDA linRTBSE on KS energies with KERNEL_RI RS (screened W). ENERGY_CUTOFF_OCC 10 and
+! ENERGY_CUTOFF_EMPTY 20 eV make MO 2 the first active occupied MO.
+&MOTION
+  &MD
+    ENSEMBLE NVE
+    STEPS 60
+    TEMPERATURE [K] 0.0
+    TIMESTEP [fs] 2.5e-3
+  &END MD
+&END MOTION
+
+&FORCE_EVAL
+  METHOD QS
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    BASIS_SET_FILE_NAME BASIS_RI_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 150
+      REL_CUTOFF 40
+    &END MGRID
+    &POISSON
+      PERIODIC NONE
+      POISSON_SOLVER WAVELET
+    &END POISSON
+    &QS
+      EPS_DEFAULT 1.0E-10
+      METHOD GAPW
+    &END QS
+    &REAL_TIME_PROPAGATION
+      APPLY_DELTA_PULSE
+      DELTA_PULSE_DIRECTION 1 0 0
+      DELTA_PULSE_SCALE 1.0E-3
+      INITIAL_WFN SCF_WFN
+      &FT
+        DAMPING 5.0
+      &END FT
+      &PRINT
+        &MOMENTS ON
+        &END MOMENTS
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+      &RTBSE
+        DIAGNOSE_LIOUVILLIAN_EIG T
+        ENERGY_CUTOFF_EMPTY 20
+        ENERGY_CUTOFF_OCC 10
+        KERNEL_RI RS
+        LRRTBSE T
+        RTBSE_HAMILTONIAN KS
+        TDA T
+      &END RTBSE
+    &END REAL_TIME_PROPAGATION
+    &SCF
+      ADDED_MOS -1
+      EPS_SCF 1.0E-6
+      MAX_SCF 200
+      SCF_GUESS ATOMIC
+      &DIAGONALIZATION ON
+        ALGORITHM STANDARD
+      &END DIAGONALIZATION
+      &MIXING
+        ALPHA 0.4
+        METHOD BROYDEN_MIXING
+        NBROYDEN 4
+      &END MIXING
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE0
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &PROPERTIES
+    &BANDSTRUCTURE
+      &GW
+        NUM_TIME_FREQ_POINTS 20
+        &PRINT
+          &RESTART OFF
+          &END RESTART
+        &END PRINT
+      &END GW
+    &END BANDSTRUCTURE
+  &END PROPERTIES
+  &SUBSYS
+    &CELL
+      ABC 10.0 10.0 10.0
+      PERIODIC NONE
+    &END CELL
+    &COORD
+      O -0.111 0.0 0.0
+      H 0.495 -0.744 0.0
+      H 0.495 0.744 0.0
+    &END COORD
+    &KIND O
+      BASIS_SET ORB DZVP-MOLOPT-GTH
+      BASIS_SET RI_AUX RI_25_2_2_2_1_0_0_0_2.5e-03
+      POTENTIAL GTH-PBE-q6
+    &END KIND
+    &KIND H
+      BASIS_SET ORB DZVP-MOLOPT-GTH
+      BASIS_SET RI_AUX RI_11_2_3_0_0_0_0_0_3.5e-03
+      POTENTIAL GTH-PBE-q1
+    &END KIND
+    &TOPOLOGY
+      &CENTER_COORDINATES
+      &END CENTER_COORDINATES
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL
