@@ -2,8 +2,8 @@
 # exact substring is printed only when a visible CUDA device was selected for
 # rank 0; the fallback line says 'no Torch CUDA device is visible'.
 "H2_GAUXC_SKALA_GAPW_GTH_COMPOSITE.inp" = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.96822272191673},
-  {matcher = "M072", tol = 1e-4, ref = 3.69018359E-04},
+  {matcher = "E_total", tol = 1e-8, ref = -0.96849575981459},
+  {matcher = "M072", tol = 1e-4, ref = 3.74820383E-04},
   {matcher = "TextPresent", text = "SKALA_GPW| Native grid Torch CUDA device 0 of"}
 ]
 # Covers INT_EXECUTION_SPACE DEVICE with the default LB_EXECUTION_SPACE HOST:

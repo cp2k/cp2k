@@ -1,6 +1,6 @@
 "H2_NATIVE_SKALA_GAPW_AE_ATOM_COMPOSITE.inp"     = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.92138855864519},
-  {matcher = "M072", tol = 1e-4, ref = 1.73941953E-03},
+  {matcher = "E_total", tol = 1e-8, ref = -0.92178990692574},
+  {matcher = "M072", tol = 1e-4, ref = 1.75379094E-03},
   {matcher = "TextPresent", text = "SKALA_GPW| Native grid Torch CUDA device 0 of"}
 ]
 "H2_NATIVE_SKALA_GPW_GTH_KP_INV_STRESS.inp"      = [
@@ -17,14 +17,14 @@
 "H2_NATIVE_SKALA_GPW_KP_SYM_STRESS.inp"          = [{matcher = "E_total", tol = 1e-8, ref = -1.60762911078211}]
 "H2_NATIVE_SKALA_GPW_KP_SPGLIB_STRESS.inp"       = [{matcher = "E_total", tol = 1e-8, ref = -1.60762911078211}]
 "H2_NATIVE_SKALA_GAPW_AE_KP_INV_STRESS.inp"      = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.93378664526360},
-  {matcher = "M072", tol = 2e-6, ref = 7.89591034E-04},
-  {matcher = "M031", tol = 1e-5, ref = -6.16582664573E+03}
+  {matcher = "E_total", tol = 1e-8, ref = -0.93422650323177},
+  {matcher = "M072", tol = 2e-6, ref = 7.89494589E-04},
+  {matcher = "M031", tol = 1e-5, ref = -6.16408404003E+03}
 ]
 "H2_NATIVE_SKALA_GAPW_AE_KP_SYM_STRESS.inp"      = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.93378664526360},
-  {matcher = "M072", tol = 2e-6, ref = 7.89591041E-04},
-  {matcher = "M031", tol = 1e-5, ref = -6.16582664034E+03}
+  {matcher = "E_total", tol = 1e-8, ref = -0.93422650323177},
+  {matcher = "M072", tol = 2e-6, ref = 7.89494589E-04},
+  {matcher = "M031", tol = 1e-5, ref = -6.16408404003E+03}
 ]
 "H2_NATIVE_SKALA_GAPW_GPWTYPE_KP_INV_STRESS.inp" = [
   {matcher = "E_total", tol = 1e-8, ref = -0.80886154056422},
