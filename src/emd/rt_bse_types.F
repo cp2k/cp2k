@@ -403,7 +403,12 @@ CONTAINS
       rtbse_env%etrs_threshold = rtbse_env%dft_control%rtp_control%eps_ener
       rtbse_env%exp_accuracy = rtbse_env%dft_control%rtp_control%eps_exp
       ! Recover custom options
-      rtbse_env%ham_reference_type = rtbse_env%dft_control%rtp_control%rtbse_ham
+      ! the linearized RT-BSE takes its energies from KERNEL%ENERGIES, the full one from RTBSE_HAMILTONIAN
+      IF (rtbse_env%linearized) THEN
+         rtbse_env%ham_reference_type = rtbse_env%dft_control%rtp_control%rtbse_energies
+      ELSE
+         rtbse_env%ham_reference_type = rtbse_env%dft_control%rtp_control%rtbse_ham
+      END IF
       rtbse_env%etrs_max_iter = rtbse_env%dft_control%rtp_control%max_iter
       rtbse_env%mat_exp_method = rtbse_env%dft_control%rtp_control%mat_exp
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%ENERGY_CUTOFF_OCC", &
@@ -1036,9 +1041,10 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief The reference Hamiltonian's eigenvalues of one spin at k = 1: the GW quasiparticle energies
-!>        for RTBSE_HAMILTONIAN GW, the SCF energies for KS; never shifted by TDA_SHIFT_TO_FIRST_PEAK.
+!>        for GW, the SCF energies for KS or SCF; never shifted by TDA_SHIFT_TO_FIRST_PEAK.
 !> \param bs_env bandstructure environment holding both sets of eigenvalues
-!> \param ham_reference_type rtp_bse_ham_gw or rtp_bse_ham_ks, from RTBSE_HAMILTONIAN
+!> \param ham_reference_type rtp_bse_ham_gw or rtp_bse_ham_ks, from RTBSE%KERNEL%ENERGIES in the
+!>        linearized RT-BSE and from RTBSE_HAMILTONIAN in the full one
 !> \param ispin spin channel
 !> \return pointer to the eigenvalues of that spin, indexed by MO
 !> \author Maximilian Graml
@@ -1095,7 +1101,7 @@ CONTAINS
 !> \brief Determine the combined active MO window for linearized RT-BSE truncation.
 !>
 !> Evaluates BSE-like cutoff indices per spin on the KS Gamma-point eigenvalues, whatever
-!> RTBSE_HAMILTONIAN selects, and collapses them into a single combined window
+!> KERNEL%ENERGIES selects, and collapses them into a single combined window
 !> covering both spin channels by choosing the most inclusive bounds. Issues a CPWARN if the
 !> spin-resolved cutoff candidates differ. When cutoffs are disabled (or the run is not
 !> linearized RT-BSE), the window is set to the full MO range.

@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ABBA linRTBSE on KS energies with KERNEL_RI RS, whose SEX term keeps the screened W of the GW step.
+! ABBA linRTBSE on SCF energies with KERNEL_RI RS, whose SEX term keeps the screened W of the GW step.
 ! Pins the Liouvillian peaks, alpha(0) and the x dipole response after 60 steps of 2.5 as.
 &MOTION
   &MD
@@ -49,8 +49,10 @@
         DIAGNOSE_LIOUVILLIAN_EIG T
         KERNEL_RI RS
         LRRTBSE T
-        RTBSE_HAMILTONIAN KS
         TDA F
+        &KERNEL BSE
+          ENERGIES SCF
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF

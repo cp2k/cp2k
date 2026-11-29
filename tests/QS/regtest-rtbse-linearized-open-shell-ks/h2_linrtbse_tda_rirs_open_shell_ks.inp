@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! Forced-LSD singlet H2, TDA linRTBSE on KS energies with KERNEL_RI RS (SEX term: screened W).
+! Forced-LSD singlet H2, TDA linRTBSE on SCF energies with KERNEL_RI RS (SEX term: screened W).
 ! Pins the joint Liouvillian peaks, alpha(0) of spin A and TOT, and the x dipole response. That
 ! response is spin B's (last minus t = 0 trace line), equal to spin A's in this singlet.
 &MOTION
@@ -52,8 +52,10 @@
         DIAGNOSE_LIOUVILLIAN_EIG T
         KERNEL_RI RS
         LRRTBSE T
-        RTBSE_HAMILTONIAN KS
         TDA T
+        &KERNEL BSE
+          ENERGIES SCF
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF

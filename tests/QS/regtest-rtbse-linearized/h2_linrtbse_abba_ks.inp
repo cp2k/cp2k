@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ABBA linRTBSE on KS energies with the AO-RI kernel, whose SEX term is then the bare V (no W).
+! ABBA linRTBSE on SCF energies with the AO-RI kernel and SCREENING BARE: the SEX term is the bare V (no W).
 ! Pins the Liouvillian peaks, alpha(0) and the x dipole response after 60 steps of 2.5 as.
 &MOTION
   &MD
@@ -48,8 +48,11 @@
       &RTBSE
         DIAGNOSE_LIOUVILLIAN_EIG T
         LRRTBSE T
-        RTBSE_HAMILTONIAN KS
         TDA F
+        &KERNEL BSE
+          ENERGIES SCF
+          SCREENING BARE
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF

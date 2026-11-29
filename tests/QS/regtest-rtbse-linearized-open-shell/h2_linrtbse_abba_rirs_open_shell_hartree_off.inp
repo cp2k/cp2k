@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! Open-shell (LSD) ABBA with RI-RS on the KS Hamiltonian, Hartree off and SEX on: the diagnostic's
+! Open-shell (LSD) ABBA with RI-RS on SCF energies, Hartree off and SEX on: the diagnostic's
 ! SEX-only path. Without Hartree the two spin blocks do not couple, so every excitation of this
 ! forced-LSD singlet appears twice (1st = 2nd), and STATIC_POL| TOT is 2 x the per-spin xx.
 &MOTION
@@ -51,8 +51,10 @@
         DIAGNOSE_LIOUVILLIAN_EIG T
         KERNEL_RI RS
         LRRTBSE T
-        RTBSE_HAMILTONIAN KS
         TDA F
+        &KERNEL BSE
+          ENERGIES SCF
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF

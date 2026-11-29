@@ -2111,7 +2111,8 @@ CONTAINS
       ! Marek : Development option - run GWBSE starting from the KS Hamiltonian
       CALL keyword_create(keyword, __LOCATION__, name="RTBSE_HAMILTONIAN", &
                           description="Which Hamiltonian to use as the single-particle Hamiltonian"// &
-                          " in the Green's propagator.", &
+                          " in the Green's propagator of the full RT-BSE. The linearized RT-BSE refuses it"// &
+                          " and takes its energies from RTBSE%KERNEL%ENERGIES.", &
                           usage="RTBSE_HAMILTONIAN GW", &
                           default_i_val=rtp_bse_ham_gw, &
                           enum_c_vals=s2a("KS", "GW"), &

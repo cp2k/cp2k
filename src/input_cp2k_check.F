@@ -24,12 +24,12 @@ MODULE input_cp2k_check
    USE input_constants,                 ONLY: &
         cohsex_off, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
         do_thermo_nose, do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, &
-        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, &
-        rtp_bse_header_bse, rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, &
-        rtp_bse_screening_screened, rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, &
-        xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, &
-        xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, &
-        xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, rtp_bse_ham_ks, &
+        rtp_bse_header_bse, rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_default, &
+        rtp_bse_kernel_ri_rs, rtp_bse_screening_screened, rtp_method_bse, &
+        rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, &
+        xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, &
+        xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -249,7 +249,8 @@ CONTAINS
 !>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, CUTOFF_RADIUS_W0
 !>        with the RI-RS kernel on a periodic cell, and the static COHSEX of
 !>        PROPERTIES%BANDSTRUCTURE%GW without RI_RS, which keeps no W(omega=0), where the GW
-!>        reference or the RI-RS kernel reads it
+!>        reference or the RI-RS kernel reads it, and an explicit RTBSE_HAMILTONIAN, whose energies
+!>        KERNEL%ENERGIES sets
 !> \param input_file the parsed input, for GLOBAL%RUN_TYPE and MOTION%MD
 !> \param force_env_sections the FORCE_EVAL sections
 !> \param iforce_eval the repetition checked
@@ -261,13 +262,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
-      INTEGER :: cohsex, handle, kernel_energies, kernel_header, kernel_ri, kernel_screening, &
-         periodic, rtbse_ham, rtp_method, run_type, step_start
+      INTEGER :: cohsex, energies, handle, kernel_energies, kernel_header, kernel_ri, &
+         kernel_screening, periodic, rtp_method, run_type, step_start
       LOGICAL :: alpha_set, efield, energies_set, gw_ri_rs, kick, kick_mag, linearized, &
          linearized_keyword, roks, screening_set, tda, tda_shift, uks
       REAL(KIND=dp)                                      :: cutoff_radius_w0
       TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, properties_sec, &
-                                                            rtp_sec, subsys_sec
+                                                            rtbse_sec, rtp_sec, subsys_sec
 
       CALL timeset(routineN, handle)
 
@@ -277,6 +278,7 @@ CONTAINS
       !   3. Refuse the first-peak shift for an open shell
       !   4. Refuse CUTOFF_RADIUS_W0 with periodic images
       !   5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
+      !   6. Linearized: refuse RTBSE_HAMILTONIAN, whose energies KERNEL%ENERGIES sets
 
       ! 1. Full RT-BSE: refuse TDA, an open shell and a KERNEL section other than its default
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
@@ -374,19 +376,50 @@ CONTAINS
                        "&CELL PERIODIC NONE, or remove CUTOFF_RADIUS_W0 to propagate with the uncut W0")
       END IF
       ! 5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
-      ! without RI_RS the static COHSEX keeps no W(omega=0), which AO-RI reads for the GW reference, RI-RS always
+      ! the energies by the table of rtbse_kernel_defaults, copied since its module cp_control_utils USEs this one
+      IF (energies_set) THEN
+         energies = kernel_energies
+      ELSE IF (kernel_header == rtp_bse_header_rpa .OR. kernel_header == rtp_bse_header_tdhf) THEN
+         energies = rtp_bse_ham_ks
+      ELSE
+         energies = rtp_bse_ham_gw
+      END IF
+      ! without RI_RS the static COHSEX keeps no W(omega=0), which AO-RI reads under GW energies, RI-RS always
       CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%COHSEX%_SECTION_PARAMETERS_", i_val=cohsex)
-      CALL section_vals_val_get(rtp_sec, "RTBSE%RTBSE_HAMILTONIAN", i_val=rtbse_ham)
       IF (cohsex /= cohsex_off .AND. .NOT. gw_ri_rs .AND. &
-          (rtbse_ham == rtp_bse_ham_gw .OR. kernel_ri == rtp_bse_kernel_ri_rs)) THEN
+          (energies == rtp_bse_ham_gw .OR. kernel_ri == rtp_bse_kernel_ri_rs)) THEN
          CALL cp_abort(__LOCATION__, &
                        "Linearized RT-BSE needs the screened interaction W(omega=0) from the GW of "// &
                        "PROPERTIES%BANDSTRUCTURE%GW, which the static COHSEX of "// &
                        "PROPERTIES%BANDSTRUCTURE%GW%COHSEX does not keep: remove the COHSEX section")
       END IF
+      ! 6. Linearized: refuse RTBSE_HAMILTONIAN, whose energies KERNEL%ENERGIES sets
+      rtbse_sec => section_vals_get_subs_vals(rtp_sec, "RTBSE")
+      CALL check_rtbse_kernel_section(rtbse_sec)
 
       CALL timestop(handle)
    END SUBROUTINE check_rtbse_linearized_input
+
+! **************************************************************************************************
+!> \brief Refuses, before the SCF, the RTBSE input of the linearized RT-BSE that its KERNEL section
+!>        replaces: an explicit RTBSE_HAMILTONIAN
+!> \param rtbse_sec the DFT%REAL_TIME_PROPAGATION%RTBSE section of a linearized run
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE check_rtbse_kernel_section(rtbse_sec)
+      TYPE(section_vals_type), POINTER                   :: rtbse_sec
+
+      LOGICAL                                            :: hamiltonian_set
+
+      CALL section_vals_val_get(rtbse_sec, "RTBSE_HAMILTONIAN", explicit=hamiltonian_set)
+      IF (hamiltonian_set) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN is read by the full RT-BSE only: the "// &
+                       "linearized RT-BSE takes its energies from DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ENERGIES. "// &
+                       "Remove RTBSE_HAMILTONIAN: RTBSE_HAMILTONIAN KS becomes ENERGIES SCF, with SCREENING BARE on "// &
+                       "the AO-RI kernel, where KS ran the bare exchange")
+      END IF
+   END SUBROUTINE check_rtbse_kernel_section
 
 ! **************************************************************************************************
 !> \brief expand a shortcutted functional section

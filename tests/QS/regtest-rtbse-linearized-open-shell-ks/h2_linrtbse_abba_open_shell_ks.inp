@@ -3,7 +3,8 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! Forced-LSD singlet H2, ABBA linRTBSE on KS energies with the AO-RI kernel (SEX term: the bare V).
+! Forced-LSD singlet H2, ABBA linRTBSE on SCF energies with the AO-RI kernel and SCREENING BARE
+! (SEX term: the bare V).
 ! The Liouvillian diagnostic is off: under the bare V the triplet A+B is not positive definite. The
 ! spin-symmetric kick excites no triplet mode, so alpha(0) of spin A and TOT are what this pins, with
 ! the x dipole response (spin B's last minus t = 0 trace line, equal to spin A's in this singlet).
@@ -52,8 +53,11 @@
       &RTBSE
         DIAGNOSE_LIOUVILLIAN_EIG F
         LRRTBSE T
-        RTBSE_HAMILTONIAN KS
         TDA F
+        &KERNEL BSE
+          ENERGIES SCF
+          SCREENING BARE
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF
