@@ -245,7 +245,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA, an open-shell
 !>        (UKS or ROKS) run or a KERNEL section other than its default on the full RT-BSE; on
-!>        the linearized one a DFT%EFIELD, a nonzero
+!>        the linearized one a run without PROPERTIES%BANDSTRUCTURE%GW, a DFT%EFIELD, a nonzero
 !>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
 !>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, CUTOFF_RADIUS_W0
 !>        with the RI-RS kernel on a periodic cell, and the static COHSEX of
@@ -265,17 +265,19 @@ CONTAINS
 
       INTEGER :: cohsex, handle, kernel_energies, kernel_header, kernel_ri, kernel_screening, &
          periodic, rtp_method, run_type, screening, step_start
-      LOGICAL :: alpha_set, efield, energies_set, gw_ri_rs, kick, kick_mag, linearized, &
-         linearized_keyword, roks, screening_set, tda, tda_shift, uks
+      LOGICAL :: alpha_set, efield, energies_set, gw_explicit, gw_ri_rs, kick, kick_mag, &
+         linearized, linearized_keyword, roks, screening_set, tda, tda_shift, uks
       REAL(KIND=dp)                                      :: cutoff_radius_w0
-      TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, properties_sec, &
-                                                            rtbse_sec, rtp_sec, subsys_sec
+      TYPE(section_vals_type), POINTER                   :: dft_sec, efield_sec, gw_sec, &
+                                                            properties_sec, rtbse_sec, rtp_sec, &
+                                                            subsys_sec
 
       CALL timeset(routineN, handle)
 
       ! Steps:
       !   1. Full RT-BSE: refuse TDA, an open shell and a KERNEL section other than its default
-      !   2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
+      !   2. Linearized: refuse a run without GW, an EFIELD section, a nonzero STEP_START_VAL and a kick
+      !      that is not electric
       !   3. Refuse the first-peak shift for an open shell
       !   4. Refuse CUTOFF_RADIUS_W0 with periodic images
       !   5. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
@@ -331,7 +333,19 @@ CONTAINS
          RETURN
       END IF
 
-      ! 2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
+      ! 2. Linearized: refuse a run without GW, an EFIELD section, a nonzero STEP_START_VAL and a kick that
+      !    is not electric
+      ! the sizes, the RI basis and the kernel integrals come from the GW setup, under KERNEL%ENERGIES SCF too;
+      ! without it the run fails only after the SCF
+      properties_sec => section_vals_get_subs_vals3(force_env_sections, "PROPERTIES", i_rep_section=iforce_eval)
+      gw_sec => section_vals_get_subs_vals(properties_sec, "BANDSTRUCTURE%GW")
+      CALL section_vals_get(gw_sec, explicit=gw_explicit)
+      IF (.NOT. gw_explicit) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "Linearized RT-BSE takes its RI basis and kernel integrals from the GW of "// &
+                       "PROPERTIES%BANDSTRUCTURE%GW, also under DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ENERGIES "// &
+                       "SCF: add the section PROPERTIES%BANDSTRUCTURE%GW")
+      END IF
       efield_sec => section_vals_get_subs_vals(dft_sec, "EFIELD")
       CALL section_vals_get(efield_sec, explicit=efield)
       IF (efield) THEN
@@ -366,7 +380,6 @@ CONTAINS
       ! the W0 cut measures distances between grid-block centroids, which exist only without periodic images
       CALL section_vals_val_get(rtp_sec, "RTBSE%CUTOFF_RADIUS_W0", r_val=cutoff_radius_w0)
       CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL_RI", i_val=kernel_ri)
-      properties_sec => section_vals_get_subs_vals3(force_env_sections, "PROPERTIES", i_rep_section=iforce_eval)
       CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%RI_RS%_SECTION_PARAMETERS_", l_val=gw_ri_rs)
       subsys_sec => section_vals_get_subs_vals3(force_env_sections, "SUBSYS", i_rep_section=iforce_eval)
       CALL section_vals_val_get(subsys_sec, "CELL%PERIODIC", i_val=periodic)
