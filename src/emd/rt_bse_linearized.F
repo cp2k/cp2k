@@ -1661,7 +1661,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Reduces the diagnostic's ABBA problem by a Cholesky factor of A-B to a Hermitian one
-!>        (P. Jørgensen and J. Linderberg, Int. J. Quantum Chem. 4, 587 (1970)) and returns the energies Ω_n:
+!>        (Eq. (10) of P. Jørgensen and J. Linderberg, Int. J. Quantum Chem. 4, 587 (1970), there with the
+!>        eigenvectors of A+B) and returns the energies Ω_n:
 !>        (A-B)_IJ = sum_K conj(U_KI) U_KJ with U upper triangular (cp_cfm_cholesky_decompose),
 !>        C_IJ = sum_KL U_IK (A+B)_KL conj(U_JL) (two cp_cfm_triangular_multiply), C z_n = Ω_n^2 z_n
 !>        (cp_cfm_heevd), and Ω_n = sqrt(Ω_n^2) into rtbse_env%eigenvalues_liouvillian; C is similar
