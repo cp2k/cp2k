@@ -346,27 +346,35 @@ the hard-minus-soft fields there before constructing the nonlinear Skala feature
 cells, compact Becke seeds with equivalent translated neighbor environments assign the outer energy
 quadrature. Their normalization includes all images with nonzero compact support, so the atom-image
 weights sum to one. The model's Gaussian descriptor convolutions instead use the unpartitioned
-radial/Lebedev weights and the periodic fields on the complete target-atom grid. A self-image window
-would truncate those convolutions at a cell-dependent distance and is not applied. Radial/angular
-quadrature and the periodic energy partition still require convergence. `COMMON_GRID` reconstructs
-the same fields on the regular grid and is retained as a cutoff-sensitive diagnostic reference. At
-matched cutoff, complete atom blocks are both substantially closer to the corresponding non-periodic
-atom-composite limit and much less expensive than resolving all hard-minus-soft detail on one global
-periodic grid. This selector does not change the physical density representation: all-electron GAPW,
-pseudopotential `DIRECT_VALENCE`, and pseudopotential `PAW_ONE_CENTER` retain their respective
-semantics on either layout. It also does not affect molecular GauXC quadrature. Molecular GauXC
-`DIRECT_VALENCE` and native `PAW_ONE_CENTER` remain distinct pseudopotential density
-representations; agreement between periodic and non-periodic atom-composite calculations does not
-imply equality with the direct AO-valence result. Mixed all-electron and pseudopotential GAPW kinds
-use the same input syntax. `ATOM_COMPOSITE` constructs every target atom block, adds hard-minus-soft
-primitive fields only for the kinds that require them, and applies the matching per-kind adjoints.
-The `COMMON_GRID` diagnostic does not provide this mixed per-kind reconstruction and therefore
-remains unavailable for mixed core representations. The finite all-electron one-center
-representation error can be converged independently through `DFT%QS%GAPW_1C_BASIS` and the radial
-and Lebedev kind grids. For example, demanding molecular cross-checks can use `EXT_VERY_LARGE`
-together with 200 radial and 590 Lebedev points. These settings are not imposed automatically
-because their cost is substantial and the required quadrature depends on the element and target
-accuracy.
+radial/Lebedev weights and the periodic fields on the complete target-atom grid. A grid point of one
+atom that is close to the nucleus of another GAPW atom, or of a periodic image of the same atom, is
+damped in these convolutions: at a nucleus ∇ρ = 0, so the Skala feature ln(|∇ρ|² + 10⁻⁵) is singular
+there, and a grid point at distance d from the nucleus would add a term ∝ ln d to the energy and ∝
+1/d to forces and stress. The damping t³(10 − 15t + 6t²), t = d/(1.5 r_w) < 1, acts within 1.5 r_w
+of the nucleus, where r_w = (3w/(4π))^(1/3) is the radius of the sphere with the volume of the
+quadrature weight w of the grid point; the damped volume vanishes with finer radial and Lebedev
+grids. The factor 1.5 is the only parameter of the damping (internal, no input keyword); the
+coefficients 10, 15, 6 follow from damping ∝ t³ for t → 0 and from damping = 1 with vanishing first
+and second derivative at t = 1. A self-image window would truncate those convolutions at a
+cell-dependent distance and is not applied. Radial/angular quadrature and the periodic energy
+partition still require convergence. `COMMON_GRID` reconstructs the same fields on the regular grid
+and is retained as a cutoff-sensitive diagnostic reference. At matched cutoff, complete atom blocks
+are both substantially closer to the corresponding non-periodic atom-composite limit and much less
+expensive than resolving all hard-minus-soft detail on one global periodic grid. This selector does
+not change the physical density representation: all-electron GAPW, pseudopotential `DIRECT_VALENCE`,
+and pseudopotential `PAW_ONE_CENTER` retain their respective semantics on either layout. It also
+does not affect molecular GauXC quadrature. Molecular GauXC `DIRECT_VALENCE` and native
+`PAW_ONE_CENTER` remain distinct pseudopotential density representations; agreement between periodic
+and non-periodic atom-composite calculations does not imply equality with the direct AO-valence
+result. Mixed all-electron and pseudopotential GAPW kinds use the same input syntax.
+`ATOM_COMPOSITE` constructs every target atom block, adds hard-minus-soft primitive fields only for
+the kinds that require them, and applies the matching per-kind adjoints. The `COMMON_GRID`
+diagnostic does not provide this mixed per-kind reconstruction and therefore remains unavailable for
+mixed core representations. The finite all-electron one-center representation error can be converged
+independently through `DFT%QS%GAPW_1C_BASIS` and the radial and Lebedev kind grids. For example,
+demanding molecular cross-checks can use `EXT_VERY_LARGE` together with 200 radial and 590 Lebedev
+points. These settings are not imposed automatically because their cost is substantial and the
+required quadrature depends on the element and target accuracy.
 
 ### Current Scope
 
