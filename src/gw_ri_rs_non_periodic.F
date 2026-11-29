@@ -412,13 +412,15 @@ CONTAINS
 
       CHARACTER(LEN=max_line_length)                     :: msg
       INTEGER                                            :: handle, ipan, n_grid_total, n_procs, &
-                                                            n_RI, pan_rows, pan_width
+                                                            n_RI, n_t, pan_rows, pan_width
       INTEGER(KIND=int_8)                                :: nze_tmpl
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: pan_first, pan_last
       INTEGER, DIMENSION(:), POINTER                     :: r_blk_sizes
       LOGICAL                                            :: use_cutoff
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: grid_used
-      REAL(KIND=dp)                                      :: mem_avail_GB, mem_pan_GB, mem_panels_GB, &
+      REAL(KIND=dp)                                      :: mem_AO_GB, mem_avail_GB, &
+                                                            mem_chi_Sigma_GB, mem_pan_GB, &
+                                                            mem_panels_GB, mem_RI_GB, mem_W_GB, &
                                                             mem_Z_lP_GB
 
       CALL timeset(routineN, handle)
@@ -434,11 +436,11 @@ CONTAINS
       mem_Z_lP_GB = REAL(n_grid_total, dp)*REAL(n_RI, dp)*8.0_dp/ &
                     REAL(n_procs, dp)*1.0E-9_dp
 
-      ! Peak panel memory during Σ^c: two G panels (A_occ, A_vir) + one W panel plus the
-      ! grid × RI / grid × AO intermediates. With the CUTOFF_RADIUS_RL_W restriction the panel
-      ! matrices only allocate the geo-template blocks, so use the same nze-aware model as the
-      ! panel planner (panel_mem_estimate_GB); without the cutoff, dense panel_rows × n_grid.
-      ! Plus the n_RI × n_RI W_aux matrix. Distributed over n_procs ranks.
+      ! Peak panel memory during Σ^c: two G panels (A_occ, A_vir) + one W panel, the work buffers
+      ! of dbcsr_multiply and the grid × RI / grid × AO intermediates. With the CUTOFF_RADIUS_RL_W
+      ! restriction the panel matrices only allocate the geo-template blocks, so use the same
+      ! nze-aware model as the panel planner (panel_mem_estimate_GB); without the cutoff, dense
+      ! panel_rows × n_grid. Distributed over n_procs ranks.
       use_cutoff = bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp .AND. &
                    ALLOCATED(bs_env%ri_rs%chunk_centroids)
       CALL resolve_grid_panels(bs_env%ri_rs, bs_env%para_env, bs_env%dbcsr_msg_elem_limit, &
@@ -462,8 +464,20 @@ CONTAINS
                                     n_RI, bs_env%n_ao, n_procs, mem_pan_GB)
          mem_panels_GB = MAX(mem_panels_GB, mem_pan_GB)
       END DO
-      mem_panels_GB = mem_panels_GB + &
-                      REAL(n_RI, dp)*REAL(n_RI, dp)*8.0_dp/REAL(n_procs, dp)*1.0E-9_dp
+
+      ! Memory per rank of the χ, W and Σ steps on top of the memory in use now (Z_lP, ϕ, MOs);
+      ! N = number of time points, all matrices are distributed over all ranks:
+      !   χ, Σ^x, Σ^c: largest panel step + (N+1) RI x RI matrices (χ_PQ(iτ) of all time points
+      !                in the χ step, W_PQ(iτ) of all time points and W_aux in the Σ steps)
+      !                + 2 N n_spin AO x AO matrices Σ^c(±iτ)
+      !   W:           χ_PQ(iτ) and W_PQ(iτ) of all time points + 7 RI x RI matrices
+      !                (χ(iω) as DBCSR and full matrix, W(iω), ε(iω), work, M^-1 V M^-1, M^-1 B^T)
+      n_t = bs_env%num_time_freq_points
+      mem_RI_GB = REAL(n_RI, dp)*REAL(n_RI, dp)*8.0_dp/REAL(n_procs, dp)*1.0E-9_dp
+      mem_AO_GB = REAL(bs_env%n_ao, dp)*REAL(bs_env%n_ao, dp)*8.0_dp/REAL(n_procs, dp)*1.0E-9_dp
+      mem_chi_Sigma_GB = mem_panels_GB + REAL(n_t + 1, dp)*mem_RI_GB + &
+                         REAL(2*n_t*bs_env%n_spin, dp)*mem_AO_GB
+      mem_W_GB = REAL(2*n_t + 7, dp)*mem_RI_GB
 
       ! Available memory per process = node MemLikelyFree / ranks-per-node, min across ranks
       ! (0 on non-Linux => warnings suppressed below).
@@ -476,8 +490,10 @@ CONTAINS
             'Available memory per process (system)', mem_avail_GB, ' GB'
          WRITE (bs_env%unit_nr, '(T4,A,F18.2,A)') &
             'Required for Z_lP (dense upper bound; actual is sparser)', mem_Z_lP_GB, ' GB'
-         WRITE (bs_env%unit_nr, '(T4,A,F25.2,A)') &
-            'Required for χ, W, Σ panels (peak per panel step)', mem_panels_GB, ' GB'
+         WRITE (bs_env%unit_nr, '(T4,A,F44.2,A)') &
+            'Required for the χ and Σ steps', mem_chi_Sigma_GB, ' GB'
+         WRITE (bs_env%unit_nr, '(T4,A,F51.2,A)') &
+            'Required for the W step', mem_W_GB, ' GB'
          IF (bs_env%ri_rs%Z_lP_exists .AND. .NOT. bs_env%auto_ri%enabled) THEN
             WRITE (bs_env%unit_nr, '(T4,A)') 'Z_lP fitting skipped (matrix read from restart)'
          END IF
@@ -492,12 +508,12 @@ CONTAINS
          CPWARN(TRIM(msg))
       END IF
 
-      IF (mem_avail_GB > 0.0_dp .AND. mem_panels_GB > mem_avail_GB) THEN
+      IF (mem_avail_GB > 0.0_dp .AND. MAX(mem_chi_Sigma_GB, mem_W_GB) > mem_avail_GB) THEN
          WRITE (msg, '(A,F0.2,A,F0.2,A)') &
-            "The estimated peak memory of the chi/W/Sigma panels, ", mem_panels_GB, &
-            " GB per process, exceeds the available ", mem_avail_GB, " GB. Panel memory "// &
-            "scales roughly as 3*panel_size*n_grid/n_procs, so add nodes, use fewer MPI ranks "// &
-            "per node."
+            "The estimated peak memory of the chi, W and Sigma steps, ", &
+            MAX(mem_chi_Sigma_GB, mem_W_GB), " GB per process, exceeds the available ", &
+            mem_avail_GB, " GB. All matrices of these steps are distributed over all MPI "// &
+            "ranks, so only more nodes reduce the memory per node."
          CPWARN(TRIM(msg))
       END IF
 

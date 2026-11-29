@@ -510,9 +510,10 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Per-rank peak memory (GB) of one panel step of the neighborhood-restricted
-!>        contractions: up to three grid x grid panels (two A operands and the shared B operand)
-!>        plus the grid x RI intermediates (tmp2 and the accumulation operand) and the
-!>        grid x AO intermediate (tmpA), whose column support is the panel's geometric
+!>        contractions: up to three grid x grid panels (two A operands and the shared B operand),
+!>        two more panel-sized work buffers that dbcsr_multiply holds while a panel is its result
+!>        or its left operand, the grid x RI intermediates (tmp2 and the accumulation operand) and
+!>        the grid x AO intermediate (tmpA), whose column support is the panel's geometric
 !>        neighborhood fraction f_near = width/n_grid. Used by planning and memory reporting.
 !> \param nze_tmpl ...
 !> \param pan_rows ...
@@ -534,7 +535,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: f_near
 
       f_near = REAL(width, dp)/REAL(MAX(n_grid_total, 1), dp)
-      mem_GB = (3.0_dp*REAL(nze_tmpl, dp) + &
+      mem_GB = (5.0_dp*REAL(nze_tmpl, dp) + &
                 REAL(pan_rows, dp)*f_near*(2.0_dp*REAL(n_RI, dp) + REAL(n_ao, dp)))* &
                8.0_dp/REAL(MAX(n_procs, 1), dp)*1.0E-9_dp
 
