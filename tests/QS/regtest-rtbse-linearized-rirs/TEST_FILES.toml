@@ -88,3 +88,9 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486545023},
   {matcher = "TextAbsent", text = "RTBSE| Approximate size of the 3c integrals"}
 ]
+"h2_linrtbse_tda_full_rirs_rpa.inp"               = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-05, ref = 21.5096},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 6e-06, ref = 33.8565},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-06, ref = 45.7601},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 1.0776026925}
+]
