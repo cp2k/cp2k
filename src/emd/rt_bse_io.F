@@ -100,7 +100,7 @@ MODULE rt_bse_io
       INTEGER                                            :: version = 0, n_spin = 0, n_basis = 0, &
                                                             n_ao = 0
       ! time step [a.u.], delta-kick direction and scale
-      REAL(KIND=dp)                                      :: dt = 0.0_dp
+      REAL(KIND=dp)                                      :: time_step = 0.0_dp
       REAL(KIND=dp), DIMENSION(3)                        :: kick_dir = 0.0_dp
       REAL(KIND=dp)                                      :: kick_scale = 0.0_dp
       ! active eigenvalues per spin in the record after the header
@@ -793,7 +793,7 @@ CONTAINS
       READ (trace_unit, IOSTAT=ios) hdr%version
       IF (ios == 0 .AND. hdr%version == restart_trace_version) THEN
          READ (trace_unit, IOSTAT=ios) hdr%n_spin, hdr%n_basis, hdr%n_ao
-         IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%dt
+         IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%time_step
          IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%kick_dir, hdr%kick_scale
          IF (ios == 0) READ (trace_unit, IOSTAT=ios) hdr%n_eps
          ! a failed read leaves n_eps undefined, and the caller reads an eps record when it is positive
@@ -975,10 +975,10 @@ CONTAINS
       CALL section_vals_val_get(md_section, "STEPS", i_val=n_steps_input)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP", l_val=auto_timestep)
       ! AUTO_TIMESTEP inherits the stored time step instead
-      IF (.NOT. auto_timestep .AND. ABS(hdr%dt - dt_input) > 1.0e-12_dp*MAX(1.0_dp, ABS(dt_input))) THEN
+      IF (.NOT. auto_timestep .AND. ABS(hdr%time_step - dt_input) > 1.0e-12_dp*MAX(1.0_dp, ABS(dt_input))) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: MOTION%MD%TIMESTEP differs from the run being continued; set it to "// &
-                       TRIM(ADJUSTL(cp_to_string(hdr%dt*femtoseconds, '(ES20.12)')))//" fs, or enable "// &
+                       TRIM(ADJUSTL(cp_to_string(hdr%time_step*femtoseconds, '(ES20.12)')))//" fs, or enable "// &
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP to inherit it")
       END IF
       IF (MAXVAL(ABS(hdr%kick_dir - REAL(dft_control%rtp_control%delta_pulse_direction, dp))) > 1.0e-12_dp .OR. &
@@ -993,8 +993,8 @@ CONTAINS
       END IF
       ! with AUTO_TIMESTEP, initialize_timestep keeps the window STEPS*TIMESTEP at the stored step
       n_steps = n_steps_input
-      IF (auto_timestep .AND. hdr%dt > 0.0_dp .AND. dt_input > 0.0_dp) THEN
-         n_steps = restart_step_count(n_steps_input, dt_input, hdr%dt)
+      IF (auto_timestep .AND. hdr%time_step > 0.0_dp .AND. dt_input > 0.0_dp) THEN
+         n_steps = restart_step_count(n_steps_input, dt_input, hdr%time_step)
       END IF
       IF (sim_start >= n_steps) THEN
          CALL cp_abort(__LOCATION__, &
@@ -1125,7 +1125,7 @@ CONTAINS
       CALL close_file(trace_unit)
       ! check_restart_files_before_scf read this header whole before the SCF
       CPASSERT(ios == 0)
-      rtbse_env%sim_dt_restart = hdr%dt
+      rtbse_env%sim_dt_restart = hdr%time_step
 
       ! Hygiene nudge only - correctness is protected by the restart basis bridge (linearized path)
       NULLIFY (scf_control)
@@ -1198,8 +1198,14 @@ CONTAINS
 
       ! 4. Kernel choice and perturbation frame, compared before the SCF
       CALL read_restart_trace_kernel_frame(trace_unit, hdr, ios)
-      ! check_restart_files_before_scf read these records and refused a stored field record
-      CPASSERT(ios == 0 .AND. hdr%n_fields == 0)
+      ! check_restart_files_before_scf read these records and refused a stored field record, so
+      ! only a trace changed since then fails here
+      IF (ios /= 0 .OR. hdr%n_fields /= 0) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: RESTART.trace changed after the check before the SCF; restore your own "// &
+                       "copy of a complete restart set of the run being continued, all files from one step, "// &
+                       "or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+      END IF
 
       ! 5. Records up to slot sim_start + 1
       ALLOCATE (mom_rec(rtbse_env%n_spin, 3))
