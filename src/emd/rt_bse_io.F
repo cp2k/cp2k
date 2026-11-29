@@ -862,13 +862,13 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Writes one matrix of a restart set to its own file, opened on the source rank only
 !> \param file_name the file, replaced when it exists
-!> \param fm the matrix
+!> \param restart_matrix the density part or C_active to write
 !> \param source true on the rank that writes
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE write_restart_matrix(file_name, fm, source)
+   SUBROUTINE write_restart_matrix(file_name, restart_matrix, source)
       CHARACTER(LEN=*), INTENT(IN)                       :: file_name
-      TYPE(cp_fm_type), INTENT(IN)                       :: fm
+      TYPE(cp_fm_type), INTENT(IN)                       :: restart_matrix
       LOGICAL, INTENT(IN)                                :: source
 
       INTEGER                                            :: unit_nr
@@ -877,7 +877,7 @@ CONTAINS
       unit_nr = -1
       IF (source) CALL open_file(file_name, file_status="REPLACE", file_form="UNFORMATTED", &
                                  file_action="WRITE", unit_number=unit_nr)
-      CALL cp_fm_write_unformatted(fm, unit_nr)
+      CALL cp_fm_write_unformatted(restart_matrix, unit_nr)
       IF (source) CALL close_file(unit_nr)
    END SUBROUTINE write_restart_matrix
 ! **************************************************************************************************
