@@ -102,4 +102,13 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.8486733786},
   {matcher = "TextAbsent", text = "delta kick NOT applied"}
 ]
+"h2_linrtbse_abba_rpa_restart.inp"                            = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 20.8453},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.2147361536}
+]
+"h2_linrtbse_abba_rpa_restart_cont.inp"                       = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 20.8453},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.7897203682},
+  {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 10}
+]
 #EOF
