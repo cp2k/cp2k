@@ -44,8 +44,8 @@
         &END RESTART
       &END PRINT
       &RTBSE
-        KERNEL_RI RS
         DIAGNOSE_LIOUVILLIAN_EIG T
+        KERNEL_RI RS
         LRRTBSE T
         TDA T
         &KERNEL TDHF

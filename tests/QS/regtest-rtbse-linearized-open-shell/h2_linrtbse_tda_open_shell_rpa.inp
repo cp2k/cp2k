@@ -4,8 +4,9 @@
 &END GLOBAL
 
 ! Forced-LSD singlet H2, TDA linRTBSE with KERNEL RPA on AO-RI: SCF energies and the Hartree kernel.
-! Pins the joint Liouvillian peaks, alpha(0) of spin A and TOT, and the x dipole response. That
-! response is spin B's (last minus t = 0 trace line), equal to spin A's in this singlet.
+! Pins the joint Liouvillian peaks, of which only the 2nd sees the Hartree kernel (the 1st and 3rd
+! stay at SCF gaps), alpha(0) of spin A and TOT, and the x dipole response. That response is spin
+! B's (last minus t = 0 trace line), equal to spin A's in this singlet.
 &MOTION
   &MD
     ENSEMBLE NVE

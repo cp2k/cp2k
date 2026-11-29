@@ -4,7 +4,7 @@
 &END GLOBAL
 
 ! ABBA linRTBSE with KERNEL TDHF on a Hartree-Fock reference: HF energies, Hartree and bare
-! exchange. LR-BSE with this kernel gives 16.5226, 28.4729, 39.8248 eV; pins those peaks and alpha(0).
+! exchange. LR-BSE with this kernel gives 16.5226, 28.4729, 39.8248 eV; pins its peaks and alpha(0).
 &MOTION
   &MD
     ENSEMBLE NVE
