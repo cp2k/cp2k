@@ -336,9 +336,10 @@ CONTAINS
          "is smaller than CUTOFF_ATOMIC_CLUSTER. The grid points are optimized such that the "// &
          "corresponding RI-RS three-centre integrals reproduce the analytic integrals: "// &
          "For a cluster $C_I$, the normalized squared RI-RS error is "// &
-         "$E_I = \frac{1}{N_I} \sum_{P\mu\nu \in C_I} \left|(\mu\nu|P) - "// &
+         "$E_I = \frac{1}{N_I} \sum_{P \in I} \sum_{\mu\nu \in C_I} \left|(\mu\nu|P) - "// &
          "\sum_{\mathbf{r}_{A\ell} \in C_I} \phi_\mu(\mathbf{r}_{A\ell}) "// &
-         "\phi_\nu(\mathbf{r}_{A\ell}) Z_{A\ell P}\right|^2$. The total objective is "// &
+         "\phi_\nu(\mathbf{r}_{A\ell}) Z_{A\ell P}\right|^2$, where $P$ runs over the RI functions "// &
+         "of the centre atom $I$ only. The total objective is "// &
          "the average over all local clusters, $E_\mathrm{loc} = \frac{1}{N_\mathrm{at}} "// &
          "\sum_{I=1}^{N_\mathrm{at}} E_I$. Starting points are generated on radial-Lebedev grids "// &
          "and selected by diagonal Cholesky decomposition in independent atomic clusters. "// &

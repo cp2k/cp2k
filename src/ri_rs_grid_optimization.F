@@ -401,7 +401,7 @@ CONTAINS
          CALL get_rirs_cluster_atoms(bs_env%ri_rs%particle_set, bs_env%ri_rs%cell, center, &
                                      bs_env%ri_rs%grid_opt%cutoff_atomic_cluster, atoms)
          nao = SUM(bs_env%sizes_AO(atoms))
-         nri = SUM(sizes_ri(atoms))
+         nri = sizes_ri(center)
          ngrid = SUM(bs_env%ri_rs%atomic_grids(atoms)%npts)
          ! Gram and Cholesky work is replicated. Pair contractions and solves split over RI columns.
          work(1, center) = ngrid**2*(5.0_dp*nao + ngrid/3.0_dp)
@@ -439,12 +439,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_cluster_3c_int'
 
-      INTEGER :: first_ri, handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, ip, &
+      INTEGER :: first_ri, handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, &
          jatom, jsize, katom, ksize, last_ri, max_ao, my_group, n_ranks_over_memory, nao, ngroups, &
-         nri, offset, p_first, p_last, patom
+         nri, offset
       INTEGER, ALLOCATABLE                               :: ao_offset(:), cells(:, :), &
-                                                            pair_offset(:), ri_offset(:), &
-                                                            sizes_ri(:)
+                                                            pair_offset(:), sizes_ri(:)
       REAL(KIND=dp)                                      :: available_GB, resident_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: block(:, :, :)
       TYPE(gw_3c_ctx_type)                               :: integral_context
@@ -474,16 +473,15 @@ CONTAINS
                                      bs_env%ri_rs%grid_opt%cutoff_atomic_cluster, &
                                      cluster_3c_int(icluster)%atom_indices, cells, &
                                      cluster_3c_int(icluster)%centers)
-         ALLOCATE (ao_offset(SIZE(cells, 2)), ri_offset(SIZE(cells, 2)))
+         ALLOCATE (ao_offset(SIZE(cells, 2)))
          nao = 0
-         nri = 0
          DO iimage = 1, SIZE(cells, 2)
             iatom = cluster_3c_int(icluster)%atom_indices(iimage)
             ao_offset(iimage) = nao
-            ri_offset(iimage) = nri
             nao = nao + bs_env%sizes_AO(iatom)
-            nri = nri + sizes_ri(iatom)
          END DO
+         ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; mu, nu run over the whole cluster.
+         nri = sizes_ri(icenter)
          first_ri = INT(INT(nri, int_8)*atom_env%mepos/atom_env%num_pe) + 1
          last_ri = INT(INT(nri, int_8)*(atom_env%mepos + 1)/atom_env%num_pe)
          ! AO pairs are contiguous within each upper-triangle column.
@@ -496,17 +494,12 @@ CONTAINS
          ALLOCATE (cluster_3c_int(icluster)%Int_3c(first_ri:last_ri, pair_offset(nao + 1)))
          max_ao = MAXVAL(bs_env%sizes_AO(cluster_3c_int(icluster)%atom_indices))
          !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(cells, 2) > 1 .AND. first_ri <= last_ri) &
-         !$OMP SHARED(bs_env, cells, cluster_3c_int, icluster, ao_offset, ri_offset, sizes_ri, &
+         !$OMP SHARED(bs_env, cells, cluster_3c_int, icluster, icenter, ao_offset, nri, &
          !$OMP        first_ri, last_ri, max_ao, integral_context, pair_offset) &
-         !$OMP PRIVATE(ip, patom, p_first, p_last, ij, ik, jatom, katom, jsize, ksize, imu, inu, offset, workspace, block)
+         !$OMP PRIVATE(ij, ik, jatom, katom, jsize, ksize, imu, inu, offset, workspace, block)
          CALL gw_3c_ws_create(workspace, integral_context)
-         DO ip = 1, SIZE(cells, 2)
-            patom = cluster_3c_int(icluster)%atom_indices(ip)
-            ! Columns of this RI image owned by the rank.
-            p_first = MAX(first_ri, ri_offset(ip) + 1)
-            p_last = MIN(last_ri, ri_offset(ip) + sizes_ri(patom))
-            IF (p_first > p_last) CYCLE
-            ALLOCATE (block(max_ao, max_ao, sizes_ri(patom)))
+         IF (first_ri <= last_ri) THEN
+            ALLOCATE (block(max_ao, max_ao, nri))
             ! Each upper-triangle AO image pair writes a distinct part of these RI columns.
             !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC)
             DO ik = 1, SIZE(cells, 2)
@@ -518,20 +511,20 @@ CONTAINS
                   ksize = bs_env%sizes_AO(katom)
                   block(:jsize, :ksize, :) = 0.0_dp
                   CALL build_3c_integral_block_ctx(block, integral_context, workspace, &
-                                                   atom_j=jatom, atom_k=katom, atom_i=patom, &
-                                                   cell_j=cells(:, ij), cell_k=cells(:, ik), cell_i=cells(:, ip))
+                                                   atom_j=jatom, atom_k=katom, atom_i=icenter, &
+                                                   cell_j=cells(:, ij), cell_k=cells(:, ik), cell_i=cells(:, 1))
                   DO inu = 1, ksize
                      offset = pair_offset(ao_offset(ik) + inu) + ao_offset(ij)
                      DO imu = 1, MERGE(inu, jsize, ij == ik)
-                        cluster_3c_int(icluster)%Int_3c(p_first:p_last, offset + imu) = &
-                           block(imu, inu, p_first - ri_offset(ip):p_last - ri_offset(ip))
+                        cluster_3c_int(icluster)%Int_3c(first_ri:last_ri, offset + imu) = &
+                           block(imu, inu, first_ri:last_ri)
                      END DO
                   END DO
                END DO
             END DO
             !$OMP END DO NOWAIT
             DEALLOCATE (block)
-         END DO
+         END IF
          CALL gw_3c_ws_release(workspace)
          !$OMP END PARALLEL
          ! ||B||² of the upper triangle with off-diagonal pairs counted twice.
@@ -546,7 +539,7 @@ CONTAINS
          CALL atom_env%sum(cluster_3c_int(icluster)%Int_3c_norm2)
          DEALLOCATE (pair_offset)
          resident_bytes = resident_bytes + REAL(dp_size, dp)*SIZE(cluster_3c_int(icluster)%Int_3c, KIND=int_8)
-         DEALLOCATE (ao_offset, ri_offset, cells)
+         DEALLOCATE (ao_offset, cells)
       END DO
       n_ranks_over_memory = MERGE(1, 0, available_GB > 0.0_dp .AND. &
                                   resident_bytes > integral_memory_share*available_GB*bytes_per_GB)
