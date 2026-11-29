@@ -18,8 +18,7 @@ MODULE gw_utils
                                               get_atomic_kind_set
    USE auto_basis,                      ONLY: create_ri_aux_basis_set
    USE basis_set_container_types,       ONLY: add_basis_set_to_container
-   USE basis_set_types,                 ONLY: get_gto_basis_set,&
-                                              gto_basis_set_type,&
+   USE basis_set_types,                 ONLY: gto_basis_set_type,&
                                               init_orb_basis_set
    USE bibliography,                    ONLY: Fei2021,&
                                               Graml2024,&
@@ -143,6 +142,7 @@ MODULE gw_utils
                                               neighbor_list_3c_type
    USE ri_rs_types,                     ONLY: ri_rs_env,&
                                               ri_rs_grid_opt_type
+   USE ri_rs_utils,                     ONLY: min_screening_exponent
    USE rpa_gw,                          ONLY: continuation_pade
    USE rpa_gw_im_time_util,             ONLY: build_ao_propagator
    USE time_frequency_grids,            ONLY: build_minimax_time_frequency_grid
@@ -1412,22 +1412,20 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'setup_cells_3c'
 
-      INTEGER :: atom_i, atom_j, atom_k, block_count, handle, i, i_cell_x, i_cell_x_max, &
-         i_cell_x_min, i_size, ikind, img, j, j_cell, j_cell_max, j_cell_y, j_cell_y_max, &
-         j_cell_y_min, j_size, k_cell, k_cell_max, k_cell_z, k_cell_z_max, k_cell_z_min, k_size, &
+      INTEGER :: atom_i, atom_j, atom_k, block_count, handle, i, i_cell_x, i_size, ikind, img, &
+         j_cell, j_cell_max, j_cell_y, j_size, k_cell, k_cell_max, k_cell_z, k_size, &
          nimage_pairs_3c, nimages_3c, nimages_3c_max, nkind, u
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of, n_other_3c_images_max
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: index_to_cell_3c_max, nblocks_3c_max
-      INTEGER, DIMENSION(3)                              :: cell_index, n_max
-      REAL(KIND=dp) :: avail_mem_per_proc_GB, cell_dist, cell_radius_3c, dij, dik, djk, eps, &
-         exp_min_ao, exp_min_RI, frobenius_norm, mem_3c_GB, mem_occ_per_proc_GB, radius_ao, &
+      INTEGER, DIMENSION(3)                              :: cell_index, cell_max, cell_min, n_max
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: active_cell
+      REAL(KIND=dp) :: alpha_ao, alpha_ri, avail_mem_per_proc_GB, cell_dist, cell_radius_3c, dij, &
+         dik, djk, eps, exp_min_ao, frobenius_norm, mem_3c_GB, mem_occ_per_proc_GB, radius_ao, &
          radius_ao_product, radius_RI
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: exp_ao_kind, exp_RI_kind, &
-                                                            radius_ao_kind, &
-                                                            radius_ao_product_kind, radius_RI_kind
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radius_ao_kind, radius_RI_kind
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: positions
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: int_3c
       REAL(KIND=dp), DIMENSION(3)                        :: rij, rik, rjk, vec_cell_j, vec_cell_k
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: exp_ao, exp_RI
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -1436,47 +1434,19 @@ CONTAINS
 
       CALL get_qs_env(qs_env, nkind=nkind, atomic_kind_set=atomic_kind_set, particle_set=particle_set, cell=cell)
 
-      ALLOCATE (exp_ao_kind(nkind), exp_RI_kind(nkind), radius_ao_kind(nkind), &
-                radius_ao_product_kind(nkind), radius_RI_kind(nkind))
-
-      exp_min_RI = 10.0_dp
-      exp_min_ao = 10.0_dp
-      exp_RI_kind = 10.0_dp
-      exp_AO_kind = 10.0_dp
-
+      ALLOCATE (radius_ao_kind(nkind), radius_RI_kind(nkind))
       eps = bs_env%eps_filter*bs_env%heuristic_filter_factor
-
+      exp_min_ao = 10.0_dp
       DO ikind = 1, nkind
-
-         CALL get_gto_basis_set(bs_env%basis_set_RI(ikind)%gto_basis_set, zet=exp_RI)
-         CALL get_gto_basis_set(bs_env%basis_set_ao(ikind)%gto_basis_set, zet=exp_ao)
-
-         ! we need to remove all exponents lower than a lower bound, e.g. 1E-3, because
-         ! for contracted basis sets, there might be exponents = 0 in zet
-         DO i = 1, SIZE(exp_RI, 1)
-            DO j = 1, SIZE(exp_RI, 2)
-               IF (exp_RI(i, j) < exp_min_RI .AND. exp_RI(i, j) > 1E-3_dp) exp_min_RI = exp_RI(i, j)
-               IF (exp_RI(i, j) < exp_RI_kind(ikind) .AND. exp_RI(i, j) > 1E-3_dp) THEN
-                  exp_RI_kind(ikind) = exp_RI(i, j)
-               END IF
-            END DO
-         END DO
-         DO i = 1, SIZE(exp_ao, 1)
-            DO j = 1, SIZE(exp_ao, 2)
-               IF (exp_ao(i, j) < exp_min_ao .AND. exp_ao(i, j) > 1E-3_dp) exp_min_ao = exp_ao(i, j)
-               IF (exp_ao(i, j) < exp_ao_kind(ikind) .AND. exp_ao(i, j) > 1E-3_dp) THEN
-                  exp_ao_kind(ikind) = exp_ao(i, j)
-               END IF
-            END DO
-         END DO
-         radius_ao_kind(ikind) = SQRT(-LOG(eps)/exp_ao_kind(ikind))
-         radius_ao_product_kind(ikind) = SQRT(-LOG(eps)/(2.0_dp*exp_ao_kind(ikind)))
-         radius_RI_kind(ikind) = SQRT(-LOG(eps)/exp_RI_kind(ikind))
+         alpha_ao = MIN(10.0_dp, min_screening_exponent(bs_env%basis_set_ao(ikind)%gto_basis_set%zet))
+         alpha_ri = MIN(10.0_dp, min_screening_exponent(bs_env%basis_set_RI(ikind)%gto_basis_set%zet))
+         radius_ao_kind(ikind) = SQRT(-LOG(eps)/alpha_ao)
+         radius_RI_kind(ikind) = SQRT(-LOG(eps)/alpha_ri)
+         exp_min_ao = MIN(exp_min_ao, alpha_ao)
       END DO
-
       radius_ao = SQRT(-LOG(eps)/exp_min_ao)
       radius_ao_product = SQRT(-LOG(eps)/(2.0_dp*exp_min_ao))
-      radius_RI = SQRT(-LOG(eps)/exp_min_RI)
+      radius_RI = MAXVAL(radius_RI_kind)
 
       CALL get_atomic_kind_set(atomic_kind_set=atomic_kind_set, kind_of=kind_of)
 
@@ -1487,12 +1457,8 @@ CONTAINS
 
       nimages_3c_max = 0
 
-      i_cell_x_min = 0
-      i_cell_x_max = 0
-      j_cell_y_min = 0
-      j_cell_y_max = 0
-      k_cell_z_min = 0
-      k_cell_z_max = 0
+      cell_min = 0
+      cell_max = 0
 
       DO i_cell_x = -n_max(1), n_max(1)
          DO j_cell_y = -n_max(2), n_max(2)
@@ -1504,12 +1470,8 @@ CONTAINS
 
                IF (cell_dist < cell_radius_3c) THEN
                   nimages_3c_max = nimages_3c_max + 1
-                  i_cell_x_min = MIN(i_cell_x_min, i_cell_x)
-                  i_cell_x_max = MAX(i_cell_x_max, i_cell_x)
-                  j_cell_y_min = MIN(j_cell_y_min, j_cell_y)
-                  j_cell_y_max = MAX(j_cell_y_max, j_cell_y)
-                  k_cell_z_min = MIN(k_cell_z_min, k_cell_z)
-                  k_cell_z_max = MAX(k_cell_z_max, k_cell_z)
+                  cell_min = MIN(cell_min, cell_index)
+                  cell_max = MAX(cell_max, cell_index)
                END IF
 
             END DO
@@ -1521,9 +1483,9 @@ CONTAINS
       ALLOCATE (index_to_cell_3c_max(3, nimages_3c_max))
 
       img = 0
-      DO i_cell_x = -n_max(1), n_max(1)
-         DO j_cell_y = -n_max(2), n_max(2)
-            DO k_cell_z = -n_max(3), n_max(3)
+      DO i_cell_x = cell_min(1), cell_max(1)
+         DO j_cell_y = cell_min(2), cell_max(2)
+            DO k_cell_z = cell_min(3), cell_max(3)
 
                cell_index(1:3) = [i_cell_x, j_cell_y, k_cell_z]
 
@@ -1537,6 +1499,43 @@ CONTAINS
             END DO
          END DO
       END DO
+
+      u = bs_env%unit_nr
+      IF (u > 0) THEN
+         WRITE (u, FMT="(T2,A,F52.1,A)") "Radius of atomic orbitals", radius_ao*angstrom, " Å"
+         WRITE (u, FMT="(T2,A,F55.1,A)") "Radius of RI functions", radius_RI*angstrom, " Å"
+      END IF
+
+      IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
+         ! A cell R occurs in a geometrically allowed (jR kS | i0) block iff
+         ! some jR is within range of i0: choosing kS = jR satisfies the other two bounds.
+         ALLOCATE (positions(3, bs_env%n_atom), active_cell(nimages_3c_max))
+         DO i = 1, bs_env%n_atom
+            positions(:, i) = pbc(particle_set(i)%r, cell)
+         END DO
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(active_cell, nimages_3c_max, index_to_cell_3c_max, &
+         !$OMP    cell, positions, bs_env, kind_of, radius_ao_kind, radius_RI_kind) PRIVATE(vec_cell_j, atom_j, atom_i, rij)
+         DO img = 1, nimages_3c_max
+            CALL scaled_to_real(vec_cell_j, REAL(index_to_cell_3c_max(:, img), dp), cell)
+            active_cell(img) = .FALSE.
+            ao_atoms: DO atom_j = 1, bs_env%n_atom
+               DO atom_i = 1, bs_env%n_atom
+                  rij = positions(:, atom_j) - positions(:, atom_i) + vec_cell_j
+                  IF (NORM2(rij) > radius_ao_kind(kind_of(atom_j)) + radius_RI_kind(kind_of(atom_i)) &
+                      + bs_env%ri_metric%cutoff_radius) CYCLE
+                  active_cell(img) = .TRUE.
+                  EXIT ao_atoms
+               END DO
+            END DO ao_atoms
+         END DO
+         !$OMP END PARALLEL DO
+         bs_env%nimages_3c = COUNT(active_cell)
+         ALLOCATE (bs_env%index_to_cell_3c(3, bs_env%nimages_3c))
+         bs_env%index_to_cell_3c(:, :) = index_to_cell_3c_max(:, PACK([(img, img=1, nimages_3c_max)], active_cell))
+         IF (u > 0) WRITE (u, FMT="(T2,A,I47)") "Number of cells for 3c integrals", bs_env%nimages_3c
+         CALL timestop(handle)
+         RETURN
+      END IF
 
       ! get pairs of R and S which have non-zero 3c integral (μR υS | P0)
       ALLOCATE (nblocks_3c_max(nimages_3c_max, nimages_3c_max))
@@ -1568,12 +1567,6 @@ CONTAINS
                    + bs_env%ri_metric%cutoff_radius) CYCLE
                IF (dik > radius_RI_kind(kind_of(atom_i)) + radius_ao_kind(kind_of(atom_k)) &
                    + bs_env%ri_metric%cutoff_radius) CYCLE
-
-               IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
-                  ! RI-RS forms its integrals later; only geometric cell support is needed here.
-                  nblocks_3c_max(j_cell, k_cell) = nblocks_3c_max(j_cell, k_cell) + 1
-                  CYCLE
-               END IF
 
                j_size = bs_env%i_ao_end_from_atom(atom_j) - bs_env%i_ao_start_from_atom(atom_j) + 1
                k_size = bs_env%i_ao_end_from_atom(atom_k) - bs_env%i_ao_start_from_atom(atom_k) + 1
@@ -1630,9 +1623,7 @@ CONTAINS
 
       bs_env%nimages_3c = nimages_3c
       ALLOCATE (bs_env%index_to_cell_3c(3, nimages_3c))
-      ALLOCATE (bs_env%cell_to_index_3c(i_cell_x_min:i_cell_x_max, &
-                                        j_cell_y_min:j_cell_y_max, &
-                                        k_cell_z_min:k_cell_z_max))
+      ALLOCATE (bs_env%cell_to_index_3c(cell_min(1):cell_max(1), cell_min(2):cell_max(2), cell_min(3):cell_max(3)))
       bs_env%cell_to_index_3c(:, :, :) = -1
 
       ALLOCATE (bs_env%nblocks_3c(nimages_3c, nimages_3c))
@@ -1668,11 +1659,7 @@ CONTAINS
       ! careful: downconvering real to integer, 1.9 -> 1; thus add 1.0 for upconversion, 1.9 -> 2
       bs_env%group_size_tensor = MAX(INT(mem_3c_GB/avail_mem_per_proc_GB + 1.0_dp), 1)
 
-      u = bs_env%unit_nr
-
       IF (u > 0) THEN
-         WRITE (u, FMT="(T2,A,F52.1,A)") "Radius of atomic orbitals", radius_ao*angstrom, " Å"
-         WRITE (u, FMT="(T2,A,F55.1,A)") "Radius of RI functions", radius_RI*angstrom, " Å"
          WRITE (u, FMT="(T2,A,I47)") "Number of cells for 3c integrals", nimages_3c
          WRITE (u, FMT="(T2,A,I42)") "Number of cell pairs for 3c integrals", nimage_pairs_3c
          WRITE (u, '(T2,A)') ''
@@ -1698,32 +1685,17 @@ CONTAINS
 !> \param hmat ...
 !> \param cell_dist ...
 ! **************************************************************************************************
-   SUBROUTINE get_cell_dist(cell_index, hmat, cell_dist)
+   PURE SUBROUTINE get_cell_dist(cell_index, hmat, cell_dist)
 
-      INTEGER, DIMENSION(3)                              :: cell_index
-      REAL(KIND=dp)                                      :: hmat(3, 3), cell_dist
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: cell_index
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: hmat
+      REAL(KIND=dp), INTENT(OUT)                         :: cell_dist
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_cell_dist'
-
-      INTEGER                                            :: handle, i_dim
       INTEGER, DIMENSION(3)                              :: cell_index_adj
-      REAL(KIND=dp)                                      :: cell_dist_3(3)
 
-      CALL timeset(routineN, handle)
-
-      ! the distance of cells needs to be taken to adjacent neighbors, not
-      ! between the center of the cells. We thus need to rescale the cell index
-      DO i_dim = 1, 3
-         IF (cell_index(i_dim) > 0) cell_index_adj(i_dim) = cell_index(i_dim) - 1
-         IF (cell_index(i_dim) < 0) cell_index_adj(i_dim) = cell_index(i_dim) + 1
-         IF (cell_index(i_dim) == 0) cell_index_adj(i_dim) = cell_index(i_dim)
-      END DO
-
-      cell_dist_3(1:3) = MATMUL(hmat, REAL(cell_index_adj, KIND=dp))
-
-      cell_dist = NORM2(cell_dist_3)
-
-      CALL timestop(handle)
+      ! Measure from the adjacent cells by moving each nonzero index one step toward zero.
+      cell_index_adj = cell_index - MAX(-1, MIN(1, cell_index))
+      cell_dist = NORM2(MATMUL(hmat, REAL(cell_index_adj, dp)))
 
    END SUBROUTINE get_cell_dist
 

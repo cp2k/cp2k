@@ -25,14 +25,15 @@ MODULE ri_rs_utils
    USE physcon,                         ONLY: angstrom
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE ri_rs_types,                     ONLY: ri_rs_env
+   USE ri_rs_types,                     ONLY: ri_rs_env,&
+                                              rirs_grid_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
    PUBLIC :: evaluate_ao_basis_on_points, evaluate_ao_on_points, &
-             get_rirs_cluster_atoms, precompute_ri_rs_radii, &
+             collect_cluster_grid_points, get_rirs_cluster_atoms, min_screening_exponent, precompute_ri_rs_radii, &
              filter_grid_to_voronoi, get_local_l_range, write_ri_rs_progress
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_utils'
@@ -60,12 +61,10 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'precompute_ri_rs_radii'
-      REAL(KIND=dp), PARAMETER :: min_exponent_for_radius = 1.0E-3_dp
 
-      INTEGER                                            :: handle, i, iatom, ikind, j, natom, nkind
+      INTEGER                                            :: handle, ikind, nkind
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: alpha_min_ao_kind, alpha_min_ri_kind
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet_ao, zet_ri
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radius_ao_kind, radius_ri_kind
 
       CALL timeset(routineN, handle)
 
@@ -73,40 +72,17 @@ CONTAINS
       CPASSERT(ASSOCIATED(ri_rs%particle_set))
       CPASSERT(0.0_dp < eps .AND. eps < 1.0_dp)
       nkind = SIZE(ri_rs%atomic_kind_set)
-      natom = SIZE(ri_rs%particle_set)
 
-      ALLOCATE (alpha_min_ao_kind(nkind), alpha_min_ri_kind(nkind))
-      alpha_min_ao_kind = HUGE(1.0_dp)
-      alpha_min_ri_kind = HUGE(1.0_dp)
-
+      ALLOCATE (radius_ao_kind(nkind), radius_ri_kind(nkind))
       DO ikind = 1, nkind
-         zet_ao => basis_set_AO(ikind)%gto_basis_set%zet
-         zet_ri => basis_set_RI(ikind)%gto_basis_set%zet
-         DO i = 1, SIZE(zet_ao, 1)
-            DO j = 1, SIZE(zet_ao, 2)
-               IF (zet_ao(i, j) > min_exponent_for_radius) THEN
-                  alpha_min_ao_kind(ikind) = MIN(alpha_min_ao_kind(ikind), zet_ao(i, j))
-               END IF
-            END DO
-         END DO
-         DO i = 1, SIZE(zet_ri, 1)
-            DO j = 1, SIZE(zet_ri, 2)
-               IF (zet_ri(i, j) > min_exponent_for_radius) THEN
-                  alpha_min_ri_kind(ikind) = MIN(alpha_min_ri_kind(ikind), zet_ri(i, j))
-               END IF
-            END DO
-         END DO
+         radius_ao_kind(ikind) = SQRT(-LOG(eps)/min_screening_exponent(basis_set_AO(ikind)%gto_basis_set%zet))
+         radius_ri_kind(ikind) = SQRT(-LOG(eps)/min_screening_exponent(basis_set_RI(ikind)%gto_basis_set%zet))
       END DO
 
       CALL get_atomic_kind_set(atomic_kind_set=ri_rs%atomic_kind_set, kind_of=kind_of)
-
-      ALLOCATE (ri_rs%radius_ao_per_atom(natom))
-      ALLOCATE (ri_rs%radius_ri_per_atom(natom))
-      DO iatom = 1, natom
-         ikind = kind_of(iatom)
-         ri_rs%radius_ao_per_atom(iatom) = SQRT(-LOG(eps)/alpha_min_ao_kind(ikind))
-         ri_rs%radius_ri_per_atom(iatom) = SQRT(-LOG(eps)/alpha_min_ri_kind(ikind))
-      END DO
+      ALLOCATE (ri_rs%radius_ao_per_atom(SIZE(kind_of)), ri_rs%radius_ri_per_atom(SIZE(kind_of)))
+      ri_rs%radius_ao_per_atom(:) = radius_ao_kind(kind_of)
+      ri_rs%radius_ri_per_atom(:) = radius_ri_kind(kind_of)
 
       IF (unit_nr > 0) THEN
          WRITE (unit_nr, '(T2,A)') 'RI-RS basis radii (Å):'
@@ -115,17 +91,27 @@ CONTAINS
             WRITE (unit_nr, '(T4,I6,2X,A4,2F14.4)') &
                ikind, &
                ri_rs%atomic_kind_set(ikind)%element_symbol, &
-               SQRT(-LOG(eps)/alpha_min_ao_kind(ikind))*angstrom, &
-               SQRT(-LOG(eps)/alpha_min_ri_kind(ikind))*angstrom
+               radius_ao_kind(ikind)*angstrom, &
+               radius_ri_kind(ikind)*angstrom
          END DO
          WRITE (unit_nr, '(A)') ' '
       END IF
 
-      DEALLOCATE (alpha_min_ao_kind, alpha_min_ri_kind, kind_of)
-
       CALL timestop(handle)
 
    END SUBROUTINE precompute_ri_rs_radii
+
+! **************************************************************************************************
+!> \brief Smallest Gaussian exponent above the cutoff used to estimate screening radii.
+!> \param zet Primitive Gaussian exponents, including unused entries of contracted sets.
+!> \return The smallest qualifying exponent, or HUGE if none qualifies.
+! **************************************************************************************************
+   PURE FUNCTION min_screening_exponent(zet) RESULT(alpha)
+      REAL(KIND=dp), INTENT(IN)                          :: zet(:, :)
+      REAL(KIND=dp)                                      :: alpha
+
+      alpha = MINVAL(zet, MASK=zet > 1.0E-3_dp)
+   END FUNCTION min_screening_exponent
 
 ! **************************************************************************************************
 !> \brief Keep atom-relative points inside the Voronoi volume of one atom.
@@ -273,6 +259,31 @@ CONTAINS
       IF (PRESENT(cell_indices)) ALLOCATE (cell_indices(3, nimages), SOURCE=cell_work(:, :nimages))
       IF (PRESENT(centers)) ALLOCATE (centers(3, nimages), SOURCE=center_work(:, :nimages))
    END SUBROUTINE get_rirs_cluster_atoms
+
+! **************************************************************************************************
+!> \brief Assemble image grids in coordinates relative to the first cluster centre.
+!> \param grids Atomic grids indexed by kind (Lebedev) or by atom (optimized).
+!> \param grid_indices Grid index for each image, in cluster order.
+!> \param centers Positions of the cluster images.
+!> \param points All grid points in cluster order.
+! **************************************************************************************************
+   SUBROUTINE collect_cluster_grid_points(grids, grid_indices, centers, points)
+      TYPE(rirs_grid_type), INTENT(IN)                   :: grids(:)
+      INTEGER, INTENT(IN)                                :: grid_indices(:)
+      REAL(KIND=dp), INTENT(IN)                          :: centers(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: points(:, :)
+
+      INTEGER                                            :: i, igrid, n, offset
+
+      ALLOCATE (points(3, SUM(grids(grid_indices)%npts)))
+      offset = 0
+      DO i = 1, SIZE(grid_indices)
+         igrid = grid_indices(i)
+         n = grids(igrid)%npts
+         points(:, offset + 1:offset + n) = grids(igrid)%raw_points + SPREAD(centers(:, i) - centers(:, 1), 2, n)
+         offset = offset + n
+      END DO
+   END SUBROUTINE collect_cluster_grid_points
 
 ! **************************************************************************************************
 !> \brief Evaluate contracted spherical AOs, and optionally their grid-coordinate derivatives.
@@ -511,10 +522,10 @@ CONTAINS
    END FUNCTION automatic_cluster_radius
 
 ! **************************************************************************************************
-!> \brief Distribute individual l rows evenly across MPI ranks; empty ranges are valid.
+!> \brief Distribute grid rows evenly across workers, allowing empty ranges.
 !> \param n_grid Number of RI-RS grid points.
-!> \param n_ranks Number of MPI ranks.
-!> \param i_rank MPI rank.
+!> \param n_ranks Number of workers.
+!> \param i_rank Zero-based worker index.
 !> \param first_l First locally owned grid row.
 !> \param last_l Last locally owned grid row.
 ! **************************************************************************************************
