@@ -1091,6 +1091,7 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
       INTEGER :: handle, i_part, i_spin, ios, marker_stat, n_records, n_spin, n_steps, &
          n_steps_input, record_index, sim_start, trace_unit
+      INTEGER(KIND=int_8)                                :: file_size
       INTEGER, DIMENSION(3)                              :: part_step
       LOGICAL                                            :: alpha_changed, auto_timestep, tda
       REAL(KIND=dp)                                      :: dt_input, time_record
@@ -1103,33 +1104,52 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. Return unless INITIAL_WFN is RT_RESTART
-      !   2. The marker and the trace; with neither present the run starts fresh
+      !   1. Without RT_RESTART: refuse to write beside another run's marker, then return
+      !   2. The marker and the trace; refuse an older .info; with neither the run starts fresh
       !   3. Trace header: readable, of this version and spin count
       !   4. Refuse a missing marker or trace, or an unreadable marker
-      !   5. The newest set: its files present; its step
+      !   5. The newest set: every file of the size written; its step
       !   6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
       !   7. Refuse a changed kernel choice, TDA/ABBA mode or perturbation frame
       !   8. Trace records: at least sim_start + 1
 
       NULLIFY (dft_control, input)
-      ! 1. Return unless INITIAL_WFN is RT_RESTART
+      ! 1. Without RT_RESTART: refuse to write beside another run's marker, then return
       CALL get_qs_env(force_env%qs_env, dft_control=dft_control, input=input)
+      logger => cp_get_default_logger()
+      restart_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART")
+      base = restart_base_name(logger, restart_section)
+      info_name = TRIM(base)//".info"
       restart_found = .FALSE.
       restart_set = 0
       IF (dft_control%rtp_control%initial_wfn /= use_rt_restart) THEN
+         ! a fresh run rewrites the trace at its first step, which would pair the old set with the new trace
+         IF (cp_printkey_is_on(logger%iter_info, restart_section)) THEN
+            IF (.NOT. file_exists(info_name) .AND. file_exists(TRIM(info_name)//".tmp")) THEN
+               info_name = TRIM(info_name)//".tmp"
+            END IF
+            IF (file_exists(info_name)) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "A restart set of an earlier run exists ("//TRIM(info_name)//"), and this run "// &
+                             "would overwrite it; set DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to "// &
+                             "continue it, choose another GLOBAL%PROJECT or PRINT%RESTART%FILENAME, or remove "// &
+                             "the restart files")
+            END IF
+         END IF
          CALL timestop(handle)
          RETURN
       END IF
 
-      ! 2. The marker and the trace; with neither present the run starts fresh
-      logger => cp_get_default_logger()
-      restart_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART")
+      ! 2. The marker and the trace; refuse an older .info; with neither the run starts fresh
       n_spin = dft_control%nspins
-      base = restart_base_name(logger, restart_section)
-      info_name = TRIM(base)//".info"
       trace_name = restart_trace_name(base)
       CALL read_restart_marker(base, marker, marker_stat)
+      IF (marker_stat == marker_one_integer) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: "//TRIM(info_name)//" holds one step index and no restart sets: it was "// &
+                       "written by an older CP2K binary or by the full RT-BSE; continue it with the binary and "// &
+                       "the propagation that wrote it, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
+      END IF
       IF (marker_stat == marker_none .AND. .NOT. file_exists(trace_name)) THEN
          CALL cp_warn(__LOCATION__, &
                       "INITIAL_WFN RT_RESTART was requested, but no restart file exists ("// &
@@ -1179,24 +1199,29 @@ CONTAINS
                        "; restore the restart files of the run being continued under that name, or remove "// &
                        "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
       END IF
-      IF (marker_stat /= marker_read) THEN
+      ! the trace's spin check above names the fix; a marker of another spin count is not this run's
+      IF (marker_stat /= marker_read .OR. marker%n_spin /= n_spin) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: "//TRIM(info_name)//" holds no valid restart step; restore your "// &
                        "own copy of a complete restart set of the run being continued, all files from one "// &
                        "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
 
-      ! 5. The newest set: its files present; its step
+      ! 5. The newest set: every file of the size written; its step
       restart_set = 1
       part_step(:) = [marker%step(restart_set), marker%step(restart_set), marker%c_stamp(restart_set)]
       DO i_spin = 1, n_spin
          DO i_part = 1, 3
             set_file = restart_set_file(base, i_spin, restart_parts(i_part), part_step(i_part))
-            IF (.NOT. file_exists(set_file)) THEN
+            ! -1 for a missing file
+            INQUIRE (FILE=TRIM(set_file), SIZE=file_size)
+            IF (file_size /= marker%file_size(i_part, i_spin, restart_set)) THEN
                CALL cp_abort(__LOCATION__, &
-                             "RT_RESTART: restart file not found: "//TRIM(set_file)// &
-                             "; restore the restart files of the run being continued under that name, or "// &
-                             "remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
+                             "RT_RESTART: no complete restart set: "//TRIM(set_file)//" of the newest set (step "// &
+                             TRIM(ADJUSTL(cp_to_string(marker%step(restart_set))))//") is missing or differs "// &
+                             "from the size written, and no older set is complete; restore your own copy of a "// &
+                             "complete restart set of the run being continued, or remove "// &
+                             "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
             END IF
          END DO
       END DO
