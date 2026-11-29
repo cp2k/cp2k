@@ -134,12 +134,13 @@ CONTAINS
 !>      maybe I will move to a comma separated paretized list
 ! **************************************************************************************************
       SUBROUTINE cp_1d_${nametype1}$_write(array, unit_nr, el_format)
-         ${type1}$, INTENT(in) :: array(:)
-         INTEGER, INTENT(in) :: unit_nr
-         CHARACTER(len=*), INTENT(in), OPTIONAL :: el_format
+         ${type1}$, INTENT(in)                              :: array(:)
+         INTEGER, INTENT(in)                                :: unit_nr
+         CHARACTER(len=*), INTENT(in), OPTIONAL             :: el_format
 
-         INTEGER :: iostat, i
          CHARACTER(len=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
+
+         INTEGER                                            :: i, iostat
 
          WRITE (unit=unit_nr, fmt="('( ')", advance="no", iostat=iostat)
          CPASSERT(iostat == 0)
@@ -185,14 +186,15 @@ CONTAINS
 !>      maybe I will move to a comma separated parentized list
 ! **************************************************************************************************
       SUBROUTINE cp_2d_${nametype1}$_write(array, unit_nr, el_format)
-         ${type1}$, INTENT(in) :: array(:, :)
-         INTEGER, INTENT(in) :: unit_nr
-         CHARACTER(len=*), INTENT(in), OPTIONAL :: el_format
+         ${type1}$, INTENT(in)                              :: array(:, :)
+         INTEGER, INTENT(in)                                :: unit_nr
+         CHARACTER(len=*), INTENT(in), OPTIONAL             :: el_format
 
-         INTEGER :: iostat, i
          CHARACTER(len=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
-         CHARACTER(len=200) :: fmtstr
-         CHARACTER(len=25) :: nRiga
+
+         CHARACTER(len=200)                                 :: fmtstr
+         CHARACTER(len=25)                                  :: nRiga
+         INTEGER                                            :: i, iostat
 
          nRiga = cp_to_string(SIZE(array, 2))
          DO i = 1, SIZE(array, 1)
@@ -226,8 +228,8 @@ CONTAINS
 !>      memory_utilities. It is quite low level
 ! **************************************************************************************************
       SUBROUTINE cp_1d_${nametype1}$_guarantee_size(array, n)
-         ${type1}$, POINTER :: array(:)
-         INTEGER, INTENT(in) :: n
+         ${type1}$, POINTER                                 :: array(:)
+         INTEGER, INTENT(in)                                :: n
 
          CPASSERT(n >= 0)
          IF (ASSOCIATED(array)) THEN
@@ -259,8 +261,8 @@ CONTAINS
 !>      memory_utilities. It is quite low level
 ! **************************************************************************************************
       SUBROUTINE cp_2d_${nametype1}$_guarantee_size(array, n_rows, n_cols)
-         ${type1}$, POINTER :: array(:, :)
-         INTEGER, INTENT(in) :: n_rows, n_cols
+         ${type1}$, POINTER                                 :: array(:, :)
+         INTEGER, INTENT(in)                                :: n_rows, n_cols
 
          CPASSERT(n_cols >= 0)
          CPASSERT(n_rows >= 0)

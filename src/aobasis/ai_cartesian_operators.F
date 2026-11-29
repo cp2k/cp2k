@@ -87,8 +87,10 @@ CONTAINS
 !> \param right apply the map to columns rather than rows
 ! **************************************************************************************************
       PURE SUBROUTINE cartesian_ladder_${suffix}$(source, values, map, derivative, exponent, origin, right)
-         ${integral_type}$(KIND=dp), DIMENSION(:, :), INTENT(IN)  :: source
-         ${integral_type}$(KIND=dp), DIMENSION(:, :), INTENT(OUT) :: values
+         ${integral_type}$(KIND=dp), DIMENSION(:, :), &
+            INTENT(IN)                                      :: source
+         ${integral_type}$(KIND=dp), DIMENSION(:, :), &
+            INTENT(OUT)                                     :: values
          INTEGER, DIMENSION(:, :), INTENT(IN)               :: map
          LOGICAL, INTENT(IN)                                :: derivative
          REAL(KIND=dp), INTENT(IN)                          :: exponent, origin
@@ -147,17 +149,22 @@ CONTAINS
 ! **************************************************************************************************
       PURE SUBROUTINE apply_cartesian_operator_pair_${suffix}$(source, values, map_first, map_second, &
                                                                components, derivative, exponents, right, work, origin)
-         ${integral_type}$(KIND=dp), DIMENSION(:, :), INTENT(IN)       :: source
-         ${integral_type}$(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)   :: values
-         INTEGER, DIMENSION(:, :, :), INTENT(IN)                     :: map_first, map_second
-         INTEGER, DIMENSION(:, :), INTENT(IN)                        :: components
-         REAL(KIND=dp), DIMENSION(2), INTENT(IN)                       :: exponents
-         LOGICAL, DIMENSION(2), INTENT(IN)                             :: derivative, right
-         ${integral_type}$(KIND=dp), DIMENSION(:, :), INTENT(INOUT)    :: work
-         REAL(KIND=dp), DIMENSION(3, 2), INTENT(IN), OPTIONAL          :: origin
+         ${integral_type}$(KIND=dp), DIMENSION(:, :), &
+            INTENT(IN)                                      :: source
+         ${integral_type}$(KIND=dp), DIMENSION(:, :, :), &
+            INTENT(OUT)                                     :: values
+         INTEGER, DIMENSION(:, :, :), INTENT(IN)            :: map_first, map_second
+         INTEGER, DIMENSION(:, :), INTENT(IN)               :: components
+         LOGICAL, DIMENSION(2), INTENT(IN)                  :: derivative
+         REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: exponents
+         LOGICAL, DIMENSION(2), INTENT(IN)                  :: right
+         ${integral_type}$(KIND=dp), DIMENSION(:, :), &
+            INTENT(INOUT)                                   :: work
+         REAL(KIND=dp), DIMENSION(3, 2), INTENT(IN), &
+            OPTIONAL                                        :: origin
 
-         INTEGER :: axis, icomp
-         REAL(KIND=dp) :: center(3, 2)
+         INTEGER                                            :: axis, icomp
+         REAL(KIND=dp)                                      :: center(3, 2)
 
          center = 0.0_dp
          IF (PRESENT(origin)) center = origin
@@ -273,8 +280,10 @@ CONTAINS
 !> \param origin displacement of that center from the coordinate reference point
 ! **************************************************************************************************
       SUBROUTINE apply_cartesian_1d_${suffix}$(source, values, la_max, lb_max, right, derivative, exponent, origin)
-         ${integral_type}$(KIND=dp), DIMENSION(0:, 0:, :), INTENT(IN)    :: source
-         ${integral_type}$(KIND=dp), DIMENSION(0:, 0:, :), INTENT(INOUT) :: values
+         ${integral_type}$(KIND=dp), DIMENSION(0:, 0:, :), &
+            INTENT(IN)                                      :: source
+         ${integral_type}$(KIND=dp), DIMENSION(0:, 0:, :), &
+            INTENT(INOUT)                                   :: values
          INTEGER, INTENT(IN)                                :: la_max, lb_max
          LOGICAL, INTENT(IN)                                :: right, derivative
          REAL(KIND=dp), INTENT(IN)                          :: exponent, origin(3)

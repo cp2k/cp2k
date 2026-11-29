@@ -301,8 +301,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_write_split_info(pgrid, unit_nr)
-            TYPE(dbt_pgrid_type), INTENT(IN) :: pgrid
-            INTEGER, INTENT(IN) :: unit_nr
+            TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
+            INTEGER, INTENT(IN)                                :: unit_nr
 
             IF (ALLOCATED(pgrid%tas_split_info)) THEN
                CALL dbt_tas_write_split_info(pgrid%tas_split_info, unit_nr)
@@ -313,8 +313,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          FUNCTION prep_output_unit(unit_nr) RESULT(unit_nr_out)
-            INTEGER, INTENT(IN), OPTIONAL :: unit_nr
-            INTEGER                       :: unit_nr_out
+            INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+            INTEGER                                            :: unit_nr_out
 
             IF (PRESENT(unit_nr)) THEN
                unit_nr_out = unit_nr

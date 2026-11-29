@@ -1594,14 +1594,15 @@ CONTAINS
          TYPE(qs_environment_type), POINTER                 :: qs_env
          TYPE(realspace_grid_type), INTENT(IN)              :: rs_grid_x, rs_grid_y, rs_grid_z
 
-         INTEGER                                            :: i, iatom, ibeg, ibox, iend, imax, imin, &
-                                                               j, jatom, jbox, jmax, jmin, k, kbox, &
-                                                               kmax, kmin, lb(3), lb_local(3), natms, &
-                                                               natms_local, ng(3)
+         INTEGER                                            :: i, iatom, ibeg, ibox, iend, imax, &
+                                                               imin, j, jatom, jbox, jmax, jmin, &
+                                                               k, kbox, kmax, kmin, lb(3), &
+                                                               lb_local(3), natms, natms_local, &
+                                                               ng(3)
          REAL(KIND=dp)                                      :: ab, buf_tmp, dist, dr(3), &
-                                                               gauge_atom_radius, offset(3), pa, pb, &
-                                                               point(3), pra(3), r(3), res(3), summe, &
-                                                               tmp, x, y, z
+                                                               gauge_atom_radius, offset(3), pa, &
+                                                               pb, point(3), pra(3), r(3), res(3), &
+                                                               summe, tmp, x, y, z
          REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf, nrm_atms_pnt
          REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: atms_pnt, ratom
          REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: grid_x, grid_y, grid_z
@@ -1758,9 +1759,9 @@ CONTAINS
          CHARACTER(LEN=*), PARAMETER                        :: routineN = 'box_atoms_new'
 
          INTEGER                                            :: handle, i, iatom, ibeg, ibox, iend, &
-                                                               ifind, ii, imax, imin, j, jatom, jbox, &
-                                                               jmax, jmin, k, kbox, kmax, kmin, &
-                                                               natms, natms_local
+                                                               ifind, ii, imax, imin, j, jatom, &
+                                                               jbox, jmax, jmin, k, kbox, kmax, &
+                                                               kmin, natms, natms_local
          REAL(dp)                                           :: gauge_atom_radius, offset(3), scale
          REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: ratom
          REAL(dp), DIMENSION(:, :), POINTER                 :: r_ptr
@@ -1995,15 +1996,17 @@ CONTAINS
          CHARACTER(LEN=*), PARAMETER :: routineN = 'collocate_gauge_new'
 
          INTEGER :: box_end(3), box_start(3), delta_lb(3), grid_end(3), grid_start(3), handle, i, &
-                    iatom, ib, ibox, j, jatom, jb, jbox, k, kb, kbox, lb(3), lb_local(3), natms, &
-                    natms_local0, natms_local1, ng(3)
+            iatom, ib, ibox, j, jatom, jb, jbox, k, kb, kbox, lb(3), lb_local(3), natms, &
+            natms_local0, natms_local1, ng(3)
          INTEGER(KIND=int_8)                                :: box_lower(3), box_upper(3), &
-                                                               grid_lower(3), grid_upper(3), npts(3)
+                                                               grid_lower(3), grid_upper(3), &
+                                                               npts(3)
          REAL(dp), DIMENSION(:, :), POINTER                 :: r_ptr
-         REAL(KIND=dp)                                      :: ab, box_center(3), buf_tmp, dist, dr(3), &
-                                                               gauge_atom_radius, offset(3), pa, pb, &
-                                                               point(3), pra(3), r(3), res(3), summe, &
-                                                               tmp, x, y, z
+         REAL(KIND=dp)                                      :: ab, box_center(3), buf_tmp, dist, &
+                                                               dr(3), gauge_atom_radius, &
+                                                               offset(3), pa, pb, point(3), &
+                                                               pra(3), r(3), res(3), summe, tmp, &
+                                                               x, y, z
          REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf, nrm_atms_pnt
          REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: atms_pnt, ratom
          REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: grid_x, grid_y, grid_z

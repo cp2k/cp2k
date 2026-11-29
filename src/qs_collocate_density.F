@@ -1378,15 +1378,16 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE calculate_rho_resp_all_${kind}$(rho_resp, coeff, natom, eta, qs_env)
 
-         TYPE(pw_${kind}$_type), INTENT(INOUT)                       :: rho_resp
+         TYPE(pw_${kind}$_type), INTENT(INOUT)              :: rho_resp
          REAL(KIND=dp), DIMENSION(:), POINTER               :: coeff
          INTEGER, INTENT(IN)                                :: natom
          REAL(KIND=dp), INTENT(IN)                          :: eta
          TYPE(qs_environment_type), POINTER                 :: qs_env
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_all'
+         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_all_${kind}$'
 
-         INTEGER                                            :: handle, iatom, j, npme, subpatch_pattern
+         INTEGER                                            :: handle, iatom, j, npme, &
+                                                               subpatch_pattern
          INTEGER, DIMENSION(:), POINTER                     :: cores
          REAL(KIND=dp)                                      :: eps_rho_rspace, radius
          REAL(KIND=dp), DIMENSION(3)                        :: ra
@@ -1396,7 +1397,7 @@ CONTAINS
          TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
          TYPE(pw_env_type), POINTER                         :: pw_env
          TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-         TYPE(pw_r3d_rs_type)                                      :: rhoc_r
+         TYPE(pw_r3d_rs_type)                               :: rhoc_r
          TYPE(realspace_grid_type), POINTER                 :: rs_rho
 
          CALL timeset(routineN, handle)

@@ -44,11 +44,14 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
       SUBROUTINE allocate_${dim}$d(array, shape_spec, source, order)
-         REAL(dp), DIMENSION(${shape_colon(dim)}$), ALLOCATABLE, INTENT(OUT) :: array
-         INTEGER, DIMENSION(${dim}$), INTENT(IN), OPTIONAL                    :: shape_spec
-         REAL(dp), DIMENSION(${shape_colon(dim)}$), INTENT(IN), OPTIONAL     :: source
-         INTEGER, DIMENSION(${dim}$), INTENT(IN), OPTIONAL                    :: order
-         INTEGER, DIMENSION(${dim}$)                                          :: shape_prv
+         REAL(dp), ALLOCATABLE, &
+            DIMENSION(${shape_colon(dim)}$), INTENT(OUT)    :: array
+         INTEGER, DIMENSION(${dim}$), INTENT(IN), OPTIONAL  :: shape_spec
+         REAL(dp), DIMENSION(${shape_colon(dim)}$), &
+            INTENT(IN), OPTIONAL                            :: source
+         INTEGER, DIMENSION(${dim}$), INTENT(IN), OPTIONAL  :: order
+
+         INTEGER, DIMENSION(${dim}$)                        :: shape_prv
 
          IF (PRESENT(shape_spec)) THEN
             IF (PRESENT(order)) THEN

@@ -678,8 +678,8 @@ CONTAINS
          LOGICAL, INTENT(in)                                :: transposed
 
          INTEGER                                            :: ir, is, k, l, m
-         REAL(dp)                                           :: d3, d4, d5, d6, dm(15), epd(13, 2), r3, &
-                                                               sktmp
+         REAL(dp)                                           :: d3, d4, d5, d6, dm(15), epd(13, 2), &
+                                                               r3, sktmp
 
          r3 = SQRT(3.0_dp)
          d3 = rr2(1) + rr2(2)
@@ -753,7 +753,8 @@ CONTAINS
          INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
 
          INTEGER                                            :: ii, ir, is, k, l, m
-         REAL(dp)                                           :: d3, d4, d5, dd(3), dm(15), e(15, 3), r3
+         REAL(dp)                                           :: d3, d4, d5, dd(3), dm(15), e(15, 3), &
+                                                               r3
 
          r3 = SQRT(3._dp)
          d3 = rr2(1) + rr2(2)

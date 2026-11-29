@@ -215,8 +215,9 @@ CONTAINS
 !>      private function
 ! **************************************************************************************************
       FUNCTION try_pop_${kind}$(list) RESULT(res)
-         TYPE(cp_sll_${kind[1:]}$_${kind[0]}$_type), POINTER                    :: list
-         ${type}$, CONTIGUOUS, POINTER                                         :: res
+         TYPE(cp_sll_${kind[1:]}$_${kind[0]}$_type), &
+            POINTER                                         :: list
+         ${type}$, CONTIGUOUS, POINTER                      :: res
 
          IF (ASSOCIATED(list)) THEN
             res => cp_sll_${kind[1:]}$_${kind[0]}$_get_first_el(list)
@@ -297,8 +298,8 @@ CONTAINS
 ! **************************************************************************************************
          SUBROUTINE pw_pools_create_pws_${kind}$_${space}$(pools, pws)
             TYPE(pw_pool_p_type), DIMENSION(:), INTENT(IN)     :: pools
-            TYPE(pw_${kind}$_${space}$_type), ALLOCATABLE, DIMENSION(:), &
-               INTENT(OUT)                                     :: pws
+            TYPE(pw_${kind}$_${space}$_type), ALLOCATABLE, &
+               DIMENSION(:), INTENT(OUT)                       :: pws
 
             INTEGER                                            :: i
 
@@ -318,8 +319,8 @@ CONTAINS
 ! **************************************************************************************************
          SUBROUTINE pw_pools_give_back_pws_${kind}$_${space}$(pools, pws)
             TYPE(pw_pool_p_type), DIMENSION(:), INTENT(IN)     :: pools
-            TYPE(pw_${kind}$_${space}$_type), ALLOCATABLE, DIMENSION(:), &
-               INTENT(INOUT)                                   :: pws
+            TYPE(pw_${kind}$_${space}$_type), ALLOCATABLE, &
+               DIMENSION(:), INTENT(INOUT)                     :: pws
 
             INTEGER                                            :: i
 

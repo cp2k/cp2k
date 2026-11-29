@@ -278,9 +278,9 @@ CONTAINS
 ! **************************************************************************************************
          SUBROUTINE pw_zero_${kind}$_${space}$(pw)
 
-            TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw
+            TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_zero'
+            CHARACTER(len=*), PARAMETER :: routineN = 'pw_zero_${kind}$_${space}$'
 
             INTEGER                                            :: handle
 
@@ -307,10 +307,10 @@ CONTAINS
 ! **************************************************************************************************
          SUBROUTINE pw_scale_${kind}$_${space}$(pw, a)
 
-            TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw
+            TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw
             REAL(KIND=dp), INTENT(IN)                          :: a
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_scale'
+            CHARACTER(len=*), PARAMETER :: routineN = 'pw_scale_${kind}$_${space}$'
 
             INTEGER                                            :: handle
 
@@ -423,10 +423,10 @@ CONTAINS
 !> \param value ...
 ! **************************************************************************************************
          SUBROUTINE pw_set_value_${kind}$_${space}$(pw, value)
-            TYPE(pw_${kind}$_${space}$_type), INTENT(IN)                          :: pw
+            TYPE(pw_${kind}$_${space}$_type), INTENT(IN)       :: pw
             REAL(KIND=dp), INTENT(IN)                          :: value
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_set_value'
+            CHARACTER(len=*), PARAMETER :: routineN = 'pw_set_value_${kind}$_${space}$'
 
             INTEGER                                            :: handle
 
@@ -450,14 +450,16 @@ CONTAINS
 ! **************************************************************************************************
          SUBROUTINE pw_gather_p_${kind}$(pw, c, scale)
 
-            TYPE(pw_${kind}$_gs_type), INTENT(INOUT)                       :: pw
-            COMPLEX(KIND=dp), DIMENSION(:, :), CONTIGUOUS, INTENT(IN), TARGET :: c
+            TYPE(pw_${kind}$_gs_type), INTENT(INOUT)           :: pw
+            COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+               INTENT(IN), TARGET                              :: c
             REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_gather_p'
+            CHARACTER(len=*), PARAMETER :: routineN = 'pw_gather_p_${kind}$'
 
+            COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
+               POINTER                                         :: c_1d
             INTEGER                                            :: gpt, handle
-            COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), POINTER :: c_1d
 
             CALL timeset(routineN, handle)
 
@@ -728,10 +730,11 @@ CONTAINS
 !> \param array ...
 ! **************************************************************************************************
          SUBROUTINE pw_copy_from_array_${kind}$_${kind2}$_${space}$(pw, array)
-            TYPE(pw_${kind}$_${space}$_type), INTENT(IN)                          :: pw
-            ${type2}$, INTENT(IN)      :: array
+            TYPE(pw_${kind}$_${space}$_type), INTENT(IN)       :: pw
+            ${type2}$, INTENT(IN)                              :: array
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'pw_copy_from_array'
+            CHARACTER(len=*), PARAMETER :: &
+               routineN = 'pw_copy_from_array_${kind}$_${kind2}$_${space}$'
 
             INTEGER                                            :: handle
 
@@ -950,12 +953,13 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_multiply_${kind}$_${kind2}$_${space}$(pw_out, pw1, pw2, alpha)
 
-                     TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw_out
-                     TYPE(pw_${kind}$_${space}$_type), INTENT(IN)                          :: pw1
-                     TYPE(pw_${kind2}$_${space}$_type), INTENT(IN) :: pw2
+                     TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw_out
+                     TYPE(pw_${kind}$_${space}$_type), INTENT(IN)       :: pw1
+                     TYPE(pw_${kind2}$_${space}$_type), INTENT(IN)      :: pw2
                      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: alpha
 
-                     CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_multiply'
+                     CHARACTER(len=*), PARAMETER :: &
+                        routineN = 'pw_multiply_${kind}$_${kind2}$_${space}$'
 
                      INTEGER                                            :: handle
                      REAL(KIND=dp)                                      :: my_alpha
@@ -996,10 +1000,11 @@ CONTAINS
 !> \param pw2 ...
 ! **************************************************************************************************
                   SUBROUTINE pw_multiply_with_${kind}$_${kind2}$_${space}$(pw1, pw2)
-                     TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw1
-                     TYPE(pw_${kind2}$_${space}$_type), INTENT(IN)                          :: pw2
+                     TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw1
+                     TYPE(pw_${kind2}$_${space}$_type), INTENT(IN)      :: pw2
 
-                     CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_multiply_with'
+                     CHARACTER(LEN=*), PARAMETER :: &
+                        routineN = 'pw_multiply_with_${kind}$_${kind2}$_${space}$'
 
                      INTEGER                                            :: handle
 
@@ -1475,8 +1480,8 @@ CONTAINS
 ! **************************************************************************************************
                         SUBROUTINE pw_gather_s_${kind}$_${kind2}$_2(pw1, pw2, scale)
 
-                           TYPE(pw_${kind2}$_gs_type), INTENT(IN)                       :: pw1
-                           TYPE(pw_${kind}$_gs_type), INTENT(INOUT)   :: pw2
+                           TYPE(pw_${kind2}$_gs_type), INTENT(IN)             :: pw1
+                           TYPE(pw_${kind}$_gs_type), INTENT(INOUT)           :: pw2
                            REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale
 
                            CALL pw_gather_s_${kind}$_${kind2}$(pw2, pw1%array, scale)
@@ -1544,8 +1549,8 @@ CONTAINS
 ! **************************************************************************************************
                         SUBROUTINE pw_scatter_s_${kind}$_${kind2}$_2(pw1, pw2, scale)
 
-                           TYPE(pw_${kind}$_gs_type), INTENT(IN)                 :: pw1
-                           TYPE(pw_${kind2}$_gs_type), INTENT(INOUT)               :: pw2
+                           TYPE(pw_${kind}$_gs_type), INTENT(IN)              :: pw1
+                           TYPE(pw_${kind2}$_gs_type), INTENT(INOUT)          :: pw2
                            REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale
 
                            CALL pw_scatter_s_${kind}$_${kind2}$(pw1, pw2%array, scale)
@@ -1640,7 +1645,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_gauss_damp(pw, omega)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
                      REAL(KIND=dp), INTENT(IN)                          :: omega
 
                      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_gauss_damp'
@@ -1674,7 +1679,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_log_deriv_gauss(pw, omega)
 
-                     TYPE(pw_c1d_gs_type), INTENT(IN)                          :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw
                      REAL(KIND=dp), INTENT(IN)                          :: omega
 
                      CHARACTER(len=*), PARAMETER :: routineN = 'pw_log_deriv_gauss'
@@ -1713,7 +1718,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_compl_gauss_damp(pw, omega)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
                      REAL(KIND=dp), INTENT(IN)                          :: omega
 
                      CHARACTER(len=*), PARAMETER :: routineN = 'pw_compl_gauss_damp'
@@ -1752,7 +1757,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_log_deriv_compl_gauss(pw, omega)
 
-                     TYPE(pw_c1d_gs_type), INTENT(IN)                          :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw
                      REAL(KIND=dp), INTENT(IN)                          :: omega
 
                      CHARACTER(len=*), PARAMETER :: routineN = 'pw_log_deriv_compl_gauss'
@@ -1800,10 +1805,12 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_gauss_damp_mix(pw, omega, scale_coul, scale_long)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw
-                     REAL(KIND=dp), INTENT(IN)                          :: omega, scale_coul, scale_long
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
+                     REAL(KIND=dp), INTENT(IN)                          :: omega, scale_coul, &
+                                                                           scale_long
 
-                     CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_gauss_damp_mix'
+                     CHARACTER(len=*), PARAMETER                        :: routineN = &
+                                                                           'pw_gauss_damp_mix'
 
                      INTEGER                                            :: handle, i
                      REAL(KIND=dp)                                      :: omega_2, tmp
@@ -1835,8 +1842,9 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_log_deriv_mix_cl(pw, omega, scale_coul, scale_long)
 
-                     TYPE(pw_c1d_gs_type), INTENT(IN)                          :: pw
-                     REAL(KIND=dp), INTENT(IN)                          :: omega, scale_coul, scale_long
+                     TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw
+                     REAL(KIND=dp), INTENT(IN)                          :: omega, scale_coul, &
+                                                                           scale_long
 
                      CHARACTER(len=*), PARAMETER :: routineN = 'pw_log_deriv_mix_cl'
 
@@ -1876,7 +1884,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_truncated(pw, rcutoff)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
                      REAL(KIND=dp), INTENT(IN)                          :: rcutoff
 
                      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_truncated'
@@ -1912,7 +1920,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_log_deriv_trunc(pw, rcutoff)
 
-                     TYPE(pw_c1d_gs_type), INTENT(IN)                          :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw
                      REAL(KIND=dp), INTENT(IN)                          :: rcutoff
 
                      CHARACTER(len=*), PARAMETER :: routineN = 'pw_log_deriv_trunc'
@@ -1954,13 +1962,13 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_derive(pw, n)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
                      INTEGER, DIMENSION(3), INTENT(IN)                  :: n
 
                      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_derive'
 
                      COMPLEX(KIND=dp)                                   :: im
-                     INTEGER                                            :: handle, m, idx, idir
+                     INTEGER                                            :: handle, idir, idx, m
 
                      CALL timeset(routineN, handle)
 
@@ -2009,7 +2017,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_laplace(pw)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
 
                      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_laplace'
 
@@ -2038,7 +2046,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_dr2(pw, pwdr2, i, j)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw, pwdr2
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw, pwdr2
                      INTEGER, INTENT(IN)                                :: i, j
 
                      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_dr2'
@@ -2086,7 +2094,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_dr2_gg(pw, pwdr2_gg, i, j)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw, pwdr2_gg
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw, pwdr2_gg
                      INTEGER, INTENT(IN)                                :: i, j
 
                      INTEGER                                            :: cnt, handle, ig
@@ -2134,7 +2142,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_smoothing(pw, ecut, sigma)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: pw
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
                      REAL(KIND=dp), INTENT(IN)                          :: ecut, sigma
 
                      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_smoothing'
@@ -2192,7 +2200,7 @@ CONTAINS
 ! **************************************************************************************************
                   SUBROUTINE pw_structure_factor(sf, r)
 
-                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: sf
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: sf
                      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: r
 
                      CHARACTER(len=*), PARAMETER :: routineN = 'pw_structure_factor'

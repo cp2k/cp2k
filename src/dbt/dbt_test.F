@@ -146,8 +146,10 @@ CONTAINS
       CALL perm(1)
    CONTAINS
       RECURSIVE SUBROUTINE perm(i)
-         INTEGER, INTENT(IN) :: i
-         INTEGER :: j, t
+         INTEGER, INTENT(IN)                                :: i
+
+         INTEGER                                            :: j, t
+
          IF (i == n) THEN
             p(:, c) = pp(:)
             c = c + 1
@@ -522,15 +524,17 @@ CONTAINS
 ! **************************************************************************************************
             SUBROUTINE dist_sparse_tensor_to_repl_dense_${ndim}$d_array(tensor, array)
 
-               TYPE(dbt_type), INTENT(INOUT)                          :: tensor
-               REAL(dp), ALLOCATABLE, DIMENSION(${shape_colon(ndim)}$), &
-                  INTENT(OUT)                                             :: array
-               REAL(dp), ALLOCATABLE, DIMENSION(${shape_colon(ndim)}$)   :: block
-               INTEGER, DIMENSION(ndims_tensor(tensor))                  :: dims_nd, ind_nd, blk_size, blk_offset
-               TYPE(dbt_iterator_type)                                     :: iterator
-               INTEGER                                                    :: idim
-               INTEGER, DIMENSION(ndims_tensor(tensor))                   :: blk_start, blk_end
-               LOGICAL                                                    :: found
+               TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+               REAL(dp), ALLOCATABLE, &
+                  DIMENSION(${shape_colon(ndim)}$), INTENT(OUT)   :: array
+
+               INTEGER                                            :: idim
+               LOGICAL                                            :: found
+               REAL(dp), ALLOCATABLE, &
+                  DIMENSION(${shape_colon(ndim)}$)                :: block
+               TYPE(dbt_iterator_type)                            :: iterator
+               INTEGER, DIMENSION(ndims_tensor(tensor))           :: blk_end, blk_offset, blk_size, &
+                                                                     blk_start, dims_nd, ind_nd
 
                CPASSERT(ndims_tensor(tensor) == ${ndim}$)
                CALL dbt_get_info(tensor, nfull_total=dims_nd)
@@ -782,8 +786,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          FUNCTION sizes_2d(nd_sizes, map1, map2)
-            INTEGER, DIMENSION(:), INTENT(IN) :: nd_sizes, map1, map2
-            INTEGER, DIMENSION(2)             :: sizes_2d
+            INTEGER, DIMENSION(:), INTENT(IN)                  :: nd_sizes, map1, map2
+            INTEGER, DIMENSION(2)                              :: sizes_2d
+
             sizes_2d(1) = PRODUCT(nd_sizes(map1))
             sizes_2d(2) = PRODUCT(nd_sizes(map2))
          END FUNCTION sizes_2d
@@ -793,8 +798,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          FUNCTION dbt_checksum(tensor)
-            TYPE(dbt_type), INTENT(IN) :: tensor
-            REAL(KIND=dp) :: dbt_checksum
+            TYPE(dbt_type), INTENT(IN)                         :: tensor
+            REAL(KIND=dp)                                      :: dbt_checksum
+
             dbt_checksum = dbt_tas_checksum(tensor%matrix_rep)
          END FUNCTION dbt_checksum
 

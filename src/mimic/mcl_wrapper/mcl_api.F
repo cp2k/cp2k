@@ -77,10 +77,13 @@ CONTAINS
 
    #:for direction in mcl_direction
       SUBROUTINE mcl_${direction}$_char(buffer, length, tag, remote_id, err)
-         CHARACTER(LEN=*), TARGET :: buffer
-         INTEGER :: length, tag, remote_id, dummy_integer
-         INTEGER, OPTIONAL, INTENT(OUT) :: err
-         CHARACTER(LEN=:), ALLOCATABLE :: dummy_char
+         CHARACTER(LEN=*), TARGET                           :: buffer
+         INTEGER                                            :: length, tag, remote_id
+         INTEGER, INTENT(OUT), OPTIONAL                     :: err
+
+         CHARACTER(LEN=:), ALLOCATABLE                      :: dummy_char
+         INTEGER                                            :: dummy_integer
+
          CPABORT("This CP2K executable has not been linked against MiMiC.")
          dummy_integer = length
          dummy_integer = tag

@@ -1138,7 +1138,7 @@ CONTAINS
 !> \param routineN name of the calling routine
 ! **************************************************************************************************
       SUBROUTINE mp_assert_outside_parallel(routineN)
-         CHARACTER(LEN=*), INTENT(IN)                     :: routineN
+         CHARACTER(LEN=*), INTENT(IN)                       :: routineN
 
          IF (omp_in_parallel()) THEN
             CALL cp_abort(__LOCATION__, &
@@ -1520,6 +1520,7 @@ CONTAINS
       SUBROUTINE mp_comm_rank(taskid, comm)
 
          INTEGER, INTENT(OUT)                               :: taskid
+
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_rank'
@@ -1550,6 +1551,7 @@ CONTAINS
       SUBROUTINE mp_comm_size(numtask, comm)
 
          INTEGER, INTENT(OUT)                               :: numtask
+
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_size'
@@ -2014,7 +2016,8 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
       SUBROUTINE mp_para_env_create(para_env, group)
-         TYPE(mp_para_env_type), POINTER        :: para_env
+         TYPE(mp_para_env_type), POINTER                    :: para_env
+
          CLASS(mp_comm_type), INTENT(in)        :: group
 
          CALL mp_assert_outside_parallel("mp_para_env_create")
@@ -2054,7 +2057,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
       SUBROUTINE mp_para_cart_create(cart, group)
-         TYPE(mp_para_cart_type), POINTER, INTENT(OUT)      :: cart
+         TYPE(mp_para_cart_type), INTENT(OUT), POINTER      :: cart
+
          CLASS(mp_comm_type), INTENT(in)                    :: group
 
          CALL mp_assert_outside_parallel("mp_para_cart_create")
@@ -2305,9 +2309,10 @@ CONTAINS
 ! **************************************************************************************************
 #if defined(__parallel)
       SUBROUTINE mpi_waitall_internal(count, array_of_requests, ierr)
-         INTEGER, INTENT(in)                                      :: count
-         TYPE(mp_request_type), DIMENSION(count), INTENT(inout)   :: array_of_requests
-         INTEGER, INTENT(out)                                     :: ierr
+         INTEGER, INTENT(in)                                :: count
+         TYPE(mp_request_type), DIMENSION(count), &
+            INTENT(inout)                                   :: array_of_requests
+         INTEGER, INTENT(out)                               :: ierr
 
          MPI_REQUEST_TYPE, ALLOCATABLE, DIMENSION(:), TARGET      :: request_handles
 
@@ -2493,10 +2498,12 @@ CONTAINS
 ! **************************************************************************************************
 #if defined(__parallel)
       SUBROUTINE mpi_testany_internal(count, array_of_requests, index, flag, status, ierr)
-         INTEGER, INTENT(in)                                    :: count
-         TYPE(mp_request_type), DIMENSION(count), INTENT(inout) :: array_of_requests
-         INTEGER, INTENT(out)                                   :: index
-         LOGICAL, INTENT(out)                                   :: flag
+         INTEGER, INTENT(in)                                :: count
+         TYPE(mp_request_type), DIMENSION(count), &
+            INTENT(inout)                                   :: array_of_requests
+         INTEGER, INTENT(out)                               :: index
+         LOGICAL, INTENT(out)                               :: flag
+
          MPI_STATUS_TYPE, INTENT(out)                           :: status
          INTEGER, INTENT(out)                                   :: ierr
 
@@ -2860,7 +2867,8 @@ CONTAINS
 !> \author Mandes
 ! **************************************************************************************************
       SUBROUTINE mp_probe(source, comm, tag)
-         INTEGER, INTENT(INOUT)                   :: source
+         INTEGER, INTENT(INOUT)                             :: source
+
          CLASS(mp_comm_type), INTENT(IN)          :: comm
          INTEGER, INTENT(OUT)                     :: tag
 
@@ -2915,6 +2923,7 @@ CONTAINS
       SUBROUTINE mp_bcast_b(msg, source, comm)
          LOGICAL, INTENT(INOUT)                             :: msg
          INTEGER, INTENT(IN)                                :: source
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_b'
@@ -2947,6 +2956,7 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_b_src(msg, comm)
          LOGICAL, INTENT(INOUT)                             :: msg
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_b_src'
@@ -2979,6 +2989,7 @@ CONTAINS
       SUBROUTINE mp_bcast_bv(msg, source, comm)
          LOGICAL, CONTIGUOUS, INTENT(INOUT)                 :: msg(:)
          INTEGER, INTENT(IN)                                :: source
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_bv'
@@ -3010,6 +3021,7 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_bv_src(msg, comm)
          LOGICAL, CONTIGUOUS, INTENT(INOUT)                 :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_bv_src'
@@ -3048,8 +3060,9 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_isend_bv(msgin, dest, comm, request, tag)
-         LOGICAL, DIMENSION(:), INTENT(IN)        :: msgin
-         INTEGER, INTENT(IN)                      :: dest
+         LOGICAL, DIMENSION(:), INTENT(IN)                  :: msgin
+         INTEGER, INTENT(IN)                                :: dest
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
          TYPE(mp_request_type), INTENT(out)       :: request
          INTEGER, INTENT(in), OPTIONAL            :: tag
@@ -3107,8 +3120,9 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_irecv_bv(msgout, source, comm, request, tag)
-         LOGICAL, DIMENSION(:), INTENT(INOUT)     :: msgout
-         INTEGER, INTENT(IN)                      :: source
+         LOGICAL, DIMENSION(:), INTENT(INOUT)               :: msgout
+         INTEGER, INTENT(IN)                                :: source
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
          TYPE(mp_request_type), INTENT(out)       :: request
          INTEGER, INTENT(in), OPTIONAL            :: tag
@@ -3166,8 +3180,9 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_isend_bm3(msgin, dest, comm, request, tag)
-         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT) :: msgin
-         INTEGER, INTENT(IN)                        :: dest
+         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT)         :: msgin
+         INTEGER, INTENT(IN)                                :: dest
+
          CLASS(mp_comm_type), INTENT(IN)            :: comm
          TYPE(mp_request_type), INTENT(out)         :: request
          INTEGER, INTENT(in), OPTIONAL              :: tag
@@ -3225,8 +3240,9 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_irecv_bm3(msgout, source, comm, request, tag)
-         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT) :: msgout
-         INTEGER, INTENT(IN)                        :: source
+         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT)         :: msgout
+         INTEGER, INTENT(IN)                                :: source
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
          TYPE(mp_request_type), INTENT(out)         :: request
          INTEGER, INTENT(in), OPTIONAL              :: tag
@@ -3277,8 +3293,9 @@ CONTAINS
 !> \param comm ...
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_av(msg, source, comm)
-         CHARACTER(LEN=*), INTENT(INOUT)          :: msg
-         INTEGER, INTENT(IN)                      :: source
+         CHARACTER(LEN=*), INTENT(INOUT)                    :: msg
+         INTEGER, INTENT(IN)                                :: source
+
          CLASS(mp_comm_type), INTENT(IN)          :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_av'
@@ -3310,7 +3327,8 @@ CONTAINS
 !> \param comm ...
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_av_src(msg, comm)
-         CHARACTER(LEN=*), INTENT(INOUT)          :: msg
+         CHARACTER(LEN=*), INTENT(INOUT)                    :: msg
+
          CLASS(mp_comm_type), INTENT(IN)          :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_av_src'
@@ -3342,8 +3360,9 @@ CONTAINS
 !> \param comm ...
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_am(msg, source, comm)
-         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)  :: msg(:)
-         INTEGER, INTENT(IN)                          :: source
+         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)        :: msg(:)
+         INTEGER, INTENT(IN)                                :: source
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_am'
@@ -3370,7 +3389,8 @@ CONTAINS
       END SUBROUTINE mp_bcast_am
 
       SUBROUTINE mp_bcast_am_src(msg, comm)
-         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)  :: msg(:)
+         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)        :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)              :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_am_src'
@@ -3406,7 +3426,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_dv(msg, comm)
-         REAL(kind=real_8), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
+         REAL(kind=real_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_dv'
@@ -3450,7 +3471,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_iv(msg, comm)
-         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_iv'
@@ -3492,7 +3514,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_lv(msg, comm)
-         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_lv'
@@ -3534,7 +3557,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_rv(msg, comm)
-         REAL(kind=real_4), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
+         REAL(kind=real_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_rv'
@@ -3576,7 +3600,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_dv(msg, comm)
-         REAL(kind=real_8), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
+         REAL(kind=real_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_dv'
@@ -3618,7 +3643,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_iv(msg, comm)
-         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_iv'
@@ -3660,7 +3686,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_lv(msg, comm)
-         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_lv'
@@ -3702,7 +3729,8 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_rv(msg, comm)
-         REAL(kind=real_4), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
+         REAL(kind=real_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+
          CLASS(mp_comm_type), INTENT(IN)                      :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_rv'
@@ -3743,6 +3771,7 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_sum_b(msg, comm)
          LOGICAL, INTENT(INOUT)                             :: msg
+
          CLASS(mp_comm_type), INTENT(IN)                                :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_sum_b'
@@ -3775,7 +3804,8 @@ CONTAINS
 !>      mpi_allreduce
 ! **************************************************************************************************
       SUBROUTINE mp_sum_bv(msg, comm)
-         LOGICAL, DIMENSION(:), CONTIGUOUS, INTENT(INOUT)               :: msg
+         LOGICAL, CONTIGUOUS, DIMENSION(:), INTENT(INOUT)   :: msg
+
          CLASS(mp_comm_type), INTENT(IN)                                :: comm
 
          CHARACTER(len=*), PARAMETER :: routineN = 'mp_sum_bv'
@@ -3810,6 +3840,7 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_isum_bv(msg, comm, request)
          LOGICAL, DIMENSION(:), INTENT(INOUT)               :: msg
+
          CLASS(mp_comm_type), INTENT(IN)                                :: comm
          TYPE(mp_request_type), INTENT(INOUT)                             :: request
 
@@ -4061,7 +4092,8 @@ CONTAINS
 !> \param[in](optional) msglen number of the elements of data
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_chv(fh, offset, msg, msglen)
-         CHARACTER, CONTIGUOUS, INTENT(IN)                      :: msg(:)
+         CHARACTER, CONTIGUOUS, INTENT(IN)                  :: msg(:)
+
          CLASS(mp_file_type), INTENT(IN)                        :: fh
          INTEGER, INTENT(IN), OPTIONAL              :: msglen
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
@@ -4089,7 +4121,8 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(IN)               :: msg
+         CHARACTER(LEN=*), INTENT(IN)                       :: msg
+
          CLASS(mp_file_type), INTENT(IN)            :: fh
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
 
@@ -4117,7 +4150,8 @@ CONTAINS
 !> \par STREAM-I/O mapping   WRITE
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_all_chv(fh, offset, msg, msglen)
-         CHARACTER, CONTIGUOUS, INTENT(IN)                      :: msg(:)
+         CHARACTER, CONTIGUOUS, INTENT(IN)                  :: msg(:)
+
          CLASS(mp_file_type), INTENT(IN)                        :: fh
          INTEGER, INTENT(IN), OPTIONAL              :: msglen
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
@@ -4145,7 +4179,8 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_all_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(IN)               :: msg
+         CHARACTER(LEN=*), INTENT(IN)                       :: msg
+
          CLASS(mp_file_type), INTENT(IN)            :: fh
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
 
@@ -4174,7 +4209,8 @@ CONTAINS
 !> \param[in](optional) msglen  number of elements of data
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_chv(fh, offset, msg, msglen)
-         CHARACTER, CONTIGUOUS, INTENT(OUT)                     :: msg(:)
+         CHARACTER, CONTIGUOUS, INTENT(OUT)                 :: msg(:)
+
          CLASS(mp_file_type), INTENT(IN)                        :: fh
          INTEGER, INTENT(IN), OPTIONAL              :: msglen
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
@@ -4202,7 +4238,8 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(OUT)              :: msg
+         CHARACTER(LEN=*), INTENT(OUT)                      :: msg
+
          CLASS(mp_file_type), INTENT(IN)            :: fh
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
 
@@ -4230,7 +4267,8 @@ CONTAINS
 !> \par STREAM-I/O mapping   READ
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_all_chv(fh, offset, msg, msglen)
-         CHARACTER, INTENT(OUT)                     :: msg(:)
+         CHARACTER, INTENT(OUT)                             :: msg(:)
+
          CLASS(mp_file_type), INTENT(IN)                        :: fh
          INTEGER, INTENT(IN), OPTIONAL              :: msglen
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
@@ -4258,7 +4296,8 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_all_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(OUT)              :: msg
+         CHARACTER(LEN=*), INTENT(OUT)                      :: msg
+
          CLASS(mp_file_type), INTENT(IN)            :: fh
          INTEGER(kind=file_offset), INTENT(IN)      :: offset
 
@@ -4438,16 +4477,15 @@ CONTAINS
 ! **************************************************************************************************
       FUNCTION mp_file_type_hindexed_make_chv(count, lengths, displs) &
          RESULT(type_descriptor)
-         INTEGER, INTENT(IN)                       :: count
-         INTEGER, DIMENSION(1:count), &
-            INTENT(IN), TARGET                     :: lengths
-         INTEGER(kind=file_offset), &
-            DIMENSION(1:count), INTENT(in), TARGET :: displs
-         TYPE(mp_file_descriptor_type)             :: type_descriptor
+         INTEGER, INTENT(IN)                                :: count
+         INTEGER, DIMENSION(1:count), INTENT(IN), TARGET    :: lengths
+         INTEGER(kind=file_offset), DIMENSION(1:count), &
+            INTENT(in), TARGET                              :: displs
+         TYPE(mp_file_descriptor_type)                      :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_file_hindexed_make_chv'
+         CHARACTER(len=*), PARAMETER :: routineN = 'mp_file_type_hindexed_make_chv'
 
-         INTEGER :: ierr, handle
+         INTEGER                                            :: handle, ierr
 
          ierr = 0
          CALL mp_timeset(routineN, handle)
@@ -4806,6 +4844,7 @@ CONTAINS
       SUBROUTINE mp_isend_custom(msgin, dest, comm, request, tag)
          TYPE(mp_type_descriptor_type), INTENT(IN)          :: msgin
          INTEGER, INTENT(IN)                                :: dest
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
          TYPE(mp_request_type), INTENT(out)                               :: request
          INTEGER, INTENT(in), OPTIONAL                      :: tag
@@ -4843,6 +4882,7 @@ CONTAINS
       SUBROUTINE mp_irecv_custom(msgout, source, comm, request, tag)
          TYPE(mp_type_descriptor_type), INTENT(INOUT)       :: msgout
          INTEGER, INTENT(IN)                                :: source
+
          CLASS(mp_comm_type), INTENT(IN) :: comm
          TYPE(mp_request_type), INTENT(out)                               :: request
          INTEGER, INTENT(in), OPTIONAL                      :: tag

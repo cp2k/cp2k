@@ -209,8 +209,8 @@ CONTAINS
          TYPE(${value_type}$), INTENT(in)                   :: value
          INTEGER                                            :: index
 
-         LOGICAL                                            :: check_capacity
          INTEGER                                            :: i
+         LOGICAL                                            :: check_capacity
 
          ! Check if the key already exists
          DO i = 1, ${map_counter}$

@@ -233,9 +233,10 @@ CONTAINS
       SUBROUTINE grow_segment()
          INTEGER                                            :: front, i, left, m, right
          LOGICAL                                            :: converged, hit_limit, incomplete
-         REAL(KIND=dp)                                      :: gap, shortest, spacing, step, tangent(ns)
-         REAL(KIND=dp), ALLOCATABLE                         :: band(:, :), energies(:), fractions(:), &
-                                                               springs(:)
+         REAL(KIND=dp)                                      :: gap, shortest, spacing, step, &
+                                                               tangent(ns)
+         REAL(KIND=dp), ALLOCATABLE                         :: band(:, :), energies(:), &
+                                                               fractions(:), springs(:)
 
          ALLOCATE (band(ns, ni), energies(ni), fractions(ni), springs(ni - 1))
          IF (ni == 3) THEN
@@ -321,13 +322,16 @@ CONTAINS
          LOGICAL, INTENT(OUT)                               :: converged
 
          INTEGER, PARAMETER                                 :: max_steps = 1200
-         REAL(KIND=dp), PARAMETER                           :: max_step = 0.04_dp, max_tol = 0.01_dp, &
-                                                               rms_tol = 0.005_dp, timestep = 0.10_dp
+         REAL(KIND=dp), PARAMETER                           :: max_step = 0.04_dp, &
+                                                               max_tol = 0.01_dp, &
+                                                               rms_tol = 0.005_dp, &
+                                                               timestep = 0.10_dp
 
          INTEGER                                            :: i, it, m
          REAL(KIND=dp)                                      :: backward, forward, min_image, power, &
                                                                scale, tangent(ns)
-         REAL(KIND=dp), ALLOCATABLE                         :: force(:, :), residual(:), velocity(:, :)
+         REAL(KIND=dp), ALLOCATABLE                         :: force(:, :), residual(:), &
+                                                               velocity(:, :)
 
          m = SIZE(band, 2)
          ALLOCATE (force(ns, m), residual(m), velocity(ns, m))
@@ -385,8 +389,8 @@ CONTAINS
          REAL(KIND=dp), INTENT(OUT)                         :: tangent(:)
          LOGICAL, INTENT(IN)                                :: weighted
 
-         REAL(KIND=dp)                                      :: backward(ns), forward(ns), norm, wback, &
-                                                               wfwd
+         REAL(KIND=dp)                                      :: backward(ns), forward(ns), norm, &
+                                                               wback, wfwd
 
          backward = band(:, 2) - band(:, 1)
          forward = band(:, 3) - band(:, 2)

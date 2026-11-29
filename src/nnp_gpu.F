@@ -149,14 +149,15 @@ MODULE nnp_gpu
                                         h_atoms_global_per_e, h_n_atoms_in_e) &
          RESULT(rc) BIND(C, NAME="nnp_gpu_cell_list_walk_c")
          USE ISO_C_BINDING, ONLY: c_double, c_int
-         INTEGER(KIND=c_int), VALUE :: num_atoms_global, n_ele, n_images, n_cells, n_atoms_in_e_max, &
-                                       max_n_neigh_rad, max_n_neigh_ang1, max_n_neigh_ang2, max_n_radgrp, max_n_anggrp
+         INTEGER(KIND=c_int), VALUE :: num_atoms_global, n_ele, n_images, n_cells, &
+            n_atoms_in_e_max, max_n_neigh_rad, max_n_neigh_ang1, max_n_neigh_ang2, max_n_radgrp, &
+            max_n_anggrp
          INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_nbin
          REAL(KIND=c_double), DIMENSION(*), INTENT(IN)      :: h_bin_lower, h_bin_width
          INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_bin_span, h_perd, h_exact_pbc_copies
          REAL(KIND=c_double), DIMENSION(*), INTENT(IN)      :: h_coord_scaled
-         INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_ele_ind_global, h_atoms_global_per_e, &
-                                                               h_n_atoms_in_e
+         INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_ele_ind_global, &
+                                                               h_atoms_global_per_e, h_n_atoms_in_e
          INTEGER(KIND=c_int)                                :: rc
 
       END FUNCTION nnp_gpu_cell_list_walk_c
@@ -185,7 +186,8 @@ MODULE nnp_gpu
          RESULT(rc) BIND(C, NAME="nnp_gpu_upload_scaling_tables_c")
          USE ISO_C_BINDING, ONLY: c_double, c_int
          INTEGER(KIND=c_int), VALUE                         :: n_ele, n_input_max
-         REAL(KIND=c_double), DIMENSION(*), INTENT(IN)      :: h_loc_av, h_loc_min, h_loc_max, h_sigma
+         REAL(KIND=c_double), DIMENSION(*), INTENT(IN)      :: h_loc_av, h_loc_min, h_loc_max, &
+                                                               h_sigma
          INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_n_input_nodes
          INTEGER(KIND=c_int)                                :: rc
 
@@ -209,7 +211,8 @@ MODULE nnp_gpu
                                      scmin, scmax, h_ele_ind_for_atoms) &
          RESULT(rc) BIND(C, NAME="nnp_gpu_scale_G_dev_c")
          USE ISO_C_BINDING, ONLY: c_double, c_int
-         INTEGER(KIND=c_int), VALUE                         :: n_atoms, n_input_max, n_ele, scaling_mode
+         INTEGER(KIND=c_int), VALUE                         :: n_atoms, n_input_max, n_ele, &
+                                                               scaling_mode
          REAL(KIND=c_double), VALUE                         :: scmin, scmax
          INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_ele_ind_for_atoms
          INTEGER(KIND=c_int)                                :: rc
@@ -237,8 +240,8 @@ MODULE nnp_gpu
                                                                n_symf, spline_n
          REAL(KIND=c_double), VALUE                         :: spline_dx, spline_dx_inv, spline_x_max
          REAL(KIND=c_double), DIMENSION(*), INTENT(IN)      :: h_spline_y, h_spline_dy
-         INTEGER(KIND=c_int), VALUE :: s_0based, e_0based, max_n_radgrp_walk, n_atoms_in_e_max_walk, &
-                                       max_n_neigh_walk, istart_1based, n_input_max, se_idx
+         INTEGER(KIND=c_int), VALUE :: s_0based, e_0based, max_n_radgrp_walk, &
+            n_atoms_in_e_max_walk, max_n_neigh_walk, istart_1based, n_input_max, se_idx
          INTEGER(KIND=c_int)                                :: rc
 
       END FUNCTION nnp_gpu_radial_sf_to_G_dev_c
@@ -262,9 +265,9 @@ MODULE nnp_gpu
                                                                h_pack_prefzeta
          INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_pack_izeta
          CHARACTER(KIND=c_char), DIMENSION(*), INTENT(IN)   :: h_pack_use_int_zeta
-         INTEGER(KIND=c_int), VALUE :: s_0based, e_0based, max_n_anggrp_walk, n_atoms_in_e_max_walk, &
-                                       max_n_neigh_ang1_walk, max_n_neigh_ang2_walk, istart_1based, n_rad_for_e, n_input_max, &
-                                       se_idx
+         INTEGER(KIND=c_int), VALUE :: s_0based, e_0based, max_n_anggrp_walk, &
+            n_atoms_in_e_max_walk, max_n_neigh_ang1_walk, max_n_neigh_ang2_walk, istart_1based, &
+            n_rad_for_e, n_input_max, se_idx
          INTEGER(KIND=c_int)                                :: rc
 
       END FUNCTION nnp_gpu_angular_sf_to_G_dev_c
@@ -274,9 +277,11 @@ MODULE nnp_gpu
                                           h_W_packed, h_b_packed) &
          RESULT(rc) BIND(C, NAME="nnp_gpu_upload_nn_packed_c")
          USE ISO_C_BINDING, ONLY: c_double, c_int
-         INTEGER(KIND=c_int), VALUE                         :: n_committee, n_layer, max_n_nodes, n_ele
+         INTEGER(KIND=c_int), VALUE                         :: n_committee, n_layer, max_n_nodes, &
+                                                               n_ele
          INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_n_nodes, h_act_fnct
-         REAL(KIND=c_double), DIMENSION(*), INTENT(IN)      :: h_atom_energies, h_W_packed, h_b_packed
+         REAL(KIND=c_double), DIMENSION(*), INTENT(IN)      :: h_atom_energies, h_W_packed, &
+                                                               h_b_packed
          INTEGER(KIND=c_int)                                :: rc
 
       END FUNCTION nnp_gpu_upload_nn_packed_c
@@ -287,8 +292,8 @@ MODULE nnp_gpu
          RESULT(rc) BIND(C, NAME="nnp_gpu_nn_atomwise_with_G_dev_c")
          USE ISO_C_BINDING, ONLY: c_double, c_int, c_ptr
          INTEGER(KIND=c_int), VALUE                         :: n_atoms, n_committee, n_layer, &
-                                                               max_n_nodes, n_input_max, normnodes, &
-                                                               n_ele
+                                                               max_n_nodes, n_input_max, &
+                                                               normnodes, n_ele
          INTEGER(KIND=c_int), DIMENSION(*), INTENT(IN)      :: h_ele_ind
          REAL(KIND=c_double), DIMENSION(*), INTENT(INOUT)   :: h_atomic_energy
          TYPE(c_ptr), VALUE                                 :: h_dE_dG
@@ -343,7 +348,7 @@ MODULE nnp_gpu
                                                                ele_idx, scaling_mode
          REAL(KIND=c_double), VALUE                         :: scmin, scmax
          INTEGER(KIND=c_int), VALUE :: s_0based, max_n_radgrp_walk, n_atoms_in_e_max_walk, &
-                                       max_n_neigh_walk, istart_1based, se_idx, accumulate_virial
+            max_n_neigh_walk, istart_1based, se_idx, accumulate_virial
          INTEGER(KIND=c_int)                                :: rc
 
       END FUNCTION nnp_gpu_force_scatter_radial_c
@@ -358,10 +363,10 @@ MODULE nnp_gpu
          RESULT(rc) BIND(C, NAME="nnp_gpu_force_scatter_angular_c")
          USE ISO_C_BINDING, ONLY: c_double, c_int
          INTEGER(KIND=c_int), VALUE :: n_atoms_in_e, n_symf, max_n_ang1_per_se, max_n_kk_per_se, &
-                                       n_committee, n_input_max, num_atoms_global, ele_idx, n_rad_offset, scaling_mode, homo
+            n_committee, n_input_max, num_atoms_global, ele_idx, n_rad_offset, scaling_mode, homo
          REAL(KIND=c_double), VALUE                         :: scmin, scmax
          INTEGER(KIND=c_int), VALUE :: s_0based, max_n_anggrp_walk, n_atoms_in_e_max_walk, &
-                                       max_n_neigh_ang1_walk, max_n_neigh_ang2_walk, istart_1based, se_idx, accumulate_virial
+            max_n_neigh_ang1_walk, max_n_neigh_ang2_walk, istart_1based, se_idx, accumulate_virial
          INTEGER(KIND=c_int)                                :: rc
 
       END FUNCTION nnp_gpu_force_scatter_angular_c

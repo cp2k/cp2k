@@ -5014,19 +5014,19 @@ CONTAINS
 !> \param rel ...
 ! **************************************************************************************************
 SUBROUTINE tersoff_subeniat_l(i, Nmol, Npmax, Kinds, X, R1, R2, Cr, Ca, alr, ala, XYZRrefdf, UadUrdf, Urtot, lsta, lstb, nnbrx, rel)
-      INTEGER                                            :: i
-      INTEGER, INTENT(in)                                :: Nmol, Npmax
-      INTEGER, DIMENSION(1:Nmol), INTENT(in)             :: Kinds
-      REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(in)     :: X, R1, R2, Cr, Ca, alr, ala
-      REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(inout) :: XYZRrefdf
-      REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(inout) :: UadUrdf
-      REAL(KIND=dp), INTENT(inout)                       :: Urtot
-      INTEGER, INTENT(in)                                :: lsta(2, Nmol), nnbrx, lstb(nnbrx*Nmol)
-      REAL(KIND=dp), INTENT(in)                          :: rel(5, nnbrx*Nmol)
+   INTEGER                                            :: i
+   INTEGER, INTENT(in)                                :: Nmol, Npmax
+   INTEGER, DIMENSION(1:Nmol), INTENT(in)             :: Kinds
+   REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(in)     :: X, R1, R2, Cr, Ca, alr, ala
+   REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(inout) :: XYZRrefdf
+   REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(inout) :: UadUrdf
+   REAL(KIND=dp), INTENT(inout)                       :: Urtot
+   INTEGER, INTENT(in)                                :: lsta(2, Nmol), nnbrx, lstb(nnbrx*Nmol)
+   REAL(KIND=dp), INTENT(in)                          :: rel(5, nnbrx*Nmol)
 
-      INTEGER                                            :: j, Ki, Kj, l, Nppt3, Nppt6, Nptot
-      REAL(KIND=dp)                                      :: alaij, alrij, dfij, fij, PL1, PL2, R1ij, &
-                                                            R2ij, Rij, Rreij, Ua, Ur, Xij, Yij, Zij
+   INTEGER                                            :: j, Ki, Kj, l, Nppt3, Nppt6, Nptot
+   REAL(KIND=dp)                                      :: alaij, alrij, dfij, fij, PL1, PL2, R1ij, &
+                                                         R2ij, Rij, Rreij, Ua, Ur, Xij, Yij, Zij
 
 !     #######################################
 !     # Calculate XYZRrefdf, UadUrdf, Urtot #

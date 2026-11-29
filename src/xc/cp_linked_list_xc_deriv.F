@@ -31,10 +31,10 @@ MODULE cp_linked_list_xc_deriv
 !> \return ...
 ! **************************************************************************************************
          FUNCTION cp_sll_deriv_less_q(el1, el2) RESULT(res)
-            TYPE(xc_derivative_type), INTENT(IN) :: el1, el2
-            LOGICAL :: res
+            TYPE(xc_derivative_type), INTENT(IN)               :: el1, el2
+            LOGICAL                                            :: res
 
-            INTEGER :: i
+            INTEGER                                            :: i
 
             res = SIZE(el1%split_desc) < SIZE(el2%split_desc)
             IF (SIZE(el1%split_desc) == SIZE(el2%split_desc)) THEN

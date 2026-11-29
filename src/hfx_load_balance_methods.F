@@ -1824,8 +1824,8 @@ CONTAINS
       REAL(KIND=dp) FUNCTION estimate_basic(p) RESULT(res)
          REAL(KIND=dp)                                      :: p(12)
 
-         REAL(KIND=dp)                                      :: p1, p10, p11, p12, p2, p3, p4, p5, p6, &
-                                                               p7, p8, p9
+         REAL(KIND=dp)                                      :: p1, p10, p11, p12, p2, p3, p4, p5, &
+                                                               p6, p7, p8, p9
 
          p1 = p(1); p2 = p(2); p3 = p(3); p4 = p(4)
          p5 = p(5); p6 = p(6); p7 = p(7); p8 = p(8)
@@ -1848,6 +1848,7 @@ CONTAINS
       REAL(KIND=dp) FUNCTION poly2(x, a0, a1, a2)
          INTEGER, INTENT(IN)                                :: x
          REAL(KIND=dp), INTENT(IN)                          :: a0, a1, a2
+
          REAL(KIND=dp)                                      :: r
 
          r = REAL(x, KIND=dp)

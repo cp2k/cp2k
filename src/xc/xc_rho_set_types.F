@@ -477,11 +477,13 @@ CONTAINS
          END SUBROUTINE xc_rho_set_recover_pw
 
          SUBROUTINE xc_rho_set_recover_pw_low(rho_pw, rho, pw_grid, pw_pool, rhoa, rhob)
-            TYPE(pw_r3d_rs_type), INTENT(OUT) :: rho_pw
-            REAL(KIND=dp), DIMENSION(:, :, :), POINTER, CONTIGUOUS :: rho
-            TYPE(pw_grid_type), POINTER, INTENT(IN) :: pw_grid
-            TYPE(pw_pool_type), POINTER, INTENT(IN) :: pw_pool
-            REAL(KIND=dp), DIMENSION(:, :, :), POINTER, OPTIONAL :: rhoa, rhob
+            TYPE(pw_r3d_rs_type), INTENT(OUT)                  :: rho_pw
+            REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+               POINTER                                         :: rho
+            TYPE(pw_grid_type), INTENT(IN), POINTER            :: pw_grid
+            TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
+            REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
+               POINTER                                         :: rhoa, rhob
 
             IF (ASSOCIATED(rho)) THEN
                CALL rho_pw%create(pw_grid=pw_grid, array_ptr=rho)
@@ -612,11 +614,13 @@ CONTAINS
                                       xc_deriv_method_id, xc_rho_smooth_id, pw_pool, spinflip, &
                                       ground_state_rho_set)
             TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho_set
-            TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)            :: rho_r
-            TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER               :: rho_g
-            TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER, INTENT(IN)   :: tau
+            TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: rho_r
+            TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+            TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), &
+               POINTER                                         :: tau
             TYPE(xc_rho_cflags_type), INTENT(in)               :: needs
-            INTEGER, INTENT(IN)                                :: xc_deriv_method_id, xc_rho_smooth_id
+            INTEGER, INTENT(IN)                                :: xc_deriv_method_id, &
+                                                                  xc_rho_smooth_id
             TYPE(pw_pool_type), POINTER                        :: pw_pool
             LOGICAL, OPTIONAL                                  :: spinflip
             TYPE(xc_rho_set_type), INTENT(IN), OPTIONAL        :: ground_state_rho_set
@@ -624,13 +628,12 @@ CONTAINS
             REAL(KIND=dp), PARAMETER                           :: f13 = (1.0_dp/3.0_dp)
 
             INTEGER                                            :: i, idir, ispin, j, k, nspins
-            LOGICAL                                            :: gradient_f, my_rho_g_local, &
-                                                                  needs_laplace, needs_rho_g, do_sf
+            LOGICAL                                            :: do_sf, gradient_f, my_rho_g_local, &
+                                                                  needs_laplace, needs_rho_g
             REAL(kind=dp)                                      :: rho_cutoff
-            TYPE(pw_r3d_rs_type), DIMENSION(2)                      :: laplace_rho_r
-            TYPE(pw_r3d_rs_type), DIMENSION(3, 2)                   :: drho_r
-            TYPE(pw_c1d_gs_type)                                      :: my_rho_g, tmp_g
-            TYPE(pw_r3d_rs_type), DIMENSION(2)                        :: my_rho_r
+            TYPE(pw_c1d_gs_type)                               :: my_rho_g, tmp_g
+            TYPE(pw_r3d_rs_type), DIMENSION(2)                 :: laplace_rho_r, my_rho_r
+            TYPE(pw_r3d_rs_type), DIMENSION(3, 2)              :: drho_r
 
             do_sf = .FALSE.
             IF (PRESENT(spinflip)) do_sf = spinflip

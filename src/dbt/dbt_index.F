@@ -320,9 +320,10 @@ CONTAINS
 ! **************************************************************************************************
    PURE FUNCTION get_2d_indices_tensor(map, ind_in) RESULT(ind_out)
       TYPE(nd_to_2d_mapping), INTENT(IN)                 :: map
-      INTEGER, DIMENSION(map%ndim_nd), INTENT(IN) :: ind_in
+      INTEGER, DIMENSION(map%ndim_nd), INTENT(IN)        :: ind_in
       INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_out
-      INTEGER :: i
+
+      INTEGER                                            :: i
       INTEGER, DIMENSION(${maxrank}$)                    :: ind_tmp
 
       DO i = 1, map%ndim1_2d
@@ -345,9 +346,10 @@ CONTAINS
 ! **************************************************************************************************
    PURE FUNCTION get_2d_indices_pgrid(map, ind_in) RESULT(ind_out)
       TYPE(nd_to_2d_mapping), INTENT(IN)                 :: map
-      INTEGER, DIMENSION(map%ndim_nd), INTENT(IN) :: ind_in
+      INTEGER, DIMENSION(map%ndim_nd), INTENT(IN)        :: ind_in
       INTEGER, DIMENSION(2)                              :: ind_out
-      INTEGER :: i
+
+      INTEGER                                            :: i
       INTEGER, DIMENSION(${maxrank}$)                    :: ind_tmp
 
       DO i = 1, map%ndim1_2d
@@ -372,8 +374,9 @@ CONTAINS
       TYPE(nd_to_2d_mapping), INTENT(IN)                 :: map
       INTEGER(KIND=int_8), DIMENSION(2), INTENT(IN)      :: ind_in
       INTEGER, DIMENSION(map%ndim_nd)                    :: ind_out
-      INTEGER, DIMENSION(${maxrank}$)                    :: ind_tmp
+
       INTEGER                                            :: i
+      INTEGER, DIMENSION(${maxrank}$)                    :: ind_tmp
 
       ind_tmp(:map%ndim1_2d) = split_tensor_index(ind_in(1), map%dims1_2d)
 

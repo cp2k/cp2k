@@ -101,10 +101,11 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE release_sap_int_${suffix}$(sap_int)
 
-         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), POINTER          :: sap_int
+         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), &
+            POINTER                                         :: sap_int
 
          INTEGER                                            :: i, j, k
-         TYPE(clist${type_suffix}$_type), POINTER                          :: clist
+         TYPE(clist${type_suffix}$_type), POINTER           :: clist
 
          CPASSERT(ASSOCIATED(sap_int))
 
@@ -157,8 +158,9 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE get_alist_${suffix}$(sap_int, alist, atom)
 
-         TYPE(sap_int${type_suffix}$_type), INTENT(IN)                     :: sap_int
-         TYPE(alist${type_suffix}$_type), INTENT(OUT), POINTER             :: alist
+         TYPE(sap_int${type_suffix}$_type), INTENT(IN)      :: sap_int
+         TYPE(alist${type_suffix}$_type), INTENT(OUT), &
+            POINTER                                         :: alist
          INTEGER, INTENT(IN)                                :: atom
 
          INTEGER                                            :: i
@@ -265,7 +267,8 @@ CONTAINS
 !> \param sap_int ...
 ! **************************************************************************************************
       SUBROUTINE sap_sort_${suffix}$(sap_int)
-         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), POINTER          :: sap_int
+         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), &
+            POINTER                                         :: sap_int
 
          INTEGER                                            :: iac, na
 

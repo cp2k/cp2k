@@ -204,13 +204,13 @@ CONTAINS
 !> \param kernel_name integral task used in diagnostics
 ! **************************************************************************************************
       SUBROUTINE build_eri_kernel_${rank}$c(records, kernels, angular_momenta, kernel_name)
-         TYPE(libint_t), INTENT(INOUT) :: records(*)
+         TYPE(libint_t), INTENT(INOUT)                      :: records(*)
          TYPE(C_FUNPTR), INTENT(IN) :: kernels(${", ".join(["0:"]*rank)}$)
-         INTEGER, INTENT(IN) :: angular_momenta(${rank}$)
-         CHARACTER(LEN=*), INTENT(IN) :: kernel_name
+         INTEGER, INTENT(IN)                                :: angular_momenta(${rank}$)
+         CHARACTER(LEN=*), INTENT(IN)                       :: kernel_name
 
-         CHARACTER(LEN=160) :: error_msg
-         TYPE(C_FUNPTR) :: build_funptr
+         CHARACTER(LEN=160)                                 :: error_msg
+         TYPE(C_FUNPTR)                                     :: build_funptr
 
          build_funptr = C_NULL_FUNPTR
          IF (ALL(angular_momenta >= LBOUND(kernels)) .AND. ALL(angular_momenta <= UBOUND(kernels))) THEN

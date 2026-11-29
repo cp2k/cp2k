@@ -247,7 +247,7 @@ CONTAINS
          TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
          TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'pw_poisson_rebuild'
+         CHARACTER(len=*), PARAMETER :: routineN = 'pw_poisson_rebuild_${kindd}$'
 
          INTEGER                                            :: handle
 
@@ -1147,11 +1147,12 @@ CONTAINS
          REAL(KIND=dp), INTENT(IN), OPTIONAL                :: ehartree
          REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: h_stress(3, 3)
          TYPE(pw_${kind}$_type), INTENT(IN), OPTIONAL       :: aux_density
-         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL          :: greenfn
+         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: greenfn
 
          INTEGER                                            :: alpha, beta, ig, iz
-         REAL(KIND=dp)                                      :: energy, kernel, strain(3, 3), tolerance
-         TYPE(pw_c1d_gs_type)                               :: rho_g, rho_aux_g, weighted_g
+         REAL(KIND=dp)                                      :: energy, kernel, strain(3, 3), &
+                                                               tolerance
+         TYPE(pw_c1d_gs_type)                               :: rho_aux_g, rho_g, weighted_g
          TYPE(pw_grid_type), POINTER                        :: grid
          TYPE(pw_pool_type), POINTER                        :: pool
 
@@ -1247,19 +1248,21 @@ CONTAINS
 
    #:for kind in ["c1d_gs", "r3d_rs"]
       SUBROUTINE calc_stress_and_gradient_${kind}$(poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree)
-         TYPE(pw_poisson_type), INTENT(IN) :: poisson_env
-         TYPE(pw_c1d_gs_type), INTENT(IN) :: rhog
-         REAL(KIND=dp), INTENT(IN), OPTIONAL :: ehartree
-         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL :: rhog_aux
-         REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), OPTIONAL :: h_stress
-         TYPE(pw_${kind}$_type), DIMENSION(3), INTENT(INOUT), OPTIONAL :: dvhartree
+         TYPE(pw_poisson_type), INTENT(IN)                  :: poisson_env
+         TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rhog
+         REAL(KIND=dp), INTENT(IN), OPTIONAL                :: ehartree
+         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rhog_aux
+         REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
+            OPTIONAL                                        :: h_stress
+         TYPE(pw_${kind}$_type), DIMENSION(3), &
+            INTENT(INOUT), OPTIONAL                         :: dvhartree
 
-         CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_poisson_set'
+         CHARACTER(len=*), PARAMETER :: routineN = 'calc_stress_and_gradient_${kind}$'
 
-         REAL(KIND=dp) :: ffa
-         INTEGER :: alpha, beta, handle, i
-         LOGICAL :: calculate_stress
-         TYPE(pw_c1d_gs_type) :: dvg(3), dvg_aux(3)
+         INTEGER                                            :: alpha, beta, handle, i
+         LOGICAL                                            :: calculate_stress
+         REAL(KIND=dp)                                      :: ffa
+         TYPE(pw_c1d_gs_type)                               :: dvg(3), dvg_aux(3)
          TYPE(pw_pool_type), POINTER                        :: pw_pool
 
          calculate_stress = PRESENT(h_stress)

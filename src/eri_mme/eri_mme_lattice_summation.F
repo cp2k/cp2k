@@ -1013,7 +1013,7 @@ CONTAINS
                   #:for l in range(0, l_tot_max)
                      #:for k in range(0, l+2)
                         #:if k<l or k>0
-                           h_to_c_${k}$_${l+1}$ = #{if k<l}# - ${k+1}$*h_to_c_${k+1}$_${l}$#{endif}##{if k > 0}#+2*alpha*h_to_c_${k-1}$_${l}$#{endif}#
+                           h_to_c_${k}$_${l+1}$ = #{if k<l}#-${k+1}$*h_to_c_${k+1}$_${l}$#{endif}##{if k > 0}#+2*alpha*h_to_c_${k-1}$_${l}$#{endif}#
                         #:else
                            h_to_c_${k}$_${l+1}$ = 0.0_dp
                         #:endif
@@ -1092,15 +1092,15 @@ CONTAINS
                            #:for t in range(0,l+m+2)
                               #:if l < l_max
                                  E_${t}$_${l+1}$_${m}$ = zeta*(#{if t>0}#c1*E_${t-1}$_${l}$_${m}$#{endif}# &
-                                 #{if t<=l+m}# + c2*E_${t}$_${l}$_${m}$&#{endif}#
-                                 #{if t<l+m}# + ${2*(t+1)}$*E_${t+1}$_${l}$_${m}$&#{endif}#
-                                 #{if l>0 and t<=l-1+m}# - ${2*l}$*E_${t}$_${l-1}$_${m}$#{endif}#)
+                                 #{if t<=l+m}# +c2*E_${t}$_${l}$_${m}$&#{endif}#
+                                 #{if t<l+m}# +${2*(t+1)}$*E_${t+1}$_${l}$_${m}$ &#{endif}#
+                                 #{if l>0 and t<=l-1+m}#-${2*l}$*E_${t}$_${l-1}$_${m}$#{endif}#)
                               #:endif
                               #:if m < m_max
                                  E_${t}$_${l}$_${m+1}$ = zetb*(#{if t>0}#c1*E_${t-1}$_${l}$_${m}$#{endif}# &
-                                 #{if t<=l+m}# + c3*E_${t}$_${l}$_${m}$&#{endif}#
-                                 #{if t<l+m}# + ${2*(t+1)}$*E_${t+1}$_${l}$_${m}$&#{endif}#
-                                 #{if m>0 and t<=m-1+l}# - ${2*m}$*E_${t}$_${l}$_${m-1}$#{endif}#)
+                                 #{if t<=l+m}#+c3*E_${t}$_${l}$_${m}$&#{endif}#
+                                 #{if t<l+m}#+${2*(t+1)}$*E_${t+1}$_${l}$_${m}$&#{endif}#
+                                 #{if m>0 and t<=m-1+l}#-${2*m}$*E_${t}$_${l}$_${m-1}$#{endif}#)
                               #:endif
                            #:endfor
                         #:endfor

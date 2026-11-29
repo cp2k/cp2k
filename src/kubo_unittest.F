@@ -375,9 +375,10 @@ CONTAINS
          REAL(dp), INTENT(IN)                               :: gamma
          REAL(dp), INTENT(OUT)                              :: hall(3, 3)
 
-         COMPLEX(dp)                                        :: basis(2, 2), db(2, 2, 3), dhx(2, 2, 3), &
-                                                               dsx(2, 2, 3), dx(2, 2, 3), hx(2, 2), &
-                                                               jx(2, 2, 3), sx(2, 2)
+         COMPLEX(dp)                                        :: basis(2, 2), db(2, 2, 3), &
+                                                               dhx(2, 2, 3), dsx(2, 2, 3), &
+                                                               dx(2, 2, 3), hx(2, 2), jx(2, 2, 3), &
+                                                               sx(2, 2)
          INTEGER                                            :: a, status
          REAL(dp)                                           :: e(2)
 
@@ -424,8 +425,9 @@ CONTAINS
          REAL(dp), INTENT(OUT)                              :: sigma(3, 3)
 
          COMPLEX(dp)                                        :: basis(4, 4), drive(4, 4), h(4, 4), &
-                                                               liouvillian(16, 16), response(4, 4), &
-                                                               rhs(16, 3), trace, v(4, 4, 3)
+                                                               liouvillian(16, 16), &
+                                                               response(4, 4), rhs(16, 3), trace, &
+                                                               v(4, 4, 3)
          INTEGER                                            :: a, b, column, i, info, j, k, l, &
                                                                pivot(16), row
 

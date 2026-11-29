@@ -115,19 +115,19 @@ CONTAINS
          TYPE(dielectric_type), INTENT(INOUT), POINTER      :: dielectric
          TYPE(realspace_grid_type), POINTER                 :: diel_rs_grid
          TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
-         TYPE(pw_${kind}$_type), INTENT(IN)                          :: rho
-         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL                :: rho_core
+         TYPE(pw_${kind}$_type), INTENT(IN)                 :: rho
+         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core
 
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_periodic'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_periodic_${kind}$'
          REAL(dp), PARAMETER                                :: small_value = EPSILON(1.0_dp)
 
-         INTEGER                                            :: derivative_method, dielec_functiontype, &
-                                                               handle, i, idir, j, k, times_called
+         INTEGER                                            :: derivative_method, &
+                                                               dielec_functiontype, handle, i, &
+                                                               idir, j, k, times_called
          INTEGER, DIMENSION(3)                              :: lb, ub
          REAL(dp)                                           :: eps0, rho_max, rho_min
-         TYPE(pw_r3d_rs_type)                                      :: ln_eps, rho_elec_rs
-         TYPE(pw_r3d_rs_type) :: rho_core_rs
-         TYPE(pw_r3d_rs_type), DIMENSION(3)                        :: deps, drho
+         TYPE(pw_r3d_rs_type)                               :: ln_eps, rho_core_rs, rho_elec_rs
+         TYPE(pw_r3d_rs_type), DIMENSION(3)                 :: deps, drho
 
          CALL timeset(routineN, handle)
 
@@ -297,20 +297,22 @@ CONTAINS
          INTEGER, DIMENSION(:, :, :), INTENT(IN), POINTER   :: recv_msgs_bnds
          INTEGER, DIMENSION(:), INTENT(IN), POINTER         :: dests_expand, srcs_expand, flipg_stat
          INTEGER, DIMENSION(2, 3), INTENT(IN)               :: bounds_shftd
-         TYPE(pw_${kind}$_type), INTENT(IN)                          :: rho
-         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL                :: rho_core
+         TYPE(pw_${kind}$_type), INTENT(IN)                 :: rho
+         TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: rho_core
 
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_neumann'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_compute_neumann_${kind}$'
          REAL(dp), PARAMETER                                :: small_value = EPSILON(1.0_dp)
 
-         INTEGER                                            :: derivative_method, dielec_functiontype, &
-                                                               handle, i, idir, j, k, times_called
+         INTEGER                                            :: derivative_method, &
+                                                               dielec_functiontype, handle, i, &
+                                                               idir, j, k, times_called
          INTEGER, DIMENSION(3)                              :: lb, ub
          REAL(dp)                                           :: eps0, rho_max, rho_min
          TYPE(pw_pool_type), POINTER                        :: pw_pool_xpndd
-         TYPE(pw_r3d_rs_type)                                      :: ln_eps, rho_core_rs, rho_core_rs_xpndd, &
-                                                                      rho_elec_rs, rho_elec_rs_xpndd
-         TYPE(pw_r3d_rs_type), DIMENSION(3)                        :: deps, drho
+         TYPE(pw_r3d_rs_type)                               :: ln_eps, rho_core_rs, &
+                                                               rho_core_rs_xpndd, rho_elec_rs, &
+                                                               rho_elec_rs_xpndd
+         TYPE(pw_r3d_rs_type), DIMENSION(3)                 :: deps, drho
 
          CALL timeset(routineN, handle)
 

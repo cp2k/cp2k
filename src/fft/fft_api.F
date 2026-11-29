@@ -255,9 +255,9 @@ CONTAINS
 !> \author Frederick Stein
 ! **************************************************************************************************
          SUBROUTINE fft_allocate_${type}$_${dim}$(buffer, length)
-            ${type}$(KIND=dp), CONTIGUOUS, DIMENSION(:${", :"*(dim-1)}$), &
-               POINTER                                         :: buffer
-            INTEGER, DIMENSION(${dim}$), INTENT(IN)                                :: length
+            ${type}$(KIND=dp), CONTIGUOUS, &
+               DIMENSION(:${", :"*(dim-1)}$), POINTER          :: buffer
+            INTEGER, DIMENSION(${dim}$), INTENT(IN)            :: length
 
             TYPE(C_PTR)                                        :: buffer_c
 

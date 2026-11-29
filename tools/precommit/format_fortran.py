@@ -98,21 +98,24 @@ LINE_PARTS_RE = re.compile(
     (?P<string>
         (?P<qchar>[\"'])
         .*?
-        (?P=qchar))?
+        (?:(?P<closed>(?P=qchar))|$))?
 """,
     re.VERBOSE,
 )
 
 
-def upcaseStringKeywords(line):
+def upcaseStringKeywords(line, open_quote=""):
     """Upcases the fortran keywords, operators and intrinsic routines
-    in line"""
+    in line, which starts inside a string if open_quote is given.
+    Returns the line and the quote of a string continued on the next line"""
+    # reopen the string continued from the previous line, remove the quote at the end
+    reopened = len(open_quote)
+    line = open_quote + line
     res = ""
     start = 0
+    open_quote = ""
     while start < len(line):
         m = LINE_PARTS_RE.match(line[start:])
-        if not m or m.end() == 0:
-            raise SyntaxError("Syntax error, open string")
         res = res + TO_UPCASE_RE.sub(
             lambda match: match.group("toUpcase").upper(), m.group("commands")
         )
@@ -120,14 +123,19 @@ def upcaseStringKeywords(line):
             res = res + m.group("comment")
         if m.group("string"):
             res = res + m.group("string")
+            if not m.group("closed"):
+                if not m.group("string").rstrip().endswith("&"):
+                    raise SyntaxError("Syntax error, open string")
+                open_quote = m.group("qchar")
         start = start + m.end()
-    return res
+    return res[reopened:], open_quote
 
 
 def upcaseKeywords(infile, outfile, upcase_omp):
     """Writes infile to outfile with all the fortran keywords upcased,
     leaving preprocessor lines and inline fypp code unchanged"""
 
+    open_quote = ""
     for line in infile:
         if line.lstrip().startswith("#") or (
             normalizeFortranFile.FYPP_DIRECTIVE_RE.match(line)
@@ -139,7 +147,7 @@ def upcaseKeywords(infile, outfile, upcase_omp):
         fypp_inline_code = normalizeFortranFile.FYPP_INLINE_RE.findall(line)
         line = normalizeFortranFile.FYPP_INLINE_RE.sub("\0", line)
 
-        line = upcaseStringKeywords(line)
+        line, open_quote = upcaseStringKeywords(line, open_quote)
 
         if upcase_omp and normalizeFortranFile.OMP_DIR_RE.match(line):
             line = TO_UPCASE_OMP_RE.sub(

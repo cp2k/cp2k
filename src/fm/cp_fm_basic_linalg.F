@@ -895,7 +895,8 @@ CONTAINS
             REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: trace
             LOGICAL, INTENT(IN), OPTIONAL                      :: accurate
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$'
+            CHARACTER(len=*), PARAMETER :: &
+               routineN = 'cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$'
 
             INTEGER                                            :: handle, imatrix, n_matrices, &
                                                                   ncols_local, nrows_local
@@ -953,10 +954,11 @@ CONTAINS
             REAL(kind=dp), DIMENSION(:, :), INTENT(OUT)        :: trace
             LOGICAL, INTENT(IN), OPTIONAL                      :: accurate
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$'
+            CHARACTER(len=*), PARAMETER :: &
+               routineN = 'cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$'
 
-            INTEGER                                            :: handle, ia, ib, iz, na, nb, ncols_local, &
-                                                                  nrows_local, nz
+            INTEGER                                            :: handle, ia, ib, iz, na, nb, &
+                                                                  ncols_local, nrows_local, nz
             INTEGER(kind=int_8)                                :: ib8, itrace, na8, ntraces
             LOGICAL                                            :: use_accurate_sum
             REAL(kind=dp)                                      :: t

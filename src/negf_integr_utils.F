@@ -52,8 +52,8 @@ CONTAINS
          INTEGER, INTENT(in)                                :: nnodes
          ${type1}$, DIMENSION(nnodes), INTENT(out)          :: xnodes
 
-         INTEGER                                            :: i
          ${type1}$                                          :: rscale
+         INTEGER                                            :: i
 
          CPASSERT(nnodes >= 1)
 

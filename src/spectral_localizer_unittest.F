@@ -255,8 +255,8 @@ CONTAINS
          COMPLEX(dp)                                        :: block(m, m), metric(m/2, m/2), &
                                                                unused(1, 1), workspace(5*m)
          INTEGER                                            :: col, col_sign, info, orientation, &
-                                                               paired_col, paired_row, RESULT, row, &
-                                                               row_sign
+                                                               paired_col, paired_row, RESULT, &
+                                                               row, row_sign
          REAL(dp)                                           :: matrix(m, m), measured_gap, &
                                                                metric_condition, real_work(5*m), &
                                                                svd_gap, values(m)
@@ -326,7 +326,8 @@ CONTAINS
          REAL(dp), INTENT(IN)                               :: m
 
          INTEGER                                            :: col, direction, neighbor, orbital, &
-                                                               other, pos(3), row, site, spin, x, y, z
+                                                               other, pos(3), row, site, spin, x, &
+                                                               y, z
 
          h = 0.0_dp
          s = 0.0_dp

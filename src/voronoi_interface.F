@@ -207,8 +207,9 @@ MODULE voronoi_interface
                                               tcx, tcy, tcz) BIND(C, NAME='libvori_setGrid')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
          INTEGER(C_INT), VALUE                              :: rx, ry, rz
-         REAL(C_DOUBLE), VALUE                              :: ax, ay, az, bx, by, bz, cx, cy, cz, tax, &
-                                                               tay, taz, tbx, tby, tbz, tcx, tcy, tcz
+         REAL(C_DOUBLE), VALUE                              :: ax, ay, az, bx, by, bz, cx, cy, cz, &
+                                                               tax, tay, taz, tbx, tby, tbz, tcx, &
+                                                               tcy, tcz
 
       END FUNCTION libvori_setGrid
 

@@ -3839,7 +3839,7 @@ CONTAINS
          INTEGER                                            :: ichannel
          LOGICAL                                            :: valid_response
          REAL(KIND=dp) :: g_dot_h0_g, h0_g_norm_sq, p_dot_h0, response_delta_norm_sq, &
-                          response_norm_sq, response_scale, response_weight
+            response_norm_sq, response_scale, response_weight
 
          CALL broyden_build_h0_current()
          CALL broyden_product_dot(broyden_gradient, 0, broyden_random, 0, g_dot_h0_g)

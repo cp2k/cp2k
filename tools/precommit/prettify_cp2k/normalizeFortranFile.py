@@ -11,6 +11,9 @@ from io import StringIO
 # Valid fortran argument/variable name
 VALID_NAME = r"[a-zA-Z][a-zA-Z_0-9]*"
 
+# Name that stands for an inline fypp evaluation ${...}$ in a parsed routine
+FYPP_EVAL_NAME = "fyppeval"
+
 # Set up valid type declaration
 DECL_KIND_KW = rf"\( (?:kind = )? (?:{VALID_NAME}|[0-9]+) \)".replace(" ", r"\s*")
 DECL_KIND_STAR = r"\s*\*\s*[0-9]+"
@@ -18,7 +21,7 @@ CHAR_KIND_SPEC = rf"(?:(?:len|kind) = )? (?:{VALID_NAME}|[0-9]+|\*|:)"
 CHAR_KIND_SPEC = rf"\( {CHAR_KIND_SPEC}(?: , {CHAR_KIND_SPEC}) \)".replace(" ", r"\s*")
 DECL_KIND_SPEC = rf"\s*(?:{DECL_KIND_STAR}|{DECL_KIND_KW})"
 DECL_TYPE_DEF = rf"""(?:
-(?:integer|real|complex)(?:{DECL_KIND_SPEC})?|
+(?:integer|real|complex|{FYPP_EVAL_NAME}[0-9]+)(?:{DECL_KIND_SPEC})?|
 character(?:{DECL_KIND_STAR}|{CHAR_KIND_SPEC})?|
 logical(?:{DECL_KIND_KW})?|type|class)"""
 
@@ -103,7 +106,7 @@ START_ROUTINE_RE = re.compile(
     re.IGNORECASE,
 )  # $
 typeBeginRe = re.compile(
-    r" *(?P<type>integer(?: *\* *[0-9]+)?|logical|character(?: *\* *[0-9]+)?|real(?: *\* *[0-9]+)?|complex(?: *\* *[0-9]+)?|type)[,( ]",
+    rf" *(?P<type>{FYPP_EVAL_NAME}[0-9]+|integer(?: *\* *[0-9]+)?|logical|character(?: *\* *[0-9]+)?|real(?: *\* *[0-9]+)?|complex(?: *\* *[0-9]+)?|type)[,( ]",
     re.IGNORECASE,
 )
 attributeRe = re.compile(
@@ -134,6 +137,12 @@ FYPP_INLINE_RE = re.compile(r"\$\{.*?\}\$|@\{.*?\}@|#\{.*?\}#")
 FYPP_RE = re.compile(
     FYPP_DIRECTIVE_RE.pattern + "|" + FYPP_INLINE_RE.pattern, re.MULTILINE
 )
+# an evaluation ${...}$ only puts text in its place, e.g. a name or a type, while
+# directives and #{...}# or @{...}@ blocks can change the structure of a routine
+FYPP_EVAL_RE = re.compile(r"\$\{.*?\}\$")
+FYPP_STRUCTURE_RE = re.compile(
+    FYPP_DIRECTIVE_RE.pattern + r"|@\{.*?\}@|#\{.*?\}#", re.MULTILINE
+)
 
 MODULE_RE = re.compile(
     r" *(?:module|program) +(?P<moduleName>[a-zA-Z_][a-zA-Z_0-9]*) *(?:!.*)?$",
@@ -160,9 +169,9 @@ class CharFilter(object):
     and ignore comments and characters inside strings
     """
 
-    def __init__(self, it):
+    def __init__(self, it, instring=""):
         self._it = it
-        self._instring = ""
+        self._instring = instring
 
     def __iter__(self):
         return self
@@ -213,11 +222,12 @@ class InputStream(object):
         self.line_buffer = deque([])
         self.infile = infile
         self.line_nr = 0
+        # quote character of a string continued beyond the end of the last line read
+        self.open_quote = ""
 
     def nextFortranLine(self):
         """Reads a group of connected lines (connected with &, separated by newline or semicolon)
         returns a touple with the joined line, and a list with the original lines.
-        Doesn't support multiline character constants!
         """
         lineRe = re.compile(
             # $
@@ -243,27 +253,41 @@ class InputStream(object):
                     is_omp_conditional = True
                 masked = mask_fypp_inline(line)
                 line_start = 0
-                for pos, char in CharFilter(enumerate(masked)):
+                start_quote = self.open_quote
+                chars = CharFilter(enumerate(masked), instring=start_quote)
+                for pos, char in chars:
                     if char == ";" or pos + 1 == len(line):
                         prefix = omp_indent * " " + "!$" * is_omp_conditional
                         self.line_buffer.append(
                             (
                                 prefix + line[line_start : pos + 1],
                                 prefix + masked[line_start : pos + 1],
+                                start_quote,
+                                "",
                             )
                         )
                         omp_indent = 0
                         is_omp_conditional = False
                         line_start = pos + 1
+                        start_quote = ""
+                # a string continues on the next line if the line ends with & inside it
+                self.open_quote = (
+                    chars._instring if masked.rstrip().endswith("&") else ""
+                )
                 if line_start < len(line):
                     # line + comment
                     prefix = "!$" * is_omp_conditional
                     self.line_buffer.append(
-                        (prefix + line[line_start:], prefix + masked[line_start:])
+                        (
+                            prefix + line[line_start:],
+                            prefix + masked[line_start:],
+                            start_quote,
+                            self.open_quote,
+                        )
                     )
 
             if self.line_buffer:
-                line, masked = self.line_buffer.popleft()
+                line, masked, start_quote, end_quote = self.line_buffer.popleft()
 
             if not line:
                 break
@@ -273,8 +297,18 @@ class InputStream(object):
                 # fypp directive between the continuation lines of one statement
                 comments.append("")
                 continue
+            # close a string continued beyond the line end before its &, and reopen it
+            # after the leading & of the next line, so that lineRe sees whole strings
+            if end_quote:
+                amp = masked.rindex("&")
+                line = line[:amp] + end_quote + line[amp:]
+                masked = masked[:amp] + end_quote + masked[amp:]
+            if start_quote:
+                amp = masked.index("&") + 1
+                line = line[:amp] + start_quote + line[amp:]
+                masked = masked[:amp] + start_quote + masked[amp:]
             m = lineRe.match(masked)
-            if not m or m.span()[1] != len(line):
+            if not m or m.span()[1] != len(masked):
                 # FIXME: does not handle line continuation of
                 # omp conditional fortran statements
                 # starting with an ampersand.
@@ -287,7 +321,12 @@ class InputStream(object):
                     )
                 comments.append(line)
                 break
-            coreAtt = m.group("core")
+            # the masked line only locates the parts, their text comes from the line
+            coreAtt = line[m.start("core") : m.end("core")]
+            if start_quote:
+                coreAtt = coreAtt[1:]
+            if end_quote:
+                coreAtt = coreAtt[:-1]
             if OMP_RE.match(coreAtt) and joinedLine.strip():
                 # remove omp '!$' for line continuation
                 coreAtt = OMP_RE.sub("", coreAtt, count=1).lstrip()
@@ -299,12 +338,33 @@ class InputStream(object):
             if line.lstrip().startswith("!") and not OMP_RE.search(line):
                 comments.append(line.rstrip("\n"))
             elif m.group("comment"):
-                comments.append(m.group("comment"))
+                comments.append(line[m.start("comment") : m.end("comment")])
             else:
                 comments.append("")
             if not continuation:
                 break
         return (joinedLine, comments, lines)
+
+
+def replace_fypp_evaluations_by_names(jline, fypp_evaluations):
+    """Replaces each inline fypp evaluation ${...}$ in jline by the name
+    fyppeval<n>, n being its index in fypp_evaluations, so that it is parsed
+    like a Fortran name or type"""
+
+    def eval_name(m):
+        fypp_evaluations.append(m.group())
+        return FYPP_EVAL_NAME + str(len(fypp_evaluations) - 1)
+
+    return FYPP_EVAL_RE.sub(eval_name, jline)
+
+
+def restore_fypp_evaluations(text, fypp_evaluations):
+    """Puts the inline fypp evaluations back in place of their names fyppeval<n>"""
+    return re.sub(
+        FYPP_EVAL_NAME + r"([0-9]+)",
+        lambda m: fypp_evaluations[int(m.group(1))],
+        text,
+    )
 
 
 def parseRoutine(inFile, logger):
@@ -328,10 +388,12 @@ def parseRoutine(inFile, logger):
         "result": None,
         "interfaceCount": 0,
         "use": [],
+        "fyppEvaluations": [],
     }
     stream = InputStream(inFile)
     while True:
         jline, _, lines = stream.nextFortranLine()
+        jline = replace_fypp_evaluations_by_names(jline, routine["fyppEvaluations"])
         if len(lines) == 0:
             break
         if FCT_RE.match(jline) or SUBR_RE.match(jline):
@@ -378,12 +440,13 @@ def parseRoutine(inFile, logger):
 
     while True:
         jline, comment_list, lines = stream.nextFortranLine()
+        jline = replace_fypp_evaluations_by_names(jline, routine["fyppEvaluations"])
         comments = "\n".join(_ for _ in comment_list)
         if len(lines) == 0:
             break
         if lines[0].lower().startswith("#include"):
             break
-        if FYPP_RE.search("".join(lines)):
+        if FYPP_STRUCTURE_RE.search("".join(lines)):
             break
         if not IGNORE_RE.match(jline):
             if typeBeginRe.match(jline):
@@ -530,6 +593,7 @@ def parseRoutine(inFile, logger):
                     traceback.print_exc()
 
         jline, _, lines = stream.nextFortranLine()
+        jline = replace_fypp_evaluations_by_names(jline, routine["fyppEvaluations"])
     return routine
 
 
@@ -696,8 +760,8 @@ def writeInCols(dLine, indentCol, maxCol, indentAtt, file):
     return indentAtt
 
 
-def writeCompactDeclaration(declaration, file):
-    """Writes a declaration in a compact way"""
+def writeCompactDeclaration(declaration, indent, file):
+    """Writes a declaration in a compact way, indented by indent spaces"""
     d = declaration
     if "iroutine" in d.keys():
         file.writelines(d["istart"])
@@ -705,7 +769,7 @@ def writeCompactDeclaration(declaration, file):
         file.writelines(d["iend"])
     else:
         if len(d["vars"]) > 0:
-            decl = " " * INDENT_SIZE * 2 + d["type"]
+            decl = " " * indent + d["type"]
             if d["parameters"]:  # do not drop empty parameter lists?
                 decl += d["parameters"]
             if d["attributes"]:
@@ -717,18 +781,19 @@ def writeCompactDeclaration(declaration, file):
             for var in d["vars"]:
                 cur_len = sum([len(l) for l in dLine])
                 if len(dLine) > 1 and cur_len + len(var) > 600:
-                    writeInCols(dLine, 3 * INDENT_SIZE, DECL_LINELENGTH, 0, file)
+                    writeInCols(dLine, indent + INDENT_SIZE, DECL_LINELENGTH, 0, file)
                     file.write("\n")
                     dLine = [decl]
                 if len(dLine) > 1:
                     dLine[-1] += ", "
                 dLine.append(var)
-            writeInCols(dLine, 3 * INDENT_SIZE, DECL_LINELENGTH, 0, file)
+            writeInCols(dLine, indent + INDENT_SIZE, DECL_LINELENGTH, 0, file)
             file.write("\n")
 
 
-def writeExtendedDeclaration(declaration, file):
-    """Writes a declaration in a nicer way (using more space)"""
+def writeExtendedDeclaration(declaration, indent, file):
+    """Writes a declaration in a nicer way (using more space), indented by indent
+    spaces"""
     d = declaration
     if len(d["vars"]) == 0:
         return
@@ -738,7 +803,7 @@ def writeExtendedDeclaration(declaration, file):
         file.writelines(d["iend"])
     else:
         dLine = []
-        dLine.append(" " * INDENT_SIZE * 2 + d["type"])
+        dLine.append(" " * indent + d["type"])
         if d["parameters"]:  # do not drop empty parameter lists?
             dLine.append(d["parameters"])
         if d["attributes"]:
@@ -747,25 +812,23 @@ def writeExtendedDeclaration(declaration, file):
                 dLine.append(a)
 
         indentAtt = writeInCols(
-            dLine, 3 * INDENT_SIZE, DECL_OFFSET + 1 + 2 * INDENT_SIZE, 0, file
+            dLine, indent + INDENT_SIZE, DECL_OFFSET + 1 + indent, 0, file
         )
-        file.write(" " * (DECL_OFFSET + 2 * INDENT_SIZE - indentAtt))
+        file.write(" " * (DECL_OFFSET + indent - indentAtt))
         file.write(" :: ")
-        indentAtt = DECL_OFFSET + 8
+        indentAtt = DECL_OFFSET + indent + 2
 
         dLine = []
         for var in d["vars"][:-1]:
             dLine.append(var + ", ")
         dLine.append(d["vars"][-1])
 
-        writeInCols(
-            dLine, DECL_OFFSET + 4 + 2 * INDENT_SIZE, DECL_LINELENGTH, indentAtt, file
-        )
+        writeInCols(dLine, DECL_OFFSET + 4 + indent, DECL_LINELENGTH, indentAtt, file)
         file.write("\n")
 
 
-def writeDeclarations(parsedDeclarations, file):
-    """Writes the declarations to the given file"""
+def writeDeclarations(parsedDeclarations, indent, file):
+    """Writes the declarations to the given file, indented by indent spaces"""
     for d in parsedDeclarations:
         maxLenVar = 0
         totalLen = 0
@@ -773,9 +836,9 @@ def writeDeclarations(parsedDeclarations, file):
             maxLenVar = max(maxLenVar, len(v))
             totalLen += len(v)
         if maxLenVar > 30 or totalLen > DECL_LINELENGTH - 4:
-            writeCompactDeclaration(d, file)
+            writeCompactDeclaration(d, indent, file)
         else:
-            writeExtendedDeclaration(d, file)
+            writeExtendedDeclaration(d, indent, file)
 
 
 def cleanDeclarations(routine, logger):
@@ -813,20 +876,15 @@ def cleanDeclarations(routine, logger):
     routine_text = "".join(
         routine["begin"] + routine["declarations"] + routine["core"] + routine["end"]
     )
-    if FYPP_RE.search(routine_text):
+    if FYPP_STRUCTURE_RE.search(routine_text):
         logger.debug(
-            "routine %s contains fypp code, declarations not cleaned"
+            "routine %s contains fypp directives, declarations not cleaned"
             % (routine["name"])
         )
         return
+    # declarations are indented one level deeper than the routine statement
     begin_indentation = len(routine["begin"][0]) - len(routine["begin"][0].lstrip())
-    if begin_indentation > INDENT_SIZE:
-        # declarations are written with the indentation of a module procedure
-        logger.debug(
-            "routine %s is not at module level, declarations not cleaned"
-            % (routine["name"])
-        )
-        return
+    decl_indent = begin_indentation + INDENT_SIZE
     try:
         rest = "".join(routine["strippedCore"]).lower()
         nullifys = ",".join(nullifyRe.findall(rest))
@@ -951,17 +1009,30 @@ def cleanDeclarations(routine, logger):
         localDecl = paramDecl[splitPos:]
         paramDecl = paramDecl[:splitPos]
 
+        # columns are computed from the text that is written
+        for d in argDecl + paramDecl + localDecl:
+            for key in ("type", "parameters"):
+                if d[key]:
+                    d[key] = restore_fypp_evaluations(
+                        d[key], routine["fyppEvaluations"]
+                    )
+            for key in ("attributes", "vars"):
+                d[key] = [
+                    restore_fypp_evaluations(x, routine["fyppEvaluations"])
+                    for x in d[key]
+                ]
+
         newDecl = StringIO()
         for comment in routine["preDeclComments"]:
             newDecl.write(comment)
         newDecl.writelines(routine["use"])
-        writeDeclarations(argDecl, newDecl)
+        writeDeclarations(argDecl, decl_indent, newDecl)
         if argDecl and paramDecl:
             newDecl.write("\n")
-        writeDeclarations(paramDecl, newDecl)
+        writeDeclarations(paramDecl, decl_indent, newDecl)
         if (argDecl or paramDecl) and localDecl:
             newDecl.write("\n")
-        writeDeclarations(localDecl, newDecl)
+        writeDeclarations(localDecl, decl_indent, newDecl)
         if argDecl or paramDecl or localDecl:
             newDecl.write("\n")
         wrote = 0

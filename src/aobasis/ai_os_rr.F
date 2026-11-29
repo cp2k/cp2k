@@ -53,13 +53,14 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
       SUBROUTINE os_rr_ovlp_${suffix}$(rap, la_max, rbp, lb_max, zet, ldrr, rr)
-         ${integral_type}$(dp), DIMENSION(3), INTENT(IN)     :: rap
+         ${integral_type}$(dp), DIMENSION(3), INTENT(IN)    :: rap
          INTEGER, INTENT(IN)                                :: la_max
-         ${integral_type}$(dp), DIMENSION(3), INTENT(IN)     :: rbp
+         ${integral_type}$(dp), DIMENSION(3), INTENT(IN)    :: rbp
          INTEGER, INTENT(IN)                                :: lb_max
          REAL(dp), INTENT(IN)                               :: zet
          INTEGER, INTENT(IN)                                :: ldrr
-         ${integral_type}$(dp), DIMENSION(0:ldrr - 1, 0:ldrr - 1, 3) :: rr
+         ${integral_type}$(dp), &
+            DIMENSION(0:ldrr-1, 0:ldrr-1, 3)                :: rr
 
          INTEGER                                            :: idir
 
@@ -78,12 +79,14 @@ CONTAINS
 !> \param rr normalized moments with zeroth-degree value one
 ! **************************************************************************************************
       PURE SUBROUTINE os_rr_ovlp_1d_${suffix}$(rap, la_max, rbp, lb_max, zet, rr)
-         ${integral_type}$(dp), INTENT(IN) :: rap, rbp
-         INTEGER, INTENT(IN) :: la_max, lb_max
-         REAL(dp), INTENT(IN) :: zet
-         ${integral_type}$(dp), INTENT(INOUT) :: rr(0:, 0:)
+         ${integral_type}$(dp), INTENT(IN)                  :: rap
+         INTEGER, INTENT(IN)                                :: la_max
+         ${integral_type}$(dp), INTENT(IN)                  :: rbp
+         INTEGER, INTENT(IN)                                :: lb_max
+         REAL(dp), INTENT(IN)                               :: zet
+         ${integral_type}$(dp), INTENT(INOUT)               :: rr(0:, 0:)
 
-         INTEGER :: la, lam1, lap1, lb, lbm1, lbp1
+         INTEGER                                            :: la, lam1, lap1, lb, lbm1, lbp1
          REAL(dp)                                           :: g
 
          g = 0.5_dp/zet
@@ -130,13 +133,17 @@ CONTAINS
 !> \param rr normalized tables indexed by A/B/C degrees and Cartesian axis
 ! **************************************************************************************************
       SUBROUTINE os_rr_ovlp3_${suffix}$(rap, la_max, rbp, lb_max, rcp, lc_max, zet, rr)
-         ${integral_type}$(dp), INTENT(IN) :: rap(3), rbp(3), rcp(3)
-         INTEGER, INTENT(IN) :: la_max, lb_max, lc_max
-         REAL(dp), INTENT(IN) :: zet
-         ${integral_type}$(dp), INTENT(INOUT) :: rr(0:, 0:, 0:, :)
+         ${integral_type}$(dp), INTENT(IN)                  :: rap(3)
+         INTEGER, INTENT(IN)                                :: la_max
+         ${integral_type}$(dp), INTENT(IN)                  :: rbp(3)
+         INTEGER, INTENT(IN)                                :: lb_max
+         ${integral_type}$(dp), INTENT(IN)                  :: rcp(3)
+         INTEGER, INTENT(IN)                                :: lc_max
+         REAL(dp), INTENT(IN)                               :: zet
+         ${integral_type}$(dp), INTENT(INOUT)               :: rr(0:, 0:, 0:, :)
 
-         INTEGER :: a, b, c, idir
-         REAL(dp) :: g
+         INTEGER                                            :: a, b, c, idir
+         REAL(dp)                                           :: g
 
          g = 0.5_dp/zet
          DO idir = 1, 3

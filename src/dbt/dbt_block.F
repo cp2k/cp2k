@@ -278,14 +278,15 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_reserve_blocks_index(tensor, ${varlist("blk_ind")}$)
-      TYPE(dbt_type), INTENT(INOUT)           :: tensor
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL :: ${varlist("blk_ind")}$
-      INTEGER                                     :: iblk, nblk, handle
-      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)          :: cols, rows
-      INTEGER(KIND=int_8), DIMENSION(2)                       :: ind_2d
-      TYPE(array_list)                            :: blks
-      INTEGER, DIMENSION(ndims_tensor(tensor))   :: iblk_nd, ind_nd, nblk_tmp
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index'
+
+      INTEGER                                            :: handle, iblk, nblk
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: cols, rows
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+      TYPE(array_list)                                   :: blks
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: iblk_nd, ind_nd, nblk_tmp
 
       CALL timeset(routineN, handle)
       CPASSERT(tensor%valid)
@@ -659,21 +660,24 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
       SUBROUTINE dbt_put_${ndim}$d_block(tensor, ind, sizes, block, summation)
-         TYPE(dbt_type), INTENT(INOUT)                     :: tensor
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: ind
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: sizes
-         REAL(dp), DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
-            INTENT(IN), TARGET                                 :: block
-         LOGICAL, INTENT(IN), OPTIONAL                         :: summation
-         INTEGER(KIND=int_8), DIMENSION(2)                     :: ind_2d
-         INTEGER, DIMENSION(2)                                 :: shape_2d
-         REAL(dp), POINTER, DIMENSION(:, :)                   :: block_2d
-         INTEGER, DIMENSION(${ndim}$)                          :: shape_nd
-         LOGICAL :: found, new_block
-         REAL(dp), DIMENSION(${arrlist("sizes", nmax=ndim)}$) :: block_check
+         TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: ind
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: sizes
+         REAL(dp), &
+            DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
+            INTENT(IN), TARGET                              :: block
+         LOGICAL, INTENT(IN), OPTIONAL                      :: summation
 
-         LOGICAL, PARAMETER :: debug = .FALSE.
-         INTEGER :: i
+         LOGICAL, PARAMETER                                 :: debug = .FALSE.
+
+         INTEGER                                            :: i
+         INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+         INTEGER, DIMENSION(2)                              :: shape_2d
+         INTEGER, DIMENSION(${ndim}$)                       :: shape_nd
+         LOGICAL                                            :: found, new_block
+         REAL(dp), DIMENSION(:, :), POINTER                 :: block_2d
+         REAL(dp), &
+            DIMENSION(${arrlist("sizes", nmax=ndim)}$)      :: block_check
 
          new_block = .FALSE.
 
@@ -724,12 +728,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
       SUBROUTINE dbt_allocate_and_get_${ndim}$d_block(tensor, ind, block, found)
-         TYPE(dbt_type), INTENT(INOUT)                     :: tensor
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN)  :: ind
-         REAL(dp), DIMENSION(${shape_colon(ndim)}$), &
-            ALLOCATABLE, INTENT(OUT)                           :: block
-         LOGICAL, INTENT(OUT)                                  :: found
-         INTEGER, DIMENSION(${ndim}$)                          :: blk_size
+         TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: ind
+         REAL(dp), ALLOCATABLE, &
+            DIMENSION(${shape_colon(ndim)}$), INTENT(OUT)   :: block
+         LOGICAL, INTENT(OUT)                               :: found
+
+         INTEGER, DIMENSION(${ndim}$)                       :: blk_size
 
          CALL dbt_blk_sizes(tensor, ind, blk_size)
          CALL allocate_any(block, shape_spec=blk_size)
@@ -748,17 +753,19 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
       SUBROUTINE dbt_get_${ndim}$d_block(tensor, ind, sizes, block, found)
-         TYPE(dbt_type), INTENT(INOUT)                     :: tensor
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: ind
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: sizes
-         REAL(dp), DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
-            INTENT(OUT)                                        :: block
-         LOGICAL, INTENT(OUT)                                  :: found
+         TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: ind
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: sizes
+         REAL(dp), &
+            DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
+            INTENT(OUT)                                     :: block
+         LOGICAL, INTENT(OUT)                               :: found
 
-         INTEGER(KIND=int_8), DIMENSION(2)                     :: ind_2d
-         REAL(dp), DIMENSION(:, :), POINTER, CONTIGUOUS       :: block_2d_ptr
-         INTEGER                                               :: i
-         REAL(dp), DIMENSION(${shape_colon(ndim)}$), POINTER  :: block_ptr
+         INTEGER                                            :: i
+         INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+         REAL(dp), CONTIGUOUS, DIMENSION(:, :), POINTER     :: block_2d_ptr
+         REAL(dp), DIMENSION(${shape_colon(ndim)}$), &
+            POINTER                                         :: block_ptr
 
          NULLIFY (block_2d_ptr)
 
