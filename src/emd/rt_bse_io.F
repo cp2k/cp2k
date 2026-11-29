@@ -26,8 +26,10 @@ MODULE rt_bse_io
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type,&
                                               cp_to_string
-   USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_finished_output,&
                                               cp_print_key_generate_filename,&
+                                              cp_print_key_should_output,&
                                               cp_print_key_unit_nr,&
                                               cp_printkey_is_on,&
                                               low_print_level,&
@@ -45,14 +47,17 @@ MODULE rt_bse_io
                                               section_vals_type,&
                                               section_vals_val_get
    USE kinds,                           ONLY: default_path_length,&
-                                              dp
+                                              dp,&
+                                              int_8
+   USE machine,                         ONLY: m_mov
    USE physcon,                         ONLY: evolt,&
                                               femtoseconds
    USE qs_environment_types,            ONLY: get_qs_env
    USE rt_bse_types,                    ONLY: multiply_cfm_fm,&
                                               multiply_fm_cfm,&
                                               reference_eigenvalues,&
-                                              rtbse_env_type
+                                              rtbse_env_type,&
+                                              rtbse_restart_marker_type
    USE rt_propagation_output,           ONLY: print_moments,&
                                               print_rt_file,&
                                               rt_file_comp_real
@@ -67,6 +72,13 @@ MODULE rt_bse_io
 
    ! bump when the header, the record layout or the meaning of any stored record changes
    INTEGER, PARAMETER, PRIVATE :: restart_trace_version = 3
+   ! bump when the layout of the restart marker <base>.info changes
+   INTEGER, PARAMETER, PRIVATE :: restart_marker_version = 1
+   ! read_restart_marker's stat: read, no marker, the one-integer .info of an older binary, unreadable
+   INTEGER, PARAMETER, PRIVATE :: marker_read = 0, marker_none = 1, marker_one_integer = 2, &
+                                  marker_unreadable = 3
+   ! the files of a restart set per spin, the first index of the marker's file_size
+   CHARACTER(LEN=2), DIMENSION(3), PARAMETER, PRIVATE :: restart_parts = ["RE", "IM", "C "]
 
    #:include "rt_bse_macros.fypp"
 
@@ -629,11 +641,13 @@ CONTAINS
       END DO
    END SUBROUTINE read_restart
 ! **************************************************************************************************
-!> \brief Linearized RT-BSE restart writer. Writes the restart set: lab-frame MO-active density
-!>        matrices, the .info step index (sim_step = steps completed = the resume step), the
-!>        once-per-run C_active gauge reference, and the appended RESTART.trace record feeding the
-!>        FT prefix on continuation. All indices derive from sim_step so the .info/.trace
-!>        bookkeeping cannot drift apart. (Full RTBSE uses the upstream output_restart above.)
+!> \brief Linearized RT-BSE restart writer. At a step of the restart key's EACH it writes a new
+!>        restart set, stamped with sim_step (the steps completed, the resume step): the lab-frame
+!>        active-MO density per spin, at the run's first such step also C_active, the gauge of the
+!>        restart bridge; then the trace record, and last the marker <base>.info naming the set,
+!>        moved into place from <base>.info.tmp. Only then are the previous set's files deleted,
+!>        so a kill at any point leaves a committed set whole. At every other step it appends the
+!>        trace record only. (Full RTBSE uses the upstream output_restart above.)
 !> \param rtbse_env RT-BSE environment
 !> \param rho Density matrix (lab frame) to store
 ! **************************************************************************************************
@@ -641,64 +655,81 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
 
-      CHARACTER(LEN=16), DIMENSION(2)                    :: c_file_labels
-      CHARACTER(LEN=17), DIMENSION(4)                    :: file_labels
-      INTEGER                                            :: i, rho_unit_nr
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'output_restart_linearized'
+
+      CHARACTER(LEN=default_path_length)                 :: base
+      INTEGER                                            :: handle, i_part, i_spin, step
+      INTEGER, DIMENSION(3)                              :: part_step
+      LOGICAL                                            :: source
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(rtbse_restart_marker_type)                    :: marker
 
       ! Steps:
-      !   1. File labels
-      !   2. Per spin: the real and imaginary parts of the active-MO ρ
-      !   3. Once per run: C_active, the gauge of the restart bridge
-      !   4. The .info step, written last, and the trace
+      !   1. At a step the restart key skips, the trace record only
+      !   2. Once per run: C_active, stamped with the step of the run's first restart set
+      !   3. Per spin: the real and imaginary parts of the active-MO ρ, stamped with this step
+      !   4. The trace record, then the marker naming the new set: the commit
+      !   5. The files of the previous marker's sets that the new marker does not name
 
-      ! 1. File labels
-      ! Default labels distinguishing up to two spin species and real/imaginary parts
-      file_labels(1) = "_SPIN_A_RE.matrix"
-      file_labels(2) = "_SPIN_A_IM.matrix"
-      file_labels(3) = "_SPIN_B_RE.matrix"
-      file_labels(4) = "_SPIN_B_IM.matrix"
-      c_file_labels(1) = "_SPIN_A_C.matrix"
-      c_file_labels(2) = "_SPIN_B_C.matrix"
-
+      CALL timeset(routineN, handle)
+      ! 1. At a step the restart key skips, the trace record only
       logger => cp_get_default_logger()
+      IF (.NOT. BTEST(cp_print_key_should_output(logger%iter_info, rtbse_env%restart_section), cp_p_file)) THEN
+         CALL write_restart_trace(rtbse_env)
+         CALL timestop(handle)
+         RETURN
+      END IF
+      ! the source rank writes, renames and deletes, as cp_print_key_unit_nr opens on it alone
+      source = logger%para_env%is_source()
+      base = restart_base_name(logger, rtbse_env%restart_section)
+      step = rtbse_env%sim_step
 
-      ! 2. Per spin: the real and imaginary parts of the active-MO ρ
-      ! rho is MO-active sized
-      DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_to_fm(rho(i), rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
-         ! Real part
-         rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=file_labels(2*i - 1), &
-                                            file_form="UNFORMATTED", file_position="REWIND")
-         CALL cp_fm_write_unformatted(rtbse_env%real_workspace_mo(1), rho_unit_nr)
-         CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
-         ! Imag part
-         rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=file_labels(2*i), &
-                                            file_form="UNFORMATTED", file_position="REWIND")
-         CALL cp_fm_write_unformatted(rtbse_env%real_workspace_mo(2), rho_unit_nr)
-         CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
-      END DO
-
-      ! 3. Once per run: C_active, the gauge of the restart bridge
-      ! Once-per-run C_active dump: gauge reference for the restart basis bridge
-      IF (.NOT. rtbse_env%restart_C_written) THEN
-         DO i = 1, rtbse_env%n_spin
-            rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=c_file_labels(i), &
-                                               file_form="UNFORMATTED", file_position="REWIND")
-            CALL cp_fm_write_unformatted(rtbse_env%C_active(i), rho_unit_nr)
-            CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
+      ! 2. Once per run: C_active, stamped with the step of the run's first restart set
+      ! C_active changes only with the SCF, so each run writes it once, at its first set
+      IF (rtbse_env%restart_c_stamp == 0) THEN
+         DO i_spin = 1, rtbse_env%n_spin
+            CALL write_restart_matrix(restart_set_file(base, i_spin, "C", step), rtbse_env%C_active(i_spin), &
+                                      source)
          END DO
-         rtbse_env%restart_C_written = .TRUE.
+         rtbse_env%restart_c_stamp = step
       END IF
 
-      ! 4. The .info step, written last, and the trace
-      ! Info last, once per step, at the steps of the density matrices above, whose step it names
-      rho_unit_nr = cp_print_key_unit_nr(logger, rtbse_env%restart_section, extension=".info", &
-                                         file_form="UNFORMATTED", file_position="REWIND")
-      IF (rho_unit_nr > 0) WRITE (rho_unit_nr) rtbse_env%sim_step
-      CALL cp_print_key_finished_output(rho_unit_nr, logger, rtbse_env%restart_section)
+      ! 3. Per spin: the real and imaginary parts of the active-MO ρ, stamped with this step
+      DO i_spin = 1, rtbse_env%n_spin
+         CALL cp_cfm_to_fm(rho(i_spin), rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
+         CALL write_restart_matrix(restart_set_file(base, i_spin, "RE", step), rtbse_env%real_workspace_mo(1), &
+                                   source)
+         CALL write_restart_matrix(restart_set_file(base, i_spin, "IM", step), rtbse_env%real_workspace_mo(2), &
+                                   source)
+      END DO
 
+      ! 4. The trace record, then the marker naming the new set: the commit
+      ! the trace first, so the committed step always has its record
       CALL write_restart_trace(rtbse_env)
+      marker%n_spin = rtbse_env%n_spin
+      marker%n_sets = 1
+      ALLOCATE (marker%step(1), marker%c_stamp(1), marker%file_size(3, rtbse_env%n_spin, 1))
+      marker%step(1) = step
+      marker%c_stamp(1) = rtbse_env%restart_c_stamp
+      marker%file_size(:, :, :) = 0_int_8
+      part_step(:) = [step, step, rtbse_env%restart_c_stamp]
+      IF (source) THEN
+         ! the sizes as written, against which a continuation tests each file
+         DO i_spin = 1, rtbse_env%n_spin
+            DO i_part = 1, 3
+               INQUIRE (FILE=TRIM(restart_set_file(base, i_spin, restart_parts(i_part), part_step(i_part))), &
+                        SIZE=marker%file_size(i_part, i_spin, 1))
+            END DO
+         END DO
+         CALL write_restart_marker(base, marker)
+      END IF
+      CALL logger%para_env%bcast(marker%file_size(:, :, 1), logger%para_env%source)
+
+      ! 5. The files of the previous marker's sets that the new marker does not name
+      IF (source) CALL delete_unnamed_sets(base, rtbse_env%restart_marker, marker)
+      rtbse_env%restart_marker = marker
+
+      CALL timestop(handle)
    END SUBROUTINE output_restart_linearized
 ! **************************************************************************************************
 !> \brief Appends the current observable-trace record to RESTART.trace. Records are keyed by the
@@ -740,8 +771,9 @@ CONTAINS
                eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
                eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
             END DO
-            CALL open_file(save_name, file_status="UNKNOWN", file_form="UNFORMATTED", file_action="WRITE", &
-                           file_position="REWIND", unit_number=trace_unit)
+            ! through a tmp and a move, so that a kill leaves the previous run's trace whole
+            CALL open_file(TRIM(save_name)//".tmp", file_status="REPLACE", file_form="UNFORMATTED", &
+                           file_action="WRITE", unit_number=trace_unit)
             WRITE (trace_unit) restart_trace_version
             WRITE (trace_unit) rtbse_env%n_spin, rtbse_env%mo_active, rtbse_env%n_ao
             WRITE (trace_unit) rtbse_env%sim_dt
@@ -762,16 +794,226 @@ CONTAINS
                WRITE (trace_unit) n, rtbse_env%time_trace(n), rtbse_env%field_trace(:, n), &
                   rtbse_env%moments_trace(:, :, n)
             END DO
+            CALL close_file(trace_unit)
+            CALL m_mov(TRIM(save_name)//".tmp", save_name)
          ELSE
             CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="WRITE", &
                            file_position="APPEND", unit_number=trace_unit)
             WRITE (trace_unit) n_slot, rtbse_env%time_trace(n_slot), rtbse_env%field_trace(:, n_slot), &
                rtbse_env%moments_trace(:, :, n_slot)
+            CALL close_file(trace_unit)
          END IF
-         CALL close_file(trace_unit)
       END IF
       rtbse_env%restart_trace_written = .TRUE.
    END SUBROUTINE write_restart_trace
+! **************************************************************************************************
+!> \brief The base name of the linearized RT-BSE restart files: the name the restart print key
+!>        gives without an extension
+!> \param logger the logger whose iteration levels the name follows
+!> \param restart_section DFT%REAL_TIME_PROPAGATION%PRINT%RESTART
+!> \return the base name
+!> \author Maximilian Graml
+! **************************************************************************************************
+   FUNCTION restart_base_name(logger, restart_section) RESULT(base)
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(section_vals_type), POINTER                   :: restart_section
+      CHARACTER(LEN=default_path_length)                 :: base
+
+      base = cp_print_key_generate_filename(logger, restart_section, extension="", my_local=.FALSE.)
+   END FUNCTION restart_base_name
+! **************************************************************************************************
+!> \brief The file of one part of a linearized RT-BSE restart set,
+!>        <base>_SPIN_<A|B>_<part>.matrix.step-<step>
+!> \param base the restart base name
+!> \param i_spin the spin, 1 (A) or 2 (B)
+!> \param part "RE" or "IM" of the density, or "C" for C_active
+!> \param step the set's step, or for "C" the step stamp of the C files
+!> \return the file name
+!> \author Maximilian Graml
+! **************************************************************************************************
+   FUNCTION restart_set_file(base, i_spin, part, step) RESULT(file_name)
+      CHARACTER(LEN=*), INTENT(IN)                       :: base
+      INTEGER, INTENT(IN)                                :: i_spin
+      CHARACTER(LEN=*), INTENT(IN)                       :: part
+      INTEGER, INTENT(IN)                                :: step
+      CHARACTER(LEN=default_path_length)                 :: file_name
+
+      CHARACTER(LEN=1), DIMENSION(2), PARAMETER          :: spin_letters = ["A", "B"]
+
+      file_name = TRIM(base)//"_SPIN_"//spin_letters(i_spin)//"_"//TRIM(part)//".matrix.step-"// &
+                  TRIM(ADJUSTL(cp_to_string(step)))
+   END FUNCTION restart_set_file
+! **************************************************************************************************
+!> \brief The trace of the linearized RT-BSE restart, <base>.trace, or <base>.trace.tmp when only
+!>        that exists: a run killed inside the move of its first trace write leaves the whole tmp
+!> \param base the restart base name
+!> \return the file name
+!> \author Maximilian Graml
+! **************************************************************************************************
+   FUNCTION restart_trace_name(base) RESULT(file_name)
+      CHARACTER(LEN=*), INTENT(IN)                       :: base
+      CHARACTER(LEN=default_path_length)                 :: file_name
+
+      file_name = TRIM(base)//".trace"
+      IF (.NOT. file_exists(file_name) .AND. file_exists(TRIM(file_name)//".tmp")) THEN
+         file_name = TRIM(file_name)//".tmp"
+      END IF
+   END FUNCTION restart_trace_name
+! **************************************************************************************************
+!> \brief Writes one matrix of a restart set to its own file, opened on the source rank only
+!> \param file_name the file, replaced when it exists
+!> \param fm the matrix
+!> \param source true on the rank that writes
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE write_restart_matrix(file_name, fm, source)
+      CHARACTER(LEN=*), INTENT(IN)                       :: file_name
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm
+      LOGICAL, INTENT(IN)                                :: source
+
+      INTEGER                                            :: unit_nr
+
+      ! cp_fm_write_unformatted gathers on every rank and writes where the unit is positive
+      unit_nr = -1
+      IF (source) CALL open_file(file_name, file_status="REPLACE", file_form="UNFORMATTED", &
+                                 file_action="WRITE", unit_number=unit_nr)
+      CALL cp_fm_write_unformatted(fm, unit_nr)
+      IF (source) CALL close_file(unit_nr)
+   END SUBROUTINE write_restart_matrix
+! **************************************************************************************************
+!> \brief Writes the marker <base>.info: written as <base>.info.tmp, closed, then moved into place,
+!>        so that a reader never takes a partial marker. Call on the source rank only.
+!> \param base the restart base name
+!> \param marker the sets to name, newest first
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE write_restart_marker(base, marker)
+      CHARACTER(LEN=*), INTENT(IN)                       :: base
+      TYPE(rtbse_restart_marker_type), INTENT(IN)        :: marker
+
+      INTEGER                                            :: i_set, unit_nr
+
+      CALL open_file(TRIM(base)//".info.tmp", file_status="REPLACE", file_form="UNFORMATTED", &
+                     file_action="WRITE", unit_number=unit_nr)
+      WRITE (unit_nr) restart_marker_version, marker%n_sets, marker%n_spin
+      DO i_set = 1, marker%n_sets
+         WRITE (unit_nr) marker%step(i_set), marker%c_stamp(i_set), marker%file_size(:, :, i_set)
+      END DO
+      CALL close_file(unit_nr)
+      CALL m_mov(TRIM(base)//".info.tmp", TRIM(base)//".info")
+   END SUBROUTINE write_restart_marker
+! **************************************************************************************************
+!> \brief Reads the marker <base>.info, or <base>.info.tmp when <base>.info is absent and the tmp
+!>        reads whole: a kill inside the move leaves the whole tmp, a kill during a run's first
+!>        commit a partial one, which reads as no marker
+!> \param base the restart base name
+!> \param marker the sets the marker names, newest first; n_sets 0 unless stat is marker_read
+!> \param stat marker_read, marker_none, marker_one_integer (the .info of an older binary or of
+!>        the full RT-BSE) or marker_unreadable
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE read_restart_marker(base, marker, stat)
+      CHARACTER(LEN=*), INTENT(IN)                       :: base
+      TYPE(rtbse_restart_marker_type), INTENT(OUT)       :: marker
+      INTEGER, INTENT(OUT)                               :: stat
+
+      IF (file_exists(TRIM(base)//".info")) THEN
+         CALL read_restart_marker_file(TRIM(base)//".info", marker, stat)
+      ELSE IF (file_exists(TRIM(base)//".info.tmp")) THEN
+         CALL read_restart_marker_file(TRIM(base)//".info.tmp", marker, stat)
+         IF (stat /= marker_read) stat = marker_none
+      ELSE
+         stat = marker_none
+      END IF
+   END SUBROUTINE read_restart_marker
+! **************************************************************************************************
+!> \brief Reads one marker file as write_restart_marker writes it
+!> \param file_name the file, which exists
+!> \param marker the sets it names; n_sets 0 unless stat is marker_read
+!> \param stat marker_read, marker_one_integer or marker_unreadable
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE read_restart_marker_file(file_name, marker, stat)
+      CHARACTER(LEN=*), INTENT(IN)                       :: file_name
+      TYPE(rtbse_restart_marker_type), INTENT(INOUT)     :: marker
+      INTEGER, INTENT(OUT)                               :: stat
+
+      INTEGER                                            :: i_set, ios, n_sets, n_spin, old_step, &
+                                                            unit_nr, version
+
+      CALL open_file(file_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
+                     unit_number=unit_nr)
+      READ (unit_nr, IOSTAT=ios) version, n_sets, n_spin
+      IF (ios /= 0) THEN
+         ! an older binary and the full RT-BSE write one integer, the step
+         REWIND (unit_nr)
+         old_step = -1
+         READ (unit_nr, IOSTAT=ios) old_step
+         stat = MERGE(marker_one_integer, marker_unreadable, ios == 0 .AND. old_step >= 0)
+      ELSE IF (version /= restart_marker_version .OR. n_sets < 1 .OR. n_spin < 1 .OR. n_spin > 2) THEN
+         stat = marker_unreadable
+      ELSE
+         ALLOCATE (marker%step(n_sets), marker%c_stamp(n_sets), marker%file_size(3, n_spin, n_sets))
+         DO i_set = 1, n_sets
+            READ (unit_nr, IOSTAT=ios) marker%step(i_set), marker%c_stamp(i_set), &
+               marker%file_size(:, :, i_set)
+            IF (ios /= 0) EXIT
+         END DO
+         ! the writer stores steps and stamps from 1 on
+         IF (ios == 0) THEN
+            IF (ANY(marker%step < 1) .OR. ANY(marker%c_stamp < 1)) ios = -1
+         END IF
+         IF (ios == 0) THEN
+            marker%n_sets = n_sets
+            marker%n_spin = n_spin
+            stat = marker_read
+         ELSE
+            DEALLOCATE (marker%step, marker%c_stamp, marker%file_size)
+            stat = marker_unreadable
+         END IF
+      END IF
+      CALL close_file(unit_nr)
+   END SUBROUTINE read_restart_marker_file
+! **************************************************************************************************
+!> \brief Deletes the files of the sets the previous marker named and the new one does not, and
+!>        the C files no set of the new marker uses. Call on the source rank only, after the commit.
+!> \param base the restart base name
+!> \param old_marker the marker the commit replaced
+!> \param new_marker the committed marker
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE delete_unnamed_sets(base, old_marker, new_marker)
+      CHARACTER(LEN=*), INTENT(IN)                       :: base
+      TYPE(rtbse_restart_marker_type), INTENT(IN)        :: old_marker, new_marker
+
+      INTEGER                                            :: i_set, i_spin
+
+      DO i_set = 1, old_marker%n_sets
+         DO i_spin = 1, old_marker%n_spin
+            IF (.NOT. ANY(new_marker%step == old_marker%step(i_set))) THEN
+               CALL delete_restart_file(restart_set_file(base, i_spin, "RE", old_marker%step(i_set)))
+               CALL delete_restart_file(restart_set_file(base, i_spin, "IM", old_marker%step(i_set)))
+            END IF
+            IF (.NOT. ANY(new_marker%c_stamp == old_marker%c_stamp(i_set))) THEN
+               CALL delete_restart_file(restart_set_file(base, i_spin, "C", old_marker%c_stamp(i_set)))
+            END IF
+         END DO
+      END DO
+   END SUBROUTINE delete_unnamed_sets
+! **************************************************************************************************
+!> \brief Deletes a file when it exists
+!> \param file_name the file
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE delete_restart_file(file_name)
+      CHARACTER(LEN=*), INTENT(IN)                       :: file_name
+
+      INTEGER                                            :: unit_nr
+
+      IF (.NOT. file_exists(file_name)) RETURN
+      CALL open_file(file_name, file_status="OLD", file_action="READ", unit_number=unit_nr)
+      CALL close_file(unit_nr, file_status="DELETE")
+   END SUBROUTINE delete_restart_file
 ! **************************************************************************************************
 !> \brief Reads the RESTART.trace header that write_restart_trace writes, through the n_eps record
 !> \param trace_unit unit of the trace, opened for reading at its start
@@ -827,45 +1069,45 @@ CONTAINS
       END IF
    END SUBROUTINE read_restart_trace_kernel_frame
 ! **************************************************************************************************
-!> \brief Checks the linearized RT-BSE restart files before the SCF: their presence, the step in
-!>        .info, the RESTART.trace header, kernel choice, TDA/ABBA mode and perturbation frame
-!>        against the input, and the trace's record count. All
-!>        ranks read. The names are generated outside the MD iteration level, so with
-!>        PRINT%RESTART%COMMON_ITERATION_LEVELS below 2 no file is found.
+!> \brief Checks the linearized RT-BSE restart files before the SCF: the marker <base>.info and
+!>        the newest set it names, the RESTART.trace header, kernel choice, TDA/ABBA mode and
+!>        perturbation frame against the input, and the trace's record count. All ranks read. The
+!>        names are generated outside the MD iteration level.
 !> \param force_env the force environment, for the input and the DFT control
-!> \param restart_found true when INITIAL_WFN is RT_RESTART and the restart files exist
+!> \param restart_found true when INITIAL_WFN is RT_RESTART and a committed restart set exists
+!> \param restart_set the set to continue from, an index into the marker's sets; 0 without one
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE check_restart_files_before_scf(force_env, restart_found)
+   SUBROUTINE check_restart_files_before_scf(force_env, restart_found, restart_set)
       TYPE(force_env_type), POINTER                      :: force_env
       LOGICAL, INTENT(OUT)                               :: restart_found
+      INTEGER, INTENT(OUT)                               :: restart_set
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_restart_files_before_scf'
-      CHARACTER(LEN=1), DIMENSION(2), PARAMETER          :: spin_letters = ["A", "B"]
-      CHARACTER(LEN=10), DIMENSION(3), PARAMETER :: &
-         matrix_suffixes = ["_RE.matrix", "_IM.matrix", "_C.matrix "]
 
       CHARACTER(LEN=64)                                  :: stored_alpha
-      CHARACTER(LEN=default_path_length), DIMENSION(8)   :: file_names
+      CHARACTER(LEN=default_path_length)                 :: base, info_name, set_file, trace_name
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
-      INTEGER :: handle, i_file, i_missing, i_spin, info_unit, ios, n_files, n_missing, n_records, &
-         n_spin, n_steps, n_steps_input, record_index, sim_start, trace_unit
+      INTEGER :: handle, i_part, i_spin, ios, marker_stat, n_records, n_spin, n_steps, &
+         n_steps_input, record_index, sim_start, trace_unit
+      INTEGER, DIMENSION(3)                              :: part_step
       LOGICAL                                            :: alpha_changed, auto_timestep, tda
       REAL(KIND=dp)                                      :: dt_input, time_record
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(restart_trace_header_type)                    :: hdr
+      TYPE(rtbse_restart_marker_type)                    :: marker
       TYPE(section_vals_type), POINTER                   :: input, md_section, restart_section
 
       CALL timeset(routineN, handle)
 
       ! Steps:
       !   1. Return unless INITIAL_WFN is RT_RESTART
-      !   2. Restart file names; with none present the run starts fresh
+      !   2. The marker and the trace; with neither present the run starts fresh
       !   3. Trace header: readable, of this version and spin count
-      !   4. Refuse missing files
-      !   5. Stored step from .info
+      !   4. Refuse a missing marker or trace, or an unreadable marker
+      !   5. The newest set: its files present; its step
       !   6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
       !   7. Refuse a changed kernel choice, TDA/ABBA mode or perturbation frame
       !   8. Trace records: at least sim_start + 1
@@ -874,39 +1116,24 @@ CONTAINS
       ! 1. Return unless INITIAL_WFN is RT_RESTART
       CALL get_qs_env(force_env%qs_env, dft_control=dft_control, input=input)
       restart_found = .FALSE.
+      restart_set = 0
       IF (dft_control%rtp_control%initial_wfn /= use_rt_restart) THEN
          CALL timestop(handle)
          RETURN
       END IF
 
-      ! 2. Restart file names; with none present the run starts fresh
-      ! the names the readers open: .info, .trace, then RE, IM and C per spin
+      ! 2. The marker and the trace; with neither present the run starts fresh
       logger => cp_get_default_logger()
       restart_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART")
       n_spin = dft_control%nspins
-      file_names(1) = cp_print_key_generate_filename(logger, restart_section, extension=".info", my_local=.FALSE.)
-      file_names(2) = cp_print_key_generate_filename(logger, restart_section, extension=".trace", my_local=.FALSE.)
-      n_files = 2
-      DO i_spin = 1, n_spin
-         DO i_file = 1, 3
-            n_files = n_files + 1
-            file_names(n_files) = cp_print_key_generate_filename(logger, restart_section, &
-                                                                 extension="_SPIN_"//spin_letters(i_spin)// &
-                                                                 TRIM(matrix_suffixes(i_file)), my_local=.FALSE.)
-         END DO
-      END DO
-      i_missing = 0
-      n_missing = 0
-      DO i_file = 1, n_files
-         IF (.NOT. file_exists(file_names(i_file))) THEN
-            n_missing = n_missing + 1
-            IF (i_missing == 0) i_missing = i_file
-         END IF
-      END DO
-      IF (n_missing == n_files) THEN
+      base = restart_base_name(logger, restart_section)
+      info_name = TRIM(base)//".info"
+      trace_name = restart_trace_name(base)
+      CALL read_restart_marker(base, marker, marker_stat)
+      IF (marker_stat == marker_none .AND. .NOT. file_exists(trace_name)) THEN
          CALL cp_warn(__LOCATION__, &
                       "INITIAL_WFN RT_RESTART was requested, but no restart file exists ("// &
-                      TRIM(file_names(1))//" not found); the calculation continues as a fresh run from "// &
+                      TRIM(info_name)//" not found); the calculation continues as a fresh run from "// &
                       "the SCF density with the delta kick")
          CALL timestop(handle)
          RETURN
@@ -914,8 +1141,8 @@ CONTAINS
       ! 3. Trace header: readable, of this version and spin count
       ! the header before the presence abort: a spin flip leaves the other spin's matrices missing,
       ! and the spin comparison names that fix
-      IF (file_exists(file_names(2))) THEN
-         CALL open_file(file_names(2), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
+      IF (file_exists(trace_name)) THEN
+         CALL open_file(trace_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                         unit_number=trace_unit)
          CALL read_restart_trace_header(trace_unit, hdr, ios)
          ! the active eigenvalues, the kernel choice and the perturbation frame close the header
@@ -925,7 +1152,7 @@ CONTAINS
          END IF
          IF (ios /= 0) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RT_RESTART: cannot read the RESTART.trace header of "//TRIM(file_names(2))// &
+                          "RT_RESTART: cannot read the RESTART.trace header of "//TRIM(trace_name)// &
                           "; restore your own copy of a complete restart set of the run being continued, "// &
                           "all files from one step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART "// &
                           "to start again")
@@ -944,30 +1171,37 @@ CONTAINS
                           TRIM(ADJUSTL(cp_to_string(n_spin)))//"); set DFT%UKS as in the run being continued")
          END IF
       END IF
-      ! 4. Refuse missing files
-      IF (n_missing > 0) THEN
+      ! 4. Refuse a missing marker or trace, or an unreadable marker
+      IF (marker_stat == marker_none .OR. .NOT. file_exists(trace_name)) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: restart file not found: "//TRIM(file_names(i_missing))// &
+                       "RT_RESTART: restart file not found: "// &
+                       TRIM(MERGE(info_name, trace_name, marker_stat == marker_none))// &
                        "; restore the restart files of the run being continued under that name, or remove "// &
                        "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
       END IF
-      restart_found = .TRUE.
-
-      ! 5. Stored step from .info
-      CALL open_file(file_names(1), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
-                     unit_number=info_unit)
-      READ (info_unit, IOSTAT=ios) sim_start
-      ! the writer never stores a negative step
-      IF (ios == 0) THEN
-         IF (sim_start < 0) ios = -1
-      END IF
-      CALL close_file(info_unit)
-      IF (ios /= 0) THEN
+      IF (marker_stat /= marker_read) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: "//TRIM(file_names(1))//" holds no valid restart step; restore your "// &
+                       "RT_RESTART: "//TRIM(info_name)//" holds no valid restart step; restore your "// &
                        "own copy of a complete restart set of the run being continued, all files from one "// &
                        "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
+
+      ! 5. The newest set: its files present; its step
+      restart_set = 1
+      part_step(:) = [marker%step(restart_set), marker%step(restart_set), marker%c_stamp(restart_set)]
+      DO i_spin = 1, n_spin
+         DO i_part = 1, 3
+            set_file = restart_set_file(base, i_spin, restart_parts(i_part), part_step(i_part))
+            IF (.NOT. file_exists(set_file)) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "RT_RESTART: restart file not found: "//TRIM(set_file)// &
+                             "; restore the restart files of the run being continued under that name, or "// &
+                             "remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
+            END IF
+         END DO
+      END DO
+      sim_start = marker%step(restart_set)
+      restart_found = .TRUE.
 
       ! 6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
       md_section => section_vals_get_subs_vals(force_env%root_section, "MOTION%MD")
@@ -1088,10 +1322,11 @@ CONTAINS
       n_steps = MAX(1, NINT(REAL(MAX(0, n_steps_input), dp)*dt_input/dt_file))
    END FUNCTION restart_step_count
 ! **************************************************************************************************
-!> \brief Early phase of the restart read: the starting step index from the .info file, the original
-!>        run's dt peeked from the RESTART.trace header (so AUTO_TIMESTEP can inherit it), and an
-!>        SCF_GUESS hygiene check. Runs BEFORE initialize_timestep; the trace prefix records
-!>        are loaded separately by read_restart_trace once the trace arrays are sized.
+!> \brief Early phase of the restart read: the marker and the starting step of the set
+!>        check_restart_files_before_scf chose, the original run's dt peeked from the RESTART.trace
+!>        header (so AUTO_TIMESTEP can inherit it), and an SCF_GUESS hygiene check. Runs BEFORE
+!>        initialize_timestep; the trace prefix records are loaded separately by read_restart_trace
+!>        once the trace arrays are sized.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE read_restart_info(rtbse_env)
@@ -1099,8 +1334,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_restart_info'
 
-      CHARACTER(LEN=default_path_length)                 :: save_name
-      INTEGER                                            :: handle, info_unit, ios, trace_unit
+      CHARACTER(LEN=default_path_length)                 :: base
+      INTEGER                                            :: handle, ios, marker_stat, trace_unit
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(restart_trace_header_type)                    :: hdr
       TYPE(scf_control_type), POINTER                    :: scf_control
@@ -1108,18 +1343,23 @@ CONTAINS
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
 
-      ! check_restart_files_before_scf found both files readable before the SCF
-      save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".info", my_local=.FALSE.)
-      CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
-                     unit_number=info_unit)
-      READ (info_unit) rtbse_env%sim_start
-      CALL close_file(info_unit)
+      ! check_restart_files_before_scf read the marker and chose restart_set before the SCF
+      base = restart_base_name(logger, rtbse_env%restart_section)
+      CALL read_restart_marker(base, rtbse_env%restart_marker, marker_stat)
+      ! only a marker changed since then fails here
+      IF (marker_stat /= marker_read .OR. rtbse_env%restart_set < 1 .OR. &
+          rtbse_env%restart_set > rtbse_env%restart_marker%n_sets) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: "//TRIM(base)//".info changed after the check before the SCF; restore your "// &
+                       "own copy of a complete restart set of the run being continued, all files from one "// &
+                       "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+      END IF
+      rtbse_env%sim_start = rtbse_env%restart_marker%step(rtbse_env%restart_set)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
          rtbse_env%sim_start, ", delta kick NOT applied"
 
       ! the original run's dt, which AUTO_TIMESTEP inherits rather than recompute a window-dependent dt
-      save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
-      CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
+      CALL open_file(restart_trace_name(base), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=trace_unit)
       CALL read_restart_trace_header(trace_unit, hdr, ios)
       CALL close_file(trace_unit)
@@ -1149,7 +1389,6 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_restart_trace'
 
-      CHARACTER(LEN=default_path_length)                 :: save_name
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: mom_rec
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_rec
       INTEGER                                            :: handle, ios, n, trace_unit
@@ -1169,9 +1408,8 @@ CONTAINS
 
       ! 1. Open the trace and read its header
       logger => cp_get_default_logger()
-      save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
-      CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
-                     unit_number=trace_unit)
+      CALL open_file(restart_trace_name(restart_base_name(logger, rtbse_env%restart_section)), file_status="OLD", &
+                     file_form="UNFORMATTED", file_action="READ", unit_number=trace_unit)
       CALL read_restart_trace_header(trace_unit, hdr, ios)
       ! 2. Refuse an n_ao or active-window mismatch
       ! check_restart_files_before_scf read this header whole before the SCF
@@ -1286,9 +1524,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_restart_density'
 
-      CHARACTER(LEN=17), DIMENSION(4)                    :: file_labels
-      CHARACTER(LEN=default_path_length)                 :: save_name, save_name_2
-      INTEGER                                            :: handle, j, rho_unit_nr
+      CHARACTER(LEN=default_path_length)                 :: base
+      INTEGER                                            :: handle, j, rho_unit_nr, step
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
@@ -1296,23 +1533,16 @@ CONTAINS
       rtbse_env%restart_extracted = .FALSE.
       logger => cp_get_default_logger()
 
-      ! Default labels distinguishing up to two spin species and real/imaginary parts
-      file_labels(1) = "_SPIN_A_RE.matrix"
-      file_labels(2) = "_SPIN_A_IM.matrix"
-      file_labels(3) = "_SPIN_B_RE.matrix"
-      file_labels(4) = "_SPIN_B_IM.matrix"
+      base = restart_base_name(logger, rtbse_env%restart_section)
+      step = rtbse_env%restart_marker%step(rtbse_env%restart_set)
       DO j = 1, rtbse_env%n_spin
-         save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, &
-                                                    extension=file_labels(2*j - 1), my_local=.FALSE.)
-         save_name_2 = cp_print_key_generate_filename(logger, rtbse_env%restart_section, &
-                                                      extension=file_labels(2*j), my_local=.FALSE.)
-         ! check_restart_files_before_scf found both files before the SCF
-         CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
-                        unit_number=rho_unit_nr)
+         ! check_restart_files_before_scf found both files of the chosen set before the SCF
+         CALL open_file(restart_set_file(base, j, "RE", step), file_status="OLD", file_form="UNFORMATTED", &
+                        file_action="READ", unit_number=rho_unit_nr)
          CALL cp_fm_read_unformatted(rtbse_env%real_workspace_mo(1), rho_unit_nr)
          CALL close_file(rho_unit_nr)
-         CALL open_file(save_name_2, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
-                        unit_number=rho_unit_nr)
+         CALL open_file(restart_set_file(base, j, "IM", step), file_status="OLD", file_form="UNFORMATTED", &
+                        file_action="READ", unit_number=rho_unit_nr)
          CALL cp_fm_read_unformatted(rtbse_env%real_workspace_mo(2), rho_unit_nr)
          CALL close_file(rho_unit_nr)
          CALL cp_fm_to_cfm(rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2), &
@@ -1323,7 +1553,8 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE read_restart_density
 ! **************************************************************************************************
-!> \brief Reads the previous run's C_active slabs (gauge reference for the restart basis bridge).
+!> \brief Reads the C_active slabs of the run that wrote the chosen restart set (gauge reference for
+!>        the restart basis bridge), the C files of the set's stamp.
 !> \param rtbse_env RT-BSE environment
 !> \param C_old Caller-created fm array (n_spin) on fm_struct_ao_mo_active, filled here
 ! **************************************************************************************************
@@ -1333,21 +1564,17 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_restart_C'
 
-      CHARACTER(LEN=16), DIMENSION(2)                    :: c_file_labels
-      CHARACTER(LEN=default_path_length)                 :: save_name
+      CHARACTER(LEN=default_path_length)                 :: base
       INTEGER                                            :: c_unit, handle, j
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
-      c_file_labels(1) = "_SPIN_A_C.matrix"
-      c_file_labels(2) = "_SPIN_B_C.matrix"
       logger => cp_get_default_logger()
-      ! check_restart_files_before_scf found every file before the SCF
+      base = restart_base_name(logger, rtbse_env%restart_section)
+      ! check_restart_files_before_scf found every file of the chosen set before the SCF
       DO j = 1, rtbse_env%n_spin
-         save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, &
-                                                    extension=c_file_labels(j), my_local=.FALSE.)
-         CALL open_file(save_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
-                        unit_number=c_unit)
+         CALL open_file(restart_set_file(base, j, "C", rtbse_env%restart_marker%c_stamp(rtbse_env%restart_set)), &
+                        file_status="OLD", file_form="UNFORMATTED", file_action="READ", unit_number=c_unit)
          CALL cp_fm_read_unformatted(C_old(j), c_unit)
          CALL close_file(c_unit)
       END DO

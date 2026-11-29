@@ -51,7 +51,8 @@ MODULE rt_bse_types
                                               section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
    USE kinds,                           ONLY: default_string_length,&
-                                              dp
+                                              dp,&
+                                              int_8
    USE mathconstants,                   ONLY: z_zero
    USE mo_window,                       ONLY: combine_mo_windows,&
                                               determine_mo_window,&
@@ -76,12 +77,28 @@ MODULE rt_bse_types
    #:include "rt_bse_macros.fypp"
 
    PUBLIC :: rtbse_env_type, &
+             rtbse_restart_marker_type, &
              create_rtbse_env, &
              release_rtbse_env, &
              multiply_cfm_fm, &
              multiply_fm_cfm, &
              get_ov_layout, &
              reference_eigenvalues
+
+! **************************************************************************************************
+!> \brief The marker <base>.info of the linearized RT-BSE restart: the committed restart set and
+!>        the older sets kept, newest first
+! **************************************************************************************************
+   TYPE rtbse_restart_marker_type
+      ! spin count of the sets, number of sets
+      INTEGER                                                   :: n_spin = 0, &
+                                                                   n_sets = 0
+      ! per set: its step, and the step stamp of the C files it uses
+      INTEGER, DIMENSION(:), ALLOCATABLE                        :: step, &
+                                                                   c_stamp
+      ! per set and spin: the byte sizes of the RE, IM and C files, index (part, spin, set)
+      INTEGER(KIND=int_8), DIMENSION(:, :, :), ALLOCATABLE      :: file_size
+   END TYPE rtbse_restart_marker_type
 
 ! **************************************************************************************************
 !> \brief State of an RT-BSE run, full or linearized: the input, the propagated densities, the
@@ -220,9 +237,14 @@ MODULE rt_bse_types
                                                                    ! Field moments always use zero reference
                                                                    moment_ref_type = use_mom_ref_coac
       ! Restart output bookkeeping: RESTART.trace is rewritten (header + prefix) at the first step with
-      ! the restart key on, then appended; C_active only at the first output_restart_linearized call
-      LOGICAL                                                   :: restart_trace_written = .FALSE., &
-                                                                   restart_C_written = .FALSE.
+      ! the restart key on, then appended
+      LOGICAL                                                   :: restart_trace_written = .FALSE.
+      ! the step stamp of this run's C files, 0 until the run's first restart write writes them; the
+      ! set continued from, an index into restart_marker, 0 for a fresh run
+      INTEGER                                                   :: restart_c_stamp = 0, &
+                                                                   restart_set = 0
+      ! the restart sets the committed marker names
+      TYPE(rtbse_restart_marker_type)                           :: restart_marker
       REAL(KIND=dp), DIMENSION(:), POINTER                      :: user_moment_ref_point => NULL()
       REAL(KIND=dp)                                             :: sim_time = 0.0_dp, &
                                                                    sim_dt = 0.1_dp, &

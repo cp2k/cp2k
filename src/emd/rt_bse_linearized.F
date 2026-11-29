@@ -125,7 +125,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_linearized_bse'
 
-      INTEGER                                            :: handle, i, j
+      INTEGER                                            :: handle, i, j, restart_set
       LOGICAL                                            :: restart_found
       REAL(KIND=dp)                                      :: t_phys, t_start, timestep_walltime, &
                                                             timestep_walltime_start
@@ -154,7 +154,7 @@ CONTAINS
       CALL cite_reference(Graml2026b)
 
       ! the restart files are checked against the input before the SCF and GW
-      CALL check_restart_files_before_scf(force_env, restart_found)
+      CALL check_restart_files_before_scf(force_env, restart_found, restart_set)
 
       CALL cp_warn(__LOCATION__, &
                    "Linearized RT-BSE is under active development. Make sure you understand "// &
@@ -167,6 +167,8 @@ CONTAINS
 
       ! Allocate all persistant storage and read input that does not need further processing
       CALL create_rtbse_env(rtbse_env, force_env, linearized=.TRUE.)
+      ! the set the readers open, chosen before the SCF
+      rtbse_env%restart_set = restart_set
 
       ! 2. Fix the frequency window, the time step and the traces, and print the header
       ! Restart phase 1a: read sim_start + the original run's dt (from the trace header) BEFORE
