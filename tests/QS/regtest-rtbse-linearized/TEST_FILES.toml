@@ -92,3 +92,10 @@
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 4e-06, ref = 55.9264},
   {matcher = "LinRTBSE_static_pol_xx", tol = 2e-09, ref = 1.3960078005}
 ]
+"h2_linrtbse_abba_ks_screened.inp"                = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 8.2019},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-05, ref = 20.6813},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 30.8334},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 9.6578739371},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = 2.17236480471e-05}
+]

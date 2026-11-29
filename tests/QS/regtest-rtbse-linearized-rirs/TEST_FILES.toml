@@ -100,3 +100,10 @@
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 29.9833},
   {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 0.43173751219}
 ]
+"h2_linrtbse_abba_rirs_alpha0.inp"                = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-05, ref = 20.8453},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 6e-06, ref = 33.4423},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-06, ref = 45.0843},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 3.4318959311},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = -2.81779189529e-05}
+]
