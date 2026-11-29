@@ -344,16 +344,16 @@ CONTAINS
 
       ! 2. Linearized: refuse a run without GW, an EFIELD section, a nonzero STEP_START_VAL and a kick that
       !    is not electric
-      ! the sizes, the RI basis and the kernel integrals come from the GW setup, under KERNEL%ENERGIES SCF too;
+      ! the sizes, and with a kernel the RI integrals, come from the GW setup, under every KERNEL header;
       ! without it the run fails only after the SCF
       properties_sec => section_vals_get_subs_vals3(force_env_sections, "PROPERTIES", i_rep_section=iforce_eval)
       gw_sec => section_vals_get_subs_vals(properties_sec, "BANDSTRUCTURE%GW")
       CALL section_vals_get(gw_sec, explicit=gw_explicit)
       IF (.NOT. gw_explicit) THEN
          CALL cp_abort(__LOCATION__, &
-                       "Linearized RT-BSE takes its RI basis and kernel integrals from the GW of "// &
-                       "PROPERTIES%BANDSTRUCTURE%GW, also under DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ENERGIES "// &
-                       "SCF: add the section PROPERTIES%BANDSTRUCTURE%GW")
+                       "Linearized RT-BSE takes its sizes, and with a kernel its RI integrals, from the GW of "// &
+                       "PROPERTIES%BANDSTRUCTURE%GW, under every DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL header and "// &
+                       "KERNEL%ENERGIES SCF too: add the section PROPERTIES%BANDSTRUCTURE%GW")
       END IF
       efield_sec => section_vals_get_subs_vals(dft_sec, "EFIELD")
       CALL section_vals_get(efield_sec, explicit=efield)
