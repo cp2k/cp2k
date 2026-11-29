@@ -41,6 +41,8 @@ MODULE rt_bse_ri_rs
                                               cp_fm_type
    USE gw_utils_dbcsr,                  ONLY: dbcsr_contract_ABA,&
                                               hadamard_product_inplace
+   USE input_constants,                 ONLY: rtp_bse_screening_alpha,&
+                                              rtp_bse_screening_screened
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_walltime
    USE message_passing,                 ONLY: mp_para_env_type
@@ -118,9 +120,10 @@ CONTAINS
    END SUBROUTINE rt_bse_ri_rs_ensure_V_aux
 
 ! **************************************************************************************************
-!> \brief Build W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q (statically screened W on the grid).
-!>        Needed by RT-BSE RI-RS SEX. Reuses rtbse_env%bs_env%fm_W_MIC_freq_zero, which must
-!>        already hold M^-1 W^c(ω=0) M^-1, kept for an RT-BSE run by the GW variants of
+!> \brief Build W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q on the grid, with W^aux of KERNEL%SCREENING:
+!>        V + W^c(ω=0) under SCREENED (the statically screened W), V under BARE, αV under ALPHA.
+!>        Needed by RT-BSE RI-RS SEX. Under SCREENED it reuses rtbse_env%bs_env%fm_W_MIC_freq_zero,
+!>        which must already hold M^-1 W^c(ω=0) M^-1, kept for an RT-BSE run by the GW variants of
 !>        PROPERTIES%BANDSTRUCTURE%GW that build it; the static COHSEX does not, and the caller
 !>        initialize_sex_selfenergy refuses a run without it.
 !>        W^0 enters only through the Hadamard ρ^grid ∘ W^0 -- its elements are needed, so it is
@@ -149,7 +152,7 @@ CONTAINS
       ! Steps:
       !   1. RI-RS representation and the grid×grid topology
       !   2. Bare interaction V^aux in the RI basis
-      !   3. W^aux = W^c(ω=0) + V^aux
+      !   3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, V^aux or α V^aux
       !   4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
       !   5. Print the occupancy and Frobenius norm of W^0, the radius when cut, and the build summary
       !   6. Release the temporaries
@@ -172,10 +175,18 @@ CONTAINS
                                             rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
                                             rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
 
-      ! 3. W^aux = W^c(ω=0) + V^aux
+      ! 3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, V^aux or α V^aux
+      ! NONE and IPA run no SEX kernel and never build the grid
       CALL dbcsr_create(matrix_W_aux, name="W_aux_rtbse", template=matrix_V_aux)
-      CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
-      CALL dbcsr_add(matrix_W_aux, matrix_V_aux, 1.0_dp, 1.0_dp)
+      IF (rtbse_env%screening == rtp_bse_screening_screened) THEN
+         CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
+         CALL dbcsr_add(matrix_W_aux, matrix_V_aux, 1.0_dp, 1.0_dp)
+      ELSE
+         CALL dbcsr_copy(matrix_W_aux, matrix_V_aux)
+         IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
+            CALL dbcsr_scale(matrix_W_aux, rtbse_env%alpha_screening)
+         END IF
+      END IF
 
       ! 4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
       CALL dbcsr_create(rtbse_env%mat_W0_grid, "W0_grid_rtbse", dist_grid_grid, &

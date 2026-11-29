@@ -913,10 +913,9 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! W(omega=0) feeds the RI-RS W^0 grid of the SEX kernel and the AO-RI W under SCREENED; only
-      ! some GW variants keep it, and the static COHSEX, which does not, is refused before SCF
-      IF ((rtbse_env%rirs_kernel .AND. rtbse_env%kernel_sex) .OR. &
-          (.NOT. rtbse_env%rirs_kernel .AND. rtbse_env%screening == rtp_bse_screening_screened)) THEN
+      ! W(omega=0) feeds the SEX kernel under SCREENED on both backends; only some GW variants keep
+      ! it, and the static COHSEX, which does not, is refused before SCF
+      IF (rtbse_env%kernel_sex .AND. rtbse_env%screening == rtp_bse_screening_screened) THEN
          IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
             CALL cp_abort(__LOCATION__, &
                           "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
