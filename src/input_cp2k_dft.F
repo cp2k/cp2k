@@ -2038,7 +2038,8 @@ CONTAINS
                                        description="Prints the eigenvalues of the linearized RT-BSE "// &
                                        "Liouvillian on the OV subspace, computed once at job init from a "// &
                                        "matrix-free probe of the kernel (no time propagation). In TDA this "// &
-                                       "equals the Casida-A eigenvalue problem and gives a broadening-free, "// &
+                                       "equals the eigenvalue problem of the A block of the ABBA-matrix and "// &
+                                       "gives a broadening-free, "// &
                                        "finite-time-free correctness check against the linear-response BSE of "// &
                                        "[PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
                                        "Activated by RTBSE%DIAGNOSE_LIOUVILLIAN_EIG. Output lists "// &
@@ -2262,8 +2263,8 @@ CONTAINS
 
       ! Liouvillian eigenvalue diagnostic (matrix-free probe at init; TDA + ABBA)
       CALL keyword_create(keyword, __LOCATION__, name="DIAGNOSE_LIOUVILLIAN_EIG", &
-                          description="Diagnostic for linearized RT-BSE: at initialization, build the Casida "// &
-                          "matrices of the propagated Liouvillian on the active occupied-virtual (OV) pairs and "// &
+                          description="Diagnostic for linearized RT-BSE: at initialization, build the ABBA-matrix "// &
+                          "blocks of the propagated Liouvillian on the active occupied-virtual (OV) pairs and "// &
                           "print its excitation energies. With TDA it applies the Liouvillian to one unit density "// &
                           "per pair and diagonalizes A; without TDA it applies it to two Hermitian densities per "// &
                           "pair, builds A+B and A-B, and takes the square roots of the eigenvalues of (A-B)(A+B) "// &

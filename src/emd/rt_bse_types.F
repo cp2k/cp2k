@@ -180,8 +180,8 @@ MODULE rt_bse_types
       ! CUTOFF_RADIUS_W0 (bohr): W^0 grid block pairs whose centroids lie further apart are dropped
       REAL(kind=dp)                                             :: cutoff_radius_w0 = -1.0_dp
       ! Liouvillian eigenvalue diagnostic (TDA and ABBA, any n_spin). When .TRUE., at job
-      ! init the linearized RT-BSE assembles the Casida blocks by probing apply_liouvillian once
-      ! per OV pair in TDA (e_ia) and twice in ABBA (P and Q; assemble_casida_blocks, on the joint
+      ! init the linearized RT-BSE assembles the ABBA-matrix blocks by probing apply_liouvillian once
+      ! per OV pair in TDA (e_ia) and twice in ABBA (P and Q; assemble_abba_blocks, on the joint
       ! OV layout of get_ov_layout) and diagonalizes A (TDA) or the Furche reduction of A+B and A-B (ABBA);
       ! print_liouvillian_spectrum prints the result. Run once, no propagation impact.
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
@@ -273,7 +273,7 @@ MODULE rt_bse_types
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace_mo => NULL()
       ! Liouvillian-diagnostic scratch (allocated only when diagnose_liouvillian_eig=.TRUE.).
-      ! drho_probe(:) / L_drho(:) are per-spin arrays on fm_struct_mo_active: assemble_casida_blocks
+      ! drho_probe(:) / L_drho(:) are per-spin arrays on fm_struct_mo_active: assemble_abba_blocks
       ! probes one spin and reads the response, negated to M = -L, on every spin block (any mode).
       ! L_pairs / eigvecs_pairs live on fm_struct_ov_pairs (N_OV_joint x N_OV_joint, the spin
       ! blocks stacked). AmB_scratch / ApB_scratch are ABBA-only blocks holding A-B (then its

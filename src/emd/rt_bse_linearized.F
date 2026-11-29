@@ -10,7 +10,7 @@
 !>        Propagates the first-order density matrix response Δρ within the active MO window,
 !>        in the Tamm-Dancoff approximation or with the full (A, B) coupling, instead of the
 !>        lesser Green's function propagated by rt_bse. Also provides the Liouvillian eigenvalue
-!>        diagnostic, which assembles the Casida matrices by probing the propagator's Liouvillian
+!>        diagnostic, which assembles the ABBA-matrix blocks by probing the propagator's Liouvillian
 !>        and diagonalizes A (TDA) or reduces A+B and A-B (ABBA).
 !> \note  The control is handed directly from cp2k_runs
 !>        The initialization and delta-kick routines are adapted from the full RT-BSE
@@ -1238,7 +1238,7 @@ CONTAINS
    END SUBROUTINE apply_kernel_readout
 
 ! **************************************************************************************************
-!> \brief Assembles the Casida matrices of the linearized RT-BSE Liouvillian by probing it once or
+!> \brief Assembles the ABBA-matrix blocks of the linearized RT-BSE Liouvillian by probing it once or
 !>        twice per OV pair (i,a) of every spin, with M(x) = -L(x) from apply_liouvillian in the
 !>        propagator's own mode and e_ia the unit matrix with a one at (i,a):
 !>        TDA,  probe e_ia:                A_(jb),(ia)     = M_jb[e_ia]       into rtbse_env%L_pairs;
@@ -1252,16 +1252,16 @@ CONTAINS
 !>        rtbse_env%L_drho; the scratch apply_liouvillian owns is not read here.
 !>        Real orbitals and AO-pair-symmetric kernels make every assembled matrix Hermitian, and in
 !>        ABBA A+B and A-B real, which the Cholesky reduction of diagonalize_abba assumes; both are
-!>        checked by check_casida_matrix.
+!>        checked by check_abba_matrix.
 !> \param rtbse_env RT-BSE environment; tda_active selects the probes and the targets
 !> \param eps Active-MO energies ε_m per spin, shape (mo_active, n_spin)
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
-   SUBROUTINE assemble_casida_blocks(rtbse_env, eps)
+   SUBROUTINE assemble_abba_blocks(rtbse_env, eps)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'assemble_casida_blocks'
+      CHARACTER(len=*), PARAMETER :: routineN = 'assemble_abba_blocks'
 
       COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: ov_block
       COMPLEX(kind=dp), DIMENSION(2)                     :: probe_ov
@@ -1333,37 +1333,37 @@ CONTAINS
       DEALLOCATE (n_act_occ, n_act_virt, n_ov, off)
 
       IF (rtbse_env%tda_active) THEN
-         CALL check_casida_matrix(rtbse_env, rtbse_env%L_pairs, 'A', check_real=.FALSE.)
+         CALL check_abba_matrix(rtbse_env, rtbse_env%L_pairs, 'A', check_real=.FALSE.)
       ELSE
-         CALL check_casida_matrix(rtbse_env, rtbse_env%ApB_scratch, '(A+B)', check_real=.TRUE.)
-         CALL check_casida_matrix(rtbse_env, rtbse_env%AmB_scratch, '(A-B)', check_real=.TRUE.)
+         CALL check_abba_matrix(rtbse_env, rtbse_env%ApB_scratch, '(A+B)', check_real=.TRUE.)
+         CALL check_abba_matrix(rtbse_env, rtbse_env%AmB_scratch, '(A-B)', check_real=.TRUE.)
       END IF
 
       CALL timestop(handle)
-   END SUBROUTINE assemble_casida_blocks
+   END SUBROUTINE assemble_abba_blocks
 
 ! **************************************************************************************************
 !> \brief Checks a matrix X the Liouvillian diagnostic assembled and prints the residuals:
 !>        ||X - X^H||_max, and with check_real ||X - X^T||_max, which is 2 max_IJ |Im X_IJ| for a
 !>        Hermitian X. Rounding keeps both far below 1e-6 a.u.; above it, the run aborts.
 !> \param rtbse_env RT-BSE environment; eigvecs_pairs is overwritten as scratch
-!> \param casida_matrix Joint N_OV x N_OV matrix X, unchanged
+!> \param abba_matrix Joint N_OV x N_OV matrix X, unchanged
 !> \param label Name of X in the printed lines and the abort texts: A, (A+B) or (A-B)
 !> \param check_real Whether X must also be real, as the ABBA reduction of diagonalize_abba assumes
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
-   SUBROUTINE check_casida_matrix(rtbse_env, casida_matrix, label, check_real)
+   SUBROUTINE check_abba_matrix(rtbse_env, abba_matrix, label, check_real)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      TYPE(cp_cfm_type), INTENT(IN)                      :: casida_matrix
+      TYPE(cp_cfm_type), INTENT(IN)                      :: abba_matrix
       CHARACTER(len=*), INTENT(IN)                       :: label
       LOGICAL, INTENT(IN)                                :: check_real
 
       REAL(kind=dp)                                      :: residual_hermitian, residual_real
 
       ! X^H - X
-      CALL cp_cfm_transpose(casida_matrix, 'C', rtbse_env%eigvecs_pairs)
+      CALL cp_cfm_transpose(abba_matrix, 'C', rtbse_env%eigvecs_pairs)
       CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
-                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), casida_matrix)
+                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), abba_matrix)
       residual_hermitian = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A,T65,ES16.6)') &
@@ -1380,9 +1380,9 @@ CONTAINS
       END IF
       IF (check_real) THEN
          ! X^T - X
-         CALL cp_cfm_transpose(casida_matrix, 'T', rtbse_env%eigvecs_pairs)
+         CALL cp_cfm_transpose(abba_matrix, 'T', rtbse_env%eigvecs_pairs)
          CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
-                                   CMPLX(-1.0_dp, 0.0_dp, kind=dp), casida_matrix)
+                                   CMPLX(-1.0_dp, 0.0_dp, kind=dp), abba_matrix)
          residual_real = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
          IF (rtbse_env%unit_nr > 0) THEN
             WRITE (rtbse_env%unit_nr, '(A,T65,ES16.6)') &
@@ -1394,7 +1394,7 @@ CONTAINS
                           label//" is not real, which the ABBA reduction assumes; please report")
          END IF
       END IF
-   END SUBROUTINE check_casida_matrix
+   END SUBROUTINE check_abba_matrix
 
 ! **************************************************************************************************
 !> \brief Prints the Liouvillian diagnostic's excitation energies, rtbse_env%eigenvalues_liouvillian:
@@ -1437,9 +1437,9 @@ CONTAINS
    END SUBROUTINE print_liouvillian_spectrum
 
 ! **************************************************************************************************
-!> \brief Liouvillian eigenvalue diagnostic, for any n_spin and either mode. assemble_casida_blocks
+!> \brief Liouvillian eigenvalue diagnostic, for any n_spin and either mode. assemble_abba_blocks
 !>        probes the propagator's Liouvillian, once per OV pair in TDA and twice in ABBA, and packs
-!>        the joint spin-block Casida matrices (N_OV_joint x N_OV_joint, the spin blocks stacked: a
+!>        the joint spin-block ABBA-matrix blocks (N_OV_joint x N_OV_joint, the spin blocks stacked: a
 !>        probe on spin σ fills its column block, the response on every spin its row block, and the
 !>        off-diagonal blocks carry the cross-spin Coulomb that splits singlet and triplet).
 !>        TDA: A z_n = Ω_n z_n by cp_cfm_heevd. ABBA: diagonalize_abba reduces A+B and A-B by a
@@ -1518,7 +1518,7 @@ CONTAINS
       END IF
 
       ! Block-level transfers keep the assembly at O(N_OV_joint) collective operations
-      CALL assemble_casida_blocks(rtbse_env, eps_reference)
+      CALL assemble_abba_blocks(rtbse_env, eps_reference)
 
       IF (rtbse_env%tda_active) THEN
          ! A z_n = Ω_n z_n; cp_cfm_heevd returns ascending real eigenvalues
@@ -1552,7 +1552,7 @@ CONTAINS
 !>        routine copies U's triangle out to multiply it by gemm. It prints LR-BSE's upper
 !>        bound min_I |U_II|^2 to the smallest eigenvalue of A-B, and aborts on every rank when A-B
 !>        or A+B is not positive definite. The reduction holds for real A+B and A-B, which
-!>        assemble_casida_blocks checks.
+!>        assemble_abba_blocks checks.
 !> \param rtbse_env RT-BSE environment holding A+B in ApB_scratch and A-B in AmB_scratch, both
 !>        overwritten, as is eigvecs_pairs
 !> \param n_ov_joint Size of the joint OV space
