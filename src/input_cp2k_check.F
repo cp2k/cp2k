@@ -243,7 +243,8 @@ CONTAINS
    END SUBROUTINE check_properties_bse
 
 ! **************************************************************************************************
-!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: TDA, an open-shell
+!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: any GLOBAL%RUN_TYPE
+!>        other than RT_PROPAGATION; TDA, an open-shell
 !>        (UKS or ROKS) run or a KERNEL section other than its default on the full RT-BSE; on
 !>        the linearized one a run without PROPERTIES%BANDSTRUCTURE%GW, a DFT%EFIELD, a nonzero
 !>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
@@ -275,7 +276,8 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. Full RT-BSE: refuse TDA, an open shell and a KERNEL section other than its default
+      !   1. Refuse RT-BSE outside RT_PROPAGATION; full RT-BSE: refuse TDA, an open shell and a KERNEL
+      !      section other than its default
       !   2. Linearized: refuse a run without GW, an EFIELD section, a nonzero STEP_START_VAL and a kick
       !      that is not electric
       !   3. Refuse the first-peak shift for an open shell
@@ -283,15 +285,22 @@ CONTAINS
       !   5. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
       !   6. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
 
-      ! 1. Full RT-BSE: refuse TDA, an open shell and a KERNEL section other than its default
+      ! 1. Refuse RT-BSE outside RT_PROPAGATION; full RT-BSE: refuse TDA, an open shell and a KERNEL
+      !    section other than its default
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
+      dft_sec => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=iforce_eval)
+      rtp_sec => section_vals_get_subs_vals(dft_sec, "REAL_TIME_PROPAGATION")
+      CALL section_vals_val_get(rtp_sec, "RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
+      ! only the RT_PROPAGATION driver runs RT-BSE: EHRENFEST_DYN fails after the SCF, ENERGY at the MPI finalize
+      IF (run_type /= real_time_propagation .AND. rtp_method == rtp_method_bse) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE is not supported with a GLOBAL%RUN_TYPE other than "// &
+                       "RT_PROPAGATION: set GLOBAL%RUN_TYPE RT_PROPAGATION, or remove the RTBSE section")
+      END IF
       linearized = .FALSE.
       tda = .FALSE.
       IF (run_type == real_time_propagation) THEN
-         dft_sec => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=iforce_eval)
-         rtp_sec => section_vals_get_subs_vals(dft_sec, "REAL_TIME_PROPAGATION")
          ! the condition read_rtp_section resolves to rtp_method_bse_linearized
-         CALL section_vals_val_get(rtp_sec, "RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
          CALL section_vals_val_get(rtp_sec, "RTBSE%LINEARIZED_BSE_PROPAGATION", l_val=linearized_keyword)
          linearized = rtp_method == rtp_method_bse .AND. linearized_keyword
          ! the full RT-BSE propagator has no Tamm-Dancoff branch

@@ -2087,9 +2087,9 @@ CONTAINS
       CALL section_create(section, __LOCATION__, name="RTBSE", &
                           description="Controls options for the real-time Bethe-Salpeter (RTBSE) propagation. "// &
                           "Note that running RTBSE requires previous low-scaling "// &
-                          "[GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) calculation. Also note that "// &
-                          "designating this section as RTBSE run but choosing run type ENERGY leads to potential "// &
-                          "deallocation errors. More details (including description of output files) is available in "// &
+                          "[GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) calculation, and runs with "// &
+                          "[RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) RT_PROPAGATION only. More details (including "// &
+                          "description of output files) is available in "// &
                           "the [methods](../../../../methods/properties/optical/rtbse) section of the documentation.", &
                           repeats=.FALSE., citations=[Marek2025])
 
