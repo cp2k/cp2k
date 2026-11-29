@@ -508,13 +508,15 @@ CONTAINS
       TYPE(mp_comm_type), INTENT(IN)                     :: atom_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'select_cholesky_grid_points'
+      INTEGER, PARAMETER                                 :: row_block_size = 64
       REAL(KIND=dp), PARAMETER                           :: tie_tolerance = 1.0E-8_dp
 
-      INTEGER :: capacity, first_local, first_point, first_row, first_value, handle, iblock, &
-         igrid_point, irow, last_local, last_point, last_row, last_value, n_ao, new_capacity, &
-         nretained, nrows, nselected, selected_point
+      INTEGER :: capacity, first, first_local, first_point, first_row, first_value, handle, &
+         iblock, icol, igrid_point, irow, last, last_local, last_point, last_row, last_value, &
+         n_ao, new_capacity, nretained, nrows, nselected, selected_point
       INTEGER, ALLOCATABLE                               :: first_row_local(:), last_row_local(:)
-      REAL(KIND=dp)                                      :: rank_tolerance, selected_diagonal
+      REAL(KIND=dp)                                      :: projection(row_block_size), &
+                                                            rank_tolerance, selected_diagonal
       REAL(KIND=dp), ALLOCATABLE :: diagonal(:), factor(:, :), grown(:, :), selected_ao_values(:), &
          selected_factor_values(:), selection_matrix_column(:)
       REAL(KIND=dp), POINTER                             :: atom_ao_values(:, :)
@@ -597,21 +599,24 @@ CONTAINS
                   DOT_PRODUCT(atom_ao_values(irow, :), selected_ao_values(:n_ao))
             END DO
          END DO
-         CALL atom_env%sum(selection_matrix_column)
-         selection_matrix_column(:) = selection_matrix_column**2
-
-         ! L_lk = [D_lq_k - sum_(j<k) L_lj L_q_kj]/sqrt(d_q_k^(k-1)).
-         IF (nselected > 0) THEN
-            selected_factor_values(:nselected) = factor(selected_point, :nselected)
-            IF (atom_env%num_pe > 1) selection_matrix_column(:first_local - 1) = 0.0_dp
-            IF (atom_env%num_pe > 1) selection_matrix_column(last_local + 1:) = 0.0_dp
-            DO igrid_point = first_local, last_local
-               selection_matrix_column(igrid_point) = &
-                  selection_matrix_column(igrid_point) - &
-                  DOT_PRODUCT(factor(igrid_point, :nselected), selected_factor_values(:nselected))
+         ! Each rank owns complete rows. Accumulate their projections in pivot order,
+         ! reading consecutive rows of each factor column before sharing the new column.
+         selection_matrix_column(first_local:last_local) = selection_matrix_column(first_local:last_local)**2
+         selected_factor_values(:nselected) = factor(selected_point, :nselected)
+         !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
+         !$OMP SHARED(first_local, last_local, nselected, factor, selected_factor_values, selection_matrix_column) &
+         !$OMP PRIVATE(first, last, nrows, icol, projection)
+         DO first = first_local, last_local, row_block_size
+            last = MIN(first + row_block_size - 1, last_local)
+            nrows = last - first + 1
+            projection(:nrows) = 0.0_dp
+            DO icol = 1, nselected
+               projection(:nrows) = projection(:nrows) + factor(first:last, icol)*selected_factor_values(icol)
             END DO
-            CALL atom_env%sum(selection_matrix_column)
-         END IF
+            selection_matrix_column(first:last) = selection_matrix_column(first:last) - projection(:nrows)
+         END DO
+         !$OMP END PARALLEL DO
+         CALL atom_env%sum(selection_matrix_column)
          nselected = nselected + 1
          factor(:, nselected) = selection_matrix_column/SQRT(selected_diagonal)
          diagonal(:) = MAX(0.0_dp, diagonal - factor(:, nselected)**2)
