@@ -55,3 +55,11 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.31480111442},
   {matcher = "LinRTBSE_static_pol_xx_total", tol = 1e-03, ref = 0.62960222883}
 ]
+"h2_linrtbse_tda_open_shell_rpa.inp"               = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 2e-05, ref = 16.7274},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-05, ref = 21.5096},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 28.9427},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 2e-09, ref = 1.8062232135},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 2e-09, ref = 3.6124464269},
+  {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = -1.78552414484e-05}
+]
