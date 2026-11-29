@@ -1419,12 +1419,14 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of, n_other_3c_images_max
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: index_to_cell_3c_max, nblocks_3c_max
       INTEGER, DIMENSION(3)                              :: cell_index, n_max
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: active_cell
       REAL(KIND=dp) :: avail_mem_per_proc_GB, cell_dist, cell_radius_3c, dij, dik, djk, eps, &
          exp_min_ao, exp_min_RI, frobenius_norm, mem_3c_GB, mem_occ_per_proc_GB, radius_ao, &
          radius_ao_product, radius_RI
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: exp_ao_kind, exp_RI_kind, &
                                                             radius_ao_kind, &
                                                             radius_ao_product_kind, radius_RI_kind
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: positions
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: int_3c
       REAL(KIND=dp), DIMENSION(3)                        :: rij, rik, rjk, vec_cell_j, vec_cell_k
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: exp_ao, exp_RI
@@ -1521,9 +1523,9 @@ CONTAINS
       ALLOCATE (index_to_cell_3c_max(3, nimages_3c_max))
 
       img = 0
-      DO i_cell_x = -n_max(1), n_max(1)
-         DO j_cell_y = -n_max(2), n_max(2)
-            DO k_cell_z = -n_max(3), n_max(3)
+      DO i_cell_x = i_cell_x_min, i_cell_x_max
+         DO j_cell_y = j_cell_y_min, j_cell_y_max
+            DO k_cell_z = k_cell_z_min, k_cell_z_max
 
                cell_index(1:3) = [i_cell_x, j_cell_y, k_cell_z]
 
@@ -1537,6 +1539,42 @@ CONTAINS
             END DO
          END DO
       END DO
+
+      u = bs_env%unit_nr
+      IF (u > 0) THEN
+         WRITE (u, FMT="(T2,A,F52.1,A)") "Radius of atomic orbitals", radius_ao*angstrom, " Å"
+         WRITE (u, FMT="(T2,A,F55.1,A)") "Radius of RI functions", radius_RI*angstrom, " Å"
+      END IF
+
+      IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
+         ! A cell R occurs in a geometrically allowed (jR kS | i0) block iff
+         ! some jR is within range of i0: choosing kS = jR satisfies the other two bounds.
+         ALLOCATE (positions(3, bs_env%n_atom), active_cell(nimages_3c_max))
+         DO i = 1, bs_env%n_atom
+            positions(:, i) = pbc(particle_set(i)%r, cell)
+         END DO
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(active_cell, nimages_3c_max, index_to_cell_3c_max, &
+         !$OMP    cell, positions, bs_env, kind_of, radius_ao_kind, radius_RI_kind) PRIVATE(vec_cell_j, atom_j, atom_i, rij)
+         DO img = 1, nimages_3c_max
+            CALL scaled_to_real(vec_cell_j, REAL(index_to_cell_3c_max(:, img), dp), cell)
+            active_cell(img) = .FALSE.
+            ao_atoms: DO atom_j = 1, bs_env%n_atom
+               DO atom_i = 1, bs_env%n_atom
+                  rij = positions(:, atom_j) - positions(:, atom_i) + vec_cell_j
+                  IF (NORM2(rij) > radius_ao_kind(kind_of(atom_j)) + radius_RI_kind(kind_of(atom_i)) &
+                      + bs_env%ri_metric%cutoff_radius) CYCLE
+                  active_cell(img) = .TRUE.
+                  EXIT ao_atoms
+               END DO
+            END DO ao_atoms
+         END DO
+         !$OMP END PARALLEL DO
+         bs_env%nimages_3c = COUNT(active_cell)
+         bs_env%index_to_cell_3c = index_to_cell_3c_max(:, PACK([(img, img=1, nimages_3c_max)], active_cell))
+         IF (u > 0) WRITE (u, FMT="(T2,A,I47)") "Number of cells for 3c integrals", bs_env%nimages_3c
+         CALL timestop(handle)
+         RETURN
+      END IF
 
       ! get pairs of R and S which have non-zero 3c integral (μR υS | P0)
       ALLOCATE (nblocks_3c_max(nimages_3c_max, nimages_3c_max))
@@ -1568,12 +1606,6 @@ CONTAINS
                    + bs_env%ri_metric%cutoff_radius) CYCLE
                IF (dik > radius_RI_kind(kind_of(atom_i)) + radius_ao_kind(kind_of(atom_k)) &
                    + bs_env%ri_metric%cutoff_radius) CYCLE
-
-               IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
-                  ! RI-RS forms its integrals later; only geometric cell support is needed here.
-                  nblocks_3c_max(j_cell, k_cell) = nblocks_3c_max(j_cell, k_cell) + 1
-                  CYCLE
-               END IF
 
                j_size = bs_env%i_ao_end_from_atom(atom_j) - bs_env%i_ao_start_from_atom(atom_j) + 1
                k_size = bs_env%i_ao_end_from_atom(atom_k) - bs_env%i_ao_start_from_atom(atom_k) + 1
@@ -1668,11 +1700,7 @@ CONTAINS
       ! careful: downconvering real to integer, 1.9 -> 1; thus add 1.0 for upconversion, 1.9 -> 2
       bs_env%group_size_tensor = MAX(INT(mem_3c_GB/avail_mem_per_proc_GB + 1.0_dp), 1)
 
-      u = bs_env%unit_nr
-
       IF (u > 0) THEN
-         WRITE (u, FMT="(T2,A,F52.1,A)") "Radius of atomic orbitals", radius_ao*angstrom, " Å"
-         WRITE (u, FMT="(T2,A,F55.1,A)") "Radius of RI functions", radius_RI*angstrom, " Å"
          WRITE (u, FMT="(T2,A,I47)") "Number of cells for 3c integrals", nimages_3c
          WRITE (u, FMT="(T2,A,I42)") "Number of cell pairs for 3c integrals", nimage_pairs_3c
          WRITE (u, '(T2,A)') ''
@@ -1698,32 +1726,17 @@ CONTAINS
 !> \param hmat ...
 !> \param cell_dist ...
 ! **************************************************************************************************
-   SUBROUTINE get_cell_dist(cell_index, hmat, cell_dist)
+   PURE SUBROUTINE get_cell_dist(cell_index, hmat, cell_dist)
 
-      INTEGER, DIMENSION(3)                              :: cell_index
-      REAL(KIND=dp)                                      :: hmat(3, 3), cell_dist
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: cell_index
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: hmat
+      REAL(KIND=dp), INTENT(OUT)                         :: cell_dist
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_cell_dist'
-
-      INTEGER                                            :: handle, i_dim
       INTEGER, DIMENSION(3)                              :: cell_index_adj
-      REAL(KIND=dp)                                      :: cell_dist_3(3)
 
-      CALL timeset(routineN, handle)
-
-      ! the distance of cells needs to be taken to adjacent neighbors, not
-      ! between the center of the cells. We thus need to rescale the cell index
-      DO i_dim = 1, 3
-         IF (cell_index(i_dim) > 0) cell_index_adj(i_dim) = cell_index(i_dim) - 1
-         IF (cell_index(i_dim) < 0) cell_index_adj(i_dim) = cell_index(i_dim) + 1
-         IF (cell_index(i_dim) == 0) cell_index_adj(i_dim) = cell_index(i_dim)
-      END DO
-
-      cell_dist_3(1:3) = MATMUL(hmat, REAL(cell_index_adj, KIND=dp))
-
-      cell_dist = NORM2(cell_dist_3)
-
-      CALL timestop(handle)
+      ! Measure from the adjacent cells by moving each nonzero index one step toward zero.
+      cell_index_adj = cell_index - MAX(-1, MIN(1, cell_index))
+      cell_dist = NORM2(MATMUL(hmat, REAL(cell_index_adj, dp)))
 
    END SUBROUTINE get_cell_dist
 
