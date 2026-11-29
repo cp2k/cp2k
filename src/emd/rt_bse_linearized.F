@@ -650,11 +650,8 @@ CONTAINS
    END SUBROUTINE print_linrtbse_header_info
 
 ! **************************************************************************************************
-!> \brief Prints the kernel the linearized RT-BSE runs: the KERNEL header, ENERGIES, SCREENING and,
-!>        under SCREENING ALPHA, ALPHA; a line where ENERGIES or SCREENING departs from the header's
-!>        default; under SCREENING BARE or ALPHA the Coulomb operator V of the exchange kernel.
-!>        Warns where CUTOFF_RADIUS_W0 has no effect or cuts an unscreened V, and hints that W^c
-!>        goes unused outside SCREENING SCREENED.
+!> \brief Prints the kernel the linearized RT-BSE runs, with a warning or hint where its input goes
+!>        unused or unvalidated.
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_kernel_choice(rtbse_env)
@@ -668,6 +665,14 @@ CONTAINS
                                                             header
       LOGICAL                                            :: bare_v
 
+      ! Steps:
+      !   1. Names of the header, ENERGIES and SCREENING, and the header's defaults
+      !   2. The KERNEL lines, ALPHA under SCREENING ALPHA
+      !   3. Where ENERGIES or SCREENING departs from the header's default: what runs
+      !   4. The V the exchange kernel takes under SCREENING BARE or ALPHA
+      !   5. Warnings and the hint, on every rank
+
+      ! 1. Names of the header, ENERGIES and SCREENING, and the header's defaults
       header = rtbse_env%dft_control%rtp_control%rtbse_kernel
       CALL rtbse_kernel_defaults(header, default_energies, default_screening)
       bare_v = rtbse_env%screening == rtp_bse_screening_bare .OR. &
@@ -703,6 +708,7 @@ CONTAINS
          exchange = "no exchange"
       END SELECT
 
+      ! 2. The KERNEL lines, ALPHA under SCREENING ALPHA
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A)') ''
          WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL header', ADJUSTR(header_name)
@@ -711,7 +717,7 @@ CONTAINS
          IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
             WRITE (rtbse_env%unit_nr, '(A,T71,F10.4)') ' RTBSE| KERNEL%ALPHA', rtbse_env%alpha_screening
          END IF
-         ! an explicit ENERGIES or SCREENING that departs from the header's default: what runs
+         ! 3. Where ENERGIES or SCREENING departs from the header's default: what runs
          IF (rtbse_env%ham_reference_type /= default_energies .OR. &
              rtbse_env%screening /= default_screening) THEN
             IF (rtbse_env%ham_reference_type /= default_energies) THEN
@@ -740,7 +746,8 @@ CONTAINS
                WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|   '//TRIM(runs)
             END IF
          END IF
-         ! the V the exchange kernel takes, scaled by ALPHA under SCREENING ALPHA
+         ! 4. The V the exchange kernel takes under SCREENING BARE or ALPHA
+         ! scaled by ALPHA under SCREENING ALPHA
          IF (bare_v) THEN
             IF (.NOT. rtbse_env%rirs_kernel) THEN
                WRITE (rtbse_env%unit_nr, '(A)') &
@@ -755,6 +762,7 @@ CONTAINS
          END IF
       END IF
 
+      ! 5. Warnings and the hint, on every rank
       IF (bare_v .AND. rtbse_env%rirs_kernel .AND. rtbse_env%cutoff_radius_w0 > 0.0_dp) THEN
          CALL cp_warn(__LOCATION__, &
                       "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 cuts the unscreened V of "// &
