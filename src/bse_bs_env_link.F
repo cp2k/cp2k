@@ -170,22 +170,25 @@ CONTAINS
          eigenval_dft(:, ispin) = bs_env%eigenval_scf_Gamma(window%first_mo:window%last_mo, ispin)
          homo_full(ispin) = bs_env%n_occ(ispin)
       END DO
-      ! the Nevanlinna marks of the window's GW levels, reported as the linearized RT-BSE reports them
-      IF (bs_env%gw_marks_assessed) THEN
-         CALL count_gw_level_marks(bs_env, window%first_mo, window%last_mo, n_marked, n_levels, marked_frontier)
-         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A4,T7,A,T68,I5,A3,I5)') 'BSE|', &
-            'GW levels of the active window marked * or m', n_marked, ' of', n_levels
-         DO ispin = 1, n_spin
-            IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
-            CALL cp_warn(__LOCATION__, &
-                         "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
-                         " of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution "// &
-                         "(* or m in its table), and PROPERTIES%BSE builds on these energies: check the GW "// &
-                         "convergence, such as NUM_TIME_FREQ_POINTS, before trusting the excitations near the gap")
-         END DO
-      ELSE IF (unit_nr > 0) THEN
-         WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
-            'GW levels not assessed for * and m (ANALYTIC_CONTINUATION NEVANLINNA)'
+      ! the Nevanlinna marks of the window's GW levels, reported as the linearized RT-BSE reports them;
+      ! USE_KS_ENERGIES solves on the DFT energies, where the GW levels do not enter
+      IF (.NOT. bse_env%use_ks_energies) THEN
+         IF (bs_env%gw_marks_assessed) THEN
+            CALL count_gw_level_marks(bs_env, window%first_mo, window%last_mo, n_marked, n_levels, marked_frontier)
+            IF (unit_nr > 0) WRITE (unit_nr, '(T2,A4,T7,A,T68,I5,A3,I5)') 'BSE|', &
+               'GW levels of the active window marked * or m', n_marked, ' of', n_levels
+            DO ispin = 1, n_spin
+               IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
+               CALL cp_warn(__LOCATION__, &
+                            "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
+                            " of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution "// &
+                            "(* or m in its table), and PROPERTIES%BSE builds on these energies: check the GW "// &
+                            "convergence, such as NUM_TIME_FREQ_POINTS, before trusting the excitations near the gap")
+            END DO
+         ELSE IF (unit_nr > 0) THEN
+            WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
+               'GW levels not assessed for * and m: only a Nevanlinna GW sets them'
+         END IF
       END IF
       CALL cp_fm_release(fm_M_inv_V_sqrt)
       CALL neighbor_list_3c_destroy(bs_env%nl_3c)

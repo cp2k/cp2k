@@ -1197,7 +1197,7 @@ CONTAINS
       ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
       IF (.NOT. bs_env%gw_marks_assessed) THEN
          IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') &
-            ' RTBSE| GW levels not assessed for * and m (ANALYTIC_CONTINUATION NEVANLINNA)'
+            ' RTBSE| GW levels not assessed for * and m: only a Nevanlinna GW sets them'
          RETURN
       END IF
       CALL count_gw_level_marks(bs_env, rtbse_env%first_active_mo, rtbse_env%last_active_mo, &
