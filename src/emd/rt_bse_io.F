@@ -1479,10 +1479,10 @@ CONTAINS
          ! solve_rk4_timestep, so the live loop's first step writes slot sim_start+2 and slot
          ! sim_start+1 must be reloaded here.
          IF (n > rtbse_env%sim_start + 1) EXIT
-         ! a corrupt header can ask for more records than the trace holds
-         IF (n > SIZE(rtbse_env%time_trace)) THEN
+         ! a corrupt header can ask for more records than the trace holds, a corrupt record for slot 0
+         IF (n < 1 .OR. n > SIZE(rtbse_env%time_trace)) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RT_RESTART: RESTART.trace holds a record index beyond the trace; restore your own "// &
+                          "RT_RESTART: RESTART.trace holds a record index outside the trace; restore your own "// &
                           "copy of a complete restart set of the run being continued, all files from one step, "// &
                           "or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
          END IF
