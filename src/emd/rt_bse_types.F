@@ -179,11 +179,8 @@ MODULE rt_bse_types
       REAL(kind=dp)                                             :: eps_filter_rho = -1.0_dp
       ! CUTOFF_RADIUS_W0 (bohr): W^0 grid block pairs whose centroids lie further apart are dropped
       REAL(kind=dp)                                             :: cutoff_radius_w0 = -1.0_dp
-      ! Liouvillian eigenvalue diagnostic (TDA and ABBA, any n_spin). When .TRUE., at job
-      ! init the linearized RT-BSE assembles the ABBA-matrix blocks by probing apply_liouvillian once
-      ! per OV pair in TDA (e_ia) and twice in ABBA (P and Q; assemble_abba_blocks, on the joint
-      ! OV layout of get_ov_layout) and diagonalizes A (TDA) or the Furche reduction of A+B and A-B (ABBA);
-      ! print_liouvillian_spectrum prints the result. Run once, no propagation impact.
+      ! Liouvillian eigenvalue diagnostic, once at init without propagation: assemble_abba_blocks probes
+      ! apply_liouvillian for A (TDA) or A+B and A-B (ABBA), diagonalized directly or by Cholesky reduction
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
       ! AUTO_TIMESTEP: rewrite TIMESTEP and STEPS to fit the RK4 stability bound
       LOGICAL                                                   :: auto_timestep = .FALSE.
@@ -272,15 +269,10 @@ MODULE rt_bse_types
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)                 :: hartree_diag_re, hartree_diag_im
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace_mo => NULL()
-      ! Liouvillian-diagnostic scratch (allocated only when diagnose_liouvillian_eig=.TRUE.).
-      ! drho_probe(:) / L_drho(:) are per-spin arrays on fm_struct_mo_active: assemble_abba_blocks
-      ! probes one spin and reads the response, negated to M = -L, on every spin block (any mode).
-      ! L_pairs / eigvecs_pairs live on fm_struct_ov_pairs (N_OV_joint x N_OV_joint, the spin
-      ! blocks stacked). AmB_scratch / ApB_scratch are ABBA-only blocks holding A-B (then its
-      ! Cholesky factor U in the upper triangle) and A+B (then C = U(A+B)U^H) for the Furche
-      ! reduction in diagonalize_abba; the TDA path uses L_pairs instead. These four exist only
-      ! while diagnose_liouvillian_eigenvalues runs.
-      ! eigenvalues_liouvillian holds the N_OV_joint real eigenvalues from cp_cfm_heevd.
+      ! Liouvillian-diagnostic matrices on the joint OV-pair struct (N_OV_joint, spin blocks stacked),
+      ! only while diagnose_liouvillian_eigenvalues runs: A in L_pairs (TDA), or A-B and A+B in
+      ! AmB_scratch and ApB_scratch (ABBA), overwritten by the Cholesky reduction; the energies go to
+      ! eigenvalues_liouvillian
       TYPE(cp_cfm_type)                                         :: L_pairs = cp_cfm_type(), &
                                                                    eigvecs_pairs = cp_cfm_type(), &
                                                                    AmB_scratch = cp_cfm_type(), &

@@ -2035,15 +2035,8 @@ CONTAINS
       CALL section_release(print_key)
       ! Liouvillian eigenvalue diagnostic (linearized RT-BSE, TDA and ABBA)
       CALL cp_print_key_section_create(print_key, __LOCATION__, "LIOUVILLIAN_EIG", &
-                                       description="Prints the eigenvalues of the linearized RT-BSE "// &
-                                       "Liouvillian on the OV subspace, computed once at job init from a "// &
-                                       "matrix-free probe of the kernel (no time propagation). In TDA this "// &
-                                       "equals the eigenvalue problem of the A block of the ABBA-matrix and "// &
-                                       "gives a broadening-free, "// &
-                                       "finite-time-free correctness check against the linear-response BSE of "// &
-                                       "[PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
-                                       "Activated by RTBSE%DIAGNOSE_LIOUVILLIAN_EIG. Output lists "// &
-                                       "eigenvalues in atomic units and eV.", &
+                                       description="Writes the excitation energies of RTBSE%DIAGNOSE_LIOUVILLIAN_EIG, "// &
+                                       "computed once at initialization without propagation, in atomic units and eV.", &
                                        print_level=medium_print_level, common_iter_levels=0, &
                                        each_iter_names=s2a("MD"), &
                                        each_iter_values=[1], &
@@ -2264,19 +2257,13 @@ CONTAINS
       ! Liouvillian eigenvalue diagnostic (matrix-free probe at init; TDA + ABBA)
       CALL keyword_create(keyword, __LOCATION__, name="DIAGNOSE_LIOUVILLIAN_EIG", &
                           description="Diagnostic for linearized RT-BSE: at initialization, build the ABBA-matrix "// &
-                          "blocks of the propagated Liouvillian on the active occupied-virtual (OV) pairs and "// &
-                          "print its excitation energies. With TDA it applies the Liouvillian to one unit density "// &
-                          "per pair and diagonalizes A; without TDA it applies it to two Hermitian densities per "// &
-                          "pair, builds A+B and A-B, and takes the square roots of the eigenvalues of (A-B)(A+B) "// &
-                          "by a Cholesky reduction. With TDA the energies are a broadening-free, finite-time-free "// &
-                          "check against the linear-response BSE of "// &
-                          "[PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE). "// &
-                          "The run stops when an assembled matrix is not Hermitian, which a large EPS_FILTER_RHO "// &
-                          "causes, and, without TDA, when A-B or A+B is not positive definite, since the "// &
-                          "propagation would then grow without bound. Cost: one or two Liouvillian applications "// &
-                          "per OV pair and one diagonalization of the OV dimension. The energies are printed to "// &
-                          "the output; the LIOUVILLIAN_EIG print key of &REAL_TIME_PROPAGATION%&PRINT controls "// &
-                          "the .dat file.", &
+                          "blocks of the Liouvillian on the active occupied-virtual (OV) pairs, one probe per pair "// &
+                          "with TDA and two without, and print the excitation energies: the eigenvalues of A, or "// &
+                          "the square roots of those of (A-B)(A+B). With TDA they check the linear-response BSE of "// &
+                          "[PROPERTIES%BSE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE) free of broadening and "// &
+                          "propagation time. The run stops when an assembled matrix is not Hermitian, as a large "// &
+                          "EPS_FILTER_RHO causes, or when A-B or A+B is not positive definite, where the "// &
+                          "propagation would grow without bound. The print key LIOUVILLIAN_EIG writes the file.", &
                           usage="DIAGNOSE_LIOUVILLIAN_EIG", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
