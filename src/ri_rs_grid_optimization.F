@@ -444,8 +444,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_cluster_3c_int'
 
       INTEGER :: first_ri, handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, ip, &
-         jatom, katom, last_ri, my_group, n_ranks_over_memory, nao, ngroups, nlocal, nri, p_first, &
-         p_last, patom
+         jatom, jsize, katom, ksize, last_ri, max_ao, my_group, n_ranks_over_memory, nao, ngroups, &
+         nlocal, nri, p_first, p_last, patom
       INTEGER, ALLOCATABLE                               :: ao_offset(:), cells(:, :), ri_offset(:), &
                                                             sizes_ri(:)
       REAL(KIND=dp)                                      :: available_GB, integral_bytes, &
@@ -469,7 +469,6 @@ CONTAINS
       CALL gw_3c_ctx_create(integral_context, bs_env, bs_env%ri_metric, &
                             basis_j=bs_env%basis_set_AO, basis_k=bs_env%basis_set_AO, &
                             basis_i=bs_env%basis_set_RI)
-      CALL gw_3c_ws_create(workspace, integral_context)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       resident_bytes = 0.0_dp
       n_ranks_over_memory = 0
@@ -499,32 +498,42 @@ CONTAINS
             n_ranks_over_memory = 1
          END IF
          ALLOCATE (cluster_3c_int(icluster)%Int_3c(nao, nao, first_ri:last_ri), SOURCE=0.0_dp)
+         max_ao = MAXVAL(bs_env%sizes_AO(cluster_3c_int(icluster)%atom_indices))
+         !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(cells, 2) > 1 .AND. first_ri <= last_ri) &
+         !$OMP SHARED(bs_env, cells, cluster_3c_int, icluster, ao_offset, ri_offset, sizes_ri, &
+         !$OMP        first_ri, last_ri, max_ao, integral_context) &
+         !$OMP PRIVATE(ip, patom, p_first, p_last, ij, ik, jatom, katom, jsize, ksize, workspace, block)
+         CALL gw_3c_ws_create(workspace, integral_context)
          DO ip = 1, SIZE(cells, 2)
             patom = cluster_3c_int(icluster)%atom_indices(ip)
             ! Columns of this RI image owned by the rank.
             p_first = MAX(first_ri, ri_offset(ip) + 1)
             p_last = MIN(last_ri, ri_offset(ip) + sizes_ri(patom))
             IF (p_first > p_last) CYCLE
+            ALLOCATE (block(max_ao, max_ao, sizes_ri(patom)))
+            ! Each upper-triangle AO image pair writes a distinct part of these RI columns.
+            !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC)
             DO ik = 1, SIZE(cells, 2)
-               katom = cluster_3c_int(icluster)%atom_indices(ik)
-               DO ij = 1, ik
+               DO ij = 1, SIZE(cells, 2)
+                  IF (ij > ik) CYCLE
                   jatom = cluster_3c_int(icluster)%atom_indices(ij)
-                  ALLOCATE (block(bs_env%sizes_AO(jatom), bs_env%sizes_AO(katom), sizes_ri(patom)), SOURCE=0.0_dp)
+                  katom = cluster_3c_int(icluster)%atom_indices(ik)
+                  jsize = bs_env%sizes_AO(jatom)
+                  ksize = bs_env%sizes_AO(katom)
+                  block(:jsize, :ksize, :) = 0.0_dp
                   CALL build_3c_integral_block_ctx(block, integral_context, workspace, &
                                                    atom_j=jatom, atom_k=katom, atom_i=patom, &
                                                    cell_j=cells(:, ij), cell_k=cells(:, ik), cell_i=cells(:, ip))
-                  DO inu = 1, bs_env%sizes_AO(katom)
-                     ! Within a diagonal image block keep only the upper triangle mu <= nu.
-                     cluster_3c_int(icluster)%Int_3c(ao_offset(ij) + 1: &
-                                                     ao_offset(ij) + MERGE(inu, bs_env%sizes_AO(jatom), ij == ik), &
-                                                     ao_offset(ik) + inu, p_first:p_last) = &
-                        block(1:MERGE(inu, bs_env%sizes_AO(jatom), ij == ik), inu, &
-                              p_first - ri_offset(ip):p_last - ri_offset(ip))
-                  END DO
-                  DEALLOCATE (block)
+                  cluster_3c_int(icluster)%Int_3c(ao_offset(ij) + 1:ao_offset(ij) + jsize, &
+                                                  ao_offset(ik) + 1:ao_offset(ik) + ksize, p_first:p_last) = &
+                     block(:jsize, :ksize, p_first - ri_offset(ip):p_last - ri_offset(ip))
                END DO
             END DO
+            !$OMP END DO NOWAIT
+            DEALLOCATE (block)
          END DO
+         CALL gw_3c_ws_release(workspace)
+         !$OMP END PARALLEL
          ! ||B||² of the upper triangle with off-diagonal pairs counted twice.
          cluster_3c_int(icluster)%Int_3c_norm2 = 0.0_dp
          DO ip = first_ri, last_ri
@@ -550,7 +559,6 @@ CONTAINS
       IF (n_ranks_over_memory > 0) THEN
          CPWARN("RI-RS grid optimization: integrals exceed the available memory per rank")
       END IF
-      CALL gw_3c_ws_release(workspace)
       CALL gw_3c_ctx_release(integral_context)
 
       CALL timestop(handle)
