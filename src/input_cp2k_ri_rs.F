@@ -371,7 +371,9 @@ CONTAINS
          "A negative value selects the automatic cluster: the centre atom and its whole first shell "// &
          "of nearest neighbours; further whole shells of equidistant atoms within 1.4 times the "// &
          "nearest-neighbour distance are added in order of distance as long as the cluster has at "// &
-         "most 8 atoms, centre atom included.", &
+         "most 8 atoms, centre atom included. For a centre atom other than hydrogen, the "// &
+         "nearest-neighbour distance is measured to the nearest atom other than hydrogen, so that "// &
+         "an atom bonded to hydrogen keeps its heavy neighbours in the cluster.", &
          usage="CUTOFF_ATOMIC_CLUSTER -1", type_of_var=real_t, &
          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
          unit_str="angstrom")
