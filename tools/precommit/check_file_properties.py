@@ -20,12 +20,13 @@ CP2K_DIR = pathlib.Path(__file__).resolve().parents[2]
 FLAG_EXCEPTIONS = (
     r"\$\{.+\}\$",
     r"__.+__",
+    r"__has_.+",
     r"_M_.+",
     r"__ARM_ARCH",
     r"__ARM_FEATURE_.+",
     r"CUDA_VERSION",
     r"DBM_.+",
-    r"OPENMP_TRACE_SYMBOL",
+    r"OPENMP_TRACE_.+",
     r"OPENCL_.+",
     r"ACC_OPENCL_.+",
     r"FD_DEBUG",
@@ -87,6 +88,7 @@ FLAG_EXCEPTIONS = (
 
 FLAG_EXCEPTIONS_RE = re.compile(r"|".join(FLAG_EXCEPTIONS))
 PORTABLE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._/#~=+-]*$")
+HAS_RE = re.compile(r"\b__has_\w+\s*\([^)]*\)")  # e.g., __has_include(<file>)
 OP_RE = re.compile(r"[\\|()!&><=*/+-]")
 NUM_RE = re.compile(r"[0-9]+[ulUL]*")
 NO_DEFAULT_PATH_RE = re.compile(r"\bNO_DEFAULT_PATH\b")
@@ -326,6 +328,7 @@ def check_file(path: pathlib.Path) -> List[str]:
         line = line.split("/*", 1)[0]  # C comment
         line = line.split("//", 1)[0]  # C++ comment
         line_continuation = line.rstrip().endswith("\\")
+        line = HAS_RE.sub(" ", line)
         line = OP_RE.sub(" ", line)
         line = line.replace("defined", " ")
 
