@@ -22,10 +22,12 @@ MODULE xc_rho_set_types
    USE pw_grid_types, ONLY: pw_grid_type
    USE pw_methods, ONLY: pw_axpy, &
                          pw_copy, &
-                         pw_transfer
+                         pw_transfer, &
+                         pw_zero
    USE pw_pool_types, ONLY: &
       pw_pool_type
-   USE pw_spline_utils, ONLY: pw_spline_scale_deriv
+   USE pw_spline_utils, ONLY: pw_nn_smear_r, &
+                              pw_spline_scale_deriv
    USE pw_types, ONLY: &
       pw_c1d_gs_type, &
       pw_r3d_rs_type
@@ -1051,20 +1053,29 @@ CONTAINS
             ELSE
                CALL pw_pool%create_pw(rho_total)
                CALL pw_pool%create_pw(rho_neighbours)
-               CALL pw_pool%create_pw(rho_total_g)
                CALL pw_copy(rho_r(1), rho_total)
                DO ispin = 2, SIZE(rho_r)
                   CALL pw_axpy(rho_r(ispin), rho_total)
                END DO
-               CALL pw_transfer(rho_total, rho_total_g)
-               ! mean over the six nearest grid neighbours (shift theorem): rho(G) times the mean of cos(2 pi m_d / N_d),
-               ! m_d the Miller index of G along grid direction d, N_d the number of grid points along d
-               DO ig = 1, SIZE(rho_total_g%array)
-                  rho_total_g%array(ig) = rho_total_g%array(ig)* &
-                                          SUM(COS(twopi*REAL(rho_total_g%pw_grid%g_hat(:, ig), KIND=dp)/ &
-                                                  REAL(rho_total_g%pw_grid%npts, KIND=dp)))/3.0_dp
-               END DO
-               CALL pw_transfer(rho_total_g, rho_neighbours)
+               IF (ALL(rho_total%pw_grid%bounds_local(:, 2:3) == rho_total%pw_grid%bounds(:, 2:3))) THEN
+                  ! every MPI rank holds complete yz planes (default distribution): mean over the six nearest grid
+                  ! neighbours in real space
+                  CALL pw_zero(rho_neighbours)
+                  CALL pw_nn_smear_r(rho_total, rho_neighbours, [0.0_dp, 1.0_dp/6.0_dp, 0.0_dp, 0.0_dp])
+               ELSE
+                  ! grid distributed along x and y (more MPI ranks than grid planes): same mean in reciprocal space
+                  CALL pw_pool%create_pw(rho_total_g)
+                  CALL pw_transfer(rho_total, rho_total_g)
+                  ! mean over the six nearest grid neighbours (shift theorem): rho(G) times the mean of cos(2 pi m_d / N_d),
+                  ! m_d the Miller index of G along grid direction d, N_d the number of grid points along d
+                  DO ig = 1, SIZE(rho_total_g%array)
+                     rho_total_g%array(ig) = rho_total_g%array(ig)* &
+                                             SUM(COS(twopi*REAL(rho_total_g%pw_grid%g_hat(:, ig), KIND=dp)/ &
+                                                     REAL(rho_total_g%pw_grid%npts, KIND=dp)))/3.0_dp
+                  END DO
+                  CALL pw_transfer(rho_total_g, rho_neighbours)
+                  CALL pw_pool%give_back_pw(rho_total_g)
+               END IF
 
                ! first pass: number of points, second pass: their local grid indices
                DO pass = 1, 2
@@ -1086,7 +1097,6 @@ CONTAINS
 
                CALL pw_pool%give_back_pw(rho_total)
                CALL pw_pool%give_back_pw(rho_neighbours)
-               CALL pw_pool%give_back_pw(rho_total_g)
 
                logger => cp_get_default_logger()
                IF (logger%iter_info%print_level >= high_print_level) THEN
