@@ -1710,9 +1710,10 @@ CONTAINS
                                         "continues from the step its restart files store and checks them before "// &
                                         "the SCF: without any restart file it warns and runs fresh from the SCF, "// &
                                         "and it aborts on a set that does not fit the run, such as an incomplete "// &
-                                        "or unreadable one, or one written for another KERNEL section or TDA "// &
-                                        "setting of RTBSE, delta kick, number of spins or, without "// &
-                                        "AUTO_TIMESTEP in RTBSE, time step."))
+                                        "or unreadable one, or one written for another kernel of RTBSE (the "// &
+                                        "KERNEL header, ENERGIES, SCREENING and, under SCREENING ALPHA, ALPHA), "// &
+                                        "TDA setting, delta kick, number of spins or, without AUTO_TIMESTEP in "// &
+                                        "RTBSE, time step."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

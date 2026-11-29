@@ -804,7 +804,7 @@ CONTAINS
 !> \brief Reads the two records write_restart_trace writes after the active eigenvalues: the kernel
 !>        choice with the TDA/ABBA mode, and the perturbation frame's kick flag and field count.
 !> \param trace_unit unit of the trace, positioned after the active eigenvalues
-!> \param ios nonzero when a record could not be read
+!> \param ios nonzero when a record could not be read; every other output is then zero
 !> \param kernel_file KERNEL header, ENERGIES and SCREENING of the original run
 !> \param alpha_file KERNEL%ALPHA of the original run
 !> \param tda_file 1 when the original run used TDA, else 0
@@ -827,8 +827,14 @@ CONTAINS
       n_fields_file = 0
       READ (trace_unit, IOSTAT=ios) kernel_file, alpha_file, tda_file
       IF (ios == 0) READ (trace_unit, IOSTAT=ios) kick_file, n_fields_file
-      ! a failed read leaves the field count undefined, and the pre-SCF check compares it
-      IF (ios /= 0) n_fields_file = 0
+      ! a failed read leaves its items undefined
+      IF (ios /= 0) THEN
+         kernel_file(:) = 0
+         alpha_file = 0.0_dp
+         tda_file = 0
+         kick_file = 0
+         n_fields_file = 0
+      END IF
    END SUBROUTINE read_restart_trace_kernel_frame
 ! **************************************************************************************************
 !> \brief Checks the linearized RT-BSE restart files before the SCF: their presence, the step in
@@ -849,6 +855,7 @@ CONTAINS
       CHARACTER(LEN=10), DIMENSION(3), PARAMETER :: &
          matrix_suffixes = ["_RE.matrix", "_IM.matrix", "_C.matrix "]
 
+      CHARACTER(LEN=64)                                  :: stored_alpha
       CHARACTER(LEN=default_path_length), DIMENSION(8)   :: file_names
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
@@ -1017,13 +1024,19 @@ CONTAINS
       ! ALPHA acts only under SCREENING ALPHA, so only there does a changed ALPHA change the run
       alpha_changed = dft_control%rtp_control%rtbse_screening == rtp_bse_screening_alpha .AND. &
                       ABS(alpha_file - dft_control%rtp_control%rtbse_alpha) > 1.0e-12_dp
+      ! the RTBSE| KERNEL lines print ALPHA to four decimals, the comparison is to 1e-12
+      IF (kernel_file(3) == rtp_bse_screening_alpha) THEN
+         stored_alpha = " (that run's ALPHA is "//TRIM(ADJUSTL(cp_to_string(alpha_file, '(ES20.12)')))//")"
+      ELSE
+         stored_alpha = ""
+      END IF
       IF (kernel_file(1) /= dft_control%rtp_control%rtbse_kernel .OR. &
           kernel_file(2) /= dft_control%rtp_control%rtbse_energies .OR. &
           kernel_file(3) /= dft_control%rtp_control%rtbse_screening .OR. alpha_changed) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL differs from the run being continued "// &
                        "in its header, ENERGIES, SCREENING or, under SCREENING ALPHA, ALPHA; set it as the "// &
-                       "RTBSE| KERNEL lines of that run print it, or remove "// &
+                       "RTBSE| KERNEL lines of that run print it"//TRIM(stored_alpha)//", or remove "// &
                        "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
       IF (tda_file /= MERGE(1, 0, tda)) THEN
@@ -1032,17 +1045,20 @@ CONTAINS
                        "set it to "//MERGE("T", "F", tda_file == 1)//" as in that run, or remove "// &
                        "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
-      IF (kick_file /= MERGE(1, 0, dft_control%rtp_control%apply_delta_pulse)) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE differs from the run being "// &
-                       "continued; set it as in that run")
-      END IF
       ! this binary propagates no applied field, so a stored field record belongs to another binary
       IF (n_fields_file /= 0) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: RESTART.trace stores "//TRIM(ADJUSTL(cp_to_string(n_fields_file)))// &
                        " applied fields, which this CP2K version does not propagate; continue the run with "// &
                        "the CP2K version that wrote it")
+      END IF
+      ! the input check requires the kick, so a differing flag is a set written without it
+      IF (kick_file /= MERGE(1, 0, dft_control%rtp_control%apply_delta_pulse)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: RESTART.trace was written by a run without the delta kick of "// &
+                       "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE, which the linearized RT-BSE always applies; "// &
+                       "continue the run with the CP2K version that wrote it, or remove "// &
+                       "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
 
       ! 8. Trace records: at least sim_start + 1
