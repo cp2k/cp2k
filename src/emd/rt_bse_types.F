@@ -42,6 +42,8 @@ MODULE rt_bse_types
    USE input_constants,                 ONLY: do_bch,&
                                               do_exact,&
                                               rtp_bse_ham_gw,&
+                                              rtp_bse_header_ipa,&
+                                              rtp_bse_screening_none,&
                                               use_mom_ref_coac
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -160,9 +162,10 @@ MODULE rt_bse_types
       ! gap no shift is applied and the full window is kept, with a warning.
       LOGICAL                                                   :: tda_shift_to_first_peak = .FALSE.
       REAL(KIND=dp)                                             :: omega_shift = 0.0_dp
-      ! Debug-only kernel switches shared by initialization and propagation.
-      LOGICAL                                                   :: debug_disable_hartree = .FALSE., &
-                                                                   debug_disable_sex = .FALSE.
+      ! Kernel switches shared by initialization and propagation: the linearized RT-BSE sets them
+      ! from the KERNEL header, SCREENING and DEBUG_DISABLE_HARTREE; the full one keeps both on.
+      LOGICAL                                                   :: kernel_hartree = .TRUE., &
+                                                                   kernel_sex = .TRUE.
       ! RI framework for the linRTBSE Hartree + screened-exchange kernels, set by the KERNEL_RI
       ! input keyword (DEFAULT inherits bs_env%do_gw_ri_rs; RS/AO force; full RT-BSE forced AO).
       ! .TRUE. = RI-RS grid kernels, .FALSE. = AO-RI. The required grid and the V^aux and W^0
@@ -352,6 +355,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_rtbse_env'
 
       INTEGER                                            :: handle, i, i_spin, k
+      LOGICAL                                            :: debug_disable_hartree
       TYPE(cp_fm_struct_type), POINTER                   :: mo_struct
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(section_vals_type), POINTER                   :: input, md_sec
@@ -421,10 +425,15 @@ CONTAINS
                                 l_val=rtbse_env%tda_shift_to_first_peak)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP", &
                                 l_val=rtbse_env%auto_timestep)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_HARTREE", &
-                                l_val=rtbse_env%debug_disable_hartree)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_SEX", &
-                                l_val=rtbse_env%debug_disable_sex)
+      ! the kernels of the KERNEL header and SCREENING; DEBUG_DISABLE_HARTREE acts as given beside any
+      IF (rtbse_env%linearized) THEN
+         CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_HARTREE", &
+                                   l_val=debug_disable_hartree)
+         rtbse_env%kernel_hartree = rtbse_env%dft_control%rtp_control%rtbse_kernel /= rtp_bse_header_ipa &
+                                    .AND. .NOT. debug_disable_hartree
+         rtbse_env%kernel_sex = rtbse_env%dft_control%rtp_control%rtbse_kernel /= rtp_bse_header_ipa &
+                                .AND. rtbse_env%dft_control%rtp_control%rtbse_screening /= rtp_bse_screening_none
+      END IF
       ! RI-RS kernel switch (KERNEL_RI: DEFAULT=do_gw_ri_rs, RS/AO force, full-RTBSE force-off)
       ! is resolved by the shared helper so de_init_bs_env reaches the same verdict when
       ! deciding whether to retain nl_3c.
@@ -441,8 +450,6 @@ CONTAINS
          rtbse_env%rtbse_energy_cutoff_occ = -1.0_dp
          rtbse_env%rtbse_energy_cutoff_empty = -1.0_dp
          rtbse_env%auto_timestep = .FALSE.
-         rtbse_env%debug_disable_hartree = .FALSE.
-         rtbse_env%debug_disable_sex = .FALSE.
          rtbse_env%tda_shift_to_first_peak = .FALSE.
          ! rirs_kernel is already forced .FALSE. here by rtbse_resolve_rirs_flag.
          rtbse_env%diagnose_liouvillian_eig = .FALSE.
@@ -617,7 +624,7 @@ CONTAINS
 
       ! 8. Allocate the linearized MO and kernel workspaces and the AO workspaces
       IF (rtbse_env%linearized) CALL create_mo_workspaces(rtbse_env)
-      IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
+      IF (rtbse_env%linearized .AND. rtbse_env%kernel_hartree) THEN
          CALL create_kernel_workspaces(rtbse_env)
       END IF
       CALL create_ao_workspaces(rtbse_env)
@@ -788,7 +795,7 @@ CONTAINS
 !> \brief Allocates the shared Hartree buffers of a linearized run with the Hartree kernel on: the
 !>        spin-summed AO density and its bare Hartree potential; released, with the RI-RS grid
 !>        accumulators of initialize_hartree_potential, by release_kernel_workspaces
-!> \param rtbse_env RT-BSE environment of a linearized run without DEBUG_DISABLE_HARTREE
+!> \param rtbse_env RT-BSE environment of a linearized run with the Hartree kernel on
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE create_kernel_workspaces(rtbse_env)
@@ -851,7 +858,7 @@ CONTAINS
 
       ! 1. Release the sibling workspaces and the matrices of the full propagator
       ! each sibling under the gate create_rtbse_env created it under
-      IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
+      IF (rtbse_env%linearized .AND. rtbse_env%kernel_hartree) THEN
          CALL release_kernel_workspaces(rtbse_env)
       END IF
       IF (rtbse_env%linearized) CALL release_mo_workspaces(rtbse_env)
@@ -969,7 +976,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Releases what create_kernel_workspaces allocated and the RI-RS grid-density accumulators
 !>        initialize_hartree_potential allocates on the RI-RS kernel
-!> \param rtbse_env RT-BSE environment of a linearized run without DEBUG_DISABLE_HARTREE
+!> \param rtbse_env RT-BSE environment of a linearized run with the Hartree kernel on
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE release_kernel_workspaces(rtbse_env)

@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA, all kernels disabled: Liouvillian collapses to diag(eps_ai); peaks +
+! TDA, KERNEL IPA (no Hartree, no exchange): Liouvillian collapses to diag(eps_ai); peaks +
 ! alpha(0) must match the ABBA kernels-off counterpart (B=0 -> ABBA = TDA-bare).
 &MOTION
   &MD
@@ -44,11 +44,11 @@
         &END RESTART
       &END PRINT
       &RTBSE
-        DEBUG_DISABLE_HARTREE T
-        DEBUG_DISABLE_SEX T
         DIAGNOSE_LIOUVILLIAN_EIG T
         LRRTBSE T
         TDA T
+        &KERNEL IPA
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF

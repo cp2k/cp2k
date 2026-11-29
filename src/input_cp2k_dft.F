@@ -2218,9 +2218,9 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_HARTREE", &
-                          description="Debug option for linearized RT-BSE: disables the Hartree kernel "// &
-                          "in the propagation and the diagnostic. The Coulomb RI setup is "// &
-                          "still built so the run stays internally consistent.", &
+                          description="Debug switch for kernel tests of the linearized RT-BSE: disables the "// &
+                          "Hartree kernel in the propagation and the diagnostic, beside any KERNEL section. "// &
+                          "The Coulomb RI setup is still built so the run stays internally consistent.", &
                           usage="DEBUG_DISABLE_HARTREE", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2250,11 +2250,15 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_SEX", &
-                          description="Debug option for linearized RT-BSE: disables the screened-exchange kernel "// &
-                          "in the propagation and the diagnostic.", &
+                          description="Disabled the screened-exchange kernel of the linearized RT-BSE.", &
                           usage="DEBUG_DISABLE_SEX", &
                           default_l_val=.FALSE., &
-                          lone_keyword_l_val=.TRUE.)
+                          lone_keyword_l_val=.TRUE., &
+                          deprecation_notice="the KERNEL section sets the screened exchange: "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA with ENERGIES GW runs the same "// &
+                          "Hartree-only kernel on the GW energies, and KERNEL%SCREENING NONE switches the "// &
+                          "screened exchange off beside another header", &
+                          removed=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2278,9 +2282,9 @@ CONTAINS
                           description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the "// &
                           "kernels act on, the propagated response density Delta-rho and the probe density of "// &
                           "DIAGNOSE_LIOUVILLIAN_EIG. The Hartree reuses the filtered grid density of the SEX "// &
-                          "kernel, so the filter cuts both alike; with "// &
-                          "[DEBUG_DISABLE_SEX](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.DEBUG_DISABLE_SEX) "// &
-                          "the Hartree projects the unfiltered density and nothing is filtered. "// &
+                          "kernel, so the filter cuts both alike; with the SEX kernel off, under "// &
+                          "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL) "// &
+                          "RPA or SCREENING NONE, the Hartree projects the unfiltered density and nothing is filtered. "// &
                           "Absolute, so its strength is the ratio to the scale of the filtered density.", &
                           usage="EPS_FILTER_RHO 1.0E-6", &
                           default_r_val=-1.0_dp)

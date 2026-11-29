@@ -863,7 +863,7 @@ CONTAINS
       ! get_sigma harvest calls (passed unconditionally below) see an absent optional and self-disable on
       ! AO-RI / Hartree-off, the imaginary one also for ABBA (F2008 unallocated-allocatable -> absent
       ! optional). Sole allocator, runs once.
-      IF (rtbse_env%rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree)) THEN
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree) THEN
          CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
          ! only non-Hermitian input, a TDA stage or a TDA diagnostic probe, has an imaginary grid density
@@ -873,13 +873,13 @@ CONTAINS
       END IF
 
       ! The RI-RS Hartree normally reuses the grid density harvested by the SEX kernel. With SEX
-      ! disabled but Hartree on, that diagonal is never produced, so the Hartree must rebuild the full
-      ! real-space density grid itself every RK4 stage - much slower. Warn once (this is a debug-only
-      ! configuration); the rebuild fallback lives in the use_sex branches of the Hartree kernels.
-      IF (rtbse_env%rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree) .AND. rtbse_env%debug_disable_sex) THEN
+      ! off but Hartree on, that diagonal is never produced, so the Hartree must rebuild the full
+      ! real-space density grid itself every RK4 stage - much slower. Warn once; the rebuild
+      ! fallback lives in the use_sex branches of the Hartree kernels.
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
          CALL cp_warn(__LOCATION__, &
                       "RI-RS Hartree rebuilds the full density grid every RK4 stage because SEX is "// &
-                      "disabled (DEBUG_DISABLE_SEX) and no SEX-harvested diagonal is available to reuse. "// &
+                      "off (KERNEL RPA or SCREENING NONE) and no SEX-harvested diagonal is available to reuse. "// &
                       "This slows down the Hartree computation considerably.")
       END IF
 
@@ -1073,7 +1073,7 @@ CONTAINS
 !>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l'), ρ taken after EPS_FILTER_RHO's block filter.
 !>        On RI-RS with SEX and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
 !>        build_shared_hartree: Re(n_l) into hartree_diag_re and, in TDA, whose OV-only input is
-!>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (debug_disable_sex) only the
+!>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (kernel_sex false) only the
 !>        staging runs.
 !> \param rtbse_env RT-BSE environment; tda_active selects the mask, and hartree_diag_im, allocated
 !>        in TDA only, the Im harvest
@@ -1090,8 +1090,8 @@ CONTAINS
       LOGICAL                                            :: use_hartree, use_sex
 
       CALL timeset(routineN, handle)
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
+      use_hartree = rtbse_env%kernel_hartree
+      use_sex = rtbse_env%kernel_sex
 
       ! Pre-zero the RI-RS spin-summed grid-diagonal accumulators (the SEX harvest target);
       ! the imaginary one exists only for TDA's non-Hermitian input.
@@ -1133,7 +1133,7 @@ CONTAINS
 !>        The imaginary channel runs only in TDA, whose OV-only input is non-Hermitian; on RI-RS
 !>        with SEX on it reads the hartree_diag_im build_shared_sex harvested. For ABBA's Hermitian
 !>        input Im(ρ) is antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
-!>        With Hartree off (debug_disable_hartree) it writes nothing.
+!>        With Hartree off (kernel_hartree false) it writes nothing.
 !> \param rtbse_env RT-BSE environment; tda_active selects the imaginary channel, on the RI-RS
 !>        harvest arm through hartree_diag_im, allocated in TDA only
 !> \author Maximilian Graml (11.26)
@@ -1153,8 +1153,8 @@ CONTAINS
       !   2. Otherwise: ρ^total_µν = sum_σ ρ_σ,µν
       !   3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
 
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
+      use_hartree = rtbse_env%kernel_hartree
+      use_sex = rtbse_env%kernel_sex
       ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
       ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
       ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
@@ -1245,8 +1245,8 @@ CONTAINS
       !   3. Per spin: the AO kernel K_µν = Σ^SEX_µν + g V^H_µν
       !   4. Per spin: K in the MO basis, read out with (f_n - f_m), added to l_drho
 
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
+      use_hartree = rtbse_env%kernel_hartree
+      use_sex = rtbse_env%kernel_sex
 
       ! 1. Per-spin SEX and the shared cross-spin bare Hartree of the masked input
       CALL build_shared_sex(rtbse_env, drho)

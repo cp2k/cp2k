@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ABBA, all kernels disabled: B=0 reduces ABBA to TDA-bare-diag; peaks +
+! ABBA, KERNEL IPA (no Hartree, no exchange): B=0 reduces ABBA to TDA-bare-diag; peaks +
 ! alpha(0) must match the TDA kernels-off counterpart.
 &MOTION
   &MD
@@ -44,11 +44,11 @@
         &END RESTART
       &END PRINT
       &RTBSE
-        DEBUG_DISABLE_HARTREE T
-        DEBUG_DISABLE_SEX T
         DIAGNOSE_LIOUVILLIAN_EIG T
         LRRTBSE T
         TDA F
+        &KERNEL IPA
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF
