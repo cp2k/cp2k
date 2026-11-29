@@ -859,11 +859,11 @@ CONTAINS
       IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_V_aux(rtbse_env, rtbse_env%qs_env)
 
       ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
-      ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree, so the
-      ! get_sigma harvest calls (passed unconditionally below) see an absent optional and self-disable on
-      ! AO-RI / Hartree-off, the imaginary one also for ABBA (F2008 unallocated-allocatable -> absent
-      ! optional). Sole allocator, runs once.
-      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree) THEN
+      ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree + SEX, the
+      ! one case that harvests and reads them, so the get_sigma harvest calls see an absent optional and
+      ! self-disable on AO-RI / Hartree-off, the imaginary one also for ABBA (F2008 unallocated-allocatable
+      ! -> absent optional). Sole allocator, runs once.
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. rtbse_env%kernel_sex) THEN
          CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
          ! only non-Hermitian input, a TDA stage or a TDA diagnostic probe, has an imaginary grid density
@@ -1460,8 +1460,8 @@ CONTAINS
       LOGICAL                                            :: rho_filtered
       REAL(KIND=dp)                                      :: residual_hermitian, residual_real
 
-      ! EPS_FILTER_RHO filters the RI-RS probe density, which breaks the symmetries first
-      rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%eps_filter_rho >= 0.0_dp
+      ! EPS_FILTER_RHO filters the RI-RS probe density, inside the SEX kernel, which breaks the symmetries first
+      rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%kernel_sex .AND. rtbse_env%eps_filter_rho >= 0.0_dp
 
       ! X^H - X
       CALL cp_cfm_transpose(abba_matrix, 'C', rtbse_env%eigvecs_pairs)
