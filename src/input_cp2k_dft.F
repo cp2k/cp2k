@@ -2353,7 +2353,8 @@ CONTAINS
                                         "Hartree kernel only, on SCF energies.", &
                                         "Hartree and bare exchange kernel on SCF energies; on a Hartree-Fock "// &
                                         "SCF this is TDHF.", &
-                                        "No kernel: independent transitions on GW energies."))
+                                        "No kernel: independent transitions on GW energies, or on SCF "// &
+                                        "energies with ENERGIES SCF."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

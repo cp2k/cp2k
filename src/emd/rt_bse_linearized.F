@@ -660,7 +660,7 @@ CONTAINS
       CHARACTER(len=24)                                  :: exchange
       CHARACTER(len=8)                                   :: energies_name, header_name, &
                                                             screening_name
-      CHARACTER(len=default_string_length)               :: departs, runs
+      CHARACTER(len=default_string_length)               :: departs, runs, screening_source
       INTEGER                                            :: default_energies, default_screening, &
                                                             header
       LOGICAL                                            :: bare_v
@@ -784,10 +784,15 @@ CONTAINS
                       "KERNEL_RI RS, or remove CUTOFF_RADIUS_W0")
       END IF
       IF (rtbse_env%screening /= rtp_bse_screening_screened) THEN
+         ! IPA sets SCREENING NONE itself and refuses an explicit one, so the hint names the header there
+         IF (header == rtp_bse_header_ipa) THEN
+            screening_source = "the DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL header IPA"
+         ELSE
+            screening_source = "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "//TRIM(screening_name)
+         END IF
          CALL cp_hint(__LOCATION__, &
                       "PROPERTIES%BANDSTRUCTURE%GW computes the correlation W^c of W = V + W^c, which "// &
-                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "//TRIM(screening_name)// &
-                      " leaves unused")
+                      TRIM(screening_source)//" leaves unused")
       END IF
 
    END SUBROUTINE print_kernel_choice
