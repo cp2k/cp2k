@@ -151,7 +151,7 @@ CONTAINS
       !   2. Bare interaction V^aux in the RI basis
       !   3. W^aux = W^c(ω=0) + V^aux
       !   4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
-      !   5. Print the occupancy and retained weight of the cut, and the build summary
+      !   5. Print the occupancy and Frobenius norm of W^0, the radius when cut, and the build summary
       !   6. Release the temporaries
 
       IF (rtbse_env%W0_grid_built) THEN
@@ -205,22 +205,21 @@ CONTAINS
 
       rtbse_env%W0_grid_built = .TRUE.
 
-      ! 5. Print the occupancy and retained weight of the cut, and the build summary
-      IF (use_cutoff_w0) THEN
-         ! Occupancy is a storage statistic with no magnitude, so pair it with the retained
-         ! Frobenius weight -- the two together are the x-axis of a CUTOFF_RADIUS_W0 convergence
-         ! scan. Both reduce over all ranks; occupancy saturates at 1.000 and says nothing about
-         ! magnitude.
-         occ_w0 = dbcsr_get_occupation(rtbse_env%mat_W0_grid)
-         fnorm_w0 = dbcsr_frobenius_norm(rtbse_env%mat_W0_grid)
-         IF (rtbse_env%bs_env%unit_nr > 0) THEN
+      ! 5. Print the occupancy and Frobenius norm of W^0, the radius when cut, and the build summary
+      ! Occupancy is a storage statistic with no magnitude, so pair it with the retained Frobenius
+      ! weight: the two, printed uncut as the reference, are the x-axis of a CUTOFF_RADIUS_W0
+      ! convergence scan. Both reduce over all ranks.
+      occ_w0 = dbcsr_get_occupation(rtbse_env%mat_W0_grid)
+      fnorm_w0 = dbcsr_frobenius_norm(rtbse_env%mat_W0_grid)
+      IF (rtbse_env%bs_env%unit_nr > 0) THEN
+         IF (use_cutoff_w0) THEN
             WRITE (rtbse_env%bs_env%unit_nr, '(A,T67,F14.4)') &
                ' RTBSE| W0 cutoff radius [angstrom]', rtbse_env%cutoff_radius_w0*angstrom
-            WRITE (rtbse_env%bs_env%unit_nr, '(A,T67,F14.6)') &
-               ' RTBSE| W0 retained block fraction', occ_w0
-            WRITE (rtbse_env%bs_env%unit_nr, '(A,T59,ES22.8)') &
-               ' RTBSE| W0 retained Frobenius norm', fnorm_w0
          END IF
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T67,F14.6)') &
+            ' RTBSE| W0 retained block fraction', occ_w0
+         WRITE (rtbse_env%bs_env%unit_nr, '(A,T59,ES22.8)') &
+            ' RTBSE| W0 retained Frobenius norm', fnorm_w0
       END IF
 
       IF (rtbse_env%bs_env%unit_nr > 0) THEN
