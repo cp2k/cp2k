@@ -278,8 +278,8 @@ CONTAINS
       !   2. Linearized: refuse an EFIELD section, a nonzero STEP_START_VAL and a kick that is not electric
       !   3. Refuse the first-peak shift for an open shell
       !   4. Refuse CUTOFF_RADIUS_W0 with periodic images
-      !   5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
-      !   6. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
+      !   5. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
+      !   6. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
 
       ! 1. Full RT-BSE: refuse TDA, an open shell and a KERNEL section other than its default
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
@@ -376,7 +376,11 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 requires a non-periodic cell: set "// &
                        "&CELL PERIODIC NONE, or remove CUTOFF_RADIUS_W0 to propagate with the uncut W0")
       END IF
-      ! 5. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
+      ! 5. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
+      ! first, so that an input still setting RTBSE_HAMILTONIAN gets this refusal, not the COHSEX one
+      rtbse_sec => section_vals_get_subs_vals(rtp_sec, "RTBSE")
+      CALL check_rtbse_kernel_section(rtbse_sec)
+      ! 6. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
       ! the energies by the table of rtbse_kernel_defaults, copied since its module cp_control_utils USEs this one
       IF (energies_set) THEN
          energies = kernel_energies
@@ -394,9 +398,6 @@ CONTAINS
                        "PROPERTIES%BANDSTRUCTURE%GW, which the static COHSEX of "// &
                        "PROPERTIES%BANDSTRUCTURE%GW%COHSEX does not keep: remove the COHSEX section")
       END IF
-      ! 6. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
-      rtbse_sec => section_vals_get_subs_vals(rtp_sec, "RTBSE")
-      CALL check_rtbse_kernel_section(rtbse_sec)
 
       CALL timestop(handle)
    END SUBROUTINE check_rtbse_linearized_input
