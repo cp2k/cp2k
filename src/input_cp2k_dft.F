@@ -1704,7 +1704,11 @@ CONTAINS
                                         "A wavefunction from a previous SCF is propagated. Especially useful,"// &
                                         " if electronic constraints or restraints are used in the previous calculation, "// &
                                         "since these do not work in the rtp scheme.", &
-                                        "use the wavefunction of a real time propagation/ehrenfest run"))
+                                        "use the wavefunction of a real time propagation/ehrenfest run. The "// &
+                                        "linearized RT-BSE continues from the step its restart files store and "// &
+                                        "checks them before the SCF: without any restart file it warns and runs "// &
+                                        "fresh from the SCF, and an incomplete set or one written for another "// &
+                                        "time step, delta kick or number of spins aborts."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2382,7 +2386,12 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
                           description="Scale $\alpha$ of the bare Coulomb interaction under SCREENING ALPHA, "// &
-                          "$W = \alpha V$; read only with SCREENING ALPHA.", &
+                          "$W = \alpha V$; read only with SCREENING ALPHA. ALPHA 0 runs the kernel of SCREENING "// &
+                          "NONE, ALPHA 1 that of SCREENING BARE, and above 1 the run warns and continues. Unlike "// &
+                          "[ALPHA](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE.SCREENING_IN_W.ALPHA) of the linear-response "// &
+                          "BSE, ALPHA given without SCREENING ALPHA warns and has no effect instead of switching the "// &
+                          "screening, and under SCREENING ALPHA an ALPHA unset or below 0 aborts instead of falling "// &
+                          "back to 0.25.", &
                           usage="ALPHA 0.25", &
                           type_of_var=real_t, default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
