@@ -918,8 +918,8 @@ CONTAINS
          END IF
       END IF
 
-      ! Make sure the RI-RS W0_grid kernel is available if we need it for SEX.
-      IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
+      ! the RI-RS W0 grid serves the SEX kernel only, so KERNEL RPA and SCREENING NONE skip its build
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_sex) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
       ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
