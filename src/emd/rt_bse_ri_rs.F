@@ -121,7 +121,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Build W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q on the grid, with W^aux of KERNEL%SCREENING:
-!>        V + W^c(ω=0) under SCREENED (the statically screened W), V under BARE, αV under ALPHA.
+!>        V + W^c(ω=0) under SCREENED (the statically screened W), V under BARE and ALPHA, whose
+!>        α compute_sigma_ri_rs applies to the self-energy.
 !>        Needed by RT-BSE RI-RS SEX. Under SCREENED it reuses rtbse_env%bs_env%fm_W_MIC_freq_zero,
 !>        which must already hold M^-1 W^c(ω=0) M^-1, kept for an RT-BSE run by the GW variants of
 !>        PROPERTIES%BANDSTRUCTURE%GW that build it; the static COHSEX does not, and the caller
@@ -152,7 +153,7 @@ CONTAINS
       ! Steps:
       !   1. RI-RS representation and the grid×grid topology
       !   2. Bare interaction V^aux in the RI basis
-      !   3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, V^aux or α V^aux
+      !   3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, else V^aux
       !   4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
       !   5. Print the occupancy and Frobenius norm of W^0, the radius when cut, and the build summary
       !   6. Release the temporaries
@@ -175,7 +176,8 @@ CONTAINS
                                             rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
                                             rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
 
-      ! 3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, V^aux or α V^aux
+      ! 3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, else V^aux
+      ! BARE and ALPHA build the V^aux grid, ALPHA's α scaling the self-energy in compute_sigma_ri_rs;
       ! NONE and IPA run no SEX kernel and never build the grid
       CALL dbcsr_create(matrix_W_aux, name="W_aux_rtbse", template=matrix_V_aux)
       IF (rtbse_env%screening == rtp_bse_screening_screened) THEN
@@ -183,9 +185,6 @@ CONTAINS
          CALL dbcsr_add(matrix_W_aux, matrix_V_aux, 1.0_dp, 1.0_dp)
       ELSE
          CALL dbcsr_copy(matrix_W_aux, matrix_V_aux)
-         IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
-            CALL dbcsr_scale(matrix_W_aux, rtbse_env%alpha_screening)
-         END IF
       END IF
 
       ! 4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
@@ -249,8 +248,9 @@ CONTAINS
    END SUBROUTINE rt_bse_ri_rs_ensure_W0_grid
 
 ! **************************************************************************************************
-!> \brief AO-domain SEX:  Σ_µν = pref * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
-!>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν.
+!> \brief AO-domain SEX:  Σ_µν = pref * a * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν, a = ALPHA under SCREENING ALPHA, whose W^0 holds
+!>        V, else 1.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no
 !>        factorized application exists (unlike the Hartree V_ll'). Real input, real output;
 !>        the Re/Im worker of compute_sigma_ri_rs_complex, its only caller.
@@ -274,6 +274,7 @@ CONTAINS
 
       INTEGER                                            :: handle, n_grid
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_ao, dist_row_ao
+      REAL(KIND=dp)                                      :: sigma_scale
       REAL(KIND=dp), ALLOCATABLE                         :: diag_local(:)
       TYPE(dbcsr_distribution_type)                      :: dist_ao_ao
       TYPE(dbcsr_type)                                   :: matrix_rho_AO, matrix_rho_grid, &
@@ -349,7 +350,14 @@ CONTAINS
       CALL dbcsr_contract_ABA("T", "N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
                               matrix_Sigma_AO, 0.0_dp)
 
-      CALL dbcsr_scale(matrix_Sigma_AO, prefactor)
+      ! Σ is linear in W, so ALPHA scales Σ here and its W^0 keeps V's block pattern, which the
+      ! Hartree's harvest above reads; a grid of αV would lose its blocks to eps_filter as α -> 0
+      IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
+         sigma_scale = prefactor*rtbse_env%alpha_screening
+      ELSE
+         sigma_scale = prefactor
+      END IF
+      CALL dbcsr_scale(matrix_Sigma_AO, sigma_scale)
       CALL copy_dbcsr_to_fm(matrix_Sigma_AO, sigma_AO_fm)
 
       ! 6. Release the temporaries
