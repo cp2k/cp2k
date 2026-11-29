@@ -878,9 +878,10 @@ CONTAINS
       ! fallback lives in the use_sex branches of the Hartree kernels.
       IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
          CALL cp_warn(__LOCATION__, &
-                      "RI-RS Hartree rebuilds the full density grid every RK4 stage because SEX is "// &
-                      "off (KERNEL RPA or SCREENING NONE) and no SEX-harvested diagonal is available to reuse. "// &
-                      "This slows down the Hartree computation considerably.")
+                      "RI-RS Hartree rebuilds the full density grid every RK4 stage, since without the screened "// &
+                      "exchange (DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA, or SCREENING NONE) no kernel harvests "// &
+                      "it; this slows the Hartree down considerably, and EPS_FILTER_RHO, which acts in the "// &
+                      "screened exchange, is not applied")
       END IF
 
       ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (W = V + W^c assembly)
