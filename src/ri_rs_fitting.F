@@ -238,11 +238,9 @@ CONTAINS
       ALLOCATE (v(n_grid, n_ao), &
                 coefficient_work(n_grid, n_ri), z_prime(n_grid, n_ri))
       !$OMP PARALLEL DO DEFAULT(NONE) &
-      !$OMP SHARED(n_ao, n_grid, v, jacobi_scale, phi) PRIVATE(imu, i) SCHEDULE(STATIC)
+      !$OMP SHARED(n_ao, v, jacobi_scale, phi) PRIVATE(imu) SCHEDULE(STATIC)
       DO imu = 1, n_ao
-         DO i = 1, n_grid
-            v(i, imu) = SQRT(jacobi_scale(i))*phi(i, imu)
-         END DO
+         v(:, imu) = SQRT(jacobi_scale)*phi(:, imu)
       END DO
       !$OMP END PARALLEL DO
       ! Keep the fitted coefficients and their response for the grid-space gradient.
@@ -326,22 +324,16 @@ CONTAINS
       ! V_l = sqrt(d_l) phi_l. Differentiate the normalization only above the floor;
       ! on the clamped branch d_l is constant, including at the branch boundary.
       !$OMP PARALLEL DO DEFAULT(NONE) &
-      !$OMP SHARED(n_grid, n_ao, integral_norm2, phi, ao_gradient, jacobi_scale) &
-      !$OMP PRIVATE(i, imu, row_norm2, projection) SCHEDULE(STATIC)
+      !$OMP SHARED(n_grid, integral_norm2, phi, ao_gradient, jacobi_scale) &
+      !$OMP PRIVATE(i, row_norm2, projection) SCHEDULE(STATIC)
       DO i = 1, n_grid
-         DO imu = 1, n_ao
-            ao_gradient(i, imu) = (4.0_dp/integral_norm2)*ao_gradient(i, imu)
-         END DO
+         ao_gradient(i, :) = (4.0_dp/integral_norm2)*ao_gradient(i, :)
          row_norm2 = DOT_PRODUCT(phi(i, :), phi(i, :))
          IF (row_norm2 > SQRT(jacobi_floor)) THEN
             projection = DOT_PRODUCT(phi(i, :), ao_gradient(i, :))/row_norm2
-            DO imu = 1, n_ao
-               ao_gradient(i, imu) = ao_gradient(i, imu) - projection*phi(i, imu)
-            END DO
+            ao_gradient(i, :) = ao_gradient(i, :) - projection*phi(i, :)
          END IF
-         DO imu = 1, n_ao
-            ao_gradient(i, imu) = SQRT(jacobi_scale(i))*ao_gradient(i, imu)
-         END DO
+         ao_gradient(i, :) = SQRT(jacobi_scale(i))*ao_gradient(i, :)
       END DO
       !$OMP END PARALLEL DO
       CALL timestop(handle2)
@@ -431,19 +423,15 @@ CONTAINS
 
       INTEGER, PARAMETER                                 :: grid_block = 64
 
-      INTEGER                                            :: first, i, ip, j, width
+      INTEGER                                            :: first, i, j, width
       REAL(KIND=dp), ALLOCATABLE                         :: overlap(:, :)
 
       !$OMP PARALLEL DEFAULT(NONE) IF(n_grid > grid_block) SHARED(n_grid, n_ao, n_ri, v, z, c, cross, gradient) &
-      !$OMP PRIVATE(ip, first, width, overlap, j, i)
-      !$OMP DO SCHEDULE(STATIC)
-      DO ip = 1, n_ri
-         c(:, ip) = c(:, ip) - 0.5_dp*z(:, ip)
-      END DO
-      !$OMP END DO
+      !$OMP PRIVATE(first, width, overlap, j, i)
       !$OMP DO SCHEDULE(STATIC)
       DO first = 1, n_grid, grid_block
          width = MIN(grid_block, n_grid - first + 1)
+         c(first:first + width - 1, :) = c(first:first + width - 1, :) - 0.5_dp*z(first:first + width - 1, :)
          CALL dgemm('N', 'T', n_grid, width, n_ri, 1.0_dp, z, n_grid, c(first, 1), n_grid, &
                     0.0_dp, cross(1, first), n_grid)
       END DO
