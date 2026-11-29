@@ -67,6 +67,26 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 1.807600451},
   {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 20}
 ]
+"h2_linrtbse_tda_restart_each2.inp"                           = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4473},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2585},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.559},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.06257918143}
+]
+"h2_linrtbse_tda_restart_each2_cont1.inp"                     = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4473},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2585},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.559},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.2729607217},
+  {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 5}
+]
+"h2_linrtbse_tda_restart_each2_cont2.inp"                     = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4473},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2585},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.559},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.6239188926},
+  {matcher = "LinRTBSE_restart_step", tol = 0.0, ref = 11}
+]
 "h2_linrtbse_tda_enforce_restart.inp"                         = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4473},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2585},
