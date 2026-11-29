@@ -747,7 +747,7 @@ CONTAINS
                   ' RTBSE| Exchange V, AO-RI: full Coulomb in the RI metric, M^-1 V M^-1'
             ELSE IF (rtbse_env%bs_env%trunc_coulomb%potential_type == do_potential_truncated) THEN
                WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
-                  ' RTBSE| Exchange V, RI-RS: truncated Coulomb, radius [Angstrom]', &
+                  ' RTBSE| Exchange V, RI-RS: truncated Coulomb, radius [angstrom]', &
                   rtbse_env%bs_env%trunc_coulomb%cutoff_radius*angstrom
             ELSE
                WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| Exchange V, RI-RS: plain Coulomb, M^-1 V M^-1'
@@ -765,8 +765,9 @@ CONTAINS
       IF (rtbse_env%cutoff_radius_w0 > 0.0_dp .AND. &
           (rtbse_env%screening == rtp_bse_screening_none .OR. header == rtp_bse_header_ipa)) THEN
          CALL cp_warn(__LOCATION__, &
-                      "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 has no effect under SCREENING NONE "// &
-                      "or the KERNEL header IPA, which run no exchange kernel: remove CUTOFF_RADIUS_W0")
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 has no effect under "// &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING NONE or the KERNEL header IPA, "// &
+                      "which run no exchange kernel: remove CUTOFF_RADIUS_W0")
       END IF
       IF (rtbse_env%screening /= rtp_bse_screening_screened) THEN
          CALL cp_hint(__LOCATION__, &
