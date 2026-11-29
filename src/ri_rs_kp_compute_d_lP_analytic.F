@@ -59,6 +59,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
                                               ao_image_type,&
                                               space_group_type
    USE ri_rs_utils,                     ONLY: get_local_l_range,&
+                                              ri_rs_translation_map_type,&
                                               write_ri_rs_progress
    USE spglib_f08,                      ONLY: spg_get_major_version
    USE util,                            ONLY: sort
@@ -80,6 +81,13 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    REAL(dp), PARAMETER :: eps_symmetry = 1.0E-6_dp
    ! Below this distance*rho, envelope_bound uses the distance -> 0 limit of the erf difference.
    REAL(dp), PARAMETER :: eps_rho_distance = 1.0E-6_dp
+
+   TYPE d_lP_storage_type
+      INTEGER :: n_cols = 0
+      INTEGER, ALLOCATABLE :: slot(:)
+      INTEGER(KIND=omp_lock_kind), ALLOCATABLE :: locks(:)
+      REAL(dp), ALLOCATABLE :: gamma(:, :, :)
+   END TYPE d_lP_storage_type
 
    PUBLIC :: analytic_d_lP_is_faster, &
              compute_d_lP_R_analytic
@@ -104,26 +112,27 @@ CONTAINS
 !> \param d_lP_R d_lP^T indexed by local point l, RI function P and cell T.
 !> \param qpoints Must hold the single point q = 0.
 !> \param charge_lq Q_l at q = 0.
+!> \param map Translation storage used for the contracted integral blocks.
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq)
+   SUBROUTINE compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: d_lP_R(:, :, :)
       REAL(dp), INTENT(IN)                               :: qpoints(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
+      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_analytic'
 
       INTEGER :: block(9), cell_shift(3), first_l, first_rows, handle, high, i, ichunk, il, irank, &
          it, k, last_l, low, mepos, n_chunks, n_chunks_team, n_cols, n_done, n_keys, n_l, n_owned, &
-         n_pairs_kept, n_recv, n_RI, n_send, n_T, n_team, n_teams, next_progress, num_pe, team, &
-         team_rank
+         n_pairs_kept, n_recv, n_RI, n_send, n_stored, n_T, n_team, n_teams, n_threads_gamma, &
+         next_progress, num_pe, team, team_rank
       INTEGER(int_8)                                     :: n_blocks, n_products, n_unique, n_used, &
                                                             n_values
       INTEGER(int_8), ALLOCATABLE                        :: owned_code(:), pair_key(:)
       INTEGER(KIND=omp_lock_kind)                        :: send_lock
-      INTEGER(KIND=omp_lock_kind), ALLOCATABLE           :: locks(:)
       INTEGER, ALLOCATABLE :: ao_first(:), cell_of_T(:, :, :), chunk_last(:), col_first(:), &
          image_of(:, :, :, :), key_list(:, :), order(:), pair_index(:), recv_counts(:), &
          recv_displ(:), recv_head(:, :), ri_first(:), row_of(:, :), send_counts(:), send_displ(:), &
@@ -139,6 +148,7 @@ CONTAINS
       REAL(dp), CONTIGUOUS, POINTER                      :: accumulator_one_column(:, :)
       TYPE(analytic_pair_type), ALLOCATABLE              :: pairs(:)
       TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
+      TYPE(d_lP_storage_type)                            :: storage
       TYPE(gw_3c_ctx_type)                               :: ctx
       TYPE(gw_3c_ws_type), ALLOCATABLE                   :: ws(:)
       TYPE(mp_comm_type)                                 :: cross_comm, team_comm
@@ -152,10 +162,17 @@ CONTAINS
       n_l = bs_env%ri_rs%n_grid_points
       n_RI = bs_env%n_RI
       n_T = SIZE(cells_R_d_lP, 2)
+      n_stored = map%n_stored
+      n_threads_gamma = 0
+      IF (map%separate_gamma) THEN
+         n_threads_gamma = omp_get_max_threads()
+         CALL bs_env%para_env%max(n_threads_gamma)
+      END IF
+      ALLOCATE (storage%slot, SOURCE=map%slot)
       num_pe = bs_env%para_env%num_pe
       mepos = bs_env%para_env%mepos
       CALL get_local_l_range(n_l, num_pe, mepos, first_l, last_l)
-      ALLOCATE (d_lP_R(last_l - first_l + 1, n_RI, n_T), charge_lq(n_l, 1))
+      ALLOCATE (d_lP_R(last_l - first_l + 1, n_RI, n_stored), charge_lq(n_l, 1))
 
       accuracy = d_lP_integration_accuracy(bs_env)
       threshold = screening_fraction*accuracy
@@ -182,7 +199,7 @@ CONTAINS
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       DO n_team = 1, num_pe
          IF (MODULO(num_pe, n_team) /= 0) CYCLE
-         IF (8.0_dp*REAL(n_l, dp)*REAL(n_T, dp)*REAL((n_RI + n_team - 1)/n_team, dp) <= &
+         IF (8.0_dp*REAL(n_l, dp)*REAL(n_stored + n_threads_gamma, dp)*REAL((n_RI + n_team - 1)/n_team, dp) <= &
              accumulator_share*available_GB*1.0E9_dp) EXIT
       END DO
       IF (n_team > num_pe) THEN
@@ -199,6 +216,8 @@ CONTAINS
          col_first(irank) = (n_RI*irank)/n_team
       END DO
       n_cols = col_first(team_rank + 1) - col_first(team_rank)
+      storage%n_cols = n_cols
+      IF (map%separate_gamma) ALLOCATE (storage%gamma(n_cols, n_l, 0:omp_get_max_threads() - 1), SOURCE=0.0_dp)
 
       ! Pair data of all pairs (μ0 νS') on every rank; this rank keeps its share of the candidate
       ! blocks (c, T') to find the symmetry-unique blocks, and adds its share of the charges.
@@ -279,11 +298,17 @@ CONTAINS
       n_chunks_team = n_chunks
       IF (n_team > 1) CALL team_comm%max(n_chunks_team)
 
-      ALLOCATE (accumulator(n_cols*n_T, n_l), locks(n_T), send_head(10, 1024), &
+      ALLOCATE (accumulator(n_cols*n_stored, n_l), storage%locks(n_stored), send_head(10, 1024), &
                 send_data(MERGE(INT(MIN(max_chunk, REAL(HUGE(0), dp))), 1, n_team > 1)))
+      IF (ALLOCATED(map%cells) .AND. bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,F10.2)') "d_lP analytic accumulator on rank 0 [MiB]: ", &
+            REAL(SIZE(accumulator, KIND=int_8), dp)*(STORAGE_SIZE(0.0_dp)/8)/1024.0_dp**2
+         IF (ALLOCATED(storage%gamma)) WRITE (bs_env%unit_nr, '(T2,A,F10.2)') "d_lP thread-local Gamma sums on rank 0 [MiB]: ", &
+            REAL(SIZE(storage%gamma, KIND=int_8), dp)*(STORAGE_SIZE(0.0_dp)/8)/1024.0_dp**2
+      END IF
       accumulator = 0.0_dp
-      DO it = 1, n_T
-         CALL omp_init_lock(locks(it))
+      DO it = 1, n_stored
+         CALL omp_init_lock(storage%locks(it))
       END DO
       CALL omp_init_lock(send_lock)
       CALL gw_3c_ctx_create(ctx, bs_env, bs_env%ri_metric, basis_j=bs_env%basis_set_AO, &
@@ -309,7 +334,7 @@ CONTAINS
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
          !$OMP SHARED(bs_env, ctx, ws, group, owned_code, chunk_last, ichunk, n_chunks, pairs, pair_key, &
          !$OMP pair_index, n_pairs_kept, images, row_of, grid_points, cell_of_T, cell_shift, ri_centers, cutoffs, U_atom, &
-         !$OMP ri_bound, ri_envelope, ri_first, atom_position, threshold, team_rank, n_team, col_first, locks, &
+         !$OMP ri_bound, ri_envelope, ri_first, atom_position, threshold, team_rank, n_team, col_first, storage, &
          !$OMP accumulator, send_lock, n_send, send_head, send_data, n_done, n_owned, next_progress, &
          !$OMP t_loop) &
          !$OMP PRIVATE(i, buffer_unique, buffer_ref, buffer_P, buffer_sel, buffer_w, buffer_out) &
@@ -319,7 +344,7 @@ CONTAINS
                                                 pair_key(1:n_pairs_kept), pair_index(1:n_pairs_kept), images, row_of, &
                                                 grid_points, cell_of_T, cell_shift, ri_centers, cutoffs, U_atom, ri_bound, &
                                                 ri_envelope, ri_first, atom_position, threshold, team_rank, n_team, col_first, &
-                                                locks, accumulator, send_lock, n_send, send_head, send_data, buffer_unique, &
+                                                storage, accumulator, send_lock, n_send, send_head, send_data, buffer_unique, &
                                                 buffer_ref, buffer_P, buffer_sel, buffer_w, buffer_out, n_blocks, n_unique, &
                                                 n_used, n_products)
             !$OMP ATOMIC UPDATE
@@ -339,13 +364,13 @@ CONTAINS
             !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
             !$OMP SHARED(bs_env, images, row_of, n_recv, recv_head, recv_data, pairs, grid_points, cell_of_T, &
             !$OMP cell_shift, ri_centers, cutoffs, ri_bound, threshold, col_first, team_rank, &
-            !$OMP locks, accumulator) &
+            !$OMP storage, accumulator) &
             !$OMP PRIVATE(i, buffer_sel, buffer_w, buffer_out) REDUCTION(+:n_used, n_products)
             DO i = 1, n_recv
                CALL contract_block(pairs(recv_head(1, i)), images, row_of, recv_head(2, i), recv_head(3:5, i), &
                                    recv_head(6, i), recv_head(7, i), recv_data(recv_head(8, i) + 1:), &
                                    grid_points, cell_of_T, cell_shift, ri_centers, cutoffs, ri_bound, &
-                                   threshold, col_first(team_rank), locks, accumulator, buffer_sel, &
+                                   threshold, col_first(team_rank), storage, accumulator, buffer_sel, &
                                    buffer_w, buffer_out, n_used, n_products)
             END DO
             !$OMP END PARALLEL DO
@@ -358,8 +383,15 @@ CONTAINS
       CALL gw_3c_ws_release(ws(omp_get_thread_num()))
       !$OMP END PARALLEL
       CALL gw_3c_ctx_release(ctx)
-      DO it = 1, n_T
-         CALL omp_destroy_lock(locks(it))
+      IF (ALLOCATED(storage%gamma)) THEN
+         ! Each thread accumulated the unshifted Gamma sum without a shared lock.
+         DO i = 0, UBOUND(storage%gamma, 3)
+            accumulator((n_stored - 1)*n_cols + 1:, :) = accumulator((n_stored - 1)*n_cols + 1:, :) + storage%gamma(:, :, i)
+         END DO
+         DEALLOCATE (storage%gamma)
+      END IF
+      DO it = 1, n_stored
+         CALL omp_destroy_lock(storage%locks(it))
       END DO
       CALL omp_destroy_lock(send_lock)
       DEALLOCATE (send_head, send_data, pairs)
@@ -370,13 +402,13 @@ CONTAINS
       DO irank = 0, n_teams - 1
          CALL get_local_l_range(n_l, num_pe, irank*n_team, low, k)
          CALL get_local_l_range(n_l, num_pe, (irank + 1)*n_team - 1, k, high)
-         n_values = INT(n_cols*n_T, int_8)*INT(high - low + 1, int_8)
+         n_values = INT(n_cols, int_8)*n_stored*(high - low + 1)
          CPASSERT(n_values <= INT(HUGE(0), int_8))
          recv_counts(irank + 1) = INT(n_values)
       END DO
       ALLOCATE (received(recv_counts(team + 1)))
       ! sum_scatter takes the send buffer as one column (its serial branch copies only column 1).
-      accumulator_one_column(1:SIZE(accumulator), 1:1) => accumulator
+      accumulator_one_column(1:SIZE(accumulator, KIND=int_8), 1:1) => accumulator
       CALL cross_comm%sum_scatter(accumulator_one_column, received, recv_counts)
       CALL cross_comm%free()
       DEALLOCATE (accumulator)
@@ -387,9 +419,9 @@ CONTAINS
       ALLOCATE (recv_counts(n_team))
       DO irank = 0, n_team - 1
          CALL get_local_l_range(n_l, num_pe, team*n_team + irank, low, high)
-         send_counts(irank + 1) = n_cols*n_T*(high - low + 1)
-         send_displ(irank + 1) = n_cols*n_T*(low - first_rows)
-         recv_counts(irank + 1) = (col_first(irank + 1) - col_first(irank))*n_T*(last_l - first_l + 1)
+         send_counts(irank + 1) = n_cols*n_stored*(high - low + 1)
+         send_displ(irank + 1) = n_cols*n_stored*(low - first_rows)
+         recv_counts(irank + 1) = (col_first(irank + 1) - col_first(irank))*n_stored*(last_l - first_l + 1)
       END DO
       recv_displ(1) = 0
       DO irank = 2, n_team
@@ -401,7 +433,7 @@ CONTAINS
       DO irank = 0, n_team - 1
          k = recv_displ(irank + 1)
          DO il = 1, last_l - first_l + 1
-            DO it = 1, n_T
+            DO it = 1, n_stored
                d_lP_R(il, col_first(irank) + 1:col_first(irank + 1), it) = &
                   gathered(k + 1:k + col_first(irank + 1) - col_first(irank))
                k = k + col_first(irank + 1) - col_first(irank)
@@ -637,7 +669,7 @@ CONTAINS
 !> \param team_rank ...
 !> \param n_team ...
 !> \param col_first Team rank t holds the RI columns col_first(t) + 1, ..., col_first(t + 1).
-!> \param locks ...
+!> \param storage Translation slots, locks and thread-local Gamma sums.
 !> \param accumulator ...
 !> \param send_lock ...
 !> \param n_send ...
@@ -656,7 +688,7 @@ CONTAINS
                                         block_cell, &
                                         amax, grid_points, cell_of_T, &
                                         cell_shift, ri_centers, cutoffs, U_atom, ri_bound, threshold, team_rank, &
-                                        n_team, col_first, locks, accumulator, &
+                                        n_team, col_first, storage, accumulator, &
                                         send_lock, n_send, send_head, send_data, buffer_ref, buffer_P, buffer_sel, &
                                         buffer_w, buffer_out, n_blocks, n_used, n_products)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -672,7 +704,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: ri_centers(:, :, :), cutoffs(:), &
                                                             U_atom(:, :, :), ri_bound(:), threshold
       INTEGER, INTENT(IN)                                :: team_rank, n_team, col_first(0:)
-      INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
+      TYPE(d_lP_storage_type), INTENT(INOUT)             :: storage
       REAL(dp), INTENT(INOUT)                            :: accumulator(:, :)
       INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: send_lock
       INTEGER, INTENT(INOUT)                             :: n_send
@@ -707,7 +739,7 @@ CONTAINS
             IF (irank == team_rank) THEN
                CALL contract_block(pair, images, row_of, c, block_cell, first, last, slice, grid_points, &
                                    cell_of_T, cell_shift, ri_centers, cutoffs, ri_bound, threshold, &
-                                   col_first(team_rank), locks, accumulator, buffer_sel, buffer_w, &
+                                   col_first(team_rank), storage, accumulator, buffer_sel, buffer_w, &
                                    buffer_out, n_used, n_products)
             ELSE
                length = SIZE(slice)
@@ -855,7 +887,7 @@ CONTAINS
 !> \param team_rank ...
 !> \param n_team ...
 !> \param col_first ...
-!> \param locks ...
+!> \param storage Translation slots, locks and thread-local Gamma sums.
 !> \param accumulator ...
 !> \param send_lock ...
 !> \param n_send ...
@@ -875,7 +907,7 @@ CONTAINS
    SUBROUTINE contract_orbit_of_unique_block(bs_env, ctx, ws, group, code, pairs, pair_key, pair_index, images, row_of, &
                                              grid_points, cell_of_T, cell_shift, ri_centers, cutoffs, U_atom, ri_bound, &
                                              ri_envelope, ri_first, atom_position, threshold, team_rank, n_team, col_first, &
-                                             locks, accumulator, send_lock, n_send, send_head, send_data, buffer_unique, &
+                                             storage, accumulator, send_lock, n_send, send_head, send_data, buffer_unique, &
                                              buffer_ref, buffer_P, buffer_sel, buffer_w, buffer_out, n_blocks, n_unique, &
                                              n_used, n_products)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -896,7 +928,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ri_first(:)
       REAL(dp), INTENT(IN)                               :: atom_position(:, :), threshold
       INTEGER, INTENT(IN)                                :: team_rank, n_team, col_first(0:)
-      INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
+      TYPE(d_lP_storage_type), INTENT(INOUT)             :: storage
       REAL(dp), INTENT(INOUT)                            :: accumulator(:, :)
       INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: send_lock
       INTEGER, INTENT(INOUT)                             :: n_send
@@ -977,7 +1009,7 @@ CONTAINS
             CPASSERT(image_unique == code)
             CALL rotate_and_contract_block(bs_env, group, code, op, buffer_unique(1:SIZE(work)), pairs(k), images, row_of, k, &
                                            b(6), b(7:9), amax(kept(i)), grid_points, cell_of_T, cell_shift, ri_centers, &
-                                           cutoffs, U_atom, ri_bound, threshold, team_rank, n_team, col_first, locks, &
+                                           cutoffs, U_atom, ri_bound, threshold, team_rank, n_team, col_first, storage, &
                                            accumulator, send_lock, n_send, send_head, send_data, buffer_ref, buffer_P, &
                                            buffer_sel, buffer_w, buffer_out, n_blocks, n_used, n_products)
          END ASSOCIATE
@@ -1092,7 +1124,7 @@ CONTAINS
 !> \param ri_bound ...
 !> \param threshold ...
 !> \param col_offset Columns of this rank start after col_offset.
-!> \param locks ...
+!> \param storage Translation slots, locks and thread-local Gamma sums.
 !> \param accumulator ...
 !> \param buffer_sel Work buffer of the calling thread.
 !> \param buffer_w Work buffer of the calling thread.
@@ -1102,7 +1134,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE contract_block(pair, images, row_of, c, block_cell, first_col, last_col, integrals, grid_points, &
                              cell_of_T, cell_shift, ri_centers, cutoffs, ri_bound, threshold, &
-                             col_offset, locks, accumulator, buffer_sel, buffer_w, buffer_out, n_used, &
+                             col_offset, storage, accumulator, buffer_sel, buffer_w, buffer_out, n_used, &
                              n_products)
       TYPE(analytic_pair_type), INTENT(IN)               :: pair
       TYPE(ao_image_type), INTENT(IN)                    :: images(:)
@@ -1113,14 +1145,14 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: ri_centers(:, :, :), cutoffs(:), &
                                                             ri_bound(:), threshold
       INTEGER, INTENT(IN)                                :: col_offset
-      INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
+      TYPE(d_lP_storage_type), INTENT(INOUT)             :: storage
       REAL(dp), INTENT(INOUT)                            :: accumulator(:, :)
       REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: buffer_sel(:), buffer_w(:), buffer_out(:)
       INTEGER(int_8), INTENT(INOUT)                      :: n_used, n_products
 
       INTEGER                                            :: ik, il, ir, iseg, it, iv, k, mu, n_a, &
                                                             n_ab, n_cols, n_keep, n_rows, n_sel, &
-                                                            n_valid, nu, row
+                                                            n_valid, nu, row, thread
       INTEGER, ALLOCATABLE                               :: keep(:), row_l(:), rows_a(:), rows_b(:), &
                                                             sel_rows(:), valid_cell(:), &
                                                             valid_seg(:)
@@ -1128,6 +1160,7 @@ CONTAINS
       REAL(dp)                                           :: block_max
       REAL(dp), ALLOCATABLE                              :: pair_max(:)
 
+      thread = omp_get_thread_num()
       n_a = pair%n_a
       n_ab = n_a*pair%n_b
       n_cols = last_col - first_col + 1
@@ -1193,14 +1226,25 @@ CONTAINS
             END IF
             n_products = n_products + INT(n_cols, int_8)*INT(n_sel, int_8)*INT(n_keep, int_8)
             used = .TRUE.
-            row = (it - 1)*(SIZE(accumulator, 1)/SIZE(locks)) + first_col - col_offset - 1
-            CALL omp_set_lock(locks(it))
+            ! Screening above uses the physical T. Only its completed contribution is folded.
+            IF (ALLOCATED(storage%gamma)) THEN
+               DO ir = 1, n_sel
+                  il = row_l(sel_rows(ir))
+                  storage%gamma(first_col - col_offset:last_col - col_offset, il, thread) = &
+                     storage%gamma(first_col - col_offset:last_col - col_offset, il, thread) + &
+                     buffer_out((ir - 1)*n_cols + 1:ir*n_cols)
+               END DO
+            END IF
+            IF (storage%slot(it) < 0) buffer_out(1:n_cols*n_sel) = -buffer_out(1:n_cols*n_sel)
+            it = ABS(storage%slot(it))
+            row = (it - 1)*storage%n_cols + first_col - col_offset - 1
+            CALL omp_set_lock(storage%locks(it))
             DO ir = 1, n_sel
                il = row_l(sel_rows(ir))
                accumulator(row + 1:row + n_cols, il) = accumulator(row + 1:row + n_cols, il) + &
                                                        buffer_out((ir - 1)*n_cols + 1:ir*n_cols)
             END DO
-            CALL omp_unset_lock(locks(it))
+            CALL omp_unset_lock(storage%locks(it))
          END IF
          DEALLOCATE (sel_rows)
       END DO

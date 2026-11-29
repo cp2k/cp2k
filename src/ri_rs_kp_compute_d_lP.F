@@ -23,6 +23,9 @@ MODULE ri_rs_kp_compute_d_lP
                                               compute_d_lP_R_analytic
    USE ri_rs_kp_compute_d_lP_numeric,   ONLY: compute_d_lP_R_numeric,&
                                               compute_d_lP_cutoffs
+   USE ri_rs_utils,                     ONLY: get_local_l_range,&
+                                              make_translation_map,&
+                                              ri_rs_translation_map_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -44,16 +47,22 @@ CONTAINS
 !> \param d_lP_R d_lP(T) indexed by local point l, RI function P and cell T.
 !> \param qpoints Must hold the single point q = 0.
 !> \param charge_lq Q_l at q = 0.
+!> \param mesh_qpoints Optional regular q points. When folded, cells_R_d_lP holds mesh representatives
+!>        and the last d_lP_R block holds the unsigned Gamma sum if it is independent.
 ! **************************************************************************************************
-   SUBROUTINE compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq)
+   SUBROUTINE compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, mesh_qpoints)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: grid_points
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells_R_d_lP(:, :)
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: d_lP_R(:, :, :)
       REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: charge_lq(:, :)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: mesh_qpoints(:, :)
 
+      INTEGER                                            :: first_l, last_l
       LOGICAL                                            :: analytic_d_lP
+      REAL(dp)                                           :: block_mib
+      TYPE(ri_rs_translation_map_type)                   :: map
 
       CALL build_cells_R_for_d_lP_R(bs_env, grid_points, cells_R_d_lP)
       CPASSERT(SIZE(cells_R_d_lP, 2) > 0)
@@ -71,11 +80,26 @@ CONTAINS
          WRITE (bs_env%unit_nr, '(T2,A,T72,A9)') 'RI-RS d_lP computation:', MERGE('ANALYTIC', ' NUMERIC', analytic_d_lP)
          FLUSH (bs_env%unit_nr)
       END IF
-      IF (analytic_d_lP) THEN
-         CALL compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq)
+      IF (PRESENT(mesh_qpoints)) THEN
+         CALL make_translation_map(cells_R_d_lP, map, bs_env%kpoints_scf_desymm%nkp_grid, mesh_qpoints)
       ELSE
-         CALL compute_d_lP_R_numeric(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq)
+         CALL make_translation_map(cells_R_d_lP, map)
       END IF
+      IF (ALLOCATED(map%cells) .AND. bs_env%unit_nr > 0) THEN
+         CALL get_local_l_range(SIZE(grid_points, 2), bs_env%para_env%num_pe, bs_env%para_env%mepos, first_l, last_l)
+         block_mib = REAL(STORAGE_SIZE(0.0_dp)/8, dp)*(last_l - first_l + 1)*bs_env%n_RI/1024.0_dp**2
+         WRITE (bs_env%unit_nr, '(T2,A,I0,A,I0,A,I0)') "RI-RS d_lP translations: ", SIZE(cells_R_d_lP, 2), &
+            " folded into ", SIZE(map%cells, 2), " mesh blocks. Extra Gamma blocks: ", MERGE(1, 0, map%separate_gamma)
+         WRITE (bs_env%unit_nr, '(T2,A,F10.2,A,F10.2)') "d_lP output storage on rank 0 [MiB], explicit / folded: ", &
+            block_mib*SIZE(cells_R_d_lP, 2), " / ", block_mib*map%n_stored
+         FLUSH (bs_env%unit_nr)
+      END IF
+      IF (analytic_d_lP) THEN
+         CALL compute_d_lP_R_analytic(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
+      ELSE
+         CALL compute_d_lP_R_numeric(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, map)
+      END IF
+      IF (ALLOCATED(map%cells)) CALL MOVE_ALLOC(map%cells, cells_R_d_lP)
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, 'After RI-RS d_lP computation')
 
    END SUBROUTINE compute_d_lP_R
