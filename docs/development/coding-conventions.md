@@ -8,7 +8,7 @@ Conventions which are easily testible by reading the source files, are tested in
 ## Stick to the standard
 
 - Code enabled by default should be standard Fortran 2008 [-std=f2008] and C2011 [-std=c11].
-- OpenMP code should follow version 3.X of the standard.
+- OpenMP code should use version 4.5 as its baseline.
 - MPI should should follow version 3 of the standard.
 - Extended functionality should match [POSIX](https://en.wikipedia.org/wiki/POSIX).
 
@@ -190,7 +190,7 @@ in case of CUDA-code.
 - Breaking these rules does not mean that OpenMP-accelerated code does not conform the OpenMP
   standard but may break compiler support because of poorly supported features, especially on the
   Fortran-side.
-- We require developers to adhere to OpenMP standard 3.x.
+- Use OpenMP 4.5 as the baseline. Guard newer features where needed for compiler compatibility.
 - General hints are:
   - Most C-internal and Fortran-internal functions can be safely used in `OMP`-regions.
   - CP2K's `timeset` and `timestop` functions are thread-safe.
@@ -208,7 +208,7 @@ in case of CUDA-code.
   - Use `REDUCTION` instead of implementing them yourself.
   - It is recommended to set the scheduling strategy explicitly (`SCHEDULE`).
   - Use of the `MASKED`-construct is currently discouraged and, if absolutely necessary, need to be
-    guarded against compilation with GCC 11 earlier.
+    guarded against compilation with GCC 11 or earlier.
   - Beware of false sharing and cache locality.
 - In addition, we require for Fortran-code:
   - Simple array operations can be parallelized using the `WORKSHARE` construct instead of expanding
