@@ -99,3 +99,9 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 9.6578739371},
   {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = 2.17236480471e-05}
 ]
+"h2_linrtbse_tda_rpa_gw.inp"                      = [
+  {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 29.6673},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 42.1486},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 54.0277},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 1.3991766902}
+]
