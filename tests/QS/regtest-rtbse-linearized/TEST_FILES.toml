@@ -80,13 +80,13 @@
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 49.5517},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 1.0173055516}
 ]
-"h2_hf_linrtbse_tdhf_abba.inp"                    = [
+"h2_hf_linrtbse_abba_tdhf.inp"                    = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 2e-05, ref = 16.5226},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 8e-06, ref = 28.4728},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 6e-06, ref = 39.8248},
   {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 0.67520017426}
 ]
-"h2_hf_linrtbse_rpa_tda.inp"                      = [
+"h2_hf_linrtbse_tda_rpa.inp"                      = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 7e-06, ref = 29.2279},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 5e-06, ref = 42.3634},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 4e-06, ref = 55.9264},
