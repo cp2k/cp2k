@@ -1033,14 +1033,15 @@ CONTAINS
          END IF
       END IF
 
-      ! without the exchange kernel no grid density is built to reuse, so the RI-RS Hartree rebuilds it every
-      ! RK4 stage, in the use_sex branches of the Hartree kernels; warn once
+      ! without the exchange kernel no grid density is built to reuse, so compute_hartree_ri_rs builds
+      ! φρφ^T for its diagonal at every RK4 stage; warn once
       IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_exchange) THEN
          CALL cp_warn(__LOCATION__, &
-                      "The Hartree kernel on the RI-RS grid rebuilds the full density grid every RK4 stage, "// &
-                      "since without an exchange kernel (DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA, or "// &
-                      "KERNEL%SCREENING NONE) no grid density is built to reuse; this slows the Hartree down "// &
-                      "considerably, and EPS_FILTER_RHO, which acts in the exchange kernel, is not applied")
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE runs the Hartree kernel on the RI-RS grid without an "// &
+                      "exchange kernel (KERNEL RPA, or KERNEL%SCREENING NONE): every RK4 stage then builds the "// &
+                      "full grid density for its diagonal alone, which an exchange kernel would provide from its "// &
+                      "own build, and EPS_FILTER_RHO has no effect. KERNEL_RI AO computes the Hartree kernel "// &
+                      "without the grid")
       END IF
 
       ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (the W of KERNEL%SCREENING)
