@@ -765,7 +765,7 @@ CONTAINS
                       "Writing the linearized RT-BSE restart files took "// &
                       TRIM(ADJUSTL(cp_to_string(times(1), '(F12.2)')))//" s, against "// &
                       TRIM(ADJUSTL(cp_to_string(times(2), '(F12.2)')))//" s of propagation since the previous "// &
-                      "write; raise EACH of DFT%REAL_TIME_PROPAGATION%PRINT%RESTART to write them less often")
+                      "write; raise DFT%REAL_TIME_PROPAGATION%PRINT%RESTART%EACH%MD to write them less often")
          rtbse_env%restart_io_warned = .TRUE.
       END IF
       rtbse_env%restart_prop_walltime = 0.0_dp
@@ -1260,8 +1260,9 @@ CONTAINS
             CALL cp_abort(__LOCATION__, &
                           "A restart set of an earlier run exists ("//TRIM(info_name)//"), and this run "// &
                           "would overwrite it; set DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to "// &
-                          "continue it, choose another GLOBAL%PROJECT or PRINT%RESTART%FILENAME, or remove "// &
-                          "the restart files")
+                          "continue it, choose another GLOBAL%PROJECT_NAME or "// &
+                          "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART%FILENAME, or remove the restart files "// &
+                          TRIM(base)//".info*, "//TRIM(base)//".trace* and "//TRIM(base)//"_SPIN_*")
          ELSE IF (file_exists(info_name)) THEN
             ! a run that writes nothing leaves the old set, which a later RT_RESTART would continue
             ! when its marker reads; a partial tmp or an older binary's .info it would not
@@ -1269,8 +1270,8 @@ CONTAINS
             IF (marker_stat == marker_read) THEN
                CALL cp_warn(__LOCATION__, &
                             "A restart set of an earlier run exists ("//TRIM(info_name)//"); this run writes "// &
-                            "no restart files (PRINT%RESTART is off), so a later RT_RESTART would continue that "// &
-                            "earlier run")
+                            "no restart files (DFT%REAL_TIME_PROPAGATION%PRINT%RESTART is off), so a later "// &
+                            "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART would continue that earlier run")
             END IF
          END IF
          CALL timestop(handle)
@@ -1285,9 +1286,9 @@ CONTAINS
       IF (common_levels < 2) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: DFT%REAL_TIME_PROPAGATION%PRINT%RESTART%COMMON_ITERATION_LEVELS is below 2, "// &
-                       "so the restart files are named with an iteration suffix where they are written and read, "// &
-                       "and without one where this check looks for them; set it to 2 or more (default 3); a run "// &
-                       "written with a lower value cannot be continued")
+                       "so the restart files are named with an iteration suffix where the MD loop writes and "// &
+                       "reads them, and without one where the run looks for them before the SCF; set it to 2 or "// &
+                       "more (default 3); a run written with a lower value cannot be continued")
       END IF
       n_spin = dft_control%nspins
       trace_name = restart_trace_name(base)
@@ -1295,8 +1296,9 @@ CONTAINS
       IF (marker_stat == marker_one_integer) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: "//TRIM(info_name)//" holds one step index and no restart sets: it was "// &
-                       "written by an older CP2K binary or by the full RT-BSE; continue it with the binary and "// &
-                       "the propagation that wrote it, or "//TRIM(restart_start_again(base)))
+                       "written by an earlier CP2K version or by the full RT-BSE; continue it with the CP2K "// &
+                       "version and the DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION setting that "// &
+                       "wrote it, or "//TRIM(restart_start_again(base)))
       END IF
       start_fresh = marker_stat == marker_none .AND. .NOT. file_exists(trace_name)
       ! the one return before the broadcast of the chosen set: every rank goes the source rank's way
@@ -1374,18 +1376,21 @@ CONTAINS
                        "RT_RESTART: RESTART.trace holds fewer records than the restart step needs ("// &
                        TRIM(ADJUSTL(cp_to_string(n_records)))//" for step "// &
                        TRIM(ADJUSTL(cp_to_string(marker%step(1))))// &
-                       "); a run killed while writing its restart files leaves this state: "//restore_set_text// &
+                       "); the trace is older than the marker (put back by hand, or its end lost in a crash): "// &
+                       restore_set_text// &
                        ", or "//TRIM(restart_start_again(base)))
       ELSE IF (restart_set == 0) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: no complete restart set: "//TRIM(fail_name)//" of the newest set (step "// &
                        TRIM(ADJUSTL(cp_to_string(marker%step(1))))//") is missing or differs "// &
-                       "from the size written, and no older set is complete; "//restore_set_text//", or "// &
+                       "from the size "//TRIM(info_name)//" records, and no older set is complete; "// &
+                       restore_set_text//", or "// &
                        TRIM(restart_start_again(base)))
       ELSE IF (restart_set > 1) THEN
          CALL cp_warn(__LOCATION__, &
                       "RT_RESTART: the newest restart set (step "//TRIM(ADJUSTL(cp_to_string(marker%step(1))))// &
-                      ") is incomplete: "//TRIM(fail_name)//" is missing or differs from the size written; "// &
+                      ") is incomplete: "//TRIM(fail_name)//" is missing or differs from the size "// &
+                      TRIM(info_name)//" records; "// &
                       "continuing from the older set of step "// &
                       TRIM(ADJUSTL(cp_to_string(marker%step(restart_set)))))
       END IF
@@ -1521,7 +1526,7 @@ CONTAINS
       IF (marker_stat /= marker_read .OR. rtbse_env%restart_set < 1 .OR. &
           rtbse_env%restart_set > rtbse_env%restart_marker%n_sets) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: "//TRIM(base)//".info changed after the check before the SCF; "// &
+                       "RT_RESTART: "//TRIM(base)//".info changed during this run's SCF and GW; "// &
                        restore_set_text//", or "//TRIM(restart_start_again(base)))
       END IF
       rtbse_env%sim_start = rtbse_env%restart_marker%step(rtbse_env%restart_set)
@@ -1606,7 +1611,12 @@ CONTAINS
       ! 2. Refuse an n_ao or active-window mismatch
       ! check_restart_files_before_scf read this header whole before the SCF
       CPASSERT(ios == 0)
-      IF (hdr%n_ao /= rtbse_env%n_ao) CPABORT("RESTART.trace: n_ao mismatch")
+      IF (hdr%n_ao /= rtbse_env%n_ao) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: RESTART.trace was written for another number of atomic orbitals ("// &
+                       TRIM(ADJUSTL(cp_to_string(hdr%n_ao)))//", this run has "// &
+                       TRIM(ADJUSTL(cp_to_string(rtbse_env%n_ao)))//"); use the basis sets of the run being continued")
+      END IF
       ! a continuation keeps the active window: the active-MO count must match
       IF (hdr%n_basis /= rtbse_env%mo_active) THEN
          CALL cp_abort(__LOCATION__, &
@@ -1632,7 +1642,7 @@ CONTAINS
       ! only a trace changed since then fails here
       IF (ios /= 0 .OR. hdr%n_fields /= 0) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: RESTART.trace changed after the check before the SCF; "//restore_set_text// &
+                       "RT_RESTART: RESTART.trace changed during this run's SCF and GW; "//restore_set_text// &
                        ", or "//TRIM(restart_start_again(base)))
       END IF
 
@@ -1648,7 +1658,8 @@ CONTAINS
          ! a corrupt header can ask for more records than the trace holds, a corrupt record for slot 0
          IF (n < 1 .OR. n > SIZE(rtbse_env%time_trace)) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RT_RESTART: RESTART.trace holds a record index outside the trace; "//restore_set_text// &
+                          "RT_RESTART: RESTART.trace holds a record whose step lies outside this run's steps; "// &
+                          restore_set_text// &
                           ", or "//TRIM(restart_start_again(base)))
          END IF
          rtbse_env%time_trace(n) = t_rec
