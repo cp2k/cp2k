@@ -21,7 +21,7 @@ MODULE skala_model_selection
    USE offload_api,                     ONLY: offload_get_chosen_device,&
                                               offload_get_device_count
    USE skala_gpw_features,              ONLY: skala_execution_target_type,&
-                                              skala_state
+                                              skala_gpw_state_type
    USE string_utilities,                ONLY: uppercase
    USE torch_api,                       ONLY: torch_cuda_device_count,&
                                               torch_cuda_is_available,&
@@ -117,12 +117,9 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       TYPE(section_vals_type), POINTER                   :: native_section
 
-      IF (ASSOCIATED(skala_state)) THEN
-         CALL ensure_section_cache(xc_section)
-         native_section => skala_state%native_section
-      ELSE
-         native_section => find_functional_subsection(xc_section, "SKALA_NATIVE")
-      END IF
+      ! Resolved on demand: caching pointers into the input tree by address was
+      ! unsafe because a released section can be reallocated at the same address.
+      native_section => find_functional_subsection(xc_section, "SKALA_NATIVE")
       IF (.NOT. section_is_active(native_section)) NULLIFY (native_section)
 
    END FUNCTION get_skala_native_section
@@ -136,32 +133,11 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       TYPE(section_vals_type), POINTER                   :: gauxc_section
 
-      IF (ASSOCIATED(skala_state)) THEN
-         CALL ensure_section_cache(xc_section)
-         gauxc_section => skala_state%gauxc_section
-      ELSE
-         gauxc_section => find_functional_subsection(xc_section, "GAUXC")
-      END IF
+      ! Resolved on demand, see get_skala_native_section.
+      gauxc_section => find_functional_subsection(xc_section, "GAUXC")
       IF (.NOT. section_is_active(gauxc_section)) NULLIFY (gauxc_section)
 
    END FUNCTION get_gauxc_section
-
-! **************************************************************************************************
-!> \brief Populate the cached SKALA section pointers once per distinct XC section.
-!> \param xc_section ...
-! **************************************************************************************************
-   SUBROUTINE ensure_section_cache(xc_section)
-      TYPE(section_vals_type), POINTER                   :: xc_section
-
-      IF (.NOT. ASSOCIATED(skala_state)) RETURN
-      IF (skala_state%sections_resolved) THEN
-         IF (ASSOCIATED(skala_state%resolved_xc_section, xc_section)) RETURN
-      END IF
-      skala_state%resolved_xc_section => xc_section
-      skala_state%native_section => find_functional_subsection(xc_section, "SKALA_NATIVE")
-      skala_state%gauxc_section => find_functional_subsection(xc_section, "GAUXC")
-      skala_state%sections_resolved = .TRUE.
-   END SUBROUTINE ensure_section_cache
 
 ! **************************************************************************************************
 !> \brief Return true if an active GAUXC or SKALA_NATIVE subsection is present.
@@ -312,12 +288,15 @@ CONTAINS
 !> \param backend_has_gpu whether this backend was built with CUDA support
 !> \param backend_name backend name for diagnostics
 !> \param exec_target the resolved execution target
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE resolve_skala_execution_target(gpu_mode, backend_has_gpu, backend_name, exec_target)
+   SUBROUTINE resolve_skala_execution_target(gpu_mode, backend_has_gpu, backend_name, exec_target, &
+                                             skala_state)
       INTEGER, INTENT(IN)                                :: gpu_mode
       LOGICAL, INTENT(IN)                                :: backend_has_gpu
       CHARACTER(len=*), INTENT(IN)                       :: backend_name
       TYPE(skala_execution_target_type), INTENT(OUT)     :: exec_target
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CHARACTER(len=256)                                 :: msg
 

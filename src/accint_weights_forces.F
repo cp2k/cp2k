@@ -54,7 +54,6 @@ MODULE accint_weights_forces
                                               rs_grid_zero,&
                                               transfer_pw2rs,&
                                               transfer_rs2pw
-   USE skala_env_types,                 ONLY: skala_env_activate
    USE skala_gpw_functional,            ONLY: native_skala_gapw_atom_composite_requested,&
                                               native_skala_gapw_composite_reference,&
                                               native_skala_uses_atom_composite_grid,&
@@ -629,7 +628,6 @@ CONTAINS
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho0_atom_set, rho1_atom_set
 
       CALL timeset(routineN, handle)
-      CALL skala_env_activate(qs_env%skala)
 
       CPASSERT(ASSOCIATED(rho_struct))
       IF (order > 0) THEN
@@ -713,7 +711,7 @@ CONTAINS
          CASE (0)
             IF (native_skala_grid) THEN
                CALL skala_gpw_weight_derivative(exc, rho_r, rho_g, tau_r, xc_section, weights, &
-                                                xc_pw_pool, particle_set, cell)
+                                                xc_pw_pool, particle_set, cell, skala_state=qs_env%skala)
             ELSE
                CALL xc_exc_pw_create(rho_r_xc, rho_g_xc, tau_r_xc, xc_section, weights, xc_pw_pool, exc)
             END IF

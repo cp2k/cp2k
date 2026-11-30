@@ -57,8 +57,7 @@ MODULE qs_vxc
                                               qs_ks_env_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
-   USE skala_env_types,                 ONLY: skala_env_activate,&
-                                              skala_gpw_state_type
+   USE skala_env_types,                 ONLY: skala_gpw_state_type
    USE skala_gpw_functional,            ONLY: native_skala_gapw_composite_direct_ao,&
                                               native_skala_gapw_composite_reference,&
                                               skala_gpw_eval
@@ -212,7 +211,6 @@ CONTAINS
                       rho_nlcc=rho_nlcc, &
                       rho_nlcc_g=rho_nlcc_g, &
                       skala=skala_env_state)
-      IF (ASSOCIATED(skala_env_state)) CALL skala_env_activate(skala_env_state)
       rho_nlcc_use => rho_nlcc
       rho_nlcc_g_use => rho_nlcc_g
       weights_use => weights
@@ -649,7 +647,8 @@ CONTAINS
                                 weights=weights_use, pw_pool=xc_pw_pool, &
                                 particle_set=particle_set, cell=cell, &
                                 compute_virial=compute_virial, virial_xc=virial%pv_xc, &
-                                just_energy=my_just_energy, atom_force=native_skala_atom_force)
+                                just_energy=my_just_energy, atom_force=native_skala_atom_force, &
+                                skala_state=skala_env_state)
          ELSE IF (my_just_energy) THEN
             exc = xc_exc_calc(rho_r=rho_r, tau=tau, &
                               rho_g=rho_g, xc_section=xc_section, &
@@ -736,7 +735,7 @@ CONTAINS
             CALL diagnose_gapw_composite_direction( &
                rho_r, rho_g, tau, rho_smooth_model_r, rho_smooth_model_g, &
                tau_smooth_model_r, my_vxc_rho, my_vxc_tau, xc_section, weights_use, &
-               diagnostics_pw_pool, particle_set, cell, para_env)
+               diagnostics_pw_pool, particle_set, cell, para_env, skala_state=skala_env_state)
             DO ispin = 1, mspin
                CALL diagnostics_pw_pool%give_back_pw(rho_smooth_model_g(ispin))
                CALL diagnostics_pw_pool%give_back_pw(rho_smooth_model_r(ispin))
@@ -1066,10 +1065,11 @@ CONTAINS
 !> \param particle_set ...
 !> \param cell ...
 !> \param para_env ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE diagnose_gapw_composite_direction( &
       rho_combined_r, rho_combined_g, tau_combined, rho_smooth_r, rho_smooth_g, tau_smooth, &
-      vxc_rho, vxc_tau, xc_section, weights, pw_pool, particle_set, cell, para_env)
+      vxc_rho, vxc_tau, xc_section, weights, pw_pool, particle_set, cell, para_env, skala_state)
 
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_combined_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_combined_g
@@ -1082,6 +1082,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       REAL(KIND=dp), DIMENSION(3), PARAMETER :: fd_steps = [1.0E-2_dp, 3.0E-3_dp, 1.0E-3_dp]
 
@@ -1153,7 +1154,7 @@ CONTAINS
             vxc_rho=vxc_dummy_rho, vxc_tau=vxc_dummy_tau, exc=exc_plus, rho_r=rho_test_r, &
             rho_g=rho_test_g, tau=tau_test, xc_section=xc_section, weights=weights, pw_pool=pw_pool, &
             particle_set=particle_set, cell=cell, compute_virial=.FALSE., virial_xc=virial_dummy, &
-            just_energy=.TRUE.)
+            just_energy=.TRUE., skala_state=skala_state)
          CPASSERT(.NOT. ASSOCIATED(vxc_dummy_rho))
          CPASSERT(.NOT. ASSOCIATED(vxc_dummy_tau))
 
@@ -1172,7 +1173,7 @@ CONTAINS
             vxc_rho=vxc_dummy_rho, vxc_tau=vxc_dummy_tau, exc=exc_minus, rho_r=rho_test_r, &
             rho_g=rho_test_g, tau=tau_test, xc_section=xc_section, weights=weights, pw_pool=pw_pool, &
             particle_set=particle_set, cell=cell, compute_virial=.FALSE., virial_xc=virial_dummy, &
-            just_energy=.TRUE.)
+            just_energy=.TRUE., skala_state=skala_state)
          CPASSERT(.NOT. ASSOCIATED(vxc_dummy_rho))
          CPASSERT(.NOT. ASSOCIATED(vxc_dummy_tau))
 

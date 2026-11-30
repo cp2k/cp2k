@@ -22,7 +22,7 @@ MODULE skala_gpw_features
         atom_chunk_layout_cache_type, route_exchange_plan_type, skala_atom_ws_type, &
         skala_execution_target_type, skala_gapw_atom_cuda_tensor_cache_type, &
         skala_gpw_feature_type, skala_gpw_layout_cache_type, skala_gpw_scratch_type, &
-        skala_gpw_state_type, skala_grad_scratch_type, skala_model_context_type, skala_state, &
+        skala_gpw_state_type, skala_grad_scratch_type, skala_model_context_type, &
         skala_weight_grad_cache_type
    USE skala_feature_keys,              ONLY: &
         skala_key_atomic_grid_size_bound_shape, skala_key_atomic_grid_sizes, &
@@ -57,7 +57,7 @@ MODULE skala_gpw_features
                                            10.0_dp*smooth_partition_eps
 
    PUBLIC :: skala_gpw_atom_subchunk_count, skala_gpw_atom_subchunk_layout, &
-             skala_state, skala_gpw_state_type, skala_execution_target_type, &
+             skala_gpw_state_type, skala_execution_target_type, &
              skala_gpw_layout_cache_type, skala_gpw_feature_type, skala_gpw_scratch_type, &
              skala_gapw_atom_cuda_tensor_cache_type, skala_atom_ws_type, &
              skala_model_context_type, atom_chunk_layout_cache_type, &
@@ -102,11 +102,12 @@ CONTAINS
 !> \param atom_partition ...
 !> \param cuda_device selected Torch device (-1 for CPU, >=0 for CUDA)
 !> \param owned_dynamic upload routed dynamics into bundle-owned tensors (response directions only)
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_feature_build(features, rho_set, rho_r, particle_set, cell, &
                                       requires_grad, weights, requires_coordinate_grad, &
                                       requires_stress_grad, use_atom_chunks, requires_weight_grad, &
-                                      compute_diagnostics, atom_partition, cuda_device, owned_dynamic)
+                                      compute_diagnostics, atom_partition, cuda_device, owned_dynamic, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: rho_r
@@ -119,6 +120,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: atom_partition
       INTEGER, INTENT(IN)                                :: cuda_device
       LOGICAL, INTENT(IN), OPTIONAL                      :: owned_dynamic
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER :: handle, i, ipt, ispin, j, k, local_row, my_atom_partition, &
          ndynamic_local_per_point, nflat, nflat_local, nspins, phase_handle, real_base, row
@@ -185,7 +187,7 @@ CONTAINS
                                needs_local_static=my_use_atom_chunks .AND. &
                                (my_requires_coordinate_grad .OR. my_requires_stress_grad .OR. &
                                 my_requires_weight_grad), &
-                               cuda_device=cuda_device)
+                               cuda_device=cuda_device, skala_state=skala_state)
       CALL timestop(phase_handle)
       nflat = skala_state%layout%nflat
       collapse_spin_dynamics = nspins == 1 .AND. my_use_atom_chunks
@@ -254,13 +256,13 @@ CONTAINS
                               my_requires_stress_grad .OR. &
                               (my_atom_partition == skala_gpw_atom_partition_smooth .AND. &
                                (my_requires_coordinate_grad .OR. my_requires_stress_grad .OR. &
-                                my_requires_weight_grad)))
+                                my_requires_weight_grad)), skala_state=skala_state)
       CALL timestop(phase_handle)
 
       IF (my_use_atom_chunks) THEN
          CALL timeset("skala_gpw_route_dyn", phase_handle)
          CALL route_atom_chunk_dynamics(features, local_dynamic, pw_grid%para%group, &
-                                        collapse_spin_dynamics)
+                                        collapse_spin_dynamics, skala_state=skala_state)
          features%uses_atom_chunks = .TRUE.
          CALL timestop(phase_handle)
       ELSE
@@ -367,7 +369,7 @@ CONTAINS
                                   requires_weight_grad= &
                                   (my_atom_partition == skala_gpw_atom_partition_smooth .AND. &
                                    (my_requires_coordinate_grad .OR. my_requires_stress_grad .OR. &
-                                    my_requires_weight_grad)))
+                                    my_requires_weight_grad)), skala_state=skala_state)
       ELSE
          ! This rank participates in atom-chunk communication but owns no model input rows.
          features%owns_coordinate_tensor = .FALSE.
@@ -395,9 +397,10 @@ CONTAINS
 !> \param needs_full_static_tensors ...
 !> \param needs_local_static ...
 !> \param cuda_device ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE ensure_layout_cache(pw_grid, particle_set, cell, weights, atom_partition, &
-                                  needs_full_static_tensors, needs_local_static, cuda_device)
+                                  needs_full_static_tensors, needs_local_static, cuda_device, skala_state)
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
@@ -406,6 +409,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: needs_full_static_tensors, &
                                                             needs_local_static
       INTEGER, INTENT(IN)                                :: cuda_device
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: my_atom_partition, phase_handle
       LOGICAL                                            :: cache_matches
@@ -435,14 +439,14 @@ CONTAINS
       IF (PRESENT(weights)) THEN
          CALL timeset("skala_gpw_layout_match", phase_handle)
          cache_matches = layout_cache_matches(pw_grid, particle_set, cell, weights, &
-                                              my_atom_partition, cuda_device, needs_local_static)
+                                              my_atom_partition, cuda_device, needs_local_static, skala_state=skala_state)
          CALL timestop(phase_handle)
       ELSE
          CALL timeset("skala_gpw_layout_match", phase_handle)
          cache_matches = layout_cache_matches(pw_grid, particle_set, cell, &
                                               atom_partition=my_atom_partition, &
                                               cuda_device=cuda_device, &
-                                              needs_local_static=needs_local_static)
+                                              needs_local_static=needs_local_static, skala_state=skala_state)
          CALL timestop(phase_handle)
       END IF
 
@@ -458,13 +462,13 @@ CONTAINS
       CALL timeset("skala_gpw_layout_rebuild", phase_handle)
       IF (PRESENT(weights)) THEN
          CALL rebuild_layout_cache(pw_grid, particle_set, cell, weights, my_atom_partition, &
-                                   needs_full_static_tensors, needs_local_static, cuda_device)
+                                   needs_full_static_tensors, needs_local_static, cuda_device, skala_state=skala_state)
       ELSE
          CALL rebuild_layout_cache(pw_grid, particle_set, cell, &
                                    atom_partition=my_atom_partition, &
                                    needs_full_static_tensors=needs_full_static_tensors, &
                                    needs_local_static=needs_local_static, &
-                                   cuda_device=cuda_device)
+                                   cuda_device=cuda_device, skala_state=skala_state)
       END IF
       CALL timestop(phase_handle)
 
@@ -510,10 +514,11 @@ CONTAINS
 !> \param atom_partition ...
 !> \param cuda_device ...
 !> \param needs_local_static ...
+!> \param skala_state ...
 !> \return ...
 ! **************************************************************************************************
    FUNCTION layout_cache_matches(pw_grid, particle_set, cell, weights, atom_partition, &
-                                 cuda_device, needs_local_static) RESULT(matches)
+                                 cuda_device, needs_local_static, skala_state) RESULT(matches)
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
@@ -521,12 +526,13 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: atom_partition
       INTEGER, INTENT(IN)                                :: cuda_device
       LOGICAL, INTENT(IN), OPTIONAL                      :: needs_local_static
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: matches
 
       INTEGER                                            :: hit
 
       hit = MERGE(1, 0, layout_cache_matches_local(pw_grid, particle_set, cell, weights, &
-                                                   atom_partition, cuda_device, needs_local_static))
+                                                   atom_partition, cuda_device, needs_local_static, skala_state=skala_state))
       CALL pw_grid%para%group%min(hit)
       matches = (hit == 1)
 
@@ -541,10 +547,11 @@ CONTAINS
 !> \param atom_partition ...
 !> \param cuda_device ...
 !> \param needs_local_static ...
+!> \param skala_state ...
 !> \return ...
 ! **************************************************************************************************
    FUNCTION layout_cache_matches_local(pw_grid, particle_set, cell, weights, atom_partition, &
-                                       cuda_device, needs_local_static) RESULT(matches)
+                                       cuda_device, needs_local_static, skala_state) RESULT(matches)
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
@@ -552,6 +559,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: atom_partition
       INTEGER, INTENT(IN)                                :: cuda_device
       LOGICAL, INTENT(IN), OPTIONAL                      :: needs_local_static
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: matches
 
       INTEGER                                            :: iatom, my_atom_partition
@@ -583,9 +591,9 @@ CONTAINS
       END DO
 
       IF (PRESENT(weights)) THEN
-         weights_match = layout_weights_match(weights)
+         weights_match = layout_weights_match(weights, skala_state=skala_state)
       ELSE
-         weights_match = layout_weights_match()
+         weights_match = layout_weights_match(skala_state=skala_state)
       END IF
       IF (.NOT. weights_match) RETURN
 
@@ -596,10 +604,12 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Check whether current optional integration weights match the cached static tensors.
 !> \param weights ...
+!> \param skala_state ...
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION layout_weights_match(weights) RESULT(matches)
+   FUNCTION layout_weights_match(weights, skala_state) RESULT(matches)
       TYPE(pw_r3d_rs_type), OPTIONAL, POINTER            :: weights
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: matches
 
       LOGICAL                                            :: has_weights
@@ -636,9 +646,10 @@ CONTAINS
 !> \param needs_full_static_tensors ...
 !> \param needs_local_static ...
 !> \param cuda_device ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE rebuild_layout_cache(pw_grid, particle_set, cell, weights, atom_partition, &
-                                   needs_full_static_tensors, needs_local_static, cuda_device)
+                                   needs_full_static_tensors, needs_local_static, cuda_device, skala_state)
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
@@ -647,6 +658,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: needs_full_static_tensors, &
                                                             needs_local_static
       INTEGER, INTENT(IN)                                :: cuda_device
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER :: chunk_row, dest, dest_base, dist_pos, feature_local, feature_slot, i, iatom, ipt, &
          j, jatom, k, local_feature, local_row, max_grid_size, max_local_features, &
@@ -1251,9 +1263,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Ensure the chunk static Torch tensors expose the requested differentiability.
 !> \param grad_mode ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_chunk_static_tensor_grad(grad_mode)
+   SUBROUTINE ensure_chunk_static_tensor_grad(grad_mode, skala_state)
       INTEGER, INTENT(IN)                                :: grad_mode
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CPASSERT(skala_state%layout%chunk_static_tensors_active)
       CALL torch_tensor_set_requires_grad(skala_state%layout%chunk_grid_coords_t, grad_mode >= 2)
@@ -1271,10 +1285,12 @@ CONTAINS
 !> \param coords_grad ...
 !> \param weights_grad ...
 !> \param atomic_grid_weights_grad ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_full_static_tensor_grad(coords_grad, weights_grad, atomic_grid_weights_grad)
+   SUBROUTINE ensure_full_static_tensor_grad(coords_grad, weights_grad, atomic_grid_weights_grad, skala_state)
       LOGICAL, INTENT(IN)                                :: coords_grad, weights_grad, &
                                                             atomic_grid_weights_grad
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CPASSERT(skala_state%layout%static_tensors_active)
       CALL torch_tensor_set_requires_grad(skala_state%layout%grid_coords_t, coords_grad)
@@ -1289,20 +1305,22 @@ CONTAINS
 !> \param use_atom_chunk_routing ...
 !> \param needs_coordinate_array ...
 !> \param needs_grid_coordinate_array ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE copy_cached_layout(features, use_atom_chunk_routing, needs_coordinate_array, &
-                                 needs_grid_coordinate_array)
+                                 needs_grid_coordinate_array, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       LOGICAL, INTENT(IN)                                :: use_atom_chunk_routing, &
                                                             needs_coordinate_array, &
                                                             needs_grid_coordinate_array
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CPASSERT(skala_state%layout%active)
 
       IF (use_atom_chunk_routing) THEN
-         CALL copy_routing_layout(features, needs_coordinate_array)
+         CALL copy_routing_layout(features, needs_coordinate_array, skala_state=skala_state)
       ELSE
-         CALL copy_full_layout(features, needs_grid_coordinate_array)
+         CALL copy_full_layout(features, needs_grid_coordinate_array, skala_state=skala_state)
       END IF
 
       features%nflat = skala_state%layout%nflat
@@ -1323,12 +1341,14 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Attach the cached atom-chunk routing metadata and layout to a feature bundle.
 !> \param features ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE skala_gpw_feature_copy_routing(features)
+   SUBROUTINE skala_gpw_feature_copy_routing(features, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CALL copy_cached_layout(features, use_atom_chunk_routing=.TRUE., &
-                              needs_coordinate_array=.FALSE., needs_grid_coordinate_array=.FALSE.)
+                              needs_coordinate_array=.FALSE., needs_grid_coordinate_array=.FALSE., skala_state=skala_state)
 
    END SUBROUTINE skala_gpw_feature_copy_routing
 
@@ -1336,10 +1356,12 @@ CONTAINS
 !> \brief Copy the full (non-routing) cached layout into a feature bundle.
 !> \param features ...
 !> \param needs_grid_coordinate_array ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE copy_full_layout(features, needs_grid_coordinate_array)
+   SUBROUTINE copy_full_layout(features, needs_grid_coordinate_array, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       LOGICAL, INTENT(IN)                                :: needs_grid_coordinate_array
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       features%grid_weights => skala_state%layout%grid_weights
       features%local_feature_offsets => skala_state%layout%local_feature_offsets
@@ -1358,10 +1380,12 @@ CONTAINS
 !> \brief Copy the per-rank routing layout into a feature bundle.
 !> \param features ...
 !> \param needs_coordinate_array ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE copy_routing_layout(features, needs_coordinate_array)
+   SUBROUTINE copy_routing_layout(features, needs_coordinate_array, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       LOGICAL, INTENT(IN)                                :: needs_coordinate_array
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: feature_pos
 
@@ -1747,10 +1771,12 @@ CONTAINS
 !> \param local_dynamic ...
 !> \param group ...
 !> \param collapse_spin_dynamics ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE route_atom_chunk_dynamics(features, local_dynamic, group, collapse_spin_dynamics)
+   SUBROUTINE route_atom_chunk_dynamics(features, local_dynamic, group, collapse_spin_dynamics, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: local_dynamic
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(IN)                                :: collapse_spin_dynamics
@@ -2233,10 +2259,12 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Return how many atom-contiguous subchunks the cached rank chunk needs.
 !> \param max_rows ...
+!> \param skala_state ...
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION skala_gpw_atom_subchunk_count(max_rows) RESULT(nsubchunks)
+   FUNCTION skala_gpw_atom_subchunk_count(max_rows, skala_state) RESULT(nsubchunks)
       INTEGER, INTENT(IN)                                :: max_rows
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       INTEGER                                            :: nsubchunks
 
       INTEGER                                            :: atom_rows, iatom, rows
@@ -2320,18 +2348,20 @@ CONTAINS
 !> \param atom_count ...
 !> \param row_begin ...
 !> \param row_count ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_atom_subchunk_layout(max_rows, atom_begin, atom_count, row_begin, &
-                                             row_count)
+                                             row_count, skala_state)
       INTEGER, INTENT(IN)                                :: max_rows
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: atom_begin, atom_count, row_begin, &
                                                             row_count
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: atom_rows, iatom, nsubchunks, rows, &
                                                             subchunk
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: padded_rows
 
-      nsubchunks = skala_gpw_atom_subchunk_count(max_rows)
+      nsubchunks = skala_gpw_atom_subchunk_count(max_rows, skala_state=skala_state)
       ALLOCATE (atom_begin(nsubchunks), atom_count(nsubchunks), row_begin(nsubchunks), &
                 row_count(nsubchunks))
       IF (nsubchunks == 0) RETURN
@@ -2432,13 +2462,15 @@ CONTAINS
 !> \param atom_count ...
 !> \param row_begin ...
 !> \param row_count ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_feature_build_atom_subchunk_bounds(parent, features, atom_begin, &
-                                                           atom_count, row_begin, row_count)
+                                                           atom_count, row_begin, row_count, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: parent
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       INTEGER, INTENT(IN)                                :: atom_begin, atom_count, row_begin, &
                                                             row_count
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: atom_end, max_grid_size
 
@@ -2459,7 +2491,7 @@ CONTAINS
       END IF
 
       CALL add_subchunk_feature_tensors(parent, features, atom_begin, atom_count, row_begin, &
-                                        row_count)
+                                        row_count, skala_state=skala_state)
       features%active = .TRUE.
 
    END SUBROUTINE skala_gpw_feature_build_atom_subchunk_bounds
@@ -2472,13 +2504,15 @@ CONTAINS
 !> \param atom_count ...
 !> \param row_begin ...
 !> \param row_count ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE add_subchunk_feature_tensors(parent, features, atom_begin, atom_count, row_begin, &
-                                           row_count)
+                                           row_count, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: parent
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       INTEGER, INTENT(IN)                                :: atom_begin, atom_count, row_begin, &
                                                             row_count
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CPASSERT(skala_state%layout%chunk_static_tensors_active)
       CPASSERT(parent%active)
@@ -2594,13 +2628,15 @@ CONTAINS
 !> \param requires_stress_grad ...
 !> \param use_atom_chunks ...
 !> \param requires_weight_grad ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE add_feature_tensors(features, requires_grad, requires_coordinate_grad, &
-                                  requires_stress_grad, use_atom_chunks, requires_weight_grad)
+                                  requires_stress_grad, use_atom_chunks, requires_weight_grad, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       LOGICAL, INTENT(IN)                                :: requires_grad, requires_coordinate_grad, &
                                                             requires_stress_grad, use_atom_chunks
       LOGICAL, INTENT(IN), OPTIONAL                      :: requires_weight_grad
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: grad_mode
       LOGICAL                                            :: dynamic_reallocated, &
@@ -2623,7 +2659,7 @@ CONTAINS
          ELSE
             grad_mode = 0
          END IF
-         CALL ensure_chunk_static_tensor_grad(grad_mode)
+         CALL ensure_chunk_static_tensor_grad(grad_mode, skala_state=skala_state)
          CPASSERT(skala_state%layout%chunk_static_tensors_active)
          features%grid_coords_t = skala_state%layout%chunk_grid_coords_t
          features%grid_weights_t = skala_state%layout%chunk_grid_weights_t
@@ -2740,7 +2776,7 @@ CONTAINS
             CALL ensure_full_static_tensor_grad( &
                coords_grad=requires_stress_grad, &
                weights_grad=(requires_stress_grad .OR. my_requires_weight_grad), &
-               atomic_grid_weights_grad=(requires_stress_grad .OR. my_requires_weight_grad))
+               atomic_grid_weights_grad=(requires_stress_grad .OR. my_requires_weight_grad), skala_state=skala_state)
             IF (requires_stress_grad .OR. my_requires_weight_grad) THEN
                IF (.NOT. skala_state%layout%grad_inputs_active) THEN
                   CALL torch_dict_clone(skala_state%layout%static_inputs, skala_state%layout%grad_inputs)
@@ -2766,7 +2802,7 @@ CONTAINS
             CALL torch_dict_set(features%inputs, skala_key_grad, features%grad_t)
             CALL torch_dict_set(features%inputs, skala_key_kin, features%kin_t)
          ELSE
-            CALL ensure_full_static_tensor_grad(.FALSE., .FALSE., .FALSE.)
+            CALL ensure_full_static_tensor_grad(.FALSE., .FALSE., .FALSE., skala_state=skala_state)
             IF (.NOT. skala_state%layout%inputs_active) THEN
                CALL torch_dict_clone(skala_state%layout%static_inputs, skala_state%layout%inputs)
                CALL torch_dict_insert(skala_state%layout%inputs, skala_key_density, &

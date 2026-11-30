@@ -137,13 +137,11 @@ MODULE f77_interface
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_env_create,&
                                               qs_environment_type
-   USE qs_vxc_atom,                     ONLY: release_native_skala_caches
    USE r12_fundamentals,                ONLY: r12_fundamentals_cleanup
    USE reference_manager,               ONLY: remove_all_references
    USE sirius_interface,                ONLY: cp_sirius_finalize,&
                                               cp_sirius_init,&
                                               cp_sirius_is_initialized
-   USE skala_gpw_functional,            ONLY: skala_gpw_release_caches
    USE string_table,                    ONLY: string_table_allocate,&
                                               string_table_deallocate
    USE timings,                         ONLY: add_timer_env,&
@@ -384,8 +382,6 @@ CONTAINS
          ! Release the cached LibXC workers, because their device buffers are
          ! owned by the offload memory pool which is cleared below
          CALL libxc_release_workers()
-         CALL skala_gpw_release_caches()
-         CALL release_native_skala_caches()
 
          ! Finalize libraries (Offload)
          CALL dbt_library_finalize()

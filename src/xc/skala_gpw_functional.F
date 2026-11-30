@@ -33,7 +33,8 @@ MODULE skala_gpw_functional
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
    USE qs_grid_atom,                    ONLY: grid_atom_type
-   USE skala_env_types,                 ONLY: route_exchange_plan_type
+   USE skala_env_types,                 ONLY: route_exchange_plan_type,&
+                                              skala_env_live_count
    USE skala_feature_keys,              ONLY: &
         skala_key_atomic_grid_size_bound_shape, skala_key_atomic_grid_sizes, &
         skala_key_atomic_grid_weights, skala_key_coarse_0_atomic_coords, skala_key_density, &
@@ -45,7 +46,7 @@ MODULE skala_gpw_functional
         skala_gpw_feature_build_atom_subchunk_bounds, skala_gpw_feature_copy_routing, &
         skala_gpw_feature_release, skala_gpw_feature_type, skala_gpw_features_release_cache, &
         skala_gpw_state_type, skala_model_context_type, skala_response_reference_invalidate, &
-        skala_response_reference_invalidate_subchunks, skala_state, skala_weight_grad_cache_type, &
+        skala_response_reference_invalidate_subchunks, skala_weight_grad_cache_type, &
         smooth_partition_atomic_weight_scale_derivative, smooth_partition_derivative_action, &
         smooth_partition_weights, sort_chunks_by_padded_rows
    USE skala_model_selection,           ONLY: get_gauxc_section,&
@@ -117,8 +118,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Align the Torch CPU intra-op thread count with CP2K's per-process OpenMP budget.
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_skala_torch_threads()
+   SUBROUTINE ensure_skala_torch_threads(skala_state)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+
       INTEGER                                            :: iw, omp_threads, torch_threads
 
       IF (ASSOCIATED(skala_state)) THEN
@@ -389,10 +393,11 @@ CONTAINS
 !> \param virial_xc ...
 !> \param just_energy ...
 !> \param atom_force ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_eval(vxc_rho, vxc_tau, exc, rho_r, rho_g, tau, xc_section, &
                              weights, pw_pool, particle_set, cell, compute_virial, virial_xc, &
-                             just_energy, atom_force)
+                             just_energy, atom_force, skala_state)
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: vxc_rho, vxc_tau
       REAL(KIND=dp), INTENT(OUT)                         :: exc
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
@@ -408,6 +413,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: just_energy
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL                                        :: atom_force
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER :: i, ipt, ispin, iw, j, k, native_grid_atom_chunk_max_rows, &
          native_grid_atom_partition, native_grid_atom_subchunks, nspins, phase_handle, &
@@ -471,7 +477,7 @@ CONTAINS
       nspins = SIZE(rho_r)
       lsd = (nspins /= 1)
       CALL ensure_model_context(xc_section, rho_r(1)%pw_grid%para%group, &
-                                cuda_device=selected_cuda_device)
+                                cuda_device=selected_cuda_device, skala_state=skala_state)
       CALL read_skala_native_controls(xc_section, native_grid_atom_chunks, &
                                       native_grid_atom_chunk_max_rows, native_grid_atom_partition)
       native_section => get_skala_native_section(xc_section)
@@ -513,8 +519,8 @@ CONTAINS
                                    use_atom_chunks=native_grid_atom_chunks, &
                                    compute_diagnostics=native_grid_diagnostics, &
                                    atom_partition=native_grid_atom_partition, &
-                                   cuda_device=selected_cuda_device)
-      CALL ensure_grad_scratch(features%nflat_local)
+                                   cuda_device=selected_cuda_device, skala_state=skala_state)
+      CALL ensure_grad_scratch(features%nflat_local, skala_state=skala_state)
       density_grad => skala_state%grad_scratch%density_grad
       grad_grad => skala_state%grad_scratch%grad_grad
       kin_grad => skala_state%grad_scratch%kin_grad
@@ -541,7 +547,7 @@ CONTAINS
       END IF
       native_grid_atom_subchunks = 1
       IF (features%uses_atom_chunks .AND. native_grid_atom_chunk_max_rows > 0) THEN
-         native_grid_atom_subchunks = skala_gpw_atom_subchunk_count(native_grid_atom_chunk_max_rows)
+         native_grid_atom_subchunks = skala_gpw_atom_subchunk_count(native_grid_atom_chunk_max_rows, skala_state=skala_state)
          CALL rho_r(1)%pw_grid%para%group%max(native_grid_atom_subchunks)
       END IF
       use_atom_subchunks = features%uses_atom_chunks .AND. native_grid_atom_subchunks > 1
@@ -552,7 +558,7 @@ CONTAINS
                                       native_grid_atom_chunk_max_rows, &
                                       compute_grads=(.NOT. my_just_energy), exc=exc, &
                                       density_grad=density_grad, grad_grad=grad_grad, &
-                                      kin_grad=kin_grad, collapse_spin_grads=(nspins == 1))
+                                      kin_grad=kin_grad, collapse_spin_grads=(nspins == 1), skala_state=skala_state)
       ELSE IF (has_atom_chunk_work) THEN
          CALL skala_torch_model_get_exc(skala_state%model, features%inputs, &
                                         features%grid_weights_t, exc_tensor, exc)
@@ -570,7 +576,7 @@ CONTAINS
             CALL timeset("skala_gpw_grad_fetch", phase_handle)
             IF (features%uses_atom_chunks) THEN
                CALL fetch_and_gather_atom_chunk_grads(features, rho_r(1)%pw_grid%para%group, &
-                                                      density_grad, grad_grad, kin_grad)
+                                                      density_grad, grad_grad, kin_grad, skala_state=skala_state)
             ELSE
                CALL fetch_local_feature_grads(features, density_grad, grad_grad, kin_grad)
             END IF
@@ -583,7 +589,7 @@ CONTAINS
                local_grid_coord_grad=grid_coord_grad_g, &
                local_grid_weight_grad=grid_weight_grad_g, &
                local_atomic_grid_weight_grad=atomic_grid_weight_grad_g, &
-               atom_coord_grad=atom_coord_grad_g, need_virial=compute_virial)
+               atom_coord_grad=atom_coord_grad_g, need_virial=compute_virial, skala_state=skala_state)
             grid_coord_grad_p => grid_coord_grad_g
             grid_weight_grad_p => grid_weight_grad_g
             atomic_grid_weight_grad_p => atomic_grid_weight_grad_g
@@ -646,7 +652,7 @@ CONTAINS
          IF (features%atom_partition == skala_gpw_atom_partition_smooth .AND. &
              (needs_atom_force .OR. compute_virial) .AND. ASSOCIATED(grid_weight_grad_p)) THEN
             CALL store_weight_grad_cache(grid_weight_grad_p, features, particle_set, cell, &
-                                         rho_r, tau, weights)
+                                         rho_r, tau, weights, skala_state=skala_state)
          END IF
          IF (compute_virial) THEN
             IF (native_grid_diagnostics) virial_before = virial_xc
@@ -794,9 +800,10 @@ CONTAINS
 !> \param pw_pool ...
 !> \param particle_set ...
 !> \param cell ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_weight_derivative(weight_deriv_r, rho_r, rho_g, tau, xc_section, &
-                                          weights, pw_pool, particle_set, cell)
+                                          weights, pw_pool, particle_set, cell, skala_state)
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: weight_deriv_r
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
@@ -806,6 +813,7 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER :: chunk_max_rows, feature_begin, feature_end, feature_pos, i, iatom, isub, j, k, &
          local_row, native_grid_atom_partition, natom, nspins, nsubchunks, nvals, row, &
@@ -837,7 +845,7 @@ CONTAINS
       nspins = SIZE(rho_r)
       lsd = (nspins /= 1)
       CALL ensure_model_context(xc_section, rho_r(1)%pw_grid%para%group, &
-                                cuda_device=selected_cuda_device)
+                                cuda_device=selected_cuda_device, skala_state=skala_state)
       CALL read_skala_native_controls(xc_section, native_grid_atom_chunks, chunk_max_rows, &
                                       native_grid_atom_partition)
       IF (.NOT. native_grid_atom_chunks) chunk_max_rows = 0
@@ -874,7 +882,7 @@ CONTAINS
       IF (skala_state%layout%active .AND. skala_state%weight_grad%valid) THEN
          cache_hit = weight_grad_cache_matches(rho_r(1)%pw_grid%para%group, particle_set, cell, &
                                                rho_r, tau, nspins, native_grid_atom_chunks, &
-                                               native_grid_atom_partition, weights)
+                                               native_grid_atom_partition, weights, skala_state=skala_state)
       END IF
       IF (cache_hit) THEN
          nvals = skala_state%weight_grad%nvals
@@ -894,7 +902,7 @@ CONTAINS
                                       requires_weight_grad=.TRUE., &
                                       use_atom_chunks=native_grid_atom_chunks, &
                                       atom_partition=native_grid_atom_partition, &
-                                      cuda_device=selected_cuda_device)
+                                      cuda_device=selected_cuda_device, skala_state=skala_state)
          IF (features%uses_atom_chunks) THEN
             nvals = SIZE(features%route_send_local_features)
          ELSE
@@ -916,18 +924,18 @@ CONTAINS
          nsubchunks = 1
          IF (chunk_max_rows > 0) THEN
             IF (features%chunk_feature_count > 0) THEN
-               nsubchunks = skala_gpw_atom_subchunk_count(chunk_max_rows)
+               nsubchunks = skala_gpw_atom_subchunk_count(chunk_max_rows, skala_state=skala_state)
             END IF
             CALL rho_r(1)%pw_grid%para%group%max(nsubchunks)
          END IF
          IF (nsubchunks > 1) THEN
             CALL skala_gpw_atom_subchunk_layout(chunk_max_rows, subchunk_atom_begin, &
                                                 subchunk_atom_count, subchunk_row_begin, &
-                                                subchunk_row_count)
+                                                subchunk_row_count, skala_state=skala_state)
             DO isub = 1, SIZE(subchunk_atom_begin)
                CALL skala_gpw_feature_build_atom_subchunk_bounds( &
                   features, subchunk, subchunk_atom_begin(isub), subchunk_atom_count(isub), &
-                  subchunk_row_begin(isub), subchunk_row_count(isub))
+                  subchunk_row_begin(isub), subchunk_row_count(isub), skala_state=skala_state)
                CALL skala_torch_model_get_exc_device(skala_state%model, subchunk%inputs, &
                                                      subchunk%grid_weights_t, exc_tensor)
                CALL torch_tensor_backward_scalar(exc_tensor)
@@ -944,7 +952,7 @@ CONTAINS
          END IF
          CALL fetch_and_route_atom_chunk_grads(features, rho_r(1)%pw_grid%para%group, &
                                                weight_only=.TRUE., &
-                                               local_grid_weight_grad=local_weight_grad)
+                                               local_grid_weight_grad=local_weight_grad, skala_state=skala_state)
       ELSE
          CALL skala_torch_model_get_exc_device(skala_state%model, features%inputs, &
                                                features%grid_weights_t, exc_tensor)
@@ -1040,6 +1048,7 @@ CONTAINS
 !> \param atom_virial_h ...
 !> \param atom_force_s ...
 !> \param atom_virial_s ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gapw_atom_vxc_of_r_pair(xc_section, grid_atom, group, atom_coord, &
                                             rho_h, drho_h, tau_h, rho_s, drho_s, tau_s, &
@@ -1048,9 +1057,10 @@ CONTAINS
                                             exc_h, vxc_h, vxg_h, vtau_h, &
                                             exc_s, vxc_s, vxg_s, vtau_s, &
                                             energy_only, atom_force_h, atom_virial_h, &
-                                            atom_force_s, atom_virial_s)
+                                            atom_force_s, atom_virial_s, skala_state)
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(grid_atom_type), POINTER                      :: grid_atom
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: atom_coord
@@ -1124,7 +1134,7 @@ CONTAINS
       END IF
       IF (nblocks == 0) RETURN
 
-      CALL ensure_model_context(xc_section, group, native_grid_use_cuda, selected_cuda_device)
+      CALL ensure_model_context(xc_section, group, native_grid_use_cuda, selected_cuda_device, skala_state=skala_state)
 
       nflat = na*nr
       nflat_tot = nblocks*nflat
@@ -1413,6 +1423,7 @@ CONTAINS
 !> \param atomic_grid_weight_grad_out ...
 !> \param atom_coord_grad_out ...
 !> \param static_geometry_valid ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gapw_atom_composite_energy(xc_section, group, density, grad, kin, &
                                                grid_coords, grid_weights, atomic_grid_weights, &
@@ -1420,8 +1431,9 @@ CONTAINS
                                                density_grad_out, grad_grad_out, kin_grad_out, &
                                                grid_coord_grad_out, grid_weight_grad_out, &
                                                atomic_grid_weight_grad_out, atom_coord_grad_out, &
-                                               static_geometry_valid)
+                                               static_geometry_valid, skala_state)
       TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), INTENT(IN) :: density, grid_coords, &
@@ -1500,20 +1512,20 @@ CONTAINS
       active_rank = local_natom > 0
       CPASSERT(active_rank .EQV. (local_nrow > 0))
 
-      CALL get_skala_model_path(xc_section, model_path)
-      native_grid_use_cuda = skala_execution_use_cuda(xc_section)
+      CALL get_skala_model_path(xc_section, model_path, skala_state=skala_state)
+      native_grid_use_cuda = skala_execution_use_cuda(xc_section, skala_state=skala_state)
       CALL read_skala_native_controls(xc_section, native_grid_atom_chunks, chunk_max_rows)
       IF (.NOT. native_grid_atom_chunks) chunk_max_rows = 0
       IF (chunk_max_rows == -1) THEN
          chunk_max_rows = auto_atom_composite_chunk_max_rows(atomic_grid_sizes, group)
       END IF
       selected_cuda_device = configure_native_grid_cuda( &
-                             native_grid_use_cuda, group)
+                             native_grid_use_cuda, group, skala_state=skala_state)
       exc = 0.0_dp
       IF (active_rank) THEN
          CALL timeset("skala_atom_tensor_setup", phase_handle)
-         CALL ensure_model_loaded(model_path, selected_cuda_device, xc_section)
-         CALL ensure_atom_chunk_layout(atomic_grid_sizes, chunk_max_rows)
+         CALL ensure_model_loaded(model_path, selected_cuda_device, xc_section, skala_state=skala_state)
+         CALL ensure_atom_chunk_layout(atomic_grid_sizes, chunk_max_rows, skala_state=skala_state)
          chunk_atom_begin => skala_state%chunk_layout%atom_begin
          chunk_atom_count => skala_state%chunk_layout%atom_count
          chunk_row_begin => skala_state%chunk_layout%row_begin
@@ -1790,11 +1802,13 @@ CONTAINS
 !> \brief Rebuild the atom-composite chunk layout only when the grid sizes change.
 !> \param atomic_grid_sizes ...
 !> \param max_rows ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_atom_chunk_layout(atomic_grid_sizes, max_rows)
+   SUBROUTINE ensure_atom_chunk_layout(atomic_grid_sizes, max_rows, skala_state)
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:), &
          INTENT(IN)                                      :: atomic_grid_sizes
       INTEGER, INTENT(IN)                                :: max_rows
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       LOGICAL                                            :: valid
 
@@ -2174,10 +2188,12 @@ CONTAINS
 !> \param grad_grad ...
 !> \param kin_grad ...
 !> \param collapse_spin_grads ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE evaluate_atom_subchunks(features, group, max_rows, compute_grads, exc, &
-                                      density_grad, grad_grad, kin_grad, collapse_spin_grads)
+                                      density_grad, grad_grad, kin_grad, collapse_spin_grads, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: features
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(IN)                                :: max_rows
@@ -2204,7 +2220,7 @@ CONTAINS
       CPASSERT(features%uses_atom_chunks)
       CPASSERT(max_rows > 0)
       CALL skala_gpw_atom_subchunk_layout(max_rows, subchunk_atom_begin, subchunk_atom_count, &
-                                          subchunk_row_begin, subchunk_row_count)
+                                          subchunk_row_begin, subchunk_row_count, skala_state=skala_state)
       nsubchunks = SIZE(subchunk_atom_begin)
 
       exc = 0.0_dp
@@ -2234,7 +2250,7 @@ CONTAINS
                                                            subchunk_atom_begin(isubchunk), &
                                                            subchunk_atom_count(isubchunk), &
                                                            subchunk_row_begin(isubchunk), &
-                                                           subchunk_row_count(isubchunk))
+                                                           subchunk_row_count(isubchunk), skala_state=skala_state)
          CALL timestop(subphase_handle)
          CALL timeset("skala_gpw_atom_subchunk_forward", subphase_handle)
          CALL skala_torch_model_get_exc_device(skala_state%model, subchunk%inputs, &
@@ -2406,14 +2422,16 @@ CONTAINS
 !> \param rho_r ...
 !> \param tau ...
 !> \param weights ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE store_weight_grad_cache(gradient, features, particle_set, cell, rho_r, tau, weights)
+   SUBROUTINE store_weight_grad_cache(gradient, features, particle_set, cell, rho_r, tau, weights, skala_state)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: gradient
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: features
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r, tau
       TYPE(pw_r3d_rs_type), OPTIONAL, POINTER            :: weights
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: iatom
 
@@ -2474,10 +2492,13 @@ CONTAINS
 !> \param atom_chunks ...
 !> \param atom_partition ...
 !> \param weights external integration weights
+!> \param skala_state ...
 !> \return ...
 ! **************************************************************************************************
    FUNCTION weight_grad_cache_matches(group, particle_set, cell, rho_r, tau, nspins, &
-                                      atom_chunks, atom_partition, weights) RESULT(matches)
+                                      atom_chunks, atom_partition, weights, skala_state) RESULT(matches)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
@@ -2489,7 +2510,7 @@ CONTAINS
       INTEGER                                            :: hit
 
       hit = MERGE(1, 0, weight_grad_cache_matches_local(particle_set, cell, rho_r, tau, &
-                                                        nspins, atom_chunks, atom_partition, weights))
+                                                        nspins, atom_chunks, atom_partition, weights, skala_state=skala_state))
       CALL group%min(hit)
       matches = (hit == 1)
 
@@ -2505,10 +2526,11 @@ CONTAINS
 !> \param atom_chunks ...
 !> \param atom_partition ...
 !> \param weights external integration weights
+!> \param skala_state ...
 !> \return ...
 ! **************************************************************************************************
    FUNCTION weight_grad_cache_matches_local(particle_set, cell, rho_r, tau, nspins, &
-                                            atom_chunks, atom_partition, weights) RESULT(matches)
+                                            atom_chunks, atom_partition, weights, skala_state) RESULT(matches)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r, tau
@@ -2516,6 +2538,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: atom_chunks
       INTEGER, INTENT(IN)                                :: atom_partition
       TYPE(pw_r3d_rs_type), OPTIONAL, POINTER            :: weights
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: matches
 
       INTEGER                                            :: iatom
@@ -2568,9 +2591,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Ensure the reusable host gradient scratch has the local-grid shape.
 !> \param nflat_local ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_grad_scratch(nflat_local)
+   SUBROUTINE ensure_grad_scratch(nflat_local, skala_state)
       INTEGER, INTENT(IN)                                :: nflat_local
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       IF (ASSOCIATED(skala_state%grad_scratch%density_grad)) THEN
          IF (SIZE(skala_state%grad_scratch%density_grad, 1) == nflat_local .AND. &
@@ -2870,13 +2895,15 @@ CONTAINS
 !> \param sub_atom_count ...
 !> \param sub_row_begin ...
 !> \param sub_row_count ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE ensure_cached_response_subchunks(env, max_rows, nsubchunks, sub_atom_begin, &
-                                               sub_atom_count, sub_row_begin, sub_row_count)
+                                               sub_atom_count, sub_row_begin, sub_row_count, skala_state)
       TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
       INTEGER, INTENT(IN)                                :: max_rows, nsubchunks
       INTEGER, DIMENSION(:), INTENT(IN)                  :: sub_atom_begin, sub_atom_count, &
                                                             sub_row_begin, sub_row_count
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: isub
 
@@ -2892,7 +2919,7 @@ CONTAINS
          CALL skala_gpw_feature_build_atom_subchunk_bounds(env%response_reference%bundle, &
                                                            env%response_reference%subchunks(isub), &
                                                            sub_atom_begin(isub), sub_atom_count(isub), &
-                                                           sub_row_begin(isub), sub_row_count(isub))
+                                                           sub_row_begin(isub), sub_row_count(isub), skala_state=skala_state)
          CALL skala_torch_model_get_exc_device(skala_state%model, &
                                                env%response_reference%subchunks(isub)%inputs, &
                                                env%response_reference%subchunks(isub)%grid_weights_t, &
@@ -2943,10 +2970,10 @@ CONTAINS
 !> \param reference ...
 ! **************************************************************************************************
    SUBROUTINE attach_cached_reference(env, reference)
-      TYPE(skala_gpw_state_type), INTENT(IN)             :: env
+      TYPE(skala_gpw_state_type), INTENT(IN), POINTER    :: env
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: reference
 
-      CALL skala_gpw_feature_copy_routing(reference)
+      CALL skala_gpw_feature_copy_routing(reference, skala_state=env)
       reference%active = .TRUE.
       reference%uses_atom_chunks = .TRUE.
       reference%owns_dynamic_tensors = .FALSE.
@@ -2972,9 +2999,10 @@ CONTAINS
 !> \param cell Fixed simulation cell.
 !> \param fxc_rho XC potential response.
 !> \param fxc_tau Kinetic-energy-density potential response.
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_fxc(rho0_set, rho1_r, tau1_r, xc_section, weights, pw_pool, &
-                            particle_set, cell, fxc_rho, fxc_tau)
+                            particle_set, cell, fxc_rho, fxc_tau, skala_state)
       TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho0_set
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho1_r, tau1_r
       TYPE(section_vals_type), POINTER                   :: xc_section
@@ -2983,6 +3011,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rho, fxc_tau
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER :: i, isub, max_rows, nroute_grad_per_point, nroute_recv_points, nroute_send_points, &
          nsubchunks, partition, row0, selected_device, spin_dim
@@ -3015,7 +3044,7 @@ CONTAINS
          CALL cp_abort(__LOCATION__, "Native Skala response requires MODEL_FP64.")
       END IF
       CALL ensure_model_context(xc_section, rho1_r(1)%pw_grid%para%group, &
-                                use_cuda, selected_device, higher_derivatives=.TRUE.)
+                                use_cuda, selected_device, higher_derivatives=.TRUE., skala_state=skala_state)
       CALL torch_use_cuda(use_cuda)
       ! Response uses the atom-chunk layout. Release the cached layout only when
       ! it currently holds the full-grid variant (to bound memory and avoid mixing
@@ -3030,7 +3059,7 @@ CONTAINS
       CALL skala_gpw_feature_build(direction, rho1_set, rho1_r, particle_set, cell, &
                                    requires_grad=.FALSE., weights=weights, atom_partition=partition, &
                                    use_atom_chunks=.TRUE., cuda_device=selected_device, &
-                                   owned_dynamic=.TRUE.)
+                                   owned_dynamic=.TRUE., skala_state=skala_state)
       reference_signature = 0.0_dp
       use_cached_reference = .FALSE.
       IF (.NOT. use_cuda) THEN
@@ -3045,7 +3074,7 @@ CONTAINS
       ELSE
          CALL skala_gpw_feature_build(reference, rho0_set, rho1_r, particle_set, cell, &
                                       requires_grad=.TRUE., weights=weights, atom_partition=partition, &
-                                      use_atom_chunks=.TRUE., cuda_device=selected_device)
+                                      use_atom_chunks=.TRUE., cuda_device=selected_device, skala_state=skala_state)
          IF (.NOT. use_cuda) CALL cache_response_reference(skala_state, reference, &
                                                            reference_signature)
       END IF
@@ -3077,17 +3106,17 @@ CONTAINS
             max_rows = auto_atom_chunk_max_rows(reference, rho1_r(1)%pw_grid%para%group)
          END IF
          CALL skala_gpw_atom_subchunk_layout(max_rows, sub_atom_begin, sub_atom_count, &
-                                             sub_row_begin, sub_row_count)
+                                             sub_row_begin, sub_row_count, skala_state=skala_state)
          nsubchunks = SIZE(sub_atom_begin)
          IF (.NOT. use_cuda) THEN
             CALL ensure_cached_response_subchunks(skala_state, max_rows, nsubchunks, &
-                                                  sub_atom_begin, sub_atom_count, sub_row_begin, sub_row_count)
+                                              sub_atom_begin, sub_atom_count, sub_row_begin, sub_row_count, skala_state=skala_state)
          END IF
          DO isub = 1, nsubchunks
             IF (.NOT. use_cuda) THEN
                CALL skala_gpw_feature_build_atom_subchunk_bounds(direction, dir_sub, &
                                                                  sub_atom_begin(isub), sub_atom_count(isub), &
-                                                                 sub_row_begin(isub), sub_row_count(isub))
+                                                                 sub_row_begin(isub), sub_row_count(isub), skala_state=skala_state)
                CALL torch_tensor_hessian_vector(skala_state%response_reference%subchunk_exc(isub), &
                                                 [skala_state%response_reference%subchunks(isub)%density_t, &
                                                  skala_state%response_reference%subchunks(isub)%grad_t, &
@@ -3098,10 +3127,10 @@ CONTAINS
             ELSE
                CALL skala_gpw_feature_build_atom_subchunk_bounds(reference, ref_sub, &
                                                                  sub_atom_begin(isub), sub_atom_count(isub), &
-                                                                 sub_row_begin(isub), sub_row_count(isub))
+                                                                 sub_row_begin(isub), sub_row_count(isub), skala_state=skala_state)
                CALL skala_gpw_feature_build_atom_subchunk_bounds(direction, dir_sub, &
                                                                  sub_atom_begin(isub), sub_atom_count(isub), &
-                                                                 sub_row_begin(isub), sub_row_count(isub))
+                                                                 sub_row_begin(isub), sub_row_count(isub), skala_state=skala_state)
                CALL skala_torch_model_get_exc_device(skala_state%model, ref_sub%inputs, &
                                                      ref_sub%grid_weights_t, exc_sub_t)
                CALL torch_tensor_hessian_vector(exc_sub_t, &
@@ -3386,10 +3415,12 @@ CONTAINS
 !> \param density_grad ...
 !> \param grad_grad ...
 !> \param kin_grad ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE fetch_and_gather_atom_chunk_grads(features, group, density_grad, grad_grad, &
-                                                kin_grad)
+                                                kin_grad, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: features
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: density_grad, kin_grad
@@ -3461,12 +3492,14 @@ CONTAINS
 !> \param local_atomic_grid_weight_grad ...
 !> \param atom_coord_grad ...
 !> \param need_virial ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE fetch_and_route_atom_chunk_grads(features, group, weight_only, &
                                                local_grid_coord_grad, local_grid_weight_grad, &
                                                local_atomic_grid_weight_grad, atom_coord_grad, &
-                                               need_virial)
+                                               need_virial, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: features
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(IN)                                :: weight_only
@@ -4022,10 +4055,12 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Resolve the GPU/CUDA execution mode for the SKALA_NATIVE path.
 !> \param xc_section ...
+!> \param skala_state ...
 !> \return true when Torch should run on CUDA
 ! **************************************************************************************************
-   FUNCTION skala_execution_use_cuda(xc_section) RESULT(use_cuda)
+   FUNCTION skala_execution_use_cuda(xc_section, skala_state) RESULT(use_cuda)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: use_cuda
 
       INTEGER                                            :: gpu_mode
@@ -4048,8 +4083,8 @@ CONTAINS
 #if defined(__LIBTORCH_CUDA)
       backend_has_gpu = .TRUE.
 #endif
-      CALL ensure_skala_torch_threads()
-      CALL resolve_skala_execution_target(gpu_mode, backend_has_gpu, "SKALA", TARGET)
+      CALL ensure_skala_torch_threads(skala_state=skala_state)
+      CALL resolve_skala_execution_target(gpu_mode, backend_has_gpu, "SKALA", TARGET, skala_state)
       use_cuda = target%use_cuda
 
    END FUNCTION skala_execution_use_cuda
@@ -4058,10 +4093,12 @@ CONTAINS
 !> \brief Configure CUDA device selection for the native SKALA GPW Torch path.
 !> \param use_cuda ...
 !> \param group ...
+!> \param skala_state ...
 !> \return selected CUDA device, or -1 when CUDA is disabled
 ! **************************************************************************************************
-   FUNCTION configure_native_grid_cuda(use_cuda, group) RESULT(selected_device)
+   FUNCTION configure_native_grid_cuda(use_cuda, group, skala_state) RESULT(selected_device)
       LOGICAL, INTENT(IN)                                :: use_cuda
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
 
@@ -4102,9 +4139,11 @@ CONTAINS
 !> \param use_cuda ...
 !> \param cuda_device ...
 !> \param higher_derivatives ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_model_context(xc_section, group, use_cuda, cuda_device, higher_derivatives)
+   SUBROUTINE ensure_model_context(xc_section, group, use_cuda, cuda_device, higher_derivatives, skala_state)
       TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(OUT), OPTIONAL                     :: use_cuda
@@ -4120,9 +4159,9 @@ CONTAINS
       IF (skala_state%model_context%valid) THEN
          IF (ASSOCIATED(skala_state%model_context%xc_section, xc_section)) THEN
             IF (prepare_derivatives .AND. .NOT. skala_state%model_higher_derivatives) THEN
-               CALL get_skala_model_path(xc_section, model_path)
+               CALL get_skala_model_path(xc_section, model_path, skala_state=skala_state)
                CALL ensure_model_loaded(model_path, skala_state%model_context%device, xc_section, &
-                                        higher_derivatives=.TRUE.)
+                                        higher_derivatives=.TRUE., skala_state=skala_state)
             END IF
             IF (PRESENT(use_cuda)) use_cuda = skala_state%model_context%use_cuda
             cuda_device = skala_state%model_context%device
@@ -4130,11 +4169,11 @@ CONTAINS
          END IF
       END IF
 
-      CALL get_skala_model_path(xc_section, model_path)
-      skala_state%model_context%use_cuda = skala_execution_use_cuda(xc_section)
-      skala_state%model_context%device = configure_native_grid_cuda(skala_state%model_context%use_cuda, group)
+      CALL get_skala_model_path(xc_section, model_path, skala_state=skala_state)
+      skala_state%model_context%use_cuda = skala_execution_use_cuda(xc_section, skala_state=skala_state)
+   skala_state%model_context%device = configure_native_grid_cuda(skala_state%model_context%use_cuda, group, skala_state=skala_state)
       CALL ensure_model_loaded(model_path, skala_state%model_context%device, xc_section, &
-                               higher_derivatives=prepare_derivatives)
+                               higher_derivatives=prepare_derivatives, skala_state=skala_state)
       skala_state%model_context%xc_section => xc_section
       skala_state%model_context%valid = .TRUE.
       IF (PRESENT(use_cuda)) use_cuda = skala_state%model_context%use_cuda
@@ -4148,12 +4187,14 @@ CONTAINS
 !> \param cuda_device ...
 !> \param xc_section XC settings, including the native model precision.
 !> \param higher_derivatives ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_model_loaded(model_path, cuda_device, xc_section, higher_derivatives)
+   SUBROUTINE ensure_model_loaded(model_path, cuda_device, xc_section, higher_derivatives, skala_state)
       CHARACTER(len=*), INTENT(IN)                       :: model_path
       INTEGER, INTENT(IN)                                :: cuda_device
       TYPE(section_vals_type), POINTER                   :: xc_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: higher_derivatives
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CHARACTER(len=default_path_length)                 :: model_stamp
       INTEGER                                            :: iw
@@ -4203,16 +4244,18 @@ CONTAINS
 !> \brief Resolve the SKALA TorchScript model path from the SKALA_NATIVE subsection.
 !> \param xc_section ...
 !> \param model_path ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE get_skala_model_path(xc_section, model_path)
+   SUBROUTINE get_skala_model_path(xc_section, model_path, skala_state)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       CHARACTER(len=default_path_length), INTENT(OUT)    :: model_path
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CHARACTER(len=default_path_length)                 :: model_name
       LOGICAL                                            :: use_cuda
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
-      use_cuda = skala_execution_use_cuda(xc_section)
+      use_cuda = skala_execution_use_cuda(xc_section, skala_state=skala_state)
       native_section => get_skala_native_section(xc_section)
       IF (ASSOCIATED(native_section)) THEN
          CALL section_vals_val_get(native_section, "MODEL", c_val=model_name)
@@ -4277,27 +4320,20 @@ CONTAINS
 !> \param env ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_release_caches(env)
-      TYPE(skala_gpw_state_type), INTENT(INOUT), &
-         OPTIONAL, POINTER                               :: env
+      TYPE(skala_gpw_state_type), INTENT(INOUT), POINTER :: env
 
-      LOGICAL                                            :: clear_global
       TYPE(skala_gpw_state_type), POINTER                :: st
 
-      IF (PRESENT(env)) THEN
-         st => env
-      ELSE
-         st => skala_state
-      END IF
-      ! Process-wide Torch pools/metadata are shared; only clear them for the active
-      ! state (or the legacy no-argument call) so releasing an inactive SKALA state
-      ! cannot disturb the caches of the qs_env that is still in use.
-      clear_global = (.NOT. PRESENT(env)) .OR. ASSOCIATED(skala_state, st)
-      IF (clear_global) THEN
+      st => env
+      IF (.NOT. ASSOCIATED(st)) RETURN
+      ! Process-wide Torch pools/metadata are shared, so only clear them when the
+      ! last live SKALA state is being released; otherwise keep the caches that a
+      ! still-active qs_env relies on.
+      IF (skala_env_live_count() <= 1) THEN
          CALL torch_grad_pool_clear()
          CALL torch_pinned_release()
          CALL torch_model_metadata_clear()
       END IF
-      IF (.NOT. ASSOCIATED(st)) RETURN
       IF (st%model_loaded) THEN
          CALL skala_torch_model_release(st%model)
          st%model_loaded = .FALSE.

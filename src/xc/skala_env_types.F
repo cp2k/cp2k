@@ -25,8 +25,7 @@ MODULE skala_env_types
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: skala_env_create, skala_env_finalize, skala_env_release, skala_env_activate, &
-             skala_state
+   PUBLIC :: skala_env_create, skala_env_finalize, skala_env_release, skala_env_live_count
    PUBLIC :: atom_chunk_layout_cache_type, skala_atom_ws_type, skala_execution_target_type
    PUBLIC :: skala_gapw_atom_cuda_tensor_cache_type, skala_gpw_feature_type
    PUBLIC :: skala_gpw_layout_cache_type, skala_gpw_scratch_type, skala_gpw_state_type
@@ -349,43 +348,41 @@ MODULE skala_env_types
       LOGICAL                                    :: execution_resolved = .FALSE.
       TYPE(skala_execution_target_type)          :: execution_target
       TYPE(native_grid_cache_type)                       :: native_grid_cache
-      TYPE(section_vals_type), POINTER                   :: native_section => NULL()
-      TYPE(section_vals_type), POINTER                   :: gauxc_section => NULL()
-      TYPE(section_vals_type), POINTER                   :: resolved_xc_section => NULL()
-      LOGICAL                                            :: sections_resolved = .FALSE.
       TYPE(native_atom_cache_type)                       :: native_atom
    END TYPE skala_gpw_state_type
-   TYPE(skala_gpw_state_type), POINTER :: skala_state => NULL()
+
+   ! Number of allocated SKALA states, used to defer shared Torch-pool cleanup
+   ! until the last qs_env state is released.
+   INTEGER, PRIVATE :: skala_live_states = 0
 
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Allocate the qs_env-owned SKALA state. Binding the active state is a separate,
-!>        explicit step (see skala_env_activate) so that creating a second qs_env does not
-!>        silently redirect the process-wide active state.
+!> \brief Allocate the qs_env-owned SKALA state. The state is owned by the qs_env and
+!>        passed explicitly to the SKALA routines; no process-wide active state is kept.
 !> \param env ...
 ! **************************************************************************************************
    SUBROUTINE skala_env_create(env)
       TYPE(skala_gpw_state_type), INTENT(INOUT), POINTER :: env
 
-      IF (.NOT. ASSOCIATED(env)) ALLOCATE (env)
-      NULLIFY (env%native_section, env%gauxc_section, env%resolved_xc_section)
-      env%sections_resolved = .FALSE.
+      IF (.NOT. ASSOCIATED(env)) THEN
+         ALLOCATE (env)
+         skala_live_states = skala_live_states + 1
+      END IF
    END SUBROUTINE skala_env_create
 
 ! **************************************************************************************************
-!> \brief Bind a caller-owned SKALA state as the active process-wide state for this operation.
-!> \param env ...
+!> \brief Number of currently allocated SKALA states.
+!> \return allocated state count
 ! **************************************************************************************************
-   SUBROUTINE skala_env_activate(env)
-      TYPE(skala_gpw_state_type), INTENT(INOUT), POINTER :: env
+   FUNCTION skala_env_live_count() RESULT(count)
+      INTEGER                                            :: count
 
-      CPASSERT(ASSOCIATED(env))
-      skala_state => env
-   END SUBROUTINE skala_env_activate
+      count = skala_live_states
+   END FUNCTION skala_env_live_count
 
 ! **************************************************************************************************
-!> \brief Release the SKALA section cache of one state. Heavy Torch/layout caches are freed by
+!> \brief Release the SKALA state's lightweight caches. Heavy Torch/layout caches are freed by
 !>        skala_gpw_release_caches before this is called.
 !> \param env the SKALA state to release
 ! **************************************************************************************************
@@ -394,8 +391,6 @@ CONTAINS
 
       IF (.NOT. ASSOCIATED(env)) RETURN
       CALL release_native_grid_cache(env%native_grid_cache)
-      NULLIFY (env%native_section, env%gauxc_section, env%resolved_xc_section)
-      env%sections_resolved = .FALSE.
    END SUBROUTINE skala_env_release
 
 ! **************************************************************************************************
@@ -407,7 +402,7 @@ CONTAINS
 
       IF (.NOT. ASSOCIATED(env)) RETURN
       CALL skala_env_release(env)
-      IF (ASSOCIATED(skala_state, env)) NULLIFY (skala_state)
+      skala_live_states = MAX(0, skala_live_states - 1)
       DEALLOCATE (env)
       NULLIFY (env)
    END SUBROUTINE skala_env_finalize

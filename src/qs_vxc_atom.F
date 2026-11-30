@@ -86,11 +86,9 @@ MODULE qs_vxc_atom
         calc_rho_angular, calc_rho_nlcc, calc_tau_atom, calc_weight_function, &
         create_tau_basis_cache, dgaVtaudgb, evaluate_nlcc_primitive_fields, gaVxcgb_GC, &
         gaVxcgb_noGC, gapw_atom_grid_support_radius, release_tau_basis_cache, tau_basis_cache_type
-   USE skala_env_types,                 ONLY: skala_env_activate
    USE skala_gpw_features,              ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
-                                              skala_periodic_partition_type,&
-                                              skala_state
+                                              skala_periodic_partition_type
    USE skala_gpw_functional,            ONLY: build_vxc_from_feature_grads,&
                                               native_skala_gapw_density_partition,&
                                               skala_gapw_atom_composite_energy,&
@@ -127,7 +125,7 @@ MODULE qs_vxc_atom
                                               xc_rho_set_update
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num
-   USE skala_env_types, ONLY: native_geometry_key_type
+   USE skala_env_types, ONLY: native_geometry_key_type, skala_gpw_state_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -135,6 +133,13 @@ MODULE qs_vxc_atom
    PRIVATE
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc_atom'
+
+   !> Cached pseudopotential pointers for one atom, used to evaluate NLCC fields
+   !> without a per-grid-point get_qs_kind lookup.
+   TYPE :: nlcc_atom_potential_type
+      TYPE(gth_potential_type), POINTER :: gth => NULL()
+      TYPE(sgp_potential_type), POINTER :: sgp => NULL()
+   END TYPE nlcc_atom_potential_type
 
    PUBLIC :: calculate_vxc_atom, &
              calculate_vxc_atom_epr, &
@@ -195,9 +200,11 @@ CONTAINS
 !> \param nthread number of OpenMP threads
 !> \param nfg number of adjoint channels
 !> \param nneed number of local needed points
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE ensure_adjoint_thread_scratch(nthread, nfg, nneed)
+   SUBROUTINE ensure_adjoint_thread_scratch(nthread, nfg, nneed, skala_state)
       INTEGER, INTENT(IN)                                :: nthread, nfg, nneed
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
      IF (skala_state%native_atom%adjoint_scratch_nthread >= nthread .AND. skala_state%native_atom%adjoint_scratch_nfg >= nfg .AND. &
           skala_state%native_atom%adjoint_scratch_nneed >= nneed) RETURN
@@ -214,11 +221,14 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Release the process-lifetime native SKALA caches (needed-point schedule,
 !>        atom-composite coordinates and adjoint scratch).
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE release_native_skala_caches()
+   SUBROUTINE release_native_skala_caches(skala_state)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+
       IF (.NOT. ASSOCIATED(skala_state)) RETURN
       IF (ALLOCATED(skala_state%native_atom%native_need_base)) DEALLOCATE (skala_state%native_atom%native_need_base)
-      CALL native_need_index_release()
+      CALL native_need_index_release(skala_state=skala_state)
       IF (ALLOCATED(skala_state%native_atom%native_need_local)) DEALLOCATE (skala_state%native_atom%native_need_local)
       IF (ALLOCATED(skala_state%native_atom%native_need_scount)) DEALLOCATE (skala_state%native_atom%native_need_scount)
       IF (ALLOCATED(skala_state%native_atom%native_need_sdispl)) DEALLOCATE (skala_state%native_atom%native_need_sdispl)
@@ -459,6 +469,8 @@ CONTAINS
       TYPE(harmonics_atom_type), POINTER                 :: harmonics
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(native_grid_interpolation_stencil_type)       :: interpolation_stencil
+      TYPE(nlcc_atom_potential_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: composite_nlcc_potentials
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: smooth_rho_g
       TYPE(pw_env_type), POINTER                         :: pw_env
@@ -476,6 +488,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input, model_section, my_xc_section, &
                                                             native_section, xc_fun_section
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       TYPE(skala_periodic_partition_type)                :: composite_partition_layout
       TYPE(tau_basis_cache_type)                         :: tau_basis_cache
       TYPE(virial_type), POINTER                         :: virial
@@ -486,7 +499,7 @@ CONTAINS
 ! -------------------------------------------------------------------------
 
       CALL timeset(routineN, handle)
-      CALL skala_env_activate(qs_env%skala)
+      skala_state => qs_env%skala
       composite_partition_layout_valid = .FALSE.
 
       NULLIFY (atom_list)
@@ -684,6 +697,9 @@ CONTAINS
             DO iatom = 1, SIZE(particle_set)
                composite_atom_coords(:, iatom) = particle_set(iatom)%r
             END DO
+            IF (atom_composite_reference .AND. nlcc) THEN
+               ALLOCATE (composite_nlcc_potentials(SIZE(particle_set)))
+            END IF
             DO ikind = 1, SIZE(atomic_kind_set)
                CALL get_atomic_kind(atomic_kind_set(ikind), atom_list=atom_list, natom=natom)
                NULLIFY (gth_potential, sgp_potential)
@@ -695,6 +711,10 @@ CONTAINS
                   composite_atomic_grid_sizes(iatom) = INT(grid_atom%nr*grid_atom%ng_sphere, KIND=int_8)
                   composite_atom_kind(iatom) = ikind
                   composite_atom_kind_index(iatom) = iat
+                  IF (ALLOCATED(composite_nlcc_potentials)) THEN
+                     composite_nlcc_potentials(iatom)%gth => gth_potential
+                     composite_nlcc_potentials(iatom)%sgp => sgp_potential
+                  END IF
                END DO
             END DO
             IF (ANY(composite_atomic_grid_sizes <= 0_int_8)) THEN
@@ -891,34 +911,34 @@ CONTAINS
 
             CALL native_grid_build_needed(smooth_rho_r(1)%pw_grid, cell, smooth_rho_r(1)%pw_grid%para%group, &
                                           .TRUE., composite_nflat, &
-                                          composite_grid_coords, composite_atom_coords)
+                                          composite_grid_coords, composite_atom_coords, skala_state=skala_state)
             IF (lsd) THEN
                CALL xc_rho_set_get(smooth_rho_set, rhoa=smooth_rhoa, rhob=smooth_rhob, &
                                    drhoa=smooth_drhoa, drhob=smooth_drhob, &
                                    tau_a=smooth_tau_a, tau_b=smooth_tau_b)
-               CALL native_grid_alloc_fetch(10)
-               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 1, 10, smooth_rhoa)
-               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 2, 10, smooth_rhob)
-               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 3, 10, smooth_tau_a)
-               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 4, 10, smooth_tau_b)
+               CALL native_grid_alloc_fetch(10, skala_state=skala_state)
+               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 1, 10, smooth_rhoa, skala_state=skala_state)
+               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 2, 10, smooth_rhob, skala_state=skala_state)
+               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 3, 10, smooth_tau_a, skala_state=skala_state)
+               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 4, 10, smooth_tau_b, skala_state=skala_state)
                DO idir = 1, 3
                   CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 4 + idir, 10, &
-                                                  smooth_drhoa(idir)%array)
+                                                  smooth_drhoa(idir)%array, skala_state=skala_state)
                   CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 7 + idir, 10, &
-                                                  smooth_drhob(idir)%array)
+                                                  smooth_drhob(idir)%array, skala_state=skala_state)
                END DO
             ELSE
                CALL xc_rho_set_get(smooth_rho_set, rho=smooth_rho, drho=smooth_drho, &
                                    tau=smooth_tau)
-               CALL native_grid_alloc_fetch(5)
-               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 1, 5, smooth_rho)
-               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 2, 5, smooth_tau)
+               CALL native_grid_alloc_fetch(5, skala_state=skala_state)
+               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 1, 5, smooth_rho, skala_state=skala_state)
+               CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 2, 5, smooth_tau, skala_state=skala_state)
                DO idir = 1, 3
                   CALL native_grid_extract_points(smooth_rho_r(1)%pw_grid, 2 + idir, 5, &
-                                                  smooth_drho(idir)%array)
+                                                  smooth_drho(idir)%array, skala_state=skala_state)
                END DO
             END IF
-            CALL native_grid_exchange_fetch(smooth_rho_r(1)%pw_grid%para%group)
+            CALL native_grid_exchange_fetch(smooth_rho_r(1)%pw_grid%para%group, skala_state=skala_state)
             CALL timestop(gather_handle)
          END IF
 
@@ -1081,10 +1101,10 @@ CONTAINS
 !$OMP PRIVATE(composite_row, composite_point, composite_smooth_density_value, &
 !$OMP         composite_smooth_gradient_value, composite_smooth_kin_value, &
 !$OMP         idir, ispin, &
-!$OMP         gth_potential, nlcc_density, nlcc_gradient, nlcc_hessian, nlcc_spin_factor, &
-!$OMP         interpolation_stencil, sgp_potential, source_atom) &
-!$OMP SHARED(atom_composite_reference, cell, composite_atom_kind, &
-!$OMP        composite_atom_start, &
+!$OMP         nlcc_density, nlcc_gradient, nlcc_hessian, nlcc_spin_factor, &
+!$OMP         interpolation_stencil, source_atom) &
+!$OMP SHARED(atom_composite_reference, cell, composite_atom_kind, skala_state, &
+!$OMP        composite_atom_start, composite_nlcc_potentials, &
 !$OMP        composite_density, composite_grad, &
 !$OMP        composite_grid_coords, composite_kin, &
 !$OMP        composite_smooth_density_cache, composite_smooth_gradient_cache, &
@@ -1099,11 +1119,11 @@ CONTAINS
                         composite_point = composite_grid_coords(:, composite_row)
                         CALL get_native_grid_stencil(smooth_rho_r(1)%pw_grid, cell, &
                                                      composite_row, composite_point, &
-                                                     interpolation_stencil, .TRUE.)
+                                                     interpolation_stencil, .TRUE., skala_state=skala_state)
                         IF (lsd) THEN
                            CALL interpolate_native_grid_fields_compact_lsd( &
                               interpolation_stencil, composite_smooth_density_value, &
-                              composite_smooth_gradient_value, composite_smooth_kin_value)
+                              composite_smooth_gradient_value, composite_smooth_kin_value, skala_state=skala_state)
                            IF (atom_composite_diagnostic) THEN
                               composite_smooth_density_cache(composite_row, :) = &
                                  composite_smooth_density_value
@@ -1142,7 +1162,7 @@ CONTAINS
                               1, 3, 4, 5, 2, interpolation_stencil, &
                               composite_smooth_density_value(1), &
                               composite_smooth_gradient_value(:, 1), &
-                              composite_smooth_kin_value(1))
+                              composite_smooth_kin_value(1), skala_state=skala_state)
                            IF (atom_composite_diagnostic) THEN
                               composite_smooth_density_cache(composite_row, 1) = &
                                  composite_smooth_density_value(1)
@@ -1181,13 +1201,10 @@ CONTAINS
                         IF (atom_composite_reference .AND. nlcc) THEN
                            nlcc_spin_factor = MERGE(1.0_dp, 0.5_dp, lsd)
                            DO source_atom = 1, SIZE(particle_set)
-                              NULLIFY (gth_potential, sgp_potential)
-                              CALL get_qs_kind(my_kind_set(composite_atom_kind(source_atom)), &
-                                               gth_potential=gth_potential, &
-                                               sgp_potential=sgp_potential)
                               CALL evaluate_nlcc_primitive_fields( &
                                  composite_point, particle_set(source_atom)%r, &
-                                 gth_potential, sgp_potential, nlcc_density, &
+                                 composite_nlcc_potentials(source_atom)%gth, &
+                                 composite_nlcc_potentials(source_atom)%sgp, nlcc_density, &
                                  nlcc_gradient, nlcc_hessian)
                               composite_density(composite_row, :) = &
                                  composite_density(composite_row, :) + &
@@ -1277,7 +1294,7 @@ CONTAINS
                         exc_s, vxc_s, vxg_s, vtau_s, &
                         energy_only=energy_only, &
                         atom_force_h=skala_atom_force_h, atom_virial_h=skala_atom_virial_h, &
-                        atom_force_s=skala_atom_force_s, atom_virial_s=skala_atom_virial_s)
+                        atom_force_s=skala_atom_force_s, atom_virial_s=skala_atom_virial_s, skala_state=skala_state)
                   END IF
                   rho_atom%exc_h = rho_atom%exc_h + exc_h
                   rho_atom%exc_s = rho_atom%exc_s + exc_s
@@ -1549,7 +1566,7 @@ CONTAINS
                   composite_density_grad, composite_grad_grad, composite_kin_grad, &
                   composite_grid_coord_grad, composite_grid_weight_grad, &
                   composite_atomic_grid_weight_grad, composite_atom_coord_grad, &
-                  static_geometry_valid=comp_geometry_valid)
+                  static_geometry_valid=comp_geometry_valid, skala_state=skala_state)
                ALLOCATE (composite_cross_force(3, SIZE(particle_set)), &
                          composite_explicit_force(3, SIZE(particle_set)), &
                          composite_grid_coord_force(3, SIZE(particle_set)), &
@@ -1599,7 +1616,7 @@ CONTAINS
 !$OMP PARALLEL DO SCHEDULE(STATIC) DEFAULT(NONE) &
 !$OMP PRIVATE(composite_local_atom, composite_row, composite_smooth_gradient_value, &
 !$OMP         composite_value_batch, iatom, idir, ispin, jdir, interpolation_stencil) &
-!$OMP SHARED(cell, composite_atom_end, composite_atom_start, composite_grad_grad, &
+!$OMP SHARED(cell, composite_atom_end, composite_atom_start, composite_grad_grad, skala_state, &
 !$OMP        composite_grid_coords, composite_local_atoms, composite_local_natom, &
 !$OMP        lsd, qs_env, smooth_rho_r) &
 !$OMP REDUCTION(+:composite_feature_virial)
@@ -1608,17 +1625,17 @@ CONTAINS
                   DO composite_row = composite_atom_start(iatom), composite_atom_end(iatom)
                      CALL get_native_grid_stencil(smooth_rho_r(1)%pw_grid, cell, &
                                                   composite_row, composite_grid_coords(:, composite_row), &
-                                                  interpolation_stencil, .FALSE.)
+                                                  interpolation_stencil, .FALSE., skala_state=skala_state)
                      IF (lsd) THEN
                         CALL interpolate_native_grid_values_compact(lsd_value_slots, 6, &
-                                                                    interpolation_stencil, composite_value_batch)
+                                                              interpolation_stencil, composite_value_batch, skala_state=skala_state)
                         DO jdir = 1, 3
                            composite_smooth_gradient_value(jdir, 1) = composite_value_batch(jdir)
                            composite_smooth_gradient_value(jdir, 2) = composite_value_batch(3 + jdir)
                         END DO
                      ELSE
                         CALL interpolate_native_grid_values_compact(rks_value_slots, 3, &
-                                                                    interpolation_stencil, composite_value_batch)
+                                                              interpolation_stencil, composite_value_batch, skala_state=skala_state)
                         DO jdir = 1, 3
                            composite_smooth_gradient_value(jdir, :) = 0.5_dp*composite_value_batch(jdir)
                         END DO
@@ -1646,25 +1663,25 @@ CONTAINS
                END IF
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP PRIVATE(composite_row, itask, &
-!$OMP         gth_potential, iatom, idir, ispin, jdir, &
+!$OMP         iatom, idir, ispin, jdir, &
 !$OMP         nlcc_density, nlcc_gradient, nlcc_hessian, nlcc_spatial_derivative, &
 !$OMP         nlcc_spin_factor, composite_nlcc_center_force_local, &
 !$OMP         composite_partition_force_local, composite_grid_coord_force_local, &
 !$OMP         composite_moving_smooth_force_local, composite_nlcc_target_force_local, &
 !$OMP         local_partition_datom, local_partition_dstrain, &
-!$OMP         local_partition_target_image, local_partition_weight, sgp_potential, source_atom, &
+!$OMP         local_partition_target_image, local_partition_weight, source_atom, &
 !$OMP         spatial_derivative, composite_grad_batch, target_atom, target_partition_adjoint, &
 !$OMP         interpolation_stencil) &
 !$OMP REDUCTION(+:composite_interpolation_virial, composite_partition_strain_virial) &
 !$OMP SHARED(cell, chunk_atom, chunk_begin, chunk_end, composite_atom_coords, composite_atom_end, &
 !$OMP        composite_atom_kind, composite_atom_start, composite_atomic_grid_weight_grad, &
-!$OMP        composite_base_grid_weights, composite_density_grad, &
+!$OMP        composite_nlcc_potentials, composite_base_grid_weights, composite_density_grad, &
 !$OMP        composite_grad_grad, composite_grid_coord_force, composite_grid_coord_grad, &
 !$OMP        composite_grid_coords, composite_grid_weight_grad, composite_image_periodicity, &
 !$OMP        composite_kin_grad, composite_local_atoms, composite_local_natom, &
 !$OMP        composite_moving_smooth_force, &
 !$OMP        composite_nlcc_center_force, composite_nlcc_target_force, composite_partition_force, &
-!$OMP        composite_partition_layout, lsd, my_kind_set, ntasks, &
+!$OMP        composite_partition_layout, lsd, my_kind_set, ntasks, skala_state, &
 !$OMP        nlcc, particle_set, qs_env, smooth_rho_r)
                ALLOCATE (composite_nlcc_center_force_local(3, SIZE(particle_set)), &
                          composite_partition_force_local(3, SIZE(particle_set)), &
@@ -1687,11 +1704,11 @@ CONTAINS
                         composite_grid_coord_grad(:, composite_row)
                      CALL get_native_grid_stencil(smooth_rho_r(1)%pw_grid, cell, &
                                                   composite_row, composite_grid_coords(:, composite_row), &
-                                                  interpolation_stencil, .FALSE.)
+                                                  interpolation_stencil, .FALSE., skala_state=skala_state)
                      IF (lsd) THEN
                         CALL interpolate_native_grid_gradients_compact(lsd_grad_slots, 10, &
                                                                        smooth_rho_r(1)%pw_grid, &
-                                                                       interpolation_stencil, composite_grad_batch)
+                                                               interpolation_stencil, composite_grad_batch, skala_state=skala_state)
                         spatial_derivative = &
                            composite_density_grad(composite_row, 1)*composite_grad_batch(:, 1) + &
                            composite_density_grad(composite_row, 2)*composite_grad_batch(:, 2) + &
@@ -1707,7 +1724,7 @@ CONTAINS
                      ELSE
                         CALL interpolate_native_grid_gradients_compact(rks_grad_slots, 5, &
                                                                        smooth_rho_r(1)%pw_grid, &
-                                                                       interpolation_stencil, composite_grad_batch)
+                                                               interpolation_stencil, composite_grad_batch, skala_state=skala_state)
                         spatial_derivative = 0.5_dp*SUM(composite_density_grad(composite_row, :))* &
                                              composite_grad_batch(:, 1) + &
                                              0.5_dp*SUM(composite_kin_grad(composite_row, :))* &
@@ -1732,13 +1749,11 @@ CONTAINS
                      IF (nlcc) THEN
                         nlcc_spin_factor = MERGE(1.0_dp, 0.5_dp, lsd)
                         DO source_atom = 1, SIZE(particle_set)
-                           NULLIFY (gth_potential, sgp_potential)
-                           CALL get_qs_kind(my_kind_set(composite_atom_kind(source_atom)), &
-                                            gth_potential=gth_potential, &
-                                            sgp_potential=sgp_potential)
                            CALL evaluate_nlcc_primitive_fields( &
                               composite_grid_coords(:, composite_row), &
-                              particle_set(source_atom)%r, gth_potential, sgp_potential, &
+                              particle_set(source_atom)%r, &
+                              composite_nlcc_potentials(source_atom)%gth, &
+                              composite_nlcc_potentials(source_atom)%sgp, &
                               nlcc_density, nlcc_gradient, nlcc_hessian)
                            nlcc_spatial_derivative = 0.0_dp
                            DO ispin = 1, 2
@@ -2114,7 +2129,7 @@ CONTAINS
                   composite_grid_coords, composite_grid_weights, composite_base_grid_weights, &
                   composite_local_grid_sizes, composite_local_atom_coords, atom_composite_exc, &
                   composite_density_grad, composite_grad_grad, composite_kin_grad, &
-                  static_geometry_valid=comp_geometry_valid)
+                  static_geometry_valid=comp_geometry_valid, skala_state=skala_state)
             END IF
             adjoint_nchannels = MERGE(2, 1, lsd)
             ALLOCATE (adjoint_compact(skala_state%native_atom%native_need_nfg, MAX(skala_state%native_atom%native_need_nneed, 1)))
@@ -2122,7 +2137,7 @@ CONTAINS
             nthread = 1
 !$          nthread = omp_get_max_threads()
             CALL ensure_adjoint_thread_scratch(nthread, SIZE(adjoint_compact, 1), &
-                                               SIZE(adjoint_compact, 2))
+                                               SIZE(adjoint_compact, 2), skala_state=skala_state)
             CALL timeset("calculate_vxc_atom_adjoint", adjoint_handle)
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP PRIVATE(composite_row, composite_smooth_density_adjoint_value, inode_x, inode_y, inode_z, &
@@ -2141,7 +2156,7 @@ CONTAINS
             DO composite_row = 1, composite_nflat
                CALL get_native_grid_stencil(smooth_rho_r(1)%pw_grid, cell, &
                                             composite_row, composite_grid_coords(:, composite_row), &
-                                            interpolation_stencil, .FALSE.)
+                                            interpolation_stencil, .FALSE., skala_state=skala_state)
                IF (.NOT. interpolation_stencil%active) CYCLE
                IF (lsd) THEN
                   composite_smooth_density_adjoint_value = composite_density_grad(composite_row, :)
@@ -2165,7 +2180,7 @@ CONTAINS
                         IF (.NOT. interpolation_stencil%valid(inode_x, 1)) CYCLE
                         lin = native_need_linear_index(interpolation_stencil, inode_x, inode_y, &
                                                        inode_z, skala_state%native_atom%native_need_npts)
-                        pos = native_need_lookup(lin)
+                        pos = native_need_lookup(lin, skala_state=skala_state)
                         CPASSERT(pos > 0)
                         coefficient = interpolation_stencil%weight(inode_x, 1)* &
                                       interpolation_stencil%weight(inode_y, 2)* &
@@ -2206,7 +2221,7 @@ CONTAINS
 !$OMP END PARALLEL
             CALL timestop(adjoint_handle)
             ALLOCATE (adjoint_local_flat(skala_state%native_atom%native_need_nfg, smooth_rho_r(1)%pw_grid%ngpts_local))
-            CALL native_grid_exchange_scatter(smooth_rho_r(1)%pw_grid%para%group, adjoint_compact, adjoint_local_flat)
+ CALL native_grid_exchange_scatter(smooth_rho_r(1)%pw_grid%para%group, adjoint_compact, adjoint_local_flat, skala_state=skala_state)
             ngl = smooth_rho_r(1)%pw_grid%ngpts_local
             ALLOCATE (smooth_density_adjoint_storage(ngl, adjoint_nchannels), &
                       smooth_grad_adjoint_storage(ngl, 3, adjoint_nchannels), &
@@ -2696,7 +2711,7 @@ CONTAINS
                      my_xc_section, para_env, composite_density, composite_grad, composite_kin, &
                      composite_grid_coords, composite_grid_weights, composite_base_grid_weights, &
                      composite_local_grid_sizes, composite_local_atom_coords, feature_vxc_plus, &
-                     static_geometry_valid=comp_geometry_valid)
+                     static_geometry_valid=comp_geometry_valid, skala_state=skala_state)
                   SELECT CASE (icomponent)
                   CASE (1)
                      composite_density = ((1.0_dp - feature_vxc_step)/ &
@@ -2719,7 +2734,7 @@ CONTAINS
                      my_xc_section, para_env, composite_density, composite_grad, composite_kin, &
                      composite_grid_coords, composite_grid_weights, composite_base_grid_weights, &
                      composite_local_grid_sizes, composite_local_atom_coords, feature_vxc_minus, &
-                     static_geometry_valid=comp_geometry_valid)
+                     static_geometry_valid=comp_geometry_valid, skala_state=skala_state)
                   SELECT CASE (icomponent)
                   CASE (1)
                      composite_density = composite_density/(1.0_dp - feature_vxc_step)
@@ -2831,6 +2846,9 @@ CONTAINS
                         composite_density_grad, composite_grad_grad, composite_kin_grad, &
                         composite_grid_coords, composite_grid_weights, &
                         composite_base_grid_weights)
+            IF (ALLOCATED(composite_nlcc_potentials)) THEN
+               DEALLOCATE (composite_nlcc_potentials)
+            END IF
             IF (ALLOCATED(composite_smooth_density_cache)) THEN
                DEALLOCATE (composite_smooth_density_cache, composite_smooth_gradient_cache, &
                            composite_smooth_kin_cache)
@@ -3133,8 +3151,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ...
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE native_need_index_release()
+   SUBROUTINE native_need_index_release(skala_state)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+
       IF (ALLOCATED(skala_state%native_atom%native_need_lin)) DEALLOCATE (skala_state%native_atom%native_need_lin)
       IF (ALLOCATED(skala_state%native_atom%native_need_bucket_entry)) DEALLOCATE (skala_state%native_atom%native_need_bucket_entry)
       IF (ALLOCATED(skala_state%native_atom%native_need_bucket_start)) DEALLOCATE (skala_state%native_atom%native_need_bucket_start)
@@ -3176,10 +3197,12 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Map a grid linear index to its compact needed-point position (0 if absent).
 !> \param lin global grid linear index
+!> \param skala_state ...
 !> \return compact position
 ! **************************************************************************************************
-   FUNCTION native_need_lookup(lin) RESULT(pos)
+   FUNCTION native_need_lookup(lin, skala_state) RESULT(pos)
       INTEGER(int_8), INTENT(IN)                         :: lin
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       INTEGER                                            :: pos
 
       INTEGER                                            :: b, k
@@ -3223,8 +3246,9 @@ CONTAINS
 !> \param point grid point
 !> \param stencil returned stencil
 !> \param store whether to store a newly built stencil in the cache
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE get_native_grid_stencil(pw_grid, cell, row, point, stencil, store)
+   SUBROUTINE get_native_grid_stencil(pw_grid, cell, row, point, stencil, store, skala_state)
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: row
@@ -3232,6 +3256,7 @@ CONTAINS
       TYPE(native_grid_interpolation_stencil_type), &
          INTENT(OUT)                                     :: stencil
       LOGICAL, INTENT(IN)                                :: store
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       IF (fetch_native_grid_stencil(skala_state%native_grid_cache, row, point, stencil)) RETURN
       CALL create_native_grid_interpolation_stencil(stencil, pw_grid, cell, point, .TRUE.)
@@ -3248,10 +3273,12 @@ CONTAINS
 !> \param nrows number of local atom-composite rows
 !> \param points local row coordinates
 !> \param atom_coords all atom coordinates (identical on every rank)
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE native_grid_build_needed(grid, cell, group, wrap, nrows, points, atom_coords)
+   SUBROUTINE native_grid_build_needed(grid, cell, group, wrap, nrows, points, atom_coords, skala_state)
       TYPE(pw_grid_type), INTENT(IN), POINTER            :: grid
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(IN)                                :: wrap
@@ -3334,7 +3361,7 @@ CONTAINS
       IF (ALLOCATED(skala_state%native_atom%native_need_base)) DEALLOCATE (skala_state%native_atom%native_need_base)
       IF (ALLOCATED(skala_state%native_atom%native_need_values)) DEALLOCATE (skala_state%native_atom%native_need_values)
       IF (ALLOCATED(skala_state%native_atom%native_need_reply)) DEALLOCATE (skala_state%native_atom%native_need_reply)
-      CALL native_need_index_release()
+      CALL native_need_index_release(skala_state=skala_state)
       skala_state%native_atom%native_need_ready = .FALSE.
       skala_state%native_atom%native_need_npts = npts
 
@@ -3506,11 +3533,13 @@ CONTAINS
 !> \param slot destination field slot
 !> \param nfg number of gathered fields (stride of the reply buffer)
 !> \param values local field values indexed by the grid bounds
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE native_grid_extract_points(grid, slot, nfg, values)
+   SUBROUTINE native_grid_extract_points(grid, slot, nfg, values, skala_state)
       TYPE(pw_grid_type), INTENT(IN)                     :: grid
       INTEGER, INTENT(IN)                                :: slot, nfg
       REAL(dp), DIMENSION(:, :, :), INTENT(IN)           :: values
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: bo(2, 3), i, idx, ix, iy, iz, j, k, &
                                                             lb(3), li, nlx, nly, rem
@@ -3538,9 +3567,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Allocate the compact gather buffers for the current field count.
 !> \param nfg number of gathered fields (5 RKS, 10 LSD)
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE native_grid_alloc_fetch(nfg)
+   SUBROUTINE native_grid_alloc_fetch(nfg, skala_state)
       INTEGER, INTENT(IN)                                :: nfg
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: ncol, nreply
 
@@ -3570,8 +3601,11 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Sparse all-to-all gather of the requested smooth-field values into the compact buffer.
 !> \param group communicator over which the PW grid is distributed
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE native_grid_exchange_fetch(group)
+   SUBROUTINE native_grid_exchange_fetch(group, skala_state)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+
       CLASS(mp_comm_type), INTENT(IN)                    :: group
 
       INTEGER                                            :: f, idx, k, nfg, npe, pos
@@ -3615,8 +3649,11 @@ CONTAINS
 !> \param group communicator over which the PW grid is distributed
 !> \param adj compact adjoint in the same slot/owner order as the fetch
 !> \param local_adj compact local adjoint, flattened in grid bounds order
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE native_grid_exchange_scatter(group, adj, local_adj)
+   SUBROUTINE native_grid_exchange_scatter(group, adj, local_adj, skala_state)
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
+
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(dp), DIMENSION(:, :), INTENT(IN), CONTIGUOUS  :: adj
       REAL(dp), DIMENSION(:, :), INTENT(OUT)             :: local_adj
@@ -3680,10 +3717,11 @@ CONTAINS
 !> \param density_value ...
 !> \param grad_value ...
 !> \param kin_value ...
+!> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE interpolate_native_grid_fields_compact(slot_rho, slot_gx, slot_gy, slot_gz, &
                                                      slot_kin, stencil, density_value, grad_value, &
-                                                     kin_value)
+                                                     kin_value, skala_state)
       INTEGER, INTENT(IN)                                :: slot_rho, slot_gx, slot_gy, slot_gz, &
                                                             slot_kin
       TYPE(native_grid_interpolation_stencil_type), &
@@ -3691,6 +3729,7 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: density_value
       REAL(dp), DIMENSION(3), INTENT(OUT)                :: grad_value
       REAL(dp), INTENT(OUT)                              :: kin_value
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: inode_x, inode_y, inode_z, pos
       INTEGER(int_8)                                     :: lin
@@ -3707,7 +3746,7 @@ CONTAINS
             DO inode_x = 1, native_grid_interp_npts
                IF (.NOT. stencil%valid(inode_x, 1)) CYCLE
                lin = native_need_linear_index(stencil, inode_x, inode_y, inode_z, skala_state%native_atom%native_need_npts)
-               pos = native_need_lookup(lin)
+               pos = native_need_lookup(lin, skala_state=skala_state)
                CPASSERT(pos > 0)
                coefficient = stencil%weight(inode_x, 1)* &
                              stencil%weight(inode_y, 2)* &
@@ -3730,13 +3769,15 @@ CONTAINS
 !> \param density_value per-spin density
 !> \param grad_value per-spin density gradient
 !> \param kin_value per-spin kinetic-density value
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE interpolate_native_grid_fields_compact_lsd(stencil, density_value, grad_value, kin_value)
+   SUBROUTINE interpolate_native_grid_fields_compact_lsd(stencil, density_value, grad_value, kin_value, skala_state)
       TYPE(native_grid_interpolation_stencil_type), &
          INTENT(IN)                                      :: stencil
       REAL(dp), DIMENSION(2), INTENT(OUT)                :: density_value
       REAL(dp), DIMENSION(3, 2), INTENT(OUT)             :: grad_value
       REAL(dp), DIMENSION(2), INTENT(OUT)                :: kin_value
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: inode_x, inode_y, inode_z, pos
       INTEGER(int_8)                                     :: lin
@@ -3753,7 +3794,7 @@ CONTAINS
             DO inode_x = 1, native_grid_interp_npts
                IF (.NOT. stencil%valid(inode_x, 1)) CYCLE
                lin = native_need_linear_index(stencil, inode_x, inode_y, inode_z, skala_state%native_atom%native_need_npts)
-               pos = native_need_lookup(lin)
+               pos = native_need_lookup(lin, skala_state=skala_state)
                CPASSERT(pos > 0)
                coefficient = stencil%weight(inode_x, 1)* &
                              stencil%weight(inode_y, 2)* &
@@ -3790,13 +3831,15 @@ CONTAINS
 !> \param nslots number of requested slots
 !> \param stencil precomputed interpolation stencil
 !> \param values interpolated values, one per slot
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE interpolate_native_grid_values_compact(slots, nslots, stencil, values)
+   SUBROUTINE interpolate_native_grid_values_compact(slots, nslots, stencil, values, skala_state)
       INTEGER, INTENT(IN)                                :: nslots
       INTEGER, DIMENSION(nslots), INTENT(IN)             :: slots
       TYPE(native_grid_interpolation_stencil_type), &
          INTENT(IN)                                      :: stencil
       REAL(dp), DIMENSION(nslots), INTENT(OUT)           :: values
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: inode_x, inode_y, inode_z, islot, pos
       INTEGER(int_8)                                     :: lin
@@ -3811,7 +3854,7 @@ CONTAINS
             DO inode_x = 1, native_grid_interp_npts
                IF (.NOT. stencil%valid(inode_x, 1)) CYCLE
                lin = native_need_linear_index(stencil, inode_x, inode_y, inode_z, skala_state%native_atom%native_need_npts)
-               pos = native_need_lookup(lin)
+               pos = native_need_lookup(lin, skala_state=skala_state)
                CPASSERT(pos > 0)
                coefficient = stencil%weight(inode_x, 1)* &
                              stencil%weight(inode_y, 2)* &
@@ -3834,14 +3877,16 @@ CONTAINS
 !> \param pw_grid auxiliary grid (for the incremental cell matrix)
 !> \param stencil precomputed interpolation stencil
 !> \param gradients interpolated gradients, gradients(:, islot) per slot
+!> \param skala_state ...
 ! **************************************************************************************************
-   SUBROUTINE interpolate_native_grid_gradients_compact(slots, nslots, pw_grid, stencil, gradients)
+   SUBROUTINE interpolate_native_grid_gradients_compact(slots, nslots, pw_grid, stencil, gradients, skala_state)
       INTEGER, INTENT(IN)                                :: nslots
       INTEGER, DIMENSION(nslots), INTENT(IN)             :: slots
       TYPE(pw_grid_type), INTENT(IN), POINTER            :: pw_grid
       TYPE(native_grid_interpolation_stencil_type), &
          INTENT(IN)                                      :: stencil
       REAL(dp), DIMENSION(3, nslots), INTENT(OUT)        :: gradients
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: idir, inode_x, inode_y, inode_z, islot, &
                                                             pos
@@ -3861,7 +3906,7 @@ CONTAINS
             DO inode_x = 1, native_grid_interp_npts
                IF (.NOT. stencil%valid(inode_x, 1)) CYCLE
                lin = native_need_linear_index(stencil, inode_x, inode_y, inode_z, skala_state%native_atom%native_need_npts)
-               pos = native_need_lookup(lin)
+               pos = native_need_lookup(lin, skala_state=skala_state)
                CPASSERT(pos > 0)
                coefficient(1) = stencil%derivative_weight(inode_x, 1)* &
                                 stencil%weight(inode_y, 2)*stencil%weight(inode_z, 3)
@@ -4482,6 +4527,7 @@ CONTAINS
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: my_rho_atom_set
       TYPE(rho_atom_type), POINTER                       :: rho_atom
       TYPE(section_vals_type), POINTER                   :: input, my_xc_section, xc_fun_section
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       TYPE(tau_basis_cache_type)                         :: tau_basis_cache
       TYPE(xc_derivative_set_type)                       :: deriv_set
       TYPE(xc_rho_cflags_type)                           :: needs
@@ -4490,7 +4536,7 @@ CONTAINS
 ! -------------------------------------------------------------------------
 
       CALL timeset(routineN, handle)
-      CALL skala_env_activate(qs_env%skala)
+      skala_state => qs_env%skala
 
       NULLIFY (atom_list)
       NULLIFY (my_kind_set)

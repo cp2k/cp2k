@@ -206,9 +206,10 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: replicated
 
       CHARACTER                                          :: matrix_type
-      INTEGER                                            :: col_start, icol, irow, ncol, ncols, &
-                                                            nrow, nrows, numnodes, row_start
-      LOGICAL                                            :: has_symmetry, transposed
+      INTEGER                                            :: col_start, icol, irow, izero, ncol, &
+                                                            ncols, nrow, nrows, numnodes, row_start
+      LOGICAL                                            :: has_symmetry, local_fill, root_owns_all, &
+                                                            transposed
       REAL(c_double), POINTER                            :: block(:, :)
       REAL(KIND=dp)                                      :: symmetry_sign
       TYPE(dbcsr_distribution_type)                      :: dist
@@ -219,8 +220,11 @@ CONTAINS
                           nfullcols_total=ncols, &
                           distribution=dist)
       CALL dbcsr_distribution_get(dist, numnodes=numnodes)
-      ! Only a single-rank para_env guarantees a complete dense matrix everywhere.
-      IF (PRESENT(replicated)) replicated = (para_env%num_pe == 1)
+      ! numnodes==1 means the whole matrix lives on the single distribution node,
+      ! which is rank 0 of para_env; a root broadcast then replicates it everywhere.
+      root_owns_all = (numnodes == 1) .AND. (para_env%num_pe > 1)
+      ! Every rank holds the complete dense matrix after the fill/broadcast below.
+      IF (PRESENT(replicated)) replicated = (para_env%num_pe == 1) .OR. root_owns_all
       matrix_type = dbcsr_get_matrix_type(dbcsr_mat%matrix)
       has_symmetry = matrix_type == dbcsr_type_symmetric .OR. matrix_type == dbcsr_type_antisymmetric
       symmetry_sign = 1.0_dp
@@ -235,23 +239,32 @@ CONTAINS
          CPASSERT(ALL(SHAPE(dense_mat) == [nrows, ncols]))
       END IF
 
-      ! Zero before any early return so the caller's sum sees defined data.
-      dense_mat = 0._dp
-      ! Let only rank 0 contribute so the caller's sum counts replicated blocks once.
-      IF (numnodes == 1 .AND. para_env%num_pe > 1 .AND. para_env%mepos /= 0) RETURN
+      ! Only the owning node (rank 0) needs to build the dense matrix when it is
+      ! shared via a broadcast; everybody else receives the full array.
+      local_fill = .NOT. root_owns_all .OR. para_env%mepos == 0
 
-      ! Stored blocks and their symmetry mirrors occupy disjoint dense slices.
-!$OMP PARALLEL DEFAULT(NONE) SHARED(dbcsr_mat, dense_mat, has_symmetry, symmetry_sign) &
-!$OMP PRIVATE(iter, irow, icol, block, transposed, row_start, col_start, nrow, ncol)
-      CALL dbcsr_iterator_readonly_start(iter, dbcsr_mat%matrix, dynamic=.TRUE.)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, irow, icol, block, transposed=transposed, &
-                                        row_size=nrow, col_size=ncol, row_offset=row_start, col_offset=col_start)
-         CALL copy_block_to_dense(dense_mat, block, transposed, symmetry_sign, has_symmetry, &
-                                  irow, icol, row_start, col_start, nrow, ncol)
-      END DO
-      CALL dbcsr_iterator_stop(iter)
+      IF (local_fill) THEN
+         ! Stored blocks and their symmetry mirrors occupy disjoint dense slices.
+!$OMP PARALLEL DEFAULT(NONE) SHARED(dbcsr_mat, dense_mat, has_symmetry, symmetry_sign, ncols) &
+!$OMP PRIVATE(iter, irow, icol, block, transposed, row_start, col_start, nrow, ncol, izero)
+!$OMP DO SCHEDULE(STATIC)
+         DO izero = 1, ncols
+            dense_mat(:, izero) = 0._dp
+         END DO
+!$OMP END DO
+         CALL dbcsr_iterator_readonly_start(iter, dbcsr_mat%matrix, dynamic=.TRUE.)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, irow, icol, block, transposed=transposed, &
+                                           row_size=nrow, col_size=ncol, row_offset=row_start, col_offset=col_start)
+            CALL copy_block_to_dense(dense_mat, block, transposed, symmetry_sign, has_symmetry, &
+                                     irow, icol, row_start, col_start, nrow, ncol)
+         END DO
+         CALL dbcsr_iterator_stop(iter)
 !$OMP END PARALLEL
+      END IF
+
+      ! Scatter the root's full matrix instead of an O(n^2) allreduce.
+      IF (root_owns_all) CALL para_env%bcast(dense_mat, 0)
 
    END SUBROUTINE dbcsr_to_dense
 
@@ -1600,7 +1613,8 @@ CONTAINS
 #if defined(GAUXC_HAS_DEVICE) && defined(__LIBTORCH_CUDA)
       backend_has_gpu = .TRUE.
 #endif
-      CALL resolve_skala_execution_target(gpu_mode, backend_has_gpu, "GAUXC", execution_target)
+      CALL resolve_skala_execution_target(gpu_mode, backend_has_gpu, "GAUXC", execution_target, &
+                                          qs_env%skala)
       use_cuda = execution_target%use_cuda
       CALL section_vals_val_get( &
          gauxc_functional_section, &
