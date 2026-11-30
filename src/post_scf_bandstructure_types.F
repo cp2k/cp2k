@@ -823,6 +823,12 @@ CONTAINS
                                                             n_occ
       LOGICAL                                            :: homo_marked, lumo_marked
 
+      ! Steps:
+      !   1. Without Nevanlinna continuation, say that no level is assessed
+      !   2. Count the marked levels and name the marked frontier of each spin
+      !   3. Print the count and warn for each spin with a marked frontier
+
+      ! 1. Without Nevanlinna continuation, say that no level is assessed
       ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
       IF (.NOT. bs_env%gw_marks_assessed) THEN
          IF (unit_nr > 0) WRITE (unit_nr, '(T2,A)') &
@@ -830,6 +836,7 @@ CONTAINS
          RETURN
       END IF
 
+      ! 2. Count the marked levels and name the marked frontier of each spin
       n_marked = 0
       n_levels = 0
       marked_frontier(:) = ""
@@ -852,6 +859,7 @@ CONTAINS
          END IF
       END DO
 
+      ! 3. Print the count and warn for each spin with a marked frontier
       IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T61,2I10)') &
          tag//' GW levels of the '//window_name//' (marked * or m, total)', n_marked, n_levels
       DO ispin = 1, bs_env%n_spin
