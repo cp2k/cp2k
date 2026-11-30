@@ -1910,7 +1910,7 @@ CONTAINS
                                        "file during rtp. In density propagation this controls the printing "// &
                                        "of density matrix. See also RESTART_HISTORY. In the linearized "// &
                                        "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE) each "// &
-                                       "write is a set of files stamped with its step (.step-<n>), committed by "// &
+                                       "write is a set of files stamped with its step (`.step-<n>`), committed by "// &
                                        "the marker file ending in .info. BACKUP_COPIES older sets are kept, and "// &
                                        "a continuation with "// &
                                        "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
