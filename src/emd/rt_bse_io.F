@@ -49,7 +49,8 @@ MODULE rt_bse_io
    USE kinds,                           ONLY: default_path_length,&
                                               dp,&
                                               int_8
-   USE machine,                         ONLY: m_mov
+   USE machine,                         ONLY: m_mov,&
+                                              m_walltime
    USE physcon,                         ONLY: evolt,&
                                               femtoseconds
    USE qs_environment_types,            ONLY: get_qs_env
@@ -79,6 +80,9 @@ MODULE rt_bse_io
                                   marker_unreadable = 3
    ! the files of a restart set per spin, the first index of the marker's file_size
    CHARACTER(LEN=2), DIMENSION(3), PARAMETER, PRIVATE :: restart_parts = ["RE", "IM", "C "]
+   ! a restart write warns once when it takes longer than this share of the propagation since the
+   ! previous write and than this floor [s]; the floor keeps millisecond writes of small systems quiet
+   REAL(KIND=dp), PARAMETER, PRIVATE :: restart_slow_share = 0.1_dp, restart_slow_floor = 1.0_dp
 
    #:include "rt_bse_macros.fypp"
 
@@ -663,6 +667,8 @@ CONTAINS
                                                             n_kept, step
       INTEGER, DIMENSION(3)                              :: part_step
       LOGICAL                                            :: source
+      REAL(KIND=dp)                                      :: write_start
+      REAL(KIND=dp), DIMENSION(2)                        :: times
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(rtbse_restart_marker_type)                    :: marker
 
@@ -672,6 +678,7 @@ CONTAINS
       !   3. Per spin: the real and imaginary parts of the active-MO ρ, stamped with this step
       !   4. The trace record, then the marker naming the new set and the kept older ones: the commit
       !   5. The files of the previous marker's sets that the new marker does not name
+      !   6. Once per run: warn when the write took a noticeable share of the propagation
 
       CALL timeset(routineN, handle)
       ! 1. At a step the restart key skips, the trace record only
@@ -681,6 +688,7 @@ CONTAINS
          CALL timestop(handle)
          RETURN
       END IF
+      write_start = m_walltime()
       ! the source rank writes, renames and deletes, as cp_print_key_unit_nr opens on it alone
       source = logger%para_env%is_source()
       base = restart_base_name(logger, rtbse_env%restart_section)
@@ -741,8 +749,36 @@ CONTAINS
       IF (source) CALL delete_unnamed_sets(base, rtbse_env%restart_marker, marker)
       rtbse_env%restart_marker = marker
 
+      ! 6. Once per run: warn when the write took a noticeable share of the propagation
+      times(:) = [m_walltime() - write_start, rtbse_env%restart_prop_walltime]
+      ! the source rank, which wrote, decides on every rank
+      CALL logger%para_env%bcast(times, logger%para_env%source)
+      IF (.NOT. rtbse_env%restart_io_warned .AND. restart_write_is_slow(times(1), times(2))) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "Writing the linearized RT-BSE restart files took "// &
+                      TRIM(ADJUSTL(cp_to_string(times(1), '(F12.2)')))//" s, against "// &
+                      TRIM(ADJUSTL(cp_to_string(times(2), '(F12.2)')))//" s of propagation since the previous "// &
+                      "write; raise EACH of DFT%REAL_TIME_PROPAGATION%PRINT%RESTART to write them less often")
+         rtbse_env%restart_io_warned = .TRUE.
+      END IF
+      rtbse_env%restart_prop_walltime = 0.0_dp
+
       CALL timestop(handle)
    END SUBROUTINE output_restart_linearized
+! **************************************************************************************************
+!> \brief Whether a restart write is slow enough to warn: longer than restart_slow_floor and than
+!>        restart_slow_share of the propagation since the previous write
+!> \param t_write wall time of the restart write [s]
+!> \param t_prop wall time of the propagation since the previous write [s]
+!> \return true when the write exceeds both bounds
+!> \author Maximilian Graml
+! **************************************************************************************************
+   PURE FUNCTION restart_write_is_slow(t_write, t_prop) RESULT(slow)
+      REAL(KIND=dp), INTENT(IN)                          :: t_write, t_prop
+      LOGICAL                                            :: slow
+
+      slow = t_write > restart_slow_floor .AND. t_write > restart_slow_share*t_prop
+   END FUNCTION restart_write_is_slow
 ! **************************************************************************************************
 !> \brief Appends the current observable-trace record to RESTART.trace. Records are keyed by the
 !>        observable slot n_slot = sim_step - sim_start_orig + 1 - the SAME index output_moments/

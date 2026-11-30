@@ -267,6 +267,8 @@ CONTAINS
          CALL solve_rk4_timestep(rtbse_env, rtbse_env%rho, rtbse_env%rho_new)
          CALL get_electron_number_mo(rtbse_env, rtbse_env%rho_new, enum_re(1:rtbse_env%n_spin))
          timestep_walltime = m_walltime() - timestep_walltime_start
+         ! against which output_restart_linearized weighs the time of its writes
+         rtbse_env%restart_prop_walltime = rtbse_env%restart_prop_walltime + timestep_walltime
          CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
          CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1))
 

@@ -245,6 +245,9 @@ MODULE rt_bse_types
                                                                    restart_set = 0
       ! the restart sets the committed marker names
       TYPE(rtbse_restart_marker_type)                           :: restart_marker
+      ! the propagation wall time since the last restart write [s], and whether its warning was printed
+      REAL(KIND=dp)                                             :: restart_prop_walltime = 0.0_dp
+      LOGICAL                                                   :: restart_io_warned = .FALSE.
       REAL(KIND=dp), DIMENSION(:), POINTER                      :: user_moment_ref_point => NULL()
       REAL(KIND=dp)                                             :: sim_time = 0.0_dp, &
                                                                    sim_dt = 0.1_dp, &
