@@ -1461,6 +1461,8 @@ CONTAINS
          trimmed%step(:) = rtbse_env%restart_marker%step(rtbse_env%restart_set:)
          trimmed%c_stamp(:) = rtbse_env%restart_marker%c_stamp(rtbse_env%restart_set:)
          trimmed%file_size(:, :, :) = rtbse_env%restart_marker%file_size(:, :, rtbse_env%restart_set:)
+         ! every rank has read the old marker above before the source rank replaces it
+         CALL logger%para_env%sync()
          IF (logger%para_env%is_source()) THEN
             CALL write_restart_marker(base, trimmed)
             CALL delete_unnamed_sets(base, rtbse_env%restart_marker, trimmed)
