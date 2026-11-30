@@ -1246,10 +1246,14 @@ CONTAINS
                           "the restart files")
          ELSE IF (file_exists(info_name)) THEN
             ! a run that writes nothing leaves the old set, which a later RT_RESTART would continue
-            CALL cp_warn(__LOCATION__, &
-                         "A restart set of an earlier run exists ("//TRIM(info_name)//"); this run writes no "// &
-                         "restart files (PRINT%RESTART is off), so a later RT_RESTART would continue that "// &
-                         "earlier run")
+            ! when its marker reads; a partial tmp or an older binary's .info it would not
+            CALL read_restart_marker(base, marker, marker_stat)
+            IF (marker_stat == marker_read) THEN
+               CALL cp_warn(__LOCATION__, &
+                            "A restart set of an earlier run exists ("//TRIM(info_name)//"); this run writes "// &
+                            "no restart files (PRINT%RESTART is off), so a later RT_RESTART would continue that "// &
+                            "earlier run")
+            END IF
          END IF
          CALL timestop(handle)
          RETURN
