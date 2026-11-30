@@ -2341,10 +2341,17 @@ CONTAINS
 
       TYPE(keyword_type), POINTER                        :: keyword
 
+      ! Steps:
+      !   1. The KERNEL section and its description
+      !   2. The header, which sets the defaults of ENERGIES and SCREENING
+      !   3. ENERGIES and SCREENING
+      !   4. ALPHA
+
       NULLIFY (keyword)
       ! section_create allocates the section into this pointer
       CPASSERT(.NOT. ASSOCIATED(section))
 
+      ! 1. The KERNEL section and its description
       CALL section_create(section, __LOCATION__, name="KERNEL", &
                           description="Kernel of the linearized RT-BSE. The header selects the method, "// &
                           "[ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES) the "// &
@@ -2356,6 +2363,7 @@ CONTAINS
                           "SCF energies and the bare Coulomb interaction, IPA GW energies and no kernel at all.", &
                           repeats=.FALSE.)
 
+      ! 2. The header, which sets the defaults of ENERGIES and SCREENING
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
                           description="Method of the linearized RT-BSE kernel; it sets the defaults of "// &
                           "ENERGIES and SCREENING.", &
@@ -2374,6 +2382,7 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      ! 3. ENERGIES and SCREENING
       CALL keyword_create(keyword, __LOCATION__, name="ENERGIES", &
                           description="Single-particle energies of the propagation. Unless set, GW for the "// &
                           "headers BSE and IPA, SCF for RPA and TDHF; the default shown is the header BSE's. "// &
@@ -2406,6 +2415,7 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      ! 4. ALPHA
       CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
                           description="Scale $\alpha$ of the bare Coulomb interaction, $W = \alpha V$, read only "// &
                           "under SCREENING ALPHA. ALPHA 1 runs the kernel of SCREENING "// &
