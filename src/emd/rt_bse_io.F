@@ -666,7 +666,7 @@ CONTAINS
       INTEGER                                            :: handle, i_part, i_spin, n_backup, &
                                                             n_kept, step
       INTEGER, DIMENSION(3)                              :: part_step
-      LOGICAL                                            :: source
+      LOGICAL                                            :: first_write, source
       REAL(KIND=dp)                                      :: write_start
       REAL(KIND=dp), DIMENSION(2)                        :: times
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -696,7 +696,8 @@ CONTAINS
 
       ! 2. Once per run: C_active, stamped with the step of the run's first restart set
       ! C_active changes only with the SCF, so each run writes it once, at its first set
-      IF (rtbse_env%restart_c_stamp == 0) THEN
+      first_write = rtbse_env%restart_c_stamp == 0
+      IF (first_write) THEN
          DO i_spin = 1, rtbse_env%n_spin
             CALL write_restart_matrix(restart_set_file(base, i_spin, "C", step), rtbse_env%C_active(i_spin), &
                                       source)
@@ -753,7 +754,10 @@ CONTAINS
       times(:) = [m_walltime() - write_start, rtbse_env%restart_prop_walltime]
       ! the source rank, which wrote, decides on every rank
       CALL logger%para_env%bcast(times, logger%para_env%source)
-      IF (.NOT. rtbse_env%restart_io_warned .AND. restart_write_is_slow(times(1), times(2))) THEN
+      ! a run's first write follows no write and carries the C files and the whole trace once, which
+      ! EACH cannot move, so only the later writes are weighed
+      IF (.NOT. first_write .AND. .NOT. rtbse_env%restart_io_warned .AND. &
+          restart_write_is_slow(times(1), times(2))) THEN
          CALL cp_warn(__LOCATION__, &
                       "Writing the linearized RT-BSE restart files took "// &
                       TRIM(ADJUSTL(cp_to_string(times(1), '(F12.2)')))//" s, against "// &
