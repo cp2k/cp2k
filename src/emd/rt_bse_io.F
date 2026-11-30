@@ -1161,9 +1161,8 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: base, fail_name, info_name, trace_name
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
-      INTEGER                                            :: handle, ios, marker_stat, n_records, &
-                                                            n_spin, n_steps, n_steps_input, &
-                                                            record_index, sim_start, trace_unit
+      INTEGER :: common_levels, handle, ios, marker_stat, n_records, n_spin, n_steps, &
+         n_steps_input, record_index, sim_start, trace_unit
       LOGICAL                                            :: alpha_changed, auto_timestep, tda
       REAL(KIND=dp)                                      :: dt_input, time_record
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1176,7 +1175,8 @@ CONTAINS
 
       ! Steps:
       !   1. Without RT_RESTART: refuse to write beside another run's marker, then return
-      !   2. The marker and the trace; refuse an older .info; with neither the run starts fresh
+      !   2. Refuse COMMON_ITERATION_LEVELS below 2 and an older .info; with neither the marker nor
+      !      the trace the run starts fresh
       !   3. Trace header: readable, of this version and spin count
       !   4. Refuse a missing marker or trace, or an unreadable marker
       !   5. The newest intact set: its files of the sizes written, its step's trace records present
@@ -1210,7 +1210,17 @@ CONTAINS
          RETURN
       END IF
 
-      ! 2. The marker and the trace; refuse an older .info; with neither the run starts fresh
+      ! 2. Refuse COMMON_ITERATION_LEVELS below 2 and an older .info; with neither the marker nor
+      !    the trace the run starts fresh
+      ! below 2 levels the names carry the MD iteration inside its level: this check, outside it,
+      ! and the readers after the SCF, inside it, would look for different files
+      CALL section_vals_val_get(restart_section, "COMMON_ITERATION_LEVELS", i_val=common_levels)
+      IF (common_levels < 2) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: DFT%REAL_TIME_PROPAGATION%PRINT%RESTART%COMMON_ITERATION_LEVELS is below 2, "// &
+                       "so the restart files carry the MD iteration in their names and are not found; set it to "// &
+                       "2 or more (default 3); a run written with a lower value cannot be continued")
+      END IF
       n_spin = dft_control%nspins
       trace_name = restart_trace_name(base)
       CALL read_restart_marker(base, marker, marker_stat)
