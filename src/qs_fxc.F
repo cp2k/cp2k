@@ -52,6 +52,7 @@ MODULE qs_fxc
                                               qs_rho_release,&
                                               qs_rho_type
    USE qs_vxc,                          ONLY: qs_vxc_create
+   USE skala_env_types,                 ONLY: skala_env_activate
    USE skala_gpw_functional,            ONLY: native_skala_uses_atom_composite_grid,&
                                               skala_gpw_fxc,&
                                               skala_gpw_fxc_prep
@@ -983,6 +984,7 @@ CONTAINS
       TYPE(xc_rho_set_type)                              :: rho1_set
 
       CALL timeset(routineN, handle)
+      CALL skala_env_activate(qs_env%skala)
 
       do_triplet = .FALSE.
       IF (PRESENT(is_triplet)) do_triplet = is_triplet

@@ -54,6 +54,7 @@ MODULE accint_weights_forces
                                               rs_grid_zero,&
                                               transfer_pw2rs,&
                                               transfer_rs2pw
+   USE skala_env_types,                 ONLY: skala_env_activate
    USE skala_gpw_functional,            ONLY: native_skala_gapw_atom_composite_requested,&
                                               native_skala_gapw_composite_reference,&
                                               native_skala_uses_atom_composite_grid,&
@@ -628,6 +629,7 @@ CONTAINS
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho0_atom_set, rho1_atom_set
 
       CALL timeset(routineN, handle)
+      CALL skala_env_activate(qs_env%skala)
 
       CPASSERT(ASSOCIATED(rho_struct))
       IF (order > 0) THEN

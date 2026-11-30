@@ -57,6 +57,8 @@ MODULE qs_vxc
                                               qs_ks_env_type
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
+   USE skala_env_types,                 ONLY: skala_env_activate,&
+                                              skala_gpw_state_type
    USE skala_gpw_functional,            ONLY: native_skala_gapw_composite_direct_ao,&
                                               native_skala_gapw_composite_reference,&
                                               skala_gpw_eval
@@ -172,6 +174,7 @@ CONTAINS
                                                             tmp_pw, weights, weights_use, &
                                                             weights_xc
       TYPE(section_vals_type), POINTER                   :: gauxc_section
+      TYPE(skala_gpw_state_type), POINTER                :: skala_env_state
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
@@ -207,7 +210,9 @@ CONTAINS
                       xcint_weights=weights, &
                       virial=virial, &
                       rho_nlcc=rho_nlcc, &
-                      rho_nlcc_g=rho_nlcc_g)
+                      rho_nlcc_g=rho_nlcc_g, &
+                      skala=skala_env_state)
+      IF (ASSOCIATED(skala_env_state)) CALL skala_env_activate(skala_env_state)
       rho_nlcc_use => rho_nlcc
       rho_nlcc_g_use => rho_nlcc_g
       weights_use => weights

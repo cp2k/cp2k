@@ -25,7 +25,8 @@ MODULE skala_env_types
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: skala_env_create, skala_env_finalize, skala_env_release, skala_state
+   PUBLIC :: skala_env_create, skala_env_finalize, skala_env_release, skala_env_activate, &
+             skala_state
    PUBLIC :: atom_chunk_layout_cache_type, skala_atom_ws_type, skala_execution_target_type
    PUBLIC :: skala_gapw_atom_cuda_tensor_cache_type, skala_gpw_feature_type
    PUBLIC :: skala_gpw_layout_cache_type, skala_gpw_scratch_type, skala_gpw_state_type
@@ -359,17 +360,29 @@ MODULE skala_env_types
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Allocate (if needed) and bind the qs_env-owned SKALA state as the active state.
+!> \brief Allocate the qs_env-owned SKALA state. Binding the active state is a separate,
+!>        explicit step (see skala_env_activate) so that creating a second qs_env does not
+!>        silently redirect the process-wide active state.
 !> \param env ...
 ! **************************************************************************************************
    SUBROUTINE skala_env_create(env)
       TYPE(skala_gpw_state_type), INTENT(INOUT), POINTER :: env
 
       IF (.NOT. ASSOCIATED(env)) ALLOCATE (env)
-      skala_state => env
       NULLIFY (env%native_section, env%gauxc_section, env%resolved_xc_section)
       env%sections_resolved = .FALSE.
    END SUBROUTINE skala_env_create
+
+! **************************************************************************************************
+!> \brief Bind a caller-owned SKALA state as the active process-wide state for this operation.
+!> \param env ...
+! **************************************************************************************************
+   SUBROUTINE skala_env_activate(env)
+      TYPE(skala_gpw_state_type), INTENT(INOUT), POINTER :: env
+
+      CPASSERT(ASSOCIATED(env))
+      skala_state => env
+   END SUBROUTINE skala_env_activate
 
 ! **************************************************************************************************
 !> \brief Release the SKALA section cache of one state. Heavy Torch/layout caches are freed by

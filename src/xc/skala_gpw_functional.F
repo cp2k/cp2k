@@ -121,8 +121,10 @@ CONTAINS
    SUBROUTINE ensure_skala_torch_threads()
       INTEGER                                            :: iw, omp_threads, torch_threads
 
-      IF (skala_state%logged_torch_threads) RETURN
-      skala_state%logged_torch_threads = .TRUE.
+      IF (ASSOCIATED(skala_state)) THEN
+         IF (skala_state%logged_torch_threads) RETURN
+         skala_state%logged_torch_threads = .TRUE.
+      END IF
       omp_threads = omp_get_max_threads()
       CALL torch_set_default_threads(omp_threads)
       torch_threads = torch_get_num_threads()

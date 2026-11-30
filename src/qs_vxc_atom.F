@@ -86,6 +86,7 @@ MODULE qs_vxc_atom
         calc_rho_angular, calc_rho_nlcc, calc_tau_atom, calc_weight_function, &
         create_tau_basis_cache, dgaVtaudgb, evaluate_nlcc_primitive_fields, gaVxcgb_GC, &
         gaVxcgb_noGC, gapw_atom_grid_support_radius, release_tau_basis_cache, tau_basis_cache_type
+   USE skala_env_types,                 ONLY: skala_env_activate
    USE skala_gpw_features,              ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
                                               skala_periodic_partition_type,&
@@ -485,6 +486,7 @@ CONTAINS
 ! -------------------------------------------------------------------------
 
       CALL timeset(routineN, handle)
+      CALL skala_env_activate(qs_env%skala)
       composite_partition_layout_valid = .FALSE.
 
       NULLIFY (atom_list)
@@ -4488,6 +4490,7 @@ CONTAINS
 ! -------------------------------------------------------------------------
 
       CALL timeset(routineN, handle)
+      CALL skala_env_activate(qs_env%skala)
 
       NULLIFY (atom_list)
       NULLIFY (my_kind_set)

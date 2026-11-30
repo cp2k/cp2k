@@ -455,6 +455,7 @@ CONTAINS
       CALL qs_ks_env_create(ks_env)
       CALL set_ks_env(ks_env, subsys=subsys)
       CALL set_qs_env(qs_env, ks_env=ks_env)
+      CALL set_ks_env(ks_env, skala=qs_env%skala)
 
       CALL qs_subsys_get(subsys, &
                          cell=my_cell, &

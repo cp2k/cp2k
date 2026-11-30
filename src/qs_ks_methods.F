@@ -147,6 +147,7 @@ MODULE qs_ks_methods
    USE rtp_admm_methods,                ONLY: rtp_admm_calc_rho_aux,&
                                               rtp_admm_merge_ks_matrix
    USE se_fock_matrix,                  ONLY: build_se_fock_matrix
+   USE skala_env_types,                 ONLY: skala_env_activate
    USE skala_gpw_functional,            ONLY: ensure_native_skala_grid_scope,&
                                               native_skala_gapw_atom_composite_requested,&
                                               native_skala_gapw_composite_direct_ao,&
@@ -285,6 +286,7 @@ CONTAINS
       TYPE(virial_type), POINTER                         :: virial
 
       CALL timeset(routineN, handle)
+      CALL skala_env_activate(qs_env%skala)
       NULLIFY (admm_env, atomic_kind_set, cell, dft_control, force, logger, mo_derivs, my_rho, &
                rho_struct, para_env, pw_env, virial, vppl_rspace, &
                ace_section, &
