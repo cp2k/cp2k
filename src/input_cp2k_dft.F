@@ -2249,8 +2249,7 @@ CONTAINS
                           "DEFAULT infers from the GW: RI-RS if "// &
                           "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
                           "is on, else the conventional three-center RI integrals $(\mu\nu|P)$ over atomic orbitals. "// &
-                          "RS and AO select their framework whatever GW was run, except that RS needs a GW that "// &
-                          "keeps W(omega=0): a static COHSEX without RI_RS is refused. The "// &
+                          "RS and AO select their framework whatever GW was run. The "// &
                           "RI-RS grid and its V and W0 kernels are built on demand. RI-RS is implemented "// &
                           "for linearized RT-BSE only; for full RT-BSE an "// &
                           "explicit RS is overridden to AO with a warning. AO is not available with "// &
@@ -2411,7 +2410,8 @@ CONTAINS
                           enum_i_vals=[rtp_bse_screening_screened, rtp_bse_screening_bare, &
                                        rtp_bse_screening_alpha, rtp_bse_screening_none], &
                           enum_desc=s2a("$W = V + W^c(\omega=0)$, with the correlation part from the GW "// &
-                                        "of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW).", &
+                                        "of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW); "// &
+                                        "a static COHSEX without RI_RS keeps no $W^c(\omega=0)$, and the run is refused.", &
                                         "$W = V$, the bare Coulomb interaction.", &
                                         "$W = \alpha V$, with $\alpha$ from ALPHA.", &
                                         "No exchange kernel."))
