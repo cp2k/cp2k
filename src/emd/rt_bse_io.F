@@ -644,10 +644,11 @@ CONTAINS
 !> \brief Linearized RT-BSE restart writer. At a step of the restart key's EACH it writes a new
 !>        restart set, stamped with sim_step (the steps completed, the resume step): the lab-frame
 !>        active-MO density per spin, at the run's first such step also C_active, the gauge of the
-!>        restart bridge; then the trace record, and last the marker <base>.info naming the set,
-!>        moved into place from <base>.info.tmp. Only then are the previous set's files deleted,
-!>        so a kill at any point leaves a committed set whole. At every other step it appends the
-!>        trace record only. (Full RTBSE uses the upstream output_restart above.)
+!>        restart bridge; then the trace record, and last the marker <base>.info naming the set and
+!>        the BACKUP_COPIES newest older ones, moved into place from <base>.info.tmp. Only then are
+!>        the files of the sets it no longer names deleted, so a kill at any point leaves a
+!>        committed set whole. At every other step it appends the trace record only. (Full RTBSE
+!>        uses the upstream output_restart above.)
 !> \param rtbse_env RT-BSE environment
 !> \param rho Density matrix (lab frame) to store
 ! **************************************************************************************************
@@ -658,7 +659,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'output_restart_linearized'
 
       CHARACTER(LEN=default_path_length)                 :: base
-      INTEGER                                            :: handle, i_part, i_spin, step
+      INTEGER                                            :: handle, i_part, i_spin, n_backup, &
+                                                            n_kept, step
       INTEGER, DIMENSION(3)                              :: part_step
       LOGICAL                                            :: source
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -668,7 +670,7 @@ CONTAINS
       !   1. At a step the restart key skips, the trace record only
       !   2. Once per run: C_active, stamped with the step of the run's first restart set
       !   3. Per spin: the real and imaginary parts of the active-MO ρ, stamped with this step
-      !   4. The trace record, then the marker naming the new set: the commit
+      !   4. The trace record, then the marker naming the new set and the kept older ones: the commit
       !   5. The files of the previous marker's sets that the new marker does not name
 
       CALL timeset(routineN, handle)
@@ -703,15 +705,25 @@ CONTAINS
                                    source)
       END DO
 
-      ! 4. The trace record, then the marker naming the new set: the commit
+      ! 4. The trace record, then the marker naming the new set and the kept older ones: the commit
       ! the trace first, so the committed step always has its record
       CALL write_restart_trace(rtbse_env)
+      CALL section_vals_val_get(rtbse_env%restart_section, "BACKUP_COPIES", i_val=n_backup)
+      ! the BACKUP_COPIES newest sets of the previous marker stay, newest first; below 0 reads as 0
+      n_kept = MIN(MAX(n_backup, 0), rtbse_env%restart_marker%n_sets)
       marker%n_spin = rtbse_env%n_spin
-      marker%n_sets = 1
-      ALLOCATE (marker%step(1), marker%c_stamp(1), marker%file_size(3, rtbse_env%n_spin, 1))
+      marker%n_sets = 1 + n_kept
+      ALLOCATE (marker%step(1 + n_kept), marker%c_stamp(1 + n_kept), &
+                marker%file_size(3, rtbse_env%n_spin, 1 + n_kept))
       marker%step(1) = step
       marker%c_stamp(1) = rtbse_env%restart_c_stamp
-      marker%file_size(:, :, :) = 0_int_8
+      marker%file_size(:, :, 1) = 0_int_8
+      ! a fresh run's marker names no set and holds no arrays
+      IF (n_kept > 0) THEN
+         marker%step(2:) = rtbse_env%restart_marker%step(1:n_kept)
+         marker%c_stamp(2:) = rtbse_env%restart_marker%c_stamp(1:n_kept)
+         marker%file_size(:, :, 2:) = rtbse_env%restart_marker%file_size(:, :, 1:n_kept)
+      END IF
       part_step(:) = [step, step, rtbse_env%restart_c_stamp]
       IF (source) THEN
          ! the sizes as written, against which a continuation tests each file
@@ -1013,6 +1025,54 @@ CONTAINS
       END DO
    END SUBROUTINE delete_unnamed_sets
 ! **************************************************************************************************
+!> \brief The restart set to continue from: the first set in the marker's order, newest first,
+!>        whose RE, IM and C files exist with the sizes the marker recorded, and whose step n has
+!>        at least n + 1 records in the trace
+!> \param base the restart base name
+!> \param marker the marker's sets
+!> \param n_records the number of records in the trace
+!> \param i_set the set's index in the marker, 0 when no set passes
+!> \param fail_name the newest set's first failing file, the trace when only its records fall short;
+!>        empty when the newest set passes
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE choose_restart_set(base, marker, n_records, i_set, fail_name)
+      CHARACTER(LEN=*), INTENT(IN)                       :: base
+      TYPE(rtbse_restart_marker_type), INTENT(IN)        :: marker
+      INTEGER, INTENT(IN)                                :: n_records
+      INTEGER, INTENT(OUT)                               :: i_set
+      CHARACTER(LEN=*), INTENT(OUT)                      :: fail_name
+
+      CHARACTER(LEN=default_path_length)                 :: failing, set_file
+      INTEGER                                            :: i_part, i_spin, j_set
+      INTEGER(KIND=int_8)                                :: file_size
+      INTEGER, DIMENSION(3)                              :: part_step
+
+      i_set = 0
+      fail_name = ""
+      DO j_set = 1, marker%n_sets
+         failing = ""
+         part_step(:) = [marker%step(j_set), marker%step(j_set), marker%c_stamp(j_set)]
+         DO i_spin = 1, marker%n_spin
+            DO i_part = 1, 3
+               set_file = restart_set_file(base, i_spin, restart_parts(i_part), part_step(i_part))
+               ! -1 for a missing file
+               INQUIRE (FILE=TRIM(set_file), SIZE=file_size)
+               IF (file_size /= marker%file_size(i_part, i_spin, j_set) .AND. LEN_TRIM(failing) == 0) THEN
+                  failing = set_file
+               END IF
+            END DO
+         END DO
+         ! the continuation reloads records 1 to n + 1
+         IF (LEN_TRIM(failing) == 0 .AND. n_records < marker%step(j_set) + 1) failing = restart_trace_name(base)
+         IF (j_set == 1) fail_name = failing
+         IF (LEN_TRIM(failing) == 0) THEN
+            i_set = j_set
+            EXIT
+         END IF
+      END DO
+   END SUBROUTINE choose_restart_set
+! **************************************************************************************************
 !> \brief Deletes a file when it exists
 !> \param file_name the file
 !> \author Maximilian Graml
@@ -1082,9 +1142,9 @@ CONTAINS
    END SUBROUTINE read_restart_trace_kernel_frame
 ! **************************************************************************************************
 !> \brief Checks the linearized RT-BSE restart files before the SCF: the marker <base>.info and
-!>        the newest set it names, the RESTART.trace header, kernel choice, TDA/ABBA mode and
-!>        perturbation frame against the input, and the trace's record count. All ranks read. The
-!>        names are generated outside the MD iteration level.
+!>        the newest intact set it names, the RESTART.trace header, kernel choice, TDA/ABBA mode
+!>        and perturbation frame against the input. All ranks read. The names are generated
+!>        outside the MD iteration level.
 !> \param force_env the force environment, for the input and the DFT control
 !> \param restart_found true when INITIAL_WFN is RT_RESTART and a committed restart set exists
 !> \param restart_set the set to continue from, an index into the marker's sets; 0 without one
@@ -1098,13 +1158,12 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_restart_files_before_scf'
 
       CHARACTER(LEN=64)                                  :: stored_alpha
-      CHARACTER(LEN=default_path_length)                 :: base, info_name, set_file, trace_name
+      CHARACTER(LEN=default_path_length)                 :: base, fail_name, info_name, trace_name
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
-      INTEGER :: handle, i_part, i_spin, ios, marker_stat, n_records, n_spin, n_steps, &
-         n_steps_input, record_index, sim_start, trace_unit
-      INTEGER(KIND=int_8)                                :: file_size
-      INTEGER, DIMENSION(3)                              :: part_step
+      INTEGER                                            :: handle, ios, marker_stat, n_records, &
+                                                            n_spin, n_steps, n_steps_input, &
+                                                            record_index, sim_start, trace_unit
       LOGICAL                                            :: alpha_changed, auto_timestep, tda
       REAL(KIND=dp)                                      :: dt_input, time_record
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1120,10 +1179,9 @@ CONTAINS
       !   2. The marker and the trace; refuse an older .info; with neither the run starts fresh
       !   3. Trace header: readable, of this version and spin count
       !   4. Refuse a missing marker or trace, or an unreadable marker
-      !   5. The newest set: every file of the size written; its step
+      !   5. The newest intact set: its files of the sizes written, its step's trace records present
       !   6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
       !   7. Refuse a changed kernel choice, TDA/ABBA mode or perturbation frame
-      !   8. Trace records: at least sim_start + 1
 
       NULLIFY (dft_control, input)
       ! 1. Without RT_RESTART: refuse to write beside another run's marker, then return
@@ -1219,24 +1277,40 @@ CONTAINS
                        "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
 
-      ! 5. The newest set: every file of the size written; its step
-      restart_set = 1
-      part_step(:) = [marker%step(restart_set), marker%step(restart_set), marker%c_stamp(restart_set)]
-      DO i_spin = 1, n_spin
-         DO i_part = 1, 3
-            set_file = restart_set_file(base, i_spin, restart_parts(i_part), part_step(i_part))
-            ! -1 for a missing file
-            INQUIRE (FILE=TRIM(set_file), SIZE=file_size)
-            IF (file_size /= marker%file_size(i_part, i_spin, restart_set)) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "RT_RESTART: no complete restart set: "//TRIM(set_file)//" of the newest set (step "// &
-                             TRIM(ADJUSTL(cp_to_string(marker%step(restart_set))))//") is missing or differs "// &
-                             "from the size written, and no older set is complete; restore your own copy of a "// &
-                             "complete restart set of the run being continued, or remove "// &
-                             "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
-            END IF
-         END DO
+      ! 5. The newest intact set: its files of the sizes written, its step's trace records present
+      ! the continuation reloads records 1 to sim_start + 1, each read with the reader's item list
+      ALLOCATE (moments_record(n_spin, 3))
+      n_records = 0
+      DO
+         READ (trace_unit, IOSTAT=ios) record_index, time_record, field_record, moments_record
+         IF (ios /= 0) EXIT
+         n_records = n_records + 1
       END DO
+      DEALLOCATE (moments_record)
+      CALL close_file(trace_unit)
+      CALL choose_restart_set(base, marker, n_records, restart_set, fail_name)
+      IF (restart_set == 0 .AND. TRIM(fail_name) == TRIM(trace_name)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: RESTART.trace holds fewer records than the restart step needs ("// &
+                       TRIM(ADJUSTL(cp_to_string(n_records)))//" for step "// &
+                       TRIM(ADJUSTL(cp_to_string(marker%step(1))))// &
+                       "); a run killed while writing its restart files leaves this state: restore your "// &
+                       "own copy of a complete restart set of the run being continued, all files from one "// &
+                       "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+      ELSE IF (restart_set == 0) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: no complete restart set: "//TRIM(fail_name)//" of the newest set (step "// &
+                       TRIM(ADJUSTL(cp_to_string(marker%step(1))))//") is missing or differs "// &
+                       "from the size written, and no older set is complete; restore your own copy of a "// &
+                       "complete restart set of the run being continued, or remove "// &
+                       "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+      ELSE IF (restart_set > 1) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "RT_RESTART: the newest restart set (step "//TRIM(ADJUSTL(cp_to_string(marker%step(1))))// &
+                      ") is incomplete: "//TRIM(fail_name)//" is missing or differs from the size written; "// &
+                      "continuing from the older set of step "// &
+                      TRIM(ADJUSTL(cp_to_string(marker%step(restart_set)))))
+      END IF
       sim_start = marker%step(restart_set)
       restart_found = .TRUE.
 
@@ -1315,27 +1389,6 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE, which the linearized RT-BSE always applies; "// &
                        "continue the run with the CP2K version that wrote it, or remove "// &
                        "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
-      END IF
-
-      ! 8. Trace records: at least sim_start + 1
-      ! the continuation reloads records 1 to sim_start + 1, each read with the reader's item list
-      ALLOCATE (moments_record(n_spin, 3))
-      n_records = 0
-      DO
-         READ (trace_unit, IOSTAT=ios) record_index, time_record, field_record, moments_record
-         IF (ios /= 0) EXIT
-         n_records = n_records + 1
-      END DO
-      DEALLOCATE (moments_record)
-      CALL close_file(trace_unit)
-      IF (n_records < sim_start + 1) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: RESTART.trace holds fewer records than the restart step needs ("// &
-                       TRIM(ADJUSTL(cp_to_string(n_records)))//" for step "// &
-                       TRIM(ADJUSTL(cp_to_string(sim_start)))// &
-                       "); a run killed while writing its restart files leaves this state: restore your "// &
-                       "own copy of a complete restart set of the run being continued, all files from one "// &
-                       "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
       END IF
 
       CALL timestop(handle)
