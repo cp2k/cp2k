@@ -2200,7 +2200,7 @@ CONTAINS
       ! Tamm-Dancoff approximation for the linearized RT-BSE kernel
       CALL keyword_create(keyword, __LOCATION__, name="TDA", &
                           description="Apply the Tamm-Dancoff approximation to the linearized RT-BSE kernel: "// &
-                          "the Hartree and screened-exchange contributions are restricted so that the OV and VO "// &
+                          "the Hartree and exchange contributions are restricted so that the OV and VO "// &
                           "blocks of the density response remain decoupled (i.e. only A-block coupling is kept, "// &
                           "B-block coupling is dropped). Requires LINEARIZED_BSE_PROPAGATION=.TRUE.: the full "// &
                           "RT-BSE refuses TDA=.TRUE..", &
@@ -2231,7 +2231,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_HARTREE", &
                           description="Debug switch for kernel tests of the linearized RT-BSE: disables the "// &
-                          "Hartree kernel in the propagation and the diagnostic, beside any KERNEL section. "// &
+                          "Hartree kernel in the propagation and the diagnostic, on top of what the "// &
+                          "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL) section sets. "// &
                           "The Coulomb RI setup is still built so the run stays internally consistent.", &
                           usage="DEBUG_DISABLE_HARTREE", &
                           default_l_val=.FALSE., &
@@ -2241,7 +2242,7 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="KERNEL_RI", &
                           description="Select the RI framework used to evaluate the linearized RT-BSE "// &
-                          "Hartree and screened-exchange kernels. "// &
+                          "Hartree and exchange kernels. "// &
                           "DEFAULT infers from the GW: RI-RS if "// &
                           "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
                           "is on, else the conventional three-center RI integrals $(\mu\nu|P)$ over atomic orbitals. "// &
@@ -2262,15 +2263,13 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_SEX", &
-                          description="Disabled the screened-exchange kernel of the linearized RT-BSE.", &
+                          description="Disables the screened-exchange kernel of the linearized RT-BSE.", &
                           usage="DEBUG_DISABLE_SEX", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE., &
-                          deprecation_notice="the KERNEL section sets the screened exchange: "// &
-                          "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA with ENERGIES GW runs the same "// &
-                          "Hartree-only kernel on the GW energies, KERNEL IPA replaces it together with "// &
-                          "DEBUG_DISABLE_HARTREE, and KERNEL%SCREENING NONE switches the screened exchange off "// &
-                          "beside another header", &
+                          deprecation_notice="Use DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING NONE instead, "// &
+                          "or KERNEL RPA with ENERGIES GW, which runs the same Hartree-only kernel on the GW "// &
+                          "energies; together with DEBUG_DISABLE_HARTREE, use KERNEL IPA.", &
                           removed=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -2294,11 +2293,11 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="EPS_FILTER_RHO", &
                           description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the "// &
                           "kernels act on, the propagated response density Delta-rho and the probe density of "// &
-                          "DIAGNOSE_LIOUVILLIAN_EIG. The Hartree reuses the filtered grid density of the SEX "// &
-                          "kernel, so the filter cuts both alike; with the SEX kernel off, under SCREENING NONE of "// &
-                          "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL), "// &
-                          "the default of the headers RPA and IPA, the Hartree projects the unfiltered density and "// &
-                          "nothing is filtered. "// &
+                          "DIAGNOSE_LIOUVILLIAN_EIG. The Hartree reuses the filtered grid density of the exchange "// &
+                          "kernel, so the filter cuts both alike. Without an exchange kernel, under "// &
+                          "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
+                          "NONE, the default of the header RPA, the Hartree projects the unfiltered density and "// &
+                          "nothing is filtered; under the header IPA no kernel runs. "// &
                           "Absolute, so its strength is the ratio to the scale of the filtered density.", &
                           usage="EPS_FILTER_RHO 1.0E-6", &
                           default_r_val=-1.0_dp)
@@ -2307,12 +2306,14 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="CUTOFF_RADIUS_W0", &
                           description="RI-RS linearized RT-BSE: real-space truncation radius for the "// &
-                          "grid-basis interaction W0 of the exchange kernel, the screened W under KERNEL%SCREENING "// &
-                          "SCREENED and the bare V under BARE or ALPHA, which warns, since the cut is validated "// &
-                          "on the screened W only; without an exchange kernel or with the atomic-orbital RI "// &
-                          "kernel the radius has no effect and warns. Grid block pairs whose centroids lie "// &
-                          "further apart are dropped at build, and the per-step SEX grid transient is "// &
-                          "built into the same pattern. Affects the BSE kernel only, not the GW "// &
+                          "grid-basis interaction W0 of the exchange kernel. Grid block pairs whose centroids lie "// &
+                          "further apart are dropped at build, and the grid density of the exchange kernel is "// &
+                          "built into the same pattern at every step. Under "// &
+                          "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
+                          "SCREENED, W0 is the screened W, on which the cut is validated; under BARE or ALPHA it "// &
+                          "is the bare V, and the run warns. Without an exchange kernel (SCREENING NONE, header "// &
+                          "IPA) or with the atomic-orbital RI kernel (KERNEL_RI AO), the radius has no effect and "// &
+                          "the run warns. Affects the BSE kernel only, not the GW "// &
                           "quasiparticle energies and not the Hartree response. Requires a "// &
                           "non-periodic cell. Zero or negative disables the truncation.", &
                           usage="CUTOFF_RADIUS_W0 30.0", &
