@@ -1707,15 +1707,13 @@ CONTAINS
                                         "use the wavefunction of a real time propagation/ehrenfest run. The "// &
                                         "linearized RT-BSE (LINEARIZED_BSE_PROPAGATION in "// &
                                         "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) "// &
-                                        "continues from the step its restart files store and checks them before "// &
-                                        "the SCF. Without any restart file it warns and runs fresh from the SCF. "// &
-                                        "It aborts on a set that does not fit the run: an incomplete or unreadable "// &
-                                        "set, or one written with another "// &
-                                        "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL) "// &
-                                        "(header, ENERGIES, SCREENING, and ALPHA under SCREENING ALPHA), TDA "// &
-                                        "setting, delta kick or number of spins, or, without "// &
+                                        "continues from the step its restart files store, checked before the SCF; "// &
+                                        "without any restart file it warns and starts from the SCF. It aborts on an "// &
+                                        "incomplete or unreadable set, or on one written with another "// &
+                                        "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL), "// &
+                                        "TDA setting, delta kick, number of spins or, without "// &
                                        "[AUTO_TIMESTEP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.AUTO_TIMESTEP), "// &
-                                        "another time step."))
+                                        "time step."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
