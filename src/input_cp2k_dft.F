@@ -2252,7 +2252,8 @@ CONTAINS
                           usage="KERNEL_RI RS", &
                           enum_c_vals=s2a("DEFAULT", "RS", "AO"), &
                           enum_i_vals=[rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_kernel_ri_ao], &
-                          enum_desc=s2a("RS if PROPERTIES%BANDSTRUCTURE%GW%RI_RS is on, else AO.", &
+                          enum_desc=s2a("RS if the GW of PROPERTIES%BANDSTRUCTURE%GW runs with "// &
+                                        "[RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS), else AO.", &
                                         "Real-space RI grid kernels (linearized RT-BSE only).", &
                                         "Kernels from the conventional three-center RI integrals over atomic orbitals."), &
                           default_i_val=rtp_bse_kernel_ri_default, n_var=1)
@@ -2307,10 +2308,9 @@ CONTAINS
                           "build and in the grid density at every step. The cut is validated for "// &
                           "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
                           "SCREENED; under BARE or ALPHA, where W0 is the bare V, the run warns. Without an exchange "// &
-                          "kernel, or on the atomic-orbital RI kernel, which "// &
-                          "[KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) selects, the "// &
-                          "radius has no effect and the run warns. Requires a non-periodic cell. Zero or negative disables "// &
-                          "the truncation.", &
+                          "kernel, or when [KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) "// &
+                          "selects the atomic-orbital RI kernel, the radius has no effect and the run warns. It does not "// &
+                          "affect the GW. Requires a non-periodic cell. Zero or negative disables the truncation.", &
                           usage="CUTOFF_RADIUS_W0 30.0", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")
@@ -2354,8 +2354,7 @@ CONTAINS
 
       ! 2. The header, which sets the defaults of ENERGIES and SCREENING
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
-                          description="Method of the linearized RT-BSE kernel; it sets the defaults of "// &
-                          "ENERGIES and SCREENING.", &
+                          description="Method of the linearized RT-BSE kernel.", &
                           usage="&KERNEL TDHF", &
                           default_i_val=rtp_bse_header_bse, &
                           lone_keyword_i_val=rtp_bse_header_bse, &
@@ -2396,7 +2395,9 @@ CONTAINS
                                        rtp_bse_screening_alpha, rtp_bse_screening_none], &
                           enum_desc=s2a("$W = V + W^c(\omega=0)$, with the correlation part from the GW "// &
                                         "of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW); "// &
-                                        "a static COHSEX without RI_RS keeps no $W^c(\omega=0)$, and the run is refused.", &
+                                        "a static [COHSEX](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.COHSEX) without "// &
+                                        "[RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) keeps no "// &
+                                        "$W^c(\omega=0)$, and the run is refused.", &
                                         "$W = V$, the bare Coulomb interaction.", &
                                         "$W = \alpha V$, with $\alpha$ from ALPHA.", &
                                         "No exchange kernel."))
