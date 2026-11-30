@@ -771,7 +771,11 @@ CONTAINS
                eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
                eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
             END DO
-            ! through a tmp and a move, so that a kill leaves the previous run's trace whole
+            ! through a tmp and a move, so that a kill leaves the previous run's trace whole; a tmp
+            ! without its target is the one restart_trace_name adopted, moved into place first
+            IF (.NOT. file_exists(save_name) .AND. file_exists(TRIM(save_name)//".tmp")) THEN
+               CALL m_mov(TRIM(save_name)//".tmp", save_name)
+            END IF
             CALL open_file(TRIM(save_name)//".tmp", file_status="REPLACE", file_form="UNFORMATTED", &
                            file_action="WRITE", unit_number=trace_unit)
             WRITE (trace_unit) restart_trace_version
@@ -882,7 +886,9 @@ CONTAINS
    END SUBROUTINE write_restart_matrix
 ! **************************************************************************************************
 !> \brief Writes the marker <base>.info: written as <base>.info.tmp, closed, then moved into place,
-!>        so that a reader never takes a partial marker. Call on the source rank only.
+!>        so that a reader never takes a partial marker. A tmp the continuation adopted is moved
+!>        into place first, so that a kill during this write still leaves it. Call on the source
+!>        rank only.
 !> \param base the restart base name
 !> \param marker the sets to name, newest first
 !> \author Maximilian Graml
@@ -893,6 +899,10 @@ CONTAINS
 
       INTEGER                                            :: i_set, unit_nr
 
+      ! a tmp without its target is the one read_restart_marker adopted: a fresh run beside it aborts
+      IF (.NOT. file_exists(TRIM(base)//".info") .AND. file_exists(TRIM(base)//".info.tmp")) THEN
+         CALL m_mov(TRIM(base)//".info.tmp", TRIM(base)//".info")
+      END IF
       CALL open_file(TRIM(base)//".info.tmp", file_status="REPLACE", file_form="UNFORMATTED", &
                      file_action="WRITE", unit_number=unit_nr)
       WRITE (unit_nr) restart_marker_version, marker%n_sets, marker%n_spin
