@@ -756,13 +756,14 @@ CONTAINS
          IF (bare_v) THEN
             IF (.NOT. rtbse_env%rirs_kernel) THEN
                WRITE (rtbse_env%unit_nr, '(A)') &
-                  ' RTBSE| Exchange V, AO-RI: full Coulomb in the RI metric, M^-1 V M^-1'
+                  ' RTBSE| Exchange V, KERNEL_RI AO: untruncated Coulomb, [M^-1 V M^-1]_PQ'
             ELSE IF (rtbse_env%bs_env%trunc_coulomb%potential_type == do_potential_truncated) THEN
                WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
-                  ' RTBSE| Exchange V, RI-RS: truncated Coulomb, radius [angstrom]', &
+                  ' RTBSE| Exchange V, KERNEL_RI RS: truncated Coulomb, radius [angstrom]', &
                   rtbse_env%bs_env%trunc_coulomb%cutoff_radius*angstrom
             ELSE
-               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| Exchange V, RI-RS: plain Coulomb, M^-1 V M^-1'
+               WRITE (rtbse_env%unit_nr, '(A)') &
+                  ' RTBSE| Exchange V, KERNEL_RI RS: untruncated Coulomb, [M^-1 V M^-1]_PQ'
             END IF
          END IF
          WRITE (rtbse_env%unit_nr, '(A)') ''

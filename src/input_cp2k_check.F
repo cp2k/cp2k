@@ -449,7 +449,7 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN is read by the full RT-BSE only: the "// &
                        "linearized RT-BSE takes its energies from DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ENERGIES. "// &
                        "Remove RTBSE_HAMILTONIAN: RTBSE_HAMILTONIAN KS becomes ENERGIES SCF, with SCREENING BARE on "// &
-                       "the AO-RI kernel, where KS ran the bare exchange")
+                       "the atomic-orbital RI kernel (KERNEL_RI AO), where KS ran the bare exchange")
       END IF
    END SUBROUTINE check_rtbse_kernel_section
 
