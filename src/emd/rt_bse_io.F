@@ -650,14 +650,9 @@ CONTAINS
       END DO
    END SUBROUTINE read_restart
 ! **************************************************************************************************
-!> \brief Linearized RT-BSE restart writer. At a step of the restart key's EACH it writes a new
-!>        restart set, stamped with sim_step (the steps completed, the resume step): the lab-frame
-!>        active-MO density per spin, at the run's first such step also C_active, the gauge of the
-!>        restart bridge; then the trace record, and last the marker <base>.info naming the set and
-!>        the BACKUP_COPIES newest older ones, moved into place from <base>.info.tmp. Only then are
-!>        the files of the sets it no longer names deleted, so a kill at any point leaves a
-!>        committed set whole. At every other step it writes the trace record only. (The full
-!>        RT-BSE writes its restart through output_restart above.)
+!> \brief Writes the linearized RT-BSE restart: at a step of the restart key's EACH a new set stamped
+!>        with sim_step (the steps completed, the resume step), committed by the marker <base>.info,
+!>        and at every other step the trace record only
 !> \param rtbse_env RT-BSE environment
 !> \param rho Density matrix (lab frame) to store
 ! **************************************************************************************************
@@ -698,7 +693,8 @@ CONTAINS
       base = restart_base_name(logger, rtbse_env%restart_section)
 
       ! 2. Once per run: C_active, stamped with the step of the run's first restart set
-      ! C_active changes only with the SCF, so each run writes it once, at its first set
+      ! C_active, the gauge of the restart bridge, changes only with the SCF, so each run writes it once,
+      ! at its first set
       first_write = rtbse_env%restart_c_stamp == 0
       IF (first_write) THEN
          DO i_spin = 1, rtbse_env%n_spin
@@ -750,6 +746,7 @@ CONTAINS
       CALL logger%para_env%bcast(marker%file_size(:, :, 1), logger%para_env%source)
 
       ! 5. The files of the previous marker's sets that the new marker does not name
+      ! only after the commit, so that a kill at any point leaves a committed set whole
       IF (ionode) CALL delete_unnamed_sets(base, rtbse_env%restart_marker, marker)
       rtbse_env%restart_marker = marker
 
@@ -958,10 +955,8 @@ CONTAINS
       IF (ionode) CALL close_file(unit_nr)
    END SUBROUTINE write_restart_matrix
 ! **************************************************************************************************
-!> \brief Writes the marker <base>.info: written as <base>.info.tmp, closed, then moved into place,
-!>        so that a reader never takes a partial marker. A tmp the continuation adopted is moved
-!>        into place first, so that a kill during this write still leaves it. Call on the source
-!>        rank only.
+!> \brief Writes the marker <base>.info through <base>.info.tmp and a move, so that no reader takes a
+!>        partial marker; on the source rank only
 !> \param base the restart base name
 !> \param marker the sets to name, newest first
 !> \author Maximilian Graml
@@ -973,7 +968,8 @@ CONTAINS
       INTEGER                                            :: i_set, unit_nr
 
       ! a tmp without its target was adopted by read_restart_marker, or is partial and replaced below
-      ! (a fresh run with the restart key on beside it aborts before SCF)
+      ! (a fresh run with the restart key on beside it aborts before SCF); moved first, a kill during
+      ! this write still leaves it
       IF (.NOT. file_exists(TRIM(base)//".info") .AND. file_exists(TRIM(base)//".info.tmp")) THEN
          CALL m_mov(TRIM(base)//".info.tmp", TRIM(base)//".info")
       END IF
@@ -1064,8 +1060,8 @@ CONTAINS
       CALL close_file(unit_nr)
    END SUBROUTINE read_restart_marker_file
 ! **************************************************************************************************
-!> \brief Deletes the files of the sets the previous marker named and the new one does not, and
-!>        the C files no set of the new marker uses. Call on the source rank only, after the commit.
+!> \brief Deletes, on the source rank after the commit, the files of the sets the previous marker named
+!>        and the new one does not, and the C files no set of the new marker uses
 !> \param base the restart base name
 !> \param previous_marker the marker the commit replaced
 !> \param new_marker the committed marker
@@ -1206,10 +1202,9 @@ CONTAINS
       END IF
    END SUBROUTINE read_restart_trace_kernel_frame
 ! **************************************************************************************************
-!> \brief Checks the linearized RT-BSE restart files before the SCF: the marker <base>.info and
-!>        the newest intact set it names, the RESTART.trace header, kernel choice, TDA/ABBA mode
-!>        and perturbation frame against the input. All ranks read. The names are generated
-!>        outside the MD iteration level.
+!> \brief Checks the linearized RT-BSE restart files before the SCF, on every rank with the source
+!>        rank's choices: the marker <base>.info and the newest complete set it names, the
+!>        RESTART.trace header, kernel choice, TDA/ABBA mode and perturbation frame against the input
 !> \param force_env the force environment, for the input and the DFT control
 !> \param restart_found true when INITIAL_WFN is RT_RESTART and a committed restart set exists
 !> \param restart_set the set to continue from, an index into the marker's sets; 0 without one
@@ -1503,11 +1498,9 @@ CONTAINS
       n_steps = MAX(1, NINT(REAL(MAX(0, n_steps_input), dp)*dt_input/dt_file))
    END FUNCTION restart_step_count
 ! **************************************************************************************************
-!> \brief Early phase of the restart read: the marker and the starting step of the set
-!>        check_restart_files_before_scf chose, the original run's dt peeked from the RESTART.trace
-!>        header (so AUTO_TIMESTEP can inherit it), and an SCF_GUESS hygiene check. Runs BEFORE
-!>        initialize_timestep; the trace prefix records are loaded separately by read_restart_trace
-!>        once the trace arrays are sized.
+!> \brief Early phase of the restart read, before initialize_timestep: the marker and the starting step
+!>        of the set check_restart_files_before_scf chose, the original run's dt from the RESTART.trace
+!>        header (which AUTO_TIMESTEP inherits), and an SCF_GUESS hygiene check
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE read_restart_info(rtbse_env)
