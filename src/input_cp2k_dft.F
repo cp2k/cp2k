@@ -2317,10 +2317,11 @@ CONTAINS
                           "SCREENED, W0 is the screened W, on which the cut is validated; under BARE or ALPHA it "// &
                           "is the bare V, and the run warns. Without an exchange kernel (SCREENING NONE, header "// &
                           "IPA) or with the atomic-orbital RI kernel "// &
-                          "([KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) AO), the "// &
-                          "radius has no effect and the run warns. Affects the BSE kernel only, not the GW "// &
-                          "quasiparticle energies and not the Hartree response. Requires a "// &
-                          "non-periodic cell. Zero or negative disables the truncation.", &
+                          "([KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) AO, or DEFAULT if "// &
+                          "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) is "// &
+                          "off), the radius has no effect and the run warns. Affects the exchange kernel only, not "// &
+                          "the Hartree kernel and not the GW quasiparticle energies. Requires a non-periodic cell. "// &
+                          "Zero or negative disables the truncation.", &
                           usage="CUTOFF_RADIUS_W0 30.0", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")
