@@ -758,7 +758,8 @@ CONTAINS
       logger => cp_get_default_logger()
       ! the key's EACH is not consulted: a continuation needs every record of the trace
       IF (.NOT. cp_printkey_is_on(logger%iter_info, rtbse_env%restart_section)) RETURN
-      save_name = cp_print_key_generate_filename(logger, rtbse_env%restart_section, extension=".trace", my_local=.FALSE.)
+      ! the readers' name: under FILENAME =<name> the print key's own name drops the extension
+      save_name = TRIM(restart_base_name(logger, rtbse_env%restart_section))//".trace"
 
       ! 2. On the io rank: the whole trace on the first call, one appended record after
       IF (rtbse_env%unit_nr > 0) THEN
