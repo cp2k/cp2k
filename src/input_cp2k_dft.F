@@ -2121,7 +2121,8 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="RTBSE_HAMILTONIAN", &
                           description="Which Hamiltonian to use as the single-particle Hamiltonian"// &
                           " in the Green's propagator of the full RT-BSE. The linearized RT-BSE refuses it"// &
-                          " and takes its energies from RTBSE%KERNEL%ENERGIES.", &
+                          " and takes its energies from "// &
+                          "[RTBSE%KERNEL%ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES).", &
                           usage="RTBSE_HAMILTONIAN GW", &
                           default_i_val=rtp_bse_ham_gw, &
                           enum_c_vals=s2a("KS", "GW"), &
@@ -2343,8 +2344,11 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
 
       CALL section_create(section, __LOCATION__, name="KERNEL", &
-                          description="Kernel of the linearized RT-BSE. The header selects the method, ENERGIES the "// &
-                          "single-particle energies of the propagation and SCREENING the interaction of the "// &
+                          description="Kernel of the linearized RT-BSE. The header selects the method, "// &
+                          "[ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES) the "// &
+                          "single-particle energies of the propagation and "// &
+                          "[SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
+                          "the interaction of the "// &
                           "exchange kernel. ENERGIES and SCREENING follow the header unless set: BSE takes GW "// &
                           "energies and the screened interaction, RPA SCF energies and no exchange kernel, TDHF "// &
                           "SCF energies and the bare Coulomb interaction, IPA GW energies and no kernel at all.", &
@@ -2393,7 +2397,7 @@ CONTAINS
                           enum_i_vals=[rtp_bse_screening_screened, rtp_bse_screening_bare, &
                                        rtp_bse_screening_alpha, rtp_bse_screening_none], &
                           enum_desc=s2a("$W = V + W^c(\omega=0)$, with the correlation part from the GW "// &
-                                        "of PROPERTIES%BANDSTRUCTURE%GW.", &
+                                        "of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW).", &
                                         "$W = V$, the bare Coulomb interaction.", &
                                         "$W = \alpha V$, with $\alpha$ from ALPHA.", &
                                         "No exchange kernel."))
