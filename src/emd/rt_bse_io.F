@@ -1289,6 +1289,8 @@ CONTAINS
       DEALLOCATE (moments_record)
       CALL close_file(trace_unit)
       CALL choose_restart_set(base, marker, n_records, restart_set, fail_name)
+      ! one choice for all ranks: the source rank's, which writes the trim
+      CALL logger%para_env%bcast(restart_set, logger%para_env%source)
       IF (restart_set == 0 .AND. TRIM(fail_name) == TRIM(trace_name)) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: RESTART.trace holds fewer records than the restart step needs ("// &
