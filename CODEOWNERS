@@ -1,5 +1,5 @@
 # Top-level files
-/*                           @cp2k/cp2k-admins
+/*                           @oschuett
 
 # Data
 /data/                       @mkrack
@@ -19,32 +19,34 @@
 /tools/toolchain/            @mkrack @Growl1234
 
 # Testing + Conventions
-/tools/conventions/          @mkrack @oschuett
-/tools/precommit/            @mkrack @oschuett
-/tools/dashboard/            @mkrack @oschuett
-/tools/docker/               @mkrack @oschuett
+/tools/conventions/          @oschuett
+/tools/precommit/            @oschuett
+/tools/dashboard/            @oschuett
+/tools/docker/               @mkrack
 
 # Load bearing APIs and files
-/src/fm/                     @fstein93 @oschuett
-/src/pw/                     @fstein93 @oschuett
-/src/pw_env/                 @fstein93 @oschuett
-/src/mpiwrap/                @fstein93 @oschuett
-/src/dbm/                    @fstein93 @oschuett
-/src/dbt/                    @fstein93 @oschuett
-/src/dbx/                    @fstein93 @oschuett
-/src/base/                   @fstein93 @oschuett
-/src/start/                  @fstein93 @oschuett
-/src/common/                 @mkrack   @oschuett
-/src/f77_interface.F         @fstein93 @oschuett
-/tests/do_regtest.py         @fstein93 @oschuett
-/tests/matcher_classes.py    @fstein93 @oschuett
+/src/fm/                     @fstein93
+/src/pw/                     @fstein93
+/src/pw_env/                 @fstein93
+/src/mpiwrap/                @fstein93
+/src/dbm/                    @oschuett
+/src/dbt/                    @oschuett
+/src/dbx/                    @oschuett
+/src/base/                   @oschuett
+/src/start/                  @oschuett
+/src/common/                 @oschuett
+/src/f77_interface.F         @oschuett
+/tests/do_regtest.py         @oschuett
+/tests/matcher_classes.py    @oschuett
 
 # Exclude bibliography
 /src/common/bibliography.F
 
 # Offload + Grid
-/src/offload/                @mtaillefumier @oschuett
-/src/grid/                   @mtaillefumier @oschuett
+/src/offload/                @oschuett
+/src/grid/                   @oschuett
+/src/grid/gpu                @mtaillefumier
+/src/grid/dgemm              @mtaillefumier
 
 # SIRIUS
 /src/sirius_interface.F      @mtaillefumier @RMeli
