@@ -1067,9 +1067,9 @@ CONTAINS
 !> \brief Prints how far the SCF energies are from Hartree-Fock where the linearized RT-BSE runs the
 !>        bare or no exchange on SCF energies, and warns when the SCF input is not Hartree-Fock.
 !>
-!> delta = max_{s,n} |eps^HF@SCF_{n,s} - eps^SCF_{n,s}| = max_{s,n} |Sigma^x_{n,s} - V^xc_{n,s}| over
+!> δ = max_s,n |ε^HF@SCF_n,s - ε^SCF_n,s| = max_s,n |Σ^x_nn,s - V^xc_nn,s| over
 !> the active MOs n = first_active_mo .. last_active_mo and the spins s with occupied and virtual
-!> levels, at the first k-point; eps^HF@SCF_{n,s} is the Hartree-Fock energy of SCF orbital n,
+!> levels, at the first k-point; ε^HF@SCF_n,s is the Hartree-Fock energy of SCF orbital n,
 !> eigenval_HF of PROPERTIES%BANDSTRUCTURE%GW, built from eigenval_scf. The input is Hartree-Fock when
 !> DFT%XC%HF is explicit with FRACTION 1 and DFT%XC%XC_FUNCTIONAL contributes nothing: NONE, or no
 !> shortcut and every active subsection has SCALE keywords, all at 0 (one without any contributes).
@@ -1095,7 +1095,7 @@ CONTAINS
 
       ! Steps:
       !   1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
-      !   2. delta over the active MOs of every spin with occupied and virtual levels
+      !   2. δ over the active MOs of every spin with occupied and virtual levels
       !   3. Whether DFT%XC%XC_FUNCTIONAL contributes to the SCF
       !   4. Warn unless the SCF input is Hartree-Fock
 
@@ -1106,14 +1106,14 @@ CONTAINS
       IF (rtbse_env%screening /= rtp_bse_screening_bare .AND. &
           rtbse_env%screening /= rtp_bse_screening_none) RETURN
 
-      ! 2. delta over the active MOs of every spin with occupied and virtual levels
+      ! 2. δ over the active MOs of every spin with occupied and virtual levels
       n_first = rtbse_env%first_active_mo
       n_last = rtbse_env%last_active_mo
       delta = 0.0_dp
       DO ispin = 1, rtbse_env%n_spin
          ! a spin without occupied or virtual levels, skipped as in check_qp_gap_sanity
          IF (rtbse_env%n_occ(ispin) < 1 .OR. rtbse_env%n_occ(ispin) >= rtbse_env%n_ao) CYCLE
-         ! eigenval_scf at the k-point of eigenval_HF, whose difference is Sigma^x - V^xc
+         ! eigenval_scf at the k-point of eigenval_HF, whose difference is Σ^x - V^xc
          delta = MAX(delta, MAXVAL(ABS(bs_env%eigenval_HF(n_first:n_last, 1, ispin) - &
                                        bs_env%eigenval_scf(n_first:n_last, 1, ispin))))
       END DO

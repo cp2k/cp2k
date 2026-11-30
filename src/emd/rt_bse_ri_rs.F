@@ -13,7 +13,8 @@
 !>          W^aux = V + W^c(ω=0) under SCREENED, else V.
 !>        Per-call kernels, collocation X = φ_µ(r_l) (AO domain, written φ_lµ below):
 !>          SEX:      ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν ;
-!>                    Σ_µν = pref * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
+!>                    Σ_µν = pref * α * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!>                    α = ALPHA under SCREENING ALPHA, else 1
 !>          Hartree:  n_l = sum_µν φ_lµ Δρ_µν φ_lν ;
 !>                    v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (applied factorized, stage 2) ;
 !>                    V^H_µν = sum_l φ_lµ v_l φ_lν      (diagonal-only, no grid×grid)
@@ -249,8 +250,8 @@ CONTAINS
    END SUBROUTINE rt_bse_ri_rs_ensure_W0_grid
 
 ! **************************************************************************************************
-!> \brief AO-domain SEX:  Σ_µν = pref * a * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
-!>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν, a = ALPHA under SCREENING ALPHA, whose W^0 holds
+!> \brief AO-domain SEX:  Σ_µν = pref * α * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν, α = ALPHA under SCREENING ALPHA, whose W^0 holds
 !>        V, else 1.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no
 !>        factorized application exists (unlike the Hartree V_ll'). Real input, real output;
@@ -258,7 +259,7 @@ CONTAINS
 !>        Mirrors the AO-RI get_sigma(rtbse_env, sigma_fm, prefactor, rho_fm) API.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param sigma_AO_fm result, AO x AO
-!> \param prefactor scaling applied to the final result
+!> \param prefactor scaling applied to the final result, times ALPHA under SCREENING ALPHA
 !> \param rho_AO_fm input density-like matrix, AO x AO
 !> \param grid_diag_accum optional: accumulate diag(ρ^grid) = n_l (bare; for the Hartree reuse)
 ! **************************************************************************************************
@@ -288,7 +289,7 @@ CONTAINS
       !   2. Project Δρ onto the grid, on the block pattern of W^0
       !   3. Harvest the grid density n_l for the Hartree
       !   4. Multiply element-wise by W^0
-      !   5. Project back to the AO basis and scale by the prefactor
+      !   5. Project back to the AO basis and scale by the prefactor and, under SCREENING ALPHA, by α
       !   6. Release the temporaries
 
       ! rt_bse_ri_rs_ensure_W0_grid builds W^0 during initialization, before any SEX call
@@ -344,7 +345,7 @@ CONTAINS
       CALL hadamard_product_inplace(matrix_rho_grid, rtbse_env%mat_W0_grid, &
                                     1.0_dp)
 
-      ! 5. Project back to the AO basis and scale by the prefactor
+      ! 5. Project back to the AO basis and scale by the prefactor and, under SCREENING ALPHA, by α
       ! Σ_µν = sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
       CALL dbcsr_create(matrix_Sigma_AO, template=matrix_rho_AO)
       ! Unfiltered for self-adjointness, as the forward projection above.

@@ -1069,7 +1069,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! W(omega=0) feeds the SEX kernel under SCREENED on both backends; only some GW variants keep
+      ! W(ω=0) feeds the SEX kernel under SCREENED on both backends; only some GW variants keep
       ! it, and the static COHSEX, which does not, is refused before SCF
       IF (rtbse_env%kernel_sex .AND. rtbse_env%screening == rtp_bse_screening_screened) THEN
          IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
@@ -1086,7 +1086,7 @@ CONTAINS
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
       ! For RI-RS the W kernel of KERNEL%SCREENING is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. rtbse_env%rirs_kernel) THEN
-         ! the correlation W^c(omega=0) only under SCREENED; every other SCREENING keeps none
+         ! the correlation W^c(ω=0) only under SCREENED; every other SCREENING keeps none
          IF (rtbse_env%screening == rtp_bse_screening_screened) THEN
             CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, rtbse_env%w_dbcsr)
          ELSE
@@ -1097,7 +1097,8 @@ CONTAINS
          ELSE
             v_scale = 1.0_dp
          END IF
-         ! add the bare Coulomb V, scaled under ALPHA; v_dbcsr itself is the Hartree's, unscaled
+         ! W_PQ = W^c_PQ(ω=0) + s V_PQ, W^c only under SCREENED, s = α under ALPHA, else 1;
+         ! v_dbcsr stays the Hartree's unscaled V
          CALL dbcsr_add(rtbse_env%w_dbcsr, rtbse_env%v_dbcsr, 1.0_dp, v_scale)
          CALL dbt_copy_matrix_to_tensor(rtbse_env%w_dbcsr, rtbse_env%screened_dbt)
       END IF
