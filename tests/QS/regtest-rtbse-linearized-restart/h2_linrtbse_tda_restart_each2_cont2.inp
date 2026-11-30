@@ -3,7 +3,8 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA linRTBSE restart chain with EACH MD 2, so a continuation's first step writes no set: each run writes its C files at its own first set.
+! TDA linearized RT-BSE restart chain with EACH MD 2, so a continuation's first step writes no set:
+! each run writes its C files at its own first set.
 &MOTION
   &MD
     ENSEMBLE NVE
