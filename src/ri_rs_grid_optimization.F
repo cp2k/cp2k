@@ -30,6 +30,7 @@ MODULE ri_rs_grid_optimization
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_release,&
                                               mp_para_env_type
+   USE particle_types,                  ONLY: particle_type
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE ri_rs_fitting,                   ONLY: evaluate_ri_rs_fit
    USE ri_rs_grid_initialization,       ONLY: initialize_ri_rs_grid
@@ -553,12 +554,10 @@ CONTAINS
       END IF
       CALL bs_env%para_env%sum(n_cluster_atoms)
       IF (bs_env%unit_nr > 0) THEN
-         iatom = MINLOC(n_cluster_atoms, 1)
-         WRITE (bs_env%unit_nr, '(T2,A,A,A,T75,I6)') 'Minimum number of atoms in atomic cluster for grid optimization (', &
-            TRIM(bs_env%ri_rs%particle_set(iatom)%atomic_kind%element_symbol), '):', n_cluster_atoms(iatom)
-         iatom = MAXLOC(n_cluster_atoms, 1)
-         WRITE (bs_env%unit_nr, '(T2,A,A,A,T75,I6)') 'Maximum number of atoms in atomic cluster for grid optimization (', &
-            TRIM(bs_env%ri_rs%particle_set(iatom)%atomic_kind%element_symbol), '):', n_cluster_atoms(iatom)
+         CALL write_cluster_size_line(bs_env%unit_nr, 'Minimum', bs_env%ri_rs%particle_set, &
+                                      n_cluster_atoms, MINVAL(n_cluster_atoms))
+         CALL write_cluster_size_line(bs_env%unit_nr, 'Maximum', bs_env%ri_rs%particle_set, &
+                                      n_cluster_atoms, MAXVAL(n_cluster_atoms))
          CALL m_flush(bs_env%unit_nr)
       END IF
       CALL gw_3c_ctx_release(integral_context)
@@ -566,6 +565,46 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_cluster_3c_int
+
+! **************************************************************************************************
+!> \brief Write one output line with a cluster size and the elements of all atoms whose cluster has
+!>        this size; when the elements do not fit into the line, the first two are followed by ", ...".
+!> \param unit_nr ...
+!> \param minimum_or_maximum 'Minimum' or 'Maximum'
+!> \param particle_set ...
+!> \param n_cluster_atoms number of atoms in the atomic cluster of each atom
+!> \param cluster_size the cluster size to report
+! **************************************************************************************************
+   SUBROUTINE write_cluster_size_line(unit_nr, minimum_or_maximum, particle_set, n_cluster_atoms, &
+                                      cluster_size)
+      INTEGER, INTENT(IN)                                :: unit_nr
+      CHARACTER(LEN=*), INTENT(IN)                       :: minimum_or_maximum
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_cluster_atoms
+      INTEGER, INTENT(IN)                                :: cluster_size
+
+      INTEGER, PARAMETER                                 :: max_label_length = 73
+
+      CHARACTER(LEN=2)                                   :: element
+      CHARACTER(LEN=:), ALLOCATABLE                      :: elements, first_two_elements, label_start
+      INTEGER                                            :: iatom, n_elements
+
+      elements = ''
+      first_two_elements = ''
+      n_elements = 0
+      DO iatom = 1, SIZE(particle_set)
+         IF (n_cluster_atoms(iatom) /= cluster_size) CYCLE
+         element = particle_set(iatom)%atomic_kind%element_symbol
+         IF (INDEX(' '//elements//',', ' '//TRIM(element)//',') > 0) CYCLE
+         IF (n_elements > 0) elements = elements//', '
+         elements = elements//TRIM(element)
+         n_elements = n_elements + 1
+         IF (n_elements == 2) first_two_elements = elements
+      END DO
+      label_start = minimum_or_maximum//' number of atoms in cluster for grid optimization ('
+      IF (LEN(label_start//elements//'):') > max_label_length) elements = first_two_elements//', ...'
+      WRITE (unit_nr, '(T2,A,T75,I6)') label_start//elements//'):', cluster_size
+   END SUBROUTINE write_cluster_size_line
 
 ! **************************************************************************************************
 !> \brief Evaluate ϕ_μ(r_l) on G_A and compute the normalized local error E_A and its gradient.
