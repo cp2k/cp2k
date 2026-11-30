@@ -2333,9 +2333,9 @@ CONTAINS
       tau_sumsq = 0.0_dp
       DO ispin = 1, SIZE(rho_r)
          CPASSERT(ALL(SHAPE(tau(ispin)%array) == SHAPE(rho_r(ispin)%array)))
-         DO k = 1, SIZE(rho_r(ispin)%array, 3)
-            DO j = 1, SIZE(rho_r(ispin)%array, 2)
-               DO i = 1, SIZE(rho_r(ispin)%array, 1)
+         DO k = LBOUND(rho_r(ispin)%array, 3), UBOUND(rho_r(ispin)%array, 3)
+            DO j = LBOUND(rho_r(ispin)%array, 2), UBOUND(rho_r(ispin)%array, 2)
+               DO i = LBOUND(rho_r(ispin)%array, 1), UBOUND(rho_r(ispin)%array, 1)
                   x = rho_r(ispin)%array(i, j, k)
                   rho_sum = rho_sum + x
                   rho_sumsq = rho_sumsq + x*x
