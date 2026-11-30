@@ -24,13 +24,14 @@ MODULE input_cp2k_check
    USE input_constants,                 ONLY: &
         cohsex_off, do_qs, do_region_global, do_thermo_al, do_thermo_csvr, do_thermo_gle, &
         do_thermo_nose, do_thermo_same_as_part, mimic_run, negf_run, npt_f_ensemble, &
-        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, &
-        rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_default, &
-        rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
-        rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, &
-        rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, xc_funct_blyp, &
-        xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, xc_funct_pade, &
-        xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, xc_vdw_fun_nonloc
+        npt_i_ensemble, npt_ia_ensemble, real_time_propagation, rtp_bse_ham_gw, rtp_bse_ham_ks, &
+        rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, &
+        rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, &
+        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        rtp_method_bse, rtp_method_bse_linearized, vdw_nl_LMKLL, xc_funct_b3lyp, xc_funct_beefvdw, &
+        xc_funct_blyp, xc_funct_bp, xc_funct_hcth120, xc_funct_no_shortcut, xc_funct_olyp, &
+        xc_funct_pade, xc_funct_pbe, xc_funct_pbe0, xc_funct_tpss, xc_funct_xwpbe, xc_none, &
+        xc_vdw_fun_nonloc
    USE input_keyword_types,             ONLY: keyword_type
    USE input_parsing,                   ONLY: section_vals_parse
    USE input_section_types,             ONLY: &
@@ -53,7 +54,7 @@ MODULE input_cp2k_check
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_check'
 
-   PUBLIC :: check_cp2k_input, xc_functionals_expand, remove_restart_info
+   PUBLIC :: check_cp2k_input, xc_functionals_expand, remove_restart_info, rtbse_kernel_defaults
 
 CONTAINS
 
@@ -264,8 +265,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
-      INTEGER :: cohsex, handle, kernel_energies, kernel_header, kernel_ri, kernel_screening, &
-         periodic, rtp_method, run_type, screening, step_start
+      INTEGER :: cohsex, default_energies, default_screening, handle, kernel_energies, &
+         kernel_header, kernel_ri, kernel_screening, periodic, rtp_method, run_type, screening, &
+         step_start
       LOGICAL :: alpha_set, efield, energies_set, gw_explicit, gw_ri_rs, kick, kick_mag, &
          linearized, linearized_keyword, roks, screening_set, tda, tda_shift, uks
       REAL(KIND=dp)                                      :: cutoff_radius_w0
@@ -403,16 +405,11 @@ CONTAINS
       rtbse_sec => section_vals_get_subs_vals(rtp_sec, "RTBSE")
       CALL check_rtbse_kernel_section(rtbse_sec)
       ! 6. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
-      ! the screening by the table of rtbse_kernel_defaults, copied since its module cp_control_utils
-      ! USEs this one
+      CALL rtbse_kernel_defaults(kernel_header, default_energies, default_screening)
       IF (screening_set) THEN
          screening = kernel_screening
-      ELSE IF (kernel_header == rtp_bse_header_bse) THEN
-         screening = rtp_bse_screening_screened
-      ELSE IF (kernel_header == rtp_bse_header_tdhf) THEN
-         screening = rtp_bse_screening_bare
       ELSE
-         screening = rtp_bse_screening_none
+         screening = default_screening
       END IF
       ! without RI_RS the static COHSEX keeps no W(omega=0), which the SEX kernel reads under SCREENED on
       ! both backends; IPA runs no SEX kernel
@@ -1502,5 +1499,36 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE handle_defaults_restart
+
+! **************************************************************************************************
+!> \brief Energies and screening that a linearized RT-BSE kernel header implies
+!> \param kernel header of RTBSE%KERNEL, one of rtp_bse_header_*
+!> \param energies single-particle energies, rtp_bse_ham_ks (SCF) or rtp_bse_ham_gw
+!> \param screening interaction of the exchange kernel, one of rtp_bse_screening_*
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE rtbse_kernel_defaults(kernel, energies, screening)
+      INTEGER, INTENT(IN)                                :: kernel
+      INTEGER, INTENT(OUT)                               :: energies, screening
+
+      SELECT CASE (kernel)
+      CASE (rtp_bse_header_bse)
+         energies = rtp_bse_ham_gw
+         screening = rtp_bse_screening_screened
+      CASE (rtp_bse_header_rpa)
+         energies = rtp_bse_ham_ks
+         screening = rtp_bse_screening_none
+      CASE (rtp_bse_header_tdhf)
+         energies = rtp_bse_ham_ks
+         screening = rtp_bse_screening_bare
+      CASE (rtp_bse_header_ipa)
+         ! independent quasiparticle transitions, as the KERNEL section's text says
+         energies = rtp_bse_ham_gw
+         screening = rtp_bse_screening_none
+      CASE DEFAULT
+         CPABORT("Unknown header of DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL")
+      END SELECT
+
+   END SUBROUTINE rtbse_kernel_defaults
 
 END MODULE input_cp2k_check

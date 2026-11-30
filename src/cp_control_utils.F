@@ -57,20 +57,18 @@ MODULE cp_control_utils
         do_se_is_slater, do_se_lr_ewald, do_se_lr_ewald_gks, do_se_lr_ewald_r3, do_se_lr_none, &
         gapw_1c_large, gapw_1c_medium, gapw_1c_orb, gapw_1c_small, gapw_1c_very_large, &
         gaussian_env, gfn1xtb, gfn_tblite, kg_tnadd_embed, kg_tnadd_embed_ri, no_admm_type, &
-        numerical, ramp_env, real_time_propagation, rtp_bse_ham_gw, rtp_bse_ham_ks, &
-        rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, &
-        rtp_bse_screening_alpha, rtp_bse_screening_bare, rtp_bse_screening_none, &
-        rtp_bse_screening_screened, rtp_method_bse, rtp_method_bse_linearized, sccs_andreussi, &
-        sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, sccs_derivative_fft, &
-        sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, sic_list_all, sic_list_unpaired, &
-        sic_mauri_spz, sic_mauri_us, sic_none, slater, tblite_cli_born_kernel_auto, &
-        tblite_cli_solution_state_gsolv, tblite_cli_solvation_alpb, tblite_cli_solvation_cpcm, &
-        tblite_cli_solvation_gb, tblite_cli_solvation_gbe, tblite_cli_solvation_gbsa, &
-        tblite_guess_ceh, tblite_mixer_memory_inherit, tblite_scc_mixer_auto, &
-        tblite_scc_mixer_cp2k, tblite_scc_mixer_none, tblite_scc_mixer_tblite, tblite_solver_gvd, &
-        tblite_solver_gvr, tddfpt_dipole_length, tddfpt_kernel_stda, use_mom_ref_user, &
-        xtb_vdw_type_d3, xtb_vdw_type_d4, xtb_vdw_type_none
-   USE input_cp2k_check,                ONLY: xc_functionals_expand
+        numerical, ramp_env, real_time_propagation, rtp_bse_screening_alpha, rtp_method_bse, &
+        rtp_method_bse_linearized, sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, &
+        sccs_derivative_cd7, sccs_derivative_fft, sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, &
+        sic_eo, sic_list_all, sic_list_unpaired, sic_mauri_spz, sic_mauri_us, sic_none, slater, &
+        tblite_cli_born_kernel_auto, tblite_cli_solution_state_gsolv, tblite_cli_solvation_alpb, &
+        tblite_cli_solvation_cpcm, tblite_cli_solvation_gb, tblite_cli_solvation_gbe, &
+        tblite_cli_solvation_gbsa, tblite_guess_ceh, tblite_mixer_memory_inherit, &
+        tblite_scc_mixer_auto, tblite_scc_mixer_cp2k, tblite_scc_mixer_none, &
+        tblite_scc_mixer_tblite, tblite_solver_gvd, tblite_solver_gvr, tddfpt_dipole_length, &
+        tddfpt_kernel_stda, use_mom_ref_user, xtb_vdw_type_d3, xtb_vdw_type_d4, xtb_vdw_type_none
+   USE input_cp2k_check,                ONLY: rtbse_kernel_defaults,&
+                                              xc_functionals_expand
    USE input_cp2k_dft,                  ONLY: create_dft_section
    USE input_enumeration_types,         ONLY: enum_i2c,&
                                               enumeration_type
@@ -110,8 +108,7 @@ MODULE cp_control_utils
              write_dft_control, &
              write_qs_control, &
              write_admm_control, &
-             read_ddapc_section, &
-             rtbse_kernel_defaults
+             read_ddapc_section
 CONTAINS
 
 ! **************************************************************************************************
@@ -3711,35 +3708,6 @@ CONTAINS
 
    END SUBROUTINE read_rtp_section
 
-! **************************************************************************************************
-!> \brief Energies and screening that a linearized RT-BSE kernel header implies
-!> \param kernel header of RTBSE%KERNEL, one of rtp_bse_header_*
-!> \param energies single-particle energies, rtp_bse_ham_ks (SCF) or rtp_bse_ham_gw
-!> \param screening interaction of the exchange kernel, one of rtp_bse_screening_*
-! **************************************************************************************************
-   SUBROUTINE rtbse_kernel_defaults(kernel, energies, screening)
-      INTEGER, INTENT(IN)                                :: kernel
-      INTEGER, INTENT(OUT)                               :: energies, screening
-
-      SELECT CASE (kernel)
-      CASE (rtp_bse_header_bse)
-         energies = rtp_bse_ham_gw
-         screening = rtp_bse_screening_screened
-      CASE (rtp_bse_header_rpa)
-         energies = rtp_bse_ham_ks
-         screening = rtp_bse_screening_none
-      CASE (rtp_bse_header_tdhf)
-         energies = rtp_bse_ham_ks
-         screening = rtp_bse_screening_bare
-      CASE (rtp_bse_header_ipa)
-         ! IPA keeps the GW energies, so the kernels-off decks keep their references
-         energies = rtp_bse_ham_gw
-         screening = rtp_bse_screening_none
-      CASE DEFAULT
-         CPABORT("Unknown header of DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL")
-      END SELECT
-
-   END SUBROUTINE rtbse_kernel_defaults
 ! **************************************************************************************************
 !> \brief Tries to guess the elements of polarization to print
 !> \param dftc DFT parameters

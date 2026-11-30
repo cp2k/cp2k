@@ -36,7 +36,6 @@ MODULE rt_bse_linearized
         cp_cfm_create, cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_release, cp_cfm_set_all, &
         cp_cfm_set_element, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, &
         cp_fm_to_cfm
-   USE cp_control_utils,                ONLY: rtbse_kernel_defaults
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_copy,&
                                               dbcsr_get_info,&
@@ -69,6 +68,7 @@ MODULE rt_bse_linearized
         do_potential_truncated, evGW0, rtp_bse_ham_gw, rtp_bse_header_bse, rtp_bse_header_ipa, &
         rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
         rtp_bse_screening_none, rtp_bse_screening_screened, use_mom_ref_zero, use_rt_restart
+   USE input_cp2k_check,                ONLY: rtbse_kernel_defaults
    USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE machine,                         ONLY: m_walltime
