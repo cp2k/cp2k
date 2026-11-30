@@ -1213,8 +1213,9 @@ CONTAINS
                       "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
                       " of spin "// &
                       TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution (* or m in "// &
-                      "its table), and the RT-BSE propagates on these energies: check the GW convergence, "// &
-                      "such as NUM_TIME_FREQ_POINTS, before trusting the spectrum near the gap")
+                      "its table). DFT%REAL_TIME_PROPAGATION%RTBSE builds on these energies, so its lowest "// &
+                      "excitations are uncertain as well: check the convergence of the GW, for example in "// &
+                      "PROPERTIES%BANDSTRUCTURE%GW%NUM_TIME_FREQ_POINTS, before relying on them")
       END DO
 
    END SUBROUTINE report_gw_level_marks

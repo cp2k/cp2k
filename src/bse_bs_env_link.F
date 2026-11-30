@@ -183,8 +183,9 @@ CONTAINS
                CALL cp_warn(__LOCATION__, &
                             "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
                             " of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution "// &
-                            "(* or m in its table), and PROPERTIES%BSE builds on these energies: check the GW "// &
-                            "convergence, such as NUM_TIME_FREQ_POINTS, before trusting the excitations near the gap")
+                            "(* or m in its table). PROPERTIES%BSE builds on these energies, so its lowest "// &
+                            "excitations are uncertain as well: check the convergence of the GW, for example in "// &
+                            "PROPERTIES%BANDSTRUCTURE%GW%NUM_TIME_FREQ_POINTS, before relying on them")
             END DO
          ELSE IF (unit_nr > 0) THEN
             WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
