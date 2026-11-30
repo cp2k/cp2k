@@ -339,6 +339,9 @@ MODULE rt_bse_types
       ! Workspace for saving the values for FT
       ! Index 1 : spin, Index 2 : direction, Index 3 : time point
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER               :: moments_trace => NULL()
+      ! Linearized RT-BSE continuation: the trace's t = 0 dipole minus this run's ground-state dipole, added to
+      ! each moment so the continuation keeps the first run's ground state. Index 1 : spin, Index 2 : direction
+      REAL(KIND=dp), DIMENSION(2, 3)                            :: restart_moments_shift = 0.0_dp
       REAL(KIND=dp), DIMENSION(:), POINTER                      :: time_trace => NULL()
       ! Index 1 : direction, Index 2 : time point
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER                 :: field_trace => NULL()

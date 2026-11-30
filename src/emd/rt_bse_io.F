@@ -102,6 +102,7 @@ MODULE rt_bse_io
              read_restart_info, &
              trim_restart_marker, &
              read_restart_trace, &
+             set_restart_moments_shift, &
              read_restart_density, &
              read_restart_C, &
              check_restart_eps_consistency, &
@@ -533,6 +534,10 @@ CONTAINS
             CALL cp_fm_trace(rtbse_env%moments(i, j), ws(2), moments_re(i))
             ! Scale by spin degeneracy and electron charge
             moments_re(i) = -moments_re(i)*rtbse_env%spin_degeneracy
+            ! a linearized continuation measures around its own ρ^0; the shift restores the first run's
+            IF (rtbse_env%linearized .AND. rtbse_env%restart_extracted) THEN
+               moments_re(i) = moments_re(i) + rtbse_env%restart_moments_shift(j, i)
+            END IF
             rtbse_env%moments_trace(j, i, n) = CMPLX(moments_re(i), 0.0, KIND=dp)
          END DO
          ! Same for imaginary part
@@ -548,6 +553,34 @@ CONTAINS
       CALL print_moments(rtbse_env%moments_section, rtbse_env%unit_nr, rtbse_env%moments_trace(:, :, n), &
                          rtbse_env%sim_time, .TRUE., append_opt=(rtbse_env%sim_step /= rtbse_env%sim_start_orig))
    END SUBROUTINE output_moments
+
+! **************************************************************************************************
+!> \brief Sets the dipole a linearized RT-BSE continuation adds to its moments, so that it keeps the first
+!>        run's ground state: shift_jk = Re μ_jk(t = 0) - μ^0_jk, μ^0_jk = -g Tr(D^k Re ρ^0_j)
+!> \param rtbse_env Entry point - rtbse environment, with the trace read and rho still this run's ρ^0
+!> \note  μ_jk(t = 0) is the trace's first record, written before the kick from that run's ρ^0; the
+!>        continuation's own ρ^0 has moved with its SCF, by J = μ^0 - μ(t = 0), and the shift takes J out
+! **************************************************************************************************
+   SUBROUTINE set_restart_moments_shift(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'set_restart_moments_shift'
+
+      INTEGER                                            :: handle, i, j
+      REAL(KIND=dp)                                      :: trace_d_rho
+
+      CALL timeset(routineN, handle)
+      DO j = 1, rtbse_env%n_spin
+         ! Tr(D Re ρ^0) as output_moments forms it, with its sign and spin degeneracy
+         CALL cp_cfm_to_fm(msource=rtbse_env%rho(j), mtargetr=rtbse_env%real_workspace_mo(2))
+         DO i = 1, 3
+            CALL cp_fm_trace(rtbse_env%moments(i, j), rtbse_env%real_workspace_mo(2), trace_d_rho)
+            rtbse_env%restart_moments_shift(j, i) = REAL(rtbse_env%moments_trace(j, i, 1), dp) + &
+                                                    trace_d_rho*rtbse_env%spin_degeneracy
+         END DO
+      END DO
+      CALL timestop(handle)
+   END SUBROUTINE set_restart_moments_shift
 ! **************************************************************************************************
 !> \brief Outputs the restart info (last finished iteration step) + restart density matrix
 !> \param rtbse_env Entry point - rtbse environment, holding the restart print key section

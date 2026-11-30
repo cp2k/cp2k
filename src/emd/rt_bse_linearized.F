@@ -92,7 +92,7 @@ MODULE rt_bse_linearized
         check_restart_eps_consistency, check_restart_files_before_scf, output_field, &
         output_moments, output_mos_contravariant, output_restart_linearized, &
         print_rk4_timestep_info, read_restart_C, read_restart_density, read_restart_info, &
-        read_restart_trace, restart_step_count, trim_restart_marker
+        read_restart_trace, restart_step_count, set_restart_moments_shift, trim_restart_marker
    USE rt_bse_ri_rs,                    ONLY: compute_hartree_ri_rs,&
                                               compute_hartree_ri_rs_complex,&
                                               compute_hartree_ri_rs_from_diag_complex,&
@@ -215,6 +215,8 @@ CONTAINS
       ! Restart phase 2: overwrite rho from the lab-frame restart files, bridge into this run's MO
       ! gauge, then enter this run's rotating frame (rotate_rho_phase is a no-op when omega_shift=0)
       IF (restart_found) THEN
+         ! rho is still this run's ρ^0, whose dipole the shift compares with the trace's t = 0 record
+         CALL set_restart_moments_shift(rtbse_env)
          CALL read_restart_density(rtbse_env)
          CALL apply_restart_basis_bridge(rtbse_env)
          t_start = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
