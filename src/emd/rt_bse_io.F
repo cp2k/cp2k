@@ -83,6 +83,9 @@ MODULE rt_bse_io
    ! a restart write warns once when it takes longer than this share of the propagation since the
    ! previous write and than this floor [s]; the floor keeps millisecond writes of small systems quiet
    REAL(KIND=dp), PARAMETER, PRIVATE :: restart_slow_share = 0.1_dp, restart_slow_floor = 1.0_dp
+   ! the remedy of an RT_RESTART abort that keeps the run being continued
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: restore_set_text = "restore your own copy of a complete restart set "// &
+                                           "of the run being continued, all files from one step"
 
    #:include "rt_bse_macros.fypp"
 
@@ -917,6 +920,20 @@ CONTAINS
       END IF
    END FUNCTION restart_trace_name
 ! **************************************************************************************************
+!> \brief The start-again clause of an RT_RESTART abort; the files go too, since a run without
+!>        RT_RESTART refuses to write beside the marker
+!> \param base the restart base name
+!> \return the clause
+!> \author Maximilian Graml
+! **************************************************************************************************
+   FUNCTION restart_start_again(base) RESULT(clause)
+      CHARACTER(LEN=*), INTENT(IN)                       :: base
+      CHARACTER(LEN=4*default_path_length)               :: clause
+
+      clause = "to start again, remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART and the restart files "// &
+               TRIM(base)//".info*, "//TRIM(base)//".trace* and "//TRIM(base)//"_SPIN_*"
+   END FUNCTION restart_start_again
+! **************************************************************************************************
 !> \brief Writes one matrix of a restart set to its own file, opened on the source rank only
 !> \param file_name the file, replaced when it exists
 !> \param restart_matrix the density part or C_active to write
@@ -1279,7 +1296,7 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: "//TRIM(info_name)//" holds one step index and no restart sets: it was "// &
                        "written by an older CP2K binary or by the full RT-BSE; continue it with the binary and "// &
-                       "the propagation that wrote it, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
+                       "the propagation that wrote it, or "//TRIM(restart_start_again(base)))
       END IF
       start_fresh = marker_stat == marker_none .AND. .NOT. file_exists(trace_name)
       ! the one return before the broadcast of the chosen set: every rank goes the source rank's way
@@ -1307,9 +1324,7 @@ CONTAINS
          IF (ios /= 0) THEN
             CALL cp_abort(__LOCATION__, &
                           "RT_RESTART: cannot read the RESTART.trace header of "//TRIM(trace_name)// &
-                          "; restore your own copy of a complete restart set of the run being continued, "// &
-                          "all files from one step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART "// &
-                          "to start again")
+                          "; "//restore_set_text//", or "//TRIM(restart_start_again(base)))
          END IF
          IF (hdr%version /= restart_trace_version) THEN
             CALL cp_abort(__LOCATION__, &
@@ -1330,15 +1345,14 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: restart file not found: "// &
                        TRIM(MERGE(info_name, trace_name, marker_stat == marker_none))// &
-                       "; restore the restart files of the run being continued under that name, or remove "// &
-                       "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
+                       "; restore the restart files of the run being continued under that name, or "// &
+                       TRIM(restart_start_again(base)))
       END IF
       ! the trace's spin check above names the fix; a marker of another spin count is not this run's
       IF (marker_stat /= marker_read .OR. marker%n_spin /= n_spin) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: "//TRIM(info_name)//" holds no valid restart step; restore your "// &
-                       "own copy of a complete restart set of the run being continued, all files from one "// &
-                       "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "RT_RESTART: "//TRIM(info_name)//" holds no valid restart step; "//restore_set_text// &
+                       ", or "//TRIM(restart_start_again(base)))
       END IF
 
       ! 5. The newest intact set: its files of the sizes written, its step's trace records present
@@ -1360,16 +1374,14 @@ CONTAINS
                        "RT_RESTART: RESTART.trace holds fewer records than the restart step needs ("// &
                        TRIM(ADJUSTL(cp_to_string(n_records)))//" for step "// &
                        TRIM(ADJUSTL(cp_to_string(marker%step(1))))// &
-                       "); a run killed while writing its restart files leaves this state: restore your "// &
-                       "own copy of a complete restart set of the run being continued, all files from one "// &
-                       "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "); a run killed while writing its restart files leaves this state: "//restore_set_text// &
+                       ", or "//TRIM(restart_start_again(base)))
       ELSE IF (restart_set == 0) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: no complete restart set: "//TRIM(fail_name)//" of the newest set (step "// &
                        TRIM(ADJUSTL(cp_to_string(marker%step(1))))//") is missing or differs "// &
-                       "from the size written, and no older set is complete; restore your own copy of a "// &
-                       "complete restart set of the run being continued, or remove "// &
-                       "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "from the size written, and no older set is complete; "//restore_set_text//", or "// &
+                       TRIM(restart_start_again(base)))
       ELSE IF (restart_set > 1) THEN
          CALL cp_warn(__LOCATION__, &
                       "RT_RESTART: the newest restart set (step "//TRIM(ADJUSTL(cp_to_string(marker%step(1))))// &
@@ -1432,14 +1444,14 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL differs from the run being continued "// &
                        "in its header, ENERGIES, SCREENING or, under SCREENING ALPHA, ALPHA; set it as the "// &
-                       "RTBSE| KERNEL lines of that run print it"//TRIM(stored_alpha)//", or remove "// &
-                       "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "RTBSE| KERNEL lines of that run print it"//TRIM(stored_alpha)//", or "// &
+                       TRIM(restart_start_again(base)))
       END IF
       IF (hdr%tda /= MERGE(1, 0, tda)) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: DFT%REAL_TIME_PROPAGATION%RTBSE%TDA differs from the run being continued; "// &
-                       "set it to "//MERGE("T", "F", hdr%tda == 1)//" as in that run, or remove "// &
-                       "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "set it to "//MERGE("T", "F", hdr%tda == 1)//" as in that run, or "// &
+                       TRIM(restart_start_again(base)))
       END IF
       ! this binary propagates no applied field, so a stored field record belongs to another binary
       IF (hdr%n_fields /= 0) THEN
@@ -1453,8 +1465,8 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: RESTART.trace was written by a run without the delta kick of "// &
                        "DFT%REAL_TIME_PROPAGATION%APPLY_DELTA_PULSE, which the linearized RT-BSE always applies; "// &
-                       "continue the run with the CP2K version that wrote it, or remove "// &
-                       "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "continue the run with the CP2K version that wrote it, or "// &
+                       TRIM(restart_start_again(base)))
       END IF
 
       CALL timestop(handle)
@@ -1509,9 +1521,8 @@ CONTAINS
       IF (marker_stat /= marker_read .OR. rtbse_env%restart_set < 1 .OR. &
           rtbse_env%restart_set > rtbse_env%restart_marker%n_sets) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: "//TRIM(base)//".info changed after the check before the SCF; restore your "// &
-                       "own copy of a complete restart set of the run being continued, all files from one "// &
-                       "step, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "RT_RESTART: "//TRIM(base)//".info changed after the check before the SCF; "// &
+                       restore_set_text//", or "//TRIM(restart_start_again(base)))
       END IF
       rtbse_env%sim_start = rtbse_env%restart_marker%step(rtbse_env%restart_set)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
@@ -1568,6 +1579,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_restart_trace'
 
+      CHARACTER(LEN=default_path_length)                 :: base
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: mom_rec
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_rec
       INTEGER                                            :: handle, ios, n, trace_unit
@@ -1587,8 +1599,9 @@ CONTAINS
 
       ! 1. Open the trace and read its header
       logger => cp_get_default_logger()
-      CALL open_file(restart_trace_name(restart_base_name(logger, rtbse_env%restart_section)), file_status="OLD", &
-                     file_form="UNFORMATTED", file_action="READ", unit_number=trace_unit)
+      base = restart_base_name(logger, rtbse_env%restart_section)
+      CALL open_file(restart_trace_name(base), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
+                     unit_number=trace_unit)
       CALL read_restart_trace_header(trace_unit, hdr, ios)
       ! 2. Refuse an n_ao or active-window mismatch
       ! check_restart_files_before_scf read this header whole before the SCF
@@ -1619,9 +1632,8 @@ CONTAINS
       ! only a trace changed since then fails here
       IF (ios /= 0 .OR. hdr%n_fields /= 0) THEN
          CALL cp_abort(__LOCATION__, &
-                       "RT_RESTART: RESTART.trace changed after the check before the SCF; restore your own "// &
-                       "copy of a complete restart set of the run being continued, all files from one step, "// &
-                       "or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                       "RT_RESTART: RESTART.trace changed after the check before the SCF; "//restore_set_text// &
+                       ", or "//TRIM(restart_start_again(base)))
       END IF
 
       ! 5. Records up to slot sim_start + 1
@@ -1636,9 +1648,8 @@ CONTAINS
          ! a corrupt header can ask for more records than the trace holds, a corrupt record for slot 0
          IF (n < 1 .OR. n > SIZE(rtbse_env%time_trace)) THEN
             CALL cp_abort(__LOCATION__, &
-                          "RT_RESTART: RESTART.trace holds a record index outside the trace; restore your own "// &
-                          "copy of a complete restart set of the run being continued, all files from one step, "// &
-                          "or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to start again")
+                          "RT_RESTART: RESTART.trace holds a record index outside the trace; "//restore_set_text// &
+                          ", or "//TRIM(restart_start_again(base)))
          END IF
          rtbse_env%time_trace(n) = t_rec
          rtbse_env%field_trace(:, n) = field_rec
