@@ -2099,8 +2099,8 @@ CONTAINS
                           description="Controls options for the real-time Bethe-Salpeter (RTBSE) propagation. "// &
                           "Note that running RTBSE requires previous low-scaling "// &
                           "[GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) calculation and "// &
-                          "[RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) RT_PROPAGATION. More details (including "// &
-                          "description of output files) is available in "// &
+                          "[RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) RT_PROPAGATION. More details, including a "// &
+                          "description of the output files, are available in "// &
                           "the [methods](../../../../methods/properties/optical/rtbse) section of the documentation.", &
                           repeats=.FALSE., citations=[Marek2025])
 
@@ -2379,7 +2379,7 @@ CONTAINS
                           "headers BSE and IPA, SCF for RPA and TDHF; the default shown is the header BSE's. "// &
                           "The GW energies are the quasiparticle "// &
                           "energies of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) "// &
-                          "from its highest GW flavour.", &
+                          "from its highest-level GW flavor.", &
                           usage="ENERGIES SCF", &
                           default_i_val=rtp_bse_ham_gw, &
                           enum_c_vals=s2a("SCF", "GW"), &
@@ -2407,8 +2407,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
-                          description="Scale $\alpha$ of the bare Coulomb interaction under SCREENING ALPHA, "// &
-                          "$W = \alpha V$; read only with SCREENING ALPHA. ALPHA 1 runs the kernel of SCREENING "// &
+                          description="Scale $\alpha$ of the bare Coulomb interaction, $W = \alpha V$, read only "// &
+                          "under SCREENING ALPHA. ALPHA 1 runs the kernel of SCREENING "// &
                           "BARE. ALPHA 0 scales the exchange kernel to zero but, unlike SCREENING NONE, still runs "// &
                           "it: at the cost of SCREENING BARE, and on RI-RS with the density filter of "// &
                           "[EPS_FILTER_RHO](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.EPS_FILTER_RHO). "// &
