@@ -236,6 +236,8 @@ CONTAINS
       IF (ALLOCATED(skala_state%native_atom%native_comp_base_w)) DEALLOCATE (skala_state%native_atom%native_comp_base_w)
       IF (ALLOCATED(skala_state%native_atom%native_comp_grid_w)) DEALLOCATE (skala_state%native_atom%native_comp_grid_w)
       IF (ALLOCATED(skala_state%native_atom%native_comp_local_atoms)) DEALLOCATE (skala_state%native_atom%native_comp_local_atoms)
+      IF (ALLOCATED(skala_state%native_atom%native_comp_kind)) DEALLOCATE (skala_state%native_atom%native_comp_kind)
+      IF (ALLOCATED(skala_state%native_atom%native_comp_grid_sizes)) DEALLOCATE (skala_state%native_atom%native_comp_grid_sizes)
       IF (ALLOCATED(skala_state%native_atom%native_comp_geometry%atoms)) THEN
          DEALLOCATE (skala_state%native_atom%native_comp_geometry%atoms)
       END IF
@@ -799,6 +801,19 @@ CONTAINS
                IF (comp_geometry_valid) THEN
                   comp_geometry_valid = ALL(skala_state%native_atom%native_comp_local_atoms == composite_local_atoms)
                END IF
+               ! Grid coordinates/weights also depend on the atom kind and grid size.
+               comp_geometry_valid = comp_geometry_valid .AND. &
+                                     ALLOCATED(skala_state%native_atom%native_comp_kind)
+               IF (comp_geometry_valid) THEN
+                  comp_geometry_valid = ALL(skala_state%native_atom%native_comp_kind == &
+                                            composite_atom_kind(composite_local_atoms))
+               END IF
+               comp_geometry_valid = comp_geometry_valid .AND. &
+                                     ALLOCATED(skala_state%native_atom%native_comp_grid_sizes)
+               IF (comp_geometry_valid) THEN
+                  comp_geometry_valid = ALL(skala_state%native_atom%native_comp_grid_sizes == &
+                                            composite_local_grid_sizes)
+               END IF
             ELSE
                comp_geometry_valid = .FALSE.
             END IF
@@ -813,10 +828,14 @@ CONTAINS
                               skala_state%native_atom%native_comp_grid_w)
                END IF
         IF (ALLOCATED(skala_state%native_atom%native_comp_local_atoms)) DEALLOCATE (skala_state%native_atom%native_comp_local_atoms)
+               IF (ALLOCATED(skala_state%native_atom%native_comp_kind)) DEALLOCATE (skala_state%native_atom%native_comp_kind)
+          IF (ALLOCATED(skala_state%native_atom%native_comp_grid_sizes)) DEALLOCATE (skala_state%native_atom%native_comp_grid_sizes)
                ALLOCATE (skala_state%native_atom%native_comp_coords(3, composite_nflat), &
                          skala_state%native_atom%native_comp_base_w(composite_nflat), &
                          skala_state%native_atom%native_comp_grid_w(composite_nflat), &
-                         skala_state%native_atom%native_comp_local_atoms(SIZE(composite_local_atoms)))
+                         skala_state%native_atom%native_comp_local_atoms(SIZE(composite_local_atoms)), &
+                         skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
+                         skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
                ! The periodic image layout only depends on the geometry, not on
                ! the target atom, so build it once and share it across threads.
                CALL build_periodic_atom_image_layout( &
@@ -862,6 +881,8 @@ CONTAINS
                skala_state%native_atom%native_comp_grid_w(:) = composite_grid_weights
                CALL store_native_geometry_key(skala_state%native_atom%native_comp_geometry, cell, composite_atom_coords)
                skala_state%native_atom%native_comp_local_atoms(:) = composite_local_atoms
+               skala_state%native_atom%native_comp_kind(:) = composite_atom_kind(composite_local_atoms)
+               skala_state%native_atom%native_comp_grid_sizes(:) = composite_local_grid_sizes
                skala_state%native_atom%native_comp_nrows = composite_nflat
                skala_state%native_atom%native_comp_ready = .TRUE.
             END IF
@@ -1156,7 +1177,7 @@ CONTAINS
                            END IF
                         END IF
                         IF (atom_composite_reference .AND. nlcc) THEN
-                           nlcc_spin_factor = 0.5_dp
+                           nlcc_spin_factor = MERGE(1.0_dp, 0.5_dp, lsd)
                            DO source_atom = 1, SIZE(particle_set)
                               NULLIFY (gth_potential, sgp_potential)
                               CALL get_qs_kind(my_kind_set(composite_atom_kind(source_atom)), &
@@ -1707,7 +1728,7 @@ CONTAINS
                      composite_moving_smooth_force_local(:, iatom) = &
                         composite_moving_smooth_force_local(:, iatom) + spatial_derivative
                      IF (nlcc) THEN
-                        nlcc_spin_factor = 0.5_dp
+                        nlcc_spin_factor = MERGE(1.0_dp, 0.5_dp, lsd)
                         DO source_atom = 1, SIZE(particle_set)
                            NULLIFY (gth_potential, sgp_potential)
                            CALL get_qs_kind(my_kind_set(composite_atom_kind(source_atom)), &

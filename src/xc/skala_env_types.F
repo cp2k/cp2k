@@ -307,7 +307,8 @@ MODULE skala_env_types
       TYPE(native_geometry_key_type) :: native_need_geometry, native_comp_geometry
       INTEGER :: native_comp_nrows = -1
       LOGICAL :: native_comp_ready = .FALSE.
-      INTEGER, ALLOCATABLE :: native_comp_local_atoms(:)
+      INTEGER, ALLOCATABLE :: native_comp_local_atoms(:), native_comp_kind(:)
+      INTEGER(int_8), ALLOCATABLE :: native_comp_grid_sizes(:)
       REAL(dp), ALLOCATABLE :: native_comp_coords(:, :), native_comp_base_w(:), &
                                native_comp_grid_w(:)
       INTEGER :: adjoint_scratch_nthread = 0, adjoint_scratch_nfg = 0, adjoint_scratch_nneed = 0

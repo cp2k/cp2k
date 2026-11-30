@@ -516,6 +516,8 @@ CONTAINS
       density_grad => skala_state%grad_scratch%density_grad
       grad_grad => skala_state%grad_scratch%grad_grad
       kin_grad => skala_state%grad_scratch%kin_grad
+      ! Only set for force/virial evals; nullify before any ASSOCIATED() guard.
+      NULLIFY (atom_coord_grad_p, atomic_grid_weight_grad_p, grid_coord_grad_p, grid_weight_grad_p)
       use_chunk_static_grad = features%uses_atom_chunks .AND. &
                               (needs_atom_force .OR. compute_virial)
       IF (native_grid_diagnostics) THEN
@@ -2825,28 +2827,35 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief True if the cached reference atom-chunk bundle can be reused for this response.
 !> \param env ...
+!> \param group ...
 !> \param collapsed_ref ...
 !> \param signature ...
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION response_reference_cache_matches(env, collapsed_ref, signature) RESULT(matches)
+   FUNCTION response_reference_cache_matches(env, group, collapsed_ref, signature) RESULT(matches)
       TYPE(skala_gpw_state_type), INTENT(IN)             :: env
+
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(IN)                                :: collapsed_ref
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: signature
       LOGICAL                                            :: matches
 
       REAL(KIND=dp), PARAMETER                           :: signature_rtol = 1.0E-10_dp
 
+      INTEGER                                            :: hit
       LOGICAL                                            :: signature_matches
 
       signature_matches = ALL(ABS(env%response_reference%density_signature - signature) <= &
                               signature_rtol*MAX(1.0_dp, ABS(signature)))
-      matches = env%response_reference%valid .AND. &
-                env%response_reference%bundle%active .AND. &
-                env%response_reference%generation == env%layout%generation .AND. &
-                env%response_reference%chunk_feature_count == env%layout%chunk_feature_count .AND. &
-                signature_matches .AND. &
-                (env%response_reference%bundle%uses_collapsed_rks_dynamic .EQV. collapsed_ref)
+      ! Keep the decision collective: the cached and rebuild paths differ in collectives.
+      hit = MERGE(1, 0, env%response_reference%valid .AND. &
+                  env%response_reference%bundle%active .AND. &
+                  env%response_reference%generation == env%layout%generation .AND. &
+                  env%response_reference%chunk_feature_count == env%layout%chunk_feature_count .AND. &
+                  signature_matches .AND. &
+                  (env%response_reference%bundle%uses_collapsed_rks_dynamic .EQV. collapsed_ref))
+      CALL group%min(hit)
+      matches = (hit == 1)
 
    END FUNCTION response_reference_cache_matches
 
@@ -2981,7 +2990,8 @@ CONTAINS
          route_grad_return_recv_displs, route_grad_return_send_counts, &
          route_grad_return_send_displs
       LOGICAL                                            :: collapse_spin_grads, fp64, &
-                                                            use_cached_reference, use_cuda
+                                                            layout_was_full, use_cached_reference, &
+                                                            use_cuda
       REAL(KIND=dp), DIMENSION(3)                        :: reference_signature
       REAL(KIND=dp), DIMENSION(:), POINTER               :: recv_grad_buffer, send_grad_buffer
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: density_grad, kin_grad, resp_density, &
@@ -3009,7 +3019,8 @@ CONTAINS
       ! it currently holds the full-grid variant (to bound memory and avoid mixing
       ! modes); otherwise reuse it so repeated response vectors do not rebuild the
       ! atom-chunk layout and static tensors on every call.
-      IF (skala_state%layout_mode_known .AND. skala_state%layout_mode_full) THEN
+      layout_was_full = skala_state%layout_mode_known .AND. skala_state%layout_mode_full
+      IF (layout_was_full) THEN
          CALL skala_gpw_features_release_cache(skala_state)
       END IF
 
@@ -3024,6 +3035,7 @@ CONTAINS
          CALL response_reference_signature(rho0_set, SIZE(rho1_r), &
                                            rho1_r(1)%pw_grid%para%group, reference_signature)
          use_cached_reference = response_reference_cache_matches(skala_state, &
+                                                                 rho1_r(1)%pw_grid%para%group, &
                                                                  SIZE(rho1_r) == 1, reference_signature)
       END IF
       IF (use_cached_reference) THEN
@@ -3147,6 +3159,10 @@ CONTAINS
       CALL skala_gpw_feature_release(reference)
       CALL xc_rho_set_release(rho1_set, pw_pool=pw_pool)
       CALL torch_use_cuda(use_cuda)
+      ! Drop the atom-chunk layout again so a later full-grid eval can rebuild.
+      IF (layout_was_full) THEN
+         CALL skala_gpw_features_release_cache(skala_state)
+      END IF
    END SUBROUTINE skala_gpw_fxc
 
 ! **************************************************************************************************

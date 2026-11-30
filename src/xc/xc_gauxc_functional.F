@@ -190,9 +190,10 @@ CONTAINS
 !> \brief ...
 !> \param dbcsr_mat ...
 !> \param dense_mat ...
+!> \param para_env ...
 !> \param replicated ...
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_to_dense(dbcsr_mat, dense_mat, replicated)
+   SUBROUTINE dbcsr_to_dense(dbcsr_mat, dense_mat, para_env, replicated)
       USE cp_dbcsr_api, ONLY: dbcsr_distribution_get, dbcsr_distribution_type, dbcsr_get_info, &
                               dbcsr_get_matrix_type, dbcsr_iterator_blocks_left, &
                               dbcsr_iterator_next_block, dbcsr_iterator_readonly_start, &
@@ -201,11 +202,12 @@ CONTAINS
       TYPE(dbcsr_p_type), INTENT(IN)                     :: dbcsr_mat
       REAL(c_double), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(INOUT)                                   :: dense_mat
+      TYPE(mp_para_env_type), POINTER                    :: para_env
       LOGICAL, INTENT(OUT), OPTIONAL                     :: replicated
 
       CHARACTER                                          :: matrix_type
-      INTEGER                                            :: col_start, icol, irow, izero, ncol, &
-                                                            ncols, nrow, nrows, numnodes, row_start
+      INTEGER                                            :: col_start, icol, irow, ncol, ncols, &
+                                                            nrow, nrows, numnodes, row_start
       LOGICAL                                            :: has_symmetry, transposed
       REAL(c_double), POINTER                            :: block(:, :)
       REAL(KIND=dp)                                      :: symmetry_sign
@@ -217,7 +219,8 @@ CONTAINS
                           nfullcols_total=ncols, &
                           distribution=dist)
       CALL dbcsr_distribution_get(dist, numnodes=numnodes)
-      IF (PRESENT(replicated)) replicated = (numnodes == 1)
+      ! Only a single-rank para_env guarantees a complete dense matrix everywhere.
+      IF (PRESENT(replicated)) replicated = (para_env%num_pe == 1)
       matrix_type = dbcsr_get_matrix_type(dbcsr_mat%matrix)
       has_symmetry = matrix_type == dbcsr_type_symmetric .OR. matrix_type == dbcsr_type_antisymmetric
       symmetry_sign = 1.0_dp
@@ -232,15 +235,14 @@ CONTAINS
          CPASSERT(ALL(SHAPE(dense_mat) == [nrows, ncols]))
       END IF
 
+      ! Zero before any early return so the caller's sum sees defined data.
+      dense_mat = 0._dp
+      ! Let only rank 0 contribute so the caller's sum counts replicated blocks once.
+      IF (numnodes == 1 .AND. para_env%num_pe > 1 .AND. para_env%mepos /= 0) RETURN
+
       ! Stored blocks and their symmetry mirrors occupy disjoint dense slices.
-!$OMP PARALLEL DEFAULT(NONE) SHARED(dbcsr_mat, dense_mat, has_symmetry, symmetry_sign, ncols) &
-!$OMP PRIVATE(iter, irow, icol, izero, block, transposed, row_start, col_start, nrow, ncol)
-!$OMP DO SCHEDULE(STATIC)
-      DO izero = 1, ncols
-         dense_mat(:, izero) = 0._dp
-      END DO
-!$OMP END DO
-!$OMP BARRIER
+!$OMP PARALLEL DEFAULT(NONE) SHARED(dbcsr_mat, dense_mat, has_symmetry, symmetry_sign) &
+!$OMP PRIVATE(iter, irow, icol, block, transposed, row_start, col_start, nrow, ncol)
       CALL dbcsr_iterator_readonly_start(iter, dbcsr_mat%matrix, dynamic=.TRUE.)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
          CALL dbcsr_iterator_next_block(iter, irow, icol, block, transposed=transposed, &
@@ -1849,7 +1851,8 @@ CONTAINS
          have_zeta = .FALSE.
          IF (params%nspins == 1) THEN
             CALL timeset("gauxc_density_dense", density_handle)
-            CALL dbcsr_to_dense(rho_ao(1, img), cache%density_scalar, replicated=replicated)
+            CALL dbcsr_to_dense(rho_ao(1, img), cache%density_scalar, para_env, &
+                                replicated=replicated)
             IF (.NOT. replicated) THEN
                CALL para_env%sum(cache%density_scalar)
             END IF
@@ -1860,8 +1863,10 @@ CONTAINS
             ! scalar <- rho_ao(1, :) + rho_ao(2, :)
             ! zeta   <- rho_ao(1, :) - rho_ao(2, :)
             CALL timeset("gauxc_density_dense", density_handle)
-            CALL dbcsr_to_dense(rho_ao(1, img), cache%density_scalar, replicated=replicated_scalar)
-            CALL dbcsr_to_dense(rho_ao(2, img), cache%density_zeta, replicated=replicated_zeta)
+            CALL dbcsr_to_dense(rho_ao(1, img), cache%density_scalar, para_env, &
+                                replicated=replicated_scalar)
+            CALL dbcsr_to_dense(rho_ao(2, img), cache%density_zeta, para_env, &
+                                replicated=replicated_zeta)
             ! Sum each spin matrix only if it is not already replicated on every rank.
             IF (.NOT. replicated_scalar) THEN
                CALL para_env%sum(cache%density_scalar)

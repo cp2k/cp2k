@@ -152,6 +152,15 @@ static int64_t torch_pinned_budget_bytes() {
   return budget;
 }
 
+// Staging and gradient pinned pools share one atomic process-wide budget.
+static std::atomic<int64_t> staging_pinned_bytes{0};
+static std::atomic<int64_t> grad_pinned_bytes{0};
+
+static int64_t total_pinned_bytes() {
+  return staging_pinned_bytes.load(std::memory_order_relaxed) +
+         grad_pinned_bytes.load(std::memory_order_relaxed);
+}
+
 static void warn_pageable_pinned_once(const char *what) {
   static std::once_flag flag;
   std::call_once(flag, [what]() {
@@ -331,6 +340,13 @@ static void synchronize_pending_grad_copies() {
 #else
   take_pending_devices();
 #endif
+}
+
+// Wait for a deferred readback sourcing this tensor's grad, if any.
+static void synchronize_pending_grad_for(const torch_c_tensor_t *tensor) {
+  if (tensor != nullptr && pending_grad_copy(tensor)) {
+    synchronize_pending_grad_copies();
+  }
 }
 
 static void set_jit_fusion_strategy() {
@@ -565,7 +581,6 @@ struct grad_pinned_entry {
 static std::mutex grad_pinned_mutex;
 static std::unordered_map<const torch_c_tensor_t *, grad_pinned_entry>
     *grad_pinned_pool = nullptr;
-static int64_t grad_pinned_bytes = 0;
 static uint64_t grad_pinned_clock = 0;
 
 // A returned gradient wrapper shares storage with the pool entry, so it can
@@ -644,7 +659,7 @@ static void evict_grad_pool_locked(const int64_t need) {
   }
   reclaim_retired_pinned_locked();
   const int64_t budget = torch_pinned_budget_bytes();
-  while (grad_pinned_bytes + need > budget && !grad_pinned_pool->empty()) {
+  while (total_pinned_bytes() + need > budget && !grad_pinned_pool->empty()) {
     auto victim = grad_pinned_pool->end();
     uint64_t oldest = UINT64_MAX;
     for (auto it = grad_pinned_pool->begin(); it != grad_pinned_pool->end();
@@ -816,7 +831,6 @@ struct staging_slot {
 
 static std::mutex pinned_pool_mutex;
 static std::vector<staging_slot> *pinned_pool = nullptr;
-static int64_t pinned_bytes = 0;
 static thread_local int pinned_current_slot = -1;
 static std::atomic<uint64_t> pinned_generation{0};
 static thread_local uint64_t pinned_generation_local = 0;
@@ -897,12 +911,13 @@ void torch_c_pinned_reserve(const int64_t n_doubles) {
             ? old_numel * static_cast<int64_t>(sizeof(double))
             : 0;
     const int64_t want_bytes = target * static_cast<int64_t>(sizeof(double));
-    const bool allow_pinned =
-        pinned_bytes - old_bytes + want_bytes <= torch_pinned_budget_bytes();
+    const bool allow_pinned = total_pinned_bytes() - old_bytes + want_bytes <=
+                              torch_pinned_budget_bytes();
     bool pinned = false;
     slots[chosen].tensor = make_host_buffer(target, pinned, allow_pinned);
     slots[chosen].pinned = pinned;
-    pinned_bytes = pinned_bytes - old_bytes + (pinned ? want_bytes : 0);
+    staging_pinned_bytes =
+        staging_pinned_bytes - old_bytes + (pinned ? want_bytes : 0);
 #if defined(__LIBTORCH_CUDA)
     if (!pinned) {
       warn_pageable_pinned_once("Torch staging upload");
@@ -943,7 +958,7 @@ void torch_c_pinned_release() {
     if (in_use == 0) {
       delete pinned_pool;
       pinned_pool = nullptr;
-      pinned_bytes = 0;
+      staging_pinned_bytes = 0;
       pinned_generation.fetch_add(1, std::memory_order_relaxed);
     }
   }
@@ -978,6 +993,7 @@ bool torch_c_tensor_upload_pinned(torch_c_tensor_t **tensor,
   }
   const bool reallocated =
       prepare_target_tensor(tensor, req_grad, device, ndims, sizes);
+  synchronize_pending_grad_for(*tensor);
   const auto source_tensor = torch::from_blob(
       source, sizes_ref, torch::TensorOptions().dtype(torch::kFloat64));
   if (device.is_cuda()) {
@@ -1199,6 +1215,7 @@ void torch_c_tensor_set_requires_grad(torch_c_tensor_t *tensor,
   get_device_with_guard(guard);
   torch_c_check(tensor != nullptr && tensor->defined(),
                 "Torch tensor set_requires_grad received an undefined tensor");
+  synchronize_pending_grad_for(tensor);
   tensor->set_requires_grad(requires_grad);
   tensor->mutable_grad() = torch::Tensor();
   TORCH_C_CATCH("torch_c_tensor_set_requires_grad")
@@ -1299,11 +1316,11 @@ static void grad_batch_impl(const torch_c_tensor_t *const *tensors,
           }
           drop_grad_pool_entry_locked(it);
         }
-        const int64_t need =
-            sources[i].numel() * static_cast<int64_t>(sizeof(double));
+        const int64_t need = sources[i].numel() *
+                             static_cast<int64_t>(sources[i].element_size());
         evict_grad_pool_locked(need);
         const bool allow_pinned =
-            grad_pinned_bytes + need <= torch_pinned_budget_bytes() &&
+            total_pinned_bytes() + need <= torch_pinned_budget_bytes() &&
             torch::cuda::is_available();
         bool pinned = false;
         torch::Tensor host;
