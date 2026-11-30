@@ -970,9 +970,10 @@ CONTAINS
                marker%file_size(:, :, i_set)
             IF (ios /= 0) EXIT
          END DO
-         ! the writer stores steps and stamps from 1 on
+         ! the writer stores steps and stamps from 1 on and the sizes of files it closed; a size of -1,
+         ! INQUIRE's for a missing file, would pass the size test of a file that is missing
          IF (ios == 0) THEN
-            IF (ANY(marker%step < 1) .OR. ANY(marker%c_stamp < 1)) ios = -1
+            IF (ANY(marker%step < 1) .OR. ANY(marker%c_stamp < 1) .OR. ANY(marker%file_size < 0)) ios = -1
          END IF
          IF (ios == 0) THEN
             marker%n_sets = n_sets
