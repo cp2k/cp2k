@@ -2395,9 +2395,9 @@ CONTAINS
       weight_sum = 0.0_dp
       weight_sumsq = 0.0_dp
       IF (has_weights) THEN
-         DO k = 1, SIZE(weights%array, 3)
-            DO j = 1, SIZE(weights%array, 2)
-               DO i = 1, SIZE(weights%array, 1)
+         DO k = LBOUND(weights%array, 3), UBOUND(weights%array, 3)
+            DO j = LBOUND(weights%array, 2), UBOUND(weights%array, 2)
+               DO i = LBOUND(weights%array, 1), UBOUND(weights%array, 1)
                   x = weights%array(i, j, k)
                   weight_sum = weight_sum + x
                   weight_sumsq = weight_sumsq + x*x
