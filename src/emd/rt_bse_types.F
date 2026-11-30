@@ -1084,8 +1084,8 @@ CONTAINS
 
       CHARACTER(LEN=4)                                   :: screening_name
       CHARACTER(LEN=default_string_length)               :: keyword_name
-      INTEGER                                            :: i_functional, i_keyword, ispin, n_first, &
-                                                            n_last, n_scale, shortcut
+      INTEGER                                            :: i_functional, i_keyword, ispin, n_scale, &
+                                                            shortcut
       LOGICAL                                            :: functional_active, &
                                                             functional_contributes, hf_explicit
       REAL(KIND=dp)                                      :: delta, hf_fraction
@@ -1107,15 +1107,14 @@ CONTAINS
           rtbse_env%screening /= rtp_bse_screening_none) RETURN
 
       ! 2. δ over the active MOs of every spin with occupied and virtual levels
-      n_first = rtbse_env%first_active_mo
-      n_last = rtbse_env%last_active_mo
       delta = 0.0_dp
       DO ispin = 1, rtbse_env%n_spin
          ! a spin without occupied or virtual levels, skipped as in check_qp_gap_sanity
          IF (rtbse_env%n_occ(ispin) < 1 .OR. rtbse_env%n_occ(ispin) >= rtbse_env%n_ao) CYCLE
          ! eigenval_scf at the k-point of eigenval_HF, whose difference is Σ^x - V^xc
-         delta = MAX(delta, MAXVAL(ABS(bs_env%eigenval_HF(n_first:n_last, 1, ispin) - &
-                                       bs_env%eigenval_scf(n_first:n_last, 1, ispin))))
+         delta = MAX(delta, MAXVAL(ABS( &
+                                   bs_env%eigenval_HF(rtbse_env%first_active_mo:rtbse_env%last_active_mo, 1, ispin) - &
+                                   bs_env%eigenval_scf(rtbse_env%first_active_mo:rtbse_env%last_active_mo, 1, ispin))))
       END DO
       ! in meV, 1000 meV per eV
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &

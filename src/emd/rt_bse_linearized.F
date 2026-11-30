@@ -661,7 +661,8 @@ CONTAINS
       CHARACTER(len=24)                                  :: exchange
       CHARACTER(len=8)                                   :: energies_name, header_name, &
                                                             screening_name
-      CHARACTER(len=default_string_length)               :: departs, runs, screening_source
+      CHARACTER(len=default_string_length)               :: departure_text, kernel_text, &
+                                                            screening_source
       INTEGER                                            :: default_energies, default_screening, &
                                                             header
       LOGICAL                                            :: bare_v
@@ -726,29 +727,29 @@ CONTAINS
          IF (rtbse_env%ham_reference_type /= default_energies .OR. &
              rtbse_env%screening /= default_screening) THEN
             IF (rtbse_env%ham_reference_type /= default_energies) THEN
-               departs = TRIM(energies_name)//" energies"
+               departure_text = TRIM(energies_name)//" energies"
             ELSE
-               departs = ""
+               departure_text = ""
             END IF
             IF (rtbse_env%screening /= default_screening) THEN
-               IF (LEN_TRIM(departs) > 0) departs = TRIM(departs)//" and"
-               departs = TRIM(departs)//" "//TRIM(exchange)
+               IF (LEN_TRIM(departure_text) > 0) departure_text = TRIM(departure_text)//" and"
+               departure_text = TRIM(departure_text)//" "//TRIM(exchange)
             END IF
-            departs = TRIM(header_name)//" header with "//TRIM(ADJUSTL(departs))//":"
+            departure_text = TRIM(header_name)//" header with "//TRIM(ADJUSTL(departure_text))//":"
             IF (.NOT. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
-               runs = "no kernel"
+               kernel_text = "no kernel"
             ELSE IF (.NOT. rtbse_env%kernel_sex) THEN
-               runs = "Hartree only"
+               kernel_text = "Hartree only"
             ELSE
-               runs = exchange
+               kernel_text = exchange
             END IF
-            runs = TRIM(runs)//" on "//TRIM(energies_name)//" energies"
+            kernel_text = TRIM(kernel_text)//" on "//TRIM(energies_name)//" energies"
             ! one line where it fits 80 columns, else the departure and what runs on two
-            IF (8 + LEN_TRIM(departs) + 1 + LEN_TRIM(runs) <= 80) THEN
-               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departs)//' '//TRIM(runs)
+            IF (LEN(' RTBSE| ') + LEN_TRIM(departure_text) + 1 + LEN_TRIM(kernel_text) <= 80) THEN
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departure_text)//' '//TRIM(kernel_text)
             ELSE
-               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departs)
-               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|   '//TRIM(runs)
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departure_text)
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|   '//TRIM(kernel_text)
             END IF
          END IF
          ! 4. The V the exchange kernel takes under SCREENING BARE or ALPHA
