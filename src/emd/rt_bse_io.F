@@ -1046,8 +1046,11 @@ CONTAINS
          END DO
          ! the writer stores steps and stamps from 1 on and the sizes of files it closed; a size of -1,
          ! INQUIRE's for a missing file, would pass the size test of a file that is missing
-         valid = ios == 0
-         IF (valid) valid = ALL(marker%step >= 1) .AND. ALL(marker%c_stamp >= 1) .AND. ALL(marker%file_size >= 0)
+         IF (ios == 0) THEN
+            valid = ALL(marker%step >= 1) .AND. ALL(marker%c_stamp >= 1) .AND. ALL(marker%file_size >= 0)
+         ELSE
+            valid = .FALSE.
+         END IF
          IF (valid) THEN
             marker%n_sets = n_sets
             marker%n_spin = n_spin
