@@ -1199,7 +1199,8 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
       INTEGER :: common_levels, handle, ios, marker_stat, n_records, n_spin, n_steps, &
          n_steps_input, record_index, sim_start, trace_unit
-      LOGICAL                                            :: alpha_changed, auto_timestep, tda
+      LOGICAL                                            :: alpha_changed, auto_timestep, &
+                                                            start_fresh, tda
       REAL(KIND=dp)                                      :: dt_input, time_record
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1270,7 +1271,10 @@ CONTAINS
                        "written by an older CP2K binary or by the full RT-BSE; continue it with the binary and "// &
                        "the propagation that wrote it, or remove DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART")
       END IF
-      IF (marker_stat == marker_none .AND. .NOT. file_exists(trace_name)) THEN
+      start_fresh = marker_stat == marker_none .AND. .NOT. file_exists(trace_name)
+      ! the one return before the broadcast of the chosen set: every rank goes the source rank's way
+      CALL logger%para_env%bcast(start_fresh, logger%para_env%source)
+      IF (start_fresh) THEN
          CALL cp_warn(__LOCATION__, &
                       "INITIAL_WFN RT_RESTART was requested, but no restart file exists ("// &
                       TRIM(info_name)//" not found); the calculation continues as a fresh run from "// &
