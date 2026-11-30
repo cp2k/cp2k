@@ -2332,7 +2332,7 @@ CONTAINS
    END SUBROUTINE create_rtbse_section
 
 ! **************************************************************************************************
-!> \brief Creates the KERNEL subsection of RTBSE: kernel header, energies and screening
+!> \brief Creates the KERNEL subsection of RTBSE: kernel header, energies, screening and alpha
 !> \param section the created KERNEL section
 !> \author Maximilian Graml
 ! **************************************************************************************************
