@@ -1199,13 +1199,13 @@ CONTAINS
       ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
       IF (.NOT. bs_env%gw_marks_assessed) THEN
          IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') &
-            ' RTBSE| GW levels not assessed for * and m: only a Nevanlinna GW sets them'
+            ' RTBSE| GW marks * and m need ANALYTIC_CONTINUATION NEVANLINNA: not assessed'
          RETURN
       END IF
       CALL count_gw_level_marks(bs_env, rtbse_env%first_active_mo, rtbse_env%last_active_mo, &
                                 n_marked, n_levels, marked_frontier)
-      IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A,T68,I5,A3,I5)') &
-         ' RTBSE| GW levels of the active MOs marked * or m', n_marked, ' of', n_levels
+      IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A,T61,2I10)') &
+         ' RTBSE| GW levels of the active MOs (marked * or m, total)', n_marked, n_levels
       DO ispin = 1, bs_env%n_spin
          IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
          CALL cp_warn(__LOCATION__, &
