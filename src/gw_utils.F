@@ -747,8 +747,8 @@ CONTAINS
          WRITE (unit_nr, '(T2,A,T80,L1)') &
             'Input: RI-RS grid optimization activated', .TRUE.
          IF (bs_env%ri_rs%grid_opt%cutoff_atomic_cluster < 0.0_dp) THEN
-            WRITE (unit_nr, '(T2,A,T52,A29)') &
-               'Input: Atomic cluster radius', 'Automatic: 1.4 x nearest atom'
+            WRITE (unit_nr, '(T2,A,T44,A37)') &
+               'Input: Atomic cluster radius', 'Automatic: first shell, up to 8 atoms'
          ELSE
             WRITE (unit_nr, '(T2,A,T73,F6.1,A)') &
                'Input: Cutoff radius for atomic clusters', &

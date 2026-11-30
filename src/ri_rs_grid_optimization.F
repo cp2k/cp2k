@@ -30,6 +30,7 @@ MODULE ri_rs_grid_optimization
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_release,&
                                               mp_para_env_type
+   USE particle_types,                  ONLY: particle_type
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE ri_rs_fitting,                   ONLY: evaluate_ri_rs_fit
    USE ri_rs_grid_initialization,       ONLY: initialize_ri_rs_grid
@@ -242,8 +243,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_grid_coordinates'
       INTEGER, PARAMETER                                 :: lbfgs_history = 7
-      REAL(KIND=dp), PARAMETER                           :: lbfgs_factr = 0.0_dp, &
-                                                            lbfgs_pgtol = 1.0E-9_dp
+      REAL(KIND=dp), PARAMETER                           :: lbfgs_factr = 0.0_dp
 
       CHARACTER(LEN=60)                                  :: line_search_state, optimizer_task
       INTEGER                                            :: evaluation_count, handle, iatom, &
@@ -253,9 +253,8 @@ CONTAINS
       INTEGER, DIMENSION(44)                             :: integer_state
       LOGICAL                                            :: evaluation_successful, have_best
       LOGICAL, DIMENSION(4)                              :: logical_state
-      REAL(KIND=dp)                                      :: best_normalized_error, evaluation_start, &
-                                                            evaluation_time, max_abs_error, &
-                                                            normalized_error, start_time
+      REAL(KIND=dp) :: best_normalized_error, evaluation_start, evaluation_time, lbfgs_pgtol, &
+         max_abs_error, normalized_error, start_time
       REAL(KIND=dp), ALLOCATABLE :: best_grid_coordinates(:), coordinate_gradient(:), &
          grid_coordinates(:), lower_bounds(:), upper_bounds(:), workspace(:)
       REAL(KIND=dp), DIMENSION(29)                       :: real_state
@@ -263,6 +262,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       start_time = m_walltime()
+      ! The objective is the average over all atoms, so every gradient component carries a factor
+      ! 1/N_atom; the stop threshold 1e-9 then holds per atom for every system size.
+      lbfgs_pgtol = 1.0E-9_dp/REAL(bs_env%n_atom, dp)
 
       CALL pack_lbfgs_grid_coordinates(bs_env%ri_rs%atomic_grids, grid_coordinates, &
                                        atom_coordinate_offsets)
@@ -401,7 +403,7 @@ CONTAINS
          CALL get_rirs_cluster_atoms(bs_env%ri_rs%particle_set, bs_env%ri_rs%cell, center, &
                                      bs_env%ri_rs%grid_opt%cutoff_atomic_cluster, atoms)
          nao = SUM(bs_env%sizes_AO(atoms))
-         nri = SUM(sizes_ri(atoms))
+         nri = sizes_ri(center)
          ngrid = SUM(bs_env%ri_rs%atomic_grids(atoms)%npts)
          ! Gram and Cholesky work is replicated. Pair contractions and solves split over RI columns.
          work(1, center) = ngrid**2*(5.0_dp*nao + ngrid/3.0_dp)
@@ -439,11 +441,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_cluster_3c_int'
 
-      INTEGER :: first_ri, handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, ip, &
+      INTEGER :: first_ri, handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, &
          jatom, jsize, katom, ksize, last_ri, max_ao, my_group, n_ranks_over_memory, nao, ngroups, &
-         nri, offset, p_first, p_last, patom
+         nri, offset
       INTEGER, ALLOCATABLE                               :: ao_offset(:), cells(:, :), &
-                                                            pair_offset(:), ri_offset(:), &
+                                                            n_cluster_atoms(:), pair_offset(:), &
                                                             sizes_ri(:)
       REAL(KIND=dp)                                      :: available_GB, resident_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: block(:, :, :)
@@ -468,22 +470,24 @@ CONTAINS
                             basis_i=bs_env%basis_set_RI)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       resident_bytes = 0.0_dp
+      ALLOCATE (n_cluster_atoms(bs_env%n_atom))
+      n_cluster_atoms(:) = 0
       DO icluster = 1, SIZE(cluster_3c_int)
          icenter = 1 + my_group + (icluster - 1)*ngroups
          CALL get_rirs_cluster_atoms(bs_env%ri_rs%particle_set, bs_env%ri_rs%cell, icenter, &
                                      bs_env%ri_rs%grid_opt%cutoff_atomic_cluster, &
                                      cluster_3c_int(icluster)%atom_indices, cells, &
                                      cluster_3c_int(icluster)%centers)
-         ALLOCATE (ao_offset(SIZE(cells, 2)), ri_offset(SIZE(cells, 2)))
+         IF (atom_env%mepos == 0) n_cluster_atoms(icenter) = SIZE(cells, 2)
+         ALLOCATE (ao_offset(SIZE(cells, 2)))
          nao = 0
-         nri = 0
          DO iimage = 1, SIZE(cells, 2)
             iatom = cluster_3c_int(icluster)%atom_indices(iimage)
             ao_offset(iimage) = nao
-            ri_offset(iimage) = nri
             nao = nao + bs_env%sizes_AO(iatom)
-            nri = nri + sizes_ri(iatom)
          END DO
+         ! Only the RI functions P of the centre atom (image 1, cell 0) enter E_A; mu, nu run over the whole cluster.
+         nri = sizes_ri(icenter)
          first_ri = INT(INT(nri, int_8)*atom_env%mepos/atom_env%num_pe) + 1
          last_ri = INT(INT(nri, int_8)*(atom_env%mepos + 1)/atom_env%num_pe)
          ! AO pairs are contiguous within each upper-triangle column.
@@ -496,17 +500,12 @@ CONTAINS
          ALLOCATE (cluster_3c_int(icluster)%Int_3c(first_ri:last_ri, pair_offset(nao + 1)))
          max_ao = MAXVAL(bs_env%sizes_AO(cluster_3c_int(icluster)%atom_indices))
          !$OMP PARALLEL DEFAULT(NONE) IF(SIZE(cells, 2) > 1 .AND. first_ri <= last_ri) &
-         !$OMP SHARED(bs_env, cells, cluster_3c_int, icluster, ao_offset, ri_offset, sizes_ri, &
+         !$OMP SHARED(bs_env, cells, cluster_3c_int, icluster, icenter, ao_offset, nri, &
          !$OMP        first_ri, last_ri, max_ao, integral_context, pair_offset) &
-         !$OMP PRIVATE(ip, patom, p_first, p_last, ij, ik, jatom, katom, jsize, ksize, imu, inu, offset, workspace, block)
+         !$OMP PRIVATE(ij, ik, jatom, katom, jsize, ksize, imu, inu, offset, workspace, block)
          CALL gw_3c_ws_create(workspace, integral_context)
-         DO ip = 1, SIZE(cells, 2)
-            patom = cluster_3c_int(icluster)%atom_indices(ip)
-            ! Columns of this RI image owned by the rank.
-            p_first = MAX(first_ri, ri_offset(ip) + 1)
-            p_last = MIN(last_ri, ri_offset(ip) + sizes_ri(patom))
-            IF (p_first > p_last) CYCLE
-            ALLOCATE (block(max_ao, max_ao, sizes_ri(patom)))
+         IF (first_ri <= last_ri) THEN
+            ALLOCATE (block(max_ao, max_ao, nri))
             ! Each upper-triangle AO image pair writes a distinct part of these RI columns.
             !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC)
             DO ik = 1, SIZE(cells, 2)
@@ -518,20 +517,20 @@ CONTAINS
                   ksize = bs_env%sizes_AO(katom)
                   block(:jsize, :ksize, :) = 0.0_dp
                   CALL build_3c_integral_block_ctx(block, integral_context, workspace, &
-                                                   atom_j=jatom, atom_k=katom, atom_i=patom, &
-                                                   cell_j=cells(:, ij), cell_k=cells(:, ik), cell_i=cells(:, ip))
+                                                   atom_j=jatom, atom_k=katom, atom_i=icenter, &
+                                                   cell_j=cells(:, ij), cell_k=cells(:, ik), cell_i=cells(:, 1))
                   DO inu = 1, ksize
                      offset = pair_offset(ao_offset(ik) + inu) + ao_offset(ij)
                      DO imu = 1, MERGE(inu, jsize, ij == ik)
-                        cluster_3c_int(icluster)%Int_3c(p_first:p_last, offset + imu) = &
-                           block(imu, inu, p_first - ri_offset(ip):p_last - ri_offset(ip))
+                        cluster_3c_int(icluster)%Int_3c(first_ri:last_ri, offset + imu) = &
+                           block(imu, inu, first_ri:last_ri)
                      END DO
                   END DO
                END DO
             END DO
             !$OMP END DO NOWAIT
             DEALLOCATE (block)
-         END DO
+         END IF
          CALL gw_3c_ws_release(workspace)
          !$OMP END PARALLEL
          ! ||B||² of the upper triangle with off-diagonal pairs counted twice.
@@ -546,7 +545,7 @@ CONTAINS
          CALL atom_env%sum(cluster_3c_int(icluster)%Int_3c_norm2)
          DEALLOCATE (pair_offset)
          resident_bytes = resident_bytes + REAL(dp_size, dp)*SIZE(cluster_3c_int(icluster)%Int_3c, KIND=int_8)
-         DEALLOCATE (ao_offset, ri_offset, cells)
+         DEALLOCATE (ao_offset, cells)
       END DO
       n_ranks_over_memory = MERGE(1, 0, available_GB > 0.0_dp .AND. &
                                   resident_bytes > integral_memory_share*available_GB*bytes_per_GB)
@@ -554,11 +553,59 @@ CONTAINS
       IF (n_ranks_over_memory > 0) THEN
          CPWARN("RI-RS grid optimization: integrals exceed the available memory per rank")
       END IF
+      CALL bs_env%para_env%sum(n_cluster_atoms)
+      IF (bs_env%unit_nr > 0) THEN
+         CALL write_cluster_size_line(bs_env%unit_nr, 'Minimum', bs_env%ri_rs%particle_set, &
+                                      n_cluster_atoms, MINVAL(n_cluster_atoms))
+         CALL write_cluster_size_line(bs_env%unit_nr, 'Maximum', bs_env%ri_rs%particle_set, &
+                                      n_cluster_atoms, MAXVAL(n_cluster_atoms))
+         CALL m_flush(bs_env%unit_nr)
+      END IF
       CALL gw_3c_ctx_release(integral_context)
 
       CALL timestop(handle)
 
    END SUBROUTINE build_cluster_3c_int
+
+! **************************************************************************************************
+!> \brief Write one output line with a cluster size and the elements of all atoms whose cluster has
+!>        this size; when the elements do not fit into the line, the first two are followed by ", ...".
+!> \param unit_nr ...
+!> \param minimum_or_maximum 'Minimum' or 'Maximum'
+!> \param particle_set ...
+!> \param n_cluster_atoms number of atoms in the atomic cluster of each atom
+!> \param cluster_size the cluster size to report
+! **************************************************************************************************
+   SUBROUTINE write_cluster_size_line(unit_nr, minimum_or_maximum, particle_set, n_cluster_atoms, &
+                                      cluster_size)
+      INTEGER, INTENT(IN)                                :: unit_nr
+      CHARACTER(LEN=*), INTENT(IN)                       :: minimum_or_maximum
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: n_cluster_atoms
+      INTEGER, INTENT(IN)                                :: cluster_size
+
+      INTEGER, PARAMETER                                 :: max_label_length = 73
+
+      CHARACTER(LEN=2)                                   :: element
+      CHARACTER(LEN=:), ALLOCATABLE                      :: elements, first_two_elements, label_start
+      INTEGER                                            :: iatom, n_elements
+
+      elements = ''
+      first_two_elements = ''
+      n_elements = 0
+      DO iatom = 1, SIZE(particle_set)
+         IF (n_cluster_atoms(iatom) /= cluster_size) CYCLE
+         element = particle_set(iatom)%atomic_kind%element_symbol
+         IF (INDEX(' '//elements//',', ' '//TRIM(element)//',') > 0) CYCLE
+         IF (n_elements > 0) elements = elements//', '
+         elements = elements//TRIM(element)
+         n_elements = n_elements + 1
+         IF (n_elements == 2) first_two_elements = elements
+      END DO
+      label_start = minimum_or_maximum//' number of atoms in cluster for grid optimization ('
+      IF (LEN(label_start//elements//'):') > max_label_length) elements = first_two_elements//', ...'
+      WRITE (unit_nr, '(T2,A,T75,I6)') label_start//elements//'):', cluster_size
+   END SUBROUTINE write_cluster_size_line
 
 ! **************************************************************************************************
 !> \brief Evaluate ϕ_μ(r_l) on G_A and compute the normalized local error E_A and its gradient.

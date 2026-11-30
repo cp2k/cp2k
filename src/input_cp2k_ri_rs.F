@@ -336,9 +336,10 @@ CONTAINS
          "is smaller than CUTOFF_ATOMIC_CLUSTER. The grid points are optimized such that the "// &
          "corresponding RI-RS three-centre integrals reproduce the analytic integrals: "// &
          "For a cluster $C_I$, the normalized squared RI-RS error is "// &
-         "$E_I = \frac{1}{N_I} \sum_{P\mu\nu \in C_I} \left|(\mu\nu|P) - "// &
+         "$E_I = \frac{1}{N_I} \sum_{P \in I} \sum_{\mu\nu \in C_I} \left|(\mu\nu|P) - "// &
          "\sum_{\mathbf{r}_{A\ell} \in C_I} \phi_\mu(\mathbf{r}_{A\ell}) "// &
-         "\phi_\nu(\mathbf{r}_{A\ell}) Z_{A\ell P}\right|^2$. The total objective is "// &
+         "\phi_\nu(\mathbf{r}_{A\ell}) Z_{A\ell P}\right|^2$, where $P$ runs over the RI functions "// &
+         "of the centre atom $I$ only. The total objective is "// &
          "the average over all local clusters, $E_\mathrm{loc} = \frac{1}{N_\mathrm{at}} "// &
          "\sum_{I=1}^{N_\mathrm{at}} E_I$. Starting points are generated on radial-Lebedev grids "// &
          "and selected by diagonal Cholesky decomposition in independent atomic clusters. "// &
@@ -368,7 +369,12 @@ CONTAINS
          keyword, __LOCATION__, name="CUTOFF_ATOMIC_CLUSTER", &
          description="Radius of the atom-centred cluster used to optimize the grid points. "// &
          "All atoms within this distance of the centre atom are included. "// &
-         "A negative value selects 1.4 times the distance to the nearest neighbouring atom.", &
+         "A negative value selects the automatic cluster: the centre atom and its whole first shell "// &
+         "of nearest neighbours; further whole shells of equidistant atoms within 1.4 times the "// &
+         "nearest-neighbour distance are added in order of distance as long as the cluster has at "// &
+         "most 8 atoms, centre atom included. For a centre atom other than hydrogen, the "// &
+         "nearest-neighbour distance is measured to the nearest atom other than hydrogen, so that "// &
+         "an atom bonded to hydrogen keeps its heavy neighbours in the cluster.", &
          usage="CUTOFF_ATOMIC_CLUSTER -1", type_of_var=real_t, &
          default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
          unit_str="angstrom")
@@ -378,8 +384,10 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, name="MAX_ITER", &
          description="Maximum number of objective-and-gradient evaluations in the single "// &
-         "cooperative Cartesian grid optimization.", &
-         usage="MAX_ITER 20", default_i_val=20)
+         "cooperative Cartesian grid optimization. The optimization runs until this number; "// &
+         "20 evaluations leave G0W0 gaps of hydrogen-terminated Si nanocrystals up to 0.3 eV off; "// &
+         "with 200 they agree with a dense reference grid to a few meV.", &
+         usage="MAX_ITER 200", default_i_val=200)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
