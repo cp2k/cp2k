@@ -443,7 +443,8 @@ CONTAINS
          jatom, jsize, katom, ksize, last_ri, max_ao, my_group, n_ranks_over_memory, nao, ngroups, &
          nri, offset
       INTEGER, ALLOCATABLE                               :: ao_offset(:), cells(:, :), &
-                                                            pair_offset(:), sizes_ri(:)
+                                                            n_cluster_atoms(:), pair_offset(:), &
+                                                            sizes_ri(:)
       REAL(KIND=dp)                                      :: available_GB, resident_bytes
       REAL(KIND=dp), ALLOCATABLE                         :: block(:, :, :)
       TYPE(gw_3c_ctx_type)                               :: integral_context
@@ -467,12 +468,15 @@ CONTAINS
                             basis_i=bs_env%basis_set_RI)
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
       resident_bytes = 0.0_dp
+      ALLOCATE (n_cluster_atoms(bs_env%n_atom))
+      n_cluster_atoms(:) = 0
       DO icluster = 1, SIZE(cluster_3c_int)
          icenter = 1 + my_group + (icluster - 1)*ngroups
          CALL get_rirs_cluster_atoms(bs_env%ri_rs%particle_set, bs_env%ri_rs%cell, icenter, &
                                      bs_env%ri_rs%grid_opt%cutoff_atomic_cluster, &
                                      cluster_3c_int(icluster)%atom_indices, cells, &
                                      cluster_3c_int(icluster)%centers)
+         IF (atom_env%mepos == 0) n_cluster_atoms(icenter) = SIZE(cells, 2)
          ALLOCATE (ao_offset(SIZE(cells, 2)))
          nao = 0
          DO iimage = 1, SIZE(cells, 2)
@@ -546,6 +550,16 @@ CONTAINS
       CALL bs_env%para_env%sum(n_ranks_over_memory)
       IF (n_ranks_over_memory > 0) THEN
          CPWARN("RI-RS grid optimization: integrals exceed the available memory per rank")
+      END IF
+      CALL bs_env%para_env%sum(n_cluster_atoms)
+      IF (bs_env%unit_nr > 0) THEN
+         iatom = MINLOC(n_cluster_atoms, 1)
+         WRITE (bs_env%unit_nr, '(T2,A,A,A,T75,I6)') 'Minimum number of atoms in atomic cluster for grid optimization (', &
+            TRIM(bs_env%ri_rs%particle_set(iatom)%atomic_kind%element_symbol), '):', n_cluster_atoms(iatom)
+         iatom = MAXLOC(n_cluster_atoms, 1)
+         WRITE (bs_env%unit_nr, '(T2,A,A,A,T75,I6)') 'Maximum number of atoms in atomic cluster for grid optimization (', &
+            TRIM(bs_env%ri_rs%particle_set(iatom)%atomic_kind%element_symbol), '):', n_cluster_atoms(iatom)
+         CALL m_flush(bs_env%unit_nr)
       END IF
       CALL gw_3c_ctx_release(integral_context)
 
