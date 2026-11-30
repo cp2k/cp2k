@@ -1906,15 +1906,17 @@ CONTAINS
       CALL section_release(print_key)
 
       CALL cp_print_key_section_create(print_key, __LOCATION__, "RESTART", &
-                                       description="Controls the dumping of the latest wavefunction restart "// &
-                                       "file during rtp. In density propagation this controls the printing "// &
-                                       "of density matrix. See also RESTART_HISTORY. In the linearized "// &
-                                       "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE) each "// &
-                                       "write is a set of files stamped with its step (`.step-<n>`), committed by "// &
-                                       "the marker file ending in .info. BACKUP_COPIES older sets are kept, and "// &
-                                       "a continuation with "// &
+                                       description="Controls the writing of the restart files during rtp: the "// &
+                                       "latest wavefunction, or the density matrix in density propagation. See "// &
+                                       "also RESTART_HISTORY. In the linearized "// &
+                                       "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE) "// &
+                                       "(its LINEARIZED_BSE_PROPAGATION), every write is a set of files stamped "// &
+                                       "with its step (`.step-<n>`), which counts as written once the file ending "// &
+                                       "in `.info` names it; the newest earlier sets, as many as this section's "// &
+                                       "BACKUP_COPIES, are kept under their own stamps (no `.bak-<n>` rotation), "// &
+                                       "and a continuation with "// &
                                        "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
-                                       "RT_RESTART falls back to the newest set whose files are intact.", &
+                                       "RT_RESTART falls back to the newest complete set.", &
                                        print_level=low_print_level, common_iter_levels=3, &
                                        each_iter_names=s2a("MD"), each_iter_values=[20], &
                                        add_last=add_last_numeric, filename="RESTART", do_backup=.TRUE.)
