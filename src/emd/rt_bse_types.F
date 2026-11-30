@@ -469,6 +469,7 @@ CONTAINS
       ! 4. Check the QP gap, fix the active MO window, report the GW marks, build the matrix structs
       CALL check_qp_gap_sanity(rtbse_env, bs_env)
       CALL determine_active_mo_window(rtbse_env, bs_env)
+      ! the GW levels enter only on GW energies; the full RT-BSE's active MOs are all levels
       IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
          CALL report_gw_level_marks(bs_env, rtbse_env%first_active_mo, rtbse_env%last_active_mo, "RTBSE|", &
                                     "active MOs", "DFT%REAL_TIME_PROPAGATION%RTBSE", bs_env%unit_nr)
