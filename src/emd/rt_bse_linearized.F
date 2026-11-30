@@ -1038,10 +1038,10 @@ CONTAINS
       IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_exchange) THEN
          CALL cp_warn(__LOCATION__, &
                       "DFT%REAL_TIME_PROPAGATION%RTBSE runs the Hartree kernel on the RI-RS grid without an "// &
-                      "exchange kernel (KERNEL RPA, or KERNEL%SCREENING NONE): every RK4 stage then builds the "// &
-                      "full grid density for its diagonal alone, which an exchange kernel would provide from its "// &
-                      "own build, and EPS_FILTER_RHO has no effect. KERNEL_RI AO computes the Hartree kernel "// &
-                      "without the grid")
+                      "exchange kernel (KERNEL%SCREENING NONE, the default of the header RPA): every RK4 stage "// &
+                      "then builds the full grid density for its diagonal alone, which an exchange kernel would "// &
+                      "provide from its own build. This costs run time, not accuracy, and EPS_FILTER_RHO has no "// &
+                      "effect. Without PROPERTIES%BANDSTRUCTURE%GW%AUTO_RI, KERNEL_RI AO avoids the grid")
       END IF
 
       ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (the W of KERNEL%SCREENING)
