@@ -287,7 +287,10 @@ CONTAINS
       IF (ncpu == 0) RETURN
       max_threads = 1
 !$    max_threads = omp_get_max_threads()
-      ALLOCATE (cores(max_threads), masks(ncpu, max_threads), STAT=stat)
+      ALLOCATE (cores(max_threads), STAT=stat)
+      CALL para_env%max(stat)
+      IF (stat /= 0) RETURN
+      ALLOCATE (masks(ncpu, max_threads), STAT=stat)
       CALL para_env%max(stat)
       IF (stat /= 0) RETURN
 
@@ -322,7 +325,7 @@ CONTAINS
             ALLOCATE (node_mask(ncpu), STAT=stat)
             CALL node_comm%max(stat)
             IF (stat == 0) THEN
-               node_mask = masks(:, 1)
+               node_mask(:) = masks(:, 1)
                CALL node_comm%bcast(node_mask, 0)
                shared_mask = MERGE(1, 0, cores(1) == -2 .AND. ALL(masks(:, 1) == node_mask))
                CALL node_comm%min(shared_mask)
