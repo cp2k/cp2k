@@ -240,7 +240,7 @@ MODULE rt_bse_types
       ! the restart key on, then appended
       LOGICAL                                                   :: restart_trace_written = .FALSE.
       ! the step stamp of this run's C files, 0 until the run's first restart write writes them; the
-      ! set continued from, an index into restart_marker, 0 for a fresh run
+      ! set continued from, an index into restart_marker valid until that write, 0 for a fresh run
       INTEGER                                                   :: restart_c_stamp = 0, &
                                                                    restart_set = 0
       ! the restart sets the committed marker names

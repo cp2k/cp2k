@@ -286,7 +286,7 @@ CONTAINS
          CALL output_mos_contravariant(rtbse_env, rho_lab, rtbse_env%rho_section)
          ! Also handles outputting to memory
          CALL output_moments(rtbse_env, rho_lab)
-         ! Output restart files, so that the restart resumes at the step recorded in .info
+         ! Output restart files, so that a restart resumes at the newest complete set the marker <base>.info names
          CALL output_restart_linearized(rtbse_env, rho_lab)
       END DO
       ! ********************** End the time loop **********************

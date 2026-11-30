@@ -80,8 +80,9 @@ MODULE rt_bse_io
                                   marker_unreadable = 3
    ! the files of a restart set per spin, the first index of the marker's file_size
    CHARACTER(LEN=2), DIMENSION(3), PARAMETER, PRIVATE :: restart_parts = ["RE", "IM", "C "]
-   ! a restart write warns once when it takes longer than this share of the propagation since the
-   ! previous write and than this floor [s]; the floor keeps millisecond writes of small systems quiet
+   ! a restart write warns once when it takes longer than this floor [s] and than this share of the
+   ! propagation since the previous write, from which on a larger EACH saves noticeable wall time;
+   ! the floor keeps millisecond writes of small systems quiet
    REAL(KIND=dp), PARAMETER, PRIVATE :: restart_slow_share = 0.1_dp, restart_slow_floor = 1.0_dp
    ! the remedy of an RT_RESTART abort that keeps the run being continued
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: restore_set_text = "restore your own copy of a complete restart set "// &
@@ -115,7 +116,7 @@ MODULE rt_bse_io
 !>        as write_restart_trace writes them; zero for the records the reader did not reach
 ! **************************************************************************************************
    TYPE restart_trace_header_type
-      ! format version, spin count, active-MO count (linearized) or AO count of the density, AO count
+      ! format version, spin count, active-MO count, AO count
       INTEGER                                            :: version = 0, n_spin = 0, n_basis = 0, &
                                                             n_ao = 0
       ! time step [a.u.], delta-kick direction and scale
@@ -654,8 +655,8 @@ CONTAINS
 !>        restart bridge; then the trace record, and last the marker <base>.info naming the set and
 !>        the BACKUP_COPIES newest older ones, moved into place from <base>.info.tmp. Only then are
 !>        the files of the sets it no longer names deleted, so a kill at any point leaves a
-!>        committed set whole. At every other step it appends the trace record only. (Full RTBSE
-!>        uses the upstream output_restart above.)
+!>        committed set whole. At every other step it writes the trace record only. (The full
+!>        RT-BSE writes its restart through output_restart above.)
 !> \param rtbse_env RT-BSE environment
 !> \param rho Density matrix (lab frame) to store
 ! **************************************************************************************************
@@ -675,6 +676,8 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(rtbse_restart_marker_type)                    :: marker
 
+      CALL timeset(routineN, handle)
+
       ! Steps:
       !   1. At a step the restart key skips, the trace record only
       !   2. Once per run: C_active, stamped with the step of the run's first restart set
@@ -683,7 +686,6 @@ CONTAINS
       !   5. The files of the previous marker's sets that the new marker does not name
       !   6. Once per run: warn when the write took a noticeable share of the propagation
 
-      CALL timeset(routineN, handle)
       ! 1. At a step the restart key skips, the trace record only
       logger => cp_get_default_logger()
       IF (.NOT. BTEST(cp_print_key_should_output(logger%iter_info, rtbse_env%restart_section), cp_p_file)) THEN
@@ -730,7 +732,7 @@ CONTAINS
       marker%step(1) = step
       marker%c_stamp(1) = rtbse_env%restart_c_stamp
       marker%file_size(:, :, 1) = 0_int_8
-      ! a fresh run's marker names no set and holds no arrays
+      ! a fresh run has no previous marker: rtbse_env%restart_marker names no set, its arrays unallocated
       IF (n_kept > 0) THEN
          marker%step(2:) = rtbse_env%restart_marker%step(1:n_kept)
          marker%c_stamp(2:) = rtbse_env%restart_marker%c_stamp(1:n_kept)
@@ -827,8 +829,8 @@ CONTAINS
                eps_s => reference_eigenvalues(rtbse_env%bs_env, rtbse_env%ham_reference_type, ispin)
                eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
             END DO
-            ! through a tmp and a move, so that a kill leaves the previous run's trace whole; a tmp
-            ! without its target, adopted by restart_trace_name or partial, is moved into place first
+            ! through a tmp and a move, so that a kill leaves the previous run's trace whole; a tmp without
+            ! its target (adopted by restart_trace_name, or partial) goes into place first, so REPLACE keeps it
             IF (.NOT. file_exists(save_name) .AND. file_exists(TRIM(save_name)//".tmp")) THEN
                CALL m_mov(TRIM(save_name)//".tmp", save_name)
             END IF
@@ -989,8 +991,7 @@ CONTAINS
 !>        commit a partial one, which reads as no marker
 !> \param base the restart base name
 !> \param marker the sets the marker names, newest first; n_sets 0 unless stat is marker_read
-!> \param stat marker_read, marker_none, marker_one_integer (the .info of an older binary or of
-!>        the full RT-BSE) or marker_unreadable
+!> \param stat marker_read, marker_none, marker_one_integer or marker_unreadable
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE read_restart_marker(base, marker, stat)
@@ -1031,6 +1032,7 @@ CONTAINS
          old_step = -1
          READ (unit_nr, IOSTAT=ios) old_step
          stat = MERGE(marker_one_integer, marker_unreadable, ios == 0 .AND. old_step >= 0)
+         ! a marker names at least the committed set, of one or two spins
       ELSE IF (version /= restart_marker_version .OR. n_sets < 1 .OR. n_spin < 1 .OR. n_spin > 2) THEN
          stat = marker_unreadable
       ELSE
@@ -1090,8 +1092,7 @@ CONTAINS
 !> \param marker the marker's sets
 !> \param n_records the number of records in the trace
 !> \param i_set the set's index in the marker, 0 when no set passes
-!> \param fail_name the newest set's first failing file, the trace when only its records fall short;
-!>        empty when the newest set passes
+!> \param fail_name the newest set's first failing file, the trace when only its records fall short, empty when it passes
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE choose_restart_set(base, marker, n_records, i_set, fail_name)
@@ -1147,8 +1148,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Reads the RESTART.trace header that write_restart_trace writes, through the n_eps record
 !> \param trace_unit unit of the trace, opened for reading at its start
-!> \param hdr the header; nothing after the version is read when it differs from this binary's,
-!>        and the kernel and frame fields stay zero
+!> \param hdr the header; after a version other than this binary's nothing is read and the other fields stay zero
 !> \param ios nonzero when a record could not be read
 !> \author Maximilian Graml
 ! **************************************************************************************************
@@ -1252,6 +1252,7 @@ CONTAINS
       restart_found = .FALSE.
       restart_set = 0
       IF (dft_control%rtp_control%initial_wfn /= use_rt_restart) THEN
+         ! the tmp counts as a marker too: a continuation adopts it when it reads whole
          IF (.NOT. file_exists(info_name) .AND. file_exists(TRIM(info_name)//".tmp")) THEN
             info_name = TRIM(info_name)//".tmp"
          END IF
@@ -1264,8 +1265,8 @@ CONTAINS
                           "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART%FILENAME, or remove the restart files "// &
                           TRIM(base)//".info*, "//TRIM(base)//".trace* and "//TRIM(base)//"_SPIN_*")
          ELSE IF (file_exists(info_name)) THEN
-            ! a run that writes nothing leaves the old set, which a later RT_RESTART would continue
-            ! when its marker reads; a partial tmp or an older binary's .info it would not
+            ! a run that writes nothing leaves the earlier run's set, which a later RT_RESTART continues
+            ! only when its marker reads; it does not continue a partial tmp or a one-integer .info
             CALL read_restart_marker(base, marker, marker_stat)
             IF (marker_stat == marker_read) THEN
                CALL cp_warn(__LOCATION__, &
@@ -1312,8 +1313,8 @@ CONTAINS
          RETURN
       END IF
       ! 3. Trace header: readable, of this version and spin count
-      ! the header before the presence abort: a spin flip leaves the other spin's matrices missing,
-      ! and the spin comparison names that fix
+      ! the header before the marker checks: after a spin flip the marker's spin count differs too,
+      ! and the trace's spin comparison names the fix
       IF (file_exists(trace_name)) THEN
          CALL open_file(trace_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                         unit_number=trace_unit)
