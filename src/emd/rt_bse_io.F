@@ -100,6 +100,7 @@ MODULE rt_bse_io
              output_restart_linearized, &
              check_restart_files_before_scf, &
              read_restart_info, &
+             trim_restart_marker, &
              read_restart_trace, &
              read_restart_density, &
              read_restart_C, &
@@ -1503,8 +1504,7 @@ CONTAINS
    END FUNCTION restart_step_count
 ! **************************************************************************************************
 !> \brief Early phase of the restart read: the marker and the starting step of the set
-!>        check_restart_files_before_scf chose (after a fallback the marker is committed without
-!>        the newer sets, whose files are deleted), the original run's dt peeked from the RESTART.trace
+!>        check_restart_files_before_scf chose, the original run's dt peeked from the RESTART.trace
 !>        header (so AUTO_TIMESTEP can inherit it), and an SCF_GUESS hygiene check. Runs BEFORE
 !>        initialize_timestep; the trace prefix records are loaded separately by read_restart_trace
 !>        once the trace arrays are sized.
@@ -1516,11 +1516,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_restart_info'
 
       CHARACTER(LEN=default_path_length)                 :: base
-      INTEGER                                            :: handle, ios, marker_stat, n_sets, &
-                                                            trace_unit
+      INTEGER                                            :: handle, ios, marker_stat, trace_unit
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(restart_trace_header_type)                    :: hdr
-      TYPE(rtbse_restart_marker_type)                    :: trimmed
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       CALL timeset(routineN, handle)
@@ -1539,26 +1537,6 @@ CONTAINS
       rtbse_env%sim_start = rtbse_env%restart_marker%step(rtbse_env%restart_set)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
          rtbse_env%sim_start, ", delta kick NOT applied"
-      ! after a fallback, the marker without the broken newer sets is committed before this run
-      ! writes: a set of this run is then never named beside a set of the same step of the old run
-      IF (rtbse_env%restart_set > 1) THEN
-         n_sets = rtbse_env%restart_marker%n_sets - rtbse_env%restart_set + 1
-         trimmed%n_spin = rtbse_env%restart_marker%n_spin
-         trimmed%n_sets = n_sets
-         ALLOCATE (trimmed%step(n_sets), trimmed%c_stamp(n_sets), &
-                   trimmed%file_size(3, trimmed%n_spin, n_sets))
-         trimmed%step(:) = rtbse_env%restart_marker%step(rtbse_env%restart_set:)
-         trimmed%c_stamp(:) = rtbse_env%restart_marker%c_stamp(rtbse_env%restart_set:)
-         trimmed%file_size(:, :, :) = rtbse_env%restart_marker%file_size(:, :, rtbse_env%restart_set:)
-         ! every rank has read the old marker above before the source rank replaces it
-         CALL logger%para_env%sync()
-         IF (logger%para_env%is_source()) THEN
-            CALL write_restart_marker(base, trimmed)
-            CALL delete_unnamed_sets(base, rtbse_env%restart_marker, trimmed)
-         END IF
-         rtbse_env%restart_marker = trimmed
-         rtbse_env%restart_set = 1
-      END IF
 
       ! the original run's dt, which AUTO_TIMESTEP inherits rather than recompute a window-dependent dt
       CALL open_file(restart_trace_name(base), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
@@ -1578,6 +1556,48 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE read_restart_info
+! **************************************************************************************************
+!> \brief After a fallback, commits the marker without the broken newer sets and deletes their files
+!>        before this run writes, so that a set of this run never stands beside one of the same step
+!> \param rtbse_env RT-BSE environment
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE trim_restart_marker(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'trim_restart_marker'
+
+      CHARACTER(LEN=default_path_length)                 :: base
+      INTEGER                                            :: handle, n_sets
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(rtbse_restart_marker_type)                    :: trimmed
+
+      ! only a fallback leaves newer sets to drop
+      IF (rtbse_env%restart_set <= 1) RETURN
+
+      CALL timeset(routineN, handle)
+      logger => cp_get_default_logger()
+      base = restart_base_name(logger, rtbse_env%restart_section)
+      ! the chosen set and the older ones: the copy output_restart_linearized makes of the kept sets,
+      ! without its new leading set
+      n_sets = rtbse_env%restart_marker%n_sets - rtbse_env%restart_set + 1
+      trimmed%n_spin = rtbse_env%restart_marker%n_spin
+      trimmed%n_sets = n_sets
+      ALLOCATE (trimmed%step(n_sets), trimmed%c_stamp(n_sets), trimmed%file_size(3, trimmed%n_spin, n_sets))
+      trimmed%step(:) = rtbse_env%restart_marker%step(rtbse_env%restart_set:)
+      trimmed%c_stamp(:) = rtbse_env%restart_marker%c_stamp(rtbse_env%restart_set:)
+      trimmed%file_size(:, :, :) = rtbse_env%restart_marker%file_size(:, :, rtbse_env%restart_set:)
+      ! every rank has read the previous marker in read_restart_info before the source rank replaces it
+      CALL logger%para_env%sync()
+      IF (logger%para_env%is_source()) THEN
+         CALL write_restart_marker(base, trimmed)
+         CALL delete_unnamed_sets(base, rtbse_env%restart_marker, trimmed)
+      END IF
+      rtbse_env%restart_marker = trimmed
+      rtbse_env%restart_set = 1
+
+      CALL timestop(handle)
+   END SUBROUTINE trim_restart_marker
 ! **************************************************************************************************
 !> \brief Reads the RESTART.trace prefix (records 1..sim_start) into the in-memory moment/field/
 !>        time traces so the continuation FT covers the full history. check_restart_files_before_scf

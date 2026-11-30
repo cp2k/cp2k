@@ -92,7 +92,7 @@ MODULE rt_bse_linearized
         check_restart_eps_consistency, check_restart_files_before_scf, output_field, &
         output_moments, output_mos_contravariant, output_restart_linearized, &
         print_rk4_timestep_info, read_restart_C, read_restart_density, read_restart_info, &
-        read_restart_trace, restart_step_count
+        read_restart_trace, restart_step_count, trim_restart_marker
    USE rt_bse_ri_rs,                    ONLY: compute_hartree_ri_rs,&
                                               compute_hartree_ri_rs_complex,&
                                               compute_hartree_ri_rs_from_diag_complex,&
@@ -175,6 +175,8 @@ CONTAINS
       ! AUTO_TIMESTEP, so the continuation inherits that dt instead of a window-dependent one.
       IF (restart_found) THEN
          CALL read_restart_info(rtbse_env)
+         ! after a fallback, the marker drops the broken newer sets before this run writes
+         CALL trim_restart_marker(rtbse_env)
       END IF
 
       CALL initialize_frequency_window(rtbse_env)
