@@ -2296,7 +2296,8 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="EPS_FILTER_RHO", &
                           description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the "// &
                           "kernels act on, the propagated response density Delta-rho and the probe density of "// &
-                          "DIAGNOSE_LIOUVILLIAN_EIG. The Hartree reuses the filtered grid density of the exchange "// &
+                 "[DIAGNOSE_LIOUVILLIAN_EIG](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.DIAGNOSE_LIOUVILLIAN_EIG). "// &
+                          "The Hartree reuses the filtered grid density of the exchange "// &
                           "kernel, so the filter cuts both alike. Without an exchange kernel, under "// &
                           "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
                           "NONE, the default of the header RPA, the Hartree projects the unfiltered density and "// &
@@ -2315,8 +2316,9 @@ CONTAINS
                           "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
                           "SCREENED, W0 is the screened W, on which the cut is validated; under BARE or ALPHA it "// &
                           "is the bare V, and the run warns. Without an exchange kernel (SCREENING NONE, header "// &
-                          "IPA) or with the atomic-orbital RI kernel (KERNEL_RI AO), the radius has no effect and "// &
-                          "the run warns. Affects the BSE kernel only, not the GW "// &
+                          "IPA) or with the atomic-orbital RI kernel "// &
+                          "([KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) AO), the "// &
+                          "radius has no effect and the run warns. Affects the BSE kernel only, not the GW "// &
                           "quasiparticle energies and not the Hartree response. Requires a "// &
                           "non-periodic cell. Zero or negative disables the truncation.", &
                           usage="CUTOFF_RADIUS_W0 30.0", &
