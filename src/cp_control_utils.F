@@ -3563,8 +3563,8 @@ CONTAINS
              dft_control%rtp_control%rtbse_alpha > 1.0_dp) THEN
             CALL cp_warn(__LOCATION__, &
                          "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%ALPHA above 1 makes the interaction stronger "// &
-                         "than the bare Coulomb interaction of SCREENING BARE, which no screening does; the run "// &
-                         "continues with it")
+                         "than the bare Coulomb interaction of SCREENING BARE, which no physical screening does; "// &
+                         "the run nevertheless uses the ALPHA given")
          END IF
       END IF
 
