@@ -1250,13 +1250,14 @@ CONTAINS
       logger => cp_get_default_logger()
       restart_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART")
       base = restart_base_name(logger, restart_section)
-      info_name = TRIM(base)//".info"
       restart_found = .FALSE.
       restart_set = 0
       IF (dft_control%rtp_control%initial_wfn /= use_rt_restart) THEN
          ! the tmp counts as a marker too: a continuation adopts it when it reads whole
-         IF (.NOT. file_exists(info_name) .AND. file_exists(TRIM(info_name)//".tmp")) THEN
-            info_name = TRIM(info_name)//".tmp"
+         IF (.NOT. file_exists(TRIM(base)//".info") .AND. file_exists(TRIM(base)//".info.tmp")) THEN
+            info_name = TRIM(base)//".info.tmp"
+         ELSE
+            info_name = TRIM(base)//".info"
          END IF
          ! a fresh run rewrites the trace at its first step, which would pair the earlier run's set with the new trace
          IF (file_exists(info_name) .AND. cp_printkey_is_on(logger%iter_info, restart_section)) THEN
@@ -1280,6 +1281,7 @@ CONTAINS
          CALL timestop(handle)
          RETURN
       END IF
+      info_name = TRIM(base)//".info"
 
       ! 2. Refuse COMMON_ITERATION_LEVELS below 2 and a one-integer .info; with neither the marker nor
       !    the trace the run starts fresh
