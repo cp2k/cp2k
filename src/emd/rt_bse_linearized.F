@@ -89,10 +89,10 @@ MODULE rt_bse_linearized
                                               init_hartree,&
                                               rho_metric
    USE rt_bse_io,                       ONLY: &
-        check_restart_eps_consistency, check_restart_files_before_scf, output_field, &
-        output_moments, output_mos_contravariant, output_restart_linearized, &
-        print_rk4_timestep_info, read_restart_C, read_restart_density, read_restart_info, &
-        read_restart_trace, restart_step_count, set_restart_moments_shift, trim_restart_marker
+        check_restart_eps_consistency, check_restart_files_before_scf, &
+        initialize_restart_moments_shift, output_field, output_moments, output_mos_contravariant, &
+        output_restart_linearized, print_rk4_timestep_info, read_restart_C, read_restart_density, &
+        read_restart_info, read_restart_trace, restart_step_count, trim_restart_marker
    USE rt_bse_ri_rs,                    ONLY: compute_hartree_ri_rs,&
                                               compute_hartree_ri_rs_complex,&
                                               compute_hartree_ri_rs_from_diag_complex,&
@@ -142,7 +142,7 @@ CONTAINS
       ! Steps:
       !   1. Check the restart files, run the SCF and create rtbse_env
       !   2. Fix the frequency window, the time step and the traces, and print the header
-      !   3. Set up C_active, the moments, the overlap and ρ^0, and load a restart density
+      !   3. Set up C_active, the moments, the overlap and ρ^0, and load a restart density and its dipole shift
       !   4. Set up the single-particle Hamiltonian, check it against a restart, set up the kernels
       !   5. Run the Liouvillian eigenvalue diagnostic, if requested
       !   6. Write the t = 0 field and moments and apply the delta kick
@@ -195,7 +195,7 @@ CONTAINS
 
       CALL print_linrtbse_header_info(rtbse_env)
 
-      ! 3. Set up C_active, the moments, the overlap and ρ^0, and load a restart density
+      ! 3. Set up C_active, the moments, the overlap and ρ^0, and load a restart density and its dipole shift
       ! Build the truncated MO coefficient slabs C_active(:, first_active_mo..last_active_mo)
       ! used by all AO<->MO transforms in the linearized path.
       CALL populate_C_active(rtbse_env)
@@ -212,11 +212,12 @@ CONTAINS
       !  - populates the fresh SCF density matrix rho^0
       CALL initialize_density_matrix(rtbse_env)
 
-      ! Restart phase 2: overwrite rho from the lab-frame restart files, bridge into this run's MO
-      ! gauge, then enter this run's rotating frame (rotate_rho_phase is a no-op when omega_shift=0)
+      ! Restart phase 2: set the dipole shift, overwrite rho from the lab-frame restart files, bridge
+      ! into this run's MO gauge, then enter this run's rotating frame (rotate_rho_phase is a no-op
+      ! when omega_shift=0)
       IF (restart_found) THEN
          ! rho is still this run's ρ^0, whose dipole the shift compares with the trace's t = 0 record
-         CALL set_restart_moments_shift(rtbse_env)
+         CALL initialize_restart_moments_shift(rtbse_env)
          CALL read_restart_density(rtbse_env)
          CALL apply_restart_basis_bridge(rtbse_env)
          t_start = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
