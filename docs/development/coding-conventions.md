@@ -9,7 +9,10 @@ Conventions which are easily testible by reading the source files, are tested in
 
 - Code enabled by default should be standard Fortran 2008 [-std=f2008] and C2011 [-std=c11].
 - OpenMP code should use version 4.5 as its baseline.
-- MPI should should follow version 3 of the standard.
+- MPI should should follow version 3 of the standard. As an extension, it is allowed to pass device
+  pointers as communication buffers to GPU-aware MPI-libraries but each implementation has to offer
+  an implementation without using device buffers, i.e. using host-staging. A compile-time or
+  runtime-check enables switching between both implementations.
 - Extended functionality should match [POSIX](https://en.wikipedia.org/wiki/POSIX).
 
 ## Write explicit code
