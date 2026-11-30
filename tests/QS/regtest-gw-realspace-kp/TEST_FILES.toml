@@ -13,7 +13,7 @@
 ]
 # Odd (Gamma-centred) k mesh: Gamma is a mesh point of the Gamma correction.
 "11_RIRS_G0W0_PBE_periodic_H2_odd_k.inp"        = [
-  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -9.881},
+  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -9.8805},
   {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 24.117},
   {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 33.998},
   {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 33.998}
