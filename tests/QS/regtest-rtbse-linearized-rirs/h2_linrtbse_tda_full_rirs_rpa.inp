@@ -4,8 +4,8 @@
 &END GLOBAL
 
 ! Full RI-RS (GW RI_RS T, KERNEL_RI RS), TDA linRTBSE with KERNEL RPA: SCF energies and the
-! Hartree kernel alone. Without the screened exchange the RI-RS Hartree rebuilds the grid density
-! every RK4 stage (the warning says so). Pins the Liouvillian peaks and alpha(0).
+! Hartree kernel alone. Without an exchange kernel the Hartree on the RI-RS grid rebuilds the grid
+! density every RK4 stage (the warning says so). Pins the Liouvillian peaks and alpha(0).
 &MOTION
   &MD
     ENSEMBLE NVE

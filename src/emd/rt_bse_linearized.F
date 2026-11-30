@@ -1036,10 +1036,10 @@ CONTAINS
       ! RK4 stage, in the use_sex branches of the Hartree kernels; warn once
       IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
          CALL cp_warn(__LOCATION__, &
-                      "RI-RS Hartree rebuilds the full density grid every RK4 stage, since without the screened "// &
-                      "exchange (DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA, or SCREENING NONE) no kernel harvests "// &
-                      "it; this slows the Hartree down considerably, and EPS_FILTER_RHO, which acts in the "// &
-                      "screened exchange, is not applied")
+                      "The Hartree kernel on the RI-RS grid rebuilds the full density grid every RK4 stage, "// &
+                      "since without an exchange kernel (DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA, or "// &
+                      "KERNEL%SCREENING NONE) no grid density is built to reuse; this slows the Hartree down "// &
+                      "considerably, and EPS_FILTER_RHO, which acts in the exchange kernel, is not applied")
       END IF
 
       ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (the W of KERNEL%SCREENING)
