@@ -3714,7 +3714,6 @@ CONTAINS
          ((.NOT. dft_control%rtp_control%periodic) .AND. dft_control%rtp_control%linear_scaling)
 
    END SUBROUTINE read_rtp_section
-
 ! **************************************************************************************************
 !> \brief Tries to guess the elements of polarization to print
 !> \param dftc DFT parameters
