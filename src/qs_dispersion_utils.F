@@ -35,7 +35,9 @@ MODULE qs_dispersion_utils
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE skala_model_selection,           ONLY: model_is_skala
+   USE skala_model_selection,           ONLY: get_gauxc_section,&
+                                              get_skala_native_section,&
+                                              model_is_skala
    USE string_utilities,                ONLY: lowercase,&
                                               uppercase
 #include "./base/base_uses.f90"
@@ -105,46 +107,39 @@ CONTAINS
 !> generic expanded-functional detection would report their section names instead of
 !> a reference functional. Resolve them to SKALA (native path or GauXC SKALA model) or
 !> to the GauXC base FUNCTIONAL for conventional GauXC. Inactive subsections are ignored.
-!> \param xc_fun_section ...
+!> \param xc_section ...
 !> \param xc_functional_name ...
 !> \param found ...
 ! **************************************************************************************************
-   SUBROUTINE xc_functional_skala_reference(xc_fun_section, xc_functional_name, found)
-      TYPE(section_vals_type), POINTER                   :: xc_fun_section
+   SUBROUTINE xc_functional_skala_reference(xc_section, xc_functional_name, found)
+      TYPE(section_vals_type), POINTER                   :: xc_section
       CHARACTER(len=*), INTENT(OUT)                      :: xc_functional_name
       LOGICAL, INTENT(OUT)                               :: found
 
       CHARACTER(len=default_string_length)               :: function_name, model_name
-      INTEGER                                            :: i
-      LOGICAL                                            :: section_active
-      TYPE(section_vals_type), POINTER                   :: sub_section
+      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
       found = .FALSE.
       xc_functional_name = ""
 
-      DO i = 1, xc_fun_section%section%n_subsections
-         sub_section => xc_fun_section%subs_vals(i, 1)%section_vals
-         SELECT CASE (TRIM(ADJUSTL(sub_section%section%name)))
-         CASE ("SKALA_NATIVE")
-            CALL section_vals_val_get(sub_section, "_SECTION_PARAMETERS_", l_val=section_active)
-            IF (.NOT. section_active) CYCLE
+      native_section => get_skala_native_section(xc_section)
+      IF (ASSOCIATED(native_section)) THEN
+         xc_functional_name = "SKALA"
+         found = .TRUE.
+         RETURN
+      END IF
+
+      gauxc_section => get_gauxc_section(xc_section)
+      IF (ASSOCIATED(gauxc_section)) THEN
+         CALL section_vals_val_get(gauxc_section, "MODEL", c_val=model_name)
+         IF (model_is_skala(model_name)) THEN
             xc_functional_name = "SKALA"
-            found = .TRUE.
-            RETURN
-         CASE ("GAUXC")
-            CALL section_vals_val_get(sub_section, "_SECTION_PARAMETERS_", l_val=section_active)
-            IF (.NOT. section_active) CYCLE
-            CALL section_vals_val_get(sub_section, "MODEL", c_val=model_name)
-            IF (model_is_skala(model_name)) THEN
-               xc_functional_name = "SKALA"
-            ELSE
-               CALL section_vals_val_get(sub_section, "FUNCTIONAL", c_val=function_name)
-               xc_functional_name = ADJUSTL(function_name)
-            END IF
-            found = .TRUE.
-            RETURN
-         END SELECT
-      END DO
+         ELSE
+            CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=function_name)
+            xc_functional_name = ADJUSTL(function_name)
+         END IF
+         found = .TRUE.
+      END IF
 
    END SUBROUTINE xc_functional_skala_reference
 
@@ -257,7 +252,7 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", i_val=xc_functional_id)
       IF (xc_functional_id == xc_funct_no_shortcut .OR. xc_functional_id == xc_none) THEN
-         CALL xc_functional_skala_reference(xc_fun_section, xc_functional_name, skala_reference)
+         CALL xc_functional_skala_reference(xc_section, xc_functional_name, skala_reference)
          IF (.NOT. skala_reference) THEN
             CALL xc_functional_detect_expanded(xc_fun_section, xc_functional_name)
          END IF
