@@ -169,7 +169,8 @@ MODULE rt_bse_types
       LOGICAL                                                   :: kernel_hartree = .TRUE., &
                                                                    kernel_sex = .TRUE.
       ! Interaction of the exchange kernel, from KERNEL%SCREENING on the linearized path, and the
-      ! factor of the bare V under SCREENING ALPHA; the full RT-BSE takes it from RTBSE_HAMILTONIAN.
+      ! factor of the bare V under SCREENING ALPHA; the full RT-BSE neither sets nor reads them, its
+      ! exchange follows RTBSE_HAMILTONIAN.
       INTEGER                                                   :: screening = rtp_bse_screening_screened
       REAL(KIND=dp)                                             :: alpha_screening = 1.0_dp
       ! RI framework for the linRTBSE Hartree + screened-exchange kernels, set by the KERNEL_RI
@@ -269,12 +270,9 @@ MODULE rt_bse_types
       ! and sigma_SEX_ao: rho_total_ao_scratch, the spin sum; hartree_total_ao = V_H[sum].
       TYPE(cp_cfm_type)                                         :: rho_total_ao_scratch = cp_cfm_type(), &
                                                                    hartree_total_ao = cp_cfm_type()
-      ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested
-      ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
-      ! compute_hartree_ri_rs_from_diag_complex so Hartree never rebuilds the grid product. Re/Im; sized
-      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel and the Hartree and SEX
-      ! kernels are on, the Im part only for TDA. Passed as accumulators
-      ! beside rtbse_env; no routine that takes both reads them through rtbse_env.
+      ! Spin-summed grid density n_l = diag(φρφ^T) of the exchange kernel, before its Hadamard and spin
+      ! degeneracy, reused by the RI-RS Hartree; Re/Im of size n_grid from initialize_hartree_potential,
+      ! Im only in TDA; passed as accumulators beside rtbse_env, never read through it.
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)                 :: hartree_diag_re, hartree_diag_im
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace_mo => NULL()

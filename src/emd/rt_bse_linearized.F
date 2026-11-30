@@ -693,7 +693,7 @@ CONTAINS
       ELSE
          energies_name = "SCF"
       END IF
-      ! the SCREENING keyword value and the exchange kernel it runs, in the words of the contradiction line
+      ! the SCREENING keyword value and the exchange kernel it runs, as step 3's departure line names them
       SELECT CASE (rtbse_env%screening)
       CASE (rtp_bse_screening_screened)
          screening_name = "SCREENED"
@@ -1020,11 +1020,9 @@ CONTAINS
       ! Make sure the RI-RS V^aux kernel is available if we need it for Hartree.
       IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_V_aux(rtbse_env, rtbse_env%qs_env)
 
-      ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
-      ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree + SEX, the
-      ! one case that harvests and reads them, so the get_sigma harvest calls see an absent optional and
-      ! self-disable on AO-RI / Hartree-off, the imaginary one also for ABBA (F2008 unallocated-allocatable
-      ! -> absent optional). Sole allocator, runs once.
+      ! the grid density diag(φρφ^T) of the exchange kernel, which the RI-RS Hartree reuses: allocated only
+      ! where both run on RI-RS; elsewhere get_sigma receives the unallocated arrays as absent optionals and
+      ! harvests nothing. mat_phi_mu_l is grid x AO, so its row count is n_grid
       IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. rtbse_env%kernel_sex) THEN
          CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
@@ -1034,10 +1032,8 @@ CONTAINS
          END IF
       END IF
 
-      ! The RI-RS Hartree normally reuses the grid density harvested by the SEX kernel. With SEX
-      ! off but Hartree on, that diagonal is never produced, so the Hartree must rebuild the full
-      ! real-space density grid itself every RK4 stage - much slower. Warn once; the rebuild
-      ! fallback lives in the use_sex branches of the Hartree kernels.
+      ! without the exchange kernel no grid density is built to reuse, so the RI-RS Hartree rebuilds it every
+      ! RK4 stage, in the use_sex branches of the Hartree kernels; warn once
       IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
          CALL cp_warn(__LOCATION__, &
                       "RI-RS Hartree rebuilds the full density grid every RK4 stage, since without the screened "// &
