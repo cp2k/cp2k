@@ -3077,6 +3077,9 @@ CONTAINS
 
       DO iatom = 1, natom - 1
          DO jatom = iatom + 1, natom
+            ! The weight-dependent terms below all require at least one included atom,
+            ! so prune pairs in the (typically large) negligible-weight region.
+            IF (.NOT. included(iatom) .AND. .NOT. included(jatom)) CYCLE
             pair = partition_atom_coords(:, iatom) - partition_atom_coords(:, jatom)
             rab = SQRT(SUM(pair**2))
             IF (rab <= layout_tol) CYCLE
@@ -3093,28 +3096,31 @@ CONTAINS
             END IF
             IF (ABS(ds_dmu) <= 0.0_dp .OR. switch <= TINY(1.0_dp) .OR. &
                 one_minus_switch <= TINY(1.0_dp)) CYCLE
-            dmu_atom_i = (-unit_rvecs(:, iatom)*rab - dist_diff*unit_pair)/rab**2
-            dmu_atom_j = (unit_rvecs(:, jatom)*rab + dist_diff*unit_pair)/rab**2
-            ds_atom_i = ds_dmu*dmu_atom_i
-            ds_atom_j = ds_dmu*dmu_atom_j
 
-            IF (included(iatom)) THEN
-               atom_mean(:, iatom) = atom_mean(:, iatom) + weights(iatom)*ds_atom_i/switch
-               atom_mean(:, jatom) = atom_mean(:, jatom) + weights(iatom)*ds_atom_j/switch
-               atom_action(:, iatom) = atom_action(:, iatom) + &
-                                       weight_grad(iatom)*weights(iatom)*ds_atom_i/switch
-               atom_action(:, jatom) = atom_action(:, jatom) + &
-                                       weight_grad(iatom)*weights(iatom)*ds_atom_j/switch
-            END IF
-            IF (included(jatom)) THEN
-               atom_mean(:, iatom) = atom_mean(:, iatom) - &
-                                     weights(jatom)*ds_atom_i/one_minus_switch
-               atom_mean(:, jatom) = atom_mean(:, jatom) - &
-                                     weights(jatom)*ds_atom_j/one_minus_switch
-               atom_action(:, iatom) = atom_action(:, iatom) - &
-                                       weight_grad(jatom)*weights(jatom)*ds_atom_i/one_minus_switch
-               atom_action(:, jatom) = atom_action(:, jatom) - &
-                                       weight_grad(jatom)*weights(jatom)*ds_atom_j/one_minus_switch
+            IF (do_force) THEN
+               dmu_atom_i = (-unit_rvecs(:, iatom)*rab - dist_diff*unit_pair)/rab**2
+               dmu_atom_j = (unit_rvecs(:, jatom)*rab + dist_diff*unit_pair)/rab**2
+               ds_atom_i = ds_dmu*dmu_atom_i
+               ds_atom_j = ds_dmu*dmu_atom_j
+
+               IF (included(iatom)) THEN
+                  atom_mean(:, iatom) = atom_mean(:, iatom) + weights(iatom)*ds_atom_i/switch
+                  atom_mean(:, jatom) = atom_mean(:, jatom) + weights(iatom)*ds_atom_j/switch
+                  atom_action(:, iatom) = atom_action(:, iatom) + &
+                                          weight_grad(iatom)*weights(iatom)*ds_atom_i/switch
+                  atom_action(:, jatom) = atom_action(:, jatom) + &
+                                          weight_grad(iatom)*weights(iatom)*ds_atom_j/switch
+               END IF
+               IF (included(jatom)) THEN
+                  atom_mean(:, iatom) = atom_mean(:, iatom) - &
+                                        weights(jatom)*ds_atom_i/one_minus_switch
+                  atom_mean(:, jatom) = atom_mean(:, jatom) - &
+                                        weights(jatom)*ds_atom_j/one_minus_switch
+                  atom_action(:, iatom) = atom_action(:, iatom) - &
+                                          weight_grad(jatom)*weights(jatom)*ds_atom_i/one_minus_switch
+                  atom_action(:, jatom) = atom_action(:, jatom) - &
+                                          weight_grad(jatom)*weights(jatom)*ds_atom_j/one_minus_switch
+               END IF
             END IF
 
             IF (do_virial) THEN
