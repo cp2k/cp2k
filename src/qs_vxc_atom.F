@@ -146,8 +146,7 @@ MODULE qs_vxc_atom
              gapw_cdft_one_center, &
              add_gapw_atom_grid_interpolation_adjoint, &
              atom_grid_image_bounds, &
-             interpolate_gapw_atom_grid_fields, &
-             release_native_skala_caches
+             interpolate_gapw_atom_grid_fields
 
 ! **************************************************************************************************
 
@@ -217,49 +216,6 @@ CONTAINS
                 skala_state%native_atom%adjoint_scratch_nneed, &
                 skala_state%native_atom%adjoint_scratch_nthread))
    END SUBROUTINE ensure_adjoint_thread_scratch
-
-! **************************************************************************************************
-!> \brief Release the process-lifetime native SKALA caches (needed-point schedule,
-!>        atom-composite coordinates and adjoint scratch).
-!> \param skala_state ...
-! **************************************************************************************************
-   SUBROUTINE release_native_skala_caches(skala_state)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-
-      IF (.NOT. ASSOCIATED(skala_state)) RETURN
-      IF (ALLOCATED(skala_state%native_atom%native_need_base)) DEALLOCATE (skala_state%native_atom%native_need_base)
-      CALL native_need_index_release(skala_state=skala_state)
-      IF (ALLOCATED(skala_state%native_atom%native_need_local)) DEALLOCATE (skala_state%native_atom%native_need_local)
-      IF (ALLOCATED(skala_state%native_atom%native_need_scount)) DEALLOCATE (skala_state%native_atom%native_need_scount)
-      IF (ALLOCATED(skala_state%native_atom%native_need_sdispl)) DEALLOCATE (skala_state%native_atom%native_need_sdispl)
-      IF (ALLOCATED(skala_state%native_atom%native_need_rcount)) DEALLOCATE (skala_state%native_atom%native_need_rcount)
-      IF (ALLOCATED(skala_state%native_atom%native_need_rdispl)) DEALLOCATE (skala_state%native_atom%native_need_rdispl)
-      IF (ALLOCATED(skala_state%native_atom%native_need_sidx)) DEALLOCATE (skala_state%native_atom%native_need_sidx)
-      IF (ALLOCATED(skala_state%native_atom%native_need_ridx)) DEALLOCATE (skala_state%native_atom%native_need_ridx)
-      IF (ALLOCATED(skala_state%native_atom%native_need_values)) DEALLOCATE (skala_state%native_atom%native_need_values)
-      IF (ALLOCATED(skala_state%native_atom%native_need_reply)) DEALLOCATE (skala_state%native_atom%native_need_reply)
-      IF (ALLOCATED(skala_state%native_atom%native_need_geometry%atoms)) THEN
-         DEALLOCATE (skala_state%native_atom%native_need_geometry%atoms)
-      END IF
-      skala_state%native_atom%native_need_geometry%ready = .FALSE.
-      skala_state%native_atom%native_need_ready = .FALSE.
-      IF (ALLOCATED(skala_state%native_atom%native_comp_coords)) DEALLOCATE (skala_state%native_atom%native_comp_coords)
-      IF (ALLOCATED(skala_state%native_atom%native_comp_base_w)) DEALLOCATE (skala_state%native_atom%native_comp_base_w)
-      IF (ALLOCATED(skala_state%native_atom%native_comp_grid_w)) DEALLOCATE (skala_state%native_atom%native_comp_grid_w)
-      IF (ALLOCATED(skala_state%native_atom%native_comp_local_atoms)) DEALLOCATE (skala_state%native_atom%native_comp_local_atoms)
-      IF (ALLOCATED(skala_state%native_atom%native_comp_kind)) DEALLOCATE (skala_state%native_atom%native_comp_kind)
-      IF (ALLOCATED(skala_state%native_atom%native_comp_grid_sizes)) DEALLOCATE (skala_state%native_atom%native_comp_grid_sizes)
-      IF (ALLOCATED(skala_state%native_atom%native_comp_geometry%atoms)) THEN
-         DEALLOCATE (skala_state%native_atom%native_comp_geometry%atoms)
-      END IF
-      skala_state%native_atom%native_comp_geometry%ready = .FALSE.
-      skala_state%native_atom%native_comp_ready = .FALSE.
-      skala_state%native_atom%native_comp_nrows = -1
-      IF (ALLOCATED(skala_state%native_atom%adjoint_thread_scratch)) DEALLOCATE (skala_state%native_atom%adjoint_thread_scratch)
-      skala_state%native_atom%adjoint_scratch_nthread = 0
-      skala_state%native_atom%adjoint_scratch_nfg = 0
-      skala_state%native_atom%adjoint_scratch_nneed = 0
-   END SUBROUTINE release_native_skala_caches
 
 ! **************************************************************************************************
 !> \brief Initialize atom-centered quadrature for native Skala layouts.

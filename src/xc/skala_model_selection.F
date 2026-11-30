@@ -43,20 +43,6 @@ MODULE skala_model_selection
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Return the XC_FUNCTIONAL subsection with the given name, if present.
-!> \param xc_section ...
-!> \param section_name ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION find_functional_subsection(xc_section, section_name) RESULT(functional_section)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      CHARACTER(len=*), INTENT(IN)                       :: section_name
-      TYPE(section_vals_type), POINTER                   :: functional_section
-
-      CALL find_single_functional_subsection(xc_section, section_name, functional_section)
-   END FUNCTION find_functional_subsection
-
-! **************************************************************************************************
 !> \brief Return the named functional subsection and, optionally, the number of explicit
 !>        XC_FUNCTIONAL subsections.
 !> \param xc_section ...
@@ -119,7 +105,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       TYPE(section_vals_type), POINTER                   :: native_section
 
-      native_section => find_functional_subsection(xc_section, "SKALA_NATIVE")
+      CALL find_single_functional_subsection(xc_section, "SKALA_NATIVE", native_section)
       IF (.NOT. section_is_active(native_section)) NULLIFY (native_section)
 
    END FUNCTION get_skala_native_section
@@ -133,7 +119,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       TYPE(section_vals_type), POINTER                   :: gauxc_section
 
-      gauxc_section => find_functional_subsection(xc_section, "GAUXC")
+      CALL find_single_functional_subsection(xc_section, "GAUXC", gauxc_section)
       IF (.NOT. section_is_active(gauxc_section)) NULLIFY (gauxc_section)
 
    END FUNCTION get_gauxc_section
