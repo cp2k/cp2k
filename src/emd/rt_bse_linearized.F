@@ -736,9 +736,9 @@ CONTAINS
                departure_text = TRIM(departure_text)//" "//TRIM(exchange)
             END IF
             departure_text = TRIM(header_name)//" header with "//TRIM(ADJUSTL(departure_text))//":"
-            IF (.NOT. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
+            IF (.NOT. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_exchange) THEN
                kernel_text = "no kernel"
-            ELSE IF (.NOT. rtbse_env%kernel_sex) THEN
+            ELSE IF (.NOT. rtbse_env%kernel_exchange) THEN
                kernel_text = "Hartree only"
             ELSE
                kernel_text = exchange
@@ -1024,7 +1024,7 @@ CONTAINS
       ! the grid density diag(φρφ^T) of the exchange kernel, which the RI-RS Hartree reuses: allocated only
       ! where both run on RI-RS; elsewhere get_sigma receives the unallocated arrays as absent optionals and
       ! harvests nothing. mat_phi_mu_l is grid x AO, so its row count is n_grid
-      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. rtbse_env%kernel_sex) THEN
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. rtbse_env%kernel_exchange) THEN
          CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
          ! only non-Hermitian input, a TDA stage or a TDA diagnostic probe, has an imaginary grid density
@@ -1035,7 +1035,7 @@ CONTAINS
 
       ! without the exchange kernel no grid density is built to reuse, so the RI-RS Hartree rebuilds it every
       ! RK4 stage, in the use_sex branches of the Hartree kernels; warn once
-      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_sex) THEN
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_exchange) THEN
          CALL cp_warn(__LOCATION__, &
                       "The Hartree kernel on the RI-RS grid rebuilds the full density grid every RK4 stage, "// &
                       "since without an exchange kernel (DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL RPA, or "// &
@@ -1072,7 +1072,7 @@ CONTAINS
 
       ! W(ω=0) feeds the SEX kernel under SCREENED on both backends; only some GW variants keep
       ! it, and the static COHSEX, which does not, is refused before SCF
-      IF (rtbse_env%kernel_sex .AND. rtbse_env%screening == rtp_bse_screening_screened) THEN
+      IF (rtbse_env%kernel_exchange .AND. rtbse_env%screening == rtp_bse_screening_screened) THEN
          IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
             CALL cp_abort(__LOCATION__, &
                           "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
@@ -1082,7 +1082,7 @@ CONTAINS
       END IF
 
       ! the RI-RS W0 grid serves the SEX kernel only, so KERNEL RPA and SCREENING NONE skip its build
-      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_sex) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_exchange) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
       ! For RI-RS the W kernel of KERNEL%SCREENING is on the real-space grid in rtbse_env%mat_W0_grid.
@@ -1259,7 +1259,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
       use_hartree = rtbse_env%kernel_hartree
-      use_sex = rtbse_env%kernel_sex
+      use_sex = rtbse_env%kernel_exchange
 
       ! Pre-zero the RI-RS spin-summed grid-diagonal accumulators (the SEX harvest target);
       ! the imaginary one exists only for TDA's non-Hermitian input.
@@ -1322,7 +1322,7 @@ CONTAINS
       !   3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
 
       use_hartree = rtbse_env%kernel_hartree
-      use_sex = rtbse_env%kernel_sex
+      use_sex = rtbse_env%kernel_exchange
       ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
       ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
       ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
@@ -1414,7 +1414,7 @@ CONTAINS
       !   4. Per spin: K in the MO basis, read out with (f_n - f_m), added to l_drho
 
       use_hartree = rtbse_env%kernel_hartree
-      use_sex = rtbse_env%kernel_sex
+      use_sex = rtbse_env%kernel_exchange
 
       ! 1. Per-spin SEX and the shared cross-spin bare Hartree of the masked input
       CALL build_shared_sex(rtbse_env, drho)
@@ -1628,7 +1628,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: residual_hermitian, residual_real
 
       ! EPS_FILTER_RHO filters the RI-RS probe density, inside the SEX kernel, which breaks the symmetries first
-      rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%kernel_sex .AND. rtbse_env%eps_filter_rho >= 0.0_dp
+      rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%kernel_exchange .AND. rtbse_env%eps_filter_rho >= 0.0_dp
 
       ! X^H - X
       CALL cp_cfm_transpose(abba_matrix, 'C', rtbse_env%eigvecs_pairs)

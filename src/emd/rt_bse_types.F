@@ -167,7 +167,7 @@ MODULE rt_bse_types
       ! Kernel switches shared by initialization and propagation: the linearized RT-BSE sets them
       ! from the KERNEL header, SCREENING and DEBUG_DISABLE_HARTREE; the full one keeps both on.
       LOGICAL                                                   :: kernel_hartree = .TRUE., &
-                                                                   kernel_sex = .TRUE.
+                                                                   kernel_exchange = .TRUE.
       ! Interaction of the exchange kernel, from KERNEL%SCREENING on the linearized path, and the
       ! factor of the bare V under SCREENING ALPHA; the full RT-BSE neither sets nor reads them, its
       ! exchange follows RTBSE_HAMILTONIAN.
@@ -437,8 +437,8 @@ CONTAINS
                                     .AND. .NOT. debug_disable_hartree
          rtbse_env%screening = rtbse_env%dft_control%rtp_control%rtbse_screening
          rtbse_env%alpha_screening = rtbse_env%dft_control%rtp_control%rtbse_alpha
-         rtbse_env%kernel_sex = rtbse_env%dft_control%rtp_control%rtbse_kernel_header /= rtp_bse_header_ipa &
-                                .AND. rtbse_env%screening /= rtp_bse_screening_none
+         rtbse_env%kernel_exchange = rtbse_env%dft_control%rtp_control%rtbse_kernel_header /= rtp_bse_header_ipa &
+                                     .AND. rtbse_env%screening /= rtp_bse_screening_none
       END IF
       ! RI-RS kernel switch (KERNEL_RI: DEFAULT=do_gw_ri_rs, RS/AO force, full-RTBSE force-off)
       ! is resolved by the shared helper so de_init_bs_env reaches the same verdict when
