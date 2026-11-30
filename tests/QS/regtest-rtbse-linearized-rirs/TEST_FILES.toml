@@ -54,8 +54,8 @@
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 36},
   {matcher = "RIRS_Grid", tol = 1e-12, ref = 96},
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-04, ref = 17.4291},
-  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2664},
-  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.5457},
+  {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-04, ref = 29.2717},
+  {matcher = "LinRTBSE_3rd_excit_ener", tol = 1e-04, ref = 39.5506},
   {matcher = "LinRTBSE_static_pol_xx", tol = 1e-03, ref = 0.84826374775}
 ]
 "h2_linrtbse_tda_rirs_ks.inp"                     = [

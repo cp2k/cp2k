@@ -243,8 +243,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_grid_coordinates'
       INTEGER, PARAMETER                                 :: lbfgs_history = 7
-      REAL(KIND=dp), PARAMETER                           :: lbfgs_factr = 0.0_dp, &
-                                                            lbfgs_pgtol = 1.0E-9_dp
+      REAL(KIND=dp), PARAMETER                           :: lbfgs_factr = 0.0_dp
 
       CHARACTER(LEN=60)                                  :: line_search_state, optimizer_task
       INTEGER                                            :: evaluation_count, handle, iatom, &
@@ -254,9 +253,8 @@ CONTAINS
       INTEGER, DIMENSION(44)                             :: integer_state
       LOGICAL                                            :: evaluation_successful, have_best
       LOGICAL, DIMENSION(4)                              :: logical_state
-      REAL(KIND=dp)                                      :: best_normalized_error, evaluation_start, &
-                                                            evaluation_time, max_abs_error, &
-                                                            normalized_error, start_time
+      REAL(KIND=dp) :: best_normalized_error, evaluation_start, evaluation_time, lbfgs_pgtol, &
+         max_abs_error, normalized_error, start_time
       REAL(KIND=dp), ALLOCATABLE :: best_grid_coordinates(:), coordinate_gradient(:), &
          grid_coordinates(:), lower_bounds(:), upper_bounds(:), workspace(:)
       REAL(KIND=dp), DIMENSION(29)                       :: real_state
@@ -264,6 +262,9 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       start_time = m_walltime()
+      ! The objective is the average over all atoms, so every gradient component carries a factor
+      ! 1/N_atom; the stop threshold 1e-9 then holds per atom for every system size.
+      lbfgs_pgtol = 1.0E-9_dp/REAL(bs_env%n_atom, dp)
 
       CALL pack_lbfgs_grid_coordinates(bs_env%ri_rs%atomic_grids, grid_coordinates, &
                                        atom_coordinate_offsets)
