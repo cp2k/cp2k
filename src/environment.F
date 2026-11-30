@@ -15,6 +15,7 @@
 !> \author JGH,MK
 ! **************************************************************************************************
 MODULE environment
+   USE ISO_C_BINDING,                   ONLY: C_INT
    USE bibliography,                    ONLY: Frigo2005,&
                                               Marek2014,&
                                               Solca2024,&
@@ -93,9 +94,12 @@ MODULE environment
                                               print_kind_info
    USE local_gemm_api,                  ONLY: local_gemm_set_library
    USE machine,                         ONLY: &
-        flush_should_flush, m_cpuid, m_cpuid_name, m_cpuid_static, m_cpuid_vlen, m_cpuinfo, &
-        m_energy, m_getexe, m_memory_details, m_omp_get_stacksize, m_omp_trace_issues, m_procrun
+        flush_should_flush, m_affinity_size, m_cpuid, m_cpuid_name, m_cpuid_static, m_cpuid_vlen, &
+        m_cpuinfo, m_energy, m_get_affinity, m_getexe, m_memory_details, m_omp_get_stacksize, &
+        m_omp_trace_issues, m_procrun
    USE message_passing,                 ONLY: mp_collect_timings,&
+                                              mp_comm_split_type_shared,&
+                                              mp_comm_type,&
                                               mp_para_env_type
    USE mp_perf_env,                     ONLY: add_mp_perf_env,&
                                               describe_mp_perf_env,&
@@ -259,7 +263,85 @@ CONTAINS
          FLUSH (my_output_unit) ! ignore &GLOBAL / FLUSH_SHOULD_FLUSH
       END IF
 
+      CALL check_cpu_affinity(para_env, my_output_unit)
+
    END SUBROUTINE cp2k_init
+
+! **************************************************************************************************
+!> \brief Check the actual startup OpenMP team, without changing its CPU binding.
+!> \param para_env communicator of this CP2K run
+!> \param output_unit output unit on the source rank, negative elsewhere
+! **************************************************************************************************
+   SUBROUTINE check_cpu_affinity(para_env, output_unit)
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
+      INTEGER, INTENT(IN)                                :: output_unit
+
+      CHARACTER(LEN=:), ALLOCATABLE                      :: message
+      INTEGER                                            :: ithread, max_threads, narrow, ncpu, &
+                                                            nthreads, shared_mask, stat, valid
+      INTEGER(C_INT), ALLOCATABLE                        :: cores(:), masks(:, :), node_mask(:)
+      TYPE(mp_comm_type)                                 :: node_comm
+
+      ncpu = m_affinity_size()
+      CALL para_env%min(ncpu)
+      IF (ncpu == 0) RETURN
+      max_threads = 1
+!$    max_threads = omp_get_max_threads()
+      ALLOCATE (cores(max_threads), masks(ncpu, max_threads), STAT=stat)
+      CALL para_env%max(stat)
+      IF (stat /= 0) RETURN
+
+      nthreads = 1
+!$OMP PARALLEL DEFAULT(NONE) SHARED(cores, masks, ncpu, nthreads) PRIVATE(ithread)
+      ithread = 1
+!$    ithread = omp_get_thread_num() + 1
+!$OMP SINGLE
+!$    nthreads = omp_get_num_threads()
+!$OMP END SINGLE
+      cores(ithread) = m_get_affinity(masks(:, ithread), INT(ncpu, C_INT))
+!$OMP END PARALLEL
+      max_threads = nthreads
+      CALL para_env%max(max_threads)
+      narrow = 0
+      IF (nthreads > 1 .AND. MINVAL(cores(:nthreads)) >= 0) THEN
+         IF (MINVAL(cores(:nthreads)) == MAXVAL(cores(:nthreads))) narrow = 1
+      END IF
+      CALL para_env%sum(narrow)
+
+      message = ""
+      IF (narrow > 0) THEN
+         message = "CPU affinity: multiple OpenMP threads are confined to one physical core on "// &
+                   TRIM(ADJUSTL(cp_to_string(narrow)))//" rank(s). Check MPI/OpenMP CPU binding. "
+      ELSE IF (max_threads == 1) THEN
+         CALL node_comm%from_split_type(para_env, mp_comm_split_type_shared, key=para_env%mepos)
+         valid = MERGE(1, 0, cores(1) /= -1)
+         CALL node_comm%min(valid)
+         shared_mask = 0
+         ! A failed query skips this node, but never skips a global collective.
+         IF (valid == 1 .AND. node_comm%num_pe > 1) THEN
+            ALLOCATE (node_mask(ncpu), STAT=stat)
+            CALL node_comm%max(stat)
+            IF (stat == 0) THEN
+               node_mask = masks(:, 1)
+               CALL node_comm%bcast(node_mask, 0)
+               shared_mask = MERGE(1, 0, cores(1) == -2 .AND. ALL(masks(:, 1) == node_mask))
+               CALL node_comm%min(shared_mask)
+            END IF
+         END IF
+         CALL node_comm%free()
+         CALL para_env%max(shared_mask)
+         IF (shared_mask == 1) message = &
+            "CPU affinity: all single-threaded MPI ranks on a node share an identical mask spanning "// &
+            "multiple physical cores. Check MPI CPU binding. "
+      END IF
+      IF (LEN(message) > 0) THEN
+         CALL cp_warn(__LOCATION__, message//"See the CPU binding guidance:")
+         ! Keep the URL intact: the warning formatter wraps long words.
+         IF (output_unit > 0) WRITE (output_unit, "(T2,A)") &
+            "https://manual.cp2k.org/trunk/technologies/libraries.html#mpi-and-scalapack-required-for-mpi-parallel-builds"
+      END IF
+
+   END SUBROUTINE check_cpu_affinity
 
 ! **************************************************************************************************
 !> \brief echoes the list of host names and pids
