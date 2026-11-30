@@ -1240,7 +1240,7 @@ CONTAINS
       !      the trace the run starts fresh
       !   3. Trace header: readable, of this version and spin count
       !   4. Refuse a missing marker or trace, or an unreadable marker
-      !   5. The newest intact set: its files of the sizes written, its step's trace records present
+      !   5. The newest complete set: its files of the sizes written, its step's trace records present
       !   6. Refuse a changed TIMESTEP or kick, or a stored step at or past STEPS
       !   7. Refuse a changed kernel choice, TDA/ABBA mode or perturbation frame
 
@@ -1360,7 +1360,7 @@ CONTAINS
                        ", or "//TRIM(restart_start_again(base)))
       END IF
 
-      ! 5. The newest intact set: its files of the sizes written, its step's trace records present
+      ! 5. The newest complete set: its files of the sizes written, its step's trace records present
       ! the continuation reloads records 1 to sim_start + 1, each read with the reader's item list
       ALLOCATE (moments_record(n_spin, 3))
       n_records = 0
