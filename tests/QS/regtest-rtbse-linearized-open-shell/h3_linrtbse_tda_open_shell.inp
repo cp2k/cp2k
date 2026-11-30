@@ -10,7 +10,7 @@
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 60
+    STEPS 30
     TEMPERATURE [K] 0.0
     TIMESTEP [fs] 2.5e-3
   &END MD
@@ -71,14 +71,14 @@
       &END MIXING
     &END SCF
     &XC
-      &XC_FUNCTIONAL PBE0
+      &XC_FUNCTIONAL PBE
       &END XC_FUNCTIONAL
     &END XC
   &END DFT
   &PROPERTIES
     &BANDSTRUCTURE
       &GW
-        NUM_TIME_FREQ_POINTS 20
+        NUM_TIME_FREQ_POINTS 10
         &PRINT
           &RESTART OFF
           &END RESTART
