@@ -729,7 +729,7 @@ CONTAINS
             IF (n_eps > 0) WRITE (trace_unit) eps_reference
             DEALLOCATE (eps_reference)
             ! the kernel choice and the TDA/ABBA mode, which a continuation must keep
-            WRITE (trace_unit) rtbse_env%dft_control%rtp_control%rtbse_kernel, &
+            WRITE (trace_unit) rtbse_env%dft_control%rtp_control%rtbse_kernel_header, &
                rtbse_env%dft_control%rtp_control%rtbse_energies, &
                rtbse_env%dft_control%rtp_control%rtbse_screening, &
                rtbse_env%dft_control%rtp_control%rtbse_alpha, MERGE(1, 0, rtbse_env%tda_active)
@@ -1030,7 +1030,7 @@ CONTAINS
       ELSE
          stored_alpha = ""
       END IF
-      IF (kernel_file(1) /= dft_control%rtp_control%rtbse_kernel .OR. &
+      IF (kernel_file(1) /= dft_control%rtp_control%rtbse_kernel_header .OR. &
           kernel_file(2) /= dft_control%rtp_control%rtbse_energies .OR. &
           kernel_file(3) /= dft_control%rtp_control%rtbse_screening .OR. alpha_changed) THEN
          CALL cp_abort(__LOCATION__, &

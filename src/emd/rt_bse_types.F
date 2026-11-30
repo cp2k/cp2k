@@ -433,11 +433,11 @@ CONTAINS
       IF (rtbse_env%linearized) THEN
          CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_HARTREE", &
                                    l_val=debug_disable_hartree)
-         rtbse_env%kernel_hartree = rtbse_env%dft_control%rtp_control%rtbse_kernel /= rtp_bse_header_ipa &
+         rtbse_env%kernel_hartree = rtbse_env%dft_control%rtp_control%rtbse_kernel_header /= rtp_bse_header_ipa &
                                     .AND. .NOT. debug_disable_hartree
          rtbse_env%screening = rtbse_env%dft_control%rtp_control%rtbse_screening
          rtbse_env%alpha_screening = rtbse_env%dft_control%rtp_control%rtbse_alpha
-         rtbse_env%kernel_sex = rtbse_env%dft_control%rtp_control%rtbse_kernel /= rtp_bse_header_ipa &
+         rtbse_env%kernel_sex = rtbse_env%dft_control%rtp_control%rtbse_kernel_header /= rtp_bse_header_ipa &
                                 .AND. rtbse_env%screening /= rtp_bse_screening_none
       END IF
       ! RI-RS kernel switch (KERNEL_RI: DEFAULT=do_gw_ri_rs, RS/AO force, full-RTBSE force-off)
@@ -1102,7 +1102,7 @@ CONTAINS
       ! 1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
       IF (rtbse_env%ham_reference_type /= rtp_bse_ham_ks) RETURN
       ! keyed on the header, since DEBUG_DISABLE_HARTREE can switch the Hartree kernel off too
-      IF (rtbse_env%dft_control%rtp_control%rtbse_kernel == rtp_bse_header_ipa) RETURN
+      IF (rtbse_env%dft_control%rtp_control%rtbse_kernel_header == rtp_bse_header_ipa) RETURN
       IF (rtbse_env%screening /= rtp_bse_screening_bare .AND. &
           rtbse_env%screening /= rtp_bse_screening_none) RETURN
 

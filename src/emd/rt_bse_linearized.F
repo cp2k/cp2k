@@ -675,7 +675,7 @@ CONTAINS
       !   5. Warnings and the hint, on every rank
 
       ! 1. Names of the header, ENERGIES and SCREENING, and the header's defaults
-      header = rtbse_env%dft_control%rtp_control%rtbse_kernel
+      header = rtbse_env%dft_control%rtp_control%rtbse_kernel_header
       CALL rtbse_kernel_defaults(header, default_energies, default_screening)
       bare_v = rtbse_env%screening == rtp_bse_screening_bare .OR. &
                rtbse_env%screening == rtp_bse_screening_alpha

@@ -3529,8 +3529,8 @@ CONTAINS
 
       ! &KERNEL: ENERGIES and SCREENING not set explicitly follow the header
       CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%_SECTION_PARAMETERS_", &
-                                i_val=dft_control%rtp_control%rtbse_kernel)
-      CALL rtbse_kernel_defaults(dft_control%rtp_control%rtbse_kernel, default_energies, default_screening)
+                                i_val=dft_control%rtp_control%rtbse_kernel_header)
+      CALL rtbse_kernel_defaults(dft_control%rtp_control%rtbse_kernel_header, default_energies, default_screening)
       CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ENERGIES", explicit=is_present)
       IF (is_present) THEN
          CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ENERGIES", &

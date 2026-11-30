@@ -1492,16 +1492,16 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Energies and screening that a linearized RT-BSE kernel header implies
-!> \param kernel header of RTBSE%KERNEL, one of rtp_bse_header_*
+!> \param header header of RTBSE%KERNEL, one of rtp_bse_header_*
 !> \param energies single-particle energies, rtp_bse_ham_ks (SCF) or rtp_bse_ham_gw
 !> \param screening interaction of the exchange kernel, one of rtp_bse_screening_*
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE rtbse_kernel_defaults(kernel, energies, screening)
-      INTEGER, INTENT(IN)                                :: kernel
+   SUBROUTINE rtbse_kernel_defaults(header, energies, screening)
+      INTEGER, INTENT(IN)                                :: header
       INTEGER, INTENT(OUT)                               :: energies, screening
 
-      SELECT CASE (kernel)
+      SELECT CASE (header)
       CASE (rtp_bse_header_bse)
          energies = rtp_bse_ham_gw
          screening = rtp_bse_screening_screened

@@ -102,7 +102,7 @@ MODULE cp_control_types
       INTEGER                              :: rtp_method = rtp_method_tddft
       INTEGER                              :: rtbse_ham = rtp_bse_ham_gw
       ! linearized RT-BSE &KERNEL: header, energies, screening and its alpha, resolved
-      INTEGER                              :: rtbse_kernel = rtp_bse_header_bse
+      INTEGER                              :: rtbse_kernel_header = rtp_bse_header_bse
       INTEGER                              :: rtbse_energies = rtp_bse_ham_gw
       INTEGER                              :: rtbse_screening = rtp_bse_screening_screened
       REAL(dp)                             :: rtbse_alpha = 1.0_dp
