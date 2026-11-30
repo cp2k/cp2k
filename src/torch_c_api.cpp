@@ -1617,6 +1617,9 @@ void torch_c_tensor_hessian_vector(const torch_c_tensor_t *tensor,
                   "shapes and devices");
       variables.push_back(*inputs[i]);
     }
+    TORCH_CHECK(!single_pass || (tensor->device().is_cpu() &&
+                                 variables[0].device().is_cpu()),
+                "single-pass Hessian-vector is restricted to host CPU");
     std::vector<torch::Tensor> second(count);
     if (tensor->requires_grad()) {
       if (single_pass) {

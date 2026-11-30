@@ -64,7 +64,7 @@ MODULE skala_gpw_features
              skala_grad_scratch_type, skala_weight_grad_cache_type, &
              sort_chunks_by_padded_rows, grid_coordinate, allocate_empty_bound_shape, &
              skala_gpw_features_release_cache, skala_response_reference_invalidate, &
-             skala_gpw_feature_copy_routing, &
+             skala_response_reference_invalidate_subchunks, skala_gpw_feature_copy_routing, &
              skala_gpw_feature_build, skala_gpw_feature_build_atom_subchunk_bounds, &
              skala_gpw_feature_release, &
              smooth_partition_derivative_action, &
@@ -101,11 +101,12 @@ CONTAINS
 !> \param compute_diagnostics ...
 !> \param atom_partition ...
 !> \param cuda_device selected Torch device (-1 for CPU, >=0 for CUDA)
+!> \param owned_dynamic upload routed dynamics into bundle-owned tensors (response directions only)
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_feature_build(features, rho_set, rho_r, particle_set, cell, &
                                       requires_grad, weights, requires_coordinate_grad, &
                                       requires_stress_grad, use_atom_chunks, requires_weight_grad, &
-                                      compute_diagnostics, atom_partition, cuda_device)
+                                      compute_diagnostics, atom_partition, cuda_device, owned_dynamic)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: rho_r
@@ -117,12 +118,14 @@ CONTAINS
          use_atom_chunks, requires_weight_grad, compute_diagnostics
       INTEGER, INTENT(IN), OPTIONAL                      :: atom_partition
       INTEGER, INTENT(IN)                                :: cuda_device
+      LOGICAL, INTENT(IN), OPTIONAL                      :: owned_dynamic
 
       INTEGER :: handle, i, ipt, ispin, j, k, local_row, my_atom_partition, &
          ndynamic_local_per_point, nflat, nflat_local, nspins, phase_handle, real_base, row
       INTEGER, DIMENSION(2, 3)                           :: bo
-      LOGICAL :: collapse_spin_dynamics, my_compute_diagnostics, my_requires_coordinate_grad, &
-         my_requires_grad, my_requires_stress_grad, my_requires_weight_grad, my_use_atom_chunks
+      LOGICAL :: collapse_spin_dynamics, dyn_realloc, my_compute_diagnostics, my_owned_dynamic, &
+         my_requires_coordinate_grad, my_requires_grad, my_requires_stress_grad, &
+         my_requires_weight_grad, my_use_atom_chunks
       REAL(KIND=dp)                                      :: grid_weight_local
       REAL(KIND=dp), DIMENSION(3)                        :: integrals
       REAL(KIND=dp), DIMENSION(:), POINTER               :: global_dynamic, local_dynamic
@@ -144,6 +147,16 @@ CONTAINS
       IF (PRESENT(requires_weight_grad)) my_requires_weight_grad = requires_weight_grad
       my_use_atom_chunks = .FALSE.
       IF (PRESENT(use_atom_chunks)) my_use_atom_chunks = use_atom_chunks
+      my_owned_dynamic = .FALSE.
+      IF (PRESENT(owned_dynamic)) my_owned_dynamic = owned_dynamic
+      IF (my_owned_dynamic) THEN
+         ! Owned dynamic tensors are only used for response direction bundles:
+         ! they carry no inputs dict, static tensors, or coordinate/weight grads.
+         CPASSERT(my_use_atom_chunks)
+         CPASSERT(.NOT. my_requires_coordinate_grad)
+         CPASSERT(.NOT. my_requires_stress_grad)
+         CPASSERT(.NOT. my_requires_weight_grad)
+      END IF
       my_compute_diagnostics = .FALSE.
       IF (PRESENT(compute_diagnostics)) my_compute_diagnostics = compute_diagnostics
       my_atom_partition = skala_gpw_atom_partition_hard
@@ -330,7 +343,24 @@ CONTAINS
       END IF
 
       CALL timeset("skala_gpw_tensor_update", phase_handle)
-      IF (.NOT. features%uses_atom_chunks .OR. features%chunk_feature_count > 0) THEN
+      IF (features%uses_atom_chunks .AND. my_owned_dynamic .AND. &
+          features%chunk_feature_count > 0) THEN
+         ! Upload the routed dynamics into bundle-owned tensors so the bundle can
+         ! coexist with the shared layout tensors (no clone needed by callers).
+         features%owns_dynamic_tensors = .TRUE.
+         features%owns_inputs = .FALSE.
+         features%owns_static_tensors = .FALSE.
+         features%owns_coordinate_tensor = .FALSE.
+         CALL staged_upload_dynamic(features%density_t, features%chunk_density, &
+                                    features%grad_t, features%chunk_grad, &
+                                    features%kin_t, features%chunk_kin, &
+                                    my_requires_grad, cuda_device, dyn_realloc)
+         IF (features%uses_collapsed_rks_dynamic) THEN
+            CALL torch_tensor_expand_dim(features%density_t, 0, 2, features%density_input_t)
+            CALL torch_tensor_expand_dim(features%grad_t, 0, 2, features%grad_input_t)
+            CALL torch_tensor_expand_dim(features%kin_t, 0, 2, features%kin_input_t)
+         END IF
+      ELSE IF (.NOT. features%uses_atom_chunks .OR. features%chunk_feature_count > 0) THEN
          CALL add_feature_tensors(features, my_requires_grad, my_requires_coordinate_grad, &
                                   my_requires_stress_grad, &
                                   features%uses_atom_chunks, &
@@ -1840,10 +1870,10 @@ CONTAINS
    END SUBROUTINE weights_signature
 
 ! **************************************************************************************************
-!> \brief Release the module-level layout cache.
+!> \brief Release the cached reference subchunk view bundles and their exc graphs.
 !> \param env ...
 ! **************************************************************************************************
-   SUBROUTINE skala_response_reference_invalidate(env)
+   SUBROUTINE skala_response_reference_invalidate_subchunks(env)
       TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
 
       INTEGER                                            :: isub
@@ -1861,6 +1891,19 @@ CONTAINS
          DEALLOCATE (env%response_reference%subchunks)
       END IF
       env%response_reference%subchunks_active = .FALSE.
+      env%response_reference%max_rows = -1
+      env%response_reference%nsubchunks = 0
+
+   END SUBROUTINE skala_response_reference_invalidate_subchunks
+
+! **************************************************************************************************
+!> \brief ...
+!> \param env ...
+! **************************************************************************************************
+   SUBROUTINE skala_response_reference_invalidate(env)
+      TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
+
+      CALL skala_response_reference_invalidate_subchunks(env)
       IF (env%response_reference%bundle%active) THEN
          ! Only the owned dynamic clones exist; the cached bundle never creates
          ! the collapsed input views, so release the three tensors directly.
@@ -1870,16 +1913,14 @@ CONTAINS
          env%response_reference%bundle%active = .FALSE.
       END IF
       env%response_reference%valid = .FALSE.
-      env%response_reference%epoch = -1
+      env%response_reference%density_signature = 0.0_dp
       env%response_reference%generation = -1
       env%response_reference%chunk_feature_count = -1
-      env%response_reference%max_rows = -1
-      env%response_reference%nsubchunks = 0
 
    END SUBROUTINE skala_response_reference_invalidate
 
 ! **************************************************************************************************
-!> \brief ...
+!> \brief Release the SKALA layout cache, response cache, and communication scratch.
 !> \param env ...
 ! **************************************************************************************************
    SUBROUTINE skala_gpw_features_release_cache(env)
@@ -1911,6 +1952,11 @@ CONTAINS
       END IF
       IF (ALLOCATED(env%scratch%route_recv_displs)) THEN
          DEALLOCATE (env%scratch%route_recv_displs)
+      END IF
+      IF (ALLOCATED(env%scratch%response_density)) THEN
+         DEALLOCATE (env%scratch%response_density, env%scratch%response_grad, &
+                     env%scratch%response_kin, env%scratch%response_density_grad, &
+                     env%scratch%response_grad_grad, env%scratch%response_kin_grad)
       END IF
       CALL release_route_plan(env%scratch%grad_return_plan)
       CALL release_route_plan(env%scratch%feature_grad_plan)

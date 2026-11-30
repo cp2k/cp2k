@@ -193,6 +193,9 @@ MODULE skala_env_types
                                                          route_send_dynamic, route_recv_dynamic
       INTEGER, ALLOCATABLE, DIMENSION(:)              :: route_send_counts, route_send_displs, &
                                                          route_recv_counts, route_recv_displs
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: response_density, response_kin, &
+                                                         response_density_grad, response_kin_grad
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: response_grad, response_grad_grad
       TYPE(route_exchange_plan_type)                   :: grad_return_plan, feature_grad_plan
    END TYPE skala_gpw_scratch_type
 
@@ -265,8 +268,9 @@ MODULE skala_env_types
    TYPE :: skala_response_reference_cache_type
       LOGICAL :: valid = .FALSE.
       LOGICAL :: subchunks_active = .FALSE.
-      INTEGER :: epoch = -1, generation = -1, chunk_feature_count = -1, &
+      INTEGER :: generation = -1, chunk_feature_count = -1, &
                  max_rows = -1, nsubchunks = 0
+      REAL(KIND=dp) :: density_signature(3) = 0.0_dp
       TYPE(skala_gpw_feature_type) :: bundle
       TYPE(skala_gpw_feature_type), ALLOCATABLE :: subchunks(:)
       TYPE(torch_tensor_type), ALLOCATABLE :: subchunk_exc(:)
@@ -314,7 +318,6 @@ MODULE skala_env_types
       TYPE(skala_gpw_layout_cache_type)          :: layout
       LOGICAL                                    :: layout_mode_known = .FALSE.
       LOGICAL                                    :: layout_mode_full = .FALSE.
-      INTEGER                                    :: response_epoch = 0
       TYPE(skala_response_reference_cache_type)  :: response_reference
       TYPE(skala_gpw_scratch_type)               :: scratch
       TYPE(skala_gpw_feature_type)               :: features

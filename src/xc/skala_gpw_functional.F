@@ -45,7 +45,7 @@ MODULE skala_gpw_functional
         skala_gpw_feature_build_atom_subchunk_bounds, skala_gpw_feature_copy_routing, &
         skala_gpw_feature_release, skala_gpw_feature_type, skala_gpw_features_release_cache, &
         skala_gpw_state_type, skala_model_context_type, skala_response_reference_invalidate, &
-        skala_state, skala_weight_grad_cache_type, &
+        skala_response_reference_invalidate_subchunks, skala_state, skala_weight_grad_cache_type, &
         smooth_partition_atomic_weight_scale_derivative, smooth_partition_derivative_action, &
         smooth_partition_weights, sort_chunks_by_padded_rows
    USE skala_model_selection,           ONLY: get_gauxc_section,&
@@ -437,7 +437,6 @@ CONTAINS
 
       virial_xc = 0.0_dp
       exc = 0.0_dp
-      skala_state%response_epoch = skala_state%response_epoch + 1
       my_just_energy = .FALSE.
       IF (PRESENT(just_energy)) my_just_energy = just_energy
       needs_atom_force = PRESENT(atom_force)
@@ -2694,51 +2693,162 @@ CONTAINS
    END SUBROUTINE skala_gpw_fxc_prep
 
 ! **************************************************************************************************
+!> \brief Accumulate the sum and sum of squares of a real-space field.
+!> \param field ...
+!> \param s1 running sum (in/out)
+!> \param s2 running sum of squares (in/out)
+! **************************************************************************************************
+   SUBROUTINE add_field_moments(field, s1, s2)
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: field
+      REAL(KIND=dp), INTENT(INOUT)                       :: s1, s2
+
+      INTEGER                                            :: i, j, k
+
+      DO k = LBOUND(field, 3), UBOUND(field, 3)
+         DO j = LBOUND(field, 2), UBOUND(field, 2)
+            DO i = LBOUND(field, 1), UBOUND(field, 1)
+               s1 = s1 + field(i, j, k)
+               s2 = s2 + field(i, j, k)*field(i, j, k)
+            END DO
+         END DO
+      END DO
+
+   END SUBROUTINE add_field_moments
+
+! **************************************************************************************************
+!> \brief Accumulate the sum of squared components of a real-space field.
+!> \param field ...
+!> \param s running sum of squares (in/out)
+! **************************************************************************************************
+   SUBROUTINE add_gradient_square(field, s)
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: field
+      REAL(KIND=dp), INTENT(INOUT)                       :: s
+
+      INTEGER                                            :: i, j, k
+
+      DO k = LBOUND(field, 3), UBOUND(field, 3)
+         DO j = LBOUND(field, 2), UBOUND(field, 2)
+            DO i = LBOUND(field, 1), UBOUND(field, 1)
+               s = s + field(i, j, k)*field(i, j, k)
+            END DO
+         END DO
+      END DO
+
+   END SUBROUTINE add_gradient_square
+
+! **************************************************************************************************
+!> \brief Compute the MPI-summed reference-density moments used as a cache signature.
+!> \param rho_set ...
+!> \param nspins ...
+!> \param group ...
+!> \param signature ...
+! **************************************************************************************************
+   SUBROUTINE response_reference_signature(rho_set, nspins, group, signature)
+      TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
+      INTEGER, INTENT(IN)                                :: nspins
+
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: signature
+
+      REAL(KIND=dp)                                      :: local(3)
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rho, rhoa, rhob
+      TYPE(cp_3d_r_cp_type), DIMENSION(3)                :: drho, drhoa, drhob
+
+      local = 0.0_dp
+      IF (nspins == 1) THEN
+         CALL xc_rho_set_get(rho_set, rho=rho, drho=drho)
+         CALL add_field_moments(rho, local(1), local(2))
+         CALL add_gradient_square(drho(1)%array, local(3))
+         CALL add_gradient_square(drho(2)%array, local(3))
+         CALL add_gradient_square(drho(3)%array, local(3))
+      ELSE
+         CALL xc_rho_set_get(rho_set, rhoa=rhoa, rhob=rhob, drhoa=drhoa, drhob=drhob)
+         CALL add_field_moments(rhoa, local(1), local(2))
+         CALL add_field_moments(rhob, local(1), local(2))
+         CALL add_gradient_square(drhoa(1)%array, local(3))
+         CALL add_gradient_square(drhoa(2)%array, local(3))
+         CALL add_gradient_square(drhoa(3)%array, local(3))
+         CALL add_gradient_square(drhob(1)%array, local(3))
+         CALL add_gradient_square(drhob(2)%array, local(3))
+         CALL add_gradient_square(drhob(3)%array, local(3))
+      END IF
+      CALL group%sum(local)
+      signature = local
+
+   END SUBROUTINE response_reference_signature
+
+! **************************************************************************************************
+!> \brief Reuse (grow-only) the response accumulation and FXC scratch arrays.
+!> \param env ...
+!> \param chunk_rows ...
+!> \param nflat_local ...
+!> \param spin_dim ...
+! **************************************************************************************************
+   SUBROUTINE ensure_response_scratch(env, chunk_rows, nflat_local, spin_dim)
+      TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
+      INTEGER, INTENT(IN)                                :: chunk_rows, nflat_local, spin_dim
+
+      LOGICAL                                            :: realloc
+
+      realloc = .FALSE.
+      IF (.NOT. ALLOCATED(env%scratch%response_density)) THEN
+         realloc = .TRUE.
+      ELSE IF (SIZE(env%scratch%response_density, 1) /= chunk_rows .OR. &
+               SIZE(env%scratch%response_density, 2) /= spin_dim .OR. &
+               SIZE(env%scratch%response_grad, 1) /= chunk_rows .OR. &
+               SIZE(env%scratch%response_grad, 3) /= spin_dim .OR. &
+               SIZE(env%scratch%response_kin, 1) /= chunk_rows .OR. &
+               SIZE(env%scratch%response_density_grad, 1) /= nflat_local) THEN
+         realloc = .TRUE.
+      END IF
+      IF (realloc) THEN
+         IF (ALLOCATED(env%scratch%response_density)) THEN
+            DEALLOCATE (env%scratch%response_density, env%scratch%response_grad, &
+                        env%scratch%response_kin, env%scratch%response_density_grad, &
+                        env%scratch%response_grad_grad, env%scratch%response_kin_grad)
+         END IF
+         ALLOCATE (env%scratch%response_density(chunk_rows, spin_dim), &
+                   env%scratch%response_grad(chunk_rows, 3, spin_dim), &
+                   env%scratch%response_kin(chunk_rows, spin_dim), &
+                   env%scratch%response_density_grad(nflat_local, 2), &
+                   env%scratch%response_grad_grad(nflat_local, 3, 2), &
+                   env%scratch%response_kin_grad(nflat_local, 2))
+      END IF
+      ! Only the accumulation buffers need clearing; the FXC gradient buffers are
+      ! fully initialized row-by-row by scatter_routed_atom_chunk_grads.
+      env%scratch%response_density = 0.0_dp
+      env%scratch%response_grad = 0.0_dp
+      env%scratch%response_kin = 0.0_dp
+
+   END SUBROUTINE ensure_response_scratch
+
+! **************************************************************************************************
 !> \brief True if the cached reference atom-chunk bundle can be reused for this response.
 !> \param env ...
 !> \param collapsed_ref ...
+!> \param signature ...
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION response_reference_cache_matches(env, collapsed_ref) RESULT(matches)
+   FUNCTION response_reference_cache_matches(env, collapsed_ref, signature) RESULT(matches)
       TYPE(skala_gpw_state_type), INTENT(IN)             :: env
       LOGICAL, INTENT(IN)                                :: collapsed_ref
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: signature
       LOGICAL                                            :: matches
 
+      REAL(KIND=dp), PARAMETER                           :: signature_rtol = 1.0E-10_dp
+
+      LOGICAL                                            :: signature_matches
+
+      signature_matches = ALL(ABS(env%response_reference%density_signature - signature) <= &
+                              signature_rtol*MAX(1.0_dp, ABS(signature)))
       matches = env%response_reference%valid .AND. &
                 env%response_reference%bundle%active .AND. &
-                env%response_reference%epoch == env%response_epoch .AND. &
                 env%response_reference%generation == env%layout%generation .AND. &
                 env%response_reference%chunk_feature_count == env%layout%chunk_feature_count .AND. &
+                signature_matches .AND. &
                 (env%response_reference%bundle%uses_collapsed_rks_dynamic .EQV. collapsed_ref)
 
    END FUNCTION response_reference_cache_matches
-
-! **************************************************************************************************
-!> \brief Release the cached reference subchunk view bundles and their exc graphs.
-!> \param env ...
-! **************************************************************************************************
-   SUBROUTINE invalidate_cached_response_subchunks(env)
-      TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
-
-      INTEGER                                            :: isub
-
-      IF (ALLOCATED(env%response_reference%subchunk_exc)) THEN
-         DO isub = 1, SIZE(env%response_reference%subchunk_exc)
-            CALL torch_tensor_release(env%response_reference%subchunk_exc(isub))
-         END DO
-         DEALLOCATE (env%response_reference%subchunk_exc)
-      END IF
-      IF (ALLOCATED(env%response_reference%subchunks)) THEN
-         DO isub = 1, SIZE(env%response_reference%subchunks)
-            CALL skala_gpw_feature_release(env%response_reference%subchunks(isub))
-         END DO
-         DEALLOCATE (env%response_reference%subchunks)
-      END IF
-      env%response_reference%subchunks_active = .FALSE.
-      env%response_reference%max_rows = -1
-      env%response_reference%nsubchunks = 0
-
-   END SUBROUTINE invalidate_cached_response_subchunks
 
 ! **************************************************************************************************
 !> \brief Build (or reuse) the cached reference subchunk views and their exc graphs.
@@ -2763,7 +2873,7 @@ CONTAINS
       IF (env%response_reference%subchunks_active) THEN
          IF (env%response_reference%max_rows == max_rows .AND. &
              env%response_reference%nsubchunks == nsubchunks) RETURN
-         CALL invalidate_cached_response_subchunks(env)
+         CALL skala_response_reference_invalidate_subchunks(env)
       END IF
       ALLOCATE (env%response_reference%subchunks(nsubchunks), &
                 env%response_reference%subchunk_exc(nsubchunks))
@@ -2787,15 +2897,17 @@ CONTAINS
 !> \brief Cache owned copies of the ground-state reference dynamic tensors for reuse.
 !> \param env ...
 !> \param reference ...
+!> \param signature ...
 ! **************************************************************************************************
-   SUBROUTINE cache_response_reference(env, reference)
+   SUBROUTINE cache_response_reference(env, reference, signature)
       TYPE(skala_gpw_state_type), INTENT(INOUT)          :: env
       TYPE(skala_gpw_feature_type), INTENT(IN)           :: reference
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: signature
 
       CALL skala_response_reference_invalidate(env)
       IF (reference%chunk_feature_count <= 0) RETURN
       env%response_reference%valid = .TRUE.
-      env%response_reference%epoch = env%response_epoch
+      env%response_reference%density_signature = signature
       env%response_reference%generation = env%layout%generation
       env%response_reference%chunk_feature_count = reference%chunk_feature_count
       env%response_reference%bundle%active = .TRUE.
@@ -2808,11 +2920,34 @@ CONTAINS
       CALL torch_tensor_clone(reference%density_t, env%response_reference%bundle%density_t)
       CALL torch_tensor_clone(reference%grad_t, env%response_reference%bundle%grad_t)
       CALL torch_tensor_clone(reference%kin_t, env%response_reference%bundle%kin_t)
-      CALL torch_tensor_to_device_leaf(env%response_reference%bundle%density_t, .TRUE.)
-      CALL torch_tensor_to_device_leaf(env%response_reference%bundle%grad_t, .TRUE.)
-      CALL torch_tensor_to_device_leaf(env%response_reference%bundle%kin_t, .TRUE.)
+      CALL torch_tensor_set_requires_grad(env%response_reference%bundle%density_t, .TRUE.)
+      CALL torch_tensor_set_requires_grad(env%response_reference%bundle%grad_t, .TRUE.)
+      CALL torch_tensor_set_requires_grad(env%response_reference%bundle%kin_t, .TRUE.)
 
    END SUBROUTINE cache_response_reference
+
+! **************************************************************************************************
+!> \brief Attach the cached reference routing metadata and owned dynamic tensors.
+!> \param env ...
+!> \param reference ...
+! **************************************************************************************************
+   SUBROUTINE attach_cached_reference(env, reference)
+      TYPE(skala_gpw_state_type), INTENT(IN)             :: env
+      TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: reference
+
+      CALL skala_gpw_feature_copy_routing(reference)
+      reference%active = .TRUE.
+      reference%uses_atom_chunks = .TRUE.
+      reference%owns_dynamic_tensors = .FALSE.
+      reference%owns_inputs = .FALSE.
+      reference%owns_static_tensors = .FALSE.
+      reference%uses_collapsed_rks_dynamic = &
+         env%response_reference%bundle%uses_collapsed_rks_dynamic
+      reference%density_t = env%response_reference%bundle%density_t
+      reference%grad_t = env%response_reference%bundle%grad_t
+      reference%kin_t = env%response_reference%bundle%kin_t
+
+   END SUBROUTINE attach_cached_reference
 
 ! **************************************************************************************************
 !> \brief Apply the nonlocal Skala Hessian to a density and kinetic-density response.
@@ -2847,14 +2982,14 @@ CONTAINS
          route_grad_return_send_displs
       LOGICAL                                            :: collapse_spin_grads, fp64, &
                                                             use_cached_reference, use_cuda
-      REAL(KIND=dp), ALLOCATABLE :: density_grad(:, :), grad_grad(:, :, :), kin_grad(:, :), &
-         resp_density(:, :), resp_grad(:, :, :), resp_kin(:, :)
+      REAL(KIND=dp), DIMENSION(3)                        :: reference_signature
       REAL(KIND=dp), DIMENSION(:), POINTER               :: recv_grad_buffer, send_grad_buffer
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sub_density, sub_kin
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: sub_grad
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: density_grad, kin_grad, resp_density, &
+                                                            resp_kin, sub_density, sub_kin
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: grad_grad, resp_grad, sub_grad
       TYPE(section_vals_type), POINTER                   :: native_section
       TYPE(skala_gpw_feature_type)                       :: dir_sub, direction, ref_sub, reference
-      TYPE(torch_tensor_type)                            :: directions(3), exc_sub_t, sub_resp(3)
+      TYPE(torch_tensor_type)                            :: exc_sub_t, sub_resp(3)
       TYPE(xc_rho_set_type)                              :: rho1_set
 
       fp64 = .TRUE.
@@ -2881,37 +3016,36 @@ CONTAINS
       CALL skala_gpw_fxc_prep(rho1_set, rho1_r, tau1_r, xc_section, pw_pool)
       CALL skala_gpw_feature_build(direction, rho1_set, rho1_r, particle_set, cell, &
                                    requires_grad=.FALSE., weights=weights, atom_partition=partition, &
-                                   use_atom_chunks=.TRUE., cuda_device=selected_device)
-      IF (direction%chunk_feature_count > 0) THEN
-         CALL torch_tensor_clone(direction%density_t, directions(1))
-         CALL torch_tensor_clone(direction%grad_t, directions(2))
-         CALL torch_tensor_clone(direction%kin_t, directions(3))
-      END IF
+                                   use_atom_chunks=.TRUE., cuda_device=selected_device, &
+                                   owned_dynamic=.TRUE.)
+      reference_signature = 0.0_dp
       use_cached_reference = .FALSE.
       IF (.NOT. use_cuda) THEN
-         use_cached_reference = response_reference_cache_matches(skala_state, SIZE(rho1_r) == 1)
+         CALL response_reference_signature(rho0_set, SIZE(rho1_r), &
+                                           rho1_r(1)%pw_grid%para%group, reference_signature)
+         use_cached_reference = response_reference_cache_matches(skala_state, &
+                                                                 SIZE(rho1_r) == 1, reference_signature)
       END IF
       IF (use_cached_reference) THEN
-         CALL skala_gpw_feature_copy_routing(reference)
-         reference%active = .TRUE.
-         reference%uses_atom_chunks = .TRUE.
-         reference%owns_dynamic_tensors = .FALSE.
-         reference%owns_inputs = .FALSE.
-         reference%owns_static_tensors = .FALSE.
-         reference%uses_collapsed_rks_dynamic = &
-            skala_state%response_reference%bundle%uses_collapsed_rks_dynamic
-         reference%density_t = skala_state%response_reference%bundle%density_t
-         reference%grad_t = skala_state%response_reference%bundle%grad_t
-         reference%kin_t = skala_state%response_reference%bundle%kin_t
+         CALL attach_cached_reference(skala_state, reference)
       ELSE
          CALL skala_gpw_feature_build(reference, rho0_set, rho1_r, particle_set, cell, &
                                       requires_grad=.TRUE., weights=weights, atom_partition=partition, &
                                       use_atom_chunks=.TRUE., cuda_device=selected_device)
-         IF (.NOT. use_cuda) CALL cache_response_reference(skala_state, reference)
+         IF (.NOT. use_cuda) CALL cache_response_reference(skala_state, reference, &
+                                                           reference_signature)
       END IF
       collapse_spin_grads = reference%uses_collapsed_rks_dynamic
       spin_dim = 2
       IF (collapse_spin_grads) spin_dim = 1
+      CALL ensure_response_scratch(skala_state, reference%chunk_feature_count, &
+                                   reference%nflat_local, spin_dim)
+      resp_density => skala_state%scratch%response_density
+      resp_grad => skala_state%scratch%response_grad
+      resp_kin => skala_state%scratch%response_kin
+      density_grad => skala_state%scratch%response_density_grad
+      grad_grad => skala_state%scratch%response_grad_grad
+      kin_grad => skala_state%scratch%response_kin_grad
       ! The response is the Hessian-vector of a sum of per-atom contributions, so it
       ! is block-diagonal per chunk row. Split this rank's chunk into row subchunks to
       ! bound peak memory and accumulate each subchunk's feature gradients.
@@ -2931,17 +3065,6 @@ CONTAINS
          CALL skala_gpw_atom_subchunk_layout(max_rows, sub_atom_begin, sub_atom_count, &
                                              sub_row_begin, sub_row_count)
          nsubchunks = SIZE(sub_atom_begin)
-         ! Route the direction subchunks through the independent clones.
-         direction%density_t = directions(1)
-         direction%grad_t = directions(2)
-         direction%kin_t = directions(3)
-         direction%owns_dynamic_tensors = .FALSE.
-         ALLOCATE (resp_density(reference%chunk_feature_count, spin_dim), &
-                   resp_grad(reference%chunk_feature_count, 3, spin_dim), &
-                   resp_kin(reference%chunk_feature_count, spin_dim))
-         resp_density = 0.0_dp
-         resp_grad = 0.0_dp
-         resp_kin = 0.0_dp
          IF (.NOT. use_cuda) THEN
             CALL ensure_cached_response_subchunks(skala_state, max_rows, nsubchunks, &
                                                   sub_atom_begin, sub_atom_count, sub_row_begin, sub_row_count)
@@ -3011,24 +3134,14 @@ CONTAINS
       CALL rho1_r(1)%pw_grid%para%group%alltoall(send_grad_buffer, &
                                                  route_grad_return_send_counts, route_grad_return_send_displs, recv_grad_buffer, &
                                                  route_grad_return_recv_counts, route_grad_return_recv_displs)
-      ALLOCATE (density_grad(reference%nflat_local, 2), &
-                grad_grad(reference%nflat_local, 3, 2), &
-                kin_grad(reference%nflat_local, 2))
       CALL scatter_routed_atom_chunk_grads(reference, recv_grad_buffer, collapse_spin_grads, &
                                            density_grad, grad_grad, kin_grad)
       CALL build_vxc_from_feature_grads(fxc_rho, fxc_tau, rho1_r, pw_pool, &
                                         density_grad, grad_grad, kin_grad, &
                                         section_get_ival(xc_section, "XC_GRID%XC_DERIV"))
 
-      DEALLOCATE (density_grad, grad_grad, kin_grad)
       IF (reference%chunk_feature_count > 0) THEN
-         DEALLOCATE (resp_density, resp_grad, resp_kin, &
-                     sub_atom_begin, sub_atom_count, sub_row_begin, sub_row_count)
-      END IF
-      IF (direction%chunk_feature_count > 0) THEN
-         DO i = 1, SIZE(directions)
-            CALL torch_tensor_release(directions(i))
-         END DO
+         DEALLOCATE (sub_atom_begin, sub_atom_count, sub_row_begin, sub_row_count)
       END IF
       CALL skala_gpw_feature_release(direction)
       CALL skala_gpw_feature_release(reference)
