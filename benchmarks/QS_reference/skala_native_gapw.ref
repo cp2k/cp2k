@@ -1,0 +1,212 @@
+ DBCSR| CPU Multiplication driver                                           XSMM (U)
+ DBCSR| Multrec recursion limit                                              512 (U)
+ DBCSR| Multiplication stack size                                           1000 (D)
+ DBCSR| Maximum elements for images                                    UNLIMITED (U)
+ DBCSR| Multiplicative factor virtual images                                   1 (U)
+ DBCSR| Use multiplication densification                                       T (D)
+ DBCSR| Multiplication size stacks                                             3 (U)
+ DBCSR| Use memory pool for CPU allocation                                     F (U)
+ DBCSR| Number of 3D layers                                               SINGLE (U)
+ DBCSR| Use MPI memory allocation                                              F (U)
+ DBCSR| Use RMA algorithm                                                      F (U)
+ DBCSR| Use Communication thread                                               T (U)
+ DBCSR| Communication thread load                                             87 (D)
+ DBCSR| MPI: My process id                                                     0
+ DBCSR| MPI: Number of processes                                              32
+ DBCSR| OMP: Current number of threads                                         1
+ DBCSR| OMP: Max number of threads                                             1
+ DBCSR| Split modifier for TAS multiplication algorithm                  1.0E+00 (U)
+
+
+  **** **** ******  **  PROGRAM STARTED AT               2026-11-30 16:08:23.710
+ ***** ** ***  *** **   PROGRAM STARTED ON                                cn0663
+ **    ****   ******    PROGRAM STARTED BY                             <unknown>
+ ***** **    ** ** **   PROGRAM PROCESS ID                               2201744
+  **** **  *******  **  PROGRAM STARTED IN                                 /work
+
+ CP2K| version string:                 CP2K version 2026.2 (Development Version)
+ CP2K| source code revision number:                                      9091a8b
+ CP2K| cp2kflags: omp libint fftw3 libxc libxc_gpu gauxc gauxc_mpi gauxc_onedft 
+ CP2K|            gauxc_onedft_gradients gauxc_host skala elpa parallel scalapac
+ CP2K|            ck mpi_f08 cosma libxs libxsmm spglib openblas libdftd4 s_dftd
+ CP2K|            d3 mctc-lib tblite libvori libbqb libtorch libwignernj
+ CP2K| is freely available from                            https://www.cp2k.org/
+ CP2K| Program compiled at                                   2026-11-30 11:20:38
+ CP2K| Program compiled on                                                      
+ CP2K| Program compiled with                                  GCC version 13.3.0
+ CP2K| Program compiled for                                               x86_64
+ CP2K| Program compiled in                                       /opt/cp2k/build
+ CP2K| Program executable                        /opt/cp2k/install/bin/cp2k.psmp
+ CP2K| Data directory path                                        /opt/cp2k/data
+ CP2K| Input file name                                     native_gapw_force.inp
+
+ GLOBAL| Force Environment number                                              1
+ GLOBAL| Basis set file name                                    BASIS_MOLOPT_UZH
+ GLOBAL| Potential file name                                       POTENTIAL_UZH
+ GLOBAL| MM Potential file name                                     MM_POTENTIAL
+ GLOBAL| Coordinate file name                                      __STD_INPUT__
+ GLOBAL| Method name                                                        CP2K
+ GLOBAL| Project name                                     perf_native_gapw_force
+ GLOBAL| Run type                                                   ENERGY_FORCE
+ GLOBAL| FFT library                                                     DEFAULT
+ GLOBAL| Diagonalization library                                            ELPA
+ GLOBAL| Cholesky decomposition library                                ScaLAPACK
+ GLOBAL| DGEMM library                                                      BLAS
+ GLOBAL| Minimum number of eigenvectors for ELPA usage                        64
+ GLOBAL| Orthonormality check for eigenvectors                          DISABLED
+ GLOBAL| Matrix multiplication library                                     COSMA
+ GLOBAL| All-to-all communication in single precision                          F
+ GLOBAL| Grid backend                                                       AUTO
+ GLOBAL| Global print level                                                  LOW
+ GLOBAL| MPI I/O enabled                                                       T
+ GLOBAL| Total number of message passing processes                            32
+ GLOBAL| Number of distributed systems (nodes)                                 1
+ GLOBAL| Number of threads for this process                                    1
+ GLOBAL| This output is from process                                           0
+ GLOBAL| OpenMP stack size per thread (OMP_STACKSIZE)                       512M
+ GLOBAL| CPU model name                          AMD EPYC 9655 96-Core Processor
+ GLOBAL| CPUID                                                              1003
+
+ MEMORY| system memory details [Kb]
+ MEMORY|                        rank 0           min           max       average
+ MEMORY| MemTotal            791034040     791034040     791034040     791034040
+ MEMORY| MemFree             556463912     556463912     556463912     556463912
+ MEMORY| Buffers                  1336          1336          1336          1336
+ MEMORY| Cached                9179616       9179616       9179744       9179624
+ MEMORY| Slab                  2652824       2652824       2652824       2652824
+ MEMORY| SReclaimable           969204        969204        969204        969204
+ MEMORY| MemLikelyFree       556913108     556913108     556913236     556913116
+
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                      DBCSR MESSAGE PASSING PERFORMANCE                      -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+ ROUTINE             CALLS      AVE VOLUME [Bytes]
+ MP_Bcast                5                     12.
+ MP_Allreduce           97                     12.
+ MP_Alltoall           133                   2722.
+ MP_ISend              448                    264.
+ MP_IRecv              420                     58.
+ -------------------------------------------------------------------------------
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                                GRID STATISTICS                              -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+ LP    KERNEL             BACKEND                              COUNT     PERCENT
+ 4     collocate ortho    CPU                                   5656      11.97%
+ 4     integrate ortho    CPU                                   5500      11.64%
+ 2     collocate general  CPU                                   5376      11.37%
+ 2     integrate general  CPU                                   4992      10.56%
+ 2     collocate ortho    CPU                                   4368       9.24%
+ 2     integrate ortho    CPU                                   4056       8.58%
+ 5     integrate ortho    CPU                                   3628       7.68%
+ 3     integrate ortho    CPU                                   3536       7.48%
+ 3     collocate ortho    CPU                                   3472       7.35%
+ 5     collocate ortho    CPU                                   3472       7.35%
+ 6     integrate ortho    CPU                                   1444       3.06%
+ 6     collocate ortho    CPU                                   1288       2.73%
+ 3     integrate general  CPU                                    384       0.81%
+ 7     integrate ortho    CPU                                     92       0.19%
+ -------------------------------------------------------------------------------
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                             FFT TIMING REPORT                               -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+ ROUTINE                          CALLS           SELF TIME          TOTAL TIME
+                                          AVERAGE   MAXIMUM   AVERAGE   MAXIMUM
+ library                            830     0.000     0.000     0.254     0.324
+ 2d_local                           322     0.000     0.000     0.162     0.227
+ 1d_local                           490     0.000     0.000     0.086     0.109
+ 2d_l_fw_o_135_135_4                112     0.059     0.086     0.059     0.086
+ 2d_l_bw_o_135_135_4                 98     0.051     0.070     0.051     0.070
+ 1d_l_fw_o_135_569                  112     0.023     0.060     0.023     0.060
+ 1d_l_bw_o_135_569                   98     0.021     0.048     0.021     0.048
+ register_2d_local                    6     0.000     0.000     0.006     0.006
+ register_2d_l_fw_o_135_135_4         1     0.002     0.002     0.002     0.002
+ 2d_l_bw_o_75_75_2                   28     0.001     0.002     0.001     0.002
+ 2d_l_fw_o_75_75_2                   28     0.001     0.002     0.001     0.002
+ register_2d_l_fw_o_75_75_2           1     0.001     0.001     0.001     0.001
+ register_2d_l_bw_o_75_75_2           1     0.001     0.001     0.001     0.001
+ register_2d_l_bw_o_135_135_4         1     0.001     0.001     0.001     0.001
+ 1d_l_fw_o_75_175                    28     0.000     0.001     0.000     0.001
+ 1d_l_bw_o_75_175                    28     0.000     0.001     0.000     0.001
+ register_2d_l_fw_o_45_45_1           1     0.000     0.000     0.000     0.000
+ register_1d_local                   12     0.000     0.000     0.000     0.000
+ register_2d_l_bw_o_45_45_1           1     0.000     0.000     0.000     0.000
+ 2d_l_bw_o_45_45_1                   28     0.000     0.000     0.000     0.000
+ 2d_l_fw_o_45_45_1                   28     0.000     0.000     0.000     0.000
+ 1d_l_bw_o_45_65                     28     0.000     0.000     0.000     0.000
+ 1d_l_fw_o_45_65                     28     0.000     0.000     0.000     0.000
+ register_1d_l_bw_o_135_569           1     0.000     0.000     0.000     0.000
+ register_1d_l_fw_o_135_569           1     0.000     0.000     0.000     0.000
+ 1d_l_fw_o_25_18                     56     0.000     0.000     0.000     0.000
+ 1d_l_bw_o_25_18                     56     0.000     0.000     0.000     0.000
+ 1d_l_bw_o_25_19                     28     0.000     0.000     0.000     0.000
+ register_1d_l_fw_o_75_175            1     0.000     0.000     0.000     0.000
+ register_1d_l_bw_o_75_175            1     0.000     0.000     0.000     0.000
+ 1d_l_fw_o_25_19                     28     0.000     0.000     0.000     0.000
+ register_1d_l_fw_o_45_65             1     0.000     0.000     0.000     0.000
+ register_1d_l_bw_o_45_65             1     0.000     0.000     0.000     0.000
+ register_1d_l_fw_o_25_18             2     0.000     0.000     0.000     0.000
+ register_1d_l_fw_o_25_19             1     0.000     0.000     0.000     0.000
+ register_1d_l_bw_o_25_19             1     0.000     0.000     0.000     0.000
+ register_1d_l_bw_o_25_18             2     0.000     0.000     0.000     0.000
+ -------------------------------------------------------------------------------
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                          OFFLOAD MEMPOOL STATISTICS                         -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+ Memory consumption                Number of allocations  Used [MiB]  Size [MiB]
+ Host                                                  7          16          16
+ -------------------------------------------------------------------------------
+
+ MEMORY| Estimated peak process memory [MiB]                                 803
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                         MESSAGE PASSING PERFORMANCE                         -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+
+ ROUTINE             CALLS      AVE VOLUME [Bytes]
+ MP_Group               32
+ MP_Bcast               90                 253480.
+ MP_Allreduce         1811                1547783.
+ MP_Sync                17
+ MP_Alltoall           537                2739815.
+ MP_SendRecv          2728                  55047.
+ MP_ISendRecv         2604                  57667.
+ MP_Wait              6132
+ MP_ISend             3192                 159414.
+ MP_IRecv             3192                 159414.
+ -------------------------------------------------------------------------------
+
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                                T I M I N G                                  -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+ SUBROUTINE                       CALLS  ASD         SELF TIME        TOTAL TIME
+                                MAXIMUM       AVERAGE  MAXIMUM  AVERAGE  MAXIMUM
+ CP2K                                 1  1.0    0.064    0.068  235.968  235.969
+ qs_forces                            1  2.0    0.001    0.001  235.684  235.684
+ rebuild_ks_matrix                   14  6.8    0.000    0.000  234.961  234.962
+ qs_ks_build_kohn_sham_matrix        14  7.8    0.008    0.008  234.961  234.962
+ calculate_vxc_atom                  14  8.8   85.966  225.972  234.198  234.203
+ qs_energies                          1  3.0    0.008    0.009  170.526  170.526
+ mp_sum_dv                          151  9.7  106.993  170.358  106.993  170.358
+ replicate_rho_atom_radial           28  9.8    0.002    0.002  106.976  170.338
+ scf_env_do_scf                       1  4.0    0.003    0.004  170.337  170.338
+ scf_env_do_scf_inner_loop           13  5.0    0.002    0.004  170.333  170.334
+ qs_ks_update_qs_env                 13  6.0    0.000    0.000  169.808  169.808
+ qs_ks_update_qs_env_forces           1  3.0    0.000    0.000   65.156   65.156
+ mp_sum_dm                           98  6.9   33.881   53.595   33.881   53.595
+ -------------------------------------------------------------------------------
