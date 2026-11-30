@@ -342,9 +342,10 @@ CONTAINS
       CALL section_vals_get(gw_sec, explicit=gw_explicit)
       IF (.NOT. gw_explicit) THEN
          CALL cp_abort(__LOCATION__, &
-                       "Linearized RT-BSE takes its sizes, and with a kernel its RI integrals, from the GW of "// &
-                       "PROPERTIES%BANDSTRUCTURE%GW, under every DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL header and "// &
-                       "KERNEL%ENERGIES SCF too: add the section PROPERTIES%BANDSTRUCTURE%GW")
+                       "Linearized RT-BSE takes its molecular orbitals and their energies, and with a kernel "// &
+                       "its RI integrals, from the GW setup of PROPERTIES%BANDSTRUCTURE%GW, under every "// &
+                       "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL header and with KERNEL%ENERGIES SCF too: add the "// &
+                       "section PROPERTIES%BANDSTRUCTURE%GW")
       END IF
       efield_sec => section_vals_get_subs_vals(dft_sec, "EFIELD")
       CALL section_vals_get(efield_sec, explicit=efield)
