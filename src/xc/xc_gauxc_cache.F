@@ -177,9 +177,6 @@ CONTAINS
          params%use_fd_gradient = cache%use_fd_gradient
          params%use_gradient_mpi_runtime = cache%use_gradient_mpi_runtime
          params%use_gradient_self_runtime = cache%use_gradient_self_runtime
-         ! The energy/VXC cache does not depend on whether a gradient is needed,
-         ! so a force step can reuse it. Only re-resolve the gradient policy
-         ! (and drop an unneeded gradient runtime) when the need changed.
          IF (cache%need_xc_gradient .NEQV. params%need_xc_gradient) THEN
             CALL apply_gradient_policy(cache, params, para_env)
             cache%gradient_notice_printed = .FALSE.

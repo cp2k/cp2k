@@ -23,8 +23,6 @@ MODULE skala_feature_keys
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'skala_feature_keys'
 
    INTEGER, PARAMETER :: skala_n_features = 9
-   ! Width of the per-point dynamic feature block (full and collapsed-RKS spins);
-   ! shared so the layout builders cannot drift apart.
    INTEGER, PARAMETER :: skala_n_dynamic_per_point = 10
    INTEGER, PARAMETER :: skala_n_collapsed_dynamic_per_point = 5
 

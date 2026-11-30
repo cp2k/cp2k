@@ -351,8 +351,6 @@ MODULE skala_env_types
       TYPE(native_atom_cache_type)                       :: native_atom
    END TYPE skala_gpw_state_type
 
-   ! Number of allocated SKALA states, used to defer shared Torch-pool cleanup
-   ! until the last qs_env state is released.
    INTEGER, PRIVATE :: skala_live_states = 0
 
 CONTAINS

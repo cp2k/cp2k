@@ -2520,7 +2520,6 @@ CONTAINS
          END IF
       END IF
 
-      ! Read all NequIP metadata keys in a single archive pass.
       CALL torch_model_prefetch_metadata(nequip%pot_file_name, &
                                          [CHARACTER(len=64) :: "num_types", "r_max", "type_names", &
                                           "per_edge_type_cutoff", "model_dtype", "allow_tf32"])

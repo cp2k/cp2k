@@ -152,8 +152,6 @@ CONTAINS
       my_owned_dynamic = .FALSE.
       IF (PRESENT(owned_dynamic)) my_owned_dynamic = owned_dynamic
       IF (my_owned_dynamic) THEN
-         ! Owned dynamic tensors are only used for response direction bundles:
-         ! they carry no inputs dict, static tensors, or coordinate/weight grads.
          CPASSERT(my_use_atom_chunks)
          CPASSERT(.NOT. my_requires_coordinate_grad)
          CPASSERT(.NOT. my_requires_stress_grad)
@@ -347,8 +345,6 @@ CONTAINS
       CALL timeset("skala_gpw_tensor_update", phase_handle)
       IF (features%uses_atom_chunks .AND. my_owned_dynamic .AND. &
           features%chunk_feature_count > 0) THEN
-         ! Upload the routed dynamics into bundle-owned tensors so the bundle can
-         ! coexist with the shared layout tensors (no clone needed by callers).
          features%owns_dynamic_tensors = .TRUE.
          features%owns_inputs = .FALSE.
          features%owns_static_tensors = .FALSE.
@@ -708,9 +704,6 @@ CONTAINS
       IF (needs_full_static_tensors) THEN
          ALLOCATE (point_counts(nproc), point_displs(nproc))
       END IF
-      ! The hard partition has exactly one feature per grid point; the smooth
-      ! partition sizes its compact feature buffers after counting the included
-      ! atoms per point (see below).
       IF (my_atom_partition == skala_gpw_atom_partition_hard) THEN
          ALLOCATE (local_owner(max_local_features), &
                    local_static(nstatic_per_point*max_local_features))
@@ -722,7 +715,6 @@ CONTAINS
       END DO
       nonperiodic = ALL(cell%perd == 0)
       IF (my_atom_partition == skala_gpw_atom_partition_smooth .AND. nonperiodic) THEN
-         ! Packed strict upper triangle of the atom-atom distance matrix.
          ALLOCATE (pair_distances(MAX(natom*(natom - 1)/2, 0)))
          pair_distances = 0.0_dp
          DO iatom = 1, natom - 1
@@ -769,9 +761,6 @@ CONTAINS
          END DO
 !$OMP END PARALLEL DO
       ELSE
-         ! Pass 1: evaluate the smooth partition once per point and keep only
-         ! the normalized per-point weights, then size the compact feature
-         ! buffers from the actual number of included atoms.
          ALLOCATE (point_partition_weights(natom, nflat_local))
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP SHARED(atom_coords_pbc, bo, cell, local_feature_counts_tmp, natom, nonperiodic, &
@@ -819,7 +808,6 @@ CONTAINS
          DEALLOCATE (distances, partition_atom_coords, partition_weights)
 !$OMP END PARALLEL
 
-         ! Row-major compact offsets, matching the previous compaction order.
          ALLOCATE (local_feature_start(nflat_local))
          local_feature_start(1) = 1
          DO local_row = 1, nflat_local - 1
@@ -832,7 +820,6 @@ CONTAINS
                    local_static(nstatic_per_point*nfeature_local))
          IF (needs_full_static_tensors) ALLOCATE (local_source_points(nfeature_local))
 
-         ! Pass 2: fill the compact feature tensors from the stored weights.
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP SHARED(bo, local_feature_start, local_owner, local_source_points, local_static, natom, &
 !$OMP        needs_full_static_tensors, nx, ny, point_partition_weights, pw_grid, weights) &
@@ -1931,8 +1918,6 @@ CONTAINS
 
       CALL skala_response_reference_invalidate_subchunks(env)
       IF (env%response_reference%bundle%active) THEN
-         ! Only the owned dynamic clones exist; the cached bundle never creates
-         ! the collapsed input views, so release the three tensors directly.
          CALL torch_tensor_release(env%response_reference%bundle%density_t)
          CALL torch_tensor_release(env%response_reference%bundle%grad_t)
          CALL torch_tensor_release(env%response_reference%bundle%kin_t)
@@ -2770,9 +2755,6 @@ CONTAINS
          skala_state%layout%dynamic_tensors_active = .TRUE.
 
          IF (requires_coordinate_grad .OR. requires_stress_grad .OR. my_requires_weight_grad) THEN
-            ! Only the virial/stress needs differentiable grid coordinates; a
-            ! plain force reuses grid/atomic-grid weight gradients (for the
-            ! smooth partition) and the separately created atom coordinates.
             CALL ensure_full_static_tensor_grad( &
                coords_grad=requires_stress_grad, &
                weights_grad=(requires_stress_grad .OR. my_requires_weight_grad), &
@@ -3113,8 +3095,6 @@ CONTAINS
 
       DO iatom = 1, natom - 1
          DO jatom = iatom + 1, natom
-            ! The weight-dependent terms below all require at least one included atom,
-            ! so prune pairs in the (typically large) negligible-weight region.
             IF (.NOT. included(iatom) .AND. .NOT. included(jatom)) CYCLE
             pair = partition_atom_coords(:, iatom) - partition_atom_coords(:, jatom)
             rab = SQRT(SUM(pair**2))

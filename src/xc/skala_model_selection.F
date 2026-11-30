@@ -87,7 +87,9 @@ CONTAINS
          xc_fun => section_vals_get_subs_vals2(functionals, i_section=ifun)
          IF (.NOT. ASSOCIATED(xc_fun)) EXIT
          IF (PRESENT(n_subsections)) n_subsections = n_subsections + 1
-         IF (TRIM(xc_fun%section%name) == TRIM(section_name)) functional_section => xc_fun
+         IF (TRIM(xc_fun%section%name) == TRIM(section_name)) THEN
+            IF (.NOT. ASSOCIATED(functional_section)) functional_section => xc_fun
+         END IF
       END DO
 
    END SUBROUTINE find_single_functional_subsection
@@ -117,8 +119,6 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       TYPE(section_vals_type), POINTER                   :: native_section
 
-      ! Resolved on demand: caching pointers into the input tree by address was
-      ! unsafe because a released section can be reallocated at the same address.
       native_section => find_functional_subsection(xc_section, "SKALA_NATIVE")
       IF (.NOT. section_is_active(native_section)) NULLIFY (native_section)
 
@@ -133,7 +133,6 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       TYPE(section_vals_type), POINTER                   :: gauxc_section
 
-      ! Resolved on demand, see get_skala_native_section.
       gauxc_section => find_functional_subsection(xc_section, "GAUXC")
       IF (.NOT. section_is_active(gauxc_section)) NULLIFY (gauxc_section)
 

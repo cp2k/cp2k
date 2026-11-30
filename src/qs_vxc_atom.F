@@ -814,8 +814,6 @@ CONTAINS
             IF (comp_geometry_valid) THEN
                comp_geometry_valid = native_geometry_matches(skala_state%native_atom%native_comp_geometry, cell, &
                                                              composite_atom_coords)
-               ! The cached coordinates cover this rank's local atoms only, so a
-               ! change in the local partition must invalidate them too.
                comp_geometry_valid = comp_geometry_valid .AND. ALLOCATED(skala_state%native_atom%native_comp_local_atoms)
                IF (comp_geometry_valid) THEN
                   comp_geometry_valid = SIZE(skala_state%native_atom%native_comp_local_atoms) == composite_local_natom
@@ -823,7 +821,6 @@ CONTAINS
                IF (comp_geometry_valid) THEN
                   comp_geometry_valid = ALL(skala_state%native_atom%native_comp_local_atoms == composite_local_atoms)
                END IF
-               ! Grid coordinates/weights also depend on the atom kind and grid size.
                comp_geometry_valid = comp_geometry_valid .AND. &
                                      ALLOCATED(skala_state%native_atom%native_comp_kind)
                IF (comp_geometry_valid) THEN
@@ -858,8 +855,6 @@ CONTAINS
                          skala_state%native_atom%native_comp_local_atoms(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
-               ! The periodic image layout only depends on the geometry, not on
-               ! the target atom, so build it once and share it across threads.
                CALL build_periodic_atom_image_layout( &
                   composite_atom_coords, cell, 1, composite_image_periodicity, &
                   composite_partition_layout, composite_partition_target_image)
@@ -1653,8 +1648,6 @@ CONTAINS
                   END DO
                END DO
 !$OMP END PARALLEL DO
-               ! The periodic image layout only depends on the geometry, not on
-               ! the target atom, so build it once and share it across threads.
                IF (.NOT. composite_partition_layout_valid) THEN
                   CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
                                                         composite_image_periodicity, &
@@ -2547,9 +2540,6 @@ CONTAINS
                      END IF
 
                      ! Model rows are distributed by target atom, while CP2K stores each
-                     ! one-center matrix on the rank owning its source atom. Reduce the exact
-                     ! interpolation transpose to that owner in one collective (only the
-                     ! owner consumes the result), packing the six arrays into one buffer.
                      owner_rank = para_env%mepos
                      DO row = 0, para_env%num_pe - 1
                         owner_bounds = get_limit(natom, para_env%num_pe, row)
@@ -3313,8 +3303,6 @@ CONTAINS
       IF (valid) THEN
   valid = ALL(skala_state%native_atom%native_need_npts == npts) .AND. ALL(skala_state%native_atom%native_need_dh_inv == grid%dh_inv)
          valid = valid .AND. (skala_state%native_atom%native_need_wrap .EQV. wrap)
-         ! The exchange schedule is tied to the communicator and local grid
-         ! partition, which are not captured by the geometry keys above.
          valid = valid .AND. skala_state%native_atom%native_need_num_pe == group%num_pe
          valid = valid .AND. skala_state%native_atom%native_need_mepos == group%mepos
          valid = valid .AND. skala_state%native_atom%native_need_group_handle == group%get_handle()
@@ -3322,8 +3310,6 @@ CONTAINS
          valid = valid .AND. ALL(skala_state%native_atom%native_need_bounds_local == grid%bounds_local)
       END IF
       IF (valid) valid = native_geometry_matches(skala_state%native_atom%native_need_geometry, cell, atom_coords)
-      ! Only build the per-row fractional base when the cheap keys still match
-      ! (to compare against the cached copy) or when a rebuild is required.
       IF (valid) THEN
          ALLOCATE (work_base(3, MAX(nrows, 1)))
          work_base = 0_int_8

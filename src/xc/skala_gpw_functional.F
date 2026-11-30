@@ -524,7 +524,6 @@ CONTAINS
       density_grad => skala_state%grad_scratch%density_grad
       grad_grad => skala_state%grad_scratch%grad_grad
       kin_grad => skala_state%grad_scratch%kin_grad
-      ! Only set for force/virial evals; nullify before any ASSOCIATED() guard.
       NULLIFY (atom_coord_grad_p, atomic_grid_weight_grad_p, grid_coord_grad_p, grid_weight_grad_p)
       use_chunk_static_grad = features%uses_atom_chunks .AND. &
                               (needs_atom_force .OR. compute_virial)
@@ -874,10 +873,6 @@ CONTAINS
       have_weight_grad_t = .FALSE.
       NULLIFY (grid_weight_grad)
 
-      ! Try the cache before building/uploading the feature tensors: the key
-      ! (positions, cell, density/tau signatures, spin/atom mode and partition)
-      ! uniquely fixes the layout, so a hit can reuse the cached gradient and skip
-      ! the feature build, upload and model forward/backward.
       cache_hit = .FALSE.
       IF (skala_state%layout%active .AND. skala_state%weight_grad%valid) THEN
          cache_hit = weight_grad_cache_matches(rho_r(1)%pw_grid%para%group, particle_set, cell, &
@@ -986,7 +981,6 @@ CONTAINS
                DO iatom = 1, natom
                   IF (.NOT. included(iatom)) CYCLE
                   IF (native_grid_atom_chunks) THEN
-                     ! Atom-chunk gradients are indexed in identity feature order.
                      local_derivative = local_derivative + &
                                         partition_weights(iatom)*local_weight_grad(feature_pos)
                   ELSE
@@ -2563,9 +2557,6 @@ CONTAINS
          IF (ANY(skala_state%weight_grad%positions(:, iatom) /= particle_set(iatom)%r)) RETURN
       END DO
 
-      ! The cached gradient is dE/d(grid_weights); the layout and grid weights depend on the
-      ! auxiliary grid, the external integration weights and the atom partition. Validate the grid
-      ! identity and weight signature so a grid/weight change cannot reuse a stale gradient.
       CALL weight_grad_grid_key(rho_r(1)%pw_grid, weights, npts, bounds_local, dh_inv, &
                                 has_weights, weight_sum, weight_sumsq)
       IF (ANY(skala_state%weight_grad%npts /= npts)) RETURN
@@ -2843,8 +2834,6 @@ CONTAINS
                    env%scratch%response_grad_grad(nflat_local, 3, 2), &
                    env%scratch%response_kin_grad(nflat_local, 2))
       END IF
-      ! Only the accumulation buffers need clearing; the FXC gradient buffers are
-      ! fully initialized row-by-row by scatter_routed_atom_chunk_grads.
       env%scratch%response_density = 0.0_dp
       env%scratch%response_grad = 0.0_dp
       env%scratch%response_kin = 0.0_dp
@@ -2874,7 +2863,6 @@ CONTAINS
 
       signature_matches = ALL(ABS(env%response_reference%density_signature - signature) <= &
                               signature_rtol*MAX(1.0_dp, ABS(signature)))
-      ! Keep the decision collective: the cached and rebuild paths differ in collectives.
       hit = MERGE(1, 0, env%response_reference%valid .AND. &
                   env%response_reference%bundle%active .AND. &
                   env%response_reference%generation == env%layout%generation .AND. &
@@ -3046,10 +3034,6 @@ CONTAINS
       CALL ensure_model_context(xc_section, rho1_r(1)%pw_grid%para%group, &
                                 use_cuda, selected_device, higher_derivatives=.TRUE., skala_state=skala_state)
       CALL torch_use_cuda(use_cuda)
-      ! Response uses the atom-chunk layout. Release the cached layout only when
-      ! it currently holds the full-grid variant (to bound memory and avoid mixing
-      ! modes); otherwise reuse it so repeated response vectors do not rebuild the
-      ! atom-chunk layout and static tensors on every call.
       layout_was_full = skala_state%layout_mode_known .AND. skala_state%layout_mode_full
       IF (layout_was_full) THEN
          CALL skala_gpw_features_release_cache(skala_state)
@@ -3089,9 +3073,6 @@ CONTAINS
       density_grad => skala_state%scratch%response_density_grad
       grad_grad => skala_state%scratch%response_grad_grad
       kin_grad => skala_state%scratch%response_kin_grad
-      ! The response is the Hessian-vector of a sum of per-atom contributions, so it
-      ! is block-diagonal per chunk row. Split this rank's chunk into row subchunks to
-      ! bound peak memory and accumulate each subchunk's feature gradients.
       max_rows = -1
       IF (ASSOCIATED(native_section)) THEN
          CALL section_vals_val_get(native_section, "ATOM_CHUNK_MAX_ROWS", i_val=max_rows)
@@ -3155,7 +3136,6 @@ CONTAINS
          END DO
       END IF
 
-      ! Route the chunk feature gradients back to the grid-point owners.
       nroute_recv_points = SUM(reference%route_point_recv_counts)
       nroute_send_points = SIZE(reference%route_send_local_rows)
       nroute_grad_per_point = ngrad_per_point
@@ -3190,7 +3170,6 @@ CONTAINS
       CALL skala_gpw_feature_release(reference)
       CALL xc_rho_set_release(rho1_set, pw_pool=pw_pool)
       CALL torch_use_cuda(use_cuda)
-      ! Drop the atom-chunk layout again so a later full-grid eval can rebuild.
       IF (layout_was_full) THEN
          CALL skala_gpw_features_release_cache(skala_state)
       END IF
@@ -3583,9 +3562,6 @@ CONTAINS
          ELSE
             NULLIFY (chunk_coord_grad, chunk_grid_weight_grad, chunk_atomic_grid_weight_grad, &
                      chunk_atom_coord_grad)
-            ! Fetch only the adjoints this pass consumes: grid coordinates only for
-            ! the virial, grid/atomic-grid weights only for the virial or a smooth
-            ! partition force, atom coordinates always.
             fetch_count = 0
             coord_slot = 0
             gw_slot = 0
@@ -4326,9 +4302,6 @@ CONTAINS
 
       st => env
       IF (.NOT. ASSOCIATED(st)) RETURN
-      ! Process-wide Torch pools/metadata are shared, so only clear them when the
-      ! last live SKALA state is being released; otherwise keep the caches that a
-      ! still-active qs_env relies on.
       IF (skala_env_live_count() <= 1) THEN
          CALL torch_grad_pool_clear()
          CALL torch_pinned_release()

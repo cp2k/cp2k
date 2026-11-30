@@ -220,10 +220,7 @@ CONTAINS
                           nfullcols_total=ncols, &
                           distribution=dist)
       CALL dbcsr_distribution_get(dist, numnodes=numnodes)
-      ! numnodes==1 means the whole matrix lives on the single distribution node,
-      ! which is rank 0 of para_env; a root broadcast then replicates it everywhere.
       root_owns_all = (numnodes == 1) .AND. (para_env%num_pe > 1)
-      ! Every rank holds the complete dense matrix after the fill/broadcast below.
       IF (PRESENT(replicated)) replicated = (para_env%num_pe == 1) .OR. root_owns_all
       matrix_type = dbcsr_get_matrix_type(dbcsr_mat%matrix)
       has_symmetry = matrix_type == dbcsr_type_symmetric .OR. matrix_type == dbcsr_type_antisymmetric
@@ -239,12 +236,9 @@ CONTAINS
          CPASSERT(ALL(SHAPE(dense_mat) == [nrows, ncols]))
       END IF
 
-      ! Only the owning node (rank 0) needs to build the dense matrix when it is
-      ! shared via a broadcast; everybody else receives the full array.
       local_fill = .NOT. root_owns_all .OR. para_env%mepos == 0
 
       IF (local_fill) THEN
-         ! Stored blocks and their symmetry mirrors occupy disjoint dense slices.
 !$OMP PARALLEL DEFAULT(NONE) SHARED(dbcsr_mat, dense_mat, has_symmetry, symmetry_sign, ncols) &
 !$OMP PRIVATE(iter, irow, icol, block, transposed, row_start, col_start, nrow, ncol, izero)
 !$OMP DO SCHEDULE(STATIC)
@@ -263,7 +257,6 @@ CONTAINS
 !$OMP END PARALLEL
       END IF
 
-      ! Scatter the root's full matrix instead of an O(n^2) allreduce.
       IF (root_owns_all) CALL para_env%bcast(dense_mat, 0)
 
    END SUBROUTINE dbcsr_to_dense
@@ -805,8 +798,6 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: reference
 
       IF (para_env%num_pe <= 1) RETURN
-      ! This is a debug invariant of the integrator contract, not a per-step
-      ! property; verify it once per process instead of every force evaluation.
       IF (gauxc_gradient_replicated_checked) RETURN
       gauxc_gradient_replicated_checked = .TRUE.
       ALLOCATE (reference(SIZE(exc_grad)))
@@ -1508,8 +1499,6 @@ CONTAINS
       params%nimages = dft_control%nimages
       params%nkind = SIZE(qs_kind_set)
       low_spin_scope = external_density .OR. (dft_control%low_spin_roks .AND. gapw_method)
-      ! The per-kind basis names and pseudopotential/PAW flags depend only on the
-      ! (fixed) kind set, so cache them and skip the get_qs_kind/flag scan on hits.
       NULLIFY (cache)
       IF (ASSOCIATED(qs_env%gauxc_cache)) cache => qs_env%gauxc_cache
       reuse_kind = .FALSE.
@@ -1678,8 +1667,6 @@ CONTAINS
       int_exec_space_key = ADJUSTL(params%int_exec_space)
       CALL uppercase(int_exec_space_key)
       params%use_gauxc_model = .NOT. model_key_is_none(model_name, params%xc_fun_name)
-      ! Single definition of "is the built-in SKALA model" (the literal MODEL
-      ! keyword); custom TorchScript paths are generic OneDFT models everywhere.
       use_skala_model = model_is_skala(model_name)
       lwd_kernel_key = ADJUSTL(params%lwd_kernel)
       CALL uppercase(lwd_kernel_key)
@@ -1881,7 +1868,6 @@ CONTAINS
                                 replicated=replicated_scalar)
             CALL dbcsr_to_dense(rho_ao(2, img), cache%density_zeta, para_env, &
                                 replicated=replicated_zeta)
-            ! Sum each spin matrix only if it is not already replicated on every rank.
             IF (.NOT. replicated_scalar) THEN
                CALL para_env%sum(cache%density_scalar)
             END IF
