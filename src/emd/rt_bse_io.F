@@ -1261,14 +1261,15 @@ CONTAINS
 
       ! 2. Refuse COMMON_ITERATION_LEVELS below 2 and an older .info; with neither the marker nor
       !    the trace the run starts fresh
-      ! below 2 levels the names carry the MD iteration inside its level: this check, outside it,
-      ! and the readers after the SCF, inside it, would look for different files
+      ! below 2 levels a name made inside the MD iteration level carries an iteration suffix (-1):
+      ! this check runs outside the level, read_restart_density and read_restart_C inside it
       CALL section_vals_val_get(restart_section, "COMMON_ITERATION_LEVELS", i_val=common_levels)
       IF (common_levels < 2) THEN
          CALL cp_abort(__LOCATION__, &
                        "RT_RESTART: DFT%REAL_TIME_PROPAGATION%PRINT%RESTART%COMMON_ITERATION_LEVELS is below 2, "// &
-                       "so the restart files carry the MD iteration in their names and are not found; set it to "// &
-                       "2 or more (default 3); a run written with a lower value cannot be continued")
+                       "so the restart files are named with an iteration suffix where they are written and read, "// &
+                       "and without one where this check looks for them; set it to 2 or more (default 3); a run "// &
+                       "written with a lower value cannot be continued")
       END IF
       n_spin = dft_control%nspins
       trace_name = restart_trace_name(base)
