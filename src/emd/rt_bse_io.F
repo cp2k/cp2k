@@ -825,7 +825,7 @@ CONTAINS
                eps_reference(:, ispin) = eps_s(rtbse_env%first_active_mo:rtbse_env%last_active_mo)
             END DO
             ! through a tmp and a move, so that a kill leaves the previous run's trace whole; a tmp
-            ! without its target is the one restart_trace_name adopted, moved into place first
+            ! without its target, adopted by restart_trace_name or partial, is moved into place first
             IF (.NOT. file_exists(save_name) .AND. file_exists(TRIM(save_name)//".tmp")) THEN
                CALL m_mov(TRIM(save_name)//".tmp", save_name)
             END IF
@@ -952,7 +952,8 @@ CONTAINS
 
       INTEGER                                            :: i_set, unit_nr
 
-      ! a tmp without its target is the one read_restart_marker adopted: a fresh run beside it aborts
+      ! a tmp without its target was adopted by read_restart_marker, or is partial and replaced below
+      ! (a fresh run with the restart key on beside it aborts before SCF)
       IF (.NOT. file_exists(TRIM(base)//".info") .AND. file_exists(TRIM(base)//".info.tmp")) THEN
          CALL m_mov(TRIM(base)//".info.tmp", TRIM(base)//".info")
       END IF
