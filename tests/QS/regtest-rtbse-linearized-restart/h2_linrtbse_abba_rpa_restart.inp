@@ -3,7 +3,8 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ABBA linRTBSE: Liouvillian-diagnostic peaks + propagated alpha(0) in one job.
+! ABBA linRTBSE with KERNEL RPA, first half of a restart pair: Liouvillian-diagnostic peaks +
+! alpha(0) after 10 steps; h2_linrtbse_abba_rpa_restart_cont.inp continues it.
 &MOTION
   &MD
     ENSEMBLE NVE

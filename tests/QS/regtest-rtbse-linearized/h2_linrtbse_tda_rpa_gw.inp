@@ -3,7 +3,8 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! TDA linRTBSE: Liouvillian-diagnostic peaks + propagated alpha(0) in one job.
+! TDA linRTBSE with KERNEL RPA on ENERGIES GW, the Hartree kernel alone on the GW energies:
+! Liouvillian-diagnostic peaks + propagated alpha(0) in one job.
 &MOTION
   &MD
     ENSEMBLE NVE

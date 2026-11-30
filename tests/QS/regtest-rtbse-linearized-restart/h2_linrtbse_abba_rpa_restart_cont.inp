@@ -3,7 +3,8 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ABBA linRTBSE: Liouvillian-diagnostic peaks + propagated alpha(0) in one job.
+! ABBA linRTBSE with KERNEL RPA, continuation of h2_linrtbse_abba_rpa_restart.inp: the stored
+! kernel choice matches, so it resumes at step 10 and runs to step 20.
 &MOTION
   &MD
     ENSEMBLE NVE
