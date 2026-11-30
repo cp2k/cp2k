@@ -170,8 +170,9 @@ CONTAINS
          eigenval_dft(:, ispin) = bs_env%eigenval_scf_Gamma(window%first_mo:window%last_mo, ispin)
          homo_full(ispin) = bs_env%n_occ(ispin)
       END DO
-      ! the Nevanlinna marks of the window's GW levels, reported as the linearized RT-BSE reports them;
-      ! USE_KS_ENERGIES solves on the DFT energies, where the GW levels do not enter
+      ! the Nevanlinna marks of the window's GW levels, reported as report_gw_level_marks reports them for
+      ! the RT-BSE, which differs in tag, window word and consumer only; USE_KS_ENERGIES solves on the DFT
+      ! energies, where the GW levels do not enter
       IF (.NOT. bse_env%use_ks_energies) THEN
          IF (bs_env%gw_marks_assessed) THEN
             CALL count_gw_level_marks(bs_env, window%first_mo, window%last_mo, n_marked, n_levels, marked_frontier)

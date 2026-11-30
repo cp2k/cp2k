@@ -1183,7 +1183,8 @@ CONTAINS
 !>
 !> The marks are those printed as * (not reliable) and m (multi-solution) in the GW table of
 !> PROPERTIES%BANDSTRUCTURE%GW; the full RT-BSE counts all levels. Without Nevanlinna continuation no
-!> level is assessed, and a line says so.
+!> level is assessed, and a line says so. bse_from_bs_env reports the LR-BSE window the same way; only
+!> the tag, the window word and the consumer named in the warning differ.
 !> \param rtbse_env RT-BSE environment, with its energies and active MO window set
 !> \param bs_env bandstructure environment with the GW energies and their marks
 !> \author Maximilian Graml
