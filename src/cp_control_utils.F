@@ -3493,7 +3493,8 @@ CONTAINS
       TYPE(dft_control_type), INTENT(INOUT)              :: dft_control
       TYPE(section_vals_type), POINTER                   :: rtp_section
 
-      INTEGER                                            :: i, j, n_elems
+      INTEGER                                            :: default_energies, default_screening, i, &
+                                                            j, n_elems
       INTEGER, DIMENSION(:), POINTER                     :: tmp
       LOGICAL                                            :: is_present, linearize_bse_propagation, &
                                                             local_moment_possible
@@ -3529,15 +3530,21 @@ CONTAINS
       ! &KERNEL: ENERGIES and SCREENING not set explicitly follow the header
       CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%_SECTION_PARAMETERS_", &
                                 i_val=dft_control%rtp_control%rtbse_kernel)
-      CALL rtbse_kernel_defaults(dft_control%rtp_control%rtbse_kernel, &
-                                 dft_control%rtp_control%rtbse_energies, &
-                                 dft_control%rtp_control%rtbse_screening)
+      CALL rtbse_kernel_defaults(dft_control%rtp_control%rtbse_kernel, default_energies, default_screening)
       CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ENERGIES", explicit=is_present)
-      IF (is_present) CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ENERGIES", &
-                                                i_val=dft_control%rtp_control%rtbse_energies)
+      IF (is_present) THEN
+         CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ENERGIES", &
+                                   i_val=dft_control%rtp_control%rtbse_energies)
+      ELSE
+         dft_control%rtp_control%rtbse_energies = default_energies
+      END IF
       CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%SCREENING", explicit=is_present)
-      IF (is_present) CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%SCREENING", &
-                                                i_val=dft_control%rtp_control%rtbse_screening)
+      IF (is_present) THEN
+         CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%SCREENING", &
+                                   i_val=dft_control%rtp_control%rtbse_screening)
+      ELSE
+         dft_control%rtp_control%rtbse_screening = default_screening
+      END IF
       IF (dft_control%rtp_control%rtbse_screening == rtp_bse_screening_alpha) THEN
          CALL section_vals_val_get(rtp_section, "RTBSE%KERNEL%ALPHA", &
                                    r_val=dft_control%rtp_control%rtbse_alpha)

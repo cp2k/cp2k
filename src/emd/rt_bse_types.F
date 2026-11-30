@@ -1155,8 +1155,11 @@ CONTAINS
       ! 4. Warn unless the SCF input is Hartree-Fock
       hf_section => section_vals_get_subs_vals(input, "DFT%XC%HF")
       CALL section_vals_get(hf_section, explicit=hf_explicit)
-      hf_fraction = 0.0_dp
-      IF (hf_explicit) CALL section_vals_val_get(hf_section, "FRACTION", r_val=hf_fraction)
+      IF (hf_explicit) THEN
+         CALL section_vals_val_get(hf_section, "FRACTION", r_val=hf_fraction)
+      ELSE
+         hf_fraction = 0.0_dp
+      END IF
       IF (rtbse_env%screening == rtp_bse_screening_bare) THEN
          screening_name = "BARE"
       ELSE
