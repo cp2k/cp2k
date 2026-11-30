@@ -1174,7 +1174,7 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. Without RT_RESTART: refuse to write beside another run's marker, then return
+      !   1. Without RT_RESTART: refuse to write beside another run's marker, warn when not writing, return
       !   2. Refuse COMMON_ITERATION_LEVELS below 2 and an older .info; with neither the marker nor
       !      the trace the run starts fresh
       !   3. Trace header: readable, of this version and spin count
@@ -1184,7 +1184,7 @@ CONTAINS
       !   7. Refuse a changed kernel choice, TDA/ABBA mode or perturbation frame
 
       NULLIFY (dft_control, input)
-      ! 1. Without RT_RESTART: refuse to write beside another run's marker, then return
+      ! 1. Without RT_RESTART: refuse to write beside another run's marker, warn when not writing, return
       CALL get_qs_env(force_env%qs_env, dft_control=dft_control, input=input)
       logger => cp_get_default_logger()
       restart_section => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART")
@@ -1193,18 +1193,22 @@ CONTAINS
       restart_found = .FALSE.
       restart_set = 0
       IF (dft_control%rtp_control%initial_wfn /= use_rt_restart) THEN
+         IF (.NOT. file_exists(info_name) .AND. file_exists(TRIM(info_name)//".tmp")) THEN
+            info_name = TRIM(info_name)//".tmp"
+         END IF
          ! a fresh run rewrites the trace at its first step, which would pair the old set with the new trace
-         IF (cp_printkey_is_on(logger%iter_info, restart_section)) THEN
-            IF (.NOT. file_exists(info_name) .AND. file_exists(TRIM(info_name)//".tmp")) THEN
-               info_name = TRIM(info_name)//".tmp"
-            END IF
-            IF (file_exists(info_name)) THEN
-               CALL cp_abort(__LOCATION__, &
-                             "A restart set of an earlier run exists ("//TRIM(info_name)//"), and this run "// &
-                             "would overwrite it; set DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to "// &
-                             "continue it, choose another GLOBAL%PROJECT or PRINT%RESTART%FILENAME, or remove "// &
-                             "the restart files")
-            END IF
+         IF (file_exists(info_name) .AND. cp_printkey_is_on(logger%iter_info, restart_section)) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "A restart set of an earlier run exists ("//TRIM(info_name)//"), and this run "// &
+                          "would overwrite it; set DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART to "// &
+                          "continue it, choose another GLOBAL%PROJECT or PRINT%RESTART%FILENAME, or remove "// &
+                          "the restart files")
+         ELSE IF (file_exists(info_name)) THEN
+            ! a run that writes nothing leaves the old set, which a later RT_RESTART would continue
+            CALL cp_warn(__LOCATION__, &
+                         "A restart set of an earlier run exists ("//TRIM(info_name)//"); this run writes no "// &
+                         "restart files (PRINT%RESTART is off), so a later RT_RESTART would continue that "// &
+                         "earlier run")
          END IF
          CALL timestop(handle)
          RETURN
