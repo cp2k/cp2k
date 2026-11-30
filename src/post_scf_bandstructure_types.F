@@ -806,6 +806,7 @@ CONTAINS
 !> \param n_marked levels marked, summed over the spins counted
 !> \param n_levels levels counted, summed over the spins counted
 !> \param marked_frontier per spin "HOMO", "LUMO", "HOMO and LUMO", or blank when neither is marked
+!> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE count_gw_level_marks(bs_env, first_mo, last_mo, n_marked, n_levels, marked_frontier)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env

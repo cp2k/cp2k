@@ -2183,7 +2183,10 @@ CONTAINS
                           variants=s2a("ENFORCE_MAX_DT"), &
                           description="For linearized RT-BSE, recompute TIMESTEP and STEPS so the same total "// &
                           "propagation time is covered with the largest timestep that does not exceed the "// &
-                          "estimated RK4 stability limit, or a quarter of that limit without TDA. On a continuation, "// &
+                          "estimated RK4 stability limit, or a quarter of that limit without TDA. The limit is "// &
+                          "estimated from the energy span of the active single-particle levels alone; the "// &
+                          "kernel can raise the largest Liouvillian eigenvalue above it, the Hartree-only "// &
+                          "KERNEL RPA most, which DIAGNOSE_LIOUVILLIAN_EIG prints. On a continuation, "// &
                           "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
                           "RT_RESTART, it keeps the time step stored by the run being continued, rescales "// &
                           "only STEPS to cover the window STEPS*TIMESTEP, and lets TIMESTEP differ from the "// &
@@ -2304,7 +2307,10 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="CUTOFF_RADIUS_W0", &
                           description="RI-RS linearized RT-BSE: real-space truncation radius for the "// &
-                          "grid-basis screened interaction W0. Grid block pairs whose centroids lie "// &
+                          "grid-basis interaction W0 of the exchange kernel, the screened W under KERNEL%SCREENING "// &
+                          "SCREENED and the bare V under BARE or ALPHA, which warns, since the cut is validated "// &
+                          "on the screened W only; without an exchange kernel or with the atomic-orbital RI "// &
+                          "kernel the radius has no effect and warns. Grid block pairs whose centroids lie "// &
                           "further apart are dropped at build, and the per-step SEX grid transient is "// &
                           "built into the same pattern. Affects the BSE kernel only, not the GW "// &
                           "quasiparticle energies and not the Hartree response. Requires a "// &
@@ -2324,6 +2330,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Creates the KERNEL subsection of RTBSE: kernel header, energies and screening
 !> \param section the created KERNEL section
+!> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE create_rtbse_kernel_section(section)
       TYPE(section_type), POINTER                        :: section
@@ -2362,7 +2369,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="ENERGIES", &
                           description="Single-particle energies of the propagation. Unless set, GW for the "// &
-                          "headers BSE and IPA, SCF for RPA and TDHF. The GW energies are the quasiparticle "// &
+                          "headers BSE and IPA, SCF for RPA and TDHF; the default shown is the header BSE's. "// &
+                          "The GW energies are the quasiparticle "// &
                           "energies of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) "// &
                           "from its highest GW flavour.", &
                           usage="ENERGIES SCF", &
@@ -2376,7 +2384,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="SCREENING", &
                           description="Interaction of the exchange kernel. Unless set, SCREENED for the "// &
-                          "header BSE, BARE for TDHF, NONE for RPA and IPA.", &
+                          "header BSE, BARE for TDHF, NONE for RPA and IPA; the default shown is the header "// &
+                          "BSE's.", &
                           usage="SCREENING BARE", &
                           default_i_val=rtp_bse_screening_screened, &
                           enum_c_vals=s2a("SCREENED", "BARE", "ALPHA", "NONE"), &

@@ -653,6 +653,7 @@ CONTAINS
 !> \brief Prints the kernel the linearized RT-BSE runs, with a warning or hint where its input goes
 !>        unused or unvalidated.
 !> \param rtbse_env Entry point - rtbse environment
+!> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE print_kernel_choice(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env

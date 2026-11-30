@@ -244,16 +244,8 @@ CONTAINS
    END SUBROUTINE check_properties_bse
 
 ! **************************************************************************************************
-!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run: any GLOBAL%RUN_TYPE
-!>        other than RT_PROPAGATION; TDA, an open-shell
-!>        (UKS or ROKS) run or a KERNEL section other than its default on the full RT-BSE; on
-!>        the linearized one a run without PROPERTIES%BANDSTRUCTURE%GW, a DFT%EFIELD, a nonzero
-!>        MOTION%MD%STEP_START_VAL, a run without the electric delta kick or with the magnetic
-!>        one, TDA_SHIFT_TO_FIRST_PEAK on an open-shell (UKS or ROKS) run, CUTOFF_RADIUS_W0
-!>        with the RI-RS kernel on a periodic cell, and the static COHSEX of
-!>        PROPERTIES%BANDSTRUCTURE%GW without RI_RS, which keeps no W(omega=0), where the
-!>        screened-exchange kernel reads it under SCREENING SCREENED, an explicit RTBSE_HAMILTONIAN, whose energies
-!>        KERNEL%ENERGIES sets, and the KERNEL inputs that do not run
+!> \brief Refuses, before the SCF, the input combinations RT-BSE cannot run, one class per step of
+!>        the step plan below.
 !> \param input_file the parsed input, for GLOBAL%RUN_TYPE and MOTION%MD
 !> \param force_env_sections the FORCE_EVAL sections
 !> \param iforce_eval the repetition checked
@@ -278,17 +270,14 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. Refuse RT-BSE outside RT_PROPAGATION; full RT-BSE: refuse TDA, an open shell and a KERNEL
-      !      section other than its default
-      !   2. Linearized: refuse a run without GW, an EFIELD section, a nonzero STEP_START_VAL and a kick
-      !      that is not electric
+      !   1. Refuse RT-BSE outside RT_PROPAGATION; full RT-BSE: refuse TDA, an open shell, a non-default KERNEL
+      !   2. Linearized: refuse a run without GW, an EFIELD, a nonzero STEP_START_VAL, a kick not electric
       !   3. Refuse the first-peak shift for an open shell
       !   4. Refuse CUTOFF_RADIUS_W0 with periodic images
       !   5. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
       !   6. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
 
-      ! 1. Refuse RT-BSE outside RT_PROPAGATION; full RT-BSE: refuse TDA, an open shell and a KERNEL
-      !    section other than its default
+      ! 1. Refuse RT-BSE outside RT_PROPAGATION; full RT-BSE: refuse TDA, an open shell, a non-default KERNEL
       CALL section_vals_val_get(input_file, "GLOBAL%RUN_TYPE", i_val=run_type)
       dft_sec => section_vals_get_subs_vals3(force_env_sections, "DFT", i_rep_section=iforce_eval)
       rtp_sec => section_vals_get_subs_vals(dft_sec, "REAL_TIME_PROPAGATION")
@@ -336,7 +325,8 @@ CONTAINS
             CALL cp_abort(__LOCATION__, &
                           "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL other than its default requires "// &
                           "DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION .TRUE.: the full RT-BSE "// &
-                          "takes its energies from RTBSE_HAMILTONIAN and always runs the BSE kernel")
+                          "takes its energies from RTBSE_HAMILTONIAN and with them its exchange, screened on GW "// &
+                          "energies and bare on KS ones")
          END IF
       END IF
       IF (.NOT. linearized) THEN
@@ -344,8 +334,7 @@ CONTAINS
          RETURN
       END IF
 
-      ! 2. Linearized: refuse a run without GW, an EFIELD section, a nonzero STEP_START_VAL and a kick that
-      !    is not electric
+      ! 2. Linearized: refuse a run without GW, an EFIELD, a nonzero STEP_START_VAL, a kick not electric
       ! the sizes, and with a kernel the RI integrals, come from the GW setup, under every KERNEL header;
       ! without it the run fails only after the SCF
       properties_sec => section_vals_get_subs_vals3(force_env_sections, "PROPERTIES", i_rep_section=iforce_eval)

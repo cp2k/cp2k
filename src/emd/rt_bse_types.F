@@ -169,7 +169,7 @@ MODULE rt_bse_types
       LOGICAL                                                   :: kernel_hartree = .TRUE., &
                                                                    kernel_sex = .TRUE.
       ! Interaction of the exchange kernel, from KERNEL%SCREENING on the linearized path, and the
-      ! factor of the bare V under SCREENING ALPHA; the full RT-BSE keeps the screened W.
+      ! factor of the bare V under SCREENING ALPHA; the full RT-BSE takes it from RTBSE_HAMILTONIAN.
       INTEGER                                                   :: screening = rtp_bse_screening_screened
       REAL(KIND=dp)                                             :: alpha_screening = 1.0_dp
       ! RI framework for the linRTBSE Hartree + screened-exchange kernels, set by the KERNEL_RI
@@ -1078,6 +1078,7 @@ CONTAINS
 !> ADMM, the HF potential, repeated HF sections, nonlocal vdW, DFT+U and SIC are not checked.
 !> \param rtbse_env RT-BSE environment, with its active MO window, kernel and qs_env set
 !> \param bs_env Bandstructure environment providing eigenval_HF and eigenval_scf
+!> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE check_hf_consistency(rtbse_env, bs_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -1185,6 +1186,7 @@ CONTAINS
 !> level is assessed, and a line says so.
 !> \param rtbse_env RT-BSE environment, with its energies and active MO window set
 !> \param bs_env bandstructure environment with the GW energies and their marks
+!> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE report_gw_level_marks(rtbse_env, bs_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
