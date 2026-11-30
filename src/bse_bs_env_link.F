@@ -45,8 +45,7 @@ MODULE bse_bs_env_link
                                               cp_fm_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
-                                              cp_logger_type,&
-                                              cp_to_string
+                                              cp_logger_type
    USE dbt_api,                         ONLY: &
         dbt_batched_contract_finalize, dbt_batched_contract_init, dbt_clear, dbt_contract, &
         dbt_create, dbt_destroy, dbt_get_block, dbt_get_stored_coordinates, &
@@ -63,8 +62,8 @@ MODULE bse_bs_env_link
    USE mo_window,                       ONLY: mo_window_type
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: count_gw_level_marks,&
-                                              post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
+                                              report_gw_level_marks
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
@@ -108,10 +107,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'bse_from_bs_env'
 
-      CHARACTER(LEN=13), DIMENSION(2)                    :: marked_frontier
-      INTEGER                                            :: handle, ispin, n_levels, n_marked, &
-                                                            n_mo_real, n_RI, n_spin, n_window, &
-                                                            unit_nr
+      INTEGER                                            :: handle, ispin, n_mo_real, n_RI, n_spin, &
+                                                            n_window, unit_nr
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: homo_full, homo_red, virt_red
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eigenval_dft, eigenval_qp
       TYPE(bse_env_type)                                 :: bse_env
@@ -170,27 +167,10 @@ CONTAINS
          eigenval_dft(:, ispin) = bs_env%eigenval_scf_Gamma(window%first_mo:window%last_mo, ispin)
          homo_full(ispin) = bs_env%n_occ(ispin)
       END DO
-      ! the Nevanlinna marks of the window's GW levels, reported as report_gw_level_marks reports them for
-      ! the RT-BSE, which differs in tag, window word and consumer only; USE_KS_ENERGIES solves on the DFT
-      ! energies, where the GW levels do not enter
+      ! USE_KS_ENERGIES solves on the DFT energies, where the GW levels do not enter
       IF (.NOT. bse_env%use_ks_energies) THEN
-         IF (bs_env%gw_marks_assessed) THEN
-            CALL count_gw_level_marks(bs_env, window%first_mo, window%last_mo, n_marked, n_levels, marked_frontier)
-            IF (unit_nr > 0) WRITE (unit_nr, '(T2,A4,T7,A,T61,2I10)') 'BSE|', &
-               'GW levels of the active window (marked * or m, total)', n_marked, n_levels
-            DO ispin = 1, n_spin
-               IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
-               CALL cp_warn(__LOCATION__, &
-                            "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
-                            " of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution "// &
-                            "(* or m in its table). PROPERTIES%BSE builds on these energies, so its lowest "// &
-                            "excitations are uncertain as well: check the convergence of the GW, for example in "// &
-                            "PROPERTIES%BANDSTRUCTURE%GW%NUM_TIME_FREQ_POINTS, before relying on them")
-            END DO
-         ELSE IF (unit_nr > 0) THEN
-            WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
-               'GW marks * and m need ANALYTIC_CONTINUATION NEVANLINNA: not assessed'
-         END IF
+         CALL report_gw_level_marks(bs_env, window%first_mo, window%last_mo, "BSE|", "active window", &
+                                    "PROPERTIES%BSE", unit_nr)
       END IF
       CALL cp_fm_release(fm_M_inv_V_sqrt)
       CALL neighbor_list_3c_destroy(bs_env%nl_3c)

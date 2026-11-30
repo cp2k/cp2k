@@ -21,6 +21,7 @@ MODULE post_scf_bandstructure_types
                                                 cp_fm_struct_type
    USE cp_fm_types,                       ONLY: cp_fm_release,&
                                                 cp_fm_type
+   USE cp_log_handling,                   ONLY: cp_to_string
    USE dbt_api,                           ONLY: dbt_destroy,&
                                                 dbt_type
    USE gw_auto_ri_types,                  ONLY: auto_ri_release,&
@@ -58,7 +59,7 @@ MODULE post_scf_bandstructure_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_types'
 
    PUBLIC :: post_scf_bandstructure_type, band_edges_type, bs_env_release, store_3c_release, &
-             store_3c_type, count_gw_level_marks
+             store_3c_type, report_gw_level_marks
 
    ! valence band maximum (VBM), conduction band minimum (CBM), direct band gap (DBG),
    ! indirect band gap (IDBG)
@@ -794,28 +795,40 @@ CONTAINS
    END SUBROUTINE t_destroy_2d
 
 ! **************************************************************************************************
-!> \brief Counts the GW levels first_mo..last_mo at the first k-point that carry a Nevanlinna mark,
-!>        and names per spin the quasiparticle frontier levels that carry one.
+!> \brief Reports the Nevanlinna marks of the GW levels first_mo..last_mo at the first k-point for
+!>        the BSE that builds on them, and warns when the quasiparticle HOMO or LUMO of a spin is marked.
 !>
-!> A level is marked when gw_unreliable (*) or gw_multi_solution (m) is set. The frontier is taken by
-!> quasiparticle energy, as the RT-BSE takes the gap: the occupied level of largest and the virtual
-!> level of smallest eigenval_GW. A spin without occupied or virtual levels is skipped.
-!> \param bs_env bandstructure environment, its marks assessed (gw_marks_assessed)
+!> A level is marked when gw_unreliable (*) or gw_multi_solution (m) is set, as the GW table of
+!> PROPERTIES%BANDSTRUCTURE%GW prints it. The frontier is taken by quasiparticle energy, as the RT-BSE
+!> takes the gap: the occupied level of largest and the virtual level of smallest eigenval_GW. A spin
+!> without occupied or virtual levels is skipped. Without Nevanlinna continuation no level is
+!> assessed, and a line says so.
+!> \param bs_env bandstructure environment with the GW energies and their marks
 !> \param first_mo first level counted, absolute
 !> \param last_mo last level counted, absolute
-!> \param n_marked levels marked, summed over the spins counted
-!> \param n_levels levels counted, summed over the spins counted
-!> \param marked_frontier per spin "HOMO", "LUMO", "HOMO and LUMO", or blank when neither is marked
+!> \param tag output tag, "BSE|" or "RTBSE|"
+!> \param window_name name of first_mo..last_mo in the output line, "active window" or "active MOs"
+!> \param consumer input section of the BSE that builds on the GW energies, named in the warning
+!> \param unit_nr output unit, positive on the I/O rank
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE count_gw_level_marks(bs_env, first_mo, last_mo, n_marked, n_levels, marked_frontier)
+   SUBROUTINE report_gw_level_marks(bs_env, first_mo, last_mo, tag, window_name, consumer, unit_nr)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: first_mo, last_mo
-      INTEGER, INTENT(OUT)                               :: n_marked, n_levels
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(OUT)        :: marked_frontier
+      CHARACTER(LEN=*), INTENT(IN)                       :: tag, window_name, consumer
+      INTEGER, INTENT(IN)                                :: unit_nr
 
-      INTEGER                                            :: homo, ispin, lumo, n_occ
+      CHARACTER(LEN=13), DIMENSION(2)                    :: marked_frontier
+      INTEGER                                            :: homo, ispin, lumo, n_levels, n_marked, &
+                                                            n_occ
       LOGICAL                                            :: homo_marked, lumo_marked
+
+      ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
+      IF (.NOT. bs_env%gw_marks_assessed) THEN
+         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A)') &
+            tag//' GW marks * and m need ANALYTIC_CONTINUATION NEVANLINNA: not assessed'
+         RETURN
+      END IF
 
       n_marked = 0
       n_levels = 0
@@ -839,6 +852,18 @@ CONTAINS
          END IF
       END DO
 
-   END SUBROUTINE count_gw_level_marks
+      IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T61,2I10)') &
+         tag//' GW levels of the '//window_name//' (marked * or m, total)', n_marked, n_levels
+      DO ispin = 1, bs_env%n_spin
+         IF (LEN_TRIM(marked_frontier(ispin)) == 0) CYCLE
+         CALL cp_warn(__LOCATION__, &
+                      "PROPERTIES%BANDSTRUCTURE%GW marks the quasiparticle "//TRIM(marked_frontier(ispin))// &
+                      " of spin "//TRIM(ADJUSTL(cp_to_string(ispin)))//" as not reliable or multi-solution "// &
+                      "(* or m in its table). "//consumer//" builds on these energies, so its lowest "// &
+                      "excitations are uncertain as well: check the convergence of the GW, for example in "// &
+                      "PROPERTIES%BANDSTRUCTURE%GW%NUM_TIME_FREQ_POINTS, before relying on them")
+      END DO
+
+   END SUBROUTINE report_gw_level_marks
 
 END MODULE post_scf_bandstructure_types
