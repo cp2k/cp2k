@@ -2230,8 +2230,9 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Bridge the restart density from the previous run's active-MO gauge into this run's:
 !>        overlap-metric basis change  U_mn = sum_µν C2_µm S_µν C1_νn   (mo_active × mo_active),
-!>        then the response only,  ρ_mn ← P_mn + sum_pq U_mp (ρ - P)_pq U_nq   (ρ ← P + U (ρ - P) U^T,
-!>        P_mn = f_m δ_mn the ground state of either run in its own basis, U real orthogonal up to FP).
+!>        then the response only,  ρ_mn ← ρ^0_mn + sum_pq U_mp (ρ - ρ^0)_pq U_nq   (ρ ← ρ^0 + U (ρ - ρ^0) U^T,
+!>        ρ^0_mn = f_m δ_mn with f_m = 1 on active occupied and 0 on virtual MOs, the ground state of either
+!>        run in its own basis; U real orthogonal up to FP).
 !>        Exact under per-MO sign flips and degenerate-subspace rotations of the SCF solution.
 !>        Diagnostics per spin: max|U−1| (total gauge correction), sign-flip count, max off-diag
 !>        (degenerate rotation), max|U^T U−1| (representability loss; warn ≥1e-10, abort ≥1e-3),
@@ -2259,6 +2260,13 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
+      ! Steps:
+      !   1. Read the previous run's active MOs C1
+      !   2. Form the basis change U = C2^T S C1 per spin
+      !   3. Diagnose U: print its deviations, warn or abort
+      !   4. Bridge only the response ρ - ρ^0 into this run's gauge
+
+      ! 1. Read the previous run's active MOs C1
       NULLIFY (C_old)
       ALLOCATE (C_old(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
@@ -2270,6 +2278,7 @@ CONTAINS
       ALLOCATE (u_diag(rtbse_env%mo_active))
 
       DO i = 1, rtbse_env%n_spin
+         ! 2. Form the basis change U = C2^T S C1 per spin
          ! S C1 : [S C1]_µn = sum_ν S_µν C1_νn
          CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%mo_active, rtbse_env%n_ao, &
                             1.0_dp, rtbse_env%S_fm, C_old(i), 0.0_dp, SC_old)
@@ -2277,7 +2286,8 @@ CONTAINS
          CALL parallel_gemm("T", "N", rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%n_ao, &
                             1.0_dp, rtbse_env%C_active(i), SC_old, 0.0_dp, rtbse_env%real_workspace_mo(1))
 
-         ! Diagnostics on U (local blocks + global MAX reduction; diagonal is gathered globally)
+         ! 3. Diagnose U: print its deviations, warn or abort
+         ! local blocks + global MAX reduction; the diagonal is gathered globally
          CALL cp_fm_get_diag(rtbse_env%real_workspace_mo(1), u_diag)
          n_flip = COUNT(u_diag < 0.0_dp)
          CALL cp_fm_get_info(rtbse_env%real_workspace_mo(1), nrow_local=nrow_local, ncol_local=ncol_local, &
@@ -2346,20 +2356,21 @@ CONTAINS
                          "Restart basis bridge: occupied/virtual mixing above 1e-6 - occupation structure changed.")
          END IF
 
-         ! P_mn = f_m δ_mn, the ground state of either run in its own MO basis, into rho_new (unused until the
-         ! first RK4 step); only the response ρ - P crosses, since U P U^T - P would propagate as a coherence
-         CALL cp_cfm_set_all(rtbse_env%rho_new(i), c_zero, c_one)
-         CALL scale_mo_blocks(rtbse_env, rtbse_env%rho_new(i), i, f_oo=c_one, f_ov=c_zero, f_vo=c_zero, f_vv=c_zero)
-         CALL cp_cfm_scale_and_add(c_one, rtbse_env%rho(i), -c_one, rtbse_env%rho_new(i))
-         ! ρ - P ← U (ρ - P) U^T : lift U to complex, [U(ρ-P)]_mn = sum_p U_mp (ρ-P)_pn, then
-         ! (ρ-P)_mn = sum_q [U(ρ-P)]_mq U_nq
+         ! 4. Bridge only the response ρ - ρ^0 into this run's gauge
+         ! ρ^0_mn = f_m δ_mn into the scratch rho_workspace(3); U ρ^0 U^T - ρ^0 would propagate as a coherence
+         CALL cp_cfm_set_all(rtbse_env%rho_workspace(3), c_zero, c_one)
+         CALL scale_mo_blocks(rtbse_env, rtbse_env%rho_workspace(3), i, &
+                              f_oo=c_one, f_ov=c_zero, f_vo=c_zero, f_vv=c_zero)
+         CALL cp_cfm_scale_and_add(c_one, rtbse_env%rho(i), -c_one, rtbse_env%rho_workspace(3))
+         ! ρ - ρ^0 ← U (ρ - ρ^0) U^T : lift U to complex, [U(ρ-ρ^0)]_mn = sum_p U_mp (ρ-ρ^0)_pn, then
+         ! (ρ-ρ^0)_mn = sum_q [U(ρ-ρ^0)]_mq U_nq
          CALL cp_fm_to_cfm(msourcer=rtbse_env%real_workspace_mo(1), mtarget=rtbse_env%rho_workspace(1))
          CALL cp_cfm_gemm('N', 'N', rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%mo_active, &
                           c_one, rtbse_env%rho_workspace(1), rtbse_env%rho(i), c_zero, rtbse_env%rho_workspace(2))
          CALL cp_cfm_gemm('N', 'C', rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%mo_active, &
                           c_one, rtbse_env%rho_workspace(2), rtbse_env%rho_workspace(1), c_zero, rtbse_env%rho(i))
-         ! ρ ← P + U (ρ - P) U^T
-         CALL cp_cfm_scale_and_add(c_one, rtbse_env%rho(i), c_one, rtbse_env%rho_new(i))
+         ! ρ ← ρ^0 + U (ρ - ρ^0) U^T
+         CALL cp_cfm_scale_and_add(c_one, rtbse_env%rho(i), c_one, rtbse_env%rho_workspace(3))
       END DO
 
       DEALLOCATE (u_diag)
