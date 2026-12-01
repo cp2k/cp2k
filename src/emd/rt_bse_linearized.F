@@ -740,8 +740,10 @@ CONTAINS
                kernel_text = "no kernel"
             ELSE IF (.NOT. rtbse_env%kernel_exchange) THEN
                kernel_text = "Hartree only"
+            ELSE IF (.NOT. rtbse_env%kernel_hartree) THEN
+               kernel_text = TRIM(exchange)//" only"
             ELSE
-               kernel_text = exchange
+               kernel_text = "Hartree and "//TRIM(exchange)
             END IF
             kernel_text = TRIM(kernel_text)//" on "//TRIM(energies_name)//" energies"
             ! one line where it fits 80 columns, else the departure and what runs on two
