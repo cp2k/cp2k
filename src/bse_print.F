@@ -213,7 +213,7 @@ CONTAINS
             WRITE (unit_nr, '(T2,A4,T7,A,T30,A)') 'BSE|', 'W_... = v_...:', 'Direct interaction without screening'
          ELSE IF (bse_env%screening_method == bse_screening_alpha) THEN
             WRITE (unit_nr, '(T2,A4,T7,A,T31,A,F5.2)') 'BSE|', 'W_... = γ v_...:', &
-               'Direct interaction with artificial screening γ=', bse_env%screening_factor
+               'Direct interaction, artificial screening γ=', bse_env%screening_factor
          END IF
          WRITE (unit_nr, '(T2,A4)') 'BSE|'
          WRITE (unit_nr, '(T2,A4)') 'BSE|'

@@ -480,9 +480,9 @@ CONTAINS
       ! Print some information about the NTOs
       IF (unit_nr > 0) THEN
          WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
-            'The Natural Transition Orbital (NTO) pairs φ_I(r_e) and χ_I(r_h) for a fixed'
+            'The Natural Transition Orbital (NTO) pairs φ_I(r_e) and χ_I(r_h) for a'
          WRITE (unit_nr, '(T2,A4,T7,A)') 'BSE|', &
-            'excitation index n are obtained by singular value decomposition of T'
+            'fixed excitation index n are obtained by singular value decomposition of T'
          WRITE (unit_nr, '(T2,A4)') 'BSE|'
          WRITE (unit_nr, '(T2,A4,T15,A)') 'BSE|', &
             '        = (0   X)'
