@@ -1708,8 +1708,9 @@ CONTAINS
                                         "linearized RT-BSE (LINEARIZED_BSE_PROPAGATION in "// &
                                         "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) "// &
                                         "continues from the step its restart files store, checked before the SCF; "// &
-                                        "without any restart file it warns and starts from the SCF. It aborts on an "// &
-                                        "incomplete or unreadable set, or on one written with another "// &
+                                        "without any restart file it warns and starts from the SCF. It aborts on a "// &
+                                        "set that does not fit the run, such as an incomplete or unreadable set or "// &
+                                        "one written with another "// &
                                         "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL), "// &
                                         "TDA setting, delta kick, number of spins or, without "// &
                                        "[AUTO_TIMESTEP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.AUTO_TIMESTEP), "// &
