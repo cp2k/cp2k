@@ -802,7 +802,7 @@ CONTAINS
 !> PROPERTIES%BANDSTRUCTURE%GW prints it. The frontier is taken by quasiparticle energy, as the RT-BSE
 !> takes the gap: the occupied level of largest and the virtual level of smallest eigenval_GW. A spin
 !> without occupied or virtual levels is skipped. Without Nevanlinna continuation no level is
-!> assessed, and a line says so.
+!> assessed, and a line says so; a Pade continuation and the static COHSEX set no marks.
 !> \param bs_env bandstructure environment with the GW energies and their marks
 !> \param first_mo first level counted, absolute
 !> \param last_mo last level counted, absolute
@@ -832,7 +832,7 @@ CONTAINS
       ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
       IF (.NOT. bs_env%gw_marks_assessed) THEN
          IF (unit_nr > 0) WRITE (unit_nr, '(T2,A)') &
-            tag//' GW marks * and m need ANALYTIC_CONTINUATION NEVANLINNA: not assessed'
+            tag//' GW marks * and m not assessed: only a Nevanlinna continuation sets them'
          RETURN
       END IF
 
