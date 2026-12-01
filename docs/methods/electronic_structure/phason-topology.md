@@ -127,11 +127,9 @@ parsing can still be expensive for large occupied spaces. Use one process, not `
 auxiliary program does not distribute its file traversal over MPI ranks. No persistent link cache is
 trusted or reused.
 
-The registered native unit tests cover moving normalized Gaussians, adjoint and seam-gauge checks,
-singular/underresolved links, C1 determinant phases, C2 gauge covariance and refinement of the
-rank-two 4D Dirac model with exact C2=-1. The existing Wilson/C1/Z2 tests remain unchanged. Material
-predictions require system-specific basis, SCF, mesh and size convergence in addition to these
-tests.
+`topology_unittest` checks the analytic overlap of moving normalized Gaussians, the adjoint
+relation, and C1/C2 contributions from small analytic plaquettes. Material predictions require
+system-specific basis, SCF, mesh and size convergence.
 
 Method references: [Fukui, Hatsugai and Suzuki (2005)](https://doi.org/10.1143/JPSJ.74.1674),
 [Mochol-Grzelak et al. (2018)](https://arxiv.org/abs/1803.07003), and

@@ -1683,14 +1683,11 @@ set(CP2K_PROGS_F
     fft/fft_api_unittest.F
     kpoint_smearing_unittest.F
     motion/cell_opt_utils_unittest.F
-    topology/topology_wilson_unittest.F
+    topology/topology_unittest.F
     kubo_unittest.F
     spectral_localizer_unittest.F
     quadratic_pseudospectrum_unittest.F
     pw/pw_unittest.F
-    topology/topology_symmetry_unittest.F
-    topology/topology_curvature_unittest.F
-    topology/topology_snapshot_unittest.F
     topology/topology_phasons.F
     kpsym_unittest.F
     qs_ot_minimizer_unittest.F
