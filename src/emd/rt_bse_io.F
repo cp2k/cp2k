@@ -819,7 +819,7 @@ CONTAINS
       ! a run's first write follows no write and carries the C files and the whole trace once, which
       ! EACH cannot move, so only the later writes are weighed
       IF (.NOT. first_write .AND. .NOT. rtbse_env%restart_io_warned .AND. &
-          restart_write_is_slow(t_write, t_prop)) THEN
+          t_write > restart_slow_floor .AND. t_write > restart_slow_share*t_prop) THEN
          CALL cp_warn(__LOCATION__, &
                       "Writing the linearized RT-BSE restart files took "// &
                       TRIM(ADJUSTL(cp_to_string(t_write, '(F12.2)')))//" s, against "// &
@@ -831,20 +831,6 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE output_restart_linearized
-! **************************************************************************************************
-!> \brief Whether a restart write is slow enough to warn: longer than restart_slow_floor and than
-!>        restart_slow_share of the propagation since the previous write
-!> \param t_write wall time of the restart write [s]
-!> \param t_prop wall time of the propagation since the previous write [s]
-!> \return true when the write exceeds both bounds
-!> \author Maximilian Graml
-! **************************************************************************************************
-   PURE FUNCTION restart_write_is_slow(t_write, t_prop) RESULT(slow)
-      REAL(KIND=dp), INTENT(IN)                          :: t_write, t_prop
-      LOGICAL                                            :: slow
-
-      slow = t_write > restart_slow_floor .AND. t_write > restart_slow_share*t_prop
-   END FUNCTION restart_write_is_slow
 ! **************************************************************************************************
 !> \brief Appends the current observable-trace record to RESTART.trace. Records are keyed by the
 !>        observable slot n_slot = sim_step - sim_start_orig + 1 - the SAME index output_moments/
