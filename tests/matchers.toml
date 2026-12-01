@@ -1120,6 +1120,12 @@ class   = 'GenericMatcher'
 pattern = 'G0W0 indirect band gap'
 col     = 6
 
+# evGW0 bandgap of solid, of the last evGW0 cycle
+[E_evGW0_direct_gap]
+class   = 'GenericMatcher'
+pattern = 'evGW0 direct band gap'
+col     = 6
+
 # DFT + perturbative SOC bandgap of solid
 [E_SCF_SOC_gap]
 class   = 'GenericMatcher'

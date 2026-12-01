@@ -42,15 +42,15 @@ MODULE gw_tensor_large_cell_Gamma
                                               dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_dbcsr,&
                                               cp_fm_to_dbt
-   USE gw_compute_V_and_W,              ONLY: fm_read,&
-                                              fm_write,&
-                                              get_W_MIC
-   USE gw_nevanlinna,                   ONLY: gw_qp_summary_type
    USE gw_utils,                        ONLY: G_occ_vir,&
                                               analyt_conti_and_print,&
                                               de_init_bs_env
+   USE gw_utils_compute_V_and_W,        ONLY: fm_read,&
+                                              fm_write,&
+                                              get_W_MIC
    USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
                                               fm_contract_ABA
+   USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE hfx_types,                       ONLY: alloc_containers
    USE input_constants,                 ONLY: G0W0
    USE kinds,                           ONLY: default_path_length,&

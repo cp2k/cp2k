@@ -10,7 +10,6 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_small_cell_full_kp
-   USE gw_nevanlinna,                   ONLY: gw_qp_summary_type
    USE gw_ri_rs_small_cell_full_kp_q0_corr,ONLY: gamma_point_correction
    USE gw_ri_rs_small_cell_full_kp_types,ONLY: gwkp_type
    USE gw_ri_rs_small_cell_full_kp_utils,ONLY: compute_Sigma_x,&
@@ -21,6 +20,7 @@ MODULE gw_ri_rs_small_cell_full_kp
                                               release_gw_work
    USE gw_utils,                        ONLY: analyt_conti_and_print,&
                                               de_init_bs_env
+   USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
    USE input_constants,                 ONLY: evGW0
    USE kinds,                           ONLY: dp
    USE physcon,                         ONLY: evolt

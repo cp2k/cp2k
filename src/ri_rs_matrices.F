@@ -11,13 +11,15 @@
 MODULE ri_rs_matrices
    USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
                                               gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, &
-        dbcsr_distribution_release, dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_data_size, &
-        dbcsr_get_info, dbcsr_get_occupation, dbcsr_iterator_blocks_left, &
-        dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
-        dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_set, dbcsr_type, &
-        dbcsr_type_no_symmetry
+        dbcsr_add, dbcsr_complete_redistribute, dbcsr_copy, dbcsr_create, dbcsr_distribution_get, &
+        dbcsr_distribution_new, dbcsr_distribution_release, dbcsr_distribution_type, &
+        dbcsr_finalize, dbcsr_get_data_size, dbcsr_get_info, dbcsr_get_occupation, &
+        dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_start, &
+        dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, &
+        dbcsr_release, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr,&
                                               max_elements_per_block
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -35,6 +37,7 @@ MODULE ri_rs_matrices
    USE message_passing,                 ONLY: mp_mem_avail_per_rank_GB,&
                                               mp_para_env_type
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
+   USE physcon,                         ONLY: angstrom
    USE qs_environment_types,            ONLY: qs_environment_type
    USE ri_rs_types,                     ONLY: ri_rs_env
    USE ri_rs_utils,                     ONLY: evaluate_ao_basis_on_points
@@ -47,16 +50,89 @@ MODULE ri_rs_matrices
              print_matrix_occupation, &
              contract_grid_panels, mask_grid_blocks_near_panel, &
              panel_template_elems, panel_mem_estimate_GB, resolve_grid_panels, &
-             build_ri_rs_bare_aux_interaction
+             build_ri_rs_bare_aux_interaction, place_blocks_on_owners
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_matrices'
 
 CONTAINS
 
 ! **************************************************************************************************
+!> \brief Whether the grid-pair cutoff uses minimum-image distances (pair_dist2): true for an
+!>        associated cell with a periodic direction, otherwise the Euclidean distance is used.
+!> \param cell simulation cell (optional; absent or unassociated means non-periodic)
+!> \return .TRUE. if the minimum-image pair rule applies
+! **************************************************************************************************
+   FUNCTION pair_cutoff_periodic(cell) RESULT(periodic)
+      TYPE(cell_type), OPTIONAL, POINTER                 :: cell
+      LOGICAL                                            :: periodic
+
+      periodic = PRESENT(cell)
+      IF (periodic) periodic = ASSOCIATED(cell)
+      IF (periodic) periodic = ANY(cell%perd == 1)
+
+   END FUNCTION pair_cutoff_periodic
+
+! **************************************************************************************************
+!> \brief Lattice vectors h t_i, t_i ∈ {−1,0,1}^d over the d periodic directions, of the 3^d
+!>        neighbouring images for the minimum-image pair distance (the first one is t = 0).
+!> \param cell simulation cell
+!> \param images h t_i, columns 1 .. n_img of a (3, 27) array
+!> \param n_img number of image vectors, 3^d
+! **************************************************************************************************
+   SUBROUTINE pair_images(cell, images, n_img)
+      TYPE(cell_type), POINTER                           :: cell
+      REAL(KIND=dp), DIMENSION(3, 27), INTENT(OUT)       :: images
+      INTEGER, INTENT(OUT)                               :: n_img
+
+      INTEGER                                            :: t1, t2, t3
+
+      images(:, 1) = 0.0_dp
+      n_img = 1
+      DO t1 = -cell%perd(1), cell%perd(1)
+         DO t2 = -cell%perd(2), cell%perd(2)
+            DO t3 = -cell%perd(3), cell%perd(3)
+               IF (t1 == 0 .AND. t2 == 0 .AND. t3 == 0) CYCLE
+               n_img = n_img + 1
+               images(:, n_img) = REAL(t1, dp)*cell%hmat(:, 1) + REAL(t2, dp)*cell%hmat(:, 2) + &
+                                  REAL(t3, dp)*cell%hmat(:, 3)
+            END DO
+         END DO
+      END DO
+
+   END SUBROUTINE pair_images
+
+! **************************************************************************************************
+!> \brief Squared minimum-image distance d²_mic(a, b) = min_t |pbc(a − b) + h t|², t ∈ {−1,0,1}^d;
+!>        the image search catches skewed cells, where pbc(a − b) is not always the shortest.
+!> \param cell simulation cell
+!> \param images h t from pair_images
+!> \param n_img number of image vectors from pair_images
+!> \param a first point, Cartesian (bohr)
+!> \param b second point, Cartesian (bohr)
+!> \return d²_mic(a, b) (bohr²)
+! **************************************************************************************************
+   FUNCTION pair_dist2(cell, images, n_img, a, b) RESULT(d2)
+      TYPE(cell_type), POINTER                           :: cell
+      REAL(KIND=dp), DIMENSION(3, 27), INTENT(IN)        :: images
+      INTEGER, INTENT(IN)                                :: n_img
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a, b
+      REAL(KIND=dp)                                      :: d2
+
+      INTEGER                                            :: i_img
+      REAL(KIND=dp), DIMENSION(3)                        :: w
+
+      w = pbc(a - b, cell)
+      d2 = SUM(w**2)
+      DO i_img = 2, n_img
+         d2 = MIN(d2, SUM((w + images(:, i_img))**2))
+      END DO
+
+   END FUNCTION pair_dist2
+
+! **************************************************************************************************
 !> \brief Builds the grid-by-AO collocation matrix with bounded dense evaluation panels.
-!>        The molecular path uses atom-aligned row blocks and minimum-image AO values.
-!>        The Gamma path uses uniform row blocks and sums neighbouring periodic images.
+!>          mat_phi_mu_l(l, µ) = ϕ_µ(r_l)        (molecular, minimum-image AO values)
+!>          mat_phi_mu_l(l, µ) = Φ_µ(r_l) = Σ_R ϕ_µ(r_l − A_µ − R)   (Γ path, neighbouring images)
 !> \param ri_rs grid, borrowed geometry references and output collocation matrix
 !> \param basis_set_AO AO basis sets, one per atomic kind
 !> \param matrix_template template for the process grid and AO column block sizes
@@ -68,10 +144,12 @@ CONTAINS
 !> \param cutoff_radius_w0 W0 truncation radius of the linearized RT-BSE (bohr), read from
 !>        DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0; a positive value builds the grid-block
 !>        centroids when periodic_images is false
+!> \param periodic_pair_cutoff with periodic_images: atom-aligned row blocks and minimum-image
+!>        block centres for the grid-pair cutoff CUTOFF_RADIUS_RL_W
 ! **************************************************************************************************
    SUBROUTINE atomic_basis_at_grid_point(ri_rs, basis_set_AO, matrix_template, &
                                          para_env, eps_filter, msg_elem_limit, unit_nr, periodic_images, &
-                                         cutoff_radius_w0)
+                                         cutoff_radius_w0, periodic_pair_cutoff)
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(gto_basis_set_p_type), INTENT(IN)             :: basis_set_AO(:)
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_template
@@ -81,18 +159,22 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN)                                :: periodic_images
       REAL(KIND=dp), INTENT(IN)                          :: cutoff_radius_w0
+      LOGICAL, INTENT(IN), OPTIONAL                      :: periodic_pair_cutoff
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'atomic_basis_at_grid_point'
       INTEGER, PARAMETER                                 :: grid_panel_size = 4096
 
-      INTEGER :: blocks_per_panel, bs_eff, c_size, first_block, handle, i, i_blk, ia, iatom, &
-         ikind, last_block, n_grid, natom, npcol, nprow, num_grid_chunks, panel_size, panel_start, &
-         r_end, r_start, remaining, row_first, row_last, run, safe_max
-      INTEGER, ALLOCATABLE                               :: blk_row_start(:)
+      INTEGER :: bs_eff, c_size, handle, i, i_blk, ia, iatom, ib, ikind, my_pcol, my_prow, &
+         n_batch, n_grid, n_img, natom, npcol, nprow, num_grid_chunks, panel_size, r_end, r_start, &
+         remaining, row_first, row_last, run, safe_max
+      INTEGER, ALLOCATABLE                               :: batch_blk(:), blk_atom(:), &
+                                                            blk_row_start(:)
       INTEGER, CONTIGUOUS, POINTER                       :: c_blk_sizes(:), col_dist(:), &
                                                             r_blk_sizes(:), row_dist(:)
-      REAL(KIND=dp)                                      :: cutoff_squared
-      REAL(KIND=dp), ALLOCATABLE                         :: atom_col_buffer(:, :)
+      LOGICAL                                            :: atom_blocks, mic_centres
+      REAL(KIND=dp)                                      :: cutoff_squared, d2_max
+      REAL(KIND=dp), ALLOCATABLE                         :: atom_col_buffer(:, :), batch_points(:, :)
+      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
       TYPE(dbcsr_distribution_type)                      :: dist, template_dist
       TYPE(gto_basis_set_type), POINTER                  :: ao_basis
 
@@ -107,12 +189,42 @@ CONTAINS
       CPASSERT(n_grid == ri_rs%n_grid_points)
       CALL dbcsr_distribution_get(template_dist, nprows=nprow, npcols=npcol)
 
+      ! Periodic grid-pair cutoff: blocks must belong to one atom so that their centres are defined
+      ! relative to it (mic_centres below); otherwise the periodic rows are blocked uniformly.
+      mic_centres = .FALSE.
+      IF (periodic_images .AND. PRESENT(periodic_pair_cutoff)) mic_centres = periodic_pair_cutoff
+      ! The cutoff is not applied (uniform blocking, no centres) when it keeps every atom pair,
+      !   max_{A,B} d_mic(R_A, R_B) ≤ r_c .
+      IF (mic_centres) THEN
+         CALL pair_images(ri_rs%cell, images, n_img)
+         d2_max = 0.0_dp
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(natom, ri_rs, images, n_img) PRIVATE(ia, iatom) &
+         !$OMP REDUCTION(MAX:d2_max) SCHEDULE(DYNAMIC, 16)
+         DO ia = 1, natom
+            DO iatom = ia + 1, natom
+               d2_max = MAX(d2_max, pair_dist2(ri_rs%cell, images, n_img, ri_rs%particle_set(ia)%r, &
+                                               ri_rs%particle_set(iatom)%r))
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
+         IF (SQRT(d2_max) <= ri_rs%cutoff_radius_v_w) THEN
+            mic_centres = .FALSE.
+            IF (unit_nr > 0) THEN
+               WRITE (unit_nr, '(T2,A,T72,F10.2)') &
+                  'Largest minimum-image atom distance of the cell (Å)', SQRT(d2_max)*angstrom
+               WRITE (unit_nr, '(T2,A)') 'CUTOFF_RADIUS_RL_W keeps every atom pair of this cell '// &
+                  'and is not applied.'
+            END IF
+         END IF
+      END IF
+      atom_blocks = (.NOT. periodic_images) .OR. mic_centres
+
       bs_eff = max_elements_per_block
       IF (.NOT. periodic_images) THEN
          safe_max = INT(msg_elem_limit*MAX(MIN(nprow, npcol), 1)/n_grid/2)
          bs_eff = MAX(1, MIN(bs_eff, MAX(1, safe_max)))
       END IF
-      IF (periodic_images) THEN
+      IF (.NOT. atom_blocks) THEN
          num_grid_chunks = n_grid/bs_eff
          IF (MOD(n_grid, bs_eff) /= 0) num_grid_chunks = num_grid_chunks + 1
       ELSE
@@ -122,11 +234,11 @@ CONTAINS
             IF (run > 0) num_grid_chunks = num_grid_chunks + (run + bs_eff - 1)/bs_eff
          END DO
       END IF
-      ALLOCATE (r_blk_sizes(num_grid_chunks), blk_row_start(num_grid_chunks))
+      ALLOCATE (r_blk_sizes(num_grid_chunks), blk_row_start(num_grid_chunks), blk_atom(num_grid_chunks))
       i_blk = 0
       r_start = 1
-      DO ia = 1, MERGE(1, natom, periodic_images)
-         IF (periodic_images) THEN
+      DO ia = 1, MERGE(natom, 1, atom_blocks)
+         IF (.NOT. atom_blocks) THEN
             remaining = n_grid
          ELSE
             remaining = ri_rs%grid_atom_boundaries(ia + 1) - ri_rs%grid_atom_boundaries(ia)
@@ -135,6 +247,9 @@ CONTAINS
             i_blk = i_blk + 1
             r_blk_sizes(i_blk) = MIN(bs_eff, remaining)
             blk_row_start(i_blk) = r_start
+            ! the atom of layout position ia (the grid rows follow the spatial atom order)
+            blk_atom(i_blk) = ia
+            IF (atom_blocks .AND. periodic_images) blk_atom(i_blk) = ri_rs%grid_atom_order(ia)
             r_start = r_start + r_blk_sizes(i_blk)
             remaining = remaining - r_blk_sizes(i_blk)
          END DO
@@ -157,6 +272,18 @@ CONTAINS
                END DO
             END DO
          END IF
+      ELSE IF (mic_centres) THEN
+         ! Periodic cutoff as an atom-pair rule: every block of atom A has the centre c_b = R_A,
+         ! so grid points of atoms A and B are paired iff d_mic(R_A, R_B) ≤ r_c.
+         IF (ALLOCATED(ri_rs%chunk_centroids)) DEALLOCATE (ri_rs%chunk_centroids)
+         ALLOCATE (ri_rs%chunk_centroids(3, num_grid_chunks))
+         DO i_blk = 1, num_grid_chunks
+            ri_rs%chunk_centroids(:, i_blk) = ri_rs%particle_set(blk_atom(i_blk))%r
+         END DO
+         IF (unit_nr > 0) THEN
+            WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS grid row-blocks (atom-aligned, pair cutoff)', &
+               num_grid_chunks
+         END IF
       END IF
 
       ALLOCATE (row_dist(num_grid_chunks), col_dist(natom))
@@ -170,38 +297,52 @@ CONTAINS
       CALL dbcsr_create(ri_rs%mat_phi_mu_l, name='phi_val_sparse', dist=dist, &
                         matrix_type=dbcsr_type_no_symmetry, row_blk_size=r_blk_sizes, col_blk_size=c_blk_sizes)
 
-      blocks_per_panel = MAX(1, grid_panel_size/MAXVAL(r_blk_sizes))
-      DO iatom = para_env%mepos + 1, natom, para_env%num_pe
+      ! ϕ_μ(r_l) is evaluated on the rank that owns the block, so no redistribution is needed;
+      ! the owned row blocks of one atom are batched into up to grid_panel_size points.
+      CALL dbcsr_distribution_get(dist, myprow=my_prow, mypcol=my_pcol)
+      ALLOCATE (batch_points(3, MAX(grid_panel_size, MAXVAL(r_blk_sizes))), batch_blk(num_grid_chunks))
+      DO iatom = my_pcol + 1, natom, npcol
          c_size = c_blk_sizes(iatom)
-         ALLOCATE (atom_col_buffer(MIN(n_grid, blocks_per_panel*MAXVAL(r_blk_sizes)), c_size))
+         ALLOCATE (atom_col_buffer(SIZE(batch_points, 2), c_size))
          cutoff_squared = ri_rs%radius_ao_per_atom(iatom)**2
          IF (.NOT. periodic_images .AND. ri_rs%cutoff_radius_ri_ao > 0.0_dp) THEN
             cutoff_squared = ri_rs%cutoff_radius_ri_ao**2
          END IF
          ikind = ri_rs%particle_set(iatom)%atomic_kind%kind_number
          ao_basis => basis_set_AO(ikind)%gto_basis_set
-         DO first_block = 1, num_grid_chunks, blocks_per_panel
-            last_block = MIN(first_block + blocks_per_panel - 1, num_grid_chunks)
-            panel_start = blk_row_start(first_block)
-            panel_size = blk_row_start(last_block) + r_blk_sizes(last_block) - panel_start
+         i_blk = my_prow + 1
+         DO WHILE (i_blk <= num_grid_chunks)
+            ! gather the next owned row blocks into one batch of points
+            n_batch = 0
+            panel_size = 0
+            DO WHILE (i_blk <= num_grid_chunks)
+               IF (n_batch > 0 .AND. panel_size + r_blk_sizes(i_blk) > SIZE(batch_points, 2)) EXIT
+               n_batch = n_batch + 1
+               batch_blk(n_batch) = i_blk
+               batch_points(:, panel_size + 1:panel_size + r_blk_sizes(i_blk)) = &
+                  ri_rs%grid_points(:, blk_row_start(i_blk):blk_row_start(i_blk) + r_blk_sizes(i_blk) - 1)
+               panel_size = panel_size + r_blk_sizes(i_blk)
+               i_blk = i_blk + nprow
+            END DO
             atom_col_buffer(:panel_size, :) = 0.0_dp
-            CALL evaluate_ao_basis_on_points(atom_col_buffer(:panel_size, :), &
-                                             ri_rs%grid_points(:, panel_start:panel_start + panel_size - 1), &
+            CALL evaluate_ao_basis_on_points(atom_col_buffer(:panel_size, :), batch_points(:, :panel_size), &
                                              ao_basis, ri_rs%particle_set(iatom)%r, ri_rs%cell, &
                                              cutoff_squared=cutoff_squared, periodic_images=periodic_images)
-            DO i_blk = first_block, last_block
-               row_first = blk_row_start(i_blk) - panel_start + 1
-               row_last = row_first + r_blk_sizes(i_blk) - 1
+            row_first = 1
+            DO ib = 1, n_batch
+               row_last = row_first + r_blk_sizes(batch_blk(ib)) - 1
                IF (MAXVAL(ABS(atom_col_buffer(row_first:row_last, :))) > eps_filter) THEN
-                  CALL dbcsr_put_block(ri_rs%mat_phi_mu_l, row=i_blk, col=iatom, &
+                  CALL dbcsr_put_block(ri_rs%mat_phi_mu_l, row=batch_blk(ib), col=iatom, &
                                        block=atom_col_buffer(row_first:row_last, :))
                END IF
+               row_first = row_last + 1
             END DO
          END DO
          DEALLOCATE (atom_col_buffer)
       END DO
+      DEALLOCATE (batch_points, batch_blk)
       CALL dbcsr_finalize(ri_rs%mat_phi_mu_l)
-      DEALLOCATE (r_blk_sizes, row_dist, col_dist)
+      DEALLOCATE (r_blk_sizes, row_dist, col_dist, blk_atom)
       CALL dbcsr_distribution_release(dist)
       CALL timestop(handle)
    END SUBROUTINE atomic_basis_at_grid_point
@@ -410,30 +551,53 @@ CONTAINS
    END SUBROUTINE print_matrix_occupation
 
 ! **************************************************************************************************
-!> \brief Marks the grid blocks whose centroid lies within cutoff of the bounding box of the
-!>        panel [blk0, blk1]'s chunk centroids.
-!> \param centroids ...
-!> \param blk0 ...
-!> \param blk1 ...
-!> \param cutoff ...
-!> \param used ...
+!> \brief Near set of the panel [blk0, blk1]: the grid row blocks c that can pair with it,
+!>          molecular: used(c) = [ dist(c_c, box) ≤ r_c ],  box = bounding box of {c_b : b ∈ panel}
+!>          periodic:  used(c) = [ ∃ b ∈ [blk0, blk1] : d²_mic(c_b, c_c) ≤ r_c² ]
+!> \param centroids block centres c_b, (3, n_grid_blocks), bohr
+!> \param blk0 first grid row block of the panel
+!> \param blk1 last grid row block of the panel
+!> \param cutoff r_c (bohr)
+!> \param used used(c) for every grid row block c, allocated here
+!> \param cell periodic cell (optional): selects the minimum-image rule (pair_cutoff_periodic)
 ! **************************************************************************************************
-   SUBROUTINE mask_grid_blocks_near_panel(centroids, blk0, blk1, cutoff, used)
+   SUBROUTINE mask_grid_blocks_near_panel(centroids, blk0, blk1, cutoff, used, cell)
 
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: centroids
       INTEGER, INTENT(IN)                                :: blk0, blk1
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       LOGICAL, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: used
+      TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'mask_grid_blocks_near_panel'
 
-      INTEGER                                            :: c, handle, k
+      INTEGER                                            :: b, c, handle, k, n_img
       REAL(KIND=dp)                                      :: cutoff2, d2, dx
       REAL(KIND=dp), DIMENSION(3)                        :: hi, lo
+      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
 
       CALL timeset(routineN, handle)
 
       cutoff2 = cutoff**2
+
+      IF (pair_cutoff_periodic(cell)) THEN
+         CALL pair_images(cell, images, n_img)
+         ALLOCATE (used(SIZE(centroids, 2)))
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(centroids, blk0, blk1, cutoff2, used, cell, images, &
+         !$OMP n_img) PRIVATE(b, c) SCHEDULE(DYNAMIC, 64)
+         DO c = 1, SIZE(centroids, 2)
+            used(c) = .FALSE.
+            DO b = blk0, blk1
+               IF (pair_dist2(cell, images, n_img, centroids(:, b), centroids(:, c)) <= cutoff2) THEN
+                  used(c) = .TRUE.
+                  EXIT
+               END IF
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
+         CALL timestop(handle)
+         RETURN
+      END IF
       lo(:) = MINVAL(centroids(:, blk0:blk1), DIM=2)
       hi(:) = MAXVAL(centroids(:, blk0:blk1), DIM=2)
 
@@ -452,18 +616,19 @@ CONTAINS
    END SUBROUTINE mask_grid_blocks_near_panel
 
 ! **************************************************************************************************
-!> \brief Exact allocated-element count of the geo template of panel [blk0, blk1]: the very same
-!>        per-block-pair centroid test as build_geo_template_panel, so this is the true DBCSR
-!>        data size of A_pan/B_pan (DBCSR stores whole blocks).
-!> \param r_blk_sizes ...
-!> \param centroids ...
-!> \param used ...
-!> \param blk0 ...
-!> \param blk1 ...
-!> \param cutoff ...
-!> \param nze_tmpl ...
+!> \brief Exact allocated-element count of the geo template of panel [blk0, blk1], i.e. the DBCSR
+!>        data size of A_pan / B_pan (same block-pair test as build_geo_template_panel):
+!>          nze_tmpl = Σ_{b ∈ [blk0, blk1]} Σ_{c : used(c), d(c_b, c_c) ≤ r_c} n_b n_c
+!> \param r_blk_sizes rows n_b of every grid row block
+!> \param centroids block centres c_b, (3, n_grid_blocks), bohr
+!> \param used near set of the panel from mask_grid_blocks_near_panel
+!> \param blk0 first grid row block of the panel
+!> \param blk1 last grid row block of the panel
+!> \param cutoff r_c (bohr)
+!> \param nze_tmpl number of template elements (global, all ranks)
+!> \param cell periodic cell (optional): minimum-image distance of the centres
 ! **************************************************************************************************
-   SUBROUTINE panel_template_elems(r_blk_sizes, centroids, used, blk0, blk1, cutoff, nze_tmpl)
+   SUBROUTINE panel_template_elems(r_blk_sizes, centroids, used, blk0, blk1, cutoff, nze_tmpl, cell)
 
       INTEGER, DIMENSION(:), INTENT(IN)                  :: r_blk_sizes
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: centroids
@@ -471,12 +636,14 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: blk0, blk1
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER(KIND=int_8), INTENT(OUT)                   :: nze_tmpl
+      TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'panel_template_elems'
 
-      INTEGER                                            :: c, handle, ib, n_used
+      INTEGER                                            :: c, handle, ib, n_img, n_used
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: used_idx
       REAL(KIND=dp)                                      :: cutoff2
+      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
 
       CALL timeset(routineN, handle)
 
@@ -493,6 +660,22 @@ CONTAINS
 
       cutoff2 = cutoff**2
       nze_tmpl = 0_int_8
+      IF (pair_cutoff_periodic(cell)) THEN
+         ! the same pair test as build_geo_template_panel: d²_mic(c_b, c_c) ≤ r_c²
+         CALL pair_images(cell, images, n_img)
+         !$OMP PARALLEL DO DEFAULT(NONE) SHARED(blk0, blk1, n_used, used_idx, centroids, cutoff2, &
+         !$OMP r_blk_sizes, cell, images, n_img) PRIVATE(ib, c) REDUCTION(+:nze_tmpl)
+         DO ib = blk0, blk1
+            DO c = 1, n_used
+               IF (pair_dist2(cell, images, n_img, centroids(:, ib), centroids(:, used_idx(c))) <= cutoff2) THEN
+                  nze_tmpl = nze_tmpl + INT(r_blk_sizes(ib), int_8)*INT(r_blk_sizes(used_idx(c)), int_8)
+               END IF
+            END DO
+         END DO
+         !$OMP END PARALLEL DO
+         CALL timestop(handle)
+         RETURN
+      END IF
       !$OMP PARALLEL DO DEFAULT(NONE) SHARED(blk0, blk1, n_used, used_idx, centroids, cutoff2, &
       !$OMP r_blk_sizes) PRIVATE(ib, c) REDUCTION(+:nze_tmpl)
       DO ib = blk0, blk1
@@ -509,166 +692,230 @@ CONTAINS
    END SUBROUTINE panel_template_elems
 
 ! **************************************************************************************************
-!> \brief Per-rank peak memory (GB) of one panel step of the neighborhood-restricted
-!>        contractions: up to three grid x grid panels (two A operands and the shared B operand),
-!>        two more panel-sized work buffers that dbcsr_multiply holds while a panel is its result
-!>        or its left operand, the grid x RI intermediates (tmp2 and the accumulation operand) and
-!>        the grid x AO intermediate (tmpA), whose column support is the panel's geometric
-!>        neighborhood fraction f_near = width/n_grid. Used by planning and memory reporting.
-!> \param nze_tmpl ...
-!> \param pan_rows ...
-!> \param width ...
-!> \param n_grid_total ...
-!> \param n_RI ...
-!> \param n_ao ...
-!> \param n_procs ...
-!> \param mem_GB ...
+!> \brief Per-rank peak memory (GB) of one panel step of the neighborhood-restricted contractions,
+!>          mem = [c_1 T1 + c_2 T2 + c_3 T3] · 8 B / n_procs · 10⁻⁹   (fitted c_1, c_2, c_3),
+!>        T1 = nze_tmpl (the grid × grid panels: two A operands, the shared B operand and the
+!>        panel-sized work buffers of dbcsr_multiply), T2 = pan_rows f_near (2 n_RI + n_AO),
+!>        f_near = width / n_grid, and T3 = width · nnz_row (the ϕ and Z operands, which do not
+!>        shrink with the panel count).
+!> \param nze_tmpl T1, elements of the grid × grid panel (template or pan_rows · n_grid)
+!> \param pan_rows grid rows of the panel
+!> \param width grid rows of the near set (n_grid without a cutoff)
+!> \param n_grid_total n_grid, all grid points
+!> \param n_RI auxiliary basis dimension
+!> \param n_ao AO basis dimension
+!> \param n_procs number of MPI processes
+!> \param mem_GB estimated peak memory per process (GB)
+!> \param nnz_row non-zeros per grid row of ϕ and Z together (optional, default 0)
 ! **************************************************************************************************
    SUBROUTINE panel_mem_estimate_GB(nze_tmpl, pan_rows, width, n_grid_total, n_RI, n_ao, &
-                                    n_procs, mem_GB)
+                                    n_procs, mem_GB, nnz_row)
 
       INTEGER(KIND=int_8), INTENT(IN)                    :: nze_tmpl
       INTEGER, INTENT(IN)                                :: pan_rows, width, n_grid_total, n_RI, &
                                                             n_ao, n_procs
       REAL(KIND=dp), INTENT(OUT)                         :: mem_GB
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: nnz_row
 
-      REAL(KIND=dp)                                      :: f_near
+      REAL(KIND=dp), PARAMETER                           :: bytes_dp = 8.0_dp, c_1 = 4.5_dp, &
+                                                            c_2 = 0.5_dp, c_3 = 11.0_dp, &
+                                                            to_GB = 1.0E-9_dp
+
+      REAL(KIND=dp)                                      :: f_near, t3
 
       f_near = REAL(width, dp)/REAL(MAX(n_grid_total, 1), dp)
-      mem_GB = (5.0_dp*REAL(nze_tmpl, dp) + &
-                REAL(pan_rows, dp)*f_near*(2.0_dp*REAL(n_RI, dp) + REAL(n_ao, dp)))* &
-               8.0_dp/REAL(MAX(n_procs, 1), dp)*1.0E-9_dp
+      t3 = 0.0_dp
+      IF (PRESENT(nnz_row)) t3 = REAL(width, dp)*nnz_row
+      mem_GB = (c_1*REAL(nze_tmpl, dp) + &
+                c_2*REAL(pan_rows, dp)*f_near*(2.0_dp*REAL(n_RI, dp) + REAL(n_ao, dp)) + c_3*t3)* &
+               bytes_dp/REAL(MAX(n_procs, 1), dp)*to_GB
 
    END SUBROUTINE panel_mem_estimate_GB
 
 ! **************************************************************************************************
-!> \brief Plans whole-grid-block panels using a message-size target without a cutoff.
-!>        A positive cutoff additionally checks estimated message and memory costs.
-!>        A single indivisible cutoff block exceeding an estimated limit is reported
-!>        and accepted, since the panel cannot be split further.
+!> \brief Plans whole-grid-block panels of nearly equal size, starting from
+!>          n = min( n_blocks, max( 1, ⌈V_all / (B − F)⌉, ⌈n_grid / s_msg⌉ ) )
+!>        (budget B, fixed and variable panel memory F and V_all, message-limited rows s_msg)
+!>        and growing n until every panel fits; infeasible if B ≤ F + V_1, V_1 = V_all / n_blocks.
 !> \param msg_elem_limit maximum number of elements per DBCSR message
-!> \param r_blk_sizes grid row-block sizes
+!> \param r_blk_sizes grid row-block sizes n_b
 !> \param min_dim smaller dimension of the DBCSR process grid
-!> \param pan_first first grid block of each panel
-!> \param pan_last last grid block of each panel
+!> \param pan_first pan_first(p): first grid block of panel p (allocated here)
+!> \param pan_last pan_last(p): last grid block of panel p (allocated here)
 !> \param n_RI auxiliary basis dimension
 !> \param n_ao AO basis dimension
 !> \param n_procs number of MPI processes
 !> \param mem_budget_GB per-rank panel memory budget; nonpositive disables the memory check
-!> \param centroids optional grid-block centres
-!> \param cutoff optional geometric truncation radius
+!> \param nnz_row non-zeros per grid row of ϕ and Z together (operand term of the estimate)
+!> \param centroids optional grid-block centres c_b, (3, n_blocks), bohr
+!> \param cutoff optional grid-pair cutoff r_c (bohr); nonpositive disables it
+!> \param cell periodic cell (optional): minimum-image distance of the centres
+!> \param infeasible no plan fits the budget, B ≤ F + V_1 (optional)
+!> \param fixed_GB the fixed part F per rank (optional)
+!> \param one_block_GB V_1, V of one average block per rank (optional)
 ! **************************************************************************************************
    SUBROUTINE plan_grid_panels(msg_elem_limit, r_blk_sizes, min_dim, pan_first, pan_last, &
-                               n_RI, n_ao, n_procs, mem_budget_GB, centroids, cutoff)
+                               n_RI, n_ao, n_procs, mem_budget_GB, nnz_row, centroids, cutoff, cell, &
+                               infeasible, fixed_GB, one_block_GB)
 
       INTEGER(KIND=int_8), INTENT(IN)                    :: msg_elem_limit
       INTEGER, DIMENSION(:), INTENT(IN)                  :: r_blk_sizes
       INTEGER, INTENT(IN)                                :: min_dim
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: pan_first, pan_last
       INTEGER, INTENT(IN)                                :: n_RI, n_ao, n_procs
-      REAL(KIND=dp), INTENT(IN)                          :: mem_budget_GB
+      REAL(KIND=dp), INTENT(IN)                          :: mem_budget_GB, nnz_row
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: centroids
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff
+      TYPE(cell_type), OPTIONAL, POINTER                 :: cell
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: infeasible
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: fixed_GB, one_block_GB
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'plan_grid_panels'
+      INTEGER, PARAMETER                                 :: panel_growth_divisor = 10
 
-      INTEGER                                            :: blk0, blk1, handle, ib, n_grid_blocks, &
+      INTEGER                                            :: handle, ib, ipan, n_grid_blocks, &
                                                             n_grid_total, n_panels, panel_size, &
-                                                            rows_acc, TARGET, width
+                                                            rows, width
       INTEGER(KIND=int_8)                                :: msg, msg_limit, nze_tmpl, side
       INTEGER, ALLOCATABLE                               :: tmp_first(:), tmp_last(:)
-      LOGICAL                                            :: fits, use_cutoff, warned_memory, &
-                                                            warned_message
+      LOGICAL                                            :: all_fit, no_plan, use_cutoff
       LOGICAL, ALLOCATABLE                               :: used(:)
-      REAL(KIND=dp)                                      :: f_near, mem_GB
+      REAL(KIND=dp)                                      :: budget, f_near, fix_GB, mem_GB, &
+                                                            rows_target, v_all, v_one
 
       CALL timeset(routineN, handle)
 
       use_cutoff = PRESENT(centroids) .AND. PRESENT(cutoff)
       IF (use_cutoff) use_cutoff = cutoff > 0.0_dp
       msg_limit = msg_elem_limit/4
-      warned_memory = .FALSE.
-      warned_message = .FALSE.
       n_grid_blocks = SIZE(r_blk_sizes)
       n_grid_total = SUM(r_blk_sizes)
+      ! message-limited panel size without a cutoff (the cutoff path checks the template message)
       panel_size = n_grid_total
       IF (.NOT. use_cutoff) THEN
-         ! Preserve the original message-derived target and whole-block growth.
          panel_size = INT(0.5_dp*REAL(msg_elem_limit, dp)*REAL(min_dim, dp)/REAL(n_grid_total, dp))
          panel_size = MAX(1, MIN(panel_size, n_grid_total))
       END IF
+      budget = HUGE(1.0_dp)
+      IF (mem_budget_GB > 0.0_dp) budget = mem_budget_GB
+
+      ! fixed part F (operand images at the full width) and variable part of the whole grid
+      CALL panel_mem_estimate_GB(0_int_8, 0, n_grid_total, n_grid_total, n_RI, n_ao, n_procs, fix_GB, nnz_row)
+      CALL panel_estimate(1, n_grid_blocks, mem_GB, msg)
+      v_all = MAX(mem_GB - fix_GB, 0.0_dp)
+      v_one = v_all/REAL(n_grid_blocks, dp)
+      no_plan = budget <= fix_GB + v_one
+
+      IF (no_plan) THEN
+         n_panels = n_grid_blocks
+      ELSE
+         n_panels = MAX(1, CEILING(v_all/(budget - fix_GB)), &
+                        CEILING(REAL(n_grid_total, dp)/REAL(panel_size, dp)))
+         n_panels = MIN(n_panels, n_grid_blocks)
+      END IF
       ALLOCATE (tmp_first(n_grid_blocks), tmp_last(n_grid_blocks))
-
-      n_panels = 0
-      blk0 = 1
-      DO WHILE (blk0 <= n_grid_blocks)
-         TARGET = panel_size
-         DO
-            rows_acc = 0
-            DO ib = blk0, n_grid_blocks
-               rows_acc = rows_acc + r_blk_sizes(ib)
-               blk1 = ib
-               IF (rows_acc >= TARGET) EXIT
-            END DO
-            IF (.NOT. use_cutoff) EXIT
-            CALL mask_grid_blocks_near_panel(centroids, blk0, blk1, cutoff, used)
-            width = SUM(r_blk_sizes, MASK=used)
-            CALL panel_template_elems(r_blk_sizes, centroids, used, blk0, blk1, cutoff, nze_tmpl)
-            f_near = REAL(width, dp)/REAL(MAX(n_grid_total, 1), dp)
-            side = INT(REAL(rows_acc, dp)*f_near*REAL(MAX(n_RI, n_ao), dp), int_8)
-            msg = MAX(nze_tmpl, side)/INT(MAX(min_dim, 1), int_8)
-            CALL panel_mem_estimate_GB(nze_tmpl, rows_acc, width, n_grid_total, &
-                                       n_RI, n_ao, n_procs, mem_GB)
-            fits = msg <= msg_limit
-            IF (mem_budget_GB > 0.0_dp) fits = fits .AND. mem_GB <= mem_budget_GB
-            IF (fits) EXIT
-            IF (blk1 == blk0) THEN
-               IF (msg > msg_limit .AND. .NOT. warned_message) THEN
-                  CPWARN("A single RI-RS grid block exceeds the estimated panel message limit.")
-                  warned_message = .TRUE.
-               END IF
-               IF (mem_budget_GB > 0.0_dp .AND. mem_GB > mem_budget_GB .AND. .NOT. warned_memory) THEN
-                  CPWARN("A single RI-RS grid block exceeds the estimated panel memory budget.")
-                  warned_memory = .TRUE.
-               END IF
-               EXIT
+      DO
+         ! Split into n = n_panels panels of nearly equal rows (rows(b) = rows up to block b):
+         !    panel p < n ends at the first block b with rows(b) ≥ p · n_grid / n − n_b/2 ;
+         !    panel n always ends at the last block.
+         ipan = 0
+         rows = 0
+         tmp_first(1) = 1
+         DO ib = 1, n_grid_blocks
+            rows = rows + r_blk_sizes(ib)
+            rows_target = REAL(ipan + 1, dp)*REAL(n_grid_total, dp)/REAL(n_panels, dp)
+            IF ((ipan + 1 < n_panels .AND. REAL(rows, dp) >= rows_target - 0.5_dp*REAL(r_blk_sizes(ib), dp)) &
+                .OR. ib == n_grid_blocks) THEN
+               ipan = ipan + 1
+               tmp_last(ipan) = ib
+               IF (ib < n_grid_blocks) tmp_first(ipan + 1) = ib + 1
             END IF
-            ! Preserve whole blocks and prefer large panels to reduce the number of multiplies.
-            TARGET = MAX(1, MIN(TARGET, rows_acc)/2)
          END DO
-         n_panels = n_panels + 1
-         tmp_first(n_panels) = blk0
-         tmp_last(n_panels) = blk1
-         blk0 = blk1 + 1
+         ! every panel within the budget and (cutoff path) the template message bound
+         all_fit = .TRUE.
+         IF (.NOT. no_plan) THEN
+            DO ib = 1, ipan
+               CALL panel_estimate(tmp_first(ib), tmp_last(ib), mem_GB, msg)
+               IF (mem_GB > budget .OR. (use_cutoff .AND. msg > msg_limit)) THEN
+                  all_fit = .FALSE.
+                  EXIT
+               END IF
+            END DO
+         END IF
+         IF (all_fit .OR. n_panels >= n_grid_blocks) EXIT
+         n_panels = MIN(n_grid_blocks, n_panels + MAX(1, n_panels/panel_growth_divisor))
       END DO
+      IF (.NOT. all_fit .AND. .NOT. no_plan) THEN
+         ! one block per panel and still above a limit: an indivisible block
+         CPWARN("A single RI-RS grid block exceeds the estimated panel message or memory limit.")
+      END IF
 
-      ALLOCATE (pan_first, SOURCE=tmp_first(:n_panels))
-      ALLOCATE (pan_last, SOURCE=tmp_last(:n_panels))
+      ALLOCATE (pan_first, SOURCE=tmp_first(:ipan))
+      ALLOCATE (pan_last, SOURCE=tmp_last(:ipan))
+      IF (PRESENT(infeasible)) infeasible = no_plan
+      IF (PRESENT(fixed_GB)) fixed_GB = fix_GB
+      IF (PRESENT(one_block_GB)) one_block_GB = v_one
+
       CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Calibrated memory and largest template message of the panel of blocks b0..b1; sets the
+!>        host's used, width, nze_tmpl, f_near and side as work variables.
+!> \param b0 first block
+!> \param b1 last block
+!> \param mem panel memory per rank (GB)
+!> \param msg largest per-rank message of the panel template (elements; 0 without a cutoff)
+! **************************************************************************************************
+      SUBROUTINE panel_estimate(b0, b1, mem, msg)
+      INTEGER, INTENT(IN)                                :: b0, b1
+      REAL(KIND=dp), INTENT(OUT)                         :: mem
+      INTEGER(KIND=int_8), INTENT(OUT)                   :: msg
+
+      INTEGER                                            :: prow
+
+         prow = SUM(r_blk_sizes(b0:b1))
+         IF (use_cutoff) THEN
+            CALL mask_grid_blocks_near_panel(centroids, b0, b1, cutoff, used, cell=cell)
+            width = SUM(r_blk_sizes, MASK=used)
+            CALL panel_template_elems(r_blk_sizes, centroids, used, b0, b1, cutoff, nze_tmpl, cell=cell)
+            f_near = REAL(width, dp)/REAL(MAX(n_grid_total, 1), dp)
+            side = INT(REAL(prow, dp)*f_near*REAL(MAX(n_RI, n_ao), dp), int_8)
+            msg = MAX(nze_tmpl, side)/INT(MAX(min_dim, 1), int_8)
+         ELSE
+            width = n_grid_total
+            nze_tmpl = INT(prow, int_8)*INT(n_grid_total, int_8)
+            msg = 0_int_8
+         END IF
+         CALL panel_mem_estimate_GB(nze_tmpl, prow, width, n_grid_total, n_RI, n_ao, n_procs, mem, nnz_row)
+      END SUBROUTINE panel_estimate
 
    END SUBROUTINE plan_grid_panels
 
 ! **************************************************************************************************
-!> \brief Creates an empty (panel_chunks x neighborhood_chunks) DBCSR matrix with zero blocks
-!>        pre-allocated only where |centroid(panel_row r) - centroid(column c)| <= cutoff.
-!>        Used with retain_sparsity=.TRUE. in the subsequent dbcsr_multiply so distant blocks
-!>        of the grid-basis panels (ϕ G ϕ^T, Z W Z^T, ...) are never computed at all.
-!> \param L_pan ...
-!> \param L_full ...
-!> \param centroids ...
-!> \param cutoff ...
-!> \param blk0 ...
-!> \param A_template ...
-!> \param col_map ...
+!> \brief Creates an empty (panel blocks × near-set blocks) DBCSR matrix with the zero blocks
+!>          (r, c) present  ⇔  d(c_{blk0+r−1}, c_{col_map(c)}) ≤ r_c ,
+!>        d Euclidean or minimum-image; used with retain_sparsity=.TRUE. so that distant blocks of
+!>        the grid-basis panels (ϕ G ϕᵀ, Z W Zᵀ, ...) are never computed.
+!> \param L_pan panel rows of the grid operand (row blocking of the template)
+!> \param L_full near-set rows of the grid operand (column blocking of the template)
+!> \param centroids global block centres c_b, (3, n_grid_blocks), bohr
+!> \param cutoff r_c (bohr)
+!> \param blk0 global index of the first grid block of the panel
+!> \param A_template the template, created here
+!> \param col_map col_map(c): global grid block of near-set column block c
+!> \param cell periodic cell (optional): minimum-image distance of the centres
 ! **************************************************************************************************
-   SUBROUTINE build_geo_template_panel(L_pan, L_full, centroids, cutoff, blk0, A_template, col_map)
+   SUBROUTINE build_geo_template_panel(L_pan, L_full, centroids, cutoff, blk0, A_template, col_map, cell)
       TYPE(dbcsr_type), INTENT(IN)                       :: L_pan, L_full
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: centroids
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
       INTEGER, INTENT(IN)                                :: blk0
       TYPE(dbcsr_type), INTENT(OUT)                      :: A_template
       INTEGER, DIMENSION(:), INTENT(IN)                  :: col_map
+      TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_geo_template_panel'
 
@@ -676,13 +923,18 @@ CONTAINS
                                                             n_grid_blks, n_pan_blks, npcols, &
                                                             nprows, r, rs
       INTEGER, DIMENSION(:), POINTER                     :: grid_blk_sizes, pan_blk_sizes
+      INTEGER                                            :: n_img
+      LOGICAL                                            :: keep, periodic
       REAL(KIND=dp)                                      :: cutoff2
       REAL(KIND=dp), ALLOCATABLE                         :: zero_blk(:, :)
+      REAL(KIND=dp), DIMENSION(3, 27)                    :: images
       TYPE(dbcsr_distribution_type)                      :: dist
 
       CALL timeset(routineN, handle)
 
       cutoff2 = cutoff**2
+      periodic = pair_cutoff_periodic(cell)
+      IF (periodic) CALL pair_images(cell, images, n_img)
       CALL dbcsr_get_info(L_pan, nblkrows_total=n_pan_blks, row_blk_size=pan_blk_sizes)
       CALL dbcsr_get_info(L_full, nblkrows_total=n_grid_blks, row_blk_size=grid_blk_sizes)
 
@@ -703,9 +955,15 @@ CONTAINS
          DO c = 1, n_grid_blks
             IF (MOD(c - 1, npcols) /= my_pcol) CYCLE
             cg = col_map(c)
-            IF ((centroids(1, blk0 + r - 1) - centroids(1, cg))**2 + &
-                (centroids(2, blk0 + r - 1) - centroids(2, cg))**2 + &
-                (centroids(3, blk0 + r - 1) - centroids(3, cg))**2 <= cutoff2) THEN
+            ! keep the block pair (b, c) if |c_b − c_c|² ≤ r_c² (minimum image for a periodic cell)
+            IF (periodic) THEN
+               keep = pair_dist2(cell, images, n_img, centroids(:, blk0 + r - 1), centroids(:, cg)) <= cutoff2
+            ELSE
+               keep = (centroids(1, blk0 + r - 1) - centroids(1, cg))**2 + &
+                      (centroids(2, blk0 + r - 1) - centroids(2, cg))**2 + &
+                      (centroids(3, blk0 + r - 1) - centroids(3, cg))**2 <= cutoff2
+            END IF
+            IF (keep) THEN
                cs = grid_blk_sizes(c)
                CALL dbcsr_put_block(A_template, r, c, zero_blk(1:rs, 1:cs))
             END IF
@@ -978,19 +1236,26 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Projects two operators onto grid panels, takes their Hadamard product, and
-!>        back-projects it: out += scale * L_out^T (A_grid ∘ B_grid) L_out,
-!>        where A_grid = L_A M_A L_A^T and B_grid = L_B M_B L_B^T.
+!>        back-projects it:
+!>          out_i += scale · L_outᵀ (A_i,grid ∘ B_grid) L_out,
+!>          A_i,grid = L_A M_A,i L_Aᵀ,   B_grid = L_B M_B L_Bᵀ   (i = 1 or 1, 2).
 !>        Each L has shape (grid, basis), and its M has shape (basis, basis).
 !>        The three L matrices must share the ordered grid rows, row blocking and process grid.
-!>        Only panel x grid slabs are formed; contributions are accumulated over all panels.
+!>        Only panel × grid slabs are formed; contributions are accumulated over all panels p:
+!>          out_i += scale · Σ_p L_out,pᵀ [ (L_A,p M_A,i L_A,nearᵀ) ∘ (L_B,p M_B L_B,nearᵀ) ]
+!>                   L_out,near
+!>        with X_p the grid rows of panel p and X_near those of its near set (all rows without a
+!>        cutoff); with a cutoff r_c only the grid block pairs with d(c_b, c_c) ≤ r_c are formed.
 !>        The sequence of EPS_FILTER screening and floating-point reductions may differ from
 !>        a full-grid evaluation.
 !>
-!>        The physical contractions and their signs/spin factors are specified in gw_ri_rs_kernels:
-!>          χ:   L_A=L_B=ϕ, M_A=G_occ, M_B=G_vir, L_out=Z      -> RI x RI
-!>          Σx:  L_A=ϕ, M_A=D, L_B=Z, M_B=M^-1 V^tr M^-1, L_out=ϕ -> AO x AO
-!>          Σc:  L_A=ϕ, M_A=[G_occ,G_vir], L_B=Z, M_B=W, L_out=ϕ -> two AO x AO outputs.
-!>        The second Σc output reuses the same W grid panel; its projection and back-projection
+!>        The contractions (signs and spin factors in gw_ri_rs_chi_sigma_kernels):
+!>          χ:    L_A = L_B = ϕ, M_A = G^occ, M_B = G^vir, L_out = Z        → RI × RI
+!>                χ_PQ = Σ_ll' Z_lP (G^occ_ll' ∘ G^vir_ll') Z_l'Q
+!>          Σ^x:  L_A = ϕ, M_A = D, L_B = Z, M_B = M⁻¹ V^tr M⁻¹, L_out = ϕ  → AO × AO
+!>          Σ^c:  L_A = ϕ, M_A = [G^occ, G^vir], L_B = Z, M_B = W, L_out = ϕ → two AO × AO outputs
+!>                Σ_λσ = Σ_ll' ϕ_λ(r_l) (G_ll' ∘ W_ll') ϕ_σ(r_l'),  W_ll' = Σ_PQ Z_lP W_PQ Z_l'Q
+!>        The second Σ^c output reuses the same W grid panel; its projection and back-projection
 !>        otherwise follow the same operations as the first output.
 !> \param L_A grid-by-basis collocation or fitting matrix for the first operand
 !> \param M_A one or two square operators, with row/column blocking matching the columns of L_A
@@ -1009,10 +1274,11 @@ CONTAINS
 !> \param centroids optional global grid-block centres, paired with a positive cutoff for truncation
 !> \param cutoff retain grid-block pairs within this centroid distance; nonpositive disables truncation
 !> \param grid_occupation allocated-element fraction of the first grid operand before the Hadamard product
+!> \param cell periodic cell (optional): the pair cutoff then uses minimum-image distances
 ! **************************************************************************************************
    SUBROUTINE contract_grid_panels(L_A, M_A, L_B, M_B, L_out, mat_out, scale, eps, para_env, &
                                    pan_first, pan_last, lb_eq_la, lout_eq_la, zero_out, &
-                                   centroids, cutoff, grid_occupation)
+                                   centroids, cutoff, grid_occupation, cell)
 
       TYPE(dbcsr_type), INTENT(INOUT), TARGET            :: L_A
       TYPE(dbcsr_type), DIMENSION(:), INTENT(INOUT)      :: M_A
@@ -1028,6 +1294,7 @@ CONTAINS
          OPTIONAL                                        :: centroids
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: grid_occupation
+      TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'contract_grid_panels'
 
@@ -1086,12 +1353,12 @@ CONTAINS
          END IF
          CALL extract_masked_blocks(LA_pan, usedA, LA_panC, compress_rows=.FALSE.)
 
-         ! Grid rows within reach of the panel: with the CUTOFF_RADIUS_RL_W truncation only
-         ! they can appear as columns of the panel products / inner rows of the L_out multiply,
-         ! so the system-wide phi/Z right operands are cut down to this neighborhood slice
-         ! (local extraction, zero communication; exact w.r.t. the geo template).
+         ! Grid rows within reach of the panel (mask_grid_blocks_near_panel): with the
+         ! CUTOFF_RADIUS_RL_W truncation only they can appear as columns of the panel products /
+         ! inner rows of the L_out multiply, so the system-wide ϕ / Z right operands are cut down
+         ! to this near set (local extraction, zero communication; exact w.r.t. the geo template).
          IF (use_cutoff) THEN
-            CALL mask_grid_blocks_near_panel(centroids, blk0, blk1, cutoff, grid_used)
+            CALL mask_grid_blocks_near_panel(centroids, blk0, blk1, cutoff, grid_used, cell=cell)
             CALL extract_masked_blocks(L_A, grid_used, LA_near, compress_rows=.TRUE., blk_map=gmap)
             IF (.NOT. lb_eq_la) CALL extract_masked_blocks(L_B, grid_used, LB_near, compress_rows=.TRUE.)
             IF (.NOT. lout_eq_la) CALL extract_masked_blocks(L_out, grid_used, Lout_near, compress_rows=.TRUE.)
@@ -1115,7 +1382,7 @@ CONTAINS
          END IF
 
          DO i_A = 1, SIZE(M_A)
-            ! A_pan(i_A) = LA_pan * M_A(i_A) * L_A^T   (P x grid_near).
+            ! A_pan(i_A) = L_A,p M_A,i L_A,nearᵀ   (panel rows × near rows).
             ! When cutoff is active, A_pan(i_A) is pre-seeded with only nearby blocks via
             ! build_geo_template_panel, and the multiply uses retain_sparsity to skip
             ! computing distant blocks entirely within the chosen grid cutoff.
@@ -1125,7 +1392,7 @@ CONTAINS
             CALL dbcsr_release(MA_sub)
             IF (use_cutoff) THEN
                CALL build_geo_template_panel(LA_pan, LA_near, centroids, cutoff, blk0, A_pan(i_A), &
-                                             col_map=gmap)
+                                             col_map=gmap, cell=cell)
             ELSE
                CALL create_product_matrix(tmpA, RB_A, 'T', A_pan(i_A))
             END IF
@@ -1133,11 +1400,11 @@ CONTAINS
                                 filter_eps=eps, retain_sparsity=use_cutoff)
             CALL dbcsr_release(tmpA)
 
-            ! Grid-basis occupation of A_pan(i_A) = ϕ G ϕ^T, accumulated over ALL panels into the
-            ! occupation of the (never formed) full grid x grid object:
-            !   sum_panels nnz(A_pan(i_A)) / n_grid^2,  with nnz = occ * pan_rows * pan_cols.
-            ! Panel-independent by construction -- a single-panel sample would instead report the
-            ! local neighbor count of whichever region happens to land in that panel.
+            ! Grid-basis occupation of A_pan(i_A) = ϕ G ϕᵀ, accumulated over all panels into the
+            ! occupation of the (never formed) full grid × grid object:
+            !   Σ_p nnz(A_pan,p) / n_grid²,  with nnz = occ · pan_rows · pan_cols.
+            ! Panel-independent by construction; a single-panel sample would instead report the
+            ! local neighbour count of whichever region happens to land in that panel.
             IF (PRESENT(grid_occupation) .AND. i_A == 1) THEN
                CALL dbcsr_get_info(A_pan(i_A), nfullrows_total=nrows_pan, nfullcols_total=ncols_pan)
                grid_occupation = grid_occupation + dbcsr_get_occupation(A_pan(i_A))* &
@@ -1146,7 +1413,8 @@ CONTAINS
             END IF
          END DO
 
-         ! B_pan = LB_pan * M_B * L_B^T   (P x grid_near); reuse the L_A slices when L_B == L_A.
+         ! B_pan = L_B,p M_B L_B,nearᵀ   (panel rows × near rows); reuse the L_A slices when
+         ! L_B = L_A.
          ! B_pan retains the union of the A panels' block structures so that
          ! retain_sparsity forces the final multiply to fill only those blocks (exact for ∘).
          IF (lb_eq_la) THEN
@@ -1172,6 +1440,9 @@ CONTAINS
          CALL dbcsr_release(tmpB)
          CALL dbcsr_release(LA_panC)
 
+         ! Hadamard product and back-projection for each M_A,i:
+         !    A_pan,i ← scale · A_pan,i ∘ B_pan,   tmp2 = A_pan,i L_out,near,
+         !    out_i  += L_out,pᵀ tmp2
          DO i_A = 1, SIZE(M_A)
             ! Reuse A_pan storage for its Hadamard product with the shared B panel.
             CALL hadamard_product_inplace(A_pan(i_A), B_pan, scale)
@@ -1246,30 +1517,64 @@ CONTAINS
    END SUBROUTINE build_ri_rs_bare_aux_interaction
 
 ! **************************************************************************************************
+!> \brief Moves every block of a finalized DBCSR matrix to its owner rank in the matrix's
+!>        distribution (dbcsr_put_block keeps blocks on the rank that computed them).
+!> \param matrix the matrix, owner-placed on return (same blocking and distribution)
+! **************************************************************************************************
+   SUBROUTINE place_blocks_on_owners(matrix)
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'place_blocks_on_owners'
+
+      INTEGER                                            :: handle
+      TYPE(dbcsr_type)                                   :: matrix_owned
+
+      CALL timeset(routineN, handle)
+      CALL dbcsr_create(matrix_owned, template=matrix)
+      CALL dbcsr_complete_redistribute(matrix, matrix_owned)
+      CALL dbcsr_release(matrix)
+      CALL dbcsr_create(matrix, template=matrix_owned)
+      CALL dbcsr_copy(matrix, matrix_owned)
+      CALL dbcsr_release(matrix_owned)
+      CALL timestop(handle)
+   END SUBROUTINE place_blocks_on_owners
+
+! **************************************************************************************************
 !> \brief Resolve and cache grid-panel boundaries for RI-RS streaming contractions.
+!>        The per-rank memory budget is B = 0.8 · (available − panel_reserve_GB); the run aborts
+!>        if no plan fits it.
 !> \param ri_rs collocation and fitting matrices, grid geometry and owned panel cache
 !> \param para_env parallel environment
 !> \param msg_elem_limit maximum number of elements per DBCSR message
-!> \param pan_first ...
-!> \param pan_last ...
+!> \param pan_first pan_first(p): first grid row block of panel p (allocated here)
+!> \param pan_last pan_last(p): last grid row block of panel p (allocated here)
 !> \param cutoff grid-centroid distance cutoff; zero disables geometric truncation
+!> \param unit_nr output unit (optional); a periodic cutoff plan prints its pair statistics there
 ! **************************************************************************************************
-   SUBROUTINE resolve_grid_panels(ri_rs, para_env, msg_elem_limit, pan_first, pan_last, cutoff)
+   SUBROUTINE resolve_grid_panels(ri_rs, para_env, msg_elem_limit, pan_first, pan_last, cutoff, unit_nr)
 
       TYPE(ri_rs_env), INTENT(INOUT)                     :: ri_rs
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER(KIND=int_8), INTENT(IN)                    :: msg_elem_limit
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: pan_first, pan_last
       REAL(KIND=dp), INTENT(IN)                          :: cutoff
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'resolve_grid_panels'
+      REAL(KIND=dp), PARAMETER                           :: budget_fraction = 0.8_dp, &
+                                                            min_mem_GB = 1.0E-3_dp
 
-      INTEGER                                            :: handle, min_dim, n_ao, n_grid_total, &
-                                                            n_RI, npcols, nprows
+      INTEGER                                            :: handle, ipan, min_dim, n_ao, &
+                                                            n_grid_total, n_RI, npcols, nprows
+      INTEGER(KIND=int_8)                                :: nze_pan, nze_sum
       INTEGER, DIMENSION(:), POINTER                     :: r_blk_sizes
-      LOGICAL                                            :: use_cutoff
-      REAL(KIND=dp)                                      :: effective_cutoff, mem_avail_GB, &
-                                                            mem_budget_GB
+      LOGICAL                                            :: periodic, use_cutoff
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: used
+      REAL(KIND=dp)                                      :: effective_cutoff, f_max, f_mean, f_min, &
+                                                            f_near, fix_GB, mem_avail_GB, &
+                                                            mem_budget_GB, need_GB, nnz_row, one_GB
+      CHARACTER(LEN=512)                                 :: msg_text
+      LOGICAL                                            :: no_plan
       TYPE(dbcsr_distribution_type)                      :: dist
 
       CALL timeset(routineN, handle)
@@ -1299,21 +1604,98 @@ CONTAINS
       min_dim = MAX(MIN(nprows, npcols), 1)
 
       CALL dbcsr_get_info(ri_rs%mat_Z_lP, nfullcols_total=n_RI)
-      ! Only the cutoff path uses the measured free memory to limit panel sizes.
+      ! Non-zeros per grid row of ϕ and Z together, for the near-slice term of the estimate
+      nnz_row = dbcsr_get_occupation(ri_rs%mat_phi_mu_l)*REAL(n_ao, dp) + &
+                dbcsr_get_occupation(ri_rs%mat_Z_lP)*REAL(n_RI, dp)
+      ! Panel budget per rank, budget_fraction · (available − panel_reserve_GB); the reserve covers
+      ! the dense memory of the later χ or Σ^c phase. Without meminfo the memory check is off.
+      CALL mp_mem_avail_per_rank_GB(para_env, mem_avail_GB)
       mem_budget_GB = 0.0_dp
-      IF (use_cutoff) THEN
-         CALL mp_mem_avail_per_rank_GB(para_env, mem_avail_GB)
-         mem_budget_GB = 0.5_dp*mem_avail_GB
+      IF (mem_avail_GB > 0.0_dp) THEN
+         mem_budget_GB = MAX(budget_fraction*(mem_avail_GB - ri_rs%panel_reserve_GB), min_mem_GB)
       END IF
-      CALL plan_grid_panels(msg_elem_limit, r_blk_sizes, min_dim, pan_first, pan_last, &
-                            n_RI, n_ao, para_env%num_pe, mem_budget_GB, &
-                            centroids=ri_rs%chunk_centroids, cutoff=effective_cutoff)
+      periodic = use_cutoff .AND. pair_cutoff_periodic(ri_rs%cell)
+      IF (periodic) THEN
+         CALL plan_grid_panels(msg_elem_limit, r_blk_sizes, min_dim, pan_first, pan_last, &
+                               n_RI, n_ao, para_env%num_pe, mem_budget_GB, nnz_row, &
+                               centroids=ri_rs%chunk_centroids, cutoff=effective_cutoff, cell=ri_rs%cell, &
+                               infeasible=no_plan, fixed_GB=fix_GB, one_block_GB=one_GB)
+      ELSE
+         CALL plan_grid_panels(msg_elem_limit, r_blk_sizes, min_dim, pan_first, pan_last, &
+                               n_RI, n_ao, para_env%num_pe, mem_budget_GB, nnz_row, &
+                               centroids=ri_rs%chunk_centroids, cutoff=effective_cutoff, &
+                               infeasible=no_plan, fixed_GB=fix_GB, one_block_GB=one_GB)
+      END IF
+      ! No plan fits: the ϕ / Z operand part F of the panel memory does not shrink with the panel
+      ! count. A plan needs available ≥ reserve + (F + one block)/budget_fraction per rank.
+      IF (no_plan) THEN
+         need_GB = ri_rs%panel_reserve_GB + (fix_GB + one_GB)/budget_fraction
+         ! All terms scale as 1/P, so only the total memory counts: the remedy is more nodes.
+         msg_text = 'RI-RS panels: no plan fits the memory. The phi/Z operand part of the panel step needs '// &
+                    gb_str(fix_GB)//' GB per MPI process whatever the panel count, the panel budget is '// &
+                    gb_str(mem_budget_GB)//' GB ('//gb_str(budget_fraction)//' x (available '// &
+                    gb_str(mem_avail_GB)// &
+                    ' GB - dense reserve)). A plan exists from about '//gb_str(need_GB)// &
+                    ' GB available per MPI process, i.e. with at least about '// &
+                    gb_str(need_GB/MAX(mem_avail_GB, min_mem_GB))// &
+                    ' times as many nodes at the same number of processes per node.'
+         CALL cp_abort(__LOCATION__, TRIM(msg_text))
+      END IF
+
+      ! Periodic cutoff: fraction of grid pairs kept, Σ_panels (template elements) / n_grid², and
+      ! the fraction of grid rows a panel needs as operands (its near set), min / mean / max.
+      IF (periodic .AND. PRESENT(unit_nr)) THEN
+         nze_sum = 0_int_8
+         f_min = 1.0_dp
+         f_max = 0.0_dp
+         f_mean = 0.0_dp
+         DO ipan = 1, SIZE(pan_first)
+            CALL mask_grid_blocks_near_panel(ri_rs%chunk_centroids, pan_first(ipan), pan_last(ipan), &
+                                             effective_cutoff, used, cell=ri_rs%cell)
+            CALL panel_template_elems(r_blk_sizes, ri_rs%chunk_centroids, used, pan_first(ipan), &
+                                      pan_last(ipan), effective_cutoff, nze_pan, cell=ri_rs%cell)
+            nze_sum = nze_sum + nze_pan
+            f_near = REAL(SUM(r_blk_sizes, MASK=used), dp)/REAL(n_grid_total, dp)
+            f_min = MIN(f_min, f_near)
+            f_max = MAX(f_max, f_near)
+            f_mean = f_mean + f_near/REAL(SIZE(pan_first), dp)
+            DEALLOCATE (used)
+         END DO
+         IF (unit_nr > 0) THEN
+            WRITE (unit_nr, '(T2,A,T72,F10.2)') 'RI-RS grid-pair cutoff CUTOFF_RADIUS_RL_W (Å)', &
+               effective_cutoff*angstrom
+            WRITE (unit_nr, '(T2,A,T71,F10.2)') 'RI-RS grid pairs within the cutoff (%)', &
+               100.0_dp*REAL(nze_sum, dp)/REAL(n_grid_total, dp)**2
+            WRITE (unit_nr, '(T2,A,T71,I10)') 'RI-RS grid panels', SIZE(pan_first)
+            WRITE (unit_nr, '(T2,A,T51,3F10.2)') 'Near grid rows per panel, min/mean/max (%)', &
+               100.0_dp*f_min, 100.0_dp*f_mean, 100.0_dp*f_max
+            WRITE (unit_nr, '(A)') ' '
+         END IF
+      END IF
 
       ALLOCATE (ri_rs%pan_first, SOURCE=pan_first)
       ALLOCATE (ri_rs%pan_last, SOURCE=pan_last)
       ri_rs%panel_plan_cutoff = effective_cutoff
 
       CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief A positive number with two decimals, left-adjusted (format F32.2, e.g. 0.60), for the
+!>        abort message of resolve_grid_panels
+!> \param x the number (GB or a ratio)
+!> \return the trimmed string
+! **************************************************************************************************
+      FUNCTION gb_str(x) RESULT(str)
+      REAL(KIND=dp), INTENT(IN)                          :: x
+      CHARACTER(LEN=:), ALLOCATABLE                      :: str
+
+      CHARACTER(LEN=32)                                  :: buf
+
+         WRITE (buf, '(F32.2)') x
+         str = TRIM(ADJUSTL(buf))
+      END FUNCTION gb_str
 
    END SUBROUTINE resolve_grid_panels
 

@@ -17,7 +17,7 @@
 !> \par History
 !>      11.2026 created
 ! **************************************************************************************************
-MODULE gw_nevanlinna
+MODULE gw_utils_nevanlinna
    USE double_double,                   ONLY: &
         zdd, zdd_abs2, zdd_add, zdd_conjg, zdd_div, zdd_i, zdd_mul, zdd_one, zdd_sub, zdd_to_dp, &
         zdd_type, zdd_zero
@@ -30,7 +30,7 @@ MODULE gw_nevanlinna
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_nevanlinna'
+   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_nevanlinna'
 
    ! imaginary shifts delta*max|Sigma| tried in turn until the samples admit an interpolant
    REAL(KIND=dp), DIMENSION(9), PARAMETER :: nevanlinna_deltas = [0.0_dp, 1.0E-14_dp, 1.0E-12_dp, &
@@ -550,4 +550,4 @@ CONTAINS
 
    END SUBROUTINE sort_by_imag
 
-END MODULE gw_nevanlinna
+END MODULE gw_utils_nevanlinna

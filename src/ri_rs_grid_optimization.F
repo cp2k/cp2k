@@ -156,7 +156,7 @@ CONTAINS
 
       unit_nr = bs_env%unit_nr
       IF (unit_nr > 0) THEN
-         WRITE (unit_nr, '(T2,A)') 'Started RI-RS grid optimization'
+         WRITE (unit_nr, '(/,T2,A)') 'Started RI-RS grid optimization'
          CALL m_flush(unit_nr)
       END IF
    END SUBROUTINE prepare_ri_rs_grid_optimization
@@ -187,7 +187,7 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: fit_successful
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: max_abs_error
 
-      INTEGER                                            :: failed, icluster
+      INTEGER                                            :: failed, icluster, ncenters
       LOGICAL                                            :: cluster_fit_successful
       REAL(KIND=dp)                                      :: cluster_normalized_error, largest_error
       REAL(KIND=dp), ALLOCATABLE                         :: errors(:)
@@ -220,11 +220,15 @@ CONTAINS
          IF (PRESENT(coordinate_gradient)) coordinate_gradient = 0.0_dp
          RETURN
       END IF
+      ! E_loc(norm) = (1/N_c) Σ_A [E_A / Σ_{P ∈ A, μν ∈ C_A} |(μν|P)|²] over the N_c
+      ! representatives A of the translation orbits: with tied grids E_{A+t} = E_A, so this is the
+      ! average over all atoms.
+      ncenters = SIZE(bs_env%ri_rs%grid_opt%grid_centers)
       CALL bs_env%para_env%sum(errors)
-      normalized_error = SUM(errors)/REAL(bs_env%n_atom, dp)
+      normalized_error = SUM(errors)/REAL(ncenters, dp)
       IF (PRESENT(coordinate_gradient)) THEN
          CALL bs_env%para_env%sum(coordinate_gradient)
-         coordinate_gradient = coordinate_gradient/REAL(bs_env%n_atom, dp)
+         coordinate_gradient = coordinate_gradient/REAL(ncenters, dp)
       END IF
       IF (PRESENT(max_abs_error)) CALL bs_env%para_env%max(max_abs_error)
    END SUBROUTINE grid_objective
@@ -262,12 +266,13 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       start_time = m_walltime()
-      ! The objective is the average over all atoms, so every gradient component carries a factor
-      ! 1/N_atom; the stop threshold 1e-9 then holds per atom for every system size.
-      lbfgs_pgtol = 1.0E-9_dp/REAL(bs_env%n_atom, dp)
+      ! The objective is the average over the N_c representatives of the translation orbits
+      ! (N_c = N_atom without translation images, see grid_objective), so every gradient component
+      ! carries a factor 1/N_c; the stop threshold 1e-9 then holds per atom for every system size.
+      lbfgs_pgtol = 1.0E-9_dp/REAL(SIZE(bs_env%ri_rs%grid_opt%grid_centers), dp)
 
-      CALL pack_lbfgs_grid_coordinates(bs_env%ri_rs%atomic_grids, grid_coordinates, &
-                                       atom_coordinate_offsets)
+      CALL pack_lbfgs_grid_coordinates(bs_env%ri_rs%atomic_grids, bs_env%ri_rs%grid_opt%grid_rep, &
+                                       grid_coordinates, atom_coordinate_offsets)
       CPASSERT(SIZE(grid_coordinates) > 0)
 
       ALLOCATE (best_grid_coordinates(SIZE(grid_coordinates)), &
@@ -318,6 +323,7 @@ CONTAINS
             IF (evaluation_count == 1 .AND. bs_env%unit_nr > 0) THEN
                WRITE (bs_env%unit_nr, '(T2,A,T61,ES20.12)') &
                   'RI-RS grid initial normalized error', normalized_error
+               WRITE (bs_env%unit_nr, '(A)') ' '
             END IF
             IF (bs_env%unit_nr > 0) THEN
                IF (bs_env%ri_rs%grid_opt%max_iter < 50 .OR. &
@@ -365,11 +371,15 @@ CONTAINS
          DO iatom = 1, SIZE(bs_env%ri_rs%atomic_grids)
             npoints = npoints + bs_env%ri_rs%atomic_grids(iatom)%npts
          END DO
+         WRITE (unit_nr, '(A)') ' '
          WRITE (unit_nr, '(T2,A,T72,ES9.1)') 'Normalized 3C error:', normalized_error
          WRITE (unit_nr, '(T2,A,T72,ES9.1)') 'Maximum absolute 3C error:', max_abs_error
+         WRITE (unit_nr, '(A)') ' '
          WRITE (unit_nr, '(T2,A,T69,I12)') 'Total grid points used for RI-RS:', npoints
-         WRITE (unit_nr, '(T2,A,T69,F10.1,A)') &
-            'RI-RS grid optimization completed, Exec. time:', m_walltime() - start_time, ' s'
+         WRITE (unit_nr, '(A)') ' '
+         WRITE (unit_nr, '(T2,A,T58,A,F7.1,A)') &
+            'RI-RS grid optimization completed,', 'Execution time', m_walltime() - start_time, ' s'
+         WRITE (unit_nr, '(A)') ' '
          FLUSH (unit_nr)
       END IF
 
@@ -387,37 +397,40 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       INTEGER, INTENT(IN)                                :: sizes_ri(:)
 
-      INTEGER                                            :: center, group, group_size, max_groups, &
-                                                            ngroups, nranks
+      INTEGER                                            :: center, group, group_size, jcenter, &
+                                                            max_groups, ncenters, ngroups, nranks
       INTEGER, ALLOCATABLE                               :: atoms(:)
       REAL(KIND=dp)                                      :: best_cost, cost, nao, ngrid, nri
       REAL(KIND=dp), ALLOCATABLE                         :: load(:), work(:, :)
 
+      ! the clusters are centred on the representatives of the translation orbits
+      ncenters = SIZE(bs_env%ri_rs%grid_opt%grid_centers)
       nranks = bs_env%para_env%num_pe
-      max_groups = MIN(nranks, bs_env%n_atom)
+      max_groups = MIN(nranks, ncenters)
       best = max_groups
       IF (max_groups == 1) RETURN
-      ALLOCATE (work(2, bs_env%n_atom), load(max_groups))
+      ALLOCATE (work(2, ncenters), load(max_groups))
       work = 0.0_dp
-      DO center = bs_env%para_env%mepos + 1, bs_env%n_atom, nranks
+      DO jcenter = bs_env%para_env%mepos + 1, ncenters, nranks
+         center = bs_env%ri_rs%grid_opt%grid_centers(jcenter)
          CALL get_rirs_cluster_atoms(bs_env%ri_rs%particle_set, bs_env%ri_rs%cell, center, &
                                      bs_env%ri_rs%grid_opt%cutoff_atomic_cluster, atoms)
          nao = SUM(bs_env%sizes_AO(atoms))
          nri = sizes_ri(center)
          ngrid = SUM(bs_env%ri_rs%atomic_grids(atoms)%npts)
          ! Gram and Cholesky work is replicated. Pair contractions and solves split over RI columns.
-         work(1, center) = ngrid**2*(5.0_dp*nao + ngrid/3.0_dp)
-         work(2, center) = 2.0_dp*ngrid*(nao*(nao + 1.0_dp) + 3.0_dp*ngrid)*nri
+         work(1, jcenter) = ngrid**2*(5.0_dp*nao + ngrid/3.0_dp)
+         work(2, jcenter) = 2.0_dp*ngrid*(nao*(nao + 1.0_dp) + 3.0_dp*ngrid)*nri
       END DO
       CALL bs_env%para_env%sum(work)
       best_cost = HUGE(best_cost)
       DO ngroups = max_groups, 1, -1
          IF (ngroups /= max_groups .AND. MOD(nranks, ngroups) /= 0) CYCLE
          load(:ngroups) = 0.0_dp
-         DO center = 1, bs_env%n_atom
-            group = MOD(center - 1, ngroups) + 1
+         DO jcenter = 1, ncenters
+            group = MOD(jcenter - 1, ngroups) + 1
             group_size = 1 + (nranks - group)/ngroups
-            load(group) = load(group) + work(1, center) + work(2, center)/group_size
+            load(group) = load(group) + work(1, jcenter) + work(2, jcenter)/group_size
          END DO
          cost = MAXVAL(load(:ngroups))
          IF (cost < best_cost) THEN
@@ -442,8 +455,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_cluster_3c_int'
 
       INTEGER :: first_ri, handle, iatom, icenter, icluster, iimage, ij, ik, ikind, imu, inu, &
-         jatom, jsize, katom, ksize, last_ri, max_ao, my_group, n_ranks_over_memory, nao, ngroups, &
-         nri, offset
+         jatom, jsize, katom, ksize, last_ri, max_ao, my_group, n_ranks_over_memory, nao, &
+         ncenters, ngroups, nri, offset
       INTEGER, ALLOCATABLE                               :: ao_offset(:), cells(:, :), &
                                                             n_cluster_atoms(:), pair_offset(:), &
                                                             sizes_ri(:)
@@ -460,11 +473,14 @@ CONTAINS
          ikind = bs_env%ri_rs%particle_set(iatom)%atomic_kind%kind_number
          sizes_ri(iatom) = bs_env%basis_set_RI(ikind)%gto_basis_set%nsgf
       END DO
+      ! Clusters C_A only around the representatives A of the translation orbits: the clusters
+      ! of the images are translated copies and contribute identical E_A.
+      ncenters = SIZE(bs_env%ri_rs%grid_opt%grid_centers)
       ngroups = grid_fit_groups(bs_env, sizes_ri)
       my_group = MOD(bs_env%para_env%mepos, ngroups)
       ALLOCATE (atom_env)
       CALL atom_env%from_split(bs_env%para_env, my_group)
-      ALLOCATE (cluster_3c_int(1 + (bs_env%n_atom - 1 - my_group)/ngroups))
+      ALLOCATE (cluster_3c_int(1 + (ncenters - 1 - my_group)/ngroups))
       CALL gw_3c_ctx_create(integral_context, bs_env, bs_env%ri_metric, &
                             basis_j=bs_env%basis_set_AO, basis_k=bs_env%basis_set_AO, &
                             basis_i=bs_env%basis_set_RI)
@@ -473,7 +489,7 @@ CONTAINS
       ALLOCATE (n_cluster_atoms(bs_env%n_atom))
       n_cluster_atoms(:) = 0
       DO icluster = 1, SIZE(cluster_3c_int)
-         icenter = 1 + my_group + (icluster - 1)*ngroups
+         icenter = bs_env%ri_rs%grid_opt%grid_centers(1 + my_group + (icluster - 1)*ngroups)
          CALL get_rirs_cluster_atoms(bs_env%ri_rs%particle_set, bs_env%ri_rs%cell, icenter, &
                                      bs_env%ri_rs%grid_opt%cutoff_atomic_cluster, &
                                      cluster_3c_int(icluster)%atom_indices, cells, &
@@ -554,6 +570,8 @@ CONTAINS
          CPWARN("RI-RS grid optimization: integrals exceed the available memory per rank")
       END IF
       CALL bs_env%para_env%sum(n_cluster_atoms)
+      ! The cluster of an image is the translated cluster of its representative.
+      n_cluster_atoms(:) = n_cluster_atoms(bs_env%ri_rs%grid_opt%grid_rep(:))
       IF (bs_env%unit_nr > 0) THEN
          CALL write_cluster_size_line(bs_env%unit_nr, 'Minimum', bs_env%ri_rs%particle_set, &
                                       n_cluster_atoms, MINVAL(n_cluster_atoms))
@@ -688,31 +706,42 @@ CONTAINS
    END SUBROUTINE evaluate_local_cluster
 
 ! **************************************************************************************************
-!> \brief Pack all atom-centred grids into the single Cartesian vector required by L-BFGS.
+!> \brief Pack the atom-centred grids into the single Cartesian vector required by L-BFGS.
 !> \param grids Atom-centred RI-RS grids.
+!> \param grid_rep Representative atom of the translation orbit of every atom.
 !> \param grid_coordinates Flattened atom-relative grid coordinates.
 !> \param atom_coordinate_offsets Starting coordinate offset for each atom.
 !>
-!> SIZE(grid_coordinates) = 3 Σ_A N_grid,A. Coordinates are ordered Cartesian component first,
-!> then grid point, then atom, matching the column-major layout of raw_points(3,N_grid,A).
+!> Only representatives A = grid_rep(A) own coordinates, SIZE(grid_coordinates) =
+!> 3 Σ_{A=rep(A)} N_grid,A; an image shares the slot of its representative.
+!> Coordinates are ordered Cartesian component first, then grid point, then atom, matching
+!> the column-major layout of raw_points(3,N_grid,A).
 ! **************************************************************************************************
-   SUBROUTINE pack_lbfgs_grid_coordinates(grids, grid_coordinates, atom_coordinate_offsets)
+   SUBROUTINE pack_lbfgs_grid_coordinates(grids, grid_rep, grid_coordinates, atom_coordinate_offsets)
       TYPE(rirs_grid_type), DIMENSION(:), INTENT(IN)     :: grids
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: grid_rep
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: grid_coordinates(:)
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: atom_coordinate_offsets(:)
 
       INTEGER                                            :: atom_coordinate_count, iatom, &
                                                             n_grid_coordinates
 
+      CPASSERT(SIZE(grid_rep) == SIZE(grids))
       ALLOCATE (atom_coordinate_offsets(SIZE(grids)))
       n_grid_coordinates = 0
       DO iatom = 1, SIZE(grids)
+         IF (grid_rep(iatom) /= iatom) CYCLE
          atom_coordinate_offsets(iatom) = n_grid_coordinates
          n_grid_coordinates = n_grid_coordinates + SIZE(grids(iatom)%raw_points)
+      END DO
+      ! grid_rep(A) <= A, so the representative's offset is already set.
+      DO iatom = 1, SIZE(grids)
+         atom_coordinate_offsets(iatom) = atom_coordinate_offsets(grid_rep(iatom))
       END DO
       ALLOCATE (grid_coordinates(n_grid_coordinates))
 
       DO iatom = 1, SIZE(grids)
+         IF (grid_rep(iatom) /= iatom) CYCLE
          atom_coordinate_count = SIZE(grids(iatom)%raw_points)
          grid_coordinates(atom_coordinate_offsets(iatom) + 1: &
                           atom_coordinate_offsets(iatom) + atom_coordinate_count) = &
@@ -761,14 +790,14 @@ CONTAINS
 
       CHARACTER(LEN=10)                                  :: count_text, error_text, max_iter_text
       CHARACTER(LEN=64)                                  :: progress_line
-      CHARACTER(LEN=8)                                   :: evaluation_text
+      CHARACTER(LEN=7)                                   :: evaluation_text
       INTEGER                                            :: iexponent
 
       WRITE (max_iter_text, '(I0)') max_iter
       WRITE (count_text, '(I10)') evaluation_count
       count_text = count_text(11 - LEN_TRIM(max_iter_text):)
-      WRITE (evaluation_text, '(F8.1)') evaluation_time
-      IF (INDEX(evaluation_text, '*') > 0) WRITE (evaluation_text, '(ES8.1E3)') evaluation_time
+      WRITE (evaluation_text, '(F7.1)') evaluation_time
+      IF (INDEX(evaluation_text, '*') > 0) WRITE (evaluation_text, '(ES7.1)') evaluation_time
       IF (evaluation_successful) THEN
          WRITE (error_text, '(ES10.1E3)') normalized_error
          error_text = ADJUSTL(error_text)
@@ -783,8 +812,8 @@ CONTAINS
       END IF
       progress_line = 'RI-RS grid eval '//TRIM(count_text)//' / '//TRIM(max_iter_text)// &
                       ',   3C error: '//TRIM(ADJUSTL(error_text))
-      IF (LEN_TRIM(progress_line) > 56) progress_line = 'RI-RS eval '//progress_line(16:)
-      WRITE (unit_nr, '(T2,A,T59,A,A,A)') TRIM(progress_line), 'Exec. time: ', evaluation_text, ' s'
+      IF (LEN_TRIM(progress_line) > 55) progress_line = 'RI-RS eval '//progress_line(16:)
+      WRITE (unit_nr, '(T2,A,T58,A,A,A)') TRIM(progress_line), 'Execution time', evaluation_text, ' s'
       CALL m_flush(unit_nr)
    END SUBROUTINE write_ri_rs_grid_progress
 

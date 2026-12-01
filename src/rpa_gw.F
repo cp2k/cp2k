@@ -71,12 +71,12 @@ MODULE rpa_gw
         dbt_get_block, dbt_get_info, dbt_iterator_blocks_left, dbt_iterator_next_block, &
         dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, dbt_nblks_total, &
         dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
-   USE gw_nevanlinna,                   ONLY: nevanlinna_create,&
+   USE gw_utils_fm,                     ONLY: cfm_contract_ABA
+   USE gw_utils_nevanlinna,             ONLY: nevanlinna_create,&
                                               nevanlinna_evaluate,&
                                               nevanlinna_evaluate_real_grid,&
                                               nevanlinna_release,&
                                               nevanlinna_type
-   USE gw_utils_fm,                     ONLY: cfm_contract_ABA
    USE hfx_types,                       ONLY: block_ind_type,&
                                               dealloc_containers,&
                                               hfx_compression_type
