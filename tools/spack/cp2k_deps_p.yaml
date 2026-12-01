@@ -131,7 +131,7 @@ spack:
     libfabric:
       require:
         - "~cuda ~gdrcopy"
-#       - "fabrics=efa,ucx"
+#       - "fabrics=ucx"
 
     libint:
       require:
