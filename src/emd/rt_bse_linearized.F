@@ -395,7 +395,7 @@ CONTAINS
             omega_max = eps_max_ai - eps_min_ai
             IF (rtbse_env%unit_nr > 0) THEN
                WRITE (rtbse_env%unit_nr, '(A)') &
-                  " RTBSE| ---------- First-peak shift diagnostics (TDA, active OV pairs) ----------"
+                  " RTBSE| ---------- First-peak shift diagnostics (TDA, active OV pairs) ---------"
                WRITE (rtbse_env%unit_nr, '(A,F14.6,A,F14.6)') &
                   " RTBSE|   eps_occ  [eV] min / max =", eps_occ_min*evolt, &
                   " /", eps_occ_max*evolt
