@@ -209,7 +209,7 @@ CONTAINS
       CALL get_qs_env(rtbse_env%qs_env, matrix_s=matrix_s)
       CALL copy_dbcsr_to_fm(matrix_s(1)%matrix, rtbse_env%S_fm)
 
-      !  - populates the fresh SCF density matrix rho^0
+      !  - populates the fresh SCF density matrix ρ^0
       CALL initialize_density_matrix(rtbse_env)
 
       ! Restart phase 2: set the dipole shift, overwrite rho from the lab-frame restart files, bridge
@@ -2369,7 +2369,7 @@ CONTAINS
                           c_one, rtbse_env%rho_workspace(1), rtbse_env%rho(i), c_zero, rtbse_env%rho_workspace(2))
          CALL cp_cfm_gemm('N', 'C', rtbse_env%mo_active, rtbse_env%mo_active, rtbse_env%mo_active, &
                           c_one, rtbse_env%rho_workspace(2), rtbse_env%rho_workspace(1), c_zero, rtbse_env%rho(i))
-         ! ρ ← ρ^0 + U (ρ - ρ^0) U^T
+         ! ρ_mn ← ρ^0_mn + [U (ρ - ρ^0) U^T]_mn
          CALL cp_cfm_scale_and_add(c_one, rtbse_env%rho(i), c_one, rtbse_env%rho_workspace(3))
       END DO
 

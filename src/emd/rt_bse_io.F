@@ -561,8 +561,9 @@ CONTAINS
 !>        run's ground-state dipole: shift_ji = Re μ_ji(t = 0) - μ^0_ji, μ^0_ji = -g sum_mn D^i_j,mn Re ρ^0_j,mn,
 !>        j the spin, i the direction, g = spin_degeneracy, D^i_j = moments(i, j) the PRINT%MOMENTS dipole matrix
 !> \param rtbse_env Entry point - rtbse environment, with the trace read and rho still this run's ρ^0
-!> \note  μ_ji(t = 0), the trace's first record, is the first run's dipole before its kick; this run's SCF
-!>        moves ρ^0, so μ^0_ji differs from it, and the shift takes that difference out
+!> \note  μ_ji(t = 0), the trace's first record, is the first run's dipole before its kick; ρ^0_j,mn = f_m δ_mn
+!>        over the active MOs in either run, but D^i_j is in this run's MOs, so μ^0_ji can differ from μ_ji(t = 0);
+!>        the shift takes that difference out
 ! **************************************************************************************************
    SUBROUTINE initialize_restart_moments_shift(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -574,7 +575,8 @@ CONTAINS
 
       CALL timeset(routineN, handle)
       DO j = 1, rtbse_env%n_spin
-         ! shift_ji = Re μ_ji(t = 0) + g sum_mn D^i_j,mn Re ρ^0_j,mn, by output_moments' calls
+         ! shift_ji = Re μ_ji(t = 0) + g sum_mn D^i_j,mn Re ρ^0_j,mn, formed with output_moments' calls so that
+         ! it is exactly 0 when this run's SCF repeats the first run's
          CALL cp_cfm_to_fm(msource=rtbse_env%rho(j), mtargetr=rtbse_env%real_workspace_mo(2))
          DO i = 1, 3
             CALL cp_fm_trace(rtbse_env%moments(i, j), rtbse_env%real_workspace_mo(2), moment_rho0)
