@@ -1702,9 +1702,14 @@ CONTAINS
          core_hours = SUM(run_time)*REAL(n_cores, dp)/3600.0_dp
          total_time(:) = total_time(:) + run_time(:)
          total_core_hours = total_core_hours + core_hours
-         ! right-aligned under their headers
-         steps_text = TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%first_step)))//"-"// &
-                      TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%last_step)))
+         ! right-aligned under their headers; the steps the run propagated, from first_step + 1, counted as
+         ! the closing line counts them
+         IF (rtbse_env%restart_history(i_run)%last_step == rtbse_env%restart_history(i_run)%first_step + 1) THEN
+            steps_text = TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%last_step)))
+         ELSE
+            steps_text = TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%first_step + 1)))//"-"// &
+                         TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%last_step)))
+         END IF
          cores_text = TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%n_ranks)))//" x "// &
                       TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%n_threads)))
          WRITE (rtbse_env%unit_nr, '(A7,I4,A14,A16,F8.1,F13.1,F9.1,F9.1)') " RTBSE|", i_run, ADJUSTR(steps_text), &
