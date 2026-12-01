@@ -15,4 +15,16 @@
   {matcher = "Cell_length_a", tol = 1.0E-3, ref = 10.894946},
   {matcher = "Cell_length_b", tol = 1.0E-3, ref = 10.894946}
 ]
+"cell_opt_keep_spgr_tetragonal.inp"   = [
+  {matcher = "M011", tol = 1.0E-8, ref = -73.102471127263527},
+  {matcher = "Cell_length_a", tol = 1.0E-4, ref = 11.686311},
+  {matcher = "Cell_length_b", tol = 1.0E-4, ref = 11.686311},
+  {matcher = "Cell_length_c", tol = 1.0E-4, ref = 11.765449}
+]
+"cell_opt_keep_spgr_keep_angles.inp"  = [
+  {matcher = "M011", tol = 1.0E-8, ref = -73.102471127270235},
+  {matcher = "Cell_length_a", tol = 1.0E-4, ref = 11.686268},
+  {matcher = "Cell_length_c", tol = 1.0E-4, ref = 11.765414},
+  {matcher = "Cell_angle_gamma", tol = 1.0E-4, ref = 45.000000}
+]
 #EOF
