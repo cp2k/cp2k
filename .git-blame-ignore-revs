@@ -10,3 +10,5 @@ d96e1b0d16ad35be34d4309f3ee892dd9bae216a
 # Format all TEST_FILES.toml
 37ecbfbb420cff9863d6dc2dd3ed87c1a1084ba6
 
+# Prettify .F files with fypp code (#6714)
+017522e627b956fc1076dc317d0ac8e05784d0c6
