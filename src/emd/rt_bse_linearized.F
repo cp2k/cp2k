@@ -44,6 +44,7 @@ MODULE rt_bse_linearized
                                               dbcsr_set
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr
+   USE cp_external_control,             ONLY: external_control
    USE cp_fm_basic_linalg,              ONLY: cp_fm_scale_and_add,&
                                               cp_fm_transpose
    USE cp_fm_types,                     ONLY: cp_fm_create,&
@@ -63,7 +64,9 @@ MODULE rt_bse_linearized
                                               cp_rm_iter_level
    USE dbt_api,                         ONLY: dbt_copy_matrix_to_tensor
    USE force_env_methods,               ONLY: force_env_calc_energy_force
-   USE force_env_types,                 ONLY: force_env_type
+   USE force_env_types,                 ONLY: force_env_get,&
+                                              force_env_type
+   USE global_types,                    ONLY: global_environment_type
    USE input_constants,                 ONLY: &
         do_potential_truncated, evGW0, rtp_bse_ham_gw, rtp_bse_header_bse, rtp_bse_header_ipa, &
         rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
@@ -129,14 +132,16 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_linearized_bse'
 
       INTEGER                                            :: handle, i, j, restart_set, trace_records
-      LOGICAL                                            :: restart_found
-      REAL(KIND=dp)                                      :: run_start, t_phys, t_start, &
+      LOGICAL                                            :: restart_found, should_stop
+      REAL(KIND=dp)                                      :: longest_iteration, run_start, t_phys, &
+                                                            t_start, target_time, &
                                                             timestep_walltime, &
                                                             timestep_walltime_start
       REAL(KIND=dp), DIMENSION(2)                        :: enum_re
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
+      TYPE(global_environment_type), POINTER             :: globenv
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       ! Per-spin (alpha/beta) electron numbers; only 1:n_spin entries are used.
@@ -273,6 +278,10 @@ CONTAINS
       rtbse_env%restart_run%n_threads = 1
 !$    rtbse_env%restart_run%n_threads = omp_get_max_threads()
       rtbse_env%restart_run%setup_time = rtbse_env%restart_loop_start - run_start
+      ! an EXIT file or GLOBAL%WALLTIME stops the run between two steps, with a restart set of the last
+      CALL force_env_get(force_env, globenv=globenv)
+      longest_iteration = 0.0_dp
+      should_stop = .FALSE.
       ! ********************** Start the time loop **********************
       ! NOTE : Time-loop starts at index sim_start = 0, unless restarted or configured otherwise
       DO i = rtbse_env%sim_start, rtbse_env%sim_nsteps - 1
@@ -288,7 +297,19 @@ CONTAINS
          ! against which output_restart_linearized weighs the time of its writes
          rtbse_env%restart_prop_walltime = rtbse_env%restart_prop_walltime + timestep_walltime
          CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
-         CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1))
+         ! WALLTIME must leave room for this step's restart write and one more iteration, each at most
+         ! the longest so far; external_control skips a target that is not positive, which an empty
+         ! WALLTIME gives (-1), so a run past its margin gets the smallest positive target instead
+         longest_iteration = MAX(longest_iteration, timestep_walltime)
+         IF (globenv%cp2k_target_time > 0.0_dp) THEN
+            target_time = MAX(globenv%cp2k_target_time - 2.0_dp*longest_iteration, TINY(0.0_dp))
+         ELSE
+            target_time = globenv%cp2k_target_time
+         END IF
+         CALL external_control(should_stop, "MD", target_time=target_time, start_time=globenv%cp2k_start_time)
+         ! a stop at the last step changes nothing
+         should_stop = should_stop .AND. i < rtbse_env%sim_nsteps - 1
+         CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1 .OR. should_stop))
 
          ! Update rho
          DO j = 1, rtbse_env%n_spin
@@ -306,18 +327,30 @@ CONTAINS
          CALL output_moments(rtbse_env, rho_lab)
          ! Output restart files, so that a restart resumes at the newest complete set the marker <base>.info names
          CALL output_restart_linearized(rtbse_env, rho_lab)
+         longest_iteration = MAX(longest_iteration, m_walltime() - timestep_walltime_start)
+         IF (should_stop) EXIT
       END DO
       ! ********************** End the time loop **********************
 
       CALL cp_rm_iter_level(logger, "MD")
 
       ! 8. Fourier transform the traces and release rtbse_env
-      CALL print_ft(rtbse_env%rtp_section, &
-                    rtbse_env%moments_trace, &
-                    rtbse_env%time_trace, &
-                    rtbse_env%field_trace, &
-                    rtbse_env%dft_control%rtp_control, &
-                    info_opt=rtbse_env%unit_nr)
+      ! a stopped run's traces end early: the run that reaches MOTION%MD%STEPS transforms them
+      IF (should_stop) THEN
+         CALL cp_hint(__LOCATION__, &
+                      "Linearized RT-BSE stopped after step "//TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_step)))// &
+                      " of "//TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_nsteps)))//" on an EXIT file or "// &
+                      "GLOBAL%WALLTIME, before its spectra; with DFT%REAL_TIME_PROPAGATION%PRINT%RESTART on, "// &
+                      "the default, it wrote a restart set there, which "// &
+                      "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART continues")
+      ELSE
+         CALL print_ft(rtbse_env%rtp_section, &
+                       rtbse_env%moments_trace, &
+                       rtbse_env%time_trace, &
+                       rtbse_env%field_trace, &
+                       rtbse_env%dft_control%rtp_control, &
+                       info_opt=rtbse_env%unit_nr)
+      END IF
 
       ! Deallocate everything
       CALL release_rtbse_env(rtbse_env)
