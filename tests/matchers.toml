@@ -2,8 +2,13 @@
 # - Deduplicate entries whenever possible
 # - Mark corresponding write statement in the source code
 
-[TEXT]
-class = 'TextMatcher'
+[TextPresent]
+class   = 'TextMatcher'
+present = true
+
+[TextAbsent]
+class   = 'TextMatcher'
+present = false
 
 [GW_orbital_self_energy]
 class = 'GWOrbitalSelfEnergyMatcher'
@@ -432,8 +437,9 @@ pattern = 'SKALA_GPW| Active atom-composite electrons'
 col     = 5
 
 [WANNIER90_SCF_MO_REUSE]
-class = 'TextMatcher'
-text  = 'WANNIER90| Reused SCF MO coefficients for the Wannier90 full k-point mesh.'
+class   = 'TextMatcher'
+present = true
+text    = 'WANNIER90| Reused SCF MO coefficients for the Wannier90 full k-point mesh.'
 
 [WANNIER90_PROJECTION_MIN_SVALUE]
 class   = 'GenericMatcher'

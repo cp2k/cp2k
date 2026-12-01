@@ -31,6 +31,6 @@
 "h2_as_xc_section.inp"  = [{matcher = "M092", tol = 1e-8, ref = 6.70128392}]
 "h2_as_mixing.inp"      = [
   {matcher = "M092", tol = 1e-8, ref = 3.69373843},
-  {matcher = "TEXT", text = "NMIXING has no effect"}
+  {matcher = "TextPresent", text = "NMIXING has no effect"}
 ]
 #EOF
