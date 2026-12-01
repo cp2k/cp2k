@@ -2303,9 +2303,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Bridges the restart density from the active-MO basis of the run that wrote it into this
-!>        run's: U_mn = sum_µν C2_µm S_µν C1_νn, then the response only, ρ ← ρ^0 + U (ρ - ρ^0) U^T,
-!>        since ρ^0_mn = f_m δ_mn is the ground state of either run in its own basis. Exact under
-!>        sign flips and rotations of degenerate MOs; prints max|U - 1| and max|U^T U - 1|.
+!>        run's: U_mn = sum_µν C2_µm S_µν C1_νn, then the response only,
+!>        ρ_mn ← ρ^0_mn + sum_pq U_mp (ρ - ρ^0)_pq U_nq, since ρ^0_mn = f_m δ_mn is the ground state
+!>        of either run in its own basis; C1, C2 the active MOs of the writing run and of this one,
+!>        S the AO overlap, f_m 1 on occupied and 0 on virtual MOs. Exact under sign flips and
+!>        rotations of degenerate MOs; prints max|U - 1| and max|U^T U - 1|.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE apply_restart_basis_bridge(rtbse_env)
