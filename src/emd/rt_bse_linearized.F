@@ -580,9 +580,9 @@ CONTAINS
          ELSE IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor) THEN
             ! reached only without TDA: with g = 1 a dt above t*/g aborts above
             CALL cp_warn(__LOCATION__, &
-                         "RT_RESTART: the time step of the run being continued ("// &
+                         "RT_RESTART: this continuation's time step ("// &
                          TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_dt*seconds*1e18_dp, '(F12.4)')))// &
-                         " as) exceeds "// &
+                         " as), that of the run being continued, exceeds "// &
                          TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep/grace_factor*seconds*1e18_dp, &
                                                    '(F12.4)')))//" as, a quarter of this run's estimated RK4 "// &
                          "stability limit and the margin AUTO_TIMESTEP keeps without TDA; the run nevertheless "// &
