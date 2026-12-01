@@ -43,13 +43,15 @@ MODULE input_cp2k_dft
         numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
         real_time_propagation, rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, &
         rel_trans_atom, rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, &
-        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
-        rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_tddft, sccs_andreussi, &
-        sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, sccs_derivative_fft, &
-        sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, sic_list_all, sic_list_unpaired, &
-        sic_mauri_spz, sic_mauri_us, sic_none, slater, use_mom_ref_coac, use_mom_ref_com, &
-        use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, &
-        weight_type_mass, weight_type_unit
+        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_bse, rtp_bse_header_ipa, &
+        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
+        rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
+        rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, rtp_method_tddft, &
+        sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, &
+        sccs_derivative_fft, sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, &
+        sic_list_all, sic_list_unpaired, sic_mauri_spz, sic_mauri_us, sic_none, slater, &
+        use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, &
+        use_rt_restart, use_scf_wfn, weight_type_mass, weight_type_unit
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
@@ -1702,7 +1704,17 @@ CONTAINS
                                         "A wavefunction from a previous SCF is propagated. Especially useful,"// &
                                         " if electronic constraints or restraints are used in the previous calculation, "// &
                                         "since these do not work in the rtp scheme.", &
-                                        "use the wavefunction of a real time propagation/ehrenfest run"))
+                                        "use the wavefunction of a real time propagation/ehrenfest run. The "// &
+                                        "linearized RT-BSE (LINEARIZED_BSE_PROPAGATION in "// &
+                                        "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) "// &
+                                        "continues from the step its restart files store, checked before the SCF; "// &
+                                        "without any restart file it warns and starts from the SCF. It aborts on a "// &
+                                        "set that does not fit the run, such as an incomplete or unreadable set or "// &
+                                        "one written with another "// &
+                                        "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL), "// &
+                                        "TDA setting, delta kick, number of spins or, without "// &
+                                       "[AUTO_TIMESTEP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.AUTO_TIMESTEP), "// &
+                                        "time step."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2077,16 +2089,17 @@ CONTAINS
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: subsection
 
-      NULLIFY (keyword)
+      NULLIFY (keyword, subsection)
       CPASSERT(.NOT. ASSOCIATED(section))
 
       CALL section_create(section, __LOCATION__, name="RTBSE", &
                           description="Controls options for the real-time Bethe-Salpeter (RTBSE) propagation. "// &
                           "Note that running RTBSE requires previous low-scaling "// &
-                          "[GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) calculation. Also note that "// &
-                          "designating this section as RTBSE run but choosing run type ENERGY leads to potential "// &
-                          "deallocation errors. More details (including description of output files) is available in "// &
+                          "[GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) calculation and "// &
+                          "[RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) RT_PROPAGATION. More details, including a "// &
+                          "description of the output files, are available in "// &
                           "the [methods](../../../../methods/properties/optical/rtbse) section of the documentation.", &
                           repeats=.FALSE., citations=[Marek2025])
 
@@ -2108,7 +2121,9 @@ CONTAINS
       ! Marek : Development option - run GWBSE starting from the KS Hamiltonian
       CALL keyword_create(keyword, __LOCATION__, name="RTBSE_HAMILTONIAN", &
                           description="Which Hamiltonian to use as the single-particle Hamiltonian"// &
-                          " in the Green's propagator.", &
+                          " in the Green's propagator of the full RT-BSE. The linearized RT-BSE refuses it"// &
+                          " and takes its energies from "// &
+                          "[RTBSE%KERNEL%ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES).", &
                           usage="RTBSE_HAMILTONIAN GW", &
                           default_i_val=rtp_bse_ham_gw, &
                           enum_c_vals=s2a("KS", "GW"), &
@@ -2170,7 +2185,10 @@ CONTAINS
                           variants=s2a("ENFORCE_MAX_DT"), &
                           description="For linearized RT-BSE, recompute TIMESTEP and STEPS so the same total "// &
                           "propagation time is covered with the largest timestep that does not exceed the "// &
-                          "estimated RK4 stability limit, or a quarter of that limit without TDA. On a continuation, "// &
+                          "estimated RK4 stability limit, or a quarter of that limit without TDA. The limit is "// &
+                          "estimated from the energy span of the active single-particle levels alone; the "// &
+                          "kernel can raise the largest Liouvillian eigenvalue above it, the Hartree-only "// &
+                          "KERNEL RPA most, which DIAGNOSE_LIOUVILLIAN_EIG prints. On a continuation, "// &
                           "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
                           "RT_RESTART, it keeps the time step stored by the run being continued, rescales "// &
                           "only STEPS to cover the window STEPS*TIMESTEP, and lets TIMESTEP differ from the "// &
@@ -2184,7 +2202,7 @@ CONTAINS
       ! Tamm-Dancoff approximation for the linearized RT-BSE kernel
       CALL keyword_create(keyword, __LOCATION__, name="TDA", &
                           description="Apply the Tamm-Dancoff approximation to the linearized RT-BSE kernel: "// &
-                          "the Hartree and screened-exchange contributions are restricted so that the OV and VO "// &
+                          "the Hartree and exchange contributions are restricted so that the OV and VO "// &
                           "blocks of the density response remain decoupled (i.e. only A-block coupling is kept, "// &
                           "B-block coupling is dropped). Requires LINEARIZED_BSE_PROPAGATION=.TRUE.: the full "// &
                           "RT-BSE refuses TDA=.TRUE..", &
@@ -2214,9 +2232,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_HARTREE", &
-                          description="Debug option for linearized RT-BSE: disables the Hartree kernel "// &
-                          "in the propagation and the diagnostic. The Coulomb RI setup is "// &
-                          "still built so the run stays internally consistent.", &
+                          description="Debug switch for kernel tests of the linearized RT-BSE: disables the "// &
+                          "Hartree kernel in the propagation and the diagnostic, on top of what the "// &
+                          "[KERNEL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL) section sets. "// &
+                          "The Coulomb RI setup is still built so the run stays internally consistent.", &
                           usage="DEBUG_DISABLE_HARTREE", &
                           default_l_val=.FALSE., &
                           lone_keyword_l_val=.TRUE.)
@@ -2224,21 +2243,16 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="KERNEL_RI", &
-                          description="Select the RI framework used to evaluate the linearized RT-BSE "// &
-                          "Hartree and screened-exchange kernels. "// &
-                          "DEFAULT infers from the GW: RI-RS if "// &
-                          "[PROPERTIES%BANDSTRUCTURE%GW%RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) "// &
-                          "is on, else the conventional three-center RI integrals $(\mu\nu|P)$ over atomic orbitals. "// &
-                          "RS and AO select their framework whatever GW was run, except that RS needs a GW that "// &
-                          "keeps W(omega=0): a static COHSEX without RI_RS is refused. The "// &
-                          "RI-RS grid and its V and W0 kernels are built on demand. RI-RS is implemented "// &
-                          "for linearized RT-BSE only; for full RT-BSE an "// &
-                          "explicit RS is overridden to AO with a warning. AO is not available with "// &
-                          "AUTO_RI (the run aborts before the GW).", &
+                          description="RI framework of the Hartree and exchange kernels of the linearized RT-BSE. RS and "// &
+                          "AO select their framework whatever GW was run; DEFAULT follows the GW. The full RT-BSE has no "// &
+                          "RS kernel and overrides an explicit RS to AO with a warning. AO is not available with "// &
+                          "[PROPERTIES%BANDSTRUCTURE%GW%AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.AUTO_RI); "// &
+                          "the run aborts before the GW.", &
                           usage="KERNEL_RI RS", &
                           enum_c_vals=s2a("DEFAULT", "RS", "AO"), &
                           enum_i_vals=[rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_kernel_ri_ao], &
-                          enum_desc=s2a("Infer from the GW (PROPERTIES%BANDSTRUCTURE%GW%RI_RS on -> RS, else AO).", &
+                          enum_desc=s2a("RS if the GW of PROPERTIES%BANDSTRUCTURE%GW runs with "// &
+                                        "[RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS), else AO.", &
                                         "Real-space RI grid kernels (linearized RT-BSE only).", &
                                         "Kernels from the conventional three-center RI integrals over atomic orbitals."), &
                           default_i_val=rtp_bse_kernel_ri_default, n_var=1)
@@ -2246,11 +2260,14 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="DEBUG_DISABLE_SEX", &
-                          description="Debug option for linearized RT-BSE: disables the screened-exchange kernel "// &
-                          "in the propagation and the diagnostic.", &
+                          description="Disables the exchange kernel of the linearized RT-BSE.", &
                           usage="DEBUG_DISABLE_SEX", &
                           default_l_val=.FALSE., &
-                          lone_keyword_l_val=.TRUE.)
+                          lone_keyword_l_val=.TRUE., &
+                          deprecation_notice="Use DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING NONE instead, "// &
+                          "or KERNEL RPA with ENERGIES GW, which runs the same Hartree-only kernel on the GW "// &
+                          "energies; together with DEBUG_DISABLE_HARTREE, use KERNEL IPA.", &
+                          removed=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2271,32 +2288,133 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="EPS_FILTER_RHO", &
-                          description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the "// &
-                          "kernels act on, the propagated response density Delta-rho and the probe density of "// &
-                          "DIAGNOSE_LIOUVILLIAN_EIG. The Hartree reuses the filtered grid density of the SEX "// &
-                          "kernel, so the filter cuts both alike; with "// &
-                          "[DEBUG_DISABLE_SEX](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.DEBUG_DISABLE_SEX) "// &
-                          "the Hartree projects the unfiltered density and nothing is filtered. "// &
-                          "Absolute, so its strength is the ratio to the scale of the filtered density.", &
+                          description="RI-RS linearized RT-BSE: block-filter threshold on the AO density the kernels act "// &
+                          "on, the response density $\Delta\rho$ and the probe density of "// &
+                 "[DIAGNOSE_LIOUVILLIAN_EIG](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.DIAGNOSE_LIOUVILLIAN_EIG). "// &
+                          "The Hartree kernel reuses the filtered grid density of the exchange kernel; without an exchange "// &
+                          "kernel, under "// &
+                          "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
+                          "NONE or the header IPA, nothing is filtered. Absolute, so its strength is its ratio to the "// &
+                          "scale of the filtered density.", &
                           usage="EPS_FILTER_RHO 1.0E-6", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="CUTOFF_RADIUS_W0", &
-                          description="RI-RS linearized RT-BSE: real-space truncation radius for the "// &
-                          "grid-basis screened interaction W0. Grid block pairs whose centroids lie "// &
-                          "further apart are dropped at build, and the per-step SEX grid transient is "// &
-                          "built into the same pattern. Affects the BSE kernel only, not the GW "// &
-                          "quasiparticle energies and not the Hartree response. Requires a "// &
-                          "non-periodic cell. Zero or negative disables the truncation.", &
+                          description="RI-RS linearized RT-BSE: real-space truncation radius of the grid interaction W0 of "// &
+                          "the exchange kernel. Grid block pairs whose centroids lie further apart are dropped, in W0 at "// &
+                          "build and in the grid density at every step. The cut is validated for "// &
+                          "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
+                          "SCREENED; under BARE or ALPHA, where W0 is the bare V, the run warns. Without an exchange "// &
+                          "kernel, or when [KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) "// &
+                          "selects the atomic-orbital RI kernel, the radius has no effect and the run warns. It does not "// &
+                          "affect the GW. Requires a non-periodic cell. Zero or negative disables the truncation.", &
                           usage="CUTOFF_RADIUS_W0 30.0", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
+      CALL create_rtbse_kernel_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
    END SUBROUTINE create_rtbse_section
+
+! **************************************************************************************************
+!> \brief Creates the KERNEL subsection of RTBSE: kernel header, energies, screening and alpha
+!> \param section the created KERNEL section
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE create_rtbse_kernel_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      ! Steps:
+      !   1. The KERNEL section and its description
+      !   2. The header, which sets the defaults of ENERGIES and SCREENING
+      !   3. ENERGIES and SCREENING
+      !   4. ALPHA
+
+      NULLIFY (keyword)
+      ! section_create allocates the section into this pointer
+      CPASSERT(.NOT. ASSOCIATED(section))
+
+      ! 1. The KERNEL section and its description
+      CALL section_create(section, __LOCATION__, name="KERNEL", &
+                          description="Kernel of the linearized RT-BSE. The header selects the method and sets the "// &
+                          "defaults of [ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES) "// &
+                          "and [SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING).", &
+                          repeats=.FALSE.)
+
+      ! 2. The header, which sets the defaults of ENERGIES and SCREENING
+      CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
+                          description="Method of the linearized RT-BSE kernel.", &
+                          usage="&KERNEL TDHF", &
+                          default_i_val=rtp_bse_header_bse, &
+                          lone_keyword_i_val=rtp_bse_header_bse, &
+                          enum_c_vals=s2a("BSE", "RPA", "TDHF", "IPA"), &
+                          enum_i_vals=[rtp_bse_header_bse, rtp_bse_header_rpa, rtp_bse_header_tdhf, &
+                                       rtp_bse_header_ipa], &
+                          enum_desc=s2a("Hartree and screened exchange kernel on GW energies: ENERGIES GW, "// &
+                                        "SCREENING SCREENED.", &
+                                        "Hartree kernel only, on SCF energies: ENERGIES SCF, SCREENING NONE.", &
+                                        "Hartree and bare exchange kernel on SCF energies: ENERGIES SCF, "// &
+                                        "SCREENING BARE; on a Hartree-Fock SCF this is TDHF.", &
+                                        "No kernel, independent transitions on GW energies: ENERGIES GW; "// &
+                                        "SCREENING cannot be set."))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      ! 3. ENERGIES and SCREENING
+      CALL keyword_create(keyword, __LOCATION__, name="ENERGIES", &
+                          description="Single-particle energies of the propagation. The default follows the header of this "// &
+                          "section; the one shown is the header BSE's.", &
+                          usage="ENERGIES SCF", &
+                          default_i_val=rtp_bse_ham_gw, &
+                          enum_c_vals=s2a("SCF", "GW"), &
+                          enum_i_vals=[rtp_bse_ham_ks, rtp_bse_ham_gw], &
+                          enum_desc=s2a("Orbital energies of the SCF.", &
+                                        "Quasiparticle energies of the highest-level GW flavor of "// &
+                                        "[PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW)."))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="SCREENING", &
+                          description="Interaction of the exchange kernel. The default follows the header of this section; "// &
+                          "the one shown is the header BSE's.", &
+                          usage="SCREENING BARE", &
+                          default_i_val=rtp_bse_screening_screened, &
+                          enum_c_vals=s2a("SCREENED", "BARE", "ALPHA", "NONE"), &
+                          enum_i_vals=[rtp_bse_screening_screened, rtp_bse_screening_bare, &
+                                       rtp_bse_screening_alpha, rtp_bse_screening_none], &
+                          enum_desc=s2a("$W = V + W^c(\omega=0)$, with the correlation part from the GW "// &
+                                        "of [PROPERTIES%BANDSTRUCTURE%GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW); "// &
+                                        "a static [COHSEX](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.COHSEX) without "// &
+                                        "[RI_RS](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.RI_RS) keeps no "// &
+                                        "$W^c(\omega=0)$, and the run is refused.", &
+                                        "$W = V$, the bare Coulomb interaction.", &
+                                        "$W = \alpha V$, with $\alpha$ from ALPHA.", &
+                                        "No exchange kernel."))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      ! 4. ALPHA
+      CALL keyword_create(keyword, __LOCATION__, name="ALPHA", &
+                          description="Scale $\alpha$ of the bare Coulomb interaction, $W = \alpha V$, under SCREENING "// &
+                          "ALPHA, where it must be set to 0 or above; elsewhere it has no effect and the run warns. ALPHA "// &
+                          "1 runs the kernel of SCREENING BARE. ALPHA 0 scales the exchange kernel to zero but, unlike "// &
+                          "SCREENING NONE, still runs it at the cost of BARE. Above 1 the run warns. Unlike "// &
+                          "[ALPHA](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE.SCREENING_IN_W.ALPHA) of the linear-response BSE, "// &
+                          "it neither switches the screening nor falls back to 0.25.", &
+                          usage="ALPHA 0.25", &
+                          type_of_var=real_t, default_r_val=-1.0_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE create_rtbse_kernel_section
 ! **************************************************************************************************
 !> \brief Creates the subsection for Fourier transform options applicable to RTP output
 !> \param ft_section The created FT section

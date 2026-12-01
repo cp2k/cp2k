@@ -1210,7 +1210,7 @@ column  = 7
 
 [BSE_ampl_n2_UKS_ABBA]
 class   = 'GenericMatcher'
-pattern = 'BSE|            2   α      1    =>     2        -ABBA-'
+pattern = 'BSE|            2   α       1    =>     2        -ABBA-'
 column  = 8
 
 # Closed-shell ABBA: a de-excitation amplitude |Y_ia^n| (needs EPS_X below it) and the

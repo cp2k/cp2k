@@ -9,10 +9,12 @@
 !> \brief RT-BSE RI-RS kernels: SEX and Hartree evaluated by collocation on grid points r_l.
 !>        Once-built grid objects:
 !>          φ_µ(r_l)  [grid×AO],   Z_lP  [grid×RI],
-!>          V^aux_PQ = [M^-1 V^tr M^-1]_PQ  [RI×RI],  W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q.
+!>          V^aux_PQ = [M^-1 V^tr M^-1]_PQ  [RI×RI],  W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q,
+!>          W^aux = V + W^c(ω=0) under SCREENED, else V.
 !>        Per-call kernels, collocation X = φ_µ(r_l) (AO domain, written φ_lµ below):
 !>          SEX:      ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν ;
-!>                    Σ_µν = pref * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
+!>                    Σ_µν = pref * α * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!>                    α = ALPHA under SCREENING ALPHA, else 1
 !>          Hartree:  n_l = sum_µν φ_lµ Δρ_µν φ_lν ;
 !>                    v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (applied factorized, stage 2) ;
 !>                    V^H_µν = sum_l φ_lµ v_l φ_lν      (diagonal-only, no grid×grid)
@@ -41,6 +43,8 @@ MODULE rt_bse_ri_rs
                                               cp_fm_type
    USE gw_utils_dbcsr,                  ONLY: dbcsr_contract_ABA,&
                                               hadamard_product_inplace
+   USE input_constants,                 ONLY: rtp_bse_screening_alpha,&
+                                              rtp_bse_screening_screened
    USE kinds,                           ONLY: dp
    USE machine,                         ONLY: m_walltime
    USE message_passing,                 ONLY: mp_para_env_type
@@ -118,9 +122,11 @@ CONTAINS
    END SUBROUTINE rt_bse_ri_rs_ensure_V_aux
 
 ! **************************************************************************************************
-!> \brief Build W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q (statically screened W on the grid).
-!>        Needed by RT-BSE RI-RS SEX. Reuses rtbse_env%bs_env%fm_W_MIC_freq_zero, which must
-!>        already hold M^-1 W^c(ω=0) M^-1, kept for an RT-BSE run by the GW variants of
+!> \brief Build W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q on the grid, with W^aux of KERNEL%SCREENING:
+!>        V + W^c(ω=0) under SCREENED (the statically screened W), V under BARE and ALPHA, whose
+!>        α compute_sigma_ri_rs applies to the self-energy.
+!>        Needed by RT-BSE RI-RS SEX. Under SCREENED it reuses rtbse_env%bs_env%fm_W_MIC_freq_zero,
+!>        which must already hold M^-1 W^c(ω=0) M^-1, kept for an RT-BSE run by the GW variants of
 !>        PROPERTIES%BANDSTRUCTURE%GW that build it; the static COHSEX does not, and the caller
 !>        initialize_sex_selfenergy refuses a run without it.
 !>        W^0 enters only through the Hadamard ρ^grid ∘ W^0 -- its elements are needed, so it is
@@ -149,7 +155,7 @@ CONTAINS
       ! Steps:
       !   1. RI-RS representation and the grid×grid topology
       !   2. Bare interaction V^aux in the RI basis
-      !   3. W^aux = W^c(ω=0) + V^aux
+      !   3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, else V^aux
       !   4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
       !   5. Print the occupancy and Frobenius norm of W^0, the radius when cut, and the build summary
       !   6. Release the temporaries
@@ -172,10 +178,16 @@ CONTAINS
                                             rtbse_env%bs_env%trunc_coulomb, rtbse_env%bs_env%auto_ri, &
                                             rtbse_env%bs_env%ri_rs%mat_Z_lP, matrix_V_aux)
 
-      ! 3. W^aux = W^c(ω=0) + V^aux
+      ! 3. W^aux of KERNEL%SCREENING: W^c(ω=0) + V^aux, else V^aux
+      ! BARE and ALPHA build the V^aux grid, ALPHA's α scaling the self-energy in compute_sigma_ri_rs;
+      ! NONE and IPA run no SEX kernel and never build the grid
       CALL dbcsr_create(matrix_W_aux, name="W_aux_rtbse", template=matrix_V_aux)
-      CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
-      CALL dbcsr_add(matrix_W_aux, matrix_V_aux, 1.0_dp, 1.0_dp)
+      IF (rtbse_env%screening == rtp_bse_screening_screened) THEN
+         CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, matrix_W_aux, keep_sparsity=.FALSE.)
+         CALL dbcsr_add(matrix_W_aux, matrix_V_aux, 1.0_dp, 1.0_dp)
+      ELSE
+         CALL dbcsr_copy(matrix_W_aux, matrix_V_aux)
+      END IF
 
       ! 4. Project W^aux onto the grid, inside CUTOFF_RADIUS_W0 if set
       CALL dbcsr_create(rtbse_env%mat_W0_grid, "W0_grid_rtbse", dist_grid_grid, &
@@ -238,15 +250,16 @@ CONTAINS
    END SUBROUTINE rt_bse_ri_rs_ensure_W0_grid
 
 ! **************************************************************************************************
-!> \brief AO-domain SEX:  Σ_µν = pref * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
-!>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν.
+!> \brief AO-domain SEX:  Σ_µν = pref * α * sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν, α = ALPHA under SCREENING ALPHA, whose W^0 holds
+!>        V, else 1.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no
 !>        factorized application exists (unlike the Hartree V_ll'). Real input, real output;
 !>        the Re/Im worker of compute_sigma_ri_rs_complex, its only caller.
 !>        Mirrors the AO-RI get_sigma(rtbse_env, sigma_fm, prefactor, rho_fm) API.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param sigma_AO_fm result, AO x AO
-!> \param prefactor scaling applied to the final result
+!> \param prefactor scaling applied to the final result, times ALPHA under SCREENING ALPHA
 !> \param rho_AO_fm input density-like matrix, AO x AO
 !> \param grid_diag_accum optional: accumulate diag(ρ^grid) = n_l (bare; for the Hartree reuse)
 ! **************************************************************************************************
@@ -263,6 +276,7 @@ CONTAINS
 
       INTEGER                                            :: handle, n_grid
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: blk_ao, dist_row_ao
+      REAL(KIND=dp)                                      :: sigma_scale
       REAL(KIND=dp), ALLOCATABLE                         :: diag_local(:)
       TYPE(dbcsr_distribution_type)                      :: dist_ao_ao
       TYPE(dbcsr_type)                                   :: matrix_rho_AO, matrix_rho_grid, &
@@ -275,7 +289,7 @@ CONTAINS
       !   2. Project Δρ onto the grid, on the block pattern of W^0
       !   3. Harvest the grid density n_l for the Hartree
       !   4. Multiply element-wise by W^0
-      !   5. Project back to the AO basis and scale by the prefactor
+      !   5. Project back to the AO basis and scale by the prefactor and, under SCREENING ALPHA, by α
       !   6. Release the temporaries
 
       ! rt_bse_ri_rs_ensure_W0_grid builds W^0 during initialization, before any SEX call
@@ -331,14 +345,21 @@ CONTAINS
       CALL hadamard_product_inplace(matrix_rho_grid, rtbse_env%mat_W0_grid, &
                                     1.0_dp)
 
-      ! 5. Project back to the AO basis and scale by the prefactor
+      ! 5. Project back to the AO basis and scale by the prefactor and, under SCREENING ALPHA, by α
       ! Σ_µν = sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
       CALL dbcsr_create(matrix_Sigma_AO, template=matrix_rho_AO)
       ! Unfiltered for self-adjointness, as the forward projection above.
       CALL dbcsr_contract_ABA("T", "N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
                               matrix_Sigma_AO, 0.0_dp)
 
-      CALL dbcsr_scale(matrix_Sigma_AO, prefactor)
+      ! Σ is linear in W, so ALPHA scales Σ here and its W^0 keeps V's block pattern, which the
+      ! Hartree's harvest above reads; a grid of αV would lose its blocks to eps_filter as α -> 0
+      IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
+         sigma_scale = prefactor*rtbse_env%alpha_screening
+      ELSE
+         sigma_scale = prefactor
+      END IF
+      CALL dbcsr_scale(matrix_Sigma_AO, sigma_scale)
       CALL copy_dbcsr_to_fm(matrix_Sigma_AO, sigma_AO_fm)
 
       ! 6. Release the temporaries

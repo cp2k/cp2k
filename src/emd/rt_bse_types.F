@@ -37,17 +37,21 @@ MODULE rt_bse_types
                                               dbt_type
    USE force_env_types,                 ONLY: force_env_type
    USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
-   USE gw_utils,                        ONLY: rtbse_resolve_rirs_flag
+   USE gw_utils,                        ONLY: report_gw_level_marks,&
+                                              rtbse_resolve_rirs_flag
    USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
-   USE input_constants,                 ONLY: do_bch,&
-                                              do_exact,&
-                                              rtp_bse_ham_gw,&
-                                              use_mom_ref_coac
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+   USE input_constants,                 ONLY: &
+        do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
+        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        use_mom_ref_coac, xc_funct_no_shortcut, xc_none
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_get_subs_vals2,&
                                               section_vals_type,&
                                               section_vals_val_get
    USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
    USE mathconstants,                   ONLY: z_zero
    USE mo_window,                       ONLY: combine_mo_windows,&
                                               determine_mo_window,&
@@ -160,9 +164,15 @@ MODULE rt_bse_types
       ! gap no shift is applied and the full window is kept, with a warning.
       LOGICAL                                                   :: tda_shift_to_first_peak = .FALSE.
       REAL(KIND=dp)                                             :: omega_shift = 0.0_dp
-      ! Debug-only kernel switches shared by initialization and propagation.
-      LOGICAL                                                   :: debug_disable_hartree = .FALSE., &
-                                                                   debug_disable_sex = .FALSE.
+      ! Kernel switches shared by initialization and propagation: the linearized RT-BSE sets them
+      ! from the KERNEL header, SCREENING and DEBUG_DISABLE_HARTREE; the full one keeps both on.
+      LOGICAL                                                   :: kernel_hartree = .TRUE., &
+                                                                   kernel_exchange = .TRUE.
+      ! Interaction of the exchange kernel, from KERNEL%SCREENING on the linearized path, and the
+      ! factor of the bare V under SCREENING ALPHA; the full RT-BSE neither sets nor reads them, its
+      ! exchange follows RTBSE_HAMILTONIAN.
+      INTEGER                                                   :: screening = rtp_bse_screening_screened
+      REAL(KIND=dp)                                             :: alpha_screening = 1.0_dp
       ! RI framework for the linRTBSE Hartree + screened-exchange kernels, set by the KERNEL_RI
       ! input keyword (DEFAULT inherits bs_env%do_gw_ri_rs; RS/AO force; full RT-BSE forced AO).
       ! .TRUE. = RI-RS grid kernels, .FALSE. = AO-RI. The required grid and the V^aux and W^0
@@ -170,7 +180,7 @@ MODULE rt_bse_types
       LOGICAL                                                   :: rirs_kernel = .FALSE.
       ! RI-RS Hartree kernel V^aux_PQ = [M^-1 V^tr M^-1]_PQ, applied as Z V^aux Z^T, never formed
       TYPE(dbcsr_type)                                          :: mat_V_aux = dbcsr_type()
-      ! RI-RS SEX kernel on the grid, W^0_ll' = sum_PQ Z_lP (V + W^c(ω=0))_PQ Z_l'Q
+      ! RI-RS SEX kernel on the grid, W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q, W^aux = V + W^c(ω=0) or V
       TYPE(dbcsr_type)                                          :: mat_W0_grid = dbcsr_type()
       ! .TRUE. once the matrix of the same name is built; release_rtbse_env releases only those
       LOGICAL                                                   :: V_aux_built = .FALSE., &
@@ -260,12 +270,9 @@ MODULE rt_bse_types
       ! and sigma_SEX_ao: rho_total_ao_scratch, the spin sum; hartree_total_ao = V_H[sum].
       TYPE(cp_cfm_type)                                         :: rho_total_ao_scratch = cp_cfm_type(), &
                                                                    hartree_total_ao = cp_cfm_type()
-      ! RI-RS Hartree diagonal reuse: spin-summed grid density n_l = diag(phi.rho.phi^T), harvested
-      ! from the SEX rho_grid (before its Hadamard, bare: no spin_degeneracy) and consumed by
-      ! compute_hartree_ri_rs_from_diag_complex so Hartree never rebuilds the grid product. Re/Im; sized
-      ! n_grid; allocated in initialize_hartree_potential when rirs_kernel and the Hartree kernel is
-      ! on, the Im part only for TDA. Passed as accumulators
-      ! beside rtbse_env; no routine that takes both reads them through rtbse_env.
+      ! Spin-summed grid density n_l = diag(φρφ^T) of the exchange kernel, before its Hadamard and spin
+      ! degeneracy, reused by the RI-RS Hartree; Re/Im of size n_grid from initialize_hartree_potential,
+      ! Im only in TDA; passed as accumulators beside rtbse_env, never read through it.
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)                 :: hartree_diag_re, hartree_diag_im
       ! mo_active x mo_active real workspace pair used in MO-side transforms (linearized only).
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: real_workspace_mo => NULL()
@@ -310,7 +317,7 @@ MODULE rt_bse_types
       REAL(KIND=dp), DIMENSION(:), POINTER                      :: time_trace => NULL()
       ! Index 1 : direction, Index 2 : time point
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER                 :: field_trace => NULL()
-      ! RI-basis Coulomb matrices of the AO-RI kernels: v_dbcsr = V, w_dbcsr = W^c, then V + W^c
+      ! RI-basis Coulomb matrices of the AO-RI kernels: v_dbcsr = V, w_dbcsr = the W of KERNEL%SCREENING
       TYPE(dbcsr_type)                                          :: v_dbcsr = dbcsr_type(), &
                                                                    w_dbcsr = dbcsr_type()
 #if defined(FTN_NO_DEFAULT_INIT)
@@ -352,6 +359,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_rtbse_env'
 
       INTEGER                                            :: handle, i, i_spin, k
+      LOGICAL                                            :: debug_disable_hartree
       TYPE(cp_fm_struct_type), POINTER                   :: mo_struct
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(section_vals_type), POINTER                   :: input, md_sec
@@ -362,8 +370,8 @@ CONTAINS
       !   1. Allocate rtbse_env and copy the sizes from bs_env
       !   2. Read the time step and the RTBSE keywords
       !   3. Reset the linearized-only keywords for full RT-BSE, and the shift outside TDA
-      !   4. Check the QP gap, fix the active MO window and its matrix structs
-      !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env
+      !   4. Check the QP gap, fix the active MO window, report the GW marks, build the matrix structs
+      !   5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env, check HF
       !   6. Allocate the moments, densities and Hamiltonian workspaces
       !   7. Allocate the matrices of the full propagator
       !   8. Allocate the linearized MO and kernel workspaces and the AO workspaces
@@ -403,7 +411,12 @@ CONTAINS
       rtbse_env%etrs_threshold = rtbse_env%dft_control%rtp_control%eps_ener
       rtbse_env%exp_accuracy = rtbse_env%dft_control%rtp_control%eps_exp
       ! Recover custom options
-      rtbse_env%ham_reference_type = rtbse_env%dft_control%rtp_control%rtbse_ham
+      ! the linearized RT-BSE takes its energies from KERNEL%ENERGIES, the full one from RTBSE_HAMILTONIAN
+      IF (rtbse_env%linearized) THEN
+         rtbse_env%ham_reference_type = rtbse_env%dft_control%rtp_control%rtbse_energies
+      ELSE
+         rtbse_env%ham_reference_type = rtbse_env%dft_control%rtp_control%rtbse_ham
+      END IF
       rtbse_env%etrs_max_iter = rtbse_env%dft_control%rtp_control%max_iter
       rtbse_env%mat_exp_method = rtbse_env%dft_control%rtp_control%mat_exp
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%ENERGY_CUTOFF_OCC", &
@@ -416,10 +429,17 @@ CONTAINS
                                 l_val=rtbse_env%tda_shift_to_first_peak)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP", &
                                 l_val=rtbse_env%auto_timestep)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_HARTREE", &
-                                l_val=rtbse_env%debug_disable_hartree)
-      CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_SEX", &
-                                l_val=rtbse_env%debug_disable_sex)
+      ! the kernels of the KERNEL header and SCREENING; DEBUG_DISABLE_HARTREE acts as given beside any header
+      IF (rtbse_env%linearized) THEN
+         CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%DEBUG_DISABLE_HARTREE", &
+                                   l_val=debug_disable_hartree)
+         rtbse_env%kernel_hartree = rtbse_env%dft_control%rtp_control%rtbse_kernel_header /= rtp_bse_header_ipa &
+                                    .AND. .NOT. debug_disable_hartree
+         rtbse_env%screening = rtbse_env%dft_control%rtp_control%rtbse_screening
+         rtbse_env%alpha_screening = rtbse_env%dft_control%rtp_control%rtbse_alpha
+         rtbse_env%kernel_exchange = rtbse_env%dft_control%rtp_control%rtbse_kernel_header /= rtp_bse_header_ipa &
+                                     .AND. rtbse_env%screening /= rtp_bse_screening_none
+      END IF
       ! RI-RS kernel switch (KERNEL_RI: DEFAULT=do_gw_ri_rs, RS/AO force, full-RTBSE force-off)
       ! is resolved by the shared helper so de_init_bs_env reaches the same verdict when
       ! deciding whether to retain nl_3c.
@@ -436,8 +456,6 @@ CONTAINS
          rtbse_env%rtbse_energy_cutoff_occ = -1.0_dp
          rtbse_env%rtbse_energy_cutoff_empty = -1.0_dp
          rtbse_env%auto_timestep = .FALSE.
-         rtbse_env%debug_disable_hartree = .FALSE.
-         rtbse_env%debug_disable_sex = .FALSE.
          rtbse_env%tda_shift_to_first_peak = .FALSE.
          ! rirs_kernel is already forced .FALSE. here by rtbse_resolve_rirs_flag.
          rtbse_env%diagnose_liouvillian_eig = .FALSE.
@@ -448,9 +466,14 @@ CONTAINS
       IF (.NOT. rtbse_env%tda_active) rtbse_env%tda_shift_to_first_peak = .FALSE.
       rtbse_env%omega_shift = 0.0_dp
 
-      ! 4. Check the QP gap, fix the active MO window and its matrix structs
+      ! 4. Check the QP gap, fix the active MO window, report the GW marks, build the matrix structs
       CALL check_qp_gap_sanity(rtbse_env, bs_env)
       CALL determine_active_mo_window(rtbse_env, bs_env)
+      ! the GW levels enter only on GW energies; the full RT-BSE's active MOs are all levels
+      IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
+         CALL report_gw_level_marks(bs_env, rtbse_env%first_active_mo, rtbse_env%last_active_mo, "RTBSE|", &
+                                    "active MOs", "DFT%REAL_TIME_PROPAGATION%RTBSE", bs_env%unit_nr)
+      END IF
       ! Choose the matrix struct used for MO-side persistent matrices.
       ! Linearized RT-BSE: mo_active x mo_active. Full RT-BSE: full AO struct (unchanged).
       IF (rtbse_env%linearized) THEN
@@ -471,7 +494,7 @@ CONTAINS
       ELSE
          mo_struct => bs_env%fm_s_Gamma%matrix_struct
       END IF
-      ! 5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env
+      ! 5. Read the step range and print sections, warn on unused ones, point to qs_env and bs_env, check HF
       ! Output unit number, recovered from the post_scf_bandstructure_type
       rtbse_env%unit_nr = bs_env%unit_nr
       ! Sim start index and total number of steps as well
@@ -507,6 +530,7 @@ CONTAINS
       ! References to the parent qs_env / bs_env
       rtbse_env%qs_env => force_env%qs_env
       rtbse_env%bs_env => bs_env
+      IF (rtbse_env%linearized) CALL check_hf_consistency(rtbse_env, bs_env)
 
       ! 6. Allocate the moments, densities and Hamiltonian workspaces
       ! In linearized RT-BSE these store the MO-active transformed dipole moments;
@@ -612,7 +636,7 @@ CONTAINS
 
       ! 8. Allocate the linearized MO and kernel workspaces and the AO workspaces
       IF (rtbse_env%linearized) CALL create_mo_workspaces(rtbse_env)
-      IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
+      IF (rtbse_env%linearized .AND. rtbse_env%kernel_hartree) THEN
          CALL create_kernel_workspaces(rtbse_env)
       END IF
       CALL create_ao_workspaces(rtbse_env)
@@ -783,7 +807,7 @@ CONTAINS
 !> \brief Allocates the shared Hartree buffers of a linearized run with the Hartree kernel on: the
 !>        spin-summed AO density and its bare Hartree potential; released, with the RI-RS grid
 !>        accumulators of initialize_hartree_potential, by release_kernel_workspaces
-!> \param rtbse_env RT-BSE environment of a linearized run without DEBUG_DISABLE_HARTREE
+!> \param rtbse_env RT-BSE environment of a linearized run with the Hartree kernel on
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE create_kernel_workspaces(rtbse_env)
@@ -846,7 +870,7 @@ CONTAINS
 
       ! 1. Release the sibling workspaces and the matrices of the full propagator
       ! each sibling under the gate create_rtbse_env created it under
-      IF (rtbse_env%linearized .AND. .NOT. rtbse_env%debug_disable_hartree) THEN
+      IF (rtbse_env%linearized .AND. rtbse_env%kernel_hartree) THEN
          CALL release_kernel_workspaces(rtbse_env)
       END IF
       IF (rtbse_env%linearized) CALL release_mo_workspaces(rtbse_env)
@@ -964,7 +988,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Releases what create_kernel_workspaces allocated and the RI-RS grid-density accumulators
 !>        initialize_hartree_potential allocates on the RI-RS kernel
-!> \param rtbse_env RT-BSE environment of a linearized run without DEBUG_DISABLE_HARTREE
+!> \param rtbse_env RT-BSE environment of a linearized run with the Hartree kernel on
 !> \author Maximilian Graml
 ! **************************************************************************************************
    SUBROUTINE release_kernel_workspaces(rtbse_env)
@@ -989,8 +1013,9 @@ CONTAINS
 !> \brief Abort if the quasiparticle spectrum handed to the propagator is inverted or has diverged.
 !>
 !> Tests the fundamental gap per spin channel - not E(HOMO+1) - E(HOMO), since GW reorders levels -
-!> on the very array the propagator consumes. Under RTBSE_HAMILTONIAN KS the quasiparticle energies
-!> never enter the propagator, so a broken GW spectrum is irrelevant there and does not abort.
+!> on the very array the propagator consumes. Under SCF energies (KERNEL%ENERGIES SCF, or
+!> RTBSE_HAMILTONIAN KS in the full RT-BSE) the quasiparticle energies never enter the propagator,
+!> so a broken GW spectrum is irrelevant there and does not abort.
 !> \param rtbse_env RT-BSE environment with n_ao, n_occ, n_spin, ham_reference_type populated.
 !> \param bs_env Bandstructure environment providing the eigenvalues.
 ! **************************************************************************************************
@@ -998,11 +1023,20 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
+      CHARACTER(LEN=160)                                 :: remedy
       INTEGER                                            :: homo, ispin
       REAL(KIND=dp)                                      :: gap, gap_scf
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
 
       IF (rtbse_env%ham_reference_type /= rtp_bse_ham_gw) RETURN
+
+      ! the input that runs without the GW quantities: the KERNEL section linearized, RTBSE_HAMILTONIAN in full
+      IF (rtbse_env%linearized) THEN
+         remedy = "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL TDHF, which runs on the SCF energies with the "// &
+                  "bare exchange in place of the quasiparticle energies and the screened W"
+      ELSE
+         remedy = "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS"
+      END IF
 
       DO ispin = 1, rtbse_env%n_spin
          homo = rtbse_env%n_occ(ispin)
@@ -1020,25 +1054,139 @@ CONTAINS
                           TRIM(ADJUSTL(cp_to_string(ispin)))//" is negative ("// &
                           TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
                           " eV): propagating an inverted spectrum is meaningless. Check the GW "// &
-                          "numerical parameters, or set "// &
-                          "DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS")
+                          "numerical parameters, or set "//TRIM(remedy))
          ELSE IF (ABS(gap) > max_qp_gap) THEN
             CALL cp_abort(__LOCATION__, &
                           "RTBSE: the quasiparticle gap of PROPERTIES%BANDSTRUCTURE%GW for spin "// &
                           TRIM(ADJUSTL(cp_to_string(ispin)))//" is implausibly large ("// &
                           TRIM(ADJUSTL(cp_to_string(gap*evolt, '(F12.3)')))// &
                           " eV): the GW step has likely diverged. Check the GW numerical parameters, "// &
-                          "or set DFT%REAL_TIME_PROPAGATION%RTBSE%RTBSE_HAMILTONIAN KS")
+                          "or set "//TRIM(remedy))
          END IF
       END DO
 
    END SUBROUTINE check_qp_gap_sanity
 
 ! **************************************************************************************************
+!> \brief Prints how far the SCF energies are from Hartree-Fock where the linearized RT-BSE runs the
+!>        bare or no exchange on SCF energies, and warns when the SCF input is not Hartree-Fock.
+!>
+!> δ = max_s,n |ε^HF@SCF_n,s - ε^SCF_n,s| = max_s,n |Σ^x_nn,s - V^xc_nn,s| over
+!> the active MOs n = first_active_mo .. last_active_mo and the spins s with occupied and virtual
+!> levels, at the first k-point; ε^HF@SCF_n,s is the Hartree-Fock energy of SCF orbital n,
+!> eigenval_HF of PROPERTIES%BANDSTRUCTURE%GW, built from eigenval_scf. The input is Hartree-Fock when
+!> DFT%XC%HF is explicit with FRACTION 1 and DFT%XC%XC_FUNCTIONAL contributes nothing: NONE, or no
+!> shortcut and every active subsection has SCALE keywords, all at 0 (one without any contributes).
+!> ADMM, the HF potential, repeated HF sections, nonlocal vdW, DFT+U and SIC are not checked.
+!> \param rtbse_env RT-BSE environment, with its active MO window, kernel and qs_env set
+!> \param bs_env Bandstructure environment providing eigenval_HF and eigenval_scf
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE check_hf_consistency(rtbse_env, bs_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=4)                                   :: screening_name
+      CHARACTER(LEN=default_string_length)               :: keyword_name
+      INTEGER                                            :: i_functional, i_keyword, ispin, n_scale, &
+                                                            shortcut
+      LOGICAL                                            :: functional_active, &
+                                                            functional_contributes, hf_explicit
+      REAL(KIND=dp)                                      :: delta, hf_fraction
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: scales
+      TYPE(section_vals_type), POINTER                   :: functional, functional_section, &
+                                                            hf_section, input
+
+      ! Steps:
+      !   1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
+      !   2. δ over the active MOs of every spin with occupied and virtual levels
+      !   3. Whether DFT%XC%XC_FUNCTIONAL contributes to the SCF
+      !   4. Warn unless the SCF input is Hartree-Fock
+
+      ! 1. Return unless SCF energies run with the bare or no exchange under a header other than IPA
+      IF (rtbse_env%ham_reference_type /= rtp_bse_ham_ks) RETURN
+      ! keyed on the header, since DEBUG_DISABLE_HARTREE can switch the Hartree kernel off too
+      IF (rtbse_env%dft_control%rtp_control%rtbse_kernel_header == rtp_bse_header_ipa) RETURN
+      IF (rtbse_env%screening /= rtp_bse_screening_bare .AND. &
+          rtbse_env%screening /= rtp_bse_screening_none) RETURN
+
+      ! 2. δ over the active MOs of every spin with occupied and virtual levels
+      delta = 0.0_dp
+      DO ispin = 1, rtbse_env%n_spin
+         ! a spin without occupied or virtual levels, skipped as in check_qp_gap_sanity
+         IF (rtbse_env%n_occ(ispin) < 1 .OR. rtbse_env%n_occ(ispin) >= rtbse_env%n_ao) CYCLE
+         ! eigenval_scf at the k-point of eigenval_HF, whose difference is Σ^x - V^xc
+         delta = MAX(delta, MAXVAL(ABS( &
+                                   bs_env%eigenval_HF(rtbse_env%first_active_mo:rtbse_env%last_active_mo, 1, ispin) - &
+                                   bs_env%eigenval_scf(rtbse_env%first_active_mo:rtbse_env%last_active_mo, 1, ispin))))
+      END DO
+      ! in meV, 1000 meV per eV
+      IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
+         ' RTBSE| max |eps^HF@SCF - eps^SCF| over the active MOs [meV]', delta*evolt*1000.0_dp
+
+      ! 3. Whether DFT%XC%XC_FUNCTIONAL contributes to the SCF
+      NULLIFY (input)
+      CALL get_qs_env(rtbse_env%qs_env, input=input)
+      functional_section => section_vals_get_subs_vals(input, "DFT%XC%XC_FUNCTIONAL")
+      CALL section_vals_val_get(functional_section, "_SECTION_PARAMETERS_", i_val=shortcut)
+      IF (shortcut == xc_none) THEN
+         functional_contributes = .FALSE.
+      ELSE IF (shortcut /= xc_funct_no_shortcut) THEN
+         functional_contributes = .TRUE.
+      ELSE
+         ! without a shortcut the subsections are the functional; one without a SCALE keyword cannot be off
+         functional_contributes = .FALSE.
+         i_functional = 0
+         DO
+            i_functional = i_functional + 1
+            functional => section_vals_get_subs_vals2(functional_section, i_section=i_functional)
+            IF (.NOT. ASSOCIATED(functional)) EXIT
+            ! the XC evaluation skips a functional whose section parameter is F (xc_derivatives.F)
+            CALL section_vals_val_get(functional, "_SECTION_PARAMETERS_", l_val=functional_active)
+            IF (.NOT. functional_active) CYCLE
+            n_scale = 0
+            DO i_keyword = 1, functional%section%n_keywords
+               keyword_name = functional%section%keywords(i_keyword)%keyword%names(1)
+               IF (keyword_name(1:5) /= "SCALE") CYCLE
+               n_scale = n_scale + 1
+               CALL section_vals_val_get(functional, TRIM(keyword_name), r_vals=scales)
+               IF (ANY(scales /= 0.0_dp)) functional_contributes = .TRUE.
+            END DO
+            IF (n_scale == 0) functional_contributes = .TRUE.
+         END DO
+      END IF
+
+      ! 4. Warn unless the SCF input is Hartree-Fock
+      hf_section => section_vals_get_subs_vals(input, "DFT%XC%HF")
+      CALL section_vals_get(hf_section, explicit=hf_explicit)
+      IF (hf_explicit) THEN
+         CALL section_vals_val_get(hf_section, "FRACTION", r_val=hf_fraction)
+      ELSE
+         hf_fraction = 0.0_dp
+      END IF
+      IF (rtbse_env%screening == rtp_bse_screening_bare) THEN
+         screening_name = "BARE"
+      ELSE
+         screening_name = "NONE"
+      END IF
+      ! a FRACTION within 1e-12 of 1, as casino_utils.F labels a pure Hartree-Fock reference
+      IF (functional_contributes .OR. ABS(hf_fraction - 1.0_dp) > 1.0E-12_dp) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL runs SCREENING "//TRIM(screening_name)// &
+                      " on ENERGIES SCF, but the SCF is not Hartree-Fock (no DFT%XC%HF with FRACTION 1, "// &
+                      "or DFT%XC%XC_FUNCTIONAL contributes), so the kernel does not match the "// &
+                      "exchange-correlation of that SCF; the RTBSE| line on eps^HF@SCF gives how far its "// &
+                      "energies are from Hartree-Fock")
+      END IF
+
+   END SUBROUTINE check_hf_consistency
+
+! **************************************************************************************************
 !> \brief The reference Hamiltonian's eigenvalues of one spin at k = 1: the GW quasiparticle energies
-!>        for RTBSE_HAMILTONIAN GW, the SCF energies for KS; never shifted by TDA_SHIFT_TO_FIRST_PEAK.
+!>        for GW, the SCF energies for KS or SCF; never shifted by TDA_SHIFT_TO_FIRST_PEAK.
 !> \param bs_env bandstructure environment holding both sets of eigenvalues
-!> \param ham_reference_type rtp_bse_ham_gw or rtp_bse_ham_ks, from RTBSE_HAMILTONIAN
+!> \param ham_reference_type rtp_bse_ham_gw or rtp_bse_ham_ks, from RTBSE%KERNEL%ENERGIES in the
+!>        linearized RT-BSE and from RTBSE_HAMILTONIAN in the full one
 !> \param ispin spin channel
 !> \return pointer to the eigenvalues of that spin, indexed by MO
 !> \author Maximilian Graml
@@ -1095,7 +1243,7 @@ CONTAINS
 !> \brief Determine the combined active MO window for linearized RT-BSE truncation.
 !>
 !> Evaluates BSE-like cutoff indices per spin on the KS Gamma-point eigenvalues, whatever
-!> RTBSE_HAMILTONIAN selects, and collapses them into a single combined window
+!> KERNEL%ENERGIES selects, and collapses them into a single combined window
 !> covering both spin channels by choosing the most inclusive bounds. Issues a CPWARN if the
 !> spin-resolved cutoff candidates differ. When cutoffs are disabled (or the run is not
 !> linearized RT-BSE), the window is set to the full MO range.

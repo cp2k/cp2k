@@ -112,9 +112,14 @@ MODULE post_scf_bandstructure_types
                                                          eigenval_G0W0, &
                                                          eigenval_evGW0, &
                                                          eigenval_HF
-      TYPE(band_edges_type)                           :: band_edges_scf = band_edges_type(), &
-                                                         band_edges_GW = band_edges_type(), &
-                                                         band_edges_HF = band_edges_type()
+      ! the Nevanlinna marks (band, k-point, spin) of eigenval_GW, printed as * and m beside it;
+      ! gw_marks_assessed stays false where no level was assessed (Pade, COHSEX)
+      LOGICAL, DIMENSION(:, :, :), ALLOCATABLE        :: gw_multi_solution, &
+                                                         gw_unreliable
+      LOGICAL                                         :: gw_marks_assessed = .FALSE.
+      TYPE(band_edges_type)                         :: band_edges_scf = band_edges_type(), &
+                                                       band_edges_GW = band_edges_type(), &
+                                                       band_edges_HF = band_edges_type()
 
       ! parameters that influence the GW flavor
       LOGICAL                                         :: do_hedin_shift = .FALSE.
@@ -473,6 +478,8 @@ CONTAINS
       IF (ALLOCATED(bs_env%eigenval_GW)) DEALLOCATE (bs_env%eigenval_GW)
       IF (ALLOCATED(bs_env%eigenval_G0W0)) DEALLOCATE (bs_env%eigenval_G0W0)
       IF (ALLOCATED(bs_env%eigenval_HF)) DEALLOCATE (bs_env%eigenval_HF)
+      IF (ALLOCATED(bs_env%gw_unreliable)) DEALLOCATE (bs_env%gw_unreliable)
+      IF (ALLOCATED(bs_env%gw_multi_solution)) DEALLOCATE (bs_env%gw_multi_solution)
       IF (ALLOCATED(bs_env%eigenval_evGW0)) DEALLOCATE (bs_env%eigenval_evGW0)
       IF (ALLOCATED(bs_env%i_ao_start_from_atom)) DEALLOCATE (bs_env%i_ao_start_from_atom)
       IF (ALLOCATED(bs_env%i_ao_end_from_atom)) DEALLOCATE (bs_env%i_ao_end_from_atom)

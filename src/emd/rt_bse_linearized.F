@@ -64,11 +64,13 @@ MODULE rt_bse_linearized
    USE dbt_api,                         ONLY: dbt_copy_matrix_to_tensor
    USE force_env_methods,               ONLY: force_env_calc_energy_force
    USE force_env_types,                 ONLY: force_env_type
-   USE input_constants,                 ONLY: evGW0,&
-                                              rtp_bse_ham_gw,&
-                                              use_mom_ref_zero,&
-                                              use_rt_restart
-   USE kinds,                           ONLY: dp
+   USE input_constants,                 ONLY: &
+        do_potential_truncated, evGW0, rtp_bse_ham_gw, rtp_bse_header_bse, rtp_bse_header_ipa, &
+        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
+        rtp_bse_screening_none, rtp_bse_screening_screened, use_mom_ref_zero, use_rt_restart
+   USE input_cp2k_check,                ONLY: rtbse_kernel_defaults
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
    USE machine,                         ONLY: m_walltime
    USE mathconstants,                   ONLY: gaussi,&
                                               twopi,&
@@ -77,7 +79,8 @@ MODULE rt_bse_linearized
                                               z_zero
    USE moments_utils,                   ONLY: get_reference_point
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE physcon,                         ONLY: evolt,&
+   USE physcon,                         ONLY: angstrom,&
+                                              evolt,&
                                               seconds
    USE qs_environment_types,            ONLY: get_qs_env
    USE qs_moments,                      ONLY: build_local_moment_matrix
@@ -392,7 +395,7 @@ CONTAINS
             omega_max = eps_max_ai - eps_min_ai
             IF (rtbse_env%unit_nr > 0) THEN
                WRITE (rtbse_env%unit_nr, '(A)') &
-                  " RTBSE| ---------- First-peak shift diagnostics (TDA, active OV pairs) ----------"
+                  " RTBSE| ---------- First-peak shift diagnostics (TDA, active OV pairs) ---------"
                WRITE (rtbse_env%unit_nr, '(A,F14.6,A,F14.6)') &
                   " RTBSE|   eps_occ  [eV] min / max =", eps_occ_min*evolt, &
                   " /", eps_occ_max*evolt
@@ -509,8 +512,8 @@ CONTAINS
    END SUBROUTINE initialize_timestep
 
 ! **************************************************************************************************
-!> \brief Prints the linRTBSE run header to stdout: active-MO window (first/last/count) and the
-!>        occupied/virtual energy cutoffs.
+!> \brief Prints the linRTBSE run header to stdout: active-MO window (first/last/count), the
+!>        occupied/virtual energy cutoffs and the kernel that runs.
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_linrtbse_header_info(rtbse_env)
@@ -527,6 +530,7 @@ CONTAINS
       !   3. Time step, propagation time and frequency limits
       !   4. Single-particle eigenvalues the propagation uses
       !   5. Active MO window and its KS and QP edges
+      !   6. The kernel that runs, with its warnings on every rank
 
       ! 1. Propagation window, FFT resolution and Nyquist frequency
       n_steps = MAX(0, rtbse_env%sim_nsteps)
@@ -595,7 +599,7 @@ CONTAINS
             END IF
          ELSE
             WRITE (rtbse_env%unit_nr, '(A,T75,A6)') &
-               ' Single-particle eigenvalues used in RT-BSE:', '    KS'
+               ' Single-particle eigenvalues used in RT-BSE:', '   SCF'
          END IF
 
          ! 5. Active MO window and its KS and QP edges
@@ -640,7 +644,168 @@ CONTAINS
          END IF
       END IF
 
+      ! 6. The kernel that runs, with its warnings on every rank
+      CALL print_kernel_choice(rtbse_env)
+
    END SUBROUTINE print_linrtbse_header_info
+
+! **************************************************************************************************
+!> \brief Prints the kernel the linearized RT-BSE runs, with a warning or hint where its input goes
+!>        unused or unvalidated.
+!> \param rtbse_env RT-BSE environment with its kernel switches, screening and RI choice set
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE print_kernel_choice(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      CHARACTER(LEN=24)                                  :: exchange
+      CHARACTER(LEN=8)                                   :: energies_name, header_name, &
+                                                            screening_name
+      CHARACTER(LEN=default_string_length)               :: departure_text, kernel_text, &
+                                                            screening_source
+      INTEGER                                            :: default_energies, default_screening, &
+                                                            header
+      LOGICAL                                            :: bare_v
+
+      ! Steps:
+      !   1. Names of the header, ENERGIES and SCREENING, and the header's defaults
+      !   2. The KERNEL lines, ALPHA under SCREENING ALPHA, and DEBUG_DISABLE_HARTREE where set
+      !   3. Where ENERGIES or SCREENING departs from the header's default: what runs
+      !   4. The V the exchange kernel takes under SCREENING BARE or ALPHA
+      !   5. Warnings and the hint, on every rank
+
+      ! 1. Names of the header, ENERGIES and SCREENING, and the header's defaults
+      header = rtbse_env%dft_control%rtp_control%rtbse_kernel_header
+      CALL rtbse_kernel_defaults(header, default_energies, default_screening)
+      bare_v = rtbse_env%screening == rtp_bse_screening_bare .OR. &
+               rtbse_env%screening == rtp_bse_screening_alpha
+      SELECT CASE (header)
+      CASE (rtp_bse_header_bse)
+         header_name = "BSE"
+      CASE (rtp_bse_header_rpa)
+         header_name = "RPA"
+      CASE (rtp_bse_header_tdhf)
+         header_name = "TDHF"
+      CASE DEFAULT
+         header_name = "IPA"
+      END SELECT
+      IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
+         energies_name = "GW"
+      ELSE
+         energies_name = "SCF"
+      END IF
+      ! the SCREENING keyword value and the exchange kernel it runs, as step 3's departure line names them
+      SELECT CASE (rtbse_env%screening)
+      CASE (rtp_bse_screening_screened)
+         screening_name = "SCREENED"
+         exchange = "screened exchange"
+      CASE (rtp_bse_screening_bare)
+         screening_name = "BARE"
+         exchange = "bare exchange"
+      CASE (rtp_bse_screening_alpha)
+         screening_name = "ALPHA"
+         exchange = "alpha-scaled exchange"
+      CASE DEFAULT
+         screening_name = "NONE"
+         exchange = "no exchange"
+      END SELECT
+
+      ! 2. The KERNEL lines, ALPHA under SCREENING ALPHA, and DEBUG_DISABLE_HARTREE where set
+      IF (rtbse_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%unit_nr, '(A)') ''
+         WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL header', ADJUSTR(header_name)
+         WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL%ENERGIES', ADJUSTR(energies_name)
+         WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| KERNEL%SCREENING', ADJUSTR(screening_name)
+         IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T71,F10.4)') ' RTBSE| KERNEL%ALPHA', rtbse_env%alpha_screening
+         END IF
+         ! outside IPA only DEBUG_DISABLE_HARTREE turns the Hartree kernel off
+         IF (.NOT. rtbse_env%kernel_hartree .AND. header /= rtp_bse_header_ipa) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T71,A10)') ' RTBSE| DEBUG_DISABLE_HARTREE', 'T'
+         END IF
+         ! 3. Where ENERGIES or SCREENING departs from the header's default: what runs
+         IF (rtbse_env%ham_reference_type /= default_energies .OR. &
+             rtbse_env%screening /= default_screening) THEN
+            IF (rtbse_env%ham_reference_type /= default_energies) THEN
+               departure_text = TRIM(energies_name)//" energies"
+            ELSE
+               departure_text = ""
+            END IF
+            IF (rtbse_env%screening /= default_screening) THEN
+               IF (LEN_TRIM(departure_text) > 0) departure_text = TRIM(departure_text)//" and"
+               departure_text = TRIM(departure_text)//" "//TRIM(exchange)
+            END IF
+            departure_text = TRIM(header_name)//" header with "//TRIM(ADJUSTL(departure_text))//":"
+            IF (.NOT. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_exchange) THEN
+               kernel_text = "no kernel"
+            ELSE IF (.NOT. rtbse_env%kernel_exchange) THEN
+               kernel_text = "Hartree only"
+            ELSE IF (.NOT. rtbse_env%kernel_hartree) THEN
+               kernel_text = TRIM(exchange)//" only"
+            ELSE
+               kernel_text = "Hartree and "//TRIM(exchange)
+            END IF
+            kernel_text = TRIM(kernel_text)//" on "//TRIM(energies_name)//" energies"
+            ! one line where it fits 80 columns, else the departure and what runs on two
+            IF (LEN(' RTBSE| ') + LEN_TRIM(departure_text) + 1 + LEN_TRIM(kernel_text) <= 80) THEN
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departure_text)//' '//TRIM(kernel_text)
+            ELSE
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE| '//TRIM(departure_text)
+               WRITE (rtbse_env%unit_nr, '(A)') ' RTBSE|   '//TRIM(kernel_text)
+            END IF
+         END IF
+         ! 4. The V the exchange kernel takes under SCREENING BARE or ALPHA
+         ! scaled by ALPHA under SCREENING ALPHA
+         IF (bare_v) THEN
+            IF (.NOT. rtbse_env%rirs_kernel) THEN
+               WRITE (rtbse_env%unit_nr, '(A)') &
+                  ' RTBSE| Exchange V, KERNEL_RI AO: untruncated Coulomb, [M^-1 V M^-1]_PQ'
+            ELSE IF (rtbse_env%bs_env%trunc_coulomb%potential_type == do_potential_truncated) THEN
+               WRITE (rtbse_env%unit_nr, '(A,T71,F10.3)') &
+                  ' RTBSE| Exchange V, KERNEL_RI RS: truncated Coulomb, radius [angstrom]', &
+                  rtbse_env%bs_env%trunc_coulomb%cutoff_radius*angstrom
+            ELSE
+               WRITE (rtbse_env%unit_nr, '(A)') &
+                  ' RTBSE| Exchange V, KERNEL_RI RS: untruncated Coulomb, [M^-1 V M^-1]_PQ'
+            END IF
+         END IF
+         WRITE (rtbse_env%unit_nr, '(A)') ''
+      END IF
+
+      ! 5. Warnings and the hint, on every rank
+      IF (bare_v .AND. rtbse_env%rirs_kernel .AND. rtbse_env%cutoff_radius_w0 > 0.0_dp) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 cuts the unscreened V of "// &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "//TRIM(screening_name)// &
+                      " on the RI-RS grid, while the cut is validated on the screened W only: compare with a "// &
+                      "run without CUTOFF_RADIUS_W0")
+      END IF
+      IF (rtbse_env%cutoff_radius_w0 > 0.0_dp .AND. &
+          (rtbse_env%screening == rtp_bse_screening_none .OR. header == rtp_bse_header_ipa)) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 has no effect under "// &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING NONE or the KERNEL header IPA, "// &
+                      "which run no exchange kernel: remove CUTOFF_RADIUS_W0")
+      ELSE IF (rtbse_env%cutoff_radius_w0 > 0.0_dp .AND. .NOT. rtbse_env%rirs_kernel) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 has no effect with the atomic-orbital "// &
+                      "RI kernel (DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL_RI AO, or DEFAULT without "// &
+                      "PROPERTIES%BANDSTRUCTURE%GW%RI_RS), since the cut acts on the RI-RS grid only: set "// &
+                      "KERNEL_RI RS, or remove CUTOFF_RADIUS_W0")
+      END IF
+      IF (rtbse_env%screening /= rtp_bse_screening_screened) THEN
+         ! IPA sets SCREENING NONE itself and refuses an explicit one, so the hint names the header there
+         IF (header == rtp_bse_header_ipa) THEN
+            screening_source = "the DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL header IPA"
+         ELSE
+            screening_source = "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "//TRIM(screening_name)
+         END IF
+         CALL cp_hint(__LOCATION__, &
+                      "PROPERTIES%BANDSTRUCTURE%GW computes the correlation W^c of W = V + W^c, which "// &
+                      TRIM(screening_source)//" leaves unused")
+      END IF
+
+   END SUBROUTINE print_kernel_choice
 
 ! **************************************************************************************************
 !> \brief Populates rtbse_env%C_active(ispin) (n_ao x mo_active) by extracting columns
@@ -841,7 +1006,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Sets up the Hartree kernel the propagation and the diagnostic apply: on RI-RS the V^aux
 !>        kernel and the grid-density harvest arrays, on AO-RI the bare RI Coulomb v_dbcsr, which the
-!>        AO-RI screened exchange also reads (W = V + W^c).
+!>        AO-RI screened exchange also reads (W = V + W^c under SCREENED).
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26)
@@ -858,12 +1023,10 @@ CONTAINS
       ! Make sure the RI-RS V^aux kernel is available if we need it for Hartree.
       IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_V_aux(rtbse_env, rtbse_env%qs_env)
 
-      ! Spin-summed grid-density accumulators for the RI-RS Hartree reuse (diag(φρφ^T) harvested in SEX;
-      ! mat_phi_mu_l is grid x AO, so its row count is n_grid). Allocated ONLY for RI-RS + Hartree, so the
-      ! get_sigma harvest calls (passed unconditionally below) see an absent optional and self-disable on
-      ! AO-RI / Hartree-off, the imaginary one also for ABBA (F2008 unallocated-allocatable -> absent
-      ! optional). Sole allocator, runs once.
-      IF (rtbse_env%rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree)) THEN
+      ! the grid density diag(φρφ^T) of the exchange kernel, which the RI-RS Hartree reuses: allocated only
+      ! where both run on RI-RS; elsewhere get_sigma receives the unallocated arrays as absent optionals and
+      ! harvests nothing. mat_phi_mu_l is grid x AO, so its row count is n_grid
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. rtbse_env%kernel_exchange) THEN
          CALL dbcsr_get_info(rtbse_env%bs_env%ri_rs%mat_phi_mu_l, nfullrows_total=n_grid)
          ALLOCATE (rtbse_env%hartree_diag_re(n_grid))
          ! only non-Hermitian input, a TDA stage or a TDA diagnostic probe, has an imaginary grid density
@@ -872,18 +1035,18 @@ CONTAINS
          END IF
       END IF
 
-      ! The RI-RS Hartree normally reuses the grid density harvested by the SEX kernel. With SEX
-      ! disabled but Hartree on, that diagonal is never produced, so the Hartree must rebuild the full
-      ! real-space density grid itself every RK4 stage - much slower. Warn once (this is a debug-only
-      ! configuration); the rebuild fallback lives in the use_sex branches of the Hartree kernels.
-      IF (rtbse_env%rirs_kernel .AND. (.NOT. rtbse_env%debug_disable_hartree) .AND. rtbse_env%debug_disable_sex) THEN
+      ! without the exchange kernel no grid density is built to reuse, so compute_hartree_ri_rs builds
+      ! φρφ^T for its diagonal at every RK4 stage; warn once
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_hartree .AND. .NOT. rtbse_env%kernel_exchange) THEN
          CALL cp_warn(__LOCATION__, &
-                      "RI-RS Hartree rebuilds the full density grid every RK4 stage because SEX is "// &
-                      "disabled (DEBUG_DISABLE_SEX) and no SEX-harvested diagonal is available to reuse. "// &
-                      "This slows down the Hartree computation considerably.")
+                      "DFT%REAL_TIME_PROPAGATION%RTBSE runs the Hartree kernel on the RI-RS grid without an "// &
+                      "exchange kernel (KERNEL%SCREENING NONE, the default of the header RPA): every RK4 stage "// &
+                      "then builds the full grid density for its diagonal alone, which an exchange kernel would "// &
+                      "provide from its own build. This costs run time, not accuracy, and EPS_FILTER_RHO has no "// &
+                      "effect. Without PROPERTIES%BANDSTRUCTURE%GW%AUTO_RI, KERNEL_RI AO avoids the grid")
       END IF
 
-      ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (W = V + W^c assembly)
+      ! v_dbcsr serves the AO-RI Hartree and the AO-RI SEX (the W of KERNEL%SCREENING)
       IF (.NOT. rtbse_env%rirs_kernel) THEN
          CALL init_hartree(rtbse_env, rtbse_env%v_dbcsr)
       END IF
@@ -893,7 +1056,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Sets up the screened-exchange kernel the propagation and the diagnostic apply: on RI-RS
-!>        the W^0 grid kernel, on AO-RI W = V + W^c(ω=0) in w_dbcsr and its copy screened_dbt.
+!>        the W^0 grid kernel when the SEX kernel runs, on AO-RI the W of KERNEL%SCREENING in
+!>        w_dbcsr and its copy screened_dbt, W = V + W^c(ω=0) under SCREENED, V under BARE, αV
+!>        under ALPHA.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26)
@@ -904,35 +1069,42 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_sex_selfenergy'
 
       INTEGER                                            :: handle
+      REAL(KIND=dp)                                      :: v_scale
 
       CALL timeset(routineN, handle)
 
-      ! W(omega=0) feeds the RI-RS W^0 grid and the AO-RI W of a GW reference; only some GW variants
-      ! keep it, and the static COHSEX, which does not, is refused before SCF
-      IF (rtbse_env%rirs_kernel .OR. rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
+      ! W(ω=0) feeds the SEX kernel under SCREENED on both backends; only some GW variants keep
+      ! it, and the static COHSEX, which does not, is refused before SCF
+      IF (rtbse_env%kernel_exchange .AND. rtbse_env%screening == rtp_bse_screening_screened) THEN
          IF (.NOT. ASSOCIATED(rtbse_env%bs_env%fm_W_MIC_freq_zero%matrix_struct)) THEN
             CALL cp_abort(__LOCATION__, &
                           "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
                           "interaction W(omega=0), which the GW variant selected in "// &
-                          "PROPERTIES%BANDSTRUCTURE%GW did not build")
+                          "PROPERTIES%BANDSTRUCTURE%GW did not build: run a GW that keeps it, or set "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING to BARE, ALPHA or NONE")
          END IF
       END IF
 
-      ! Make sure the RI-RS W0_grid kernel is available if we need it for SEX.
-      IF (rtbse_env%rirs_kernel) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
+      ! the RI-RS W0 grid serves the SEX kernel only, so KERNEL RPA and SCREENING NONE skip its build
+      IF (rtbse_env%rirs_kernel .AND. rtbse_env%kernel_exchange) CALL rt_bse_ri_rs_ensure_W0_grid(rtbse_env, rtbse_env%qs_env)
 
       ! w_dbcsr and screened_dbt are needed for get_sigma routines (AO-RI path only).
-      ! For RI-RS the W = V + W^c kernel is on the real-space grid in rtbse_env%mat_W0_grid.
+      ! For RI-RS the W kernel of KERNEL%SCREENING is on the real-space grid in rtbse_env%mat_W0_grid.
       IF (.NOT. rtbse_env%rirs_kernel) THEN
-         IF (rtbse_env%ham_reference_type == rtp_bse_ham_gw) THEN
-            ! In a non-HF calculation, copy the actual correlation part of the interaction
+         ! the correlation W^c(ω=0) only under SCREENED; every other SCREENING keeps none
+         IF (rtbse_env%screening == rtp_bse_screening_screened) THEN
             CALL copy_fm_to_dbcsr(rtbse_env%bs_env%fm_W_MIC_freq_zero, rtbse_env%w_dbcsr)
          ELSE
-            ! In HF, correlation is set to zero
             CALL dbcsr_set(rtbse_env%w_dbcsr, 0.0_dp)
          END IF
-         ! W = V + W^c: add the bare Coulomb V, then copy W into screened_dbt
-         CALL dbcsr_add(rtbse_env%w_dbcsr, rtbse_env%v_dbcsr, 1.0_dp, 1.0_dp)
+         IF (rtbse_env%screening == rtp_bse_screening_alpha) THEN
+            v_scale = rtbse_env%alpha_screening
+         ELSE
+            v_scale = 1.0_dp
+         END IF
+         ! W_PQ = W^c_PQ(ω=0) + s V_PQ, W^c only under SCREENED, s = α under ALPHA, else 1;
+         ! v_dbcsr stays the Hartree's unscaled V
+         CALL dbcsr_add(rtbse_env%w_dbcsr, rtbse_env%v_dbcsr, 1.0_dp, v_scale)
          CALL dbt_copy_matrix_to_tensor(rtbse_env%w_dbcsr, rtbse_env%screened_dbt)
       END IF
 
@@ -1073,8 +1245,8 @@ CONTAINS
 !>        ρ^grid_ll' = sum_µν φ_µ(r_l) ρ_µν φ_ν(r_l'), ρ taken after EPS_FILTER_RHO's block filter.
 !>        On RI-RS with SEX and Hartree on, it sums the grid density n_l = ρ^grid_ll over spins for
 !>        build_shared_hartree: Re(n_l) into hartree_diag_re and, in TDA, whose OV-only input is
-!>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (debug_disable_sex) only the
-!>        staging runs.
+!>        non-Hermitian, Im(n_l) into hartree_diag_im. With SEX off (KERNEL%SCREENING NONE, the
+!>        default of the headers RPA and IPA) only the staging runs.
 !> \param rtbse_env RT-BSE environment; tda_active selects the mask, and hartree_diag_im, allocated
 !>        in TDA only, the Im harvest
 !> \param rho_stage Per-spin MO density: the RK4 stage density or the diagnostic's probe
@@ -1090,8 +1262,8 @@ CONTAINS
       LOGICAL                                            :: use_hartree, use_sex
 
       CALL timeset(routineN, handle)
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
+      use_hartree = rtbse_env%kernel_hartree
+      use_sex = rtbse_env%kernel_exchange
 
       ! Pre-zero the RI-RS spin-summed grid-diagonal accumulators (the SEX harvest target);
       ! the imaginary one exists only for TDA's non-Hermitian input.
@@ -1133,7 +1305,7 @@ CONTAINS
 !>        The imaginary channel runs only in TDA, whose OV-only input is non-Hermitian; on RI-RS
 !>        with SEX on it reads the hartree_diag_im build_shared_sex harvested. For ABBA's Hermitian
 !>        input Im(ρ) is antisymmetric and the Coulomb factors are symmetric, so V^H[Im(ρ)] = 0.
-!>        With Hartree off (debug_disable_hartree) it writes nothing.
+!>        With Hartree off (KERNEL IPA, or DEBUG_DISABLE_HARTREE) it writes nothing.
 !> \param rtbse_env RT-BSE environment; tda_active selects the imaginary channel, on the RI-RS
 !>        harvest arm through hartree_diag_im, allocated in TDA only
 !> \author Maximilian Graml (11.26)
@@ -1153,8 +1325,8 @@ CONTAINS
       !   2. Otherwise: ρ^total_µν = sum_σ ρ_σ,µν
       !   3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
 
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
+      use_hartree = rtbse_env%kernel_hartree
+      use_sex = rtbse_env%kernel_exchange
       ! Shared cross-spin Hartree, emitted BARE (no spin_degeneracy — consumer scales g on output).
       ! RI-RS reuses the spin-summed grid diagonal; AO-RI contracts rho_total = sum_σ ρ_σ.
       ! ABBA's Hermitian input: real Hartree path (Im ≡ 0); TDA's non-Hermitian input: complex.
@@ -1245,8 +1417,8 @@ CONTAINS
       !   3. Per spin: the AO kernel K_µν = Σ^SEX_µν + g V^H_µν
       !   4. Per spin: K in the MO basis, read out with (f_n - f_m), added to l_drho
 
-      use_hartree = .NOT. rtbse_env%debug_disable_hartree
-      use_sex = .NOT. rtbse_env%debug_disable_sex
+      use_hartree = rtbse_env%kernel_hartree
+      use_sex = rtbse_env%kernel_exchange
 
       ! 1. Per-spin SEX and the shared cross-spin bare Hartree of the masked input
       CALL build_shared_sex(rtbse_env, drho)
@@ -1459,8 +1631,8 @@ CONTAINS
       LOGICAL                                            :: rho_filtered
       REAL(KIND=dp)                                      :: residual_hermitian, residual_real
 
-      ! EPS_FILTER_RHO filters the RI-RS probe density, which breaks the symmetries first
-      rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%eps_filter_rho >= 0.0_dp
+      ! EPS_FILTER_RHO filters the RI-RS probe density, inside the SEX kernel, which breaks the symmetries first
+      rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%kernel_exchange .AND. rtbse_env%eps_filter_rho >= 0.0_dp
 
       ! X^H - X
       CALL cp_cfm_transpose(abba_matrix, 'C', rtbse_env%eigvecs_pairs)

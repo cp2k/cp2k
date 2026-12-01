@@ -7,7 +7,7 @@
 ! a second order of the kick would move alpha(0) with DELTA_PULSE_SCALE; at 1.0E-3 it would move
 ! alpha(0) of both water decks by more than 10x its tolerance. The kick acts at first order, and
 ! this broken parity tests it.
-! ABBA linRTBSE on KS energies with KERNEL_RI RS (screened W). ENERGY_CUTOFF_OCC 10 and
+! ABBA linRTBSE on SCF energies with KERNEL_RI RS (screened W). ENERGY_CUTOFF_OCC 10 and
 ! ENERGY_CUTOFF_EMPTY 20 eV make MO 2 the first active occupied MO.
 &MOTION
   &MD
@@ -24,6 +24,8 @@
     BASIS_SET_FILE_NAME BASIS_MOLOPT
     BASIS_SET_FILE_NAME BASIS_RI_MOLOPT
     POTENTIAL_FILE_NAME GTH_POTENTIALS
+    ! the converged SCF of h2o_linrtbse_scf.inp, which runs before this deck in TEST_FILES.toml
+    WFN_RESTART_FILE_NAME H2O_LINRTBSE_SCF-RESTART.wfn
     &MGRID
       CUTOFF 150
       REL_CUTOFF 40
@@ -56,22 +58,25 @@
         ENERGY_CUTOFF_OCC 10
         KERNEL_RI RS
         LRRTBSE T
-        RTBSE_HAMILTONIAN KS
         TDA F
+        &KERNEL BSE
+          ENERGIES SCF
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF
       ADDED_MOS -1
-      EPS_SCF 1.0E-6
+      ! the tolerances assume this: alpha(0) moves by about 5e-7 between SCF paths at 1.0E-6
+      EPS_SCF 1.0E-10
       MAX_SCF 200
-      SCF_GUESS ATOMIC
+      SCF_GUESS RESTART
       &DIAGONALIZATION ON
         ALGORITHM STANDARD
       &END DIAGONALIZATION
       &MIXING
         ALPHA 0.4
-        METHOD BROYDEN_MIXING
-        NBROYDEN 4
+        METHOD PULAY_MIXING
+        NPULAY 8
       &END MIXING
     &END SCF
     &XC

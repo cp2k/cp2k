@@ -213,7 +213,7 @@ CONTAINS
             WRITE (unit_nr, '(T2,A4,T7,A,T30,A)') 'BSE|', 'W_... = v_...:', 'Direct interaction without screening'
          ELSE IF (bse_env%screening_method == bse_screening_alpha) THEN
             WRITE (unit_nr, '(T2,A4,T7,A,T31,A,F5.2)') 'BSE|', 'W_... = γ v_...:', &
-               'Direct interaction with artificial screening γ=', bse_env%screening_factor
+               'Direct interaction, artificial screening γ=', bse_env%screening_factor
          END IF
          WRITE (unit_nr, '(T2,A4)') 'BSE|'
          WRITE (unit_nr, '(T2,A4)') 'BSE|'
@@ -413,7 +413,8 @@ CONTAINS
                   ' and LUMO a =', homo_irred(isp) + 1, " --"
             END DO
             WRITE (unit_nr, '(T2,A4)') 'BSE|'
-            WRITE (unit_nr, '(T2,A4,T7,A12,T22,A,T30,A1,T32,A5,T42,A1,T49,A8,T64,A)') &
+            ! T counts bytes: anchors after σ sit one byte past the closed-shell ones; the longer last label ends at column 80
+            WRITE (unit_nr, '(T2,A4,T7,A12,T22,A,T31,A1,T33,A5,T43,A1,T50,A8,T63,A)') &
                "BSE|", "Excitation n", "σ", "i", "=>/<=", "a", 'TDA/ABBA', "|X_iaσ^n|/|Y_iaσ^n|"
          END IF
       END IF
@@ -636,7 +637,8 @@ CONTAINS
          IF (unit_nr > 0) THEN
             DO k = 1, num_entries
                isp = idx_spin(k)
-               WRITE (unit_nr, '(T2,A4,T14,I5,T22,A2,T26,I5,T35,A2,T38,I5,T51,A6,T65,F16.4)') &
+               ! the 2-byte spin glyph shifts the later columns by one byte
+               WRITE (unit_nr, '(T2,A4,T14,I5,T22,A2,T27,I5,T36,A2,T39,I5,T52,A6,T66,F16.4)') &
                   "BSE|", i_exc, spin_label(isp), &
                   homo_irred(isp) - homo(isp) + idx_homo(k), direction_excitation, &
                   homo_irred(isp) + idx_virt(k), info_approximation, ABS(eigvec_entries(k))

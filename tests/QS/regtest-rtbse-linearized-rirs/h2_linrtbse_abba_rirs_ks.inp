@@ -3,7 +3,7 @@
   RUN_TYPE RT_PROPAGATION
 &END GLOBAL
 
-! ABBA linRTBSE on KS energies with KERNEL_RI RS, whose SEX term keeps the screened W of the GW step.
+! ABBA linRTBSE on SCF energies with KERNEL_RI RS, whose SEX term keeps the screened W of the GW step.
 ! Pins the Liouvillian peaks, alpha(0) and the x dipole response after 60 steps of 2.5 as.
 &MOTION
   &MD
@@ -19,6 +19,8 @@
   &DFT
     BASIS_SET_FILE_NAME BASIS_MINIMAL
     POTENTIAL_FILE_NAME ALL_POTENTIALS
+    ! the converged SCF of h2_linrtbse_tda_rirs_ks.inp, which runs before this deck in TEST_FILES.toml
+    WFN_RESTART_FILE_NAME H2_LINRTBSE_TDA_RIRS_KS-RESTART.wfn
     &MGRID
       CUTOFF 150
       REL_CUTOFF 40
@@ -49,23 +51,21 @@
         DIAGNOSE_LIOUVILLIAN_EIG T
         KERNEL_RI RS
         LRRTBSE T
-        RTBSE_HAMILTONIAN KS
         TDA F
+        &KERNEL BSE
+          ENERGIES SCF
+        &END KERNEL
       &END RTBSE
     &END REAL_TIME_PROPAGATION
     &SCF
       ADDED_MOS -1
-      EPS_SCF 1.0E-6
+      ! the tolerances assume this: alpha(0) moves by about 5e-7 between SCF paths at 1.0E-6
+      EPS_SCF 1.0E-10
       MAX_SCF 200
-      SCF_GUESS ATOMIC
+      SCF_GUESS RESTART
       &DIAGONALIZATION ON
         ALGORITHM STANDARD
       &END DIAGONALIZATION
-      &MIXING
-        ALPHA 0.4
-        METHOD BROYDEN_MIXING
-        NBROYDEN 4
-      &END MIXING
     &END SCF
     &XC
       &XC_FUNCTIONAL PBE0

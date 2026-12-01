@@ -53,6 +53,7 @@ MODULE bse_bs_env_link
         dbt_iterator_type, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_fm_to_dbt
    USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
+   USE gw_utils,                        ONLY: report_gw_level_marks
    USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE input_constants,                 ONLY: bse_screening_w0
    USE input_section_types,             ONLY: section_vals_type
@@ -96,7 +97,7 @@ CONTAINS
 !>        B_ia,jb =                       α sum_P B^P_ia B^P_jb - w sum_P \bar{B}^P_ib B^P_ja
 !>        V_PQ: bare Coulomb and M_PQ: RI metric in the RI basis, W^c = W - V: the correlation part
 !>        of the GW's static screened interaction. Order: checks, section, window, screening,
-!>        per-spin slabs, seam, solve, release
+!>        per-spin slabs, the GW marks of the window, seam, solve, release
 !> \param qs_env source of bs_env; the slab build reads its blacs context and matrix distribution
 !> \param bse_section PROPERTIES%BSE
 ! **************************************************************************************************
@@ -166,6 +167,11 @@ CONTAINS
          eigenval_dft(:, ispin) = bs_env%eigenval_scf_Gamma(window%first_mo:window%last_mo, ispin)
          homo_full(ispin) = bs_env%n_occ(ispin)
       END DO
+      ! USE_KS_ENERGIES solves on the DFT energies, where the GW levels do not enter
+      IF (.NOT. bse_env%use_ks_energies) THEN
+         CALL report_gw_level_marks(bs_env, window%first_mo, window%last_mo, "BSE|", "active window", &
+                                    "PROPERTIES%BSE", unit_nr)
+      END IF
       CALL cp_fm_release(fm_M_inv_V_sqrt)
       CALL neighbor_list_3c_destroy(bs_env%nl_3c)
 
