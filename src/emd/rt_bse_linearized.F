@@ -2228,15 +2228,10 @@ CONTAINS
    END SUBROUTINE build_rho_lab
 
 ! **************************************************************************************************
-!> \brief Bridge the restart density from the previous run's active-MO gauge into this run's:
-!>        overlap-metric basis change  U_mn = sum_µν C2_µm S_µν C1_νn   (mo_active × mo_active),
-!>        then the response only,  ρ_mn ← ρ^0_mn + sum_pq U_mp (ρ - ρ^0)_pq U_nq   (ρ ← ρ^0 + U (ρ - ρ^0) U^T,
-!>        ρ^0_mn = f_m δ_mn with f_m = 1 on active occupied and 0 on virtual MOs, the ground state of either
-!>        run in its own basis; U real orthogonal up to FP).
-!>        Exact under per-MO sign flips and degenerate-subspace rotations of the SCF solution.
-!>        Diagnostics per spin: max|U−1| (total gauge correction), sign-flip count, max off-diag
-!>        (degenerate rotation), max|U^T U−1| (representability loss; warn ≥1e-10, abort ≥1e-3),
-!>        max|U_OV| (occ/virt mixing; warn ≥1e-6). No-op (U=1) when the two gauges agree.
+!> \brief Bridges the restart density from the active-MO basis of the run that wrote it into this
+!>        run's: U_mn = sum_µν C2_µm S_µν C1_νn, then the response only, ρ ← ρ^0 + U (ρ - ρ^0) U^T,
+!>        since ρ^0_mn = f_m δ_mn is the ground state of either run in its own basis. Exact under
+!>        sign flips and rotations of degenerate MOs; prints how far U is from 1 and from U^T U = 1.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE apply_restart_basis_bridge(rtbse_env)
