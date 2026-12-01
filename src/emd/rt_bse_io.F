@@ -90,7 +90,9 @@ MODULE rt_bse_io
    REAL(KIND=dp), PARAMETER, PRIVATE :: restart_shift_warn = 1.0e-6_dp
    ! the remedy of an RT_RESTART abort that keeps the run being continued
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: restore_set_text = "restore your own copy of a complete restart set "// &
-                                           "of the run being continued, all files from one step"
+                                           "of the run being continued: the _RE and _IM files of its step, the "// &
+                                           "_C files of that run's first set, and the .info and .trace written "// &
+                                           "with them"
 
    #:include "rt_bse_macros.fypp"
 
