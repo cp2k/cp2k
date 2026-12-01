@@ -796,10 +796,18 @@ CONTAINS
       marker%c_stamp(1) = rtbse_env%restart_c_stamp
       marker%file_size(:, :, 1) = 0_int_8
       ! the new set's runs: those behind the set continued from, then this run's row as of the stamp
-      n_hist = 0
-      IF (ALLOCATED(rtbse_env%restart_history)) n_hist = SIZE(rtbse_env%restart_history)
-      max_runs = n_hist + 1
-      IF (n_kept > 0) max_runs = MAX(max_runs, SIZE(rtbse_env%restart_marker%runs, 1))
+      ! a fresh run continues no set, so no history was read
+      IF (ALLOCATED(rtbse_env%restart_history)) THEN
+         n_hist = SIZE(rtbse_env%restart_history)
+      ELSE
+         n_hist = 0
+      END IF
+      ! the kept sets bring their own runs, as many as the previous marker's longest history
+      IF (n_kept > 0) THEN
+         max_runs = MAX(n_hist + 1, SIZE(rtbse_env%restart_marker%runs, 1))
+      ELSE
+         max_runs = n_hist + 1
+      END IF
       ALLOCATE (marker%n_runs(1 + n_kept), marker%runs(max_runs, 1 + n_kept))
       marker%n_runs(1) = n_hist + 1
       IF (n_hist > 0) marker%runs(1:n_hist, 1) = rtbse_env%restart_history
