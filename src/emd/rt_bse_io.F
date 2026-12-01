@@ -1277,7 +1277,7 @@ CONTAINS
 
       ! Steps:
       !   1. Without RT_RESTART: refuse to write beside another run's marker, warn when not writing, return
-      !   2. Refuse COMMON_ITERATION_LEVELS below 2 and a one-integer .info; no marker, no trace: start fresh
+      !   2. Refuse COMMON_ITERATION_LEVELS below 2 and a one-integer .info; neither marker nor trace: start fresh
       !   3. Trace header: readable, of this version and spin count
       !   4. Refuse a missing marker or trace, or an unreadable marker
       !   5. The newest complete set: its files of the sizes written, its step's trace records present
@@ -1323,7 +1323,7 @@ CONTAINS
       END IF
       info_name = TRIM(base)//".info"
 
-      ! 2. Refuse COMMON_ITERATION_LEVELS below 2 and a one-integer .info; no marker, no trace: start fresh
+      ! 2. Refuse COMMON_ITERATION_LEVELS below 2 and a one-integer .info; neither marker nor trace: start fresh
       ! below 2 levels a name made inside the MD iteration level carries an iteration suffix (-1):
       ! this check runs outside the level, read_restart_density and read_restart_C inside it
       CALL section_vals_val_get(restart_section, "COMMON_ITERATION_LEVELS", i_val=common_levels)
