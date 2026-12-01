@@ -42,6 +42,7 @@ MODULE rt_bse_io
                                               rtp_bse_ham_gw,&
                                               rtp_bse_ham_ks,&
                                               rtp_bse_screening_alpha,&
+                                              rtp_bse_ham_ks_free,&
                                               use_rt_restart
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
