@@ -125,7 +125,7 @@ CONTAINS_RE = re.compile(r" *contains *$", re.IGNORECASE)
 DECL_LINE_RE = re.compile(r" *(?P<left>(?:[^!\"':]|:(?!:))+?) *:: *(?P<right>.*\n)$")
 
 ACCESS_STATEMENT_RE = re.compile(
-    r"(?P<indent> *)(?P<access>public|private) *:: *(?P<names>.*\S)\s*$", re.IGNORECASE
+    r" *(?P<access>public|private) *:: *(?P<names>.*\S)\s*$", re.IGNORECASE
 )
 
 NON_WORD_RE = re.compile(r"(\(/|/\)|[^-+a-zA-Z0-9_.])")
@@ -388,7 +388,8 @@ def wrap_long_access_statement(jline, lines):
         or FYPP_RE.search("".join(lines))
     ):
         return lines
-    head = m.group("indent") + m.group("access") + " :: "
+    indent = len(lines[0]) - len(lines[0].lstrip())
+    head = " " * indent + m.group("access") + " :: "
     names = [name.strip() for name in m.group("names").split(",")]
     dLine = [name + ", " for name in names[:-1]] + [names[-1]]
     dLine[0] = head + dLine[0]

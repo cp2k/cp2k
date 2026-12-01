@@ -74,12 +74,12 @@ MODULE bse_util
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_util'
 
-PUBLIC :: screen_slabs, bse_window_from_dft, bse_window_from_mos, comp_eigvec_coeff_BSE, &
-          sort_excitations, estimate_BSE_resources, fulldiag_memory_estimate_GB, &
-          filter_eigvec_contrib, truncate_BSE_matrices, adapt_BSE_input_params, &
-          adapt_BSE_screening, get_multipoles_mo, reshuffle_eigvec, print_bse_nto_cubes, &
-          trace_exciton_descr, get_bse_spin_block_layout, assemble_joint_ov_slab, ia_of_occ_virt, &
-          occ_of_ia, virt_of_ia
+   PUBLIC :: screen_slabs, bse_window_from_dft, bse_window_from_mos, comp_eigvec_coeff_BSE, &
+             sort_excitations, estimate_BSE_resources, fulldiag_memory_estimate_GB, &
+             filter_eigvec_contrib, truncate_BSE_matrices, adapt_BSE_input_params, &
+             adapt_BSE_screening, get_multipoles_mo, reshuffle_eigvec, print_bse_nto_cubes, &
+             trace_exciton_descr, get_bse_spin_block_layout, assemble_joint_ov_slab, &
+             ia_of_occ_virt, occ_of_ia, virt_of_ia
 
 CONTAINS
 

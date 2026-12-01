@@ -63,8 +63,8 @@ MODULE smeagol_matrix_utils
    PUBLIC :: siesta_struct_create, siesta_struct_release
    PUBLIC :: convert_dbcsr_to_distributed_siesta, convert_distributed_siesta_to_dbcsr
 
-PRIVATE :: get_negf_cell_ijk, index_in_canonical_enumeration, number_from_canonical_enumeration, &
-           pbc_0_1
+   PRIVATE :: get_negf_cell_ijk, index_in_canonical_enumeration, &
+              number_from_canonical_enumeration, pbc_0_1
    PRIVATE :: get_number_of_mpi_sendrecv_requests, assign_nonzero_elements_to_requests
 
    !> number of DBCSR matrix elements to receive from a given rank

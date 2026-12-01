@@ -200,10 +200,10 @@ MODULE qs_scf_diagonalization
       TYPE(local_gemm_ctxt_type) :: gemm_ctx
    END TYPE kp_diag_workspace_type
 
-PUBLIC :: do_general_diag, do_general_diag_kp, do_roks_diag, do_special_diag, do_ot_diag, &
-          do_ot_diag_kp, do_block_davidson_diag, do_block_davidson_diag_kp, do_block_krylov_diag, &
-          do_block_krylov_diag_kp, do_scf_diag_subspace, diag_subspace_allocate, &
-          general_eigenproblem, diag_kp_smat, diag_kp_basic
+   PUBLIC :: do_general_diag, do_general_diag_kp, do_roks_diag, do_special_diag, do_ot_diag, &
+             do_ot_diag_kp, do_block_davidson_diag, do_block_davidson_diag_kp, &
+             do_block_krylov_diag, do_block_krylov_diag_kp, do_scf_diag_subspace, &
+             diag_subspace_allocate, general_eigenproblem, diag_kp_smat, diag_kp_basic
 
 CONTAINS
 
