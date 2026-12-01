@@ -55,6 +55,7 @@
   {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 10.876455256},
   {matcher = "LinRTBSE_dipole_response_x", tol = 3e-07, ref = 2.48391900471e-05}
 ]
+"h2o_linrtbse_scf.inp"                            = [{matcher = "E_total", tol = 1e-10, ref = -17.21988106685503}]
 "h2o_linrtbse_tda.inp"                            = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 8e-05, ref = 2.5005},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 5e-05, ref = 4.5373},

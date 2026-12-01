@@ -19,6 +19,8 @@
   &DFT
     BASIS_SET_FILE_NAME BASIS_MINIMAL
     POTENTIAL_FILE_NAME ALL_POTENTIALS
+    ! the converged SCF of h2_hf_linrtbse_abba_tdhf.inp, which runs before this deck in TEST_FILES.toml
+    WFN_RESTART_FILE_NAME H2_HF_LINRTBSE_ABBA_TDHF-RESTART.wfn
     &MGRID
       CUTOFF 150
       REL_CUTOFF 40
@@ -56,7 +58,7 @@
       ! the tolerances assume this tight SCF
       EPS_SCF 1.0E-10
       MAX_SCF 200
-      SCF_GUESS ATOMIC
+      SCF_GUESS RESTART
       &DIAGONALIZATION ON
         ALGORITHM STANDARD
       &END DIAGONALIZATION

@@ -24,6 +24,8 @@
     BASIS_SET_FILE_NAME BASIS_MOLOPT
     BASIS_SET_FILE_NAME BASIS_RI_MOLOPT
     POTENTIAL_FILE_NAME GTH_POTENTIALS
+    ! the converged SCF of h2o_linrtbse_scf.inp, which runs before this deck in TEST_FILES.toml
+    WFN_RESTART_FILE_NAME H2O_LINRTBSE_SCF-RESTART.wfn
     &MGRID
       CUTOFF 150
       REL_CUTOFF 40
@@ -67,7 +69,7 @@
       ! the tolerances assume this: alpha(0) moves by about 5e-7 between SCF paths at 1.0E-6
       EPS_SCF 1.0E-10
       MAX_SCF 200
-      SCF_GUESS ATOMIC
+      SCF_GUESS RESTART
       &DIAGONALIZATION ON
         ALGORITHM STANDARD
       &END DIAGONALIZATION

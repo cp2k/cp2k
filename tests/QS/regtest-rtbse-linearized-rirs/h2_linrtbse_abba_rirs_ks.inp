@@ -19,6 +19,8 @@
   &DFT
     BASIS_SET_FILE_NAME BASIS_MINIMAL
     POTENTIAL_FILE_NAME ALL_POTENTIALS
+    ! the converged SCF of h2_linrtbse_tda_rirs_ks.inp, which runs before this deck in TEST_FILES.toml
+    WFN_RESTART_FILE_NAME H2_LINRTBSE_TDA_RIRS_KS-RESTART.wfn
     &MGRID
       CUTOFF 150
       REL_CUTOFF 40
@@ -60,7 +62,7 @@
       ! the tolerances assume this: alpha(0) moves by about 5e-7 between SCF paths at 1.0E-6
       EPS_SCF 1.0E-10
       MAX_SCF 200
-      SCF_GUESS ATOMIC
+      SCF_GUESS RESTART
       &DIAGONALIZATION ON
         ALGORITHM STANDARD
       &END DIAGONALIZATION

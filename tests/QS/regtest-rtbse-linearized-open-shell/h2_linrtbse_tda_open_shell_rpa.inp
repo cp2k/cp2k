@@ -23,6 +23,8 @@
     LSD .TRUE.
     MULTIPLICITY 1
     POTENTIAL_FILE_NAME ALL_POTENTIALS
+    ! the converged SCF of h2_linrtbse_abba_rirs_open_shell_hartree_off.inp, which runs before this deck in TEST_FILES.toml
+    WFN_RESTART_FILE_NAME H2_LINRTBSE_ABBA_RIRS_OPEN_SHELL_HARTREE_OFF-RESTART.wfn
     &MGRID
       CUTOFF 150
       REL_CUTOFF 40
@@ -62,7 +64,7 @@
       ! the tolerances assume this tight SCF
       EPS_SCF 1.0E-10
       MAX_SCF 200
-      SCF_GUESS ATOMIC
+      SCF_GUESS RESTART
       &DIAGONALIZATION ON
         ALGORITHM STANDARD
       &END DIAGONALIZATION
