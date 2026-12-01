@@ -1653,6 +1653,7 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: mom_rec
       COMPLEX(KIND=dp), DIMENSION(3)                     :: field_rec
       INTEGER                                            :: handle, ios, n, trace_unit
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: slot_loaded
       REAL(KIND=dp)                                      :: t_rec
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_file
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1665,7 +1666,7 @@ CONTAINS
       !   2. Refuse an n_ao or active-window mismatch
       !   3. Stored active eigenvalues, kept for check_restart_eps_consistency
       !   4. Kernel choice and perturbation frame, compared before the SCF
-      !   5. Records up to slot sim_start + 1
+      !   5. Records up to slot sim_start + 1, each of them present
 
       ! 1. Open the trace and read its header
       logger => cp_get_default_logger()
@@ -1711,8 +1712,9 @@ CONTAINS
                        ", or "//TRIM(restart_start_again(base)))
       END IF
 
-      ! 5. Records up to slot sim_start + 1
-      ALLOCATE (mom_rec(rtbse_env%n_spin, 3))
+      ! 5. Records up to slot sim_start + 1, each of them present
+      ALLOCATE (mom_rec(rtbse_env%n_spin, 3), slot_loaded(rtbse_env%sim_start + 1))
+      slot_loaded(:) = .FALSE.
       DO
          READ (trace_unit, IOSTAT=ios) n, t_rec, field_rec, mom_rec
          IF (ios /= 0) EXIT
@@ -1730,9 +1732,19 @@ CONTAINS
          rtbse_env%time_trace(n) = t_rec
          rtbse_env%field_trace(:, n) = field_rec
          rtbse_env%moments_trace(:, :, n) = mom_rec
+         slot_loaded(n) = .TRUE.
       END DO
       DEALLOCATE (mom_rec)
       CALL close_file(trace_unit)
+      ! the pre-SCF check counted the records, not their slots: a slot left zero would enter the FT
+      IF (.NOT. ALL(slot_loaded)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RT_RESTART: RESTART.trace lacks record "// &
+                       TRIM(ADJUSTL(cp_to_string(FINDLOC(slot_loaded, .FALSE., DIM=1))))//" of the "// &
+                       TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_start + 1)))//" records this continuation "// &
+                       "reloads; "//restore_set_text//", or "//TRIM(restart_start_again(base)))
+      END IF
+      DEALLOCATE (slot_loaded)
 
       CALL timestop(handle)
    END SUBROUTINE read_restart_trace
