@@ -50,6 +50,7 @@ MODULE rt_bse_io
                                               dp,&
                                               int_8
    USE machine,                         ONLY: m_mov,&
+                                              m_unlink,&
                                               m_walltime
    USE physcon,                         ONLY: evolt,&
                                               femtoseconds
@@ -1120,19 +1121,21 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: base
       TYPE(rtbse_restart_marker_type), INTENT(IN)        :: previous_marker, new_marker
 
-      INTEGER                                            :: i_set, i_spin
+      INTEGER                                            :: i_set, i_spin, istat
 
+      ! a file already gone needs no delete, so the status of m_unlink is not checked
       DO i_set = 1, previous_marker%n_sets
          DO i_spin = 1, previous_marker%n_spin
             IF (.NOT. ANY(new_marker%step == previous_marker%step(i_set))) THEN
-               CALL delete_restart_file(restart_set_file(base, i_spin, "RE", previous_marker%step(i_set)))
-               CALL delete_restart_file(restart_set_file(base, i_spin, "IM", previous_marker%step(i_set)))
+               istat = m_unlink(restart_set_file(base, i_spin, "RE", previous_marker%step(i_set)))
+               istat = m_unlink(restart_set_file(base, i_spin, "IM", previous_marker%step(i_set)))
             END IF
             IF (.NOT. ANY(new_marker%c_stamp == previous_marker%c_stamp(i_set))) THEN
-               CALL delete_restart_file(restart_set_file(base, i_spin, "C", previous_marker%c_stamp(i_set)))
+               istat = m_unlink(restart_set_file(base, i_spin, "C", previous_marker%c_stamp(i_set)))
             END IF
          END DO
       END DO
+      MARK_USED(istat)
    END SUBROUTINE delete_unnamed_sets
 ! **************************************************************************************************
 !> \brief The restart set to continue from: the first set in the marker's order, newest first,
@@ -1183,20 +1186,6 @@ CONTAINS
          END IF
       END DO
    END SUBROUTINE choose_restart_set
-! **************************************************************************************************
-!> \brief Deletes a file when it exists
-!> \param file_name the file
-!> \author Maximilian Graml
-! **************************************************************************************************
-   SUBROUTINE delete_restart_file(file_name)
-      CHARACTER(LEN=*), INTENT(IN)                       :: file_name
-
-      INTEGER                                            :: unit_nr
-
-      IF (.NOT. file_exists(file_name)) RETURN
-      CALL open_file(file_name, file_status="OLD", file_action="READ", unit_number=unit_nr)
-      CALL close_file(unit_nr, file_status="DELETE")
-   END SUBROUTINE delete_restart_file
 ! **************************************************************************************************
 !> \brief Reads the RESTART.trace header that write_restart_trace writes, through the n_eps record
 !> \param trace_unit unit of the trace, opened for reading at its start
