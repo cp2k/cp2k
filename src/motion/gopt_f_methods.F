@@ -105,6 +105,7 @@ MODULE gopt_f_methods
    INTEGER(KIND=int_8), PARAMETER, PRIVATE :: bytes_per_mib = 1024*1024
    REAL(KIND=dp), PARAMETER, PRIVATE :: restart_manifold_rel_tol = 1.0E-6_dp
    REAL(KIND=dp), PARAMETER, PRIVATE :: spgr_project_warn_tol = 1.0E-6_dp
+   REAL(KIND=dp), PARAMETER, PRIVATE :: symmetric_manifold_rel_tol = 1.0E-8_dp
 
    PUBLIC :: cp_eval_at, &
              gopt_f_create_x0, &
@@ -1528,7 +1529,7 @@ CONTAINS
                                                             nparticle, shell_index
       REAL(KIND=dp)                                      :: fc, fs, mass
       REAL(KIND=dp), DIMENSION(3)                        :: s
-      REAL(KIND=dp), DIMENSION(n_slot)                   :: q_man
+      REAL(KIND=dp), DIMENSION(n_slot)                   :: q_man, q_sym
       TYPE(cell_type), POINTER                           :: cell_ref
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(particle_list_type), POINTER                  :: core_particles, particles, &
@@ -1582,10 +1583,21 @@ CONTAINS
          CALL init_cell(gopt_env%cell_env%opt_cell)
          IF (gopt_env%spgr%keep_space_group) THEN
             CALL spgr_project_cell_metric(gopt_env%spgr, gopt_env%cell_env%opt_cell)
-            ! Sync reduced cell coordinates x with the symmetrized cell.
-            q_man = cell_manifold_pack_hmat(gopt_env%cell_env%opt_cell%hmat)
-            CALL cell_manifold_chart_inv(gopt_env%cell_env%manifold, q_man, &
+            ! Sync reduced cell coordinates x with the symmetrized cell. The crystal-system rows
+            ! need not carry all symmetry relations (e.g. centred lattices in the primitive cell),
+            ! so the symmetrized cell must still satisfy the other cell constraints.
+            q_sym = cell_manifold_pack_hmat(gopt_env%cell_env%opt_cell%hmat)
+            CALL cell_manifold_chart_inv(gopt_env%cell_env%manifold, q_sym, &
                                          x(idg + 1:idg + ndof_cell))
+            CALL cell_manifold_chart_eval(gopt_env%cell_env%manifold, &
+                                          x(idg + 1:idg + ndof_cell), q_man, info)
+            IF (info /= info_ok .OR. MAXVAL(ABS(q_man - q_sym)) > &
+                symmetric_manifold_rel_tol*MAX(1.0_dp, MAXVAL(ABS(q_sym)))) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "CELL_OPT: KEEP_SPACE_GROUP contradicts KEEP_ANGLES, CONSTRAINT or "// &
+                             "KEEP_SYMMETRY in this cell setting. Use the conventional cell or "// &
+                             "remove the cell constraint.")
+            END IF
          END IF
 
          ! Reconstruct the physical cell in the fixed orientation of the input cell.
@@ -1732,7 +1744,7 @@ CONTAINS
       IF (gopt_env%spgr%keep_space_group) THEN
          CALL cell_opt_fold_symmetry_rows( &
             gopt_env%cell_env, &
-            spgr_point_group_symmetry_id(gopt_env%spgr, gopt_env%cell_env%opt_cell), &
+            spgr_point_group_symmetry_id(gopt_env%spgr), &
             emit_warnings=emit_warnings)
       END IF
    END SUBROUTINE build_cell_opt_manifold

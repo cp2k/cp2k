@@ -822,8 +822,7 @@ CONTAINS
       END IF
       cell_env%keep_volume = .FALSE.
 
-      CALL cell_manifold_unpack_hmat(q_tri, cell%hmat)
-      IF (spgr_point_group_symmetry_id(spgr, cell) /= cell_sym_triclinic) THEN
+      IF (spgr_point_group_symmetry_id(spgr) /= cell_sym_triclinic) THEN
          ERROR STOP "Empty rotation set did not return cell_sym_triclinic"
       END IF
       gens = SPREAD(SPREAD(r_id, DIM=3, NCOPIES=2), DIM=4, NCOPIES=12)
@@ -849,13 +848,24 @@ CONTAINS
             k = k + 1
          END DO
          spgr%n_operations_subset = n
-         IF (spgr_point_group_symmetry_id(spgr, cell) /= pg_exp(i)) THEN
+         IF (spgr_point_group_symmetry_id(spgr) /= pg_exp(i)) THEN
             ERROR STOP "Incorrect space-group point-group symmetry"
          END IF
       END DO
-      cell%hmat = 0.0_dp
-      IF (spgr_point_group_symmetry_id(spgr, cell) /= cell_sym_triclinic) THEN
-         ERROR STOP "Zero cell did not return cell_sym_triclinic"
+      ! The rotations alone fix the crystal system. Inversion only (P-1) and mm2 of a C-centred
+      ! orthorhombic crystal in the primitive cell a1 = a, a2 = (b - a)/2 (ice XI, Cmc2_1) impose
+      ! no canonical cell rows, also for b = sqrt(3) a (|a1| = |a2|, gamma = 120 deg).
+      spgr%rotations_subset(:, :, 2) = -r_id
+      spgr%n_operations_subset = 2
+      IF (spgr_point_group_symmetry_id(spgr) /= cell_sym_triclinic) THEN
+         ERROR STOP "Inversion did not return cell_sym_triclinic"
+      END IF
+      spgr%rotations_subset(:, :, 2) = RESHAPE([-1, 0, 0, 0, -1, 0, 0, 0, 1], [3, 3])
+      spgr%rotations_subset(:, :, 3) = RESHAPE([-1, 1, 0, 0, 1, 0, 0, 0, 1], [3, 3])
+      spgr%rotations_subset(:, :, 4) = RESHAPE([1, -1, 0, 0, -1, 0, 0, 0, 1], [3, 3])
+      spgr%n_operations_subset = 4
+      IF (spgr_point_group_symmetry_id(spgr) /= cell_sym_triclinic) THEN
+         ERROR STOP "C-centred mm2 with a1 = a, a2 = (b - a)/2 did not return cell_sym_triclinic"
       END IF
    END SUBROUTINE check_symmetry_and_spgr
 

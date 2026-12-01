@@ -15,8 +15,8 @@ MODULE cell_opt_utils
    USE cell_manifold_utils,             ONLY: &
         comp_ax, comp_bx, comp_by, comp_cx, comp_cy, comp_cz, geom_a, geom_alpha, geom_b, &
         geom_beta, geom_c, geom_gamma, gfix_alpha, gfix_beta, gfix_gamma, mask_a, mask_all, &
-        mask_b, mask_c, mask_x, mask_xy, mask_xz, mask_y, mask_yz, mask_z, min_cell_length, &
-        n_geom, n_slot, slot_ax, slot_bx, slot_by, slot_cx, slot_cy, slot_cz
+        mask_b, mask_c, mask_x, mask_xy, mask_xz, mask_y, mask_yz, mask_z, n_geom, n_slot, &
+        slot_ax, slot_bx, slot_by, slot_cx, slot_cy, slot_cz
    USE cell_types,                      ONLY: &
         cell_sym_cubic, cell_sym_hexagonal_gamma_120, cell_sym_hexagonal_gamma_60, &
         cell_sym_monoclinic, cell_sym_monoclinic_gamma_ab, cell_sym_none, cell_sym_orthorhombic, &
@@ -27,8 +27,7 @@ MODULE cell_opt_utils
                                               section_vals_val_get
    USE kinds,                           ONLY: default_string_length,&
                                               dp
-   USE mathconstants,                   ONLY: pi,&
-                                              sqrt3
+   USE mathconstants,                   ONLY: sqrt3
    USE space_groups_types,              ONLY: spgr_type
    USE string_utilities,                ONLY: uppercase
 #include "../base/base_uses.f90"
@@ -333,82 +332,88 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Identify the canonical crystal system preserved by a space group's point group.
 !> \param spgr space group with integer lattice rotations in rotations_subset
-!> \param cell symmetric start cell in the canonical frame
 !> \return symmetry_id of the invariant metric form, or cell_sym_triclinic when
 !>         the setting adds no canonical cell constraints
-!> \note Averaging the metric G = hmat^T hmat over the point group produces the
-!>       invariant metric form {G : R G R^T = G for all R}. Classifying the lengths
-!>       and angles of this averaged metric maps the point group to the row sets of
-!>       symmetry_constraint_rows. Non-canonical settings (such as a monoclinic
-!>       unique axis along a or c) return cell_sym_triclinic and add zero cell rows.
+!> \note The metrics G = hmat^T hmat left invariant by the point group,
+!>       {G : R G R^T = G for all R}, form a linear space spanned by the point-group
+!>       averages of the six symmetric unit matrices. A length equality or a special
+!>       angle is imposed only if it holds for all six averages, so the rotations alone
+!>       decide and equalities of the start cell that the space group does not require
+!>       stay free (e.g. ice XI, Cmc2_1, in a primitive cell with a = b and gamma = 120 deg).
+!>       In non-canonical settings (monoclinic unique axis a or c, centred lattices in the
+!>       primitive cell, ...) the returned class imposes only part of the symmetry relations
+!>       or none (cell_sym_triclinic); the cell optimizer keeps the remaining ones by
+!>       projecting the cell metric after each step.
 ! **************************************************************************************************
-   FUNCTION spgr_point_group_symmetry_id(spgr, cell) RESULT(symmetry_id)
+   FUNCTION spgr_point_group_symmetry_id(spgr) RESULT(symmetry_id)
       TYPE(spgr_type), INTENT(IN), POINTER               :: spgr
-      TYPE(cell_type), POINTER                           :: cell
       INTEGER                                            :: symmetry_id
 
-      REAL(KIND=dp), PARAMETER :: ang_120 = 2.0_dp*pi/3.0_dp, ang_60 = pi/3.0_dp, &
-         ang_90 = 0.5_dp*pi, eq_angle_tol = 1.0E-6_dp, rel_len_tol = 1.0E-6_dp, &
-         special_ang_tol = 1.0E-5_dp
+      REAL(KIND=dp), PARAMETER                           :: eps_metric = 1.0E-10_dp
 
-      INTEGER                                            :: ir, n90, nop
-      REAL(KIND=dp)                                      :: ang(3), gsym(3, 3), len_tol, lens(3), &
-                                                            metric(3, 3), rot(3, 3)
+      INTEGER                                            :: i, ir, j, k, nop
+      LOGICAL                                            :: equal_ab, equal_ac, equal_bc, &
+                                                            right_alpha, right_beta, right_gamma
+      REAL(KIND=dp)                                      :: gsym(3, 3, 6), rot(3, 3), &
+                                                            unit_metric(3, 3)
 
       symmetry_id = cell_sym_triclinic
       nop = spgr%n_operations_subset
       IF (nop == 0) RETURN
 
-      metric = MATMUL(TRANSPOSE(cell%hmat), cell%hmat)
       gsym = 0.0_dp
-      DO ir = 1, nop
-         ! rotations_subset stores R_frac^T (r_out = rot^T r_in in spgr_apply_rotations_coord),
-         ! so R_frac^T G R_frac takes the form rot * metric * rot^T.
-         rot = REAL(spgr%rotations_subset(:, :, ir), dp)
-         gsym = gsym + MATMUL(rot, MATMUL(metric, TRANSPOSE(rot)))
+      k = 0
+      DO i = 1, 3
+         DO j = i, 3
+            k = k + 1
+            unit_metric = 0.0_dp
+            unit_metric(i, j) = 1.0_dp
+            unit_metric(j, i) = 1.0_dp
+            DO ir = 1, nop
+               ! rotations_subset stores R_frac^T (r_out = rot^T r_in in spgr_apply_rotations_coord),
+               ! so R_frac^T G R_frac takes the form rot * G * rot^T.
+               rot = REAL(spgr%rotations_subset(:, :, ir), dp)
+               gsym(:, :, k) = gsym(:, :, k) + MATMUL(rot, MATMUL(unit_metric, TRANSPOSE(rot)))
+            END DO
+         END DO
       END DO
       gsym = gsym/REAL(nop, dp)
 
-      lens = [SQRT(gsym(1, 1)), SQRT(gsym(2, 2)), SQRT(gsym(3, 3))]
-      IF (MINVAL(lens) < min_cell_length) RETURN
-      len_tol = rel_len_tol*MAXVAL(lens)
-      ang(1) = ACOS(MAX(-1.0_dp, MIN(1.0_dp, gsym(2, 3)/(lens(2)*lens(3)))))
-      ang(2) = ACOS(MAX(-1.0_dp, MIN(1.0_dp, gsym(1, 3)/(lens(1)*lens(3)))))
-      ang(3) = ACOS(MAX(-1.0_dp, MIN(1.0_dp, gsym(1, 2)/(lens(1)*lens(2)))))
-      n90 = COUNT(ABS(ang - ang_90) < special_ang_tol)
+      equal_ab = ALL(ABS(gsym(1, 1, :) - gsym(2, 2, :)) < eps_metric)
+      equal_ac = ALL(ABS(gsym(1, 1, :) - gsym(3, 3, :)) < eps_metric)
+      equal_bc = ALL(ABS(gsym(2, 2, :) - gsym(3, 3, :)) < eps_metric)
+      right_alpha = ALL(ABS(gsym(2, 3, :)) < eps_metric)
+      right_beta = ALL(ABS(gsym(1, 3, :)) < eps_metric)
+      right_gamma = ALL(ABS(gsym(1, 2, :)) < eps_metric)
 
-      IF (n90 == 3) THEN
-         IF (ABS(lens(1) - lens(2)) < len_tol .AND. ABS(lens(2) - lens(3)) < len_tol) THEN
+      IF (right_alpha .AND. right_beta .AND. right_gamma) THEN
+         IF (equal_ab .AND. equal_bc) THEN
             symmetry_id = cell_sym_cubic
-         ELSE IF (ABS(lens(1) - lens(2)) < len_tol) THEN
+         ELSE IF (equal_ab) THEN
             symmetry_id = cell_sym_tetragonal_ab
-         ELSE IF (ABS(lens(1) - lens(3)) < len_tol) THEN
+         ELSE IF (equal_ac) THEN
             symmetry_id = cell_sym_tetragonal_ac
-         ELSE IF (ABS(lens(2) - lens(3)) < len_tol) THEN
+         ELSE IF (equal_bc) THEN
             symmetry_id = cell_sym_tetragonal_bc
          ELSE
             symmetry_id = cell_sym_orthorhombic
          END IF
-      ELSE IF (n90 == 2) THEN
-         IF (ABS(ang(2) - ang_90) >= special_ang_tol) THEN
-            ! CP2K monoclinic convention places the unique axis along b (beta /= 90 deg).
-            symmetry_id = cell_sym_monoclinic
-         ELSE IF (ABS(ang(3) - ang_90) >= special_ang_tol .AND. &
-                  ABS(lens(1) - lens(2)) < len_tol) THEN
-            IF (ABS(ang(3) - ang_120) < special_ang_tol) THEN
-               symmetry_id = cell_sym_hexagonal_gamma_120
-            ELSE IF (ABS(ang(3) - ang_60) < special_ang_tol) THEN
-               symmetry_id = cell_sym_hexagonal_gamma_60
-            ELSE
-               symmetry_id = cell_sym_monoclinic_gamma_ab
-            END IF
+      ELSE IF (right_alpha .AND. right_gamma) THEN
+         ! CP2K monoclinic convention places the unique axis along b (beta /= 90 deg).
+         symmetry_id = cell_sym_monoclinic
+      ELSE IF (right_alpha .AND. right_beta .AND. equal_ab) THEN
+         ! a = b with gamma free, fixed to 120 deg (G_12 = -G_11/2) or 60 deg (G_12 = G_11/2).
+         IF (ALL(ABS(2.0_dp*gsym(1, 2, :) + gsym(1, 1, :)) < eps_metric)) THEN
+            symmetry_id = cell_sym_hexagonal_gamma_120
+         ELSE IF (ALL(ABS(2.0_dp*gsym(1, 2, :) - gsym(1, 1, :)) < eps_metric)) THEN
+            symmetry_id = cell_sym_hexagonal_gamma_60
+         ELSE
+            symmetry_id = cell_sym_monoclinic_gamma_ab
          END IF
-      ELSE
-         IF (ABS(ang(1) - ang(2)) < eq_angle_tol .AND. ABS(ang(2) - ang(3)) < eq_angle_tol .AND. &
-             ABS(ang(1) - ang_90) >= special_ang_tol .AND. &
-             ABS(lens(1) - lens(2)) < len_tol .AND. ABS(lens(2) - lens(3)) < len_tol) THEN
-            symmetry_id = cell_sym_rhombohedral
-         END IF
+      ELSE IF (equal_ab .AND. equal_bc .AND. &
+               ALL(ABS(gsym(1, 2, :) - gsym(1, 3, :)) < eps_metric) .AND. &
+               ALL(ABS(gsym(1, 3, :) - gsym(2, 3, :)) < eps_metric)) THEN
+         symmetry_id = cell_sym_rhombohedral
       END IF
 
    END FUNCTION spgr_point_group_symmetry_id
