@@ -739,8 +739,7 @@ CONTAINS
       !   1. At a step the restart key skips, the trace record only
       !   2. Once per run: C_active, stamped with the step of the run's first restart set
       !   3. Per spin: the real and imaginary parts of the active-MO ρ, stamped with this step
-      !   4. The trace record, then the marker naming the new set with its runs and the kept older sets:
-      !      the commit
+      !   4. The trace record, then the marker naming the new set, its runs and the kept sets: the commit
       !   5. The files of the previous marker's sets that the new marker does not name
       !   6. Once per run: warn when the write took a noticeable share of the propagation
 
@@ -779,7 +778,7 @@ CONTAINS
                                    rtbse_env%real_workspace_mo(2), ionode)
       END DO
 
-      ! 4. The trace record, then the marker naming the new set and the kept older ones: the commit
+      ! 4. The trace record, then the marker naming the new set, its runs and the kept sets: the commit
       ! the trace first, so the committed step always has its record
       CALL write_restart_trace(rtbse_env)
       ! the set's row of this run counts its RE, IM and C writes and the trace record; the marker write
@@ -1107,6 +1106,12 @@ CONTAINS
                                                             one_integer_step, unit_nr, version
       LOGICAL                                            :: valid
 
+      ! Steps:
+      !   1. The header: version, set and spin counts and the longest history, or an older step alone
+      !   2. Per set: its step, C stamp, file sizes and run count, then its runs
+      !   3. Valid when every record was read and holds steps, stamps and sizes as written
+
+      ! 1. The header: version, set and spin counts and the longest history, or an older step alone
       CALL open_file(file_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=unit_nr)
       READ (unit_nr, IOSTAT=ios) version, n_sets, n_spin, max_runs
@@ -1125,6 +1130,7 @@ CONTAINS
          ! a marker names at least the committed set, of one or two spins, written by at least one run
          marker_stat = marker_unreadable
       ELSE
+         ! 2. Per set: its step, C stamp, file sizes and run count, then its runs
          ALLOCATE (marker%step(n_sets), marker%c_stamp(n_sets), marker%file_size(3, n_spin, n_sets), &
                    marker%n_runs(n_sets), marker%runs(max_runs, n_sets))
          DO i_set = 1, n_sets
@@ -1135,6 +1141,7 @@ CONTAINS
             IF (ios == 0) READ (unit_nr, IOSTAT=ios) marker%runs(1:marker%n_runs(i_set), i_set)
             IF (ios /= 0) EXIT
          END DO
+         ! 3. Valid when every record was read and holds steps, stamps and sizes as written
          ! the writer stores steps and stamps from 1 on and the sizes of files it closed; a size of -1,
          ! INQUIRE's for a missing file, would pass the size test of a file that is missing
          IF (ios == 0) THEN
@@ -1607,8 +1614,15 @@ CONTAINS
       TYPE(scf_control_type), POINTER                    :: scf_control
 
       CALL timeset(routineN, handle)
-      logger => cp_get_default_logger()
 
+      ! Steps:
+      !   1. The marker and the starting step of the chosen set
+      !   2. The runs behind the set, printed with their wall times
+      !   3. The original run's dt from the RESTART.trace header
+      !   4. Warn without SCF_GUESS RESTART
+
+      ! 1. The marker and the starting step of the chosen set
+      logger => cp_get_default_logger()
       ! check_restart_files_before_scf read the marker and chose restart_set before the SCF
       base = restart_base_name(logger, rtbse_env%restart_section)
       CALL read_restart_marker(base, rtbse_env%restart_marker, marker_stat)
@@ -1623,12 +1637,15 @@ CONTAINS
       rtbse_env%sim_start = rtbse_env%restart_marker%step(rtbse_env%restart_set)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
          rtbse_env%sim_start, ", delta kick NOT applied"
+
+      ! 2. The runs behind the set, printed with their wall times
       ! the runs behind the chosen set, to which every set this run writes adds this run's row
       n_runs = rtbse_env%restart_marker%n_runs(rtbse_env%restart_set)
       ALLOCATE (rtbse_env%restart_history(n_runs))
       rtbse_env%restart_history(:) = rtbse_env%restart_marker%runs(1:n_runs, rtbse_env%restart_set)
       CALL print_restart_history(rtbse_env, trace_records)
 
+      ! 3. The original run's dt from the RESTART.trace header
       ! the original run's dt, which AUTO_TIMESTEP inherits rather than recompute a window-dependent dt
       CALL open_file(restart_trace_name(base), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=trace_unit)
@@ -1638,6 +1655,7 @@ CONTAINS
       CPASSERT(ios == 0)
       rtbse_env%sim_dt_restart = hdr%time_step
 
+      ! 4. Warn without SCF_GUESS RESTART
       ! Hygiene nudge only - correctness is protected by the restart basis bridge (linearized path)
       NULLIFY (scf_control)
       CALL get_qs_env(rtbse_env%qs_env, scf_control=scf_control)

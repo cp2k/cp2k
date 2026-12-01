@@ -147,8 +147,6 @@ CONTAINS
       ! Per-spin (alpha/beta) electron numbers; only 1:n_spin entries are used.
 
       CALL timeset(routineN, handle)
-      ! the start of this run's setup time in the restart sets' history
-      run_start = m_walltime()
 
       ! Steps:
       !   1. Check the restart files, run the SCF and create rtbse_env
@@ -157,10 +155,12 @@ CONTAINS
       !   4. Set up the single-particle Hamiltonian, check it against a restart, set up the kernels
       !   5. Run the Liouvillian eigenvalue diagnostic, if requested
       !   6. Write the t = 0 field and moments and apply the delta kick
-      !   7. Propagate: an RK4 step, then the output and restart files of that step
-      !   8. Fourier transform the traces and release rtbse_env
+      !   7. Propagate: an RK4 step, then the output and restart files of that step, until STEPS or a stop
+      !   8. Fourier transform the traces, or after a stop hint at the continuation, and release rtbse_env
 
       ! 1. Check the restart files, run the SCF and create rtbse_env
+      ! the start of this run's setup time in the restart sets' history
+      run_start = m_walltime()
       CALL cite_reference(Marek2025)
       CALL cite_reference(Graml2026b)
 
@@ -270,7 +270,7 @@ CONTAINS
          CALL apply_delta_pulse_mo(rtbse_env)
       END IF
 
-      ! 7. Propagate: an RK4 step, then the output and restart files of that step
+      ! 7. Propagate: an RK4 step, then the output and restart files of that step, until STEPS or a stop
       ! this run's row in the history of each restart set it writes: steps, ranks, threads, setup time
       rtbse_env%restart_loop_start = m_walltime()
       rtbse_env%restart_run%first_step = rtbse_env%sim_start
@@ -336,7 +336,7 @@ CONTAINS
 
       CALL cp_rm_iter_level(logger, "MD")
 
-      ! 8. Fourier transform the traces and release rtbse_env
+      ! 8. Fourier transform the traces, or after a stop hint at the continuation, and release rtbse_env
       ! a stopped run's traces end early: the run that reaches MOTION%MD%STEPS transforms them
       IF (should_stop) THEN
          CALL cp_hint(__LOCATION__, &
@@ -499,7 +499,7 @@ CONTAINS
 
       ! Steps:
       !   1. t* = 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
-      !   2. AUTO_TIMESTEP: the window STEPS*TIMESTEP and the grace factor g, 1 in TDA and 4 in ABBA
+      !   2. The grace factor g, 1 in TDA and 4 in ABBA, whether this run continues one, the AUTO_TIMESTEP window
       !   3. Continuation: inherit the stored dt and rescale STEPS to the window
       !   4. Fresh run: the largest dt ≤ t*/g that tiles the window
       !   5. Continuation: refuse a dt above this run's t*, warn above t*/g
@@ -520,7 +520,7 @@ CONTAINS
                        "Linearized RT-BSE needs a positive MOTION%MD%TIMESTEP")
       END IF
 
-      ! 2. AUTO_TIMESTEP: the window STEPS*TIMESTEP and the grace factor g, 1 in TDA and 4 in ABBA
+      ! 2. The grace factor g, 1 in TDA and 4 in ABBA, whether this run continues one, the AUTO_TIMESTEP window
       n_steps_old = MAX(0, rtbse_env%sim_nsteps)
       ! ABBA takes a quarter of t*, a margin chosen by hand; TDA takes t*
       IF (rtbse_env%tda_active) THEN
