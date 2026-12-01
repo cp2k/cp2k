@@ -67,7 +67,7 @@ COPY ./tools/spack ./tools/spack
 COPY ./tools/docker ./tools/docker
 COPY ./make_cp2k.sh .
 COPY ./tools/make_cp2k ./tools/make_cp2k
-RUN ./make_cp2k.sh -bd_only -cv psmp -gpu A40  -j${NUM_PROCS} -mpi mpich -np ${NUM_PACKAGES} -ue -df elpa -df libtorch -df sirius -ef cusolver_mp
+RUN ./make_cp2k.sh -bd_only -cv psmp -gpu A40  -j${NUM_PROCS} -mpi mpich -np ${NUM_PACKAGES} -ue -df elpa -df libtorch -df sirius -ef cusolver_mp -ef libxc_gpu
 
 ###### Stage 2: Build CP2K ######
 
@@ -81,7 +81,7 @@ COPY ./tests ./tests
 COPY ./tools/build_utils ./tools/build_utils
 COPY ./tools/conventions ./tools/conventions
 
-RUN ./make_cp2k.sh -cv psmp  -gpu A40 -j${NUM_PROCS} -mpi mpich -df elpa -df libtorch -df sirius -ef cusolver_mp
+RUN ./make_cp2k.sh -cv psmp  -gpu A40 -j${NUM_PROCS} -mpi mpich -df elpa -df libtorch -df sirius -ef cusolver_mp -ef libxc_gpu
 
 ###### Stage 3: Install CP2K ######
 
@@ -122,7 +122,7 @@ COPY --from=build_cp2k /etc/ld.so.conf.d/cp2k.conf /etc/ld.so.conf.d/cp2k.conf
 RUN ldconfig
 
 # Run CP2K regression test
-RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests --keepalive --mpiranks 1 --ompthreads 1 --maxtasks 4 --keepalive --timeout 400 2>&1 | tee report.log; \
+RUN /opt/cp2k/install/bin/launch /opt/cp2k/install/bin/run_tests --keepalive --mpiranks 1 --ompthreads 1 --maxtasks 16 --keepalive --timeout 400 2>&1 | tee report.log; \
     grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log
 
 # Create entrypoint and finalise container build
