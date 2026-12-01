@@ -91,8 +91,8 @@ MODULE rt_bse_io
    ! the remedy of an RT_RESTART abort that keeps the run being continued
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: restore_set_text = "restore your own copy of a complete restart set "// &
                                            "of the run being continued: the _RE and _IM files of its step, the "// &
-                                           "_C files of that run's first set, and the .info and .trace written "// &
-                                           "with them"
+                                           "_C files stamped with the step of the first set that run wrote, and "// &
+                                           "the .info and .trace written with them"
 
    #:include "rt_bse_macros.fypp"
 
@@ -606,8 +606,9 @@ CONTAINS
       IF (MAXVAL(ABS(rtbse_env%restart_moments_shift)) > restart_shift_floor) THEN
          CALL cp_warn(__LOCATION__, &
                       "RT_RESTART: this run's ground-state dipole differs from the first run's by more than "// &
-                      "1e-6 at.u. (the shift printed above); DFT%REAL_TIME_PROPAGATION%PRINT%MOMENTS%REFERENCE, "// &
-                      "the geometry or the basis may differ from the run being continued")
+                      TRIM(ADJUSTL(cp_to_string(restart_shift_floor, '(ES8.1)')))//" at.u. (the shift printed "// &
+                      "above); DFT%REAL_TIME_PROPAGATION%PRINT%MOMENTS%REFERENCE, the geometry or the basis may "// &
+                      "differ from the first run; the run nevertheless continues, with the shift added to its moments")
       END IF
       CALL timestop(handle)
    END SUBROUTINE initialize_restart_moments_shift
@@ -1405,7 +1406,7 @@ CONTAINS
       CALL logger%para_env%bcast(start_fresh, logger%para_env%source)
       IF (start_fresh) THEN
          CALL cp_warn(__LOCATION__, &
-                      "INITIAL_WFN RT_RESTART was requested, but no restart file exists ("// &
+                      "INITIAL_WFN RT_RESTART was requested, but no restart set was committed ("// &
                       TRIM(info_name)//" not found); the calculation continues as a fresh run from "// &
                       "the SCF density with the delta kick")
          CALL timestop(handle)
@@ -1492,7 +1493,7 @@ CONTAINS
                       TRIM(info_name)//" records; "// &
                       "continuing from the older set of step "// &
                       TRIM(ADJUSTL(cp_to_string(marker%step(restart_set))))// &
-                      "; the newer set's files are left on disk")
+                      "; the files of the newer sets are left on disk")
       END IF
       sim_start = marker%step(restart_set)
       restart_found = .TRUE.

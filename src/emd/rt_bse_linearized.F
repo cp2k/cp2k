@@ -341,10 +341,12 @@ CONTAINS
       IF (should_stop) THEN
          CALL cp_hint(__LOCATION__, &
                       "Linearized RT-BSE stopped after step "//TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_step)))// &
-                      " of "//TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_nsteps)))//" on an EXIT file or "// &
-                      "GLOBAL%WALLTIME, before its spectra; with DFT%REAL_TIME_PROPAGATION%PRINT%RESTART on, "// &
-                      "the default, it wrote a restart set there, which "// &
-                      "DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART continues")
+                      " of "//TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_nsteps)))//" on an EXIT file or with "// &
+                      "less than two iterations left before GLOBAL%WALLTIME, before "// &
+                      "DFT%REAL_TIME_PROPAGATION%PRINT%MOMENTS_FT and POLARIZABILITY; with "// &
+                      "DFT%REAL_TIME_PROPAGATION%PRINT%RESTART on and its ADD_LAST not NO, both the default, "// &
+                      "it wrote a restart set there, which DFT%REAL_TIME_PROPAGATION%INITIAL_WFN RT_RESTART "// &
+                      "continues")
       ELSE
          CALL print_ft(rtbse_env%rtp_section, &
                        rtbse_env%moments_trace, &
@@ -571,12 +573,20 @@ CONTAINS
                           TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_dt*seconds*1e18_dp, '(F12.4)')))// &
                           " as) exceeds this run's RK4 stability limit ("// &
                           TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep*seconds*1e18_dp, '(F12.4)')))// &
-                          " as); keep DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK and the active MO "// &
-                          "window of that run")
+                          " as); set DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK, ENERGY_CUTOFF_OCC "// &
+                          "and ENERGY_CUTOFF_EMPTY as in that run, or start again with AUTO_TIMESTEP or a "// &
+                          "MOTION%MD%TIMESTEP of at most "// &
+                          TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep*seconds*1e18_dp, '(F12.4)')))//" as")
          ELSE IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor) THEN
+            ! reached only without TDA: with g = 1 a dt above t*/g aborts above
             CALL cp_warn(__LOCATION__, &
-                         "RT_RESTART: the time step of the run being continued exceeds a quarter of this run's "// &
-                         "estimated RK4 stability limit, the margin AUTO_TIMESTEP keeps without TDA")
+                         "RT_RESTART: the time step of the run being continued ("// &
+                         TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_dt*seconds*1e18_dp, '(F12.4)')))// &
+                         " as) exceeds "// &
+                         TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep/grace_factor*seconds*1e18_dp, &
+                                                   '(F12.4)')))//" as, a quarter of this run's estimated RK4 "// &
+                         "stability limit and the margin AUTO_TIMESTEP keeps without TDA; the run nevertheless "// &
+                         "propagates at that time step")
          END IF
       END IF
 
