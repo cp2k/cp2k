@@ -154,7 +154,8 @@ MODULE kpoint_methods
       REAL(KIND=dp), ALLOCATABLE :: xkp(:, :), weight(:)
    END TYPE kp_density_group_type
 
-PUBLIC :: kpoint_initialize, kpoint_env_initialize, kpoint_initialize_mos, kpoint_initialize_mo_set
+   PUBLIC :: kpoint_initialize, kpoint_env_initialize, kpoint_initialize_mos, &
+             kpoint_initialize_mo_set
    PUBLIC :: kpoint_init_cell_index, kpoint_set_mo_occupation
    PUBLIC :: kpoint_smearing_edge_status
    PUBLIC :: kpoint_density_matrices, kpoint_density_transform, calibrate_symmetry_phases

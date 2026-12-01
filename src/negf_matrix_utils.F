@@ -48,7 +48,8 @@ MODULE negf_matrix_utils
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_matrix_utils'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
-PUBLIC :: number_of_atomic_orbitals, negf_copy_fm_submat_to_dbcsr, negf_copy_sym_dbcsr_to_fm_submat
+   PUBLIC :: number_of_atomic_orbitals, negf_copy_fm_submat_to_dbcsr, &
+             negf_copy_sym_dbcsr_to_fm_submat
    PUBLIC :: negf_copy_contact_matrix, negf_reference_contact_matrix
    PUBLIC :: invert_cell_to_index, get_index_by_cell
 

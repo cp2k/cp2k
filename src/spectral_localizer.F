@@ -18,7 +18,8 @@ MODULE spectral_localizer
 
    IMPLICIT NONE
    PRIVATE
-PUBLIC :: localizer_evaluate, localizer_matrix_evaluate, localizer_inertia, localizer_pfaffian_sign
+   PUBLIC :: localizer_evaluate, localizer_matrix_evaluate, localizer_inertia, &
+             localizer_pfaffian_sign
    PUBLIC :: localizer_periodic_evaluate, localizer_aii_skew
    PUBLIC :: localizer_3d_evaluate, localizer_3d_matrix_evaluate
 

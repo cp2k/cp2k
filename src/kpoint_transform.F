@@ -64,7 +64,8 @@ MODULE kpoint_transform
                                               dbcsr_batch_bytes = 1000_int_8*1024_int_8**2
    PUBLIC :: k_grid_to_cell_phase_type
    PUBLIC :: kp_transform_plan_type, kp_transform_plan_create, rskp_route_type, rskp_values_type
-PUBLIC :: rskp_route_create, rskp_route_release, rskp_capture, rskp_compatible, rskp_values_release
+   PUBLIC :: rskp_route_create, rskp_route_release, rskp_capture, rskp_compatible, &
+             rskp_values_release
    PUBLIC :: rskp_backend_gemm, rskp_backend_fft, cell_to_k_backend_prepare
    PUBLIC :: rskp_batch_size, cell_to_k_backend_evaluate_batch
    PUBLIC :: rskp_dbcsr_transform_batch
