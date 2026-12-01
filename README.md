@@ -46,7 +46,7 @@ the CP2K manual provide several methods for installing CP2K with dependencies:
 - [Install from Distribution](https://manual.cp2k.org/trunk/getting-started/distributions.html)
 
 After installing CP2K, you can
-[tune CPU binding to improve parallel performance](https://manual.cp2k.org/trunk/technologies/libraries.html#mpi-and-scalapack-required-for-mpi-parallel-builds).
+[tune CPU binding to improve parallel performance](https://manual.cp2k.org/trunk/getting-started/parallel_run.html).
 
 ## Links
 

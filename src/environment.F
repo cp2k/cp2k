@@ -341,7 +341,7 @@ CONTAINS
          CALL cp_warn(__LOCATION__, message//"See the CPU binding guidance:")
          ! Keep the URL intact: the warning formatter wraps long words.
          IF (output_unit > 0) WRITE (output_unit, "(T2,A)") &
-            "https://manual.cp2k.org/trunk/technologies/libraries.html#mpi-and-scalapack-required-for-mpi-parallel-builds"
+            "https://manual.cp2k.org/trunk/getting-started/parallel_run.html"
       END IF
 
    END SUBROUTINE check_cpu_affinity

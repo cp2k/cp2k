@@ -17,6 +17,7 @@ maxdepth: 1
 getting-started/foreword-and-faq
 getting-started/installation
 getting-started/first-calculation
+getting-started/parallel_run
 getting-started/troubleshooting
 ```
 
