@@ -272,8 +272,8 @@ MODULE rt_bse_types
       TYPE(rtbse_restart_run_type), DIMENSION(:), ALLOCATABLE   :: restart_history
       TYPE(rtbse_restart_run_type)                              :: restart_run
       REAL(KIND=dp)                                             :: restart_loop_start = 0.0_dp
-      ! the propagation wall time since the last restart write [s], and whether its warning was printed
-      REAL(KIND=dp)                                             :: restart_prop_walltime = 0.0_dp
+      ! the RK4 wall time since the last restart write [s], and whether the slow-write warning was printed
+      REAL(KIND=dp)                                             :: restart_rk4_walltime = 0.0_dp
       LOGICAL                                                   :: restart_io_warned = .FALSE.
       ! a linearized continuation: the trace's t = 0 dipole minus this run's ground-state dipole, added to each
       ! moment so that its moments keep the first run's ground-state dipole. Index 1 : spin, Index 2 : direction

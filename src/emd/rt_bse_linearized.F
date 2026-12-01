@@ -131,7 +131,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_linearized_bse'
 
-      INTEGER                                            :: handle, i, j, restart_set, trace_records
+      INTEGER                                            :: handle, i, j, n_records, restart_set
       LOGICAL                                            :: restart_found, should_stop
       REAL(KIND=dp)                                      :: longest_iteration, run_start, t_phys, &
                                                             t_start, target_time, &
@@ -165,7 +165,7 @@ CONTAINS
       CALL cite_reference(Graml2026b)
 
       ! the restart files are checked against the input before the SCF and GW
-      CALL check_restart_files_before_scf(force_env, restart_found, restart_set, trace_records)
+      CALL check_restart_files_before_scf(force_env, restart_found, restart_set, n_records)
 
       CALL cp_warn(__LOCATION__, &
                    "Linearized RT-BSE is under active development. Make sure you understand "// &
@@ -185,7 +185,7 @@ CONTAINS
       ! Restart phase 1a: read sim_start + the original run's dt (from the trace header) BEFORE
       ! AUTO_TIMESTEP, so the continuation inherits that dt instead of a window-dependent one.
       IF (restart_found) THEN
-         CALL read_restart_info(rtbse_env, trace_records)
+         CALL read_restart_info(rtbse_env, n_records)
          ! after a fallback, the marker drops the newer sets that failed the size test before this run writes
          CALL trim_restart_marker(rtbse_env)
       END IF
@@ -296,7 +296,7 @@ CONTAINS
          CALL get_electron_number_mo(rtbse_env, rtbse_env%rho_new, enum_re(1:rtbse_env%n_spin))
          timestep_walltime = m_walltime() - timestep_walltime_start
          ! against which output_restart_linearized weighs the time of its writes
-         rtbse_env%restart_prop_walltime = rtbse_env%restart_prop_walltime + timestep_walltime
+         rtbse_env%restart_rk4_walltime = rtbse_env%restart_rk4_walltime + timestep_walltime
          CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
          ! WALLTIME must leave room for this step's restart write and one more iteration, each at most
          ! the longest so far; external_control skips a target that is not positive, which an empty
