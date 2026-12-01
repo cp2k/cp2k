@@ -444,6 +444,7 @@ CONTAINS
 
       CHARACTER(LEN=256)                                 :: hint_msg
       INTEGER                                            :: handle, n_steps_new, n_steps_old
+      LOGICAL                                            :: continuation
       REAL(KIND=dp)                                      :: grace_factor, sim_dt_as, total_time
 
       CALL timeset(routineN, handle)
@@ -453,6 +454,7 @@ CONTAINS
       !   2. AUTO_TIMESTEP: the window STEPS*TIMESTEP and the grace factor g, 1 in TDA and 4 in ABBA
       !   3. Continuation: inherit the stored dt and rescale STEPS to the window
       !   4. Fresh run: the largest dt ≤ t*/g that tiles the window
+      !   5. Continuation: refuse a dt above this run's t*, warn above t*/g
 
       ! 1. t* = 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
       IF (rtbse_env%omega_max > 0.0_dp) THEN
@@ -472,17 +474,19 @@ CONTAINS
 
       ! 2. AUTO_TIMESTEP: the window STEPS*TIMESTEP and the grace factor g, 1 in TDA and 4 in ABBA
       n_steps_old = MAX(0, rtbse_env%sim_nsteps)
+      ! ABBA takes a quarter of t*, a margin chosen by hand; TDA takes t*
+      IF (rtbse_env%tda_active) THEN
+         grace_factor = 1.0_dp
+      ELSE
+         grace_factor = 4.0_dp
+      END IF
+      ! a continuation, whose trace header gave the dt of the run being continued
+      continuation = rtbse_env%dft_control%rtp_control%initial_wfn == use_rt_restart .AND. &
+                     rtbse_env%sim_dt_restart > 0.0_dp
 
       IF (rtbse_env%auto_timestep) THEN
          total_time = REAL(n_steps_old, dp)*rtbse_env%sim_dt
-         ! ABBA takes a quarter of t*, a margin chosen by hand; TDA takes t*
-         IF (rtbse_env%tda_active) THEN
-            grace_factor = 1.0_dp
-         ELSE
-            grace_factor = 4.0_dp
-         END IF
-         IF (rtbse_env%dft_control%rtp_control%initial_wfn == use_rt_restart .AND. &
-             rtbse_env%sim_dt_restart > 0.0_dp) THEN
+         IF (continuation) THEN
             ! 3. Continuation: inherit the stored dt and rescale STEPS to the window
             ! Continuation: dt is frozen in the trace, so inherit it and only rescale the step count
             ! to the requested window. Recomputing dt from the (longer) window would desync the trace
@@ -496,14 +500,6 @@ CONTAINS
                'AUTO_TIMESTEP on restart: inheriting original TIMESTEP ', sim_dt_as, &
                ' as and setting STEPS to ', n_steps_new, '.'
             CALL cp_hint(__LOCATION__, TRIM(hint_msg))
-            ! The inherited dt kept the original run's bound; warn only if this run's bound t*/g shrank
-            ! below it (e.g. the recomputed GW eigenvalues shifted the gap).
-            IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor) THEN
-               CALL cp_warn(__LOCATION__, &
-                            "AUTO_TIMESTEP restart: inherited dt exceeds this run's AUTO_TIMESTEP bound (the "// &
-                            "estimated RK4 stability limit, a quarter of it without TDA), which the "// &
-                            "recomputed Hamiltonian lowered.")
-            END IF
          ELSE
             ! 4. Fresh run: the largest dt ≤ t*/g that tiles the window
             n_steps_new = MAX(1, CEILING(total_time/(rtbse_env%maximum_timestep/grace_factor)))
@@ -514,6 +510,25 @@ CONTAINS
                'AUTO_TIMESTEP enabled. Resetting TIMESTEP to ', sim_dt_as, &
                ' as and STEPS to ', n_steps_new, '.'
             CALL cp_hint(__LOCATION__, TRIM(hint_msg))
+         END IF
+      END IF
+
+      ! 5. Continuation: refuse a dt above this run's t*, warn above t*/g
+      ! the dt of the run being continued is fixed by its trace, and this run's eigenvalues set t*: a changed
+      ! TDA_SHIFT_TO_FIRST_PEAK or active window can lower t* below that dt, and RK4 then diverges
+      IF (continuation) THEN
+         IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "RT_RESTART: the time step of the run being continued ("// &
+                          TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_dt*seconds*1e18_dp, '(F12.4)')))// &
+                          " as) exceeds this run's RK4 stability limit ("// &
+                          TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep*seconds*1e18_dp, '(F12.4)')))// &
+                          " as); keep DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK and the active MO "// &
+                          "window of that run")
+         ELSE IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "RT_RESTART: the time step of the run being continued exceeds a quarter of this run's "// &
+                         "estimated RK4 stability limit, the margin AUTO_TIMESTEP keeps without TDA")
          END IF
       END IF
 
