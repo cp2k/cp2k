@@ -1437,7 +1437,8 @@ CONTAINS
                       ") is incomplete: "//TRIM(fail_name)//" is missing or differs from the size "// &
                       TRIM(info_name)//" records; "// &
                       "continuing from the older set of step "// &
-                      TRIM(ADJUSTL(cp_to_string(marker%step(restart_set)))))
+                      TRIM(ADJUSTL(cp_to_string(marker%step(restart_set))))// &
+                      "; the newer set's files are left on disk")
       END IF
       sim_start = marker%step(restart_set)
       restart_found = .TRUE.
@@ -1592,8 +1593,8 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE read_restart_info
 ! **************************************************************************************************
-!> \brief After a fallback, commits the marker without the broken newer sets and deletes their files
-!>        before this run writes, so that a set of this run never stands beside one of the same step
+!> \brief After a fallback, commits the marker without the newer sets before this run writes, so that a
+!>        set of this run never stands under a marker naming another set of the same step
 !> \param rtbse_env RT-BSE environment
 !> \author Maximilian Graml
 ! **************************************************************************************************
@@ -1624,10 +1625,8 @@ CONTAINS
       trimmed%file_size(:, :, :) = rtbse_env%restart_marker%file_size(:, :, rtbse_env%restart_set:)
       ! every rank has read the previous marker in read_restart_info before the source rank replaces it
       CALL logger%para_env%sync()
-      IF (logger%para_env%is_source()) THEN
-         CALL write_restart_marker(base, trimmed)
-         CALL delete_unnamed_sets(base, rtbse_env%restart_marker, trimmed)
-      END IF
+      ! the newer sets' files stay: a size misread once must not delete a whole set
+      IF (logger%para_env%is_source()) CALL write_restart_marker(base, trimmed)
       rtbse_env%restart_marker = trimmed
       rtbse_env%restart_set = 1
 
