@@ -62,8 +62,7 @@ MODULE gw_ri_rs_large_cell_Gamma_q0_corr
    USE input_constants,                     ONLY: ri_rs_large_cell_Gamma
    USE kinds,                               ONLY: default_string_length,&
                                                   dp
-   USE kpoint_coulomb_2c,                   ONLY: add_ewald_reciprocal_2d_fm,&
-                                                  add_ewald_reciprocal_fm,&
+   USE kpoint_coulomb_2c,                   ONLY: add_ewald_reciprocal,&
                                                   build_2c_coulomb_matrix_kp
    USE kpoint_types,                        ONLY: kpoint_create,&
                                                   kpoint_release,&
@@ -431,14 +430,16 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief V_PQ(q = 0) of the RI basis, the Ewald sum with the singular G = 0 term omitted.
-!>        2D slab (reciprocal half: add_ewald_reciprocal_2d_fm):
+!>        For a wire of repeat L, the reciprocal sum keeps the finite part after subtracting
+!>        -2 log(2 |sin(qL/2)|)/L times the RI charge product.
+!>        2D slab:
 !>
 !>          V_PQ(0) = Σ_{L∈box} (P0|erfc(ω_s r)/r|QL)
 !>                  + Re Σ_p [F_p ρ_P(p) ρ_Q(p)* + Σ_i w_i(p) R_PQ(p, k_i)] ,
 !>
 !>        p the in-plane reciprocal vectors, F_p = 2π erfc(p/2ω_s)/(A p), F_0 = −2√π/(A ω_s),
 !>        Σ_i the Gauss-Legendre quadrature of the k_z integral, ρ_P(k) = ∫ dr ϕ_P(r) e^(−ik·r).
-!>        3D bulk (reciprocal half: add_ewald_reciprocal_fm):
+!>        3D bulk:
 !>
 !>          V_PQ(0) = Σ_{L∈box} (P0|erfc(ωr)/r|QL)
 !>                  + (4π/Ω) Σ_{G≠0} exp(−G²/4ω²)/G² ρ_P(G) ρ_Q(G)* − π/(Ωω²) c_P c_Q .
@@ -451,11 +452,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_coulomb_at_zero'
       REAL(KIND=dp), PARAMETER                           :: eps_imag_V0 = 1.0E-10_dp, &
-                                                            omega_height_2d = 5.0_dp, &
+                                                            omega_height = 5.0_dp, &
                                                             omega_rc_3d = 8.0_dp
 
       INTEGER                                            :: handle, ikind, ipgf, iset, n_images, &
-                                                            n_wave, re_im, size_box
+                                                            ndim, re_im, size_box
       REAL(KIND=dp)                                      :: alpha_min, height_min, max_imag, &
                                                             max_real, mu_min, omega_eff, r_c
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -495,10 +496,15 @@ CONTAINS
       END DO
 
       gc => bs_env%ri_rs%gamma_corr
-      IF (gc%slab) THEN
-         ! Ewald parameter ω_s = 5/h_min, h_min = min_α 2π/|b_α| over the in-plane b_α.
-         height_min = twopi/MAXVAL(NORM2(gc%b_recip(:, 1:2), DIM=1))
-         gc%ewald_omega = omega_height_2d/height_min
+      ndim = COUNT(cell%perd /= 0)
+      IF (ndim < 3) THEN
+         ! Use the chain repeat or the shortest slab height to scale the Ewald parameter.
+         IF (ndim == 1) THEN
+            height_min = NORM2(cell%hmat(:, FINDLOC(cell%perd, 1, DIM=1)))
+         ELSE
+            height_min = twopi/MAXVAL(NORM2(gc%b_recip(:, 1:2), DIM=1))
+         END IF
+         gc%ewald_omega = omega_height/height_min
          ! Most diffuse pair of RI_AUX primitives: μ_min = α_min/2 (a = b = α_min).
          alpha_min = HUGE(1.0_dp)
          DO ikind = 1, SIZE(qs_kind_set)
@@ -514,20 +520,15 @@ CONTAINS
          mu_min = 0.5_dp*alpha_min
          ! Effective erfc decay rate of that pair, ω_eff² = μ ω_s²/(μ + ω_s²).
          omega_eff = SQRT(mu_min*gc%ewald_omega**2/(mu_min + gc%ewald_omega**2))
-         ! Image box (nkp_grid 1 1 1): size_lattice_sum 2 → 3x3 if ω_eff h_min ≥ 4, else 3 → 9x9.
-         IF (omega_eff*height_min >= 4.0_dp) THEN
+         ! Cover the requested erfc tail for diffuse functions and short chain repeats.
+         IF (ndim == 1) THEN
+            size_box = 1 + CEILING(LOG(1.0_dp + 2.0_dp*CEILING(8.0_dp/(omega_eff*height_min)))/LOG(3.0_dp))
+         ELSE IF (omega_eff*height_min >= 4.0_dp) THEN
             size_box = 2
          ELSE
             size_box = 3
          END IF
          kpoints_zero%nkp_grid = [1, 1, 1]
-         ! Real-space half: Σ_{L ∈ box} (P0|erfc(ω_s r)/r|QL), omitted tail ≤ erfc(4).
-         CALL build_2c_coulomb_matrix_kp(mat_V, kpoints_zero, basis_type="RI_AUX", cell=cell, &
-                                         particle_set=particle_set, qs_kind_set=qs_kind_set, &
-                                         atomic_kind_set=atomic_kind_set, &
-                                         size_lattice_sum=size_box, &
-                                         operator_type=operator_verfc, &
-                                         ikp_start=1, ikp_end=1, omega=gc%ewald_omega)
       ELSE
          ! Ewald parameter ω = 8/r_c, r_c = ((N−1)/2) h_min the image-box radius, N = 3^(S−1) images
          ! per direction (S = size_lattice_sum_V), h_min = min_α 2π/|b_α|.
@@ -539,26 +540,18 @@ CONTAINS
          height_min = twopi/MAXVAL(NORM2(gc%b_recip, DIM=1))
          r_c = 0.5_dp*REAL(n_images - 1, dp)*height_min
          gc%ewald_omega = omega_rc_3d/r_c
-         ! Real-space half: Σ_{R ∈ box} (P0|erfc(ωr)/r|QR), absolutely convergent.
-         CALL build_2c_coulomb_matrix_kp(mat_V, kpoints_zero, basis_type="RI_AUX", cell=cell, &
-                                         particle_set=particle_set, qs_kind_set=qs_kind_set, &
-                                         atomic_kind_set=atomic_kind_set, &
-                                         size_lattice_sum=bs_env%size_lattice_sum_V, &
-                                         operator_type=operator_verfc, &
-                                         ikp_start=1, ikp_end=1, omega=gc%ewald_omega)
+         size_box = bs_env%size_lattice_sum_V
       END IF
+      CALL build_2c_coulomb_matrix_kp(mat_V, kpoints_zero, basis_type="RI_AUX", cell=cell, &
+                                      particle_set=particle_set, qs_kind_set=qs_kind_set, &
+                                      atomic_kind_set=atomic_kind_set, size_lattice_sum=size_box, &
+                                      operator_type=operator_verfc, ikp_start=1, ikp_end=1, omega=gc%ewald_omega)
 
       ! Re V(0) is kept in gc%fm_V_zero, which the regular W path reuses.
       CALL cp_fm_create(gc%fm_V_zero, bs_env%fm_struct_RI_RI)
       CALL cp_fm_set_all(gc%fm_V_zero, 0.0_dp)
       CALL copy_dbcsr_to_fm(mat_V(1, 1)%matrix, gc%fm_V_zero)
-      IF (gc%slab) THEN
-         ! Reciprocal half at q = 0, singular G = 0 term omitted, added to the local block.
-         CALL add_ewald_reciprocal_2d_fm(gc%fm_V_zero, qs_env, "RI_AUX", gc%ewald_omega, n_wave)
-      ELSE
-         ! Reciprocal half, G = 0 omitted, added to the local block of the distributed matrix.
-         CALL add_ewald_reciprocal_fm(gc%fm_V_zero, qs_env, "RI_AUX", gc%ewald_omega, n_wave)
-      END IF
+      CALL add_ewald_reciprocal(gc%fm_V_zero, qs_env, "RI_AUX", gc%ewald_omega)
       gc%V_zero_cached = .TRUE.
       CALL cp_fm_maxabsval(gc%fm_V_zero, max_real)
 
