@@ -37,7 +37,8 @@ MODULE rt_bse_types
                                               dbt_type
    USE force_env_types,                 ONLY: force_env_type
    USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
-   USE gw_utils,                        ONLY: rtbse_resolve_rirs_flag
+   USE gw_utils,                        ONLY: report_gw_level_marks,&
+                                              rtbse_resolve_rirs_flag
    USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
    USE input_constants,                 ONLY: &
         do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
@@ -59,8 +60,7 @@ MODULE rt_bse_types
    USE physcon,                         ONLY: evolt
    USE post_scf_bandstructure_types,    ONLY: eps_qp_gap,&
                                               max_qp_gap,&
-                                              post_scf_bandstructure_type,&
-                                              report_gw_level_marks
+                                              post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy

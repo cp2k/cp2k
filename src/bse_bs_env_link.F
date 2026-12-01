@@ -53,6 +53,7 @@ MODULE bse_bs_env_link
         dbt_iterator_type, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_fm_to_dbt
    USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
+   USE gw_utils,                        ONLY: report_gw_level_marks
    USE gw_utils_fm,                     ONLY: fm_contract_ABA
    USE input_constants,                 ONLY: bse_screening_w0
    USE input_section_types,             ONLY: section_vals_type
@@ -62,8 +63,7 @@ MODULE bse_bs_env_link
    USE mo_window,                       ONLY: mo_window_type
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
-                                              report_gw_level_marks
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
