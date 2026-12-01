@@ -84,6 +84,9 @@ MODULE rt_bse_io
    ! propagation since the previous write, from which on a larger EACH saves noticeable wall time;
    ! the floor keeps millisecond writes of small systems quiet
    REAL(KIND=dp), PARAMETER, PRIVATE :: restart_slow_share = 0.1_dp, restart_slow_floor = 1.0_dp
+   ! a continuation's dipole shift [at.u.] above which it warns: a reconverged SCF moves the ground-state
+   ! dipole by about 1e-8, a changed moments reference point, geometry or basis by far more
+   REAL(KIND=dp), PARAMETER, PRIVATE :: restart_shift_warn = 1.0e-6_dp
    ! the remedy of an RT_RESTART abort that keeps the run being continued
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: restore_set_text = "restore your own copy of a complete restart set "// &
                                            "of the run being continued, all files from one step"
@@ -563,7 +566,7 @@ CONTAINS
 !> \param rtbse_env Entry point - rtbse environment, with the trace read and rho still this run's ρ^0
 !> \note  μ_ji(t = 0), the trace's first record, is the first run's dipole before its kick; ρ^0_j,mn = f_m δ_mn
 !>        over the active MOs in either run, but D^i_j is in this run's MOs, so μ^0_ji can differ from μ_ji(t = 0);
-!>        the shift takes that difference out
+!>        the shift takes that difference out; a shift above SCF noise warns
 ! **************************************************************************************************
    SUBROUTINE initialize_restart_moments_shift(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -596,6 +599,12 @@ CONTAINS
             WRITE (rtbse_env%unit_nr, '(A,T16,A1,T18,3ES21.4)') " RTBSE|", spin_letters(j), &
                rtbse_env%restart_moments_shift(j, :)
          END DO
+      END IF
+      IF (MAXVAL(ABS(rtbse_env%restart_moments_shift)) > restart_shift_warn) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "RT_RESTART: this run's ground-state dipole differs from the first run's by more than "// &
+                      "1e-6 at.u. (the shift printed above); DFT%REAL_TIME_PROPAGATION%PRINT%MOMENTS%REFERENCE, "// &
+                      "the geometry or the basis may differ from the run being continued")
       END IF
       CALL timestop(handle)
    END SUBROUTINE initialize_restart_moments_shift
