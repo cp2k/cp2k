@@ -243,6 +243,8 @@ MODULE rt_bse_types
       ! set continued from, an index into restart_marker valid until that write, 0 for a fresh run
       INTEGER                                                   :: restart_c_stamp = 0, &
                                                                    restart_set = 0
+      ! the sizes of this run's C files per spin as written, on the source rank, which every marker records
+      INTEGER(KIND=int_8), DIMENSION(2)                         :: restart_c_size = 0_int_8
       ! the restart sets the committed marker names
       TYPE(rtbse_restart_marker_type)                           :: restart_marker
       ! the propagation wall time since the last restart write [s], and whether its warning was printed

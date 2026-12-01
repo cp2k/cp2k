@@ -725,7 +725,6 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: base
       INTEGER                                            :: handle, i_part, i_spin, n_backup, n_kept
-      INTEGER, DIMENSION(3)                              :: part_step
       LOGICAL                                            :: first_write, ionode
       REAL(KIND=dp)                                      :: t_prop, t_write, write_start
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -793,14 +792,19 @@ CONTAINS
          marker%c_stamp(2:) = rtbse_env%restart_marker%c_stamp(1:n_kept)
          marker%file_size(:, :, 2:) = rtbse_env%restart_marker%file_size(:, :, 1:n_kept)
       END IF
-      part_step(:) = [rtbse_env%sim_step, rtbse_env%sim_step, rtbse_env%restart_c_stamp]
       IF (ionode) THEN
-         ! the sizes as written, against which a continuation tests each file
+         ! the sizes as written, against which a continuation tests each file; C's from the write that
+         ! made it, since a C file lost after that write would commit INQUIRE's -1 for a missing file
          DO i_spin = 1, rtbse_env%n_spin
-            DO i_part = 1, 3
-               INQUIRE (FILE=TRIM(restart_set_file(base, i_spin, restart_parts(i_part), part_step(i_part))), &
+            DO i_part = 1, 2
+               INQUIRE (FILE=TRIM(restart_set_file(base, i_spin, restart_parts(i_part), rtbse_env%sim_step)), &
                         SIZE=marker%file_size(i_part, i_spin, 1))
             END DO
+            IF (first_write) THEN
+               INQUIRE (FILE=TRIM(restart_set_file(base, i_spin, "C", rtbse_env%restart_c_stamp)), &
+                        SIZE=rtbse_env%restart_c_size(i_spin))
+            END IF
+            marker%file_size(3, i_spin, 1) = rtbse_env%restart_c_size(i_spin)
          END DO
          CALL write_restart_marker(base, marker)
       END IF
