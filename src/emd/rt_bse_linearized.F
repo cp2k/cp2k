@@ -298,11 +298,10 @@ CONTAINS
          ! against which output_restart_linearized weighs the time of its writes
          rtbse_env%restart_rk4_walltime = rtbse_env%restart_rk4_walltime + timestep_walltime
          CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
-         ! GLOBAL%WALLTIME stays as given; the loop stops one iteration early, once the time left before it
-         ! no longer holds this step's restart write and one more iteration, each at most the longest so
-         ! far, so that its last set is written in time; external_control skips a target that is not
-         ! positive, which an empty WALLTIME gives (-1), so a run past its margin gets the smallest positive
-         ! target instead; the first iteration knows only its RK4 time here, its end raises it
+         ! GLOBAL%WALLTIME stays as given: the run stops once the time left no longer holds this step's restart
+         ! write and one more iteration, each at most the longest so far (the first knows only its RK4 time);
+         ! external_control skips a target that is not positive, which an empty WALLTIME gives (-1), so a run
+         ! past its margin gets the smallest positive target instead
          longest_iteration = MAX(longest_iteration, timestep_walltime)
          IF (globenv%cp2k_target_time > 0.0_dp) THEN
             target_time = MAX(globenv%cp2k_target_time - 2.0_dp*longest_iteration, TINY(0.0_dp))
