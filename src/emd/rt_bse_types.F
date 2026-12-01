@@ -115,7 +115,7 @@ MODULE rt_bse_types
                                                                    c_stamp
       ! per set and spin: the byte sizes of the RE, IM and C files, index (part, spin, set)
       INTEGER(KIND=int_8), DIMENSION(:, :, :), ALLOCATABLE      :: file_size
-      ! per set: the runs that wrote it, oldest first, runs(1:n_runs(set), set)
+      ! per set: the runs behind it, oldest first, runs(1:n_runs(set), set)
       INTEGER, DIMENSION(:), ALLOCATABLE                        :: n_runs
       TYPE(rtbse_restart_run_type), DIMENSION(:, :), ALLOCATABLE :: runs
    END TYPE rtbse_restart_marker_type

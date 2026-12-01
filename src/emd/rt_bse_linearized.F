@@ -186,7 +186,7 @@ CONTAINS
       ! AUTO_TIMESTEP, so the continuation inherits that dt instead of a window-dependent one.
       IF (restart_found) THEN
          CALL read_restart_info(rtbse_env, trace_records)
-         ! after a fallback, the marker drops the broken newer sets before this run writes
+         ! after a fallback, the marker drops the newer sets that failed the size test before this run writes
          CALL trim_restart_marker(rtbse_env)
       END IF
 
@@ -278,7 +278,8 @@ CONTAINS
       rtbse_env%restart_run%n_threads = 1
 !$    rtbse_env%restart_run%n_threads = omp_get_max_threads()
       rtbse_env%restart_run%setup_time = rtbse_env%restart_loop_start - run_start
-      ! an EXIT file or GLOBAL%WALLTIME stops the run between two steps, with a restart set of the last
+      ! an EXIT file or GLOBAL%WALLTIME stops the run between two steps; last=.TRUE. lets the restart key's
+      ! ADD_LAST write a set of that step
       CALL force_env_get(force_env, globenv=globenv)
       longest_iteration = 0.0_dp
       should_stop = .FALSE.
@@ -299,7 +300,8 @@ CONTAINS
          CALL print_rk4_timestep_info(rtbse_env, i, enum_re(1:rtbse_env%n_spin), timestep_walltime)
          ! WALLTIME must leave room for this step's restart write and one more iteration, each at most
          ! the longest so far; external_control skips a target that is not positive, which an empty
-         ! WALLTIME gives (-1), so a run past its margin gets the smallest positive target instead
+         ! WALLTIME gives (-1), so a run past its margin gets the smallest positive target instead;
+         ! the first iteration knows only its RK4 time here, its end raises it to the whole iteration
          longest_iteration = MAX(longest_iteration, timestep_walltime)
          IF (globenv%cp2k_target_time > 0.0_dp) THEN
             target_time = MAX(globenv%cp2k_target_time - 2.0_dp*longest_iteration, TINY(0.0_dp))
@@ -307,7 +309,7 @@ CONTAINS
             target_time = globenv%cp2k_target_time
          END IF
          CALL external_control(should_stop, "MD", target_time=target_time, start_time=globenv%cp2k_start_time)
-         ! a stop at the last step changes nothing
+         ! at the last step the run is complete, so it still transforms its traces
          should_stop = should_stop .AND. i < rtbse_env%sim_nsteps - 1
          CALL cp_iterate(logger%iter_info, iter_nr=i, last=(i == rtbse_env%sim_nsteps - 1 .OR. should_stop))
 
@@ -2292,7 +2294,7 @@ CONTAINS
 !> \brief Bridges the restart density from the active-MO basis of the run that wrote it into this
 !>        run's: U_mn = sum_µν C2_µm S_µν C1_νn, then the response only, ρ ← ρ^0 + U (ρ - ρ^0) U^T,
 !>        since ρ^0_mn = f_m δ_mn is the ground state of either run in its own basis. Exact under
-!>        sign flips and rotations of degenerate MOs; prints how far U is from 1 and from U^T U = 1.
+!>        sign flips and rotations of degenerate MOs; prints max|U - 1| and max|U^T U - 1|.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE apply_restart_basis_bridge(rtbse_env)

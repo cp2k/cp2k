@@ -569,7 +569,7 @@ CONTAINS
 !> \param rtbse_env Entry point - rtbse environment, with the trace read and rho still this run's ρ^0
 !> \note  μ_ji(t = 0), the trace's first record, is the first run's dipole before its kick; ρ^0_j,mn = f_m δ_mn
 !>        over the active MOs in either run, but D^i_j is in this run's MOs, so μ^0_ji can differ from μ_ji(t = 0);
-!>        the shift takes that difference out; a shift above SCF noise warns
+!>        the shift takes that difference out; it warns above restart_shift_warn
 ! **************************************************************************************************
    SUBROUTINE initialize_restart_moments_shift(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
@@ -802,7 +802,7 @@ CONTAINS
       ELSE
          n_hist = 0
       END IF
-      ! the kept sets bring their own runs, as many as the previous marker's longest history
+      ! the kept sets bring their own runs, as many rows as the previous marker's runs array holds
       IF (n_kept > 0) THEN
          max_runs = MAX(n_hist + 1, SIZE(rtbse_env%restart_marker%runs, 1))
       ELSE
@@ -1387,7 +1387,8 @@ CONTAINS
                        "version and the DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION setting that "// &
                        "wrote it, or "//TRIM(restart_start_again(base)))
       END IF
-      ! without a marker nothing was committed: a trace tmp then is a fresh run's first trace write, killed
+      ! without a marker nothing was committed, so a lone trace tmp is the first trace write of a fresh
+      ! run killed before its first commit
       start_fresh = marker_stat == marker_none .AND. .NOT. file_exists(TRIM(base)//".trace")
       ! the one return before the broadcast of the chosen set: every rank goes the source rank's way
       CALL logger%para_env%bcast(start_fresh, logger%para_env%source)
@@ -1648,8 +1649,8 @@ CONTAINS
    END SUBROUTINE read_restart_info
 ! **************************************************************************************************
 !> \brief Prints the wall times of the runs behind the restart set continued from, one row per run with
-!>        its core-hours, ranks × threads × (setup + propagation + writes), and the steps that ran after
-!>        the set, which this run repeats
+!>        its core-hours, ranks × threads × (setup + propagation + writes) / 3600 s, and the steps that ran
+!>        after the set, which this run repeats
 !> \param rtbse_env RT-BSE environment, its restart_history set
 !> \param trace_records the records the trace held before the SCF, one per completed step and t = 0
 !> \author Maximilian Graml
@@ -1730,7 +1731,8 @@ CONTAINS
       trimmed%runs(:, :) = rtbse_env%restart_marker%runs(:, rtbse_env%restart_set:)
       ! every rank has read the previous marker in read_restart_info before the source rank replaces it
       CALL logger%para_env%sync()
-      ! the newer sets' files stay: a size misread once must not delete a whole set
+      ! the newer sets' files stay: a set the size test rejected may be whole, if INQUIRE failed only
+      ! this once, and a delete would lose it
       IF (logger%para_env%is_source()) CALL write_restart_marker(base, trimmed)
       rtbse_env%restart_marker = trimmed
       rtbse_env%restart_set = 1
@@ -1894,8 +1896,8 @@ CONTAINS
    END SUBROUTINE check_restart_eps_consistency
 ! **************************************************************************************************
 !> \brief Late phase of the restart read: overwrites rho from the lab-frame restart matrices and
-!>        sets restart_extracted. The matrices are MO-active; read_restart_trace refused a changed
-!>        active window before, since cp_fm_read_unformatted reads without a size check.
+!>        sets restart_extracted. The matrices are MO-active; cp_fm_read_unformatted checks no sizes,
+!>        so read_restart_trace refuses a changed active-MO count before.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE read_restart_density(rtbse_env)
