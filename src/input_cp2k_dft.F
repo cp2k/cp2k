@@ -2243,8 +2243,8 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="KERNEL_RI", &
                           description="RI framework of the Hartree and exchange kernels of the linearized RT-BSE. RS and "// &
-                          "AO apply whatever GW was run; DEFAULT follows the GW. The full RT-BSE has no RS kernel and "// &
-                          "overrides an explicit RS to AO with a warning. AO is not available with "// &
+                          "AO select their framework whatever GW was run; DEFAULT follows the GW. The full RT-BSE has no "// &
+                          "RS kernel and overrides an explicit RS to AO with a warning. AO is not available with "// &
                           "[PROPERTIES%BANDSTRUCTURE%GW%AUTO_RI](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.AUTO_RI); "// &
                           "the run aborts before the GW.", &
                           usage="KERNEL_RI RS", &
@@ -2293,8 +2293,8 @@ CONTAINS
                           "The Hartree kernel reuses the filtered grid density of the exchange kernel; without an exchange "// &
                           "kernel, under "// &
                           "[KERNEL%SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING) "// &
-                          "NONE, nothing is filtered. Absolute, so its strength is its ratio to the scale of the filtered "// &
-                          "density.", &
+                          "NONE or the header IPA, nothing is filtered. Absolute, so its strength is its ratio to the "// &
+                          "scale of the filtered density.", &
                           usage="EPS_FILTER_RHO 1.0E-6", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
@@ -2344,10 +2344,8 @@ CONTAINS
       ! 1. The KERNEL section and its description
       CALL section_create(section, __LOCATION__, name="KERNEL", &
                           description="Kernel of the linearized RT-BSE. The header selects the method and sets the "// &
-                          "defaults of [ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES), "// &
-                          "the single-particle energies of the propagation, and "// &
-                          "[SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING), the "// &
-                          "interaction of the exchange kernel; setting either departs from the header.", &
+                          "defaults of [ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES) "// &
+                          "and [SCREENING](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.SCREENING).", &
                           repeats=.FALSE.)
 
       ! 2. The header, which sets the defaults of ENERGIES and SCREENING
