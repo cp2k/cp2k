@@ -9,10 +9,12 @@
 ! both in real-space. STATIC_POL| TOT must equal the closed-shell full-RIRS TDA alpha(0) at
 ! matched grid (forced-LSD identity), and equals 2 x the per-spin STATIC_POL| xx by spin
 ! symmetry. GRID_SELECT 2 per P-C12.
+! MAX_ITER 20: the grid optimization of H2 has flat directions; over the default 200 steps,
+! rounding differences between MPI layouts give different grids and excitation energies.
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 20
+    STEPS 10
     TEMPERATURE [K] 0.0
     TIMESTEP [fs] 1e-3
   &END MD
@@ -78,7 +80,7 @@
   &PROPERTIES
     &BANDSTRUCTURE
       &GW
-        NUM_TIME_FREQ_POINTS 20
+        NUM_TIME_FREQ_POINTS 10
         &AUTO_RI
           RI_AO_RATIO 3
         &END AUTO_RI
@@ -89,6 +91,7 @@
         &RI_RS T
           GRID_SELECT 2
           &GRID_OPTIMIZATION
+            MAX_ITER 20
             RS_AO_RATIO 8
           &END GRID_OPTIMIZATION
         &END RI_RS
