@@ -658,10 +658,10 @@ CONTAINS
    SUBROUTINE print_kernel_choice(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=24)                                  :: exchange
-      CHARACTER(len=8)                                   :: energies_name, header_name, &
+      CHARACTER(LEN=24)                                  :: exchange
+      CHARACTER(LEN=8)                                   :: energies_name, header_name, &
                                                             screening_name
-      CHARACTER(len=default_string_length)               :: departure_text, kernel_text, &
+      CHARACTER(LEN=default_string_length)               :: departure_text, kernel_text, &
                                                             screening_source
       INTEGER                                            :: default_energies, default_screening, &
                                                             header
