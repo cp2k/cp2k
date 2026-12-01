@@ -15,7 +15,7 @@
   {matcher = "S2_estimate", tol = 2e-06, ref = 0.515306}
 ]
 #
-"c8_kerker.inp"                = [{matcher = "E_total", tol = 1e-13, ref = -44.11857062837854}]
-"c8_pmix.inp"                  = [{matcher = "E_total", tol = 2e-13, ref = -43.56688833744322}]
+"c8_kerker.inp"                = [{matcher = "E_total", tol = 1e-13, ref = -44.11857071416589}]
+"c8_pmix.inp"                  = [{matcher = "E_total", tol = 2e-13, ref = -43.56688810908222}]
 "c8_pmix_gapw.inp"             = [{matcher = "E_total", tol = 5e-14, ref = -41.11266625407779}]
 #EOF

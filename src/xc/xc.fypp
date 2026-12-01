@@ -55,10 +55,13 @@
                #:endif
 
 !$OMP       PARALLEL WORKSHARE DEFAULT(NONE) SHARED(${darg1}$,gradient_cut,${arg1}$,${v_arg1}$,deriv_data)
-               #:for i in range(start1, end1+1)
-                  ${v_arg1}$ (${i}$)%array(:, :, :) = ${v_arg1}$ (${i}$)%array(:, :, :) + &
+               ! derivative of 1/MAX(|∇ρ|, gradient_cut); MAX(...) is constant below the cutoff, so no term there
+               WHERE (${arg1}$ (:, :, :) > gradient_cut)
+                  #:for i in range(start1, end1+1)
+                     ${v_arg1}$ (${i}$)%array(:, :, :) = ${v_arg1}$ (${i}$)%array(:, :, :) + &
                                                     deriv_data(:, :, :)*${darg1}$ (:, :, :)/MAX(gradient_cut, ${arg1}$ (:, :, :))**2
-               #:endfor
+                  #:endfor
+               END WHERE
 !$OMP       END PARALLEL WORKSHARE
             END IF
          #:endif

@@ -33,11 +33,11 @@
 ]
 "H2O_tddfpt_stda-pbe-s.inp"             = [
   {matcher = "TDDFPT_Check_Energy", tol = 1.0E-05, ref = 0.599658E+00},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.29153549E+00}
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.29155007}
 ]
 "H2Oplus_tddfpt_stda-pbe-lsd.inp"       = [
   {matcher = "TDDFPT_Check_Energy", tol = 1.0E-05, ref = 0.463329E+00},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.49007769}
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.49014564}
 ]
 "H2O_tddfpt_stda-pbe-t.inp"             = [
   {matcher = "TDDFPT_Check_Energy", tol = 1.0E-05, ref = 0.595565E+00},
@@ -45,7 +45,7 @@
 ]
 "H2O_tddfpt_stda-pbe0-s.inp"            = [
   {matcher = "TDDFPT_Check_Energy", tol = 1.0E-05, ref = 0.637391E+00},
-  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.28237239E+00}
+  {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.28238075}
 ]
 "H2O_tddfpt_stda-pbe0-t.inp"            = [
   {matcher = "TDDFPT_Check_Energy", tol = 1.0E-05, ref = 0.633489E+00},

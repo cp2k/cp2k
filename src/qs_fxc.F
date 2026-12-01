@@ -496,7 +496,7 @@ CONTAINS
          CALL xc_rho_set_update(rho1_set, rho1_r, rho1_g, tau1_r, needs, &
                                 section_get_ival(xc_section, "XC_GRID%XC_DERIV"), &
                                 section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO"), &
-                                auxbas_pw_pool, spinflip=do_sf)
+                                auxbas_pw_pool, spinflip=do_sf, ground_state_rho_set=rho0_set)
       ELSE
          CALL xc_prep_2nd_deriv(xc_deriv_set, rho0_set, rho0_r, auxbas_pw_pool, weights, &
                                 xc_section=xc_section, tau_r=tau0_r)
@@ -511,7 +511,7 @@ CONTAINS
          CALL xc_rho_set_update(rho1_set, rho1_r, rho1_g, tau1_r, needs, &
                                 section_get_ival(xc_section, "XC_GRID%XC_DERIV"), &
                                 section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO"), &
-                                auxbas_pw_pool, spinflip=do_sf)
+                                auxbas_pw_pool, spinflip=do_sf, ground_state_rho_set=rho0_set)
       END IF
 
       IF (mspins == 1 .AND. do_triplet .AND. do_analytic) THEN
@@ -1064,7 +1064,7 @@ CONTAINS
       CALL xc_rho_set_update(rho1_set, rho1_r, rho1_g, tau1_r, needs, &
                              section_get_ival(xc_section, "XC_GRID%XC_DERIV"), &
                              section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO"), &
-                             auxbas_pw_pool, spinflip=do_sf)
+                             auxbas_pw_pool, spinflip=do_sf, ground_state_rho_set=xc_rho_set)
 
       IF (mspins == 1 .AND. do_triplet .AND. do_analytic) THEN
 

@@ -1020,7 +1020,7 @@ CONTAINS
          CALL xc_rho_set_update(rho1_set, rho1_r, rho1_g, tau1_r, needs, &
                                 section_get_ival(xc_section, "XC_GRID%XC_DERIV"), &
                                 section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO"), &
-                                pw_pool, spinflip=my_do_sf)
+                                pw_pool, spinflip=my_do_sf, ground_state_rho_set=rho_set)
 
          fac = 0._dp
          IF (nspins == 1 .AND. my_do_excitations) THEN
@@ -1316,7 +1316,7 @@ CONTAINS
             CALL xc_rho_set_update(rho1_set, rho1_r, rho1_g, tau1_r, needs, &
                                    section_get_ival(xc_section, "XC_GRID%XC_DERIV"), &
                                    section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO"), &
-                                   pw_pool)
+                                   pw_pool, ground_state_rho_set=rho_set)
 
             IF (lsd) THEN
                CALL xc_rho_set_get(rho_set, drhoa=drhoa, drhob=drhob, norm_drho=norm_drho, &
@@ -1415,7 +1415,7 @@ CONTAINS
             CALL xc_rho_set_update(rho2_set, rho_r, rho_g, tau_r, needs, &
                                    section_get_ival(xc_section, "XC_GRID%XC_DERIV"), &
                                    section_get_ival(xc_section, "XC_GRID%XC_SMOOTH_RHO"), &
-                                   pw_pool)
+                                   pw_pool, ground_state_rho_set=rho_set)
 
             IF (lsd) THEN
                CALL xc_rho_set_get(rho1_set, rhoa=rho1a, rhob=rho1b, tau_a=tau1a, tau_b=tau1b, &
@@ -2214,6 +2214,11 @@ CONTAINS
                CALL prepare_dr1dr(drb1drb, drhob, drho1b)
                CALL prepare_dr1dr_ab(dr1dr, drhoa, drhob, drho1a, drho1b, fac)
             END IF
+            IF (.NOT. do_spinflip) THEN
+               CALL multiply_by_max_norm_cut_over_norm(dra1dra, norm_drhoa, gradient_cut)
+               CALL multiply_by_max_norm_cut_over_norm(drb1drb, norm_drhob, gradient_cut)
+               CALL multiply_by_max_norm_cut_over_norm(dr1dr, norm_drho, gradient_cut)
+            END IF
 
             ALLOCATE (v_drhoa(nspins), v_drhob(nspins))
             DO ispin = 1, nspins
@@ -2457,6 +2462,7 @@ CONTAINS
             CALL xc_rho_set_get(rho_set, drho=drho, norm_drho=norm_drho)
             CALL xc_rho_set_get(rho1_set, drho=drho1)
             CALL prepare_dr1dr(dr1dr, drho, drho1)
+            CALL multiply_by_max_norm_cut_over_norm(dr1dr, norm_drho, gradient_cut)
          END IF
 
          IF (laplace_f) THEN
@@ -4306,6 +4312,41 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE prepare_dr1dr_ab
+
+! **************************************************************************************************
+!> \brief multiplies f by MAX(|∇ρ|, gradient_cut)/|∇ρ|; necessary in XC functionals where it is divided by |∇ρ|: this is
+!>        numerically unstable for small |∇ρ|, therefore potential and kernel divide by MAX(|∇ρ|, gradient_cut). Only
+!>        the change of the gradient norm, δ|∇ρ| = ∇ρ·∇ρ¹/|∇ρ|, needs the true |∇ρ| in the kernel (see note)
+!> \param f on entry ∇ρ·∇ρ¹ on the grid (ρ¹: density change), on exit ∇ρ·∇ρ¹ MAX(|∇ρ|, gradient_cut)/|∇ρ|
+!> \param norm_drho |∇ρ| on the grid
+!> \param gradient_cut lower bound for |∇ρ| in the divisions of XC potential and kernel (GRADIENT_CUTOFF)
+!> \note  The gradient part of the SCF potential is -∇·w with w = (∂e/∂|∇ρ|)/MAX(|∇ρ|, gradient_cut) ∇ρ; the kernel is
+!>        the derivative of w along ρ¹. In it, all second derivatives of e with respect to |∇ρ| (∂²e/∂|∇ρ|²,
+!>        ∂²e/∂ρ∂|∇ρ|, ...) are multiplied by δ|∇ρ|, the derivative of |∇ρ| along ρ¹. The kernel code computes δ|∇ρ| as
+!>        f/MAX(|∇ρ|, gradient_cut) (divide_by_norm_drho); with f from this routine it is ∇ρ·∇ρ¹/|∇ρ|, as required.
+!>        f is changed only where 0 < |∇ρ| < gradient_cut. |∇ρ| can be zero, which would be a division by zero; this
+!>        case is therefore treated separately: there ∇ρ = 0, so f = ∇ρ·∇ρ¹ is already zero and is left unchanged.
+! **************************************************************************************************
+   SUBROUTINE multiply_by_max_norm_cut_over_norm(f, norm_drho, gradient_cut)
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: f
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: norm_drho
+      REAL(KIND=dp), INTENT(IN)                          :: gradient_cut
+
+      INTEGER                                            :: i, j, k
+
+!$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(i,j,k) SHARED(f,norm_drho,gradient_cut) COLLAPSE(3)
+      DO k = 1, SIZE(f, 3)
+         DO j = 1, SIZE(f, 2)
+            DO i = 1, SIZE(f, 1)
+               IF (norm_drho(i, j, k) > 0.0_dp .AND. norm_drho(i, j, k) < gradient_cut) THEN
+                  f(i, j, k) = f(i, j, k)*gradient_cut/norm_drho(i, j, k)
+               END IF
+            END DO
+         END DO
+      END DO
+!$OMP END PARALLEL DO
+
+   END SUBROUTINE multiply_by_max_norm_cut_over_norm
 
 ! **************************************************************************************************
 !> \brief checks for gradients

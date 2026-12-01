@@ -13,13 +13,21 @@
 ! **************************************************************************************************
 MODULE xc_rho_set_types
    USE cp_array_utils, ONLY: cp_3d_r_cp_type
+   USE cp_log_handling, ONLY: cp_get_default_logger, &
+                              cp_logger_get_default_io_unit, &
+                              cp_logger_type
+   USE cp_output_handling, ONLY: high_print_level
    USE kinds, ONLY: dp
+   USE mathconstants, ONLY: twopi
    USE pw_grid_types, ONLY: pw_grid_type
-   USE pw_methods, ONLY: pw_copy, &
-                         pw_transfer
+   USE pw_methods, ONLY: pw_axpy, &
+                         pw_copy, &
+                         pw_transfer, &
+                         pw_zero
    USE pw_pool_types, ONLY: &
       pw_pool_type
-   USE pw_spline_utils, ONLY: pw_spline_scale_deriv
+   USE pw_spline_utils, ONLY: pw_nn_smear_r, &
+                              pw_spline_scale_deriv
    USE pw_types, ONLY: &
       pw_c1d_gs_type, &
       pw_r3d_rs_type
@@ -64,6 +72,8 @@ MODULE xc_rho_set_types
 !> \param tau the kinetic (KohnSham) part of rho
 !> \param tau_a the kinetic (KohnSham) part of rhoa
 !> \param tau_b the kinetic (KohnSham) part of rhob
+!> \param grid_points_without_gradient local grid indices (3 x number of points) of the points where the gradients
+!>        are set to zero, see zero_gradient_where_density_vanishes_at_nucleus
 !> \note
 !>      the use of 3d arrays is the result of trying to use only basic
 !>      types (to be generic and independent from the method), and
@@ -94,6 +104,7 @@ MODULE xc_rho_set_types
       REAL(kind=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: tau_a => NULL(), tau_b => NULL()
       REAL(kind=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: laplace_rho => NULL(), laplace_rhoa => NULL(), &
                                                                 laplace_rhob => NULL()
+      INTEGER, DIMENSION(:, :), ALLOCATABLE      :: grid_points_without_gradient
    END TYPE xc_rho_set_type
 
 CONTAINS
@@ -243,6 +254,7 @@ CONTAINS
       ELSE
          NULLIFY (rho_set%tau_a, rho_set%tau_b)
       END IF
+      IF (ALLOCATED(rho_set%grid_points_without_gradient)) DEALLOCATE (rho_set%grid_points_without_gradient)
    END SUBROUTINE xc_rho_set_release
 
 ! **************************************************************************************************
@@ -594,9 +606,13 @@ CONTAINS
 !> \param xc_deriv_method_id ...
 !> \param xc_rho_smooth_id ...
 !> \param pw_pool pool for the allocation of pw and array
+!> \param spinflip ...
+!> \param ground_state_rho_set present for a response density: its gradient is set to zero at the same grid points
+!>        as the gradient of this ground-state density
 ! **************************************************************************************************
          SUBROUTINE xc_rho_set_update(rho_set, rho_r, rho_g, tau, needs, &
-                                      xc_deriv_method_id, xc_rho_smooth_id, pw_pool, spinflip)
+                                      xc_deriv_method_id, xc_rho_smooth_id, pw_pool, spinflip, &
+                                      ground_state_rho_set)
             TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho_set
             TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)            :: rho_r
             TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER               :: rho_g
@@ -605,6 +621,7 @@ CONTAINS
             INTEGER, INTENT(IN)                                :: xc_deriv_method_id, xc_rho_smooth_id
             TYPE(pw_pool_type), POINTER                        :: pw_pool
             LOGICAL, OPTIONAL                                  :: spinflip
+            TYPE(xc_rho_set_type), INTENT(IN), OPTIONAL        :: ground_state_rho_set
 
             REAL(KIND=dp), PARAMETER                           :: f13 = (1.0_dp/3.0_dp)
 
@@ -733,6 +750,12 @@ CONTAINS
 
             IF (ASSOCIATED(tmp_g%pw_grid)) THEN
                CALL pw_pool%give_back_pw(tmp_g)
+            END IF
+
+            ! not for functionals with kinetic energy density or Laplacian, whose gradient terms the rule would cut
+            IF (gradient_f .AND. .NOT. (needs%tau .OR. needs%tau_spin .OR. needs_laplace)) THEN
+               CALL zero_gradient_where_density_vanishes_at_nucleus(rho_set, my_rho_r(1:nspins), drho_r(:, 1:nspins), &
+                                                                    pw_pool, ground_state_rho_set)
             END IF
 
             SELECT CASE (nspins)
@@ -987,5 +1010,115 @@ CONTAINS
             CPASSERT(xc_rho_cflags_equal(rho_set%has, needs))
 
          END SUBROUTINE xc_rho_set_update
+
+! **************************************************************************************************
+!> \brief Sets the density gradient of all spins to zero at grid points where the density nearly vanishes while the
+!>        neighbouring grid points carry density: the total density is above the density cutoff and below 1 % of the
+!>        mean density of the six nearest grid neighbours, and that mean is above 1e-3 (the 1e-3 excludes the
+!>        plane-wave ringing in the density tails). This is the case for a nucleus on a grid point with GTH
+!>        pseudopotentials, where the valence density of e.g. O, Na or Fe has a minimum with rho ~ 0 and
+!>        |grad rho| ~ 0. In the GGA potential, grad rho is multiplied by a factor that diverges for rho -> 0 (PBE
+!>        exchange and correlation: proportional to rho^(-4/3)), so numerical noise in grad rho at this grid point
+!>        gives a large potential and the SCF converges poorly. The functional is evaluated without gradient at
+!>        these points, in energy and potential alike. A response density gets its gradient set to zero at the
+!>        points of the ground-state density, as the derivative of this functional requires.
+!> \param rho_set the points are stored here (ground-state density) or copied here (response density)
+!> \param rho_r densities of all spins
+!> \param drho_r gradients of all spins, set to zero at these points
+!> \param pw_pool ...
+!> \param ground_state_rho_set present for a response density: the ground-state density with its points
+! **************************************************************************************************
+         SUBROUTINE zero_gradient_where_density_vanishes_at_nucleus(rho_set, rho_r, drho_r, pw_pool, ground_state_rho_set)
+            TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho_set
+            TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: rho_r
+            TYPE(pw_r3d_rs_type), DIMENSION(:, :), INTENT(INOUT) :: drho_r
+            TYPE(pw_pool_type), POINTER                        :: pw_pool
+            TYPE(xc_rho_set_type), INTENT(IN), OPTIONAL        :: ground_state_rho_set
+
+            REAL(KIND=dp), PARAMETER                           :: minimum_neighbour_density = 1.0E-3_dp, &
+                                                                  maximum_fraction_of_neighbour_density = 1.0E-2_dp
+
+            INTEGER                                            :: i, idir, ig, ip, ispin, j, k, &
+                                                                  number_of_points, pass, unit_nr
+            TYPE(cp_logger_type), POINTER                      :: logger
+            TYPE(pw_c1d_gs_type)                               :: rho_total_g
+            TYPE(pw_r3d_rs_type)                               :: rho_neighbours, rho_total
+
+            IF (ALLOCATED(rho_set%grid_points_without_gradient)) DEALLOCATE (rho_set%grid_points_without_gradient)
+            IF (PRESENT(ground_state_rho_set)) THEN
+               CPASSERT(ALLOCATED(ground_state_rho_set%grid_points_without_gradient))
+               CPASSERT(ALL(ground_state_rho_set%local_bounds == rho_set%local_bounds))
+               ALLOCATE (rho_set%grid_points_without_gradient(3, SIZE(ground_state_rho_set%grid_points_without_gradient, 2)))
+               rho_set%grid_points_without_gradient(:, :) = ground_state_rho_set%grid_points_without_gradient(:, :)
+            ELSE
+               CALL pw_pool%create_pw(rho_total)
+               CALL pw_pool%create_pw(rho_neighbours)
+               CALL pw_copy(rho_r(1), rho_total)
+               DO ispin = 2, SIZE(rho_r)
+                  CALL pw_axpy(rho_r(ispin), rho_total)
+               END DO
+               IF (ALL(rho_total%pw_grid%bounds_local(:, 2:3) == rho_total%pw_grid%bounds(:, 2:3))) THEN
+                  ! every MPI rank holds complete yz planes (default distribution): mean over the six nearest grid
+                  ! neighbours in real space
+                  CALL pw_zero(rho_neighbours)
+                  CALL pw_nn_smear_r(rho_total, rho_neighbours, [0.0_dp, 1.0_dp/6.0_dp, 0.0_dp, 0.0_dp])
+               ELSE
+                  ! grid distributed along x and y (more MPI ranks than grid planes): same mean in reciprocal space
+                  CALL pw_pool%create_pw(rho_total_g)
+                  CALL pw_transfer(rho_total, rho_total_g)
+                  ! mean over the six nearest grid neighbours (shift theorem): rho(G) times the mean of cos(2 pi m_d / N_d),
+                  ! m_d the Miller index of G along grid direction d, N_d the number of grid points along d
+                  DO ig = 1, SIZE(rho_total_g%array)
+                     rho_total_g%array(ig) = rho_total_g%array(ig)* &
+                                             SUM(COS(twopi*REAL(rho_total_g%pw_grid%g_hat(:, ig), KIND=dp)/ &
+                                                     REAL(rho_total_g%pw_grid%npts, KIND=dp)))/3.0_dp
+                  END DO
+                  CALL pw_transfer(rho_total_g, rho_neighbours)
+                  CALL pw_pool%give_back_pw(rho_total_g)
+               END IF
+
+               ! first pass: number of points, second pass: their local grid indices
+               DO pass = 1, 2
+                  ip = 0
+                  DO k = LBOUND(rho_total%array, 3), UBOUND(rho_total%array, 3)
+                     DO j = LBOUND(rho_total%array, 2), UBOUND(rho_total%array, 2)
+                        DO i = LBOUND(rho_total%array, 1), UBOUND(rho_total%array, 1)
+                           IF (rho_total%array(i, j, k) > rho_set%rho_cutoff .AND. &
+                               rho_neighbours%array(i, j, k) > minimum_neighbour_density .AND. &
+                               rho_total%array(i, j, k) < maximum_fraction_of_neighbour_density*rho_neighbours%array(i, j, k)) THEN
+                              ip = ip + 1
+                              IF (pass == 2) rho_set%grid_points_without_gradient(:, ip) = [i, j, k]
+                           END IF
+                        END DO
+                     END DO
+                  END DO
+                  IF (pass == 1) ALLOCATE (rho_set%grid_points_without_gradient(3, ip))
+               END DO
+
+               CALL pw_pool%give_back_pw(rho_total)
+               CALL pw_pool%give_back_pw(rho_neighbours)
+
+               logger => cp_get_default_logger()
+               IF (logger%iter_info%print_level >= high_print_level) THEN
+                  number_of_points = SIZE(rho_set%grid_points_without_gradient, 2)
+                  CALL pw_pool%pw_grid%para%group%sum(number_of_points)
+                  unit_nr = cp_logger_get_default_io_unit(logger)
+                  IF (unit_nr > 0) WRITE (unit_nr, '(T2,A,T71,I10)') &
+                     "XC| Grid points with rho ~ 0 at a nucleus, gradient set to zero", number_of_points
+               END IF
+            END IF
+
+            DO ip = 1, SIZE(rho_set%grid_points_without_gradient, 2)
+               i = rho_set%grid_points_without_gradient(1, ip)
+               j = rho_set%grid_points_without_gradient(2, ip)
+               k = rho_set%grid_points_without_gradient(3, ip)
+               DO ispin = 1, SIZE(drho_r, 2)
+                  DO idir = 1, 3
+                     drho_r(idir, ispin)%array(i, j, k) = 0.0_dp
+                  END DO
+               END DO
+            END DO
+
+         END SUBROUTINE zero_gradient_where_density_vanishes_at_nucleus
 
       END MODULE xc_rho_set_types

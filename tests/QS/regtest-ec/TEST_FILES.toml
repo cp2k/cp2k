@@ -8,9 +8,9 @@
 # ENERGY : LS + KG embed + Harris (Diag) primitive basis
 "H2_H2O_ecprim.inp"         = [{matcher = "M011", tol = 1e-10, ref = -18.4071025433}]
 # ENERGY : LS + KG embed + Harris (Diag) MAO basis
-"2H2O_ecmao.inp"            = [{matcher = "M011", tol = 1e-10, ref = -34.08394572951}]
+"2H2O_ecmao.inp"            = [{matcher = "M011", tol = 1e-10, ref = -34.083944696396046}]
 # ENERGY : LS + KG embed + Harris (Diag) MAO basis options
-"2H2O_ecmao2.inp"           = [{matcher = "M011", tol = 2e-08, ref = -34.45746110722}]
+"2H2O_ecmao2.inp"           = [{matcher = "M011", tol = 2e-08, ref = -34.45745519931447}]
 # ENERGY : LS + KG embed + Harris (Diag) dipole 
 "HF_ec_dipole.inp"          = [{matcher = "M011", tol = 1e-08, ref = -24.8917060368}]
 # ENERGY : LS + KG embed + Harris (Diag) dipole 
@@ -21,20 +21,20 @@
 "HF_ec_field.inp"           = [{matcher = "M011", tol = 1e-08, ref = -24.8908706031}]
 # ENERGY: Test Harris functional solvers 
 # TRS4
-"H2O_ec_trs4.inp"           = [{matcher = "M011", tol = 1e-08, ref = -17.296853080783347}]
+"H2O_ec_trs4.inp"           = [{matcher = "M011", tol = 1e-08, ref = -17.296853259432222}]
 # TC2 
-"N2_ec_tc2.inp"             = [{matcher = "M011", tol = 1e-08, ref = -19.814762143139120}]
+"N2_ec_tc2.inp"             = [{matcher = "M011", tol = 1e-08, ref = -19.814761352948945}]
 # Sign - Proot sign method and S-Sqrt method
 "H2O_ec_sign.inp"           = [{matcher = "M011", tol = 1e-06, ref = -17.296853984563839}]
 # OTDiag with ground-state density as initial guess 
-"H2O_ec_otdiag_gs.inp"      = [{matcher = "M011", tol = 1e-08, ref = -17.215533866999245}]
+"H2O_ec_otdiag_gs.inp"      = [{matcher = "M011", tol = 1e-08, ref = -17.215533111749775}]
 # OTDiag with atomic block diagonal density matrix
-"H2O_ec_otdiag_atomic.inp"  = [{matcher = "M011", tol = 1e-08, ref = -17.262953794245810}]
+"H2O_ec_otdiag_atomic.inp"  = [{matcher = "M011", tol = 1e-08, ref = -17.26295285171608}]
 #
 # FORCES: KS + Harris (Diag) + MO solver
 "N2_ec.inp"                 = [{matcher = "M011", tol = 1e-08, ref = -19.9088452474}]
 # FORCES: KS + Harris (Diag) + MO solver
-"H2O_ec.inp"                = [{matcher = "M011", tol = 1e-08, ref = -17.2629537942}]
+"H2O_ec.inp"                = [{matcher = "M011", tol = 1e-08, ref = -17.262952851716143}]
 # FORCES KS + KG embed + Harris (TRS4) + AO solver
 "H2_H2O_KSKGeH_AO_grad.inp" = [{matcher = "M072", tol = 1E-06, ref = 0.01991310}]
 # FORCES KS + KG embed + Harris (TRS4) + MO solver
