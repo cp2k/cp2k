@@ -40,7 +40,7 @@ MODULE qs_condnum
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_condnum'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_condnum'
 
 ! *** Public subroutines ***
 
@@ -70,7 +70,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: norml1, norml2, use_arnoldi
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'overlap_condnum'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'overlap_condnum'
 
       INTEGER                                            :: handle, ic, maxiter, nbas, ndep
       LOGICAL                                            :: converged

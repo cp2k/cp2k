@@ -45,7 +45,7 @@ MODULE kpoint_k_r_trafo_simple
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_k_r_trafo_simple'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_k_r_trafo_simple'
 
    PUBLIC :: replicate_rs_matrices, &
              rs_to_kp, &
@@ -70,10 +70,10 @@ CONTAINS
       ! dimension 1 : spin, dimension 2 : image cell index
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rs_dbcsr_in
       TYPE(kpoint_type), POINTER                         :: kpoint_in
-      REAL(kind=dp), DIMENSION(:, :, :, :)               :: rs_array_out
+      REAL(KIND=dp), DIMENSION(:, :, :, :)               :: rs_array_out
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'replicate_rs_matrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'replicate_rs_matrices'
 
       CHARACTER                                          :: matrix_sym
       INTEGER                                            :: handle, iatom, ispin, jatom, n_spin, &
@@ -135,7 +135,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iatom, jatom
       INTEGER, DIMENSION(3), INTENT(IN)                  :: cell
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_in
-      REAL(kind=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: array_out
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: array_out
       INTEGER, DIMENSION(:, :, :), INTENT(IN), POINTER   :: cell_to_index_out
       REAL(dp), INTENT(IN)                               :: transpose_sign
 
@@ -144,7 +144,7 @@ CONTAINS
                                                             row_offset, row_size
       INTEGER, DIMENSION(:), POINTER                     :: col_offsets, row_offsets
       LOGICAL                                            :: found
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
 
       CALL dbcsr_get_info(matrix_in, row_blk_offset=row_offsets, col_blk_offset=col_offsets)
       IF (iatom > jatom) THEN
@@ -199,14 +199,14 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iatom, jatom
       INTEGER, DIMENSION(3), INTENT(IN)                  :: cell
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_in
-      REAL(kind=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: array_out
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: array_out
       INTEGER, DIMENSION(:, :, :), INTENT(IN), POINTER   :: cell_to_index_out
 
       INTEGER                                            :: col_offset, col_size, dest_index, i, &
                                                             i_g, j, j_g, row_offset, row_size
       INTEGER, DIMENSION(:), POINTER                     :: col_offsets, row_offsets
       LOGICAL                                            :: found
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
 
       dest_index = cell_to_index_out(cell(1), cell(2), cell(3))
       IF (dest_index == 0) CPABORT("Image index not present.")
@@ -238,15 +238,15 @@ CONTAINS
 !> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE rs_to_kp(rs_real, ks_complex, index_to_cell, xkp, deriv_direction, hmat)
-      REAL(kind=dp), DIMENSION(:, :, :), INTENT(IN)      :: rs_real
-      COMPLEX(kind=dp), DIMENSION(:, :), INTENT(OUT)     :: ks_complex
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: rs_real
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: ks_complex
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
-      REAL(kind=dp), DIMENSION(3), INTENT(IN)            :: xkp
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: xkp
       INTEGER, INTENT(IN), OPTIONAL                      :: deriv_direction
-      REAL(kind=dp), DIMENSION(3, 3), INTENT(IN), &
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN), &
          OPTIONAL                                        :: hmat
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rs_to_kp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rs_to_kp'
 
       INTEGER                                            :: handle, i, n_images
 
@@ -260,7 +260,7 @@ CONTAINS
          END IF
       END IF
       ! Now, iterate over realspace and build the sum
-      ks_complex(:, :) = CMPLX(0.0, 0.0, kind=dp)
+      ks_complex(:, :) = CMPLX(0.0, 0.0, KIND=dp)
       DO i = 1, n_images
          CALL add_rs_to_kp(ks_complex, rs_real(:, :, i), xkp, i, index_to_cell, deriv_direction, hmat)
       END DO
@@ -406,32 +406,32 @@ CONTAINS
 !> \note Always produces non-symmetric matrix, given a non-symmetric RS array
 ! **************************************************************************************************
    SUBROUTINE add_rs_to_kp(ks_array_out, rs_array_in, xkp, imindex, index_to_cell, deriv_direction, hmat)
-      COMPLEX(kind=dp), DIMENSION(:, :), INTENT(INOUT)   :: ks_array_out
-      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: rs_array_in
-      REAL(kind=dp), DIMENSION(3), INTENT(IN)            :: xkp
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: ks_array_out
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: rs_array_in
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: xkp
       INTEGER, INTENT(IN)                                :: imindex
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: index_to_cell
       INTEGER, INTENT(IN), OPTIONAL                      :: deriv_direction
-      REAL(kind=dp), DIMENSION(3, 3), INTENT(IN), &
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN), &
          OPTIONAL                                        :: hmat
 
-      COMPLEX(kind=dp)                                   :: deriv_factor, phase_factor
+      COMPLEX(KIND=dp)                                   :: deriv_factor, phase_factor
       INTEGER                                            :: i, j
-      REAL(kind=dp), DIMENSION(3)                        :: cell_vector
+      REAL(KIND=dp), DIMENSION(3)                        :: cell_vector
 
       IF (PRESENT(deriv_direction) .AND. (.NOT. PRESENT(hmat))) THEN
          CALL cp_abort(__LOCATION__, "Deriv. direction given but no hmat provided")
       END IF
 
-      deriv_factor = CMPLX(1.0, 0.0, kind=dp)
+      deriv_factor = CMPLX(1.0, 0.0, KIND=dp)
       IF (PRESENT(deriv_direction)) THEN
          cell_vector = MATMUL(hmat, index_to_cell(1:3, imindex))
          ! Multiply by i R(direction)
-         deriv_factor = CMPLX(0.0, cell_vector(deriv_direction), kind=dp)
+         deriv_factor = CMPLX(0.0, cell_vector(deriv_direction), KIND=dp)
       END IF
 
       phase_factor = CMPLX(COS(twopi*SUM(xkp(:)*index_to_cell(:, imindex))), &
-                           SIN(twopi*SUM(xkp(:)*index_to_cell(:, imindex))), kind=dp)
+                           SIN(twopi*SUM(xkp(:)*index_to_cell(:, imindex))), KIND=dp)
 
       DO i = 1, SIZE(ks_array_out, 1)
          DO j = 1, SIZE(ks_array_out, 2)
@@ -453,13 +453,13 @@ CONTAINS
 !> \note Part of transform in parallelism over k-points (hence why not for a single rs cell)
 ! **************************************************************************************************
    SUBROUTINE add_kp_to_all_rs(array_kp, array_rs, kpoints, ikp, index_to_cell_ext)
-      COMPLEX(kind=dp), DIMENSION(:, :)                  :: array_kp
-      REAL(kind=dp), DIMENSION(:, :, :)                  :: array_rs
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: array_kp
+      REAL(KIND=dp), DIMENSION(:, :, :)                  :: array_rs
       TYPE(kpoint_type), POINTER                         :: kpoints
       INTEGER                                            :: ikp
       INTEGER, DIMENSION(:, :), OPTIONAL, POINTER        :: index_to_cell_ext
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'add_kp_to_all_rs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_kp_to_all_rs'
 
       INTEGER                                            :: handle, img
       INTEGER, DIMENSION(3)                              :: cell
@@ -497,7 +497,7 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       INTEGER                                            :: ikp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fm_add_kp_to_all_rs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fm_add_kp_to_all_rs'
 
       INTEGER                                            :: handle, img
       INTEGER, DIMENSION(3)                              :: cell
@@ -526,13 +526,13 @@ CONTAINS
 !> \note Part of transform in parallelism over k-points (hence why not for a single rs cell)
 ! **************************************************************************************************
    SUBROUTINE add_kp_to_rs(array_kp, array_rs, cell, kpoints, ikp)
-      COMPLEX(kind=dp), DIMENSION(:, :)                  :: array_kp
-      REAL(kind=dp), DIMENSION(:, :)                     :: array_rs
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: array_kp
+      REAL(KIND=dp), DIMENSION(:, :)                     :: array_rs
       INTEGER, DIMENSION(3)                              :: cell
       TYPE(kpoint_type), POINTER                         :: kpoints
       INTEGER                                            :: ikp
 
-      REAL(kind=dp)                                      :: phase
+      REAL(KIND=dp)                                      :: phase
 
       ! Determine the phase
       phase = twopi*SUM(kpoints%xkp(:, ikp)*cell(:))
@@ -554,12 +554,12 @@ CONTAINS
 !> \note Part of transform in parallelism over k-points
 ! **************************************************************************************************
    SUBROUTINE kp_to_rs(array_kp, array_rs, cell, kpoints)
-      COMPLEX(kind=dp), DIMENSION(:, :, :)               :: array_kp
-      REAL(kind=dp), DIMENSION(:, :)                     :: array_rs
+      COMPLEX(KIND=dp), DIMENSION(:, :, :)               :: array_kp
+      REAL(KIND=dp), DIMENSION(:, :)                     :: array_rs
       INTEGER, DIMENSION(3)                              :: cell
       TYPE(kpoint_type), POINTER                         :: kpoints
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'kp_to_rs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kp_to_rs'
 
       INTEGER                                            :: handle, ikp
 

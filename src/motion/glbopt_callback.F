@@ -25,7 +25,7 @@ MODULE glbopt_callback
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_callback'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_callback'
 
    PUBLIC :: glbopt_md_callback
 
@@ -43,7 +43,7 @@ CONTAINS
    SUBROUTINE glbopt_md_callback(mdctrl_data, md_env, should_stop)
       TYPE(glbopt_mdctrl_data_type), POINTER             :: mdctrl_data
       TYPE(md_environment_type), POINTER                 :: md_env
-      LOGICAL, INTENT(inout)                             :: should_stop
+      LOGICAL, INTENT(INOUT)                             :: should_stop
 
       INTEGER                                            :: i, iw, n_atoms
       INTEGER, POINTER                                   :: itimes

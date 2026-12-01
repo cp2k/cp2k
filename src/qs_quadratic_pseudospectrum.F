@@ -53,7 +53,7 @@ MODULE qs_quadratic_pseudospectrum
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_quadratic_pseudospectrum'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_quadratic_pseudospectrum'
    PUBLIC :: qs_scf_post_quadratic
 CONTAINS
 ! **************************************************************************************************
@@ -63,9 +63,9 @@ CONTAINS
    SUBROUTINE qs_scf_post_quadratic(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_quadratic'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_quadratic'
 
-      CHARACTER(len=256)                                 :: matrix_error
+      CHARACTER(LEN=256)                                 :: matrix_error
       COMPLEX(dp), ALLOCATABLE                           :: complex_shift(:), dense_metric(:, :), &
                                                             dense_operators(:, :, :), &
                                                             temporary(:, :)

@@ -32,7 +32,7 @@ MODULE tmc_tree_references
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_tree_references'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_tree_references'
 
    PUBLIC :: add_to_references
    PUBLIC :: search_and_remove_reference_in_list
@@ -131,7 +131,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_subtree_element_of_all_references'
 
-      CHARACTER(len=2000)                                :: list_of_nr
+      CHARACTER(LEN=2000)                                :: list_of_nr
       INTEGER                                            :: handle, i
       TYPE(gt_elem_list_type), POINTER                   :: tmp_gt_list_ptr
 

@@ -80,7 +80,7 @@ MODULE tmc_setup
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_setup'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_setup'
 
    PUBLIC  :: do_tmc, do_analyze_files
 
@@ -485,7 +485,7 @@ CONTAINS
       TYPE(tree_type), POINTER                           :: elem
       TYPE(tmc_env_type), POINTER                        :: tmc_env
 
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: directories
       INTEGER                                            :: env_id, ierr, nr_temp, t_act
       LOGICAL                                            :: flag

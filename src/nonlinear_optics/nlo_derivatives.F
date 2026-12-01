@@ -24,7 +24,7 @@ MODULE nlo_derivatives
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nlo_derivatives'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nlo_derivatives'
 
    INTEGER, PARAMETER, PUBLIC                          :: nlo_max_derivatives_order = 5, &
                                                           nlo_n_derivatives = 56
@@ -86,7 +86,7 @@ CONTAINS
       COMPLEX(dp), INTENT(OUT)                           :: product(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: active_grade
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_derivative_product'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_derivative_product'
 
       COMPLEX(dp), ALLOCATABLE                           :: term(:, :)
       INTEGER                                            :: handle, ib, ij, ik, nj
@@ -121,7 +121,7 @@ CONTAINS
       COMPLEX(dp), INTENT(OUT)                           :: inverse_root(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: active_grade
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_lowdin_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_lowdin_derivatives'
 
       COMPLEX(dp), ALLOCATABLE                           :: matrix_work(:, :), metric_u(:, :), &
                                                             rhs(:, :)
@@ -219,7 +219,7 @@ CONTAINS
       COMPLEX(dp), INTENT(OUT)                           :: orth_h(:, :, :), connection(:, :, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: active_grade
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_orthonormal_operator_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_orthonormal_operator_derivatives'
 
       COMPLEX(dp), ALLOCATABLE                           :: derivative_x(:, :, :), &
                                                             inverse_root(:, :, :), &
@@ -342,7 +342,7 @@ CONTAINS
       COMPLEX(dp), INTENT(OUT)                           :: rho0(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: active_grade
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_equilibrium_density_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_equilibrium_density_derivatives'
 
       COMPLEX(dp), ALLOCATABLE                           :: block(:, :), forcing(:, :), &
                                                             matrix_term(:, :)

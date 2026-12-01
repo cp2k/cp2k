@@ -60,7 +60,7 @@ MODULE se_fock_matrix
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'se_fock_matrix'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'se_fock_matrix'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    LOGICAL, PARAMETER, PRIVATE          :: debug_energy_coulomb_lr = .FALSE.
 
@@ -79,9 +79,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE build_se_fock_matrix(qs_env, calculate_forces, just_energy)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_se_fock_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_se_fock_matrix'
 
       INTEGER                                            :: handle, ispin, natom, ncol_global, &
                                                             nspins, output_unit

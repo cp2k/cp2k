@@ -364,15 +364,17 @@ CONTAINS
 !> \param values Complete ascending generalized spectrum
 ! **************************************************************************************************
    SUBROUTINE gram_reference(operators, metric, query, weights, values)
-      COMPLEX(dp), INTENT(IN) :: operators(:, :, :), metric(:, :), query(:)
-      REAL(dp), INTENT(IN) :: weights(:)
-      REAL(dp), INTENT(OUT) :: values(:)
-      COMPLEX(dp), ALLOCATABLE :: gram(:, :), shifted(:, :), solved(:, :), lu(:, :), work(:)
-      REAL(dp), ALLOCATABLE :: rwork(:)
-      INTEGER, ALLOCATABLE :: pivots(:)
-      INTEGER :: n, i, status
+      COMPLEX(dp), INTENT(IN)                            :: operators(:, :, :), metric(:, :), &
+                                                            query(:)
+      REAL(dp), INTENT(IN)                               :: weights(:)
+      REAL(dp), INTENT(OUT)                              :: values(:)
+      COMPLEX(dp), ALLOCATABLE                           :: gram(:, :), shifted(:, :), &
+                                                            solved(:, :), lu(:, :), work(:)
+      REAL(dp), ALLOCATABLE                              :: rwork(:)
+      INTEGER, ALLOCATABLE                               :: pivots(:)
+      INTEGER                                            :: n, i, status
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       n = SIZE(metric, 1)

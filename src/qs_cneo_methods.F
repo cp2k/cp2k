@@ -90,7 +90,7 @@ MODULE qs_cneo_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_methods'
 
    PUBLIC :: allocate_rhoz_cneo_internals, calculate_rhoz_cneo, cneo_core_matrices, &
              init_cneo_potential_internals, Vh_1c_nuc_integrals
@@ -112,7 +112,7 @@ CONTAINS
       TYPE(gapw_control_type), POINTER                   :: gapw_control
       TYPE(grid_atom_type), POINTER                      :: grid_atom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_cneo_potential_internals'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_cneo_potential_internals'
 
       INTEGER :: handle, i, icg, ico, ii, ipgf, ipgf1, ipgf2, ir, is1, is2, iset, iset1, iset2, &
          iso, iso1, iso2, iso_pgf, iso_set, j, k, k1, k2, l, l_iso, l_sub, l_sum, ll, llmax, &
@@ -554,7 +554,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_rhoz_cneo_internals'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_rhoz_cneo_internals'
 
       INTEGER                                            :: bo(2), handle, iat, iatom, ikind, &
                                                             max_iso_not0, mepos, nat, natom, &
@@ -734,12 +734,12 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: hab, pab, verf, vnuc
       REAL(KIND=dp), DIMENSION(3)                        :: force_a, force_b, force_i, rab
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: core, pmat, rpgf, sphi, zet
+      TYPE(cneo_potential_type), POINTER                 :: cneo_potential, cneo_tmp
+      TYPE(gto_basis_set_type), POINTER                  :: basis_set
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: ap_iterator
-      TYPE(gto_basis_set_type), POINTER                  :: basis_set
-      TYPE(cneo_potential_type), POINTER                 :: cneo_potential, cneo_tmp
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: core, pmat, rpgf, sphi, zet
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius
       REAL(KIND=dp), DIMENSION(3, SIZE(particle_set))    :: force_thread
 
       IF (calculate_forces) THEN
@@ -1014,7 +1014,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: npgf, lmin, lmax
       INTEGER, INTENT(IN)                                :: maxl, maxso
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rhoz_cneo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rhoz_cneo'
 
       INTEGER :: handle, i, i1, i2, icg, ipgf1, ipgf2, iset1, iset2, iso, iso1, iso1_first, &
          iso1_last, iso2, iso2_first, iso2_last, iter, j, l, l1, l2, l_iso, lmax_expansion, m1s, &

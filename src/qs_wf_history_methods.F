@@ -136,7 +136,7 @@ MODULE qs_wf_history_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_history_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_history_methods'
 
    PUBLIC :: wfi_create, wfi_update, wfi_create_for_kp, &
              wfi_enable_prev_wf_storage, wfi_extrapolate, &
@@ -178,9 +178,9 @@ CONTAINS
       TYPE(qs_wf_snapshot_type), POINTER                 :: snapshot
       TYPE(qs_wf_history_type), POINTER                  :: wf_history
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(KIND=dp), INTENT(in), OPTIONAL                :: dt
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: dt
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'wfs_update'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'wfs_update'
 
       INTEGER                                            :: handle, ikp, img, ispin, kplocal, nimg, &
                                                             nspin_kp, nspins
@@ -452,11 +452,11 @@ CONTAINS
    SUBROUTINE wfi_create(wf_history, interpolation_method_nr, extrapolation_order, &
                          has_unit_metric)
       TYPE(qs_wf_history_type), POINTER                  :: wf_history
-      INTEGER, INTENT(in)                                :: interpolation_method_nr, &
+      INTEGER, INTENT(IN)                                :: interpolation_method_nr, &
                                                             extrapolation_order
       LOGICAL, INTENT(IN)                                :: has_unit_metric
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'wfi_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'wfi_create'
 
       INTEGER                                            :: handle, i
 
@@ -618,8 +618,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION wfi_get_method_label(method_nr) RESULT(res)
-      INTEGER, INTENT(in)                                :: method_nr
-      CHARACTER(len=30)                                  :: res
+      INTEGER, INTENT(IN)                                :: method_nr
+      CHARACTER(LEN=30)                                  :: res
 
       res = "unknown"
       SELECT CASE (method_nr)
@@ -675,7 +675,7 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: extrapolation_method_nr
       LOGICAL, INTENT(OUT), OPTIONAL                     :: orthogonal_wf
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'wfi_extrapolate'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'wfi_extrapolate'
 
       INTEGER                                            :: actual_extrapolation_method_nr, handle, &
                                                             i, img, io_unit, ispin, k, n, nmo, &
@@ -1283,7 +1283,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(IN), OPTIONAL     :: pbc_shift_ref
       LOGICAL, INTENT(IN), OPTIONAL                      :: load_snapshot_wf
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'wfi_use_prev_wf_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'wfi_use_prev_wf_kp'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: col_scaling
       INTEGER                                            :: chol_info, handle, ik, ikp, ispin, j, &
@@ -1596,7 +1596,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: nvec, io_unit, print_level
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'wfi_extrapolate_ps_aspc_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'wfi_extrapolate_ps_aspc_kp'
 
       INTEGER                                            :: handle, i, ik, ikp, ispin, kplocal, &
                                                             method_nr, nao, nmo, nspin
@@ -1767,7 +1767,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: nvec, io_unit, print_level
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'wfi_extrapolate_gext_proj_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'wfi_extrapolate_gext_proj_kp'
 
       INTEGER                                            :: handle, i, ik, ikp, ispin, kplocal, &
                                                             method_nr, nao, nmo, nspin
@@ -1958,7 +1958,7 @@ CONTAINS
    SUBROUTINE wfi_update(wf_history, qs_env, dt)
       TYPE(qs_wf_history_type), POINTER                  :: wf_history
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(KIND=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
 
       CPASSERT(ASSOCIATED(wf_history))
       CPASSERT(wf_history%ref_count > 0)
@@ -1986,9 +1986,9 @@ CONTAINS
    SUBROUTINE reorthogonalize_vectors(qs_env, v_matrix, n_col)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), INTENT(IN)                       :: v_matrix
-      INTEGER, INTENT(in), OPTIONAL                      :: n_col
+      INTEGER, INTENT(IN), OPTIONAL                      :: n_col
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'reorthogonalize_vectors'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'reorthogonalize_vectors'
 
       INTEGER                                            :: handle, my_n_col
       LOGICAL                                            :: has_unit_metric, &
@@ -2053,7 +2053,7 @@ CONTAINS
    SUBROUTINE wfi_purge_history(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'wfi_purge_history'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'wfi_purge_history'
 
       INTEGER                                            :: handle, io_unit, print_level
       TYPE(cp_logger_type), POINTER                      :: logger

@@ -75,7 +75,7 @@ MODULE thermal_region_utils
              print_thermal_regions_langevin, &
              set_t_region_index
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'thermal_region_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'thermal_region_utils'
 
 CONTAINS
 

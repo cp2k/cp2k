@@ -54,7 +54,7 @@ MODULE dimer_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dimer_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dimer_types'
 
    PUBLIC :: dimer_env_type, &
              dimer_env_create, &

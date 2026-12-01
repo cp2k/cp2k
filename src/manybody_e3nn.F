@@ -50,7 +50,7 @@ MODULE manybody_e3nn
    PUBLIC :: e3nn_energy_store_force_virial, &
              e3nn_add_force_virial
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'manybody_e3nn'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'manybody_e3nn'
 
    TYPE, PRIVATE :: nequip_work_type
       INTEGER                       :: target_pot_type
@@ -64,10 +64,10 @@ MODULE manybody_e3nn
       TYPE(mp_para_env_type), POINTER       :: para_env => NULL()
 
       LOGICAL, ALLOCATABLE                  :: use_atom(:)
-      INTEGER(kind=int_8), ALLOCATABLE      :: local_edges(:, :)
-      REAL(kind=dp), ALLOCATABLE            :: local_shifts(:, :)
-      INTEGER(kind=int_8), ALLOCATABLE      :: final_edges(:, :)
-      REAL(kind=dp), ALLOCATABLE            :: final_shifts(:, :)
+      INTEGER(KIND=int_8), ALLOCATABLE      :: local_edges(:, :)
+      REAL(KIND=dp), ALLOCATABLE            :: local_shifts(:, :)
+      INTEGER(KIND=int_8), ALLOCATABLE      :: final_edges(:, :)
+      REAL(KIND=dp), ALLOCATABLE            :: final_shifts(:, :)
       INTEGER, DIMENSION(:), ALLOCATABLE    :: kind_mapper
       LOGICAL, ALLOCATABLE                  :: sum_energy(:)
    END TYPE nequip_work_type
@@ -105,7 +105,7 @@ CONTAINS
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind_set(:)
       TYPE(pair_potential_pp_type), POINTER              :: potparm
       TYPE(pos_type), DIMENSION(:), POINTER              :: r_last_update_pbc
-      REAL(kind=dp)                                      :: pot_total
+      REAL(KIND=dp)                                      :: pot_total
       TYPE(fist_nonbond_env_type), POINTER               :: fist_nonbond_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
       LOGICAL, INTENT(IN)                                :: use_virial
@@ -241,8 +241,8 @@ CONTAINS
                                                             jkind, n_max_edges, nedges, npairs
       INTEGER, DIMENSION(:, :), POINTER                  :: list
       LOGICAL                                            :: do_nequip_allegro
-      REAL(kind=dp)                                      :: cutsq_ij, drij, rij(3)
-      REAL(kind=dp), DIMENSION(3)                        :: cell_v, cvi
+      REAL(KIND=dp)                                      :: cutsq_ij, drij, rij(3)
+      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, cvi
       TYPE(neighbor_kind_pairs_type), POINTER            :: neighbor_kind_pair
       TYPE(pair_potential_single_type), POINTER          :: pot
 
@@ -308,8 +308,8 @@ CONTAINS
 
       IF (nedges < n_max_edges) THEN
          BLOCK
-            INTEGER(kind=int_8), ALLOCATABLE :: tmp_idx(:, :)
-            REAL(kind=dp), ALLOCATABLE :: tmp_sft(:, :)
+            INTEGER(KIND=int_8), ALLOCATABLE :: tmp_idx(:, :)
+            REAL(KIND=dp), ALLOCATABLE :: tmp_sft(:, :)
 
             ALLOCATE (tmp_idx(2, nedges), tmp_sft(3, nedges))
 
@@ -504,7 +504,7 @@ CONTAINS
       TYPE(nequip_work_type), INTENT(INOUT)              :: nequip_work
 
       INTEGER                                            :: ipair, nedges, nedges_tot
-      INTEGER(kind=int_8), ALLOCATABLE                   :: temp_edge_index(:, :)
+      INTEGER(KIND=int_8), ALLOCATABLE                   :: temp_edge_index(:, :)
       INTEGER, ALLOCATABLE                               :: displ(:), displ_cell(:), edge_count(:), &
                                                             edge_count_cell(:)
 
@@ -597,8 +597,8 @@ CONTAINS
          atom_a = INT(nequip_work%local_edges(1, i))
          atom_b = INT(nequip_work%local_edges(2, i))
 
-         nequip_work%local_edges(1, i) = INT(global_to_packed(atom_a) - 1, kind=int_8)
-         nequip_work%local_edges(2, i) = INT(global_to_packed(atom_b) - 1, kind=int_8)
+         nequip_work%local_edges(1, i) = INT(global_to_packed(atom_a) - 1, KIND=int_8)
+         nequip_work%local_edges(2, i) = INT(global_to_packed(atom_b) - 1, KIND=int_8)
       END DO
 
       DEALLOCATE (global_to_packed)
@@ -622,8 +622,8 @@ CONTAINS
       TYPE(torch_dict_type), INTENT(OUT)                 :: outputs
 
       INTEGER                                            :: iat, iat_use, ikind
-      INTEGER(kind=int_8), ALLOCATABLE                   :: atom_types(:)
-      REAL(kind=dp), ALLOCATABLE                         :: lattice(:, :), pos(:, :)
+      INTEGER(KIND=int_8), ALLOCATABLE                   :: atom_types(:)
+      REAL(KIND=dp), ALLOCATABLE                         :: lattice(:, :), pos(:, :)
       TYPE(torch_dict_type)                              :: inputs
       TYPE(torch_tensor_type)                            :: cell_t, idx_t, pos_t, shift_t, types_t
 
@@ -693,11 +693,11 @@ CONTAINS
       TYPE(torch_dict_type), INTENT(IN)                  :: outputs
       TYPE(nequip_data_type), POINTER                    :: neq_data
       TYPE(nequip_pot_type), POINTER                     :: pot
-      REAL(kind=dp), INTENT(OUT)                         :: pot_total
+      REAL(KIND=dp), INTENT(OUT)                         :: pot_total
       TYPE(nequip_work_type), INTENT(IN)                 :: nequip_work
 
       INTEGER                                            :: iat, iat_use
-      REAL(kind=dp), POINTER                             :: e_ptr(:, :), f_ptr(:, :), v_ptr(:, :, :)
+      REAL(KIND=dp), POINTER                             :: e_ptr(:, :), f_ptr(:, :), v_ptr(:, :, :)
       TYPE(torch_tensor_type)                            :: t_energy, t_forces, t_virial
 
       NULLIFY (f_ptr, e_ptr, v_ptr)

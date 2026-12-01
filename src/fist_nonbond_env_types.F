@@ -32,7 +32,7 @@ MODULE fist_nonbond_env_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_nonbond_env_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_nonbond_env_types'
    PUBLIC :: fist_nonbond_env_type, fist_nonbond_env_set, &
              fist_nonbond_env_get, fist_nonbond_env_create, &
              fist_nonbond_env_release, pos_type, eam_type, &
@@ -91,7 +91,7 @@ MODULE fist_nonbond_env_types
       LOGICAL                                    :: do_nonbonded = .FALSE.
       LOGICAL                                    :: do_electrostatics = .FALSE.
       LOGICAL                                    :: shift_cutoff = .FALSE.
-      CHARACTER(len=default_string_length)       :: unit_type = ""
+      CHARACTER(LEN=default_string_length)       :: unit_type = ""
       REAL(KIND=dp)                              :: lup = 0.0_dp
       REAL(KIND=dp)                              :: aup = 0.0_dp
       REAL(KIND=dp)                              :: ei_scale14 = 0.0_dp

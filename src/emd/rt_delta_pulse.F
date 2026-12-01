@@ -86,7 +86,7 @@ MODULE rt_delta_pulse
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_delta_pulse'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_delta_pulse'
 
    PUBLIC :: apply_delta_pulse
 
@@ -215,7 +215,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_old, mos_new
       REAL(KIND=dp), DIMENSION(3)                        :: kvec
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_delta_pulse_electric_periodic'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_delta_pulse_electric_periodic'
 
       INTEGER                                            :: handle, icol, idir, irow, ispin, nao, &
                                                             ncol_local, nmo, nrow_local, nvirt, &
@@ -226,7 +226,7 @@ CONTAINS
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: local_data
       REAL(KIND=dp), DIMENSION(3)                        :: rcc
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eigenvalues, ref_point
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, ref_point
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct, fm_struct_tmp
       TYPE(cp_fm_type)                                   :: eigenvectors, mat_ks, mat_tmp, momentum, &
@@ -433,7 +433,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_old, mos_new
       REAL(KIND=dp), DIMENSION(3)                        :: kvec
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_delta_pulse_electric'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_delta_pulse_electric'
 
       INTEGER                                            :: handle, i, nao, nmo
       TYPE(cell_type), POINTER                           :: cell
@@ -508,13 +508,13 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mos_old, mos_new
       REAL(KIND=dp), DIMENSION(3)                        :: kvec
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_delta_pulse_mag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_delta_pulse_mag'
 
       INTEGER                                            :: gauge_orig, handle, idir, ispin, nao, &
                                                             nmo, nrow_global, nvirt
       REAL(KIND=dp)                                      :: eps_ppnl, factor
       REAL(KIND=dp), DIMENSION(3)                        :: rcc
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eigenvalues, ref_point
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, ref_point
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp
       TYPE(cp_fm_type)                                   :: eigenvectors, mat_ks, perturbation, &
@@ -686,7 +686,7 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: eigenvalues_sqrt
       INTEGER                                            :: im, ispin, j, nao, nmo, nspins, re
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type)                                  :: oo_c, oo_v, oo_vt
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp

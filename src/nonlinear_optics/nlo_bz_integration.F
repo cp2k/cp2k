@@ -31,7 +31,7 @@ MODULE nlo_integration
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nlo_integration'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nlo_integration'
 
    PUBLIC :: nlo_bz_integration
 
@@ -44,7 +44,7 @@ CONTAINS
    SUBROUTINE nlo_bz_integration(nlo_env)
       TYPE(nlo_type), INTENT(INOUT)                      :: nlo_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_bz_integration'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_bz_integration'
 
       COMPLEX(dp), ALLOCATABLE                           :: curvature(:, :, :), matrix_term(:, :)
       INTEGER                                            :: handle, i_case, ia, ic, ik, iw, nocc, &
@@ -207,7 +207,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: k(3)
       INTEGER, INTENT(IN)                                :: spin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ao_derivatives_at_k'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ao_derivatives_at_k'
 
       INTEGER                                            :: alpha(3, nlo_n_derivatives), grade, &
                                                             handle, ia, ij, j, n, na, nh, ni
@@ -314,7 +314,7 @@ CONTAINS
                                                             rho0(:, :, :), velocity(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: active_grade
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_ao_to_band_derivatives'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_ao_to_band_derivatives'
 
       COMPLEX(dp), ALLOCATABLE                           :: identity(:, :), matrix_term(:, :), &
                                                             orth_h(:, :, :), u(:, :)
@@ -423,14 +423,14 @@ CONTAINS
       IF (SIZE(ks_complex, 1) /= SIZE(rs_real, 1) .OR. SIZE(ks_complex, 2) /= SIZE(rs_real, 2)) THEN
          CPABORT('Real-space and k-space matrix shapes are inconsistent.')
       END IF
-      ks_complex = CMPLX(0.0_dp, 0.0_dp, kind=dp)
+      ks_complex = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
       DO i_image = 1, n_images
          cell_index = REAL(index_to_cell(:, i_image), KIND=dp)
          cell_vector = MATMUL(hmat, cell_index)
          phase = twopi*SUM(xkp*cell_index)
-         factor = CMPLX(COS(phase), SIN(phase), kind=dp)
+         factor = CMPLX(COS(phase), SIN(phase), KIND=dp)
          DO i_axis = 1, 3
-            factor = factor*CMPLX(0.0_dp, cell_vector(i_axis), kind=dp)**deriv_orders(i_axis)
+            factor = factor*CMPLX(0.0_dp, cell_vector(i_axis), KIND=dp)**deriv_orders(i_axis)
          END DO
          ks_complex = ks_complex + factor*rs_real(:, :, i_image)
       END DO

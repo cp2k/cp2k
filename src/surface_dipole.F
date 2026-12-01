@@ -39,7 +39,7 @@ MODULE surface_dipole
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'surface_dipole'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'surface_dipole'
 
    PUBLIC :: calc_dipsurf_potential
 
@@ -60,7 +60,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_energy_type), POINTER                      :: energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calc_dipsurf_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calc_dipsurf_potential'
 
       INTEGER                                            :: handle, i, i_above, i_below, &
                                                             idir_surfdip, ilayer_min, ilow, irho, &

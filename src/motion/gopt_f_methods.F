@@ -101,7 +101,7 @@ MODULE gopt_f_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gopt_f_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gopt_f_methods'
    INTEGER(KIND=int_8), PARAMETER, PRIVATE :: bytes_per_mib = 1024*1024
    REAL(KIND=dp), PARAMETER, PRIVATE :: restart_manifold_rel_tol = 1.0E-6_dp
    REAL(KIND=dp), PARAMETER, PRIVATE :: spgr_project_warn_tol = 1.0E-6_dp
@@ -240,7 +240,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: master
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_eval_at'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_eval_at'
 
       INTEGER                                            :: handle, idg, idir, info, ip, ndof_cell, &
                                                             nparticle, nsize, shell_index

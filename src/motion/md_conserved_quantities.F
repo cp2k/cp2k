@@ -54,7 +54,7 @@ MODULE md_conserved_quantities
    PRIVATE
 
    PUBLIC :: compute_conserved_quantity, calc_nfree_qm
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'md_conserved_quantities'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'md_conserved_quantities'
 
 CONTAINS
 
@@ -246,7 +246,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_econs_nve(md_env, md_ener, para_env)
       TYPE(md_environment_type), POINTER                 :: md_env
-      TYPE(md_ener_type), INTENT(inout)                  :: md_ener
+      TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       TYPE(force_env_type), POINTER                      :: force_env
@@ -275,7 +275,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_econs_nvt_adiabatic(md_env, md_ener, para_env)
       TYPE(md_environment_type), POINTER                 :: md_env
-      TYPE(md_ener_type), INTENT(inout)                  :: md_ener
+      TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       TYPE(force_env_type), POINTER                      :: force_env
@@ -306,7 +306,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_econs_nvt(md_env, md_ener, para_env)
       TYPE(md_environment_type), POINTER                 :: md_env
-      TYPE(md_ener_type), INTENT(inout)                  :: md_ener
+      TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       TYPE(force_env_type), POINTER                      :: force_env
@@ -338,7 +338,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_econs_npe(md_env, md_ener, para_env)
       TYPE(md_environment_type), POINTER                 :: md_env
-      TYPE(md_ener_type), INTENT(inout)                  :: md_ener
+      TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       INTEGER                                            :: nfree
@@ -377,7 +377,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_econs_npt(md_env, md_ener, para_env)
       TYPE(md_environment_type), POINTER                 :: md_env
-      TYPE(md_ener_type), INTENT(inout)                  :: md_ener
+      TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       INTEGER                                            :: nfree
@@ -419,7 +419,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_econs_nph_uniaxial(md_env, md_ener)
       TYPE(md_environment_type), POINTER                 :: md_env
-      TYPE(md_ener_type), INTENT(inout)                  :: md_ener
+      TYPE(md_ener_type), INTENT(INOUT)                  :: md_ener
 
       TYPE(cell_type), POINTER                           :: box
       TYPE(npt_info_type), POINTER                       :: npt(:, :)
@@ -447,8 +447,7 @@ CONTAINS
       TYPE(md_environment_type), POINTER                 :: md_env
       TYPE(md_ener_type), POINTER                        :: md_ener
       LOGICAL, INTENT(IN)                                :: tkind, tshell
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
 
       INTEGER                                            :: i, iparticle, iparticle_kind, &
                                                             iparticle_local, nparticle_kind, &

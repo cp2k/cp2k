@@ -726,9 +726,9 @@ CONTAINS
 !> \author Tiziano Mueller
 ! **************************************************************************************************
    LOGICAL FUNCTION eri2array_func(this, i, j, k, l, val) RESULT(cont)
-      CLASS(eri2array), INTENT(inout) :: this
-      INTEGER, INTENT(in)             :: i, j, k, l
-      REAL(KIND=dp), INTENT(in)       :: val
+      CLASS(eri2array), INTENT(INOUT)                    :: this
+      INTEGER, INTENT(IN)                                :: i, j, k, l
+      REAL(KIND=dp), INTENT(IN)                          :: val
 
       this%coords(4*(this%idx - 1) + 1) = i
       this%coords(4*(this%idx - 1) + 2) = j

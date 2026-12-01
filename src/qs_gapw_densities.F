@@ -39,7 +39,7 @@ MODULE qs_gapw_densities
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_gapw_densities'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_gapw_densities'
 
    PUBLIC :: prepare_gapw_den
 
@@ -62,7 +62,7 @@ CONTAINS
          POINTER                                         :: kind_set_external
       TYPE(pw_env_type), OPTIONAL                        :: pw_env_sub
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'prepare_gapw_den'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prepare_gapw_den'
 
       INTEGER                                            :: handle, ikind, ispin, natom, nspins, &
                                                             output_unit

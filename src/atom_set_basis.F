@@ -27,7 +27,7 @@ MODULE atom_set_basis
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_set_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_set_basis'
 
    INTEGER, PARAMETER                                 :: nua = 40, nup = 20
    REAL(KIND=dp), DIMENSION(nua), PARAMETER :: ugbs = [0.007299_dp, 0.013705_dp, 0.025733_dp, &

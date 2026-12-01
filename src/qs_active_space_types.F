@@ -35,7 +35,7 @@ MODULE qs_active_space_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_types'
 
    PUBLIC :: active_space_type, eri_type, eri_type_eri_element_func
    PUBLIC :: create_active_space_type, release_active_space_type
@@ -142,9 +142,9 @@ MODULE qs_active_space_types
 ! **************************************************************************************************
       LOGICAL FUNCTION eri_type_eri_element_func_interface(this, i, j, k, l, val)
          IMPORT :: eri_type_eri_element_func, dp
-         CLASS(eri_type_eri_element_func), INTENT(inout) :: this
-         INTEGER, INTENT(in)                             :: i, j, k, l
-         REAL(KIND=dp), INTENT(in)                       :: val
+         CLASS(eri_type_eri_element_func), INTENT(INOUT) :: this
+         INTEGER, INTENT(IN)                             :: i, j, k, l
+         REAL(KIND=dp), INTENT(IN)                       :: val
       END FUNCTION eri_type_eri_element_func_interface
    END INTERFACE
 
@@ -334,19 +334,22 @@ CONTAINS
 !> \note Calls MPI, must be executed on all ranks.
 ! **************************************************************************************************
    SUBROUTINE eri_type_eri_foreach(this, nspin, active_orbitals, fobj, spin1, spin2)
-      CLASS(eri_type), INTENT(in)              :: this
-      CLASS(eri_type_eri_element_func)         :: fobj
-      INTEGER, DIMENSION(:, :), INTENT(IN)     :: active_orbitals
-      INTEGER, OPTIONAL                        :: spin1, spin2
+      CLASS(eri_type), INTENT(IN)                        :: this
+      INTEGER                                            :: nspin
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: active_orbitals
+      CLASS(eri_type_eri_element_func)                   :: fobj
+      INTEGER, OPTIONAL                                  :: spin1, spin2
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = "eri_type_eri_foreach"
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'eri_type_eri_foreach'
 
-      INTEGER                                  :: i1, i12, i12l, i2, i3, i34, i34l, i4, m1, m2, m3, m4, &
-                                                  irptr, nspin, nindex, nmo, proc, nonzero_elements_local, handle, dummy_int(1)
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: colind, offsets, nonzero_elements_global
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: erival
-      REAL(KIND=dp)                            :: erint, dummy_real(1)
-      TYPE(mp_comm_type) :: mp_group
+      INTEGER                                            :: dummy_int(1), handle, i1, i12, i12l, i2, &
+                                                            i3, i34, i34l, i4, irptr, m1, m2, m3, &
+                                                            m4, nindex, nmo, &
+                                                            nonzero_elements_local, proc
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: colind, nonzero_elements_global, offsets
+      REAL(KIND=dp)                                      :: dummy_real(1), erint
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: erival
+      TYPE(mp_comm_type)                                 :: mp_group
 
       CALL timeset(routineN, handle)
 

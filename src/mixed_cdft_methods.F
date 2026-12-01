@@ -119,7 +119,7 @@ MODULE mixed_cdft_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mixed_cdft_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mixed_cdft_methods'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
    TYPE buffers_idx_irr
@@ -154,7 +154,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mixed_cdft_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mixed_cdft_init'
 
       INTEGER                                            :: et_freq, handle, iforce_eval, iounit, &
                                                             mixing_type, nforce_eval
@@ -458,7 +458,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_build_weight_parallel'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_build_weight_parallel'
 
       INTEGER :: handle, handle2, i, iforce_eval, ind, INDEX(6), iounit, j, lb_min, &
          my_special_work, natom, nforce_eval, recv_offset, ub_max
@@ -886,7 +886,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: calculate_forces
       INTEGER, INTENT(IN)                                :: iforce_eval
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_transfer_weight'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_transfer_weight'
 
       INTEGER                                            :: bounds_of(8), handle, iatom, igroup, &
                                                             jforce_eval, nforce_eval
@@ -1060,7 +1060,7 @@ CONTAINS
    SUBROUTINE mixed_cdft_set_flags(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_set_flags'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_set_flags'
 
       INTEGER                                            :: handle, iforce_eval, nforce_eval
       LOGICAL, SAVE                                      :: first_call = .TRUE.
@@ -1129,7 +1129,7 @@ CONTAINS
    SUBROUTINE mixed_cdft_calculate_coupling(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_calculate_coupling'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_calculate_coupling'
 
       INTEGER                                            :: handle
 
@@ -1164,7 +1164,7 @@ CONTAINS
    SUBROUTINE mixed_cdft_interaction_matrices(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_interaction_matrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_interaction_matrices'
 
       INTEGER :: check_ao(2), check_mo(2), handle, iforce_eval, ipermutation, ispin, istate, ivar, &
          j, jstate, k, moeigvalunit, mounit, nao, ncol_local, nforce_eval, nmo, npermutations, &
@@ -1697,7 +1697,7 @@ CONTAINS
    SUBROUTINE mixed_cdft_calculate_coupling_low(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_calculate_coupling_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_calculate_coupling_low'
 
       INTEGER                                            :: handle, ipermutation, istate, jstate, &
                                                             nforce_eval, npermutations, nvar
@@ -1789,7 +1789,7 @@ CONTAINS
    SUBROUTINE mixed_cdft_configuration_interaction(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_configuration_interaction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_configuration_interaction'
 
       INTEGER                                            :: handle, info, iounit, istate, ivar, &
                                                             nforce_eval, work_array_size
@@ -1892,7 +1892,7 @@ CONTAINS
    SUBROUTINE mixed_cdft_block_diag(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_block_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_block_diag'
 
       INTEGER                                            :: handle, i, iounit, irecursion, j, n, &
                                                             nblk, nforce_eval, nrecursion
@@ -2010,7 +2010,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_diff
       INTEGER, DIMENSION(:)                              :: ncol_mo
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_calculate_metric'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_calculate_metric'
 
       INTEGER                                            :: handle, ipermutation, ispin, j, &
                                                             nforce_eval, npermutations, nspins
@@ -2065,7 +2065,7 @@ CONTAINS
       TYPE(mixed_cdft_type), POINTER                     :: mixed_cdft
       INTEGER, DIMENSION(:)                              :: ncol_mo, nrow_mo
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_cdft_wfn_overlap_method'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_cdft_wfn_overlap_method'
 
       CHARACTER(LEN=default_path_length)                 :: file_name
       INTEGER                                            :: handle, ipermutation, ispin, istate, &
@@ -2252,15 +2252,15 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_becke_constraint'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_becke_constraint'
 
       INTEGER                                            :: handle
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: catom
       LOGICAL                                            :: in_memory, store_vectors
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_constraint
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: coefficients
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: position_vecs, R12
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: pair_dist_vecs
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: coefficients
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: position_vecs, R12
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: pair_dist_vecs
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(mixed_cdft_type), POINTER                     :: mixed_cdft
       TYPE(mixed_environment_type), POINTER              :: mixed_env
@@ -2310,26 +2310,26 @@ CONTAINS
       LOGICAL, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: is_constraint
       LOGICAL, INTENT(OUT)                               :: in_memory
       LOGICAL, INTENT(IN)                                :: store_vectors
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(out)                                     :: R12, position_vecs
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :), &
-         INTENT(out)                                     :: pair_dist_vecs
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:), &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: R12, position_vecs
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
+         INTENT(OUT)                                     :: pair_dist_vecs
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          INTENT(OUT)                                     :: coefficients
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(out)    :: catom
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: catom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_becke_constraint_init'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_becke_constraint_init'
 
-      CHARACTER(len=2)                                   :: element_symbol
+      CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER :: atom_a, bounds(2), handle, i, iatom, iex, iforce_eval, ikind, iounit, ithread, j, &
          jatom, katom, my_work, my_work_size, natom, nforce_eval, nkind, np(3), npme, nthread, &
          numexp, offset_dlb, unit_nr
       INTEGER, DIMENSION(2, 3)                           :: bo, bo_conf
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, cores, stride
       LOGICAL                                            :: build, mpi_io
-      REAL(kind=dp)                                      :: alpha, chi, coef, ircov, jrcov, ra(3), &
+      REAL(KIND=dp)                                      :: alpha, chi, coef, ircov, jrcov, ra(3), &
                                                             radius, uij
-      REAL(kind=dp), DIMENSION(3)                        :: cell_v, dist_vec, dr, r, r1, shift
+      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, dr, r, r1, shift
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii_list
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: pab
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -2771,11 +2771,11 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: my_work, my_work_size, natom
       INTEGER, DIMENSION(2, 3)                           :: bo, bo_conf
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_becke_constraint_dlb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_becke_constraint_dlb'
       INTEGER, PARAMETER                                 :: should_deallocate = 7000, &
                                                             uninitialized = -7000
 
-      CHARACTER(len=2)                                   :: dummy
+      CHARACTER(LEN=2)                                   :: dummy
       INTEGER :: actually_sent, exhausted_work, handle, i, ind, iounit, ispecial, j, max_targets, &
          more_work, my_pos, my_special_work, my_target, no_overloaded, no_underloaded, nsend, &
          nsend_limit, nsend_max, offset, offset_proc, offset_special, send_total, tags(2)
@@ -2784,7 +2784,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: targets, tmp_bo
       LOGICAL                                            :: consistent
       LOGICAL, DIMENSION(:), POINTER                     :: mask_recv, mask_send, touched
-      REAL(kind=dp)                                      :: average_work, load_scale, &
+      REAL(KIND=dp)                                      :: average_work, load_scale, &
                                                             very_overloaded, work_factor
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: cavity
       TYPE(buffers_bi), DIMENSION(:), POINTER            :: recvbuffer, sbuff
@@ -3545,15 +3545,15 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: in_memory
       LOGICAL, ALLOCATABLE, DIMENSION(:), INTENT(INOUT)  :: is_constraint
       LOGICAL, INTENT(IN)                                :: store_vectors
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :), &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(INOUT)                                   :: R12, position_vecs
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :), &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
          INTENT(INOUT)                                   :: pair_dist_vecs
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:), &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
          INTENT(INOUT)                                   :: coefficients
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(INOUT)  :: catom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mixed_becke_constraint_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_becke_constraint_low'
       REAL(KIND=dp), PARAMETER :: eps_sum_cell_f_all = 1.0E-06_dp
 
       INTEGER :: handle, i, iatom, icomm, iforce_eval, index, iounit, ip, ispecial, iwork, j, &
@@ -3564,18 +3564,18 @@ CONTAINS
       LOGICAL                                            :: completed_recv, should_communicate
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: skip_me
       LOGICAL, ALLOCATABLE, DIMENSION(:, :)              :: completed
-      REAL(kind=dp)                                      :: dist1, dist2, dmyexp, my1, my1_homo, &
+      REAL(KIND=dp)                                      :: dist1, dist2, dmyexp, my1, my1_homo, &
                                                             myexp, sum_cell_f_all, &
                                                             sum_cell_f_constr, th, tmp_const
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: cell_functions, distances, ds_dR_i, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cell_functions, distances, ds_dR_i, &
                                                             ds_dR_j
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_sum_const_dR, d_sum_Pm_dR, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_sum_const_dR, d_sum_Pm_dR, &
                                                             distance_vecs, dP_i_dRi
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
-      REAL(kind=dp), DIMENSION(3)                        :: cell_v, dist_vec, dmy_dR_i, dmy_dR_j, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
+      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, dmy_dR_i, dmy_dR_j, &
                                                             dr, dr1_r2, dr_i_dR, dr_ij_dR, &
                                                             dr_j_dR, grid_p, r, r1, shift
-      REAL(kind=dp), DIMENSION(:), POINTER               :: cutoffs
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoffs
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: cavity, weight
       REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: gradients
       TYPE(cdft_control_type), POINTER                   :: cdft_control

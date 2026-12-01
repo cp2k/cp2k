@@ -57,7 +57,7 @@ MODULE localization_tb
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'localization_tb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'localization_tb'
    PUBLIC :: wfn_localization_tb
 
 CONTAINS
@@ -76,7 +76,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       CHARACTER(LEN=*)                                   :: tb_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'wfn_localization_tb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'wfn_localization_tb'
 
       INTEGER                                            :: handle, iounit, ispin, nspins
       INTEGER, DIMENSION(:, :, :), POINTER               :: marked_states

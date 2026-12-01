@@ -33,7 +33,7 @@ MODULE qs_vxc_atom_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc_atom_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc_atom_utils'
 
    TYPE tau_basis_cache_type
       INTEGER                                            :: maxso = 0, na = 0, nr = 0, nsatbas = 0, &
@@ -474,7 +474,7 @@ CONTAINS
       TYPE(tau_basis_cache_type), INTENT(IN)             :: tau_cache
       INTEGER, INTENT(IN)                                :: nspins
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_tau_atom'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_tau_atom'
       INTEGER, PARAMETER                                 :: target_points = 512
 
       INTEGER                                            :: first, handle, ir, ispin, last, na, &
@@ -652,7 +652,7 @@ CONTAINS
       TYPE(harmonics_atom_type), POINTER                 :: harmonics
       INTEGER, INTENT(IN)                                :: nspins
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'gaVxcgb_noGC'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gaVxcgb_noGC'
 
       INTEGER :: handle, ia, ic, icg, ipgf1, ipgf2, ir, iset1, iset2, iso, iso1, iso2, ispin, l, &
          ld, lmax12, lmax_expansion, lmin12, m1, m2, max_iso_not0, max_iso_not0_local, max_s_harm, &
@@ -819,7 +819,7 @@ CONTAINS
       TYPE(harmonics_atom_type), POINTER                 :: harmonics
       INTEGER, INTENT(IN)                                :: nspins
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'gaVxcgb_GC'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gaVxcgb_GC'
 
       INTEGER :: dmax_iso_not0, dmax_iso_not0_local, handle, ia, ic, icg, ipgf1, ipgf2, ir, iset1, &
          iset2, iso, iso1, iso1_lo, iso2, iso2_lo, ispin, l, ld_rad, lmax12, lmax_expansion, &
@@ -1024,7 +1024,7 @@ CONTAINS
       TYPE(tau_basis_cache_type), INTENT(IN)             :: tau_cache
       INTEGER, INTENT(IN)                                :: nspins
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'dgaVtaudgb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dgaVtaudgb'
       INTEGER, PARAMETER                                 :: column_block = 8
 
       INTEGER                                            :: first, handle, ispin, last, &

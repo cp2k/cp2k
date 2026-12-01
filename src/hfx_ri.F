@@ -126,7 +126,7 @@ MODULE hfx_ri
    PUBLIC :: hfx_ri_update_ks, hfx_ri_update_forces, get_force_from_3c_trace, get_2c_der_force, &
              get_idx_to_atom, print_ri_hfx, hfx_ri_pre_scf_calc_tensors, check_inverse
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ri'
 CONTAINS
 
 ! **************************************************************************************************
@@ -353,10 +353,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE check_inverse(matrix_1, matrix_2, name, unit_nr)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_1, matrix_2
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=default_string_length)               :: name_prv
+      CHARACTER(LEN=default_string_length)               :: name_prv
       REAL(KIND=dp)                                      :: error, frob_matrix, frob_matrix_base
       TYPE(dbcsr_type)                                   :: matrix_tmp
 
@@ -392,10 +392,10 @@ CONTAINS
    SUBROUTINE check_sqrt(matrix, matrix_sqrt, matrix_sqrt_inv, name, unit_nr)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
       TYPE(dbcsr_type), INTENT(IN), OPTIONAL             :: matrix_sqrt, matrix_sqrt_inv
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=default_string_length)               :: name_prv
+      CHARACTER(LEN=default_string_length)               :: name_prv
       REAL(KIND=dp)                                      :: frob_matrix
       TYPE(dbcsr_type)                                   :: matrix_copy, matrix_tmp
 
@@ -3630,8 +3630,8 @@ CONTAINS
       TYPE(hfx_ri_type), INTENT(INOUT)                   :: ri_data
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(Len=2)                                   :: symbol
-      CHARACTER(Len=8)                                   :: rifmt
+      CHARACTER(LEN=2)                                   :: symbol
+      CHARACTER(LEN=8)                                   :: rifmt
       INTEGER                                            :: atype, i_RI, ia, ib, ibasis, ikind, &
                                                             iset, isgf, ishell, iso, l, m, natom, &
                                                             ncols, nkind, nrows, nset, nsgf, &

@@ -28,7 +28,7 @@ MODULE rpa_gw_ic
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_ic'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_ic'
 
    PUBLIC :: calculate_ic_correction, apply_ic_corr
 

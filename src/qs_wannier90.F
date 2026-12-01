@@ -117,7 +117,7 @@ MODULE qs_wannier90
 
    CHARACTER(LEN=12), PARAMETER :: window_keywords(4) = &
                                    [CHARACTER(LEN=12) :: 'DIS_WIN_MIN', 'DIS_WIN_MAX', 'DIS_FROZ_MIN', 'DIS_FROZ_MAX']
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_wannier90'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_wannier90'
    INTEGER, PARAMETER, PRIVATE :: w90_kpoints_mp_grid = 0, &
                                   w90_kpoints_scf = 1, w90_kpoints_nnkp = 2, w90_kpoints_wilson = 3, &
                                   w90_kpoints_trim = 4
@@ -143,7 +143,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'wannier90_interface'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'wannier90_interface'
 
       INTEGER                                            :: first_spin, handle, i, ichern, ispin, &
                                                             iw, iz2, last_spin, max_refinement, &
@@ -284,10 +284,10 @@ CONTAINS
 
       INTEGER, PARAMETER                                 :: num_nnmax = 12
 
-      CHARACTER(len=2)                                   :: asym
-      CHARACTER(len=20), ALLOCATABLE, DIMENSION(:)       :: atom_symbols
-      CHARACTER(len=default_path_length)                 :: nnkp_file
-      CHARACTER(len=default_string_length)               :: filename, input_kp_scheme, reuse_reason, &
+      CHARACTER(LEN=2)                                   :: asym
+      CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: atom_symbols
+      CHARACTER(LEN=default_path_length)                 :: nnkp_file
+      CHARACTER(LEN=default_string_length)               :: filename, input_kp_scheme, reuse_reason, &
                                                             seed_name
       CHARACTER(LEN=timestamp_length)                    :: timestamp
       COMPLEX(KIND=dp)                                   :: zmmn

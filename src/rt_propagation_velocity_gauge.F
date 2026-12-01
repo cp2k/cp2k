@@ -79,7 +79,7 @@ MODULE rt_propagation_velocity_gauge
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_velocity_gauge'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagation_velocity_gauge'
 
    PUBLIC :: velocity_gauge_ks_matrix, update_vector_potential, velocity_gauge_nl_force, &
              velocity_gauge_nl_commutator, velocity_gauge_kinetic_force
@@ -95,7 +95,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: subtract_nl_term
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'velocity_gauge_ks_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'velocity_gauge_ks_matrix'
 
       INTEGER                                            :: handle, idir, image, nder, nimages
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
@@ -268,7 +268,7 @@ CONTAINS
       TYPE(qs_environment_type), INTENT(INOUT), POINTER  :: qs_env
       TYPE(dft_control_type), INTENT(INOUT), POINTER     :: dft_control
 
-      REAL(kind=dp)                                      :: field(3)
+      REAL(KIND=dp)                                      :: field(3)
 
       CALL make_field(dft_control, field, qs_env%sim_step, qs_env%sim_time)
       dft_control%rtp_control%field = field
@@ -288,9 +288,9 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
          POINTER                                         :: nl_term
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: vec_pot
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: vec_pot
 
-      CHARACTER(len=*), PARAMETER :: routiuneN = "velocity_gauge_nl_term"
+      CHARACTER(LEN=*), PARAMETER :: routiuneN = "velocity_gauge_nl_term"
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: zblock(:, :)
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: achint, bcint
@@ -504,9 +504,9 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
          POINTER                                         :: matrix_cre, matrix_cim
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: vec_pot
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: vec_pot
 
-      CHARACTER(len=*), PARAMETER :: routiuneN = "velocity_gauge_nl_commutator"
+      CHARACTER(LEN=*), PARAMETER :: routiuneN = "velocity_gauge_nl_commutator"
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: zblock(:, :)
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: achint, bcint
@@ -738,14 +738,14 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: particle_set
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: kvec
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: kvec
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN)                                      :: basis_set
       INTEGER, INTENT(IN)                                :: nkind
       LOGICAL, INTENT(IN)                                :: derivative
       LOGICAL, INTENT(IN), OPTIONAL                      :: moment
 
-      CHARACTER(len=*), PARAMETER :: routiuneN = "build_sap_exp_ints"
+      CHARACTER(LEN=*), PARAMETER :: routiuneN = "build_sap_exp_ints"
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: ai_work_dz(:, :, :), ai_work_z(:, :), &
                                                             work_dz(:, :, :), work_z(:, :)
@@ -1020,7 +1020,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CHARACTER(len=*), PARAMETER :: routiuneN = "velocity_gauge_nl_force"
+      CHARACTER(LEN=*), PARAMETER :: routiuneN = "velocity_gauge_nl_force"
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: zblock(:, :), zblock_b(:, :)
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: achint, acint, bchint, bcint
@@ -1031,17 +1031,17 @@ CONTAINS
       LOGICAL                                            :: found_imag, found_real
       REAL(dp)                                           :: eps_ppnl, f0
       REAL(KIND=dp), DIMENSION(3)                        :: fa, fb, rab, vec_pot
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_orb, sap_ppnl
-      TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: matrix_p_imag, matrix_p_real
+      TYPE(alist_complex_type), POINTER                  :: alist_ac, alist_bc
+      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao, rho_ao_im
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_p_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: basis_set
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao, rho_ao_im
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(alist_complex_type), POINTER                  :: alist_ac, alist_bc
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: matrix_p_imag, matrix_p_real
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
+      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
+         POINTER                                         :: sab_orb, sap_ppnl
       REAL(KIND=dp), DIMENSION(3, SIZE(particle_set))    :: force_thread
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -1270,7 +1270,7 @@ CONTAINS
    SUBROUTINE velocity_gauge_kinetic_force(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'velocity_gauge_kinetic_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'velocity_gauge_kinetic_force'
       INTEGER, DIMENSION(3, 3), PARAMETER :: ider = RESHAPE([4, 5, 6, 5, 7, 8, 6, 8, 9], [3, 3])
 
       INTEGER                                            :: col_atom, handle, iatom, idir, ispin, &

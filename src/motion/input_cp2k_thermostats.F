@@ -45,7 +45,7 @@ MODULE input_cp2k_thermostats
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_thermostats'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_thermostats'
 
    PUBLIC :: create_thermostat_section, &
              create_thermo_fast_section, &
@@ -660,7 +660,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_thermo_chi_mass_section(section, sec_name)
       TYPE(section_type), POINTER                        :: section
-      CHARACTER(len=*)                                   :: sec_name
+      CHARACTER(LEN=*)                                   :: sec_name
 
       TYPE(keyword_type), POINTER                        :: keyword
 

@@ -28,7 +28,7 @@ MODULE qs_active_space_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_utils'
 
    PUBLIC :: subspace_matrix_to_array, eri_to_array, find_degenerate_splits
 

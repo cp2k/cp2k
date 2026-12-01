@@ -36,7 +36,7 @@ MODULE auto_basis
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'auto_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'auto_basis'
 
    PUBLIC :: create_ri_aux_basis_set, create_lri_aux_basis_set, &
              create_oce_basis

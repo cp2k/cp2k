@@ -42,7 +42,7 @@ MODULE input_cp2k_negf
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_negf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_negf'
 
    PUBLIC :: create_negf_section
 
@@ -481,8 +481,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_atomlist_section(section, name, description, repeats)
       TYPE(section_type), POINTER                        :: section
-      CHARACTER(len=*), INTENT(in)                       :: name, description
-      LOGICAL, INTENT(in)                                :: repeats
+      CHARACTER(LEN=*), INTENT(IN)                       :: name, description
+      LOGICAL, INTENT(IN)                                :: repeats
 
       TYPE(keyword_type), POINTER                        :: keyword
 
@@ -565,7 +565,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_print_dos_section(section, name, description)
       TYPE(section_type), POINTER                        :: section
-      CHARACTER(len=*), INTENT(in)                       :: name, description
+      CHARACTER(LEN=*), INTENT(IN)                       :: name, description
 
       TYPE(keyword_type), POINTER                        :: keyword
 

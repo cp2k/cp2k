@@ -34,7 +34,7 @@ MODULE glbopt_minhop
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_minhop'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_minhop'
 
    PUBLIC :: minhop_type
    PUBLIC :: minhop_init, minhop_finalize
@@ -102,7 +102,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: n_workers, iw
 
       INTEGER                                            :: i, n_histories
-      REAL(kind=dp)                                      :: temp_in_kelvin
+      REAL(KIND=dp)                                      :: temp_in_kelvin
       TYPE(section_vals_type), POINTER                   :: history_section, minhop_section
 
       CALL cite_reference(Goedecker2004)
@@ -158,7 +158,7 @@ CONTAINS
       TYPE(minhop_type)                                  :: this
       TYPE(swarm_message_type)                           :: report, cmd
 
-      CHARACTER(len=default_string_length)               :: status
+      CHARACTER(LEN=default_string_length)               :: status
       INTEGER                                            :: hid, iframe, wid
       LOGICAL                                            :: minima_known
       REAL(KIND=dp)                                      :: report_Epot

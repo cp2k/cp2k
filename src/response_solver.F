@@ -162,7 +162,7 @@ MODULE response_solver
 
    ! Global parameters
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'response_solver'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'response_solver'
 
    PUBLIC :: response_calculation, response_equation, response_force, response_force_xtb, &
              response_equation_new
@@ -480,7 +480,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN), OPTIONAL                      :: silent
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'response_solver_write_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'response_solver_write_input'
 
       INTEGER                                            :: handle, max_iter_lanczos, s_sqrt_method, &
                                                             s_sqrt_order, solver_method
@@ -2859,7 +2859,7 @@ CONTAINS
          POINTER                                         :: matrix_whz
       REAL(KIND=dp), INTENT(IN)                          :: eps_filter
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_whz_ao_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_whz_ao_matrix'
 
       INTEGER                                            :: handle, ispin, nspins
       REAL(KIND=dp)                                      :: scaling

@@ -28,7 +28,7 @@ MODULE cp_fm_struct
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_struct'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_struct'
 
 ! the default blacs block sizes
 ! consider using #ifdefs to give them the optimal values
@@ -130,26 +130,26 @@ CONTAINS
                                   ncol_global, nrow_block, ncol_block, descriptor, first_p_pos, &
                                   local_leading_dimension, template_fmstruct, square_blocks, force_block)
 
-      TYPE(cp_fm_struct_type), POINTER             :: fmstruct
-      TYPE(mp_para_env_type), TARGET, OPTIONAL     :: para_env
-      INTEGER, INTENT(in), OPTIONAL                :: nrow_global, ncol_global
-      INTEGER, INTENT(in), OPTIONAL                :: nrow_block, ncol_block
-      INTEGER, INTENT(in), OPTIONAL                :: local_leading_dimension
-      TYPE(cp_blacs_env_type), TARGET, OPTIONAL    :: context
-      INTEGER, DIMENSION(9), INTENT(in), OPTIONAL  :: descriptor
-      INTEGER, OPTIONAL, DIMENSION(2)              :: first_p_pos
-      TYPE(cp_fm_struct_type), TARGET, OPTIONAL    :: template_fmstruct
-      LOGICAL, OPTIONAL, INTENT(in)                :: square_blocks
-      LOGICAL, OPTIONAL, INTENT(in)                :: force_block
+      TYPE(cp_fm_struct_type), POINTER                   :: fmstruct
+      TYPE(mp_para_env_type), TARGET, OPTIONAL           :: para_env
+      INTEGER, INTENT(IN), OPTIONAL                      :: nrow_global, ncol_global
+      INTEGER, INTENT(IN), OPTIONAL                      :: nrow_block, ncol_block
+      INTEGER, INTENT(IN), OPTIONAL                      :: local_leading_dimension
+      TYPE(cp_blacs_env_type), TARGET, OPTIONAL          :: context
+      INTEGER, DIMENSION(9), INTENT(IN), OPTIONAL        :: descriptor
+      INTEGER, OPTIONAL, DIMENSION(2)                    :: first_p_pos
+      TYPE(cp_fm_struct_type), TARGET, OPTIONAL          :: template_fmstruct
+      LOGICAL, OPTIONAL, INTENT(IN)                      :: square_blocks
+      LOGICAL, OPTIONAL, INTENT(IN)                      :: force_block
 
-      INTEGER                                      :: i, nmax_block, vlen
+      INTEGER                                            :: i, nmax_block, vlen
 #if defined(__parallel)
-      INTEGER                                      :: iunit, stat
-      INTEGER, EXTERNAL                            :: numroc
-      TYPE(cp_logger_type), POINTER                :: logger
+      INTEGER                                            :: iunit, stat
+      INTEGER, EXTERNAL                                  :: numroc
+      TYPE(cp_logger_type), POINTER                      :: logger
 #endif
 
-      LOGICAL :: my_square_blocks, my_force_block
+      LOGICAL                                            :: my_square_blocks, my_force_block
 
       ALLOCATE (fmstruct)
 
@@ -445,13 +445,13 @@ CONTAINS
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: context
       INTEGER, DIMENSION(9), INTENT(OUT), OPTIONAL       :: descriptor
-      INTEGER, INTENT(out), OPTIONAL                     :: ncol_block, nrow_block, nrow_global, &
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ncol_block, nrow_block, nrow_global, &
                                                             ncol_global
-      INTEGER, DIMENSION(2), INTENT(out), OPTIONAL       :: first_p_pos
+      INTEGER, DIMENSION(2), INTENT(OUT), OPTIONAL       :: first_p_pos
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: row_indices, col_indices
-      INTEGER, INTENT(out), OPTIONAL                     :: nrow_local, ncol_local
+      INTEGER, INTENT(OUT), OPTIONAL                     :: nrow_local, ncol_local
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: nrow_locals, ncol_locals
-      INTEGER, INTENT(out), OPTIONAL                     :: local_leading_dimension
+      INTEGER, INTENT(OUT), OPTIONAL                     :: local_leading_dimension
 
       IF (PRESENT(para_env)) para_env => fmstruct%para_env
       IF (PRESENT(context)) context => fmstruct%context
@@ -484,7 +484,7 @@ CONTAINS
 
       INTEGER, PARAMETER                                 :: oblock_size = 8
 
-      CHARACTER(len=30)                                  :: fm
+      CHARACTER(LEN=30)                                  :: fm
       INTEGER                                            :: oblock
 
       WRITE (fm, "(A,I2,A)") "(A,I5,A,I5,A,", oblock_size, "I6)"
@@ -527,7 +527,7 @@ CONTAINS
       TYPE(cp_fm_struct_type), POINTER                   :: fmstruct
       TYPE(cp_fm_struct_type), INTENT(INOUT)             :: struct
       TYPE(cp_blacs_env_type), INTENT(INOUT), TARGET     :: context
-      LOGICAL, INTENT(in)                                :: col, row
+      LOGICAL, INTENT(IN)                                :: col, row
 
       INTEGER :: n_doubled_items_in_partially_filled_block, ncol_block, ncol_global, newdim_col, &
          newdim_row, nfilled_blocks, nfilled_blocks_remain, nprocs_col, nprocs_row, nrow_block, &
@@ -670,13 +670,13 @@ CONTAINS
 !> \author Mauro Del Ben [MDB] - 12.2012, modified by F. Stein
 ! **************************************************************************************************
    FUNCTION cp_fm_indxg2p_row(struct, INDXGLOB) RESULT(G2P)
-      CLASS(cp_fm_struct_type), INTENT(IN) :: struct
-      INTEGER, INTENT(IN) :: INDXGLOB
-      INTEGER                                  :: G2P
+      CLASS(cp_fm_struct_type), INTENT(IN)               :: struct
+      INTEGER, INTENT(IN)                                :: INDXGLOB
+      INTEGER                                            :: G2P
 
 #if defined(__parallel)
-      INTEGER :: number_of_process_rows
-      INTEGER, EXTERNAL :: indxg2p
+      INTEGER                                            :: number_of_process_rows
+      INTEGER, EXTERNAL                                  :: indxg2p
 #endif
 
 #if defined(__parallel)
@@ -705,13 +705,13 @@ CONTAINS
 !> \author Mauro Del Ben [MDB] - 12.2012, modified by F. Stein
 ! **************************************************************************************************
    FUNCTION cp_fm_indxg2p_col(struct, INDXGLOB) RESULT(G2P)
-      CLASS(cp_fm_struct_type), INTENT(IN) :: struct
-      INTEGER, INTENT(IN) :: INDXGLOB
-      INTEGER                                  :: G2P
+      CLASS(cp_fm_struct_type), INTENT(IN)               :: struct
+      INTEGER, INTENT(IN)                                :: INDXGLOB
+      INTEGER                                            :: G2P
 
 #if defined(__parallel)
-      INTEGER :: number_of_process_columns
-      INTEGER, EXTERNAL :: indxg2p
+      INTEGER                                            :: number_of_process_columns
+      INTEGER, EXTERNAL                                  :: indxg2p
 #endif
 
 #if defined(__parallel)
@@ -762,13 +762,13 @@ CONTAINS
 !> \author Mauro Del Ben [MDB] - 12.2012
 ! **************************************************************************************************
    FUNCTION cp_fm_indxg2l_row(struct, INDXGLOB) RESULT(G2L)
-      CLASS(cp_fm_struct_type), INTENT(IN) :: struct
-      INTEGER, INTENT(IN)                      :: INDXGLOB
-      INTEGER                                  :: G2L
+      CLASS(cp_fm_struct_type), INTENT(IN)               :: struct
+      INTEGER, INTENT(IN)                                :: INDXGLOB
+      INTEGER                                            :: G2L
 
 #if defined(__parallel)
-      INTEGER :: number_of_process_rows
-      INTEGER, EXTERNAL :: indxg2l
+      INTEGER                                            :: number_of_process_rows
+      INTEGER, EXTERNAL                                  :: indxg2l
 #endif
 
 #if defined(__parallel)
@@ -818,13 +818,13 @@ CONTAINS
 !> \author Mauro Del Ben [MDB] - 12.2012
 ! **************************************************************************************************
    FUNCTION cp_fm_indxg2l_col(struct, INDXGLOB) RESULT(G2L)
-      CLASS(cp_fm_struct_type), INTENT(IN) :: struct
-      INTEGER, INTENT(IN)                      :: INDXGLOB
-      INTEGER                                  :: G2L
+      CLASS(cp_fm_struct_type), INTENT(IN)               :: struct
+      INTEGER, INTENT(IN)                                :: INDXGLOB
+      INTEGER                                            :: G2L
 
 #if defined(__parallel)
-      INTEGER :: number_of_process_columns
-      INTEGER, EXTERNAL :: indxg2l
+      INTEGER                                            :: number_of_process_columns
+      INTEGER, EXTERNAL                                  :: indxg2l
 #endif
 
 #if defined(__parallel)
@@ -876,13 +876,13 @@ CONTAINS
 !> \author Mauro Del Ben [MDB] - 12.2012
 ! **************************************************************************************************
    FUNCTION cp_fm_indxl2g_row(struct, INDXLOC, IPROC) RESULT(L2G)
-      CLASS(cp_fm_struct_type), INTENT(IN) :: struct
-      INTEGER, INTENT(IN)                      :: INDXLOC, IPROC
-      INTEGER                                  :: L2G
+      CLASS(cp_fm_struct_type), INTENT(IN)               :: struct
+      INTEGER, INTENT(IN)                                :: INDXLOC, IPROC
+      INTEGER                                            :: L2G
 
 #if defined(__parallel)
-      INTEGER :: number_of_process_rows
-      INTEGER, EXTERNAL :: indxl2g
+      INTEGER                                            :: number_of_process_rows
+      INTEGER, EXTERNAL                                  :: indxl2g
 
       CALL struct%context%get(number_of_process_rows=number_of_process_rows)
 
@@ -933,13 +933,13 @@ CONTAINS
 !> \author Mauro Del Ben [MDB] - 12.2012
 ! **************************************************************************************************
    FUNCTION cp_fm_indxl2g_col(struct, INDXLOC, IPROC) RESULT(L2G)
-      CLASS(cp_fm_struct_type), INTENT(IN) :: struct
-      INTEGER, INTENT(IN)                      :: INDXLOC, IPROC
-      INTEGER                                  :: L2G
+      CLASS(cp_fm_struct_type), INTENT(IN)               :: struct
+      INTEGER, INTENT(IN)                                :: INDXLOC, IPROC
+      INTEGER                                            :: L2G
 
 #if defined(__parallel)
-      INTEGER :: number_of_process_columns
-      INTEGER, EXTERNAL :: indxl2g
+      INTEGER                                            :: number_of_process_columns
+      INTEGER, EXTERNAL                                  :: indxl2g
 
       CALL struct%context%get(number_of_process_columns=number_of_process_columns)
 

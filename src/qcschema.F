@@ -54,7 +54,7 @@ MODULE qcschema
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qcschema'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qcschema'
 
    PUBLIC :: qcschema_type
    PUBLIC :: qcschema_env_create, qcschema_env_release, qcschema_to_hdf5

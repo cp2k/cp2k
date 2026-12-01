@@ -29,24 +29,24 @@ MODULE ai_moments
 ! zet{a,b}  : Exponents of the Gaussian-type functions a or b.
 ! zetp      : Reciprocal of the sum of the exponents of orbital a and b.
 
-   USE ai_cartesian_operators, ONLY: apply_cartesian_1d, &
-                                     apply_cartesian_operator, &
-                                     apply_cartesian_operator_pair, &
-                                     cartesian_ladder_map, &
-                                     cartesian_polynomial_1d
-   USE ai_os_rr, ONLY: os_rr_ovlp
-   USE ai_overlap, ONLY: overlap_ab
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: pi
-   USE orbital_pointers, ONLY: indco, &
-                               ncoset
+   USE ai_cartesian_operators,          ONLY: apply_cartesian_1d,&
+                                              apply_cartesian_operator,&
+                                              apply_cartesian_operator_pair,&
+                                              cartesian_ladder_map,&
+                                              cartesian_polynomial_1d
+   USE ai_os_rr,                        ONLY: os_rr_ovlp
+   USE ai_overlap,                      ONLY: overlap_ab
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: pi
+   USE orbital_pointers,                ONLY: indco,&
+                                              ncoset
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_moments'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_moments'
 
    PUBLIC :: expikr, moment, diff_momop, contract_expikr, dipole_force
 
@@ -280,7 +280,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: lc_max
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rac, rbc
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: mab
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), OPTIONAL :: overlap
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
+         OPTIONAL                                        :: overlap
 
       INTEGER                                            :: ax, ay, az, bx, by, bz, coa, cob, i, ia, &
                                                             ib, imom, ipgf, jpgf, ldrr, lx, ly, &
@@ -487,15 +488,19 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: lb_min, order
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: rac, rbc
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: pab
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), TARGET :: forcea, forceb
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
+         TARGET                                          :: forcea, forceb
 
-      INTEGER, PARAMETER :: components(2, 9) = RESHAPE([1, 1, 2, 1, 3, 1, 1, 2, 2, 2, 3, 2, 1, 3, 2, 3, 3, 3], [2, 9])
-      INTEGER :: axis, first_a, first_b, icomp, ipgf, jpgf, ma, mb, nrow, ncol, side
-      INTEGER :: map_a(4, ncoset(la_max) - ncoset(la_min - 1), 3), &
-                 map_b(4, ncoset(lb_max) - ncoset(lb_min - 1), 3)
-      REAL(KIND=dp) :: origin(3, 2), rab(3), distance, rr_work(3*(MAX(la_max, lb_max) + 2)**2)
-      REAL(KIND=dp), ALLOCATABLE :: source(:, :), work(:, :), derivatives(:, :, :)
-      REAL(KIND=dp), POINTER :: forces(:, :)
+      INTEGER, PARAMETER :: &
+         components(2, 9) = RESHAPE([1, 1, 2, 1, 3, 1, 1, 2, 2, 2, 3, 2, 1, 3, 2, 3, 3, 3], [2, 9])
+
+      INTEGER :: axis, first_a, first_b, icomp, ipgf, jpgf, ma, mb, ncol, nrow, side, &
+         map_b(4, ncoset(lb_max) - ncoset(lb_min - 1), 3), &
+         map_a(4, ncoset(la_max) - ncoset(la_min - 1), 3)
+      REAL(KIND=dp) :: distance, origin(3, 2), rab(3), rr_work(3*(MAX(la_max, lb_max) + 2)**2)
+      REAL(KIND=dp), ALLOCATABLE                         :: derivatives(:, :, :), source(:, :), &
+                                                            work(:, :)
+      REAL(KIND=dp), POINTER                             :: forces(:, :)
 
       CPASSERT(order == 1)
       MARK_USED(order)

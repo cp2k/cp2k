@@ -49,7 +49,7 @@ MODULE qs_loc_states
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_states'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_states'
    PUBLIC :: get_localization_info
 
 ! **************************************************************************************************
@@ -83,7 +83,7 @@ CONTAINS
       TYPE(cp_1d_r_p_type), DIMENSION(:), POINTER        :: evals
       INTEGER, DIMENSION(:, :, :), POINTER               :: marked_states
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_localization_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_localization_info'
 
       INTEGER                                            :: handle, icoeff, ispin, max_moment, &
                                                             mystate, ns, nspins, output_unit

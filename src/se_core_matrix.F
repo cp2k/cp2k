@@ -64,7 +64,7 @@ MODULE se_core_matrix
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'se_core_matrix'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'se_core_matrix'
 
    PUBLIC :: build_se_core_matrix
 
@@ -388,10 +388,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE makeS(R, nra, nrb, ZSA, ZSB, ZPA, ZPB, S)
 
-      REAL(kind=dp), DIMENSION(3)                        :: R
+      REAL(KIND=dp), DIMENSION(3)                        :: R
       INTEGER                                            :: nra, nrb
-      REAL(kind=dp)                                      :: ZSA, ZSB, ZPA, ZPB
-      REAL(kind=dp), DIMENSION(4, 4)                     :: S
+      REAL(KIND=dp)                                      :: ZSA, ZSB, ZPA, ZPB
+      REAL(KIND=dp), DIMENSION(4, 4)                     :: S
 
       INTEGER, DIMENSION(4, 4), PARAMETER :: &
          nc1 = RESHAPE([2, 4, 4, 6, 4, 3, 6, 7, 4, 6, 4, 8, 6, 7, 8, 5], [4, 4]), &
@@ -585,10 +585,10 @@ CONTAINS
          , 0, 0, 0, 0, 0, 0, 0, 0], [4, 4, 20])
 
       INTEGER                                            :: k, k1, k2, mu
-      REAL(kind=dp)                                      :: cp, ct, fac1, fac2, J, Jc, Jcc, Jss, rr, &
+      REAL(KIND=dp)                                      :: cp, ct, fac1, fac2, J, Jc, Jcc, Jss, rr, &
                                                             sp, st, xx, yy, za, zb
-      REAL(kind=dp), DIMENSION(3)                        :: v
-      REAL(kind=dp), DIMENSION(3, 3)                     :: Arot
+      REAL(KIND=dp), DIMENSION(3)                        :: v
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: Arot
 
       S(:, :) = 0.0_dp
 
@@ -764,10 +764,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE makedS(R, nra, nrb, ZSA, ZSB, ZPA, ZPB, dS)
 
-      REAL(kind=dp), DIMENSION(3)                        :: R
+      REAL(KIND=dp), DIMENSION(3)                        :: R
       INTEGER                                            :: nra, nrb
-      REAL(kind=dp)                                      :: ZSA, ZSB, ZPA, ZPB
-      REAL(kind=dp), DIMENSION(4, 4, 3)                  :: dS
+      REAL(KIND=dp)                                      :: ZSA, ZSB, ZPA, ZPB
+      REAL(KIND=dp), DIMENSION(4, 4, 3)                  :: dS
 
       INTEGER, DIMENSION(4, 4), PARAMETER :: &
          nc1 = RESHAPE([2, 4, 4, 6, 4, 3, 6, 7, 4, 6, 4, 8, 6, 7, 8, 5], [4, 4]), &
@@ -961,12 +961,12 @@ CONTAINS
          , 0, 0, 0, 0, 0, 0, 0, 0], [4, 4, 20])
 
       INTEGER                                            :: k, k1, k2, mu
-      REAL(kind=dp)                                      :: cp, ct, dJ, dJc, dJcc, dJss, dxx, dyy, &
+      REAL(KIND=dp)                                      :: cp, ct, dJ, dJc, dJcc, dJss, dxx, dyy, &
                                                             f, fac1, fac2, J, Jc, Jcc, Jss, rr, &
                                                             sp, st, w, w1, w2, xx, yy, za, zb
-      REAL(kind=dp), DIMENSION(3)                        :: dcp, dct, dsp, dst, v
-      REAL(kind=dp), DIMENSION(3, 3)                     :: Arot
-      REAL(kind=dp), DIMENSION(3, 3, 3)                  :: dArot
+      REAL(KIND=dp), DIMENSION(3)                        :: dcp, dct, dsp, dst, v
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: Arot
+      REAL(KIND=dp), DIMENSION(3, 3, 3)                  :: dArot
 
       dS(:, :, :) = 0.0_dp
 
@@ -1228,9 +1228,9 @@ CONTAINS
    FUNCTION AA(n, x)
 
       INTEGER                                            :: n
-      REAL(kind=dp)                                      :: x, AA
+      REAL(KIND=dp)                                      :: x, AA
 
-      REAL(kind=dp)                                      :: p
+      REAL(KIND=dp)                                      :: p
 
       IF (n == 0) THEN
          p = 1.0_dp
@@ -1337,7 +1337,7 @@ CONTAINS
    FUNCTION BB(n, y)
 
       INTEGER                                            :: n
-      REAL(kind=dp)                                      :: y, BB
+      REAL(KIND=dp)                                      :: y, BB
 
       IF (ABS(y) > 1.0e-20_dp) THEN
          BB = REAL((-1)**(n + 1), dp)*AA(n, -y) - AA(n, y)

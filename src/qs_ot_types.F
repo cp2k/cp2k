@@ -301,7 +301,7 @@ MODULE qs_ot_types
       REAL(KIND=dp), POINTER, DIMENSION(:, :) :: ener_h_x => NULL()
    END TYPE qs_ot_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot_types'
 
 CONTAINS
 
@@ -1365,8 +1365,8 @@ CONTAINS
 !> \param name DBCSR matrix name
 ! **************************************************************************************************
       SUBROUTINE allocate_complex_copy(matrix, template, name)
-      TYPE(dbcsr_type), POINTER                          :: matrix, template
-      CHARACTER(LEN=*), INTENT(IN)                       :: name
+         TYPE(dbcsr_type), POINTER                          :: matrix, template
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
 
          CALL dbcsr_init_p(matrix)
          CALL dbcsr_copy(matrix, template, name=name)
@@ -1623,7 +1623,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: output_unit
       LOGICAL, INTENT(IN), OPTIONAL                      :: complex_kpoints, eigensolver
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ot_readwrite_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_readwrite_input'
 
       INTEGER                                            :: handle, ls_method, ot_algorithm, &
                                                             ot_method, ot_ortho_irac

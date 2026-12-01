@@ -42,7 +42,7 @@ MODULE qs_gspace_mixing
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_gspace_mixing'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_gspace_mixing'
 
    PUBLIC :: gspace_mixing
 
@@ -73,7 +73,7 @@ CONTAINS
       INTEGER                                            :: iter_count
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: auxiliary(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'gspace_mixing'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'gspace_mixing'
 
       COMPLEX(KIND=dp)                                   :: tmp
       INTEGER                                            :: handle, iatom, ig, ispin, natom, ng, &
@@ -333,7 +333,7 @@ CONTAINS
       TYPE(mixing_storage_type), POINTER                 :: mixing_store
       TYPE(cp_1d_z_p_type), INTENT(IN)                   :: density(:)
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'gmix_potential_only'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'gmix_potential_only'
 
       COMPLEX(dp), DIMENSION(:), POINTER                 :: cc_new
       INTEGER                                            :: handle, iatom, ig, ispin, natom, ng, &
@@ -431,7 +431,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       REAL(KIND=dp), INTENT(IN)                          :: vol
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pulay_mixing'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pulay_mixing'
 
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:)             :: cc_mix
       INTEGER                                            :: handle, i, iatom, ib, ibb, ig, ispin, &
@@ -679,7 +679,7 @@ CONTAINS
       TYPE(cp_1d_z_p_type), INTENT(IN)                   :: density(:)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'broyden_mixing'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'broyden_mixing'
 
       COMPLEX(dp)                                        :: cc_mix
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:)             :: res_rho
@@ -953,7 +953,7 @@ CONTAINS
       TYPE(cp_1d_z_p_type), INTENT(IN)                   :: density(:)
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'modified_broyden_mixing'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'modified_broyden_mixing'
 
       COMPLEX(dp)                                        :: cc_mix
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:)             :: res_rho
@@ -1312,7 +1312,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: g2(:)
       INTEGER, INTENT(IN)                                :: ng_global
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'multisecant_mixing'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'multisecant_mixing'
       COMPLEX(KIND=dp), PARAMETER                        :: cmone = (-1.0_dp, 0.0_dp), &
                                                             cone = (1.0_dp, 0.0_dp), &
                                                             czero = (0.0_dp, 0.0_dp)

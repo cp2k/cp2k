@@ -49,7 +49,7 @@ MODULE input_cp2k_check
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_check'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_check'
 
    PUBLIC :: check_cp2k_input, xc_functionals_expand, remove_restart_info
 
@@ -71,7 +71,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN), OPTIONAL                      :: output_unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'check_cp2k_input'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_cp2k_input'
 
       INTEGER                                            :: force_eval_method, handle, iforce_eval, &
                                                             nforce_eval, run_type
@@ -257,7 +257,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input_file, force_env_sections
       INTEGER, INTENT(IN)                                :: iforce_eval
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_rtbse_linearized_input'
 
       INTEGER                                            :: cohsex, handle, kernel_ri, periodic, &
                                                             rtbse_ham, rtp_method, run_type, &
@@ -537,7 +537,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, INTENT(IN)                                :: output_unit
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'handle_ext_restart'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'handle_ext_restart'
 
       CHARACTER(default_path_length)                     :: r_file_path
       INTEGER                                            :: handle
@@ -1251,7 +1251,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: tag_section
       LOGICAL                                            :: do_restart
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'check_restart'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_restart'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: explicit1, explicit2
@@ -1277,7 +1277,7 @@ CONTAINS
    SUBROUTINE remove_restart_info(input_file)
       TYPE(section_vals_type), POINTER                   :: input_file
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'remove_restart_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'remove_restart_info'
 
       INTEGER                                            :: handle, iforce_eval, nforce_eval1
       LOGICAL                                            :: explicit1
@@ -1380,7 +1380,7 @@ CONTAINS
    SUBROUTINE handle_defaults_restart(r_section)
       TYPE(section_vals_type), POINTER                   :: r_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'handle_defaults_restart'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'handle_defaults_restart'
 
       INTEGER                                            :: handle, ik, nval
       LOGICAL                                            :: restart_default

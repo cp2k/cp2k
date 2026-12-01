@@ -63,7 +63,7 @@ MODULE hirshfeld_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hirshfeld_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hirshfeld_methods'
 
    PUBLIC :: create_shape_function, comp_hirshfeld_charges, &
              comp_hirshfeld_i_charges, write_hirshfeld_charges, &
@@ -83,13 +83,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE write_hirshfeld_charges(charges, hirshfeld_env, particle_set, &
                                       qs_kind_set, unit_nr)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: charges
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: charges
       TYPE(hirshfeld_type), POINTER                      :: hirshfeld_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=2)                                   :: element_symbol
+      CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: iatom, ikind, natom, nspin
       REAL(KIND=dp)                                      :: refc, tc1, zeff
 
@@ -133,7 +133,7 @@ CONTAINS
 !> \param qs_env the environment
 ! **************************************************************************************************
    SUBROUTINE save_hirshfeld_charges(charges, particle_set, qs_kind_set, qs_env)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: charges
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: charges
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_environment_type), POINTER                 :: qs_env
@@ -184,7 +184,7 @@ CONTAINS
 
       INTEGER, PARAMETER                                 :: ngto = 8
 
-      CHARACTER(len=2)                                   :: esym
+      CHARACTER(LEN=2)                                   :: esym
       INTEGER                                            :: ikind, nkind
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: al, rco, zeff
@@ -271,7 +271,7 @@ CONTAINS
    SUBROUTINE comp_hirshfeld_charges(qs_env, hirshfeld_env, charges)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hirshfeld_type), POINTER                      :: hirshfeld_env
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: charges
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: charges
 
       INTEGER                                            :: is
       LOGICAL                                            :: rho_r_valid
@@ -355,13 +355,13 @@ CONTAINS
    SUBROUTINE comp_hirshfeld_i_charges(qs_env, hirshfeld_env, charges, ounit)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hirshfeld_type), POINTER                      :: hirshfeld_env
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: charges
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: charges
       INTEGER, INTENT(IN)                                :: ounit
 
       INTEGER, PARAMETER                                 :: maxloop = 100
       REAL(KIND=dp), PARAMETER                           :: maxres = 1.0e-2_dp
 
-      CHARACTER(len=3)                                   :: yesno
+      CHARACTER(LEN=3)                                   :: yesno
       INTEGER                                            :: iat, iloop, is, natom
       LOGICAL                                            :: rho_r_valid
       REAL(KIND=dp)                                      :: res, tnfun
@@ -433,7 +433,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hirshfeld_type), POINTER                      :: hirshfeld_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_hirshfeld_normalization'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_hirshfeld_normalization'
 
       INTEGER                                            :: atom_a, handle, iatom, iex, ikind, &
                                                             ithread, j, natom, npme, nthread, &
@@ -543,11 +543,11 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(hirshfeld_type), POINTER                      :: hirshfeld_env
       TYPE(pw_r3d_rs_type)                               :: rfun
-      REAL(KIND=dp), DIMENSION(:), INTENT(inout)         :: fval
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout), &
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: fval
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
          OPTIONAL                                        :: fderiv
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'hirshfeld_integration'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hirshfeld_integration'
 
       INTEGER                                            :: atom_a, handle, iatom, iex, ikind, &
                                                             ithread, j, natom, npme, nthread, &

@@ -91,7 +91,7 @@ MODULE mc_ensembles
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_ensembles'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_ensembles'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
    PUBLIC :: mc_run_ensemble, mc_compute_virial
@@ -120,7 +120,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nboxes
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mc_run_ensemble'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mc_run_ensemble'
 
       CHARACTER(default_string_length), ALLOCATABLE, &
          DIMENSION(:)                                    :: atom_names_box
@@ -128,18 +128,18 @@ CONTAINS
          DIMENSION(:, :), POINTER                        :: atom_names
       CHARACTER(LEN=20)                                  :: ensemble
       CHARACTER(LEN=40)                                  :: cbox, cstep, move_type, move_type_avbmc
-      INTEGER, DIMENSION(:, :), POINTER                  :: nchains
-      INTEGER, DIMENSION(:), POINTER                     :: avbmc_atom, mol_type, nchains_box, &
-                                                            nunits, nunits_tot
-      INTEGER, DIMENSION(1:nboxes)                       :: box_flag, cl, data_unit, diff, istep, &
-                                                            move_unit, rm
-      INTEGER, DIMENSION(1:3, 1:2)                       :: discrete_array
+      CHARACTER(LEN=default_string_length)               :: unit_str
       INTEGER :: atom_number, box_number, cell_unit, com_crd, com_ene, com_mol, end_mol, handle, &
          ibox, idum, imol_type, imolecule, imove, iparticle, iprint, itype, iunit, iuptrans, &
          iupvolume, iw, jbox, jdum, molecule_type, molecule_type_swap, molecule_type_target, &
          nchain_total, nmol_types, nmoves, nnstep, nstart, nstep, source, start_atom, &
          start_atom_swap, start_atom_target, start_mol
-      CHARACTER(LEN=default_string_length)               :: unit_str
+      INTEGER, DIMENSION(1:3, 1:2)                       :: discrete_array
+      INTEGER, DIMENSION(:), POINTER                     :: avbmc_atom, mol_type, nchains_box, &
+                                                            nunits, nunits_tot
+      INTEGER, DIMENSION(:, :), POINTER                  :: nchains
+      INTEGER, DIMENSION(1:nboxes)                       :: box_flag, cl, data_unit, diff, istep, &
+                                                            move_unit, rm
       CHARACTER(LEN=40), DIMENSION(1:nboxes)             :: cell_file, coords_file, data_file, &
                                                             displacement_file, energy_file, &
                                                             molecules_file, moves_file

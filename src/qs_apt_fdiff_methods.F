@@ -42,7 +42,7 @@ MODULE qs_apt_fdiff_methods
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_apt_fdiff_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_apt_fdiff_methods'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
    PUBLIC :: apt_fdiff
 
@@ -57,7 +57,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fdiff_2pnt(apt_fdiff_points, ap_tensor, natoms)
       TYPE(apt_fdiff_points_type)                        :: apt_fdiff_points
-      REAL(kind=dp), DIMENSION(:, :, :)                  :: ap_tensor
+      REAL(KIND=dp), DIMENSION(:, :, :)                  :: ap_tensor
       INTEGER, INTENT(IN)                                :: natoms
 
       INTEGER                                            :: i, j, n
@@ -107,8 +107,8 @@ CONTAINS
 
       INTEGER                                            :: apt_log, fd_method, handle, i, j, &
                                                             log_unit, n, natoms, output_fdiff_scf
-      REAL(kind=dp)                                      :: born_sum
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: ap_tensor
+      REAL(KIND=dp)                                      :: born_sum
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: ap_tensor
       TYPE(apt_fdiff_points_type)                        :: apt_fdiff_points
       TYPE(cp_logger_type), POINTER                      :: logger, logger_apt
       TYPE(cp_subsys_type), POINTER                      :: cp_subsys

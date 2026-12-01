@@ -29,7 +29,7 @@ MODULE velocity_verlet_control
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'velocity_verlet_control'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'velocity_verlet_control'
    PUBLIC :: velocity_verlet
 
 CONTAINS

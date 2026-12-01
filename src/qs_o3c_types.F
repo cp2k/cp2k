@@ -24,7 +24,7 @@ MODULE qs_o3c_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_o3c_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_o3c_types'
 
 ! **************************************************************************************************
 ! O3C Integrals

@@ -45,7 +45,7 @@ MODULE mp2_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_types'
 
    PUBLIC :: mp2_type, ri_g0w0_type, &
              integ_mat_buffer_type, &

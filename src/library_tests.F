@@ -108,7 +108,7 @@ MODULE library_tests
    INTEGER                  :: runtest(100)
    REAL(KIND=dp)           :: max_memory
    REAL(KIND=dp), PARAMETER :: threshold = 1.0E-8_dp
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'library_tests'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'library_tests'
 
 CONTAINS
 
@@ -559,10 +559,10 @@ CONTAINS
       INTEGER, PARAMETER :: backends(2) = [FFT_LIBRARY_BACKEND_FFTW, FFT_LIBRARY_BACKEND_GPU], &
          ndate(3) = [12, 48, 96]
 
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: ca, cb, cc
+      COMPLEX(KIND=dp), DIMENSION(4, 4, 4)               :: zz
       INTEGER                                            :: iall, it, j, len, n(3), ntim, radix_in, &
                                                             radix_out, siz, status
-      COMPLEX(KIND=dp), DIMENSION(4, 4, 4)               :: zz
-      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: ca, cb, cc
       CHARACTER(LEN=7)                                   :: method
       REAL(KIND=dp)                                      :: flops, perf, scale, t, tdiff, tend, &
                                                             tstart
@@ -1368,7 +1368,7 @@ CONTAINS
             WRITE (iw, '(T2,A,T50,F12.6)') "average cp_fm_gemm timing: ", (t2 - t1)/N_loop
             IF (t2 > t1) THEN
                WRITE (iw, '(T2,A,T50,F12.6)') "cp_fm_gemm Gflops per MPI task: ", &
-                  2*REAL(m, kind=dp)*REAL(n, kind=dp)*REAL(k, kind=dp)*N_loop/MAX(0.001_dp, t2 - t1)/1.0E9_dp/para_env%num_pe
+                  2*REAL(m, KIND=dp)*REAL(n, KIND=dp)*REAL(k, KIND=dp)*N_loop/MAX(0.001_dp, t2 - t1)/1.0E9_dp/para_env%num_pe
             END IF
          END IF
 

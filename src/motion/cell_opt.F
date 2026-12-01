@@ -35,7 +35,7 @@ MODULE cell_opt
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cell_opt'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cell_opt'
 
    PUBLIC :: cp_cell_opt
 
@@ -51,7 +51,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cell_opt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cell_opt'
 
       INTEGER                                            :: handle, step_start_val
       REAL(KIND=dp), DIMENSION(:), POINTER               :: x0

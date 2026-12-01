@@ -49,7 +49,7 @@ MODULE ec_env_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ec_env_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ec_env_types'
 
    PUBLIC :: energy_correction_type, ec_env_release
    PUBLIC :: ec_env_matrix_release, ec_env_potential_release
@@ -61,7 +61,7 @@ MODULE ec_env_types
 !> \author JGH
 ! *****************************************************************************
    TYPE energy_correction_type
-      CHARACTER(len=20)                                :: ec_name = ""
+      CHARACTER(LEN=20)                                :: ec_name = ""
       INTEGER                                          :: energy_functional = 0
       INTEGER                                          :: ks_solver = 0
       INTEGER                                          :: factorization = 0
@@ -82,7 +82,7 @@ MODULE ec_env_types
       REAL(KIND=dp)                                    :: orbrot_index = 0.0_dp
       REAL(KIND=dp)                                    :: phase_index = 0.0_dp
       ! basis set
-      CHARACTER(len=20)                                :: basis = ""
+      CHARACTER(LEN=20)                                :: basis = ""
       LOGICAL                                          :: mao = .FALSE.
       ! Skip EC calculation if ground-state didnt converge
       LOGICAL                                          :: do_skip = .FALSE., skip_ec = .FALSE.
@@ -158,11 +158,11 @@ MODULE ec_env_types
       TYPE(section_vals_type), POINTER                 :: xc_section_primary => Null(), &
                                                           xc_section_aux => Null()
       ! External
-      CHARACTER(len=40)                                :: exresp_fn = ""
-      CHARACTER(len=40)                                :: exresperr_fn = ""
-      CHARACTER(len=40)                                :: exresult_fn = ""
+      CHARACTER(LEN=40)                                :: exresp_fn = ""
+      CHARACTER(LEN=40)                                :: exresperr_fn = ""
+      CHARACTER(LEN=40)                                :: exresult_fn = ""
       LOGICAL                                          :: do_error = .FALSE.
-      CHARACTER(len=1)                                 :: error_method = "E"
+      CHARACTER(LEN=1)                                 :: error_method = "E"
       REAL(KIND=dp)                                    :: error_cutoff = 0.0_dp
       INTEGER                                          :: error_subspace = 0
       REAL(KIND=dp), DIMENSION(3, 3)                   :: rpv = 0.0_dp

@@ -21,11 +21,12 @@ CONTAINS
       USE kinds, ONLY: dp
       USE spectral_localizer, ONLY: localizer_evaluate, localizer_periodic_evaluate
       IMPLICIT NONE
-      COMPLEX(dp) :: h0(2, 2), s0(2, 2), r0(2, 2, 2), zero(2, 2, 2)
+      COMPLEX(dp)                                        :: h0(2, 2), s0(2, 2), r0(2, 2, 2), &
+                                                            zero(2, 2, 2)
       COMPLEX(dp), ALLOCATABLE :: h(:, :), s(:, :), r(:, :, :), hs(:, :), ss(:, :), &
                                   rs(:, :, :), cosine(:, :, :), sine(:, :, :)
-      INTEGER :: i, j, n, index, status
-      REAL(dp) :: gap, ratio, reference, two_pi
+      INTEGER                                            :: i, j, n, index, status
+      REAL(dp)                                           :: gap, ratio, reference, two_pi
 
       ! Spin-degenerate atomic pencil: generalized gap sqrt((2-E)**2+kappa**2*|r-point|**2).
       s0 = 0.0_dp
@@ -116,13 +117,13 @@ CONTAINS
 !> \param r Centered Cartesian positions
 ! **************************************************************************************************
       SUBROUTINE qwz_model(length, mass, torus, h, s, r)
-      INTEGER, INTENT(IN)                                :: length
-      REAL(dp), INTENT(IN)                               :: mass
-      LOGICAL, INTENT(IN)                                :: torus
-      COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: h(:, :), s(:, :), r(:, :, :)
+         INTEGER, INTENT(IN)                                :: length
+         REAL(dp), INTENT(IN)                               :: mass
+         LOGICAL, INTENT(IN)                                :: torus
+         COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: h(:, :), s(:, :), r(:, :, :)
 
-      COMPLEX(dp)                                        :: tx(2, 2), ty(2, 2)
-      INTEGER                                            :: i, j, n, orbital, x, y
+         COMPLEX(dp)                                        :: tx(2, 2), ty(2, 2)
+         INTEGER                                            :: i, j, n, orbital, x, y
 
          n = 2*length**2
          ALLOCATE (h(n, n), s(n, n), r(n, n, 2))
@@ -250,16 +251,16 @@ CONTAINS
 !> \note Wilkinson's matrix has exponential LU pivot growth despite a large singular gap.
 ! **************************************************************************************************
       SUBROUTINE determinant_controls()
-      INTEGER, PARAMETER                                 :: m = 64, quarter = m/4
+         INTEGER, PARAMETER                                 :: m = 64, quarter = m/4
 
-      COMPLEX(dp)                                        :: block(m, m), metric(m/2, m/2), &
-                                                            unused(1, 1), workspace(5*m)
-      INTEGER                                            :: col, col_sign, info, orientation, &
-                                                            paired_col, paired_row, RESULT, row, &
-                                                            row_sign
-      REAL(dp)                                           :: matrix(m, m), measured_gap, &
-                                                            metric_condition, real_work(5*m), &
-                                                            svd_gap, values(m)
+         COMPLEX(dp)                                        :: block(m, m), metric(m/2, m/2), &
+                                                               unused(1, 1), workspace(5*m)
+         INTEGER                                            :: col, col_sign, info, orientation, &
+                                                               paired_col, paired_row, RESULT, &
+                                                               row, row_sign
+         REAL(dp)                                           :: matrix(m, m), measured_gap, &
+                                                               metric_condition, real_work(5*m), &
+                                                               svd_gap, values(m)
 
          metric = 0.0_dp
          DO row = 1, m/2
@@ -312,8 +313,8 @@ CONTAINS
 !> \param energy Query energy
 ! **************************************************************************************************
       SUBROUTINE evaluate(hh, ss, rr, point, energy)
-      COMPLEX(dp), INTENT(IN)                            :: hh(:, :), ss(:, :), rr(:, :, :)
-      REAL(dp), INTENT(IN)                               :: point(3), energy
+         COMPLEX(dp), INTENT(IN)                            :: hh(:, :), ss(:, :), rr(:, :, :)
+         REAL(dp), INTENT(IN)                               :: point(3), energy
 
          CALL localizer_3d_evaluate(hh, ss, rr, point, energy, 0.5_dp, 1.e-10_dp, 1.e-10_dp, 1.e-10_dp, &
                                     index, gap, ratio, status)
@@ -323,10 +324,11 @@ CONTAINS
 !> \param m Onsite mass; periodic Bloch mass is m+cos(kx)+cos(ky)+cos(kz)
 ! **************************************************************************************************
       SUBROUTINE dirac_model(m)
-      REAL(dp), INTENT(IN)                               :: m
+         REAL(dp), INTENT(IN)                               :: m
 
-      INTEGER                                            :: col, direction, neighbor, orbital, &
-                                                            other, pos(3), row, site, spin, x, y, z
+         INTEGER                                            :: col, direction, neighbor, orbital, &
+                                                               other, pos(3), row, site, spin, x, &
+                                                               y, z
 
          h = 0.0_dp
          s = 0.0_dp
@@ -512,10 +514,10 @@ CONTAINS
 !> \param matrix New complex DBCSR operator
 ! **************************************************************************************************
       SUBROUTINE make_operator(dense, matrix)
-      COMPLEX(dp), INTENT(IN)                            :: dense(:, :)
-      TYPE(localizer_matrix_type), INTENT(OUT)           :: matrix
+         COMPLEX(dp), INTENT(IN)                            :: dense(:, :)
+         TYPE(localizer_matrix_type), INTENT(OUT)           :: matrix
 
-      INTEGER                                            :: col, first, last, left, right, row
+         INTEGER                                            :: col, first, last, left, right, row
 
          CALL dbcsr_create(matrix%real_part, 'FLATTEN REAL', distribution, dbcsr_type_no_symmetry, sizes, sizes)
          CALL dbcsr_create(matrix%imaginary_part, template=matrix%real_part)

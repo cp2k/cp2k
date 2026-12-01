@@ -37,7 +37,7 @@ MODULE dbt_tas_io
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_io'
 
    PUBLIC :: &
       dbt_tas_write_dist, &
@@ -60,13 +60,11 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN), OPTIONAL                      :: full_info
 
+      CHARACTER(default_string_length)                   :: name
+      CLASS(dbt_tas_distribution), ALLOCATABLE           :: proc_col_dist, proc_row_dist
+      CLASS(dbt_tas_rowcol_data), ALLOCATABLE            :: col_blk_size, row_blk_size
       INTEGER                                            :: unit_nr_prv
-      INTEGER(KIND=int_8)                                :: nblkcols_total, nblkrows_total
-
-      CLASS(dbt_tas_distribution), ALLOCATABLE :: proc_row_dist, proc_col_dist
-      CLASS(dbt_tas_rowcol_data), ALLOCATABLE  :: row_blk_size, col_blk_size
-      INTEGER(KIND=int_8)                      :: iblk
-      CHARACTER(default_string_length)         :: name
+      INTEGER(KIND=int_8)                                :: iblk, nblkcols_total, nblkrows_total
 
       unit_nr_prv = prep_output_unit(unit_nr)
       IF (unit_nr_prv == 0) RETURN
@@ -213,9 +211,9 @@ CONTAINS
    SUBROUTINE dbt_tas_write_split_info(info, unit_nr, name)
       TYPE(dbt_tas_split_info), INTENT(IN)               :: info
       INTEGER, INTENT(IN)                                :: unit_nr
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
 
-      CHARACTER(len=:), ALLOCATABLE                      :: name_prv
+      CHARACTER(LEN=:), ALLOCATABLE                      :: name_prv
       INTEGER                                            :: igroup, mynode, nsplit, split_rowcol, &
                                                             unit_nr_prv
       INTEGER, DIMENSION(2)                              :: dims, groupdims, pgrid_offset

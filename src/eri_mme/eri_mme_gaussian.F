@@ -24,7 +24,7 @@ MODULE eri_mme_gaussian
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_gaussian'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_gaussian'
 
    INTEGER, PARAMETER, PUBLIC :: eri_mme_coulomb = 1, &
                                  eri_mme_yukawa = 2, &

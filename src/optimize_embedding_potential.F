@@ -101,7 +101,7 @@ MODULE optimize_embedding_potential
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optimize_embedding_potential'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optimize_embedding_potential'
 
    PUBLIC :: prepare_embed_opt, init_embed_pot, release_opt_embed, calculate_embed_pot_grad, &
              opt_embed_step, print_rho_diff, step_control, max_dens_diff, print_emb_opt_info, &
@@ -2849,7 +2849,7 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: lb, ub
       REAL(KIND=dp)                                      :: density_smooth_cut_range, my_rho, &
                                                             rho_cutoff
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: rhoa, rhob
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rhoa, rhob
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool

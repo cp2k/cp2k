@@ -85,7 +85,7 @@ MODULE xas_tdp_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_utils'
 
    PUBLIC :: setup_xas_tdp_prob, solve_xas_tdp_prob, include_rcs_soc, &
              include_os_soc, rcs_amew_soc_elements
@@ -172,7 +172,7 @@ CONTAINS
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'setup_xas_tdp_prob'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_xas_tdp_prob'
 
       INTEGER                                            :: handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: submat_blk_size
@@ -463,7 +463,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: ex_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'solve_xas_tdp_prob'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_xas_tdp_prob'
 
       INTEGER                                            :: first_ex, handle, i, imo, ispin, nao, &
                                                             ndo_mo, nelectron, nevals, nocc, nrow, &
@@ -747,7 +747,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xas_ot_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xas_ot_solver'
 
       INTEGER                                            :: handle, max_iter, ndo_mo, nelec_spin(2), &
                                                             nocc, nrow, output_unit
@@ -839,7 +839,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'prep_for_ot'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'prep_for_ot'
 
       INTEGER :: handle, i, iblk, ido_mo, ispin, jblk, maxel, minel, nao, natom, ndo_mo, &
          nelec_spin(2), nhomo(2), nlumo(2), nspins, start_block, start_col, start_row
@@ -1088,7 +1088,7 @@ CONTAINS
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_sf
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_q_projector'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_q_projector'
 
       INTEGER                                            :: handle, iblk, imo, ispin, jblk, &
                                                             nblk_row, ndo_mo, nspins
@@ -1176,7 +1176,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_sf
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_gs_contribution'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_gs_contribution'
 
       INTEGER                                            :: handle, iblk, imo, ispin, jblk, &
                                                             nblk_row, ndo_mo, nspins
@@ -1307,7 +1307,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: do_os
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_inv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_metric'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_metric'
 
       INTEGER                                            :: handle, i, iblk, jblk, nao, nblk_row, &
                                                             ndo_mo, nspins
@@ -1442,7 +1442,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: eps_filter
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_aux_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_aux_matrix'
 
       INTEGER                                            :: handle, ndep
       REAL(dp)                                           :: evals(2)
@@ -1507,7 +1507,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'include_os_soc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'include_os_soc'
 
       INTEGER                                            :: group, handle, homo, iex, isc, isf, nao, &
                                                             ndo_mo, ndo_so, nex, npcols, nprows, &
@@ -1944,7 +1944,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'include_rcs_soc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'include_rcs_soc'
 
       INTEGER                                            :: group, handle, iex, isg, itp, nao, &
                                                             ndo_mo, nex, npcols, nprows, nsg, &
@@ -2959,7 +2959,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: gs_coeffs
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_soc_dipole_fosc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_soc_dipole_fosc'
 
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: transdip
       INTEGER                                            :: handle, i, nosc, ntot
@@ -3074,7 +3074,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: gs_coeffs
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_soc_quadrupole_fosc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_soc_quadrupole_fosc'
 
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:)             :: trace
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: transquad

@@ -63,7 +63,7 @@ MODULE hfx_pw_methods
    ! *** Public subroutines ***
    PUBLIC :: pw_hfx
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_pw_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_pw_methods'
 
 CONTAINS
 

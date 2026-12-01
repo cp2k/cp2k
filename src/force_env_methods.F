@@ -187,7 +187,7 @@ MODULE force_env_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'force_env_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'force_env_methods'
 
    PUBLIC :: force_env_create, &
              force_env_calc_energy_force, &
@@ -220,7 +220,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL :: calc_force, consistent_energies, skip_external_control, &
          eval_energy_forces, require_consistent_energy_force, linres, calc_stress_tensor
 
-      REAL(kind=dp), PARAMETER                           :: ateps = 1.0E-6_dp
+      REAL(KIND=dp), PARAMETER                           :: ateps = 1.0E-6_dp
 
       CHARACTER(LEN=default_string_length)               :: unit_string
       INTEGER                                            :: ikind, nat, ndigits, nfixed_atoms, &
@@ -721,7 +721,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: dx
 
-      REAL(kind=dp), PARAMETER                           :: default_dx = 0.001_dp
+      REAL(KIND=dp), PARAMETER                           :: default_dx = 0.001_dp
 
       CHARACTER(LEN=default_string_length)               :: unit_string
       INTEGER                                            :: i, ip, iq, j, k, method_id, natom, &

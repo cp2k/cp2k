@@ -26,7 +26,7 @@ MODULE ls_matrix_exp
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ls_matrix_exp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ls_matrix_exp'
 
    PUBLIC :: taylor_only_imaginary_dbcsr, &
              taylor_full_complex_dbcsr, &
@@ -69,7 +69,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(INOUT)                    :: C_re, C_im
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: filter_eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_complex_dbcsr_gemm_3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_complex_dbcsr_gemm_3'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       CHARACTER(LEN=1)                                   :: transa2, transb2
@@ -162,10 +162,10 @@ CONTAINS
 
       TYPE(dbcsr_p_type), DIMENSION(2)                   :: exp_H
       TYPE(dbcsr_type), POINTER                          :: im_matrix
-      INTEGER, INTENT(in)                                :: nsquare, ntaylor
-      REAL(KIND=dp), INTENT(in)                          :: filter_eps
+      INTEGER, INTENT(IN)                                :: nsquare, ntaylor
+      REAL(KIND=dp), INTENT(IN)                          :: filter_eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'taylor_only_imaginary_dbcsr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'taylor_only_imaginary_dbcsr'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, nloop
@@ -256,10 +256,10 @@ CONTAINS
    SUBROUTINE taylor_full_complex_dbcsr(exp_H, re_part, im_part, nsquare, ntaylor, filter_eps)
       TYPE(dbcsr_p_type), DIMENSION(2)                   :: exp_H
       TYPE(dbcsr_type), POINTER                          :: re_part, im_part
-      INTEGER, INTENT(in)                                :: nsquare, ntaylor
-      REAL(KIND=dp), INTENT(in)                          :: filter_eps
+      INTEGER, INTENT(IN)                                :: nsquare, ntaylor
+      REAL(KIND=dp), INTENT(IN)                          :: filter_eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'taylor_full_complex_dbcsr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'taylor_full_complex_dbcsr'
 
       INTEGER                                            :: handle, i
       REAL(KIND=dp)                                      :: square_fac
@@ -349,9 +349,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE bch_expansion_imaginary_propagator(propagator, density_re, density_im, filter_eps, filter_eps_small, eps_exp)
       TYPE(dbcsr_type), POINTER                          :: propagator, density_re, density_im
-      REAL(KIND=dp), INTENT(in)                          :: filter_eps, filter_eps_small, eps_exp
+      REAL(KIND=dp), INTENT(IN)                          :: filter_eps, filter_eps_small, eps_exp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'bch_expansion_imaginary_propagator'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bch_expansion_imaginary_propagator'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, unit_nr
@@ -438,9 +438,9 @@ CONTAINS
                                                filter_eps, filter_eps_small, eps_exp)
       TYPE(dbcsr_type), POINTER                          :: propagator_re, propagator_im, &
                                                             density_re, density_im
-      REAL(KIND=dp), INTENT(in)                          :: filter_eps, filter_eps_small, eps_exp
+      REAL(KIND=dp), INTENT(IN)                          :: filter_eps, filter_eps_small, eps_exp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'bch_expansion_complex_propagator'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'bch_expansion_complex_propagator'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, unit_nr

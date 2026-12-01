@@ -42,7 +42,7 @@ MODULE qs_dispersion_d2
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_d2'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_d2'
 
    PUBLIC :: calculate_dispersion_d2_pairpot, dftd2_param
 
@@ -216,9 +216,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dftd2_param(z, c6, r, found)
 
-      INTEGER, INTENT(in)                                :: z
-      REAL(KIND=dp), INTENT(inout)                       :: c6, r
-      LOGICAL, INTENT(inout)                             :: found
+      INTEGER, INTENT(IN)                                :: z
+      REAL(KIND=dp), INTENT(INOUT)                       :: c6, r
+      LOGICAL, INTENT(INOUT)                             :: found
 
       REAL(KIND=dp), DIMENSION(54), PARAMETER :: c6val = [0.14_dp, 0.08_dp, 1.61_dp, 1.61_dp, &
          3.13_dp, 1.75_dp, 1.23_dp, 0.70_dp, 0.75_dp, 0.63_dp, 5.71_dp, 5.71_dp, 10.79_dp, 9.23_dp,&

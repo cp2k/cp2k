@@ -77,7 +77,7 @@ MODULE rpa_exchange
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_exchange'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_exchange'
 
    PUBLIC :: rpa_exchange_work_type, rpa_exchange_needed_mem
 
@@ -179,18 +179,19 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rpa_exchange_work_create(exchange_work, qs_env, para_env_sub, mat_munu, dimen_RI, &
                                        fm_mat_S, fm_mat_Q, fm_mat_Q_gemm, homo, virtual)
-      CLASS(rpa_exchange_work_type), INTENT(INOUT) :: exchange_work
-      TYPE(qs_environment_type), POINTER :: qs_env
-      TYPE(mp_para_env_type), POINTER, INTENT(IN) :: para_env_sub
-      TYPE(dbcsr_p_type), INTENT(IN) :: mat_munu
-      INTEGER, INTENT(IN) :: dimen_RI
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN) :: fm_mat_S
-      TYPE(cp_fm_type), INTENT(IN) :: fm_mat_Q, fm_mat_Q_gemm
-      INTEGER, DIMENSION(SIZE(fm_mat_S)), INTENT(IN) :: homo, virtual
+      CLASS(rpa_exchange_work_type), INTENT(INOUT)       :: exchange_work
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env_sub
+      TYPE(dbcsr_p_type), INTENT(IN)                     :: mat_munu
+      INTEGER, INTENT(IN)                                :: dimen_RI
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_mat_S
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_mat_Q, fm_mat_Q_gemm
+      INTEGER, DIMENSION(SIZE(fm_mat_S)), INTENT(IN)     :: homo, virtual
 
-      INTEGER :: nspins, aux_global, aux_local, my_process_row, proc, ispin
-      INTEGER, DIMENSION(:), POINTER :: row_indices, aux_distribution_fm
-      TYPE(cp_blacs_env_type), POINTER :: context
+      INTEGER                                            :: aux_global, aux_local, ispin, &
+                                                            my_process_row, nspins, proc
+      INTEGER, DIMENSION(:), POINTER                     :: aux_distribution_fm, row_indices
+      TYPE(cp_blacs_env_type), POINTER                   :: context
 
       exchange_work%exchange_correction = qs_env%mp2_env%ri_rpa%exchange_correction
 
@@ -258,16 +259,16 @@ CONTAINS
 !> \author Vladimir Rybkin
 ! **************************************************************************************************
    SUBROUTINE hfx_create_subgroup(exchange_env, qs_env, mat_munu, para_env_sub, fm_mat_S)
-      CLASS(rpa_exchange_env_type), INTENT(INOUT) :: exchange_env
-      TYPE(dbcsr_type), INTENT(IN) :: mat_munu
-      TYPE(qs_environment_type), POINTER   :: qs_env
-      TYPE(mp_para_env_type), POINTER, INTENT(IN)            :: para_env_sub
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN) :: fm_mat_S
+      CLASS(rpa_exchange_env_type), INTENT(INOUT)        :: exchange_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dbcsr_type), INTENT(IN)                       :: mat_munu
+      TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env_sub
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_mat_S
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_create_subgroup'
 
-      INTEGER                                            :: handle, nelectron_total, ispin, &
-                                                            number_of_aos, nspins, dimen_RI, dimen_ia
+      INTEGER                                            :: dimen_ia, dimen_RI, handle, ispin, &
+                                                            nelectron_total, nspins, number_of_aos
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: my_cell
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -357,7 +358,7 @@ CONTAINS
 !> \param exchange_work ...
 ! **************************************************************************************************
    SUBROUTINE rpa_exchange_work_release(exchange_work)
-      CLASS(rpa_exchange_work_type), INTENT(INOUT) :: exchange_work
+      CLASS(rpa_exchange_work_type), INTENT(INOUT)       :: exchange_work
 
       IF (ALLOCATED(exchange_work%homo)) DEALLOCATE (exchange_work%homo)
       IF (ALLOCATED(exchange_work%virtual)) DEALLOCATE (exchange_work%virtual)
@@ -377,9 +378,9 @@ CONTAINS
 !> \param exchange_env ...
 ! **************************************************************************************************
    SUBROUTINE hfx_release_subgroup(exchange_env)
-      CLASS(rpa_exchange_env_type), INTENT(INOUT) :: exchange_env
+      CLASS(rpa_exchange_env_type), INTENT(INOUT)        :: exchange_env
 
-      INTEGER :: ispin
+      INTEGER                                            :: ispin
 
       NULLIFY (exchange_env%para_env, exchange_env%hfx_sections)
 
@@ -425,18 +426,18 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rpa_exchange_work_compute(exchange_work, fm_mat_Q, eig, fm_mat_S, omega, &
                                         e_exchange_corr, mp2_env)
-      CLASS(rpa_exchange_work_type), INTENT(INOUT) :: exchange_work
+      CLASS(rpa_exchange_work_type), INTENT(INOUT)       :: exchange_work
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_mat_Q
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eig
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)         :: fm_mat_S
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: fm_mat_S
       REAL(KIND=dp), INTENT(IN)                          :: omega
       REAL(KIND=dp), INTENT(INOUT)                       :: e_exchange_corr
-      TYPE(mp2_type), INTENT(INOUT) :: mp2_env
+      TYPE(mp2_type), INTENT(INOUT)                      :: mp2_env
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_exchange_work_compute'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rpa_exchange_work_compute'
       REAL(KIND=dp), PARAMETER                           :: thresh = 0.0000001_dp
 
-      INTEGER :: handle, nspins, dimen_RI, iiB
+      INTEGER                                            :: dimen_RI, handle, iiB, nspins
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval
 
       IF (exchange_work%exchange_correction == rpa_exchange_none) RETURN
@@ -520,31 +521,33 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rpa_exchange_work_compute_fm(exchange_work, fm_mat_S, eig, omega, &
                                            e_exchange_corr, mp2_env)
-      CLASS(rpa_exchange_work_type), INTENT(INOUT) :: exchange_work
+      CLASS(rpa_exchange_work_type), INTENT(INOUT)       :: exchange_work
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: fm_mat_S
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eig
       REAL(KIND=dp), INTENT(IN)                          :: omega
       REAL(KIND=dp), INTENT(INOUT)                       :: e_exchange_corr
-      TYPE(mp2_type), INTENT(INOUT) :: mp2_env
+      TYPE(mp2_type), INTENT(INOUT)                      :: mp2_env
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rpa_exchange_work_compute_fm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rpa_exchange_work_compute_fm'
 
-      INTEGER :: handle, ispin, nspins, P, Q, L_size_Gamma, hom, virt, i, &
-                 send_proc, recv_proc, recv_size, max_aux_size, proc_shift, dimen_ia, &
-                 block_size, P_start, P_end, P_size, Q_start, Q_size, Q_end, handle2, my_aux_size, my_virt
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), TARGET :: mat_Gamma_3_3D
-      REAL(KIND=dp), POINTER, DIMENSION(:), CONTIGUOUS :: mat_Gamma_3_1D
-      REAL(KIND=dp), POINTER, DIMENSION(:, :), CONTIGUOUS :: mat_Gamma_3_2D
-      REAL(KIND=dp), ALLOCATABLE, TARGET, DIMENSION(:) :: recv_buffer_1D
-      REAL(KIND=dp), POINTER, DIMENSION(:, :), CONTIGUOUS :: recv_buffer_2D
-      REAL(KIND=dp), POINTER, DIMENSION(:, :, :), CONTIGUOUS :: recv_buffer_3D
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :) :: mat_B_iaP
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET :: product_matrix_1D
-      REAL(KIND=dp), POINTER, DIMENSION(:, :), CONTIGUOUS :: product_matrix_2D
-      REAL(KIND=dp), POINTER, DIMENSION(:, :, :, :), CONTIGUOUS :: product_matrix_4D
-      TYPE(cp_fm_type)        :: fm_mat_Gamma_3
-      TYPE(mp_para_env_type), POINTER :: para_env
+      INTEGER :: block_size, dimen_ia, handle, handle2, hom, i, ispin, L_size_Gamma, max_aux_size, &
+         my_aux_size, my_virt, nspins, P, P_end, P_size, P_start, proc_shift, Q, Q_end, Q_size, &
+         Q_start, recv_proc, recv_size, send_proc, virt
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: product_matrix_1D, recv_buffer_1D
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: mat_B_iaP
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
+         TARGET                                          :: mat_Gamma_3_3D
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:), POINTER   :: mat_Gamma_3_1D
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: mat_Gamma_3_2D, product_matrix_2D, &
+                                                            recv_buffer_2D
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+         POINTER                                         :: recv_buffer_3D
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :, :), &
+         POINTER                                         :: product_matrix_4D
+      TYPE(cp_fm_type)                                   :: fm_mat_Gamma_3
       TYPE(group_dist_d1_type)                           :: virt_dist
+      TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
 
@@ -684,20 +687,22 @@ CONTAINS
 !> \author Vladimir Rybkin, 08/2016
 ! **************************************************************************************************
    SUBROUTINE rpa_exchange_work_compute_hfx(exchange_work, fm_mat_S, eig, omega, e_exchange_corr)
-      CLASS(rpa_exchange_work_type), INTENT(INOUT) :: exchange_work
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT) :: fm_mat_S
+      CLASS(rpa_exchange_work_type), INTENT(INOUT)       :: exchange_work
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: fm_mat_S
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eig
       REAL(KIND=dp), INTENT(IN)                          :: omega
-      REAL(KIND=dp), INTENT(OUT) :: e_exchange_corr
+      REAL(KIND=dp), INTENT(OUT)                         :: e_exchange_corr
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'rpa_exchange_work_compute_hfx'
 
-      INTEGER                                            :: handle, ispin, my_aux_start, my_aux_end, &
-                                                            my_aux_size, nspins, L_counter, dimen_ia, hom, virt
+      INTEGER                                            :: dimen_ia, handle, hom, ispin, L_counter, &
+                                                            my_aux_end, my_aux_size, my_aux_start, &
+                                                            nspins, virt
       REAL(KIND=dp)                                      :: e_exchange_P
-      TYPE(dbcsr_matrix_p_set), DIMENSION(:), ALLOCATABLE          :: dbcsr_Gamma_3
-      TYPE(cp_fm_type) :: fm_mat_Gamma_3
-      TYPE(mp_para_env_type), POINTER :: para_env
+      TYPE(cp_fm_type)                                   :: fm_mat_Gamma_3
+      TYPE(dbcsr_matrix_p_set), ALLOCATABLE, &
+         DIMENSION(:)                                    :: dbcsr_Gamma_3
+      TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)
 
@@ -806,7 +811,7 @@ CONTAINS
 !> \param virt_dist ...
 ! **************************************************************************************************
    SUBROUTINE redistribute_into_subgroups(exchange_work, fm_mat, mat, ispin, virt_dist)
-      CLASS(rpa_exchange_work_type), INTENT(IN) :: exchange_work
+      CLASS(rpa_exchange_work_type), INTENT(IN)          :: exchange_work
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_mat
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
          INTENT(OUT)                                     :: mat
@@ -815,12 +820,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'redistribute_into_subgroups'
 
-      INTEGER :: aux_counter, aux_global, aux_local, aux_proc, avirt, dimen_RI, handle, handle2, &
-                 ia_global, ia_local, iocc, max_number_recv, max_number_send, my_aux_end, my_aux_size, &
-                 my_aux_start, my_process_column, my_process_row, my_virt_end, my_virt_size, &
-                 my_virt_start, proc, proc_shift, recv_proc, send_proc, virt_counter, virt_proc, group_size
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: data2send, recv_col_indices, &
-                                            recv_row_indices, send_aux_indices, send_virt_indices, virt2send
+      INTEGER :: aux_counter, aux_global, aux_local, aux_proc, avirt, dimen_RI, group_size, &
+         handle, handle2, ia_global, ia_local, iocc, max_number_recv, max_number_send, my_aux_end, &
+         my_aux_size, my_aux_start, my_process_column, my_process_row, my_virt_end, my_virt_size, &
+         my_virt_start, proc, proc_shift, recv_proc, send_proc, virt_counter, virt_proc
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: data2send, recv_col_indices, &
+                                                            recv_row_indices, send_aux_indices, &
+                                                            send_virt_indices, virt2send
       INTEGER, DIMENSION(2)                              :: recv_shape
       INTEGER, DIMENSION(:), POINTER                     :: aux_distribution_fm, col_indices, &
                                                             ia_distribution_fm, row_indices

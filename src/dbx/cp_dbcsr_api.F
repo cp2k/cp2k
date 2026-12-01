@@ -222,7 +222,7 @@ CONTAINS
    SUBROUTINE dbcsr_add(matrix_a, matrix_b, alpha_scalar, beta_scalar)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_a
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_b
-      REAL(kind=dp), INTENT(IN)                          :: alpha_scalar, beta_scalar
+      REAL(KIND=dp), INTENT(IN)                          :: alpha_scalar, beta_scalar
 
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_add_prv(matrix_a%dbcsr, matrix_b%dbcsr, alpha_scalar, beta_scalar)
@@ -301,7 +301,7 @@ CONTAINS
    SUBROUTINE dbcsr_create_new(matrix, name, dist, matrix_type, row_blk_size, col_blk_size, &
                                reuse_arrays, mutable_work)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      CHARACTER(len=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
       TYPE(dbcsr_distribution_type), INTENT(IN)          :: dist
       CHARACTER, INTENT(IN)                              :: matrix_type
       INTEGER, CONTIGUOUS, DIMENSION(:), INTENT(INOUT), &
@@ -337,7 +337,7 @@ CONTAINS
    SUBROUTINE dbcsr_create_template(matrix, name, template, dist, matrix_type, &
                                     row_blk_size, col_blk_size, reuse_arrays, mutable_work)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
       TYPE(dbcsr_type), INTENT(IN)                       :: template
       TYPE(dbcsr_distribution_type), INTENT(IN), &
          OPTIONAL                                        :: dist
@@ -548,7 +548,7 @@ CONTAINS
    SUBROUTINE dbcsr_get_block_p(matrix, row, col, block, found, row_size, col_size)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
       INTEGER, INTENT(IN)                                :: row, col
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       LOGICAL, INTENT(OUT)                               :: found
       INTEGER, INTENT(OUT), OPTIONAL                     :: row_size, col_size
 
@@ -573,7 +573,7 @@ CONTAINS
    SUBROUTINE dbcsr_get_readonly_block_p(matrix, row, col, block, found, row_size, col_size)
       TYPE(dbcsr_type), INTENT(IN), TARGET               :: matrix
       INTEGER, INTENT(IN)                                :: row, col
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       LOGICAL, INTENT(OUT)                               :: found
       INTEGER, INTENT(OUT), OPTIONAL                     :: row_size, col_size
 
@@ -650,7 +650,7 @@ CONTAINS
          proc_col_dist, row_blk_size, col_blk_size, row_blk_offset, col_blk_offset
       TYPE(dbcsr_distribution_type), INTENT(OUT), &
          OPTIONAL                                        :: distribution
-      CHARACTER(len=*), INTENT(OUT), OPTIONAL            :: name
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: name
       CHARACTER, INTENT(OUT), OPTIONAL                   :: matrix_type
       TYPE(mp_comm_type), INTENT(OUT), OPTIONAL          :: group
 
@@ -807,14 +807,14 @@ CONTAINS
                                         row_offset, col_offset, transposed)
       TYPE(dbcsr_iterator_type), INTENT(INOUT)           :: iterator
       INTEGER, INTENT(OUT), OPTIONAL                     :: row, column
-      REAL(kind=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: block
+      REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: block
       LOGICAL, OPTIONAL :: block_number_argument_has_been_removed
       INTEGER, INTENT(OUT), OPTIONAL                     :: row_size, col_size, row_offset, &
                                                             col_offset
       LOGICAL, INTENT(OUT), OPTIONAL                     :: transposed
 
       INTEGER                                            :: my_column, my_row
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: my_block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: my_block
 
       CPASSERT(.NOT. PRESENT(block_number_argument_has_been_removed))
 
@@ -931,14 +931,14 @@ CONTAINS
                              first_column, last_column, first_k, last_k, &
                              retain_sparsity, filter_eps, flop)
       CHARACTER(LEN=1), INTENT(IN)                       :: transa, transb
-      REAL(kind=dp), INTENT(IN)                          :: alpha
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_a, matrix_b
-      REAL(kind=dp), INTENT(IN)                          :: beta
+      REAL(KIND=dp), INTENT(IN)                          :: beta
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_c
       INTEGER, INTENT(IN), OPTIONAL                      :: first_row, last_row, first_column, &
                                                             last_column, first_k, last_k
       LOGICAL, INTENT(IN), OPTIONAL                      :: retain_sparsity
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: filter_eps
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: filter_eps
       INTEGER(int_8), INTENT(OUT), OPTIONAL              :: flop
 
       IF (USE_DBCSR_BACKEND) THEN
@@ -961,7 +961,7 @@ CONTAINS
    SUBROUTINE dbcsr_put_block(matrix, row, col, block, summation)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
       INTEGER, INTENT(IN)                                :: row, col
-      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: block
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: block
       LOGICAL, INTENT(IN), OPTIONAL                      :: summation
 
       IF (USE_DBCSR_BACKEND) THEN
@@ -1023,7 +1023,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_scale(matrix, alpha_scalar)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      REAL(kind=dp), INTENT(IN)                          :: alpha_scalar
+      REAL(KIND=dp), INTENT(IN)                          :: alpha_scalar
 
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_scale_prv(matrix%dbcsr, alpha_scalar)
@@ -1039,7 +1039,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_set(matrix, alpha)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      REAL(kind=dp), INTENT(IN)                          :: alpha
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
 
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_set_prv(matrix%dbcsr, alpha)
@@ -1057,7 +1057,7 @@ CONTAINS
 !> \param matrix ...
 ! **************************************************************************************************
    SUBROUTINE dbcsr_sum_replicated(matrix)
-      TYPE(dbcsr_type), INTENT(inout)                    :: matrix
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
 
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_sum_replicated_prv(matrix%dbcsr)
@@ -1143,7 +1143,7 @@ CONTAINS
    SUBROUTINE dbcsr_work_create(matrix, nblks_guess, sizedata_guess, n, work_mutable)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
       INTEGER, INTENT(IN), OPTIONAL                      :: nblks_guess, sizedata_guess, n
-      LOGICAL, INTENT(in), OPTIONAL                      :: work_mutable
+      LOGICAL, INTENT(IN), OPTIONAL                      :: work_mutable
 
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_work_create_prv(matrix%dbcsr, nblks_guess, sizedata_guess, n, work_mutable)
@@ -1160,7 +1160,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_dot_threadsafe(matrix_a, matrix_b, RESULT)
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_a, matrix_b
-      REAL(kind=dp), INTENT(INOUT)                       :: result
+      REAL(KIND=dp), INTENT(INOUT)                       :: result
 
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_dot_prv(matrix_a%dbcsr, matrix_b%dbcsr, RESULT)

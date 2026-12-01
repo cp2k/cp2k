@@ -47,7 +47,7 @@ MODULE mp2_direct_method
 
    PUBLIC ::  mp2_direct_energy, mp2_canonical_direct_single_batch
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_direct_method'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_direct_method'
 
 !***
 

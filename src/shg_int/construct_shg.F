@@ -29,7 +29,7 @@ MODULE construct_shg
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'construct_shg'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'construct_shg'
 
 ! *** Public subroutines ***
    PUBLIC :: get_real_scaled_solid_harmonic, get_W_matrix, get_dW_matrix, &

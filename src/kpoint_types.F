@@ -56,10 +56,11 @@ MODULE kpoint_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_types'
 
    PUBLIC :: kpoint_type
-   PUBLIC :: kpoint_create, kpoint_release, kpoint_reset_initialization, get_kpoint_info, set_kpoint_info
+   PUBLIC :: kpoint_create, kpoint_release, kpoint_reset_initialization, get_kpoint_info, &
+             set_kpoint_info
    PUBLIC :: read_kpoint_section, write_kpoint_info
    PUBLIC :: kpoint_clear_scf_smat
    PUBLIC :: kpoint_env_type, kpoint_env_p_type

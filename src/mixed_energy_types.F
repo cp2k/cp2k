@@ -15,13 +15,13 @@ MODULE mixed_energy_types
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mixed_energy_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mixed_energy_types'
    PRIVATE
 
 ! **************************************************************************************************
    TYPE mixed_energy_type
-      REAL(kind=dp) :: pot = 0.0_dp
-      REAL(kind=dp) :: kin = 0.0_dp
+      REAL(KIND=dp) :: pot = 0.0_dp
+      REAL(KIND=dp) :: kin = 0.0_dp
    END TYPE mixed_energy_type
 
 ! **************************************************************************************************

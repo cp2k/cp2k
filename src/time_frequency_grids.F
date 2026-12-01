@@ -25,7 +25,7 @@ MODULE time_frequency_grids
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'time_frequency_grids'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'time_frequency_grids'
 
    TYPE time_frequency_grid_type
       REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: frequency

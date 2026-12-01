@@ -45,7 +45,7 @@ MODULE tmc_file_io
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_file_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_file_io'
 
    ! filename manipulation
    PUBLIC :: expand_file_name_char, expand_file_name_temp, expand_file_name_int
@@ -578,7 +578,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: file_name
       INTEGER                                            :: conf_nr
       REAL(KIND=dp), DIMENSION(:), POINTER               :: dip
-      CHARACTER(LEN=*), INTENT(in), OPTIONAL             :: file_ext
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: file_ext
 
       CHARACTER(LEN=default_path_length)                 :: file_name_tmp
       INTEGER                                            :: file_ptr

@@ -106,7 +106,7 @@ MODULE almo_scf
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf'
 
    PUBLIC :: almo_entry_scf
 
@@ -127,7 +127,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: calc_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'almo_entry_scf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'almo_entry_scf'
 
       INTEGER                                            :: handle
       TYPE(almo_scf_env_type), POINTER                   :: almo_scf_env
@@ -182,7 +182,7 @@ CONTAINS
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
       LOGICAL, INTENT(IN)                                :: calc_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'almo_scf_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'almo_scf_init'
 
       INTEGER                                            :: ao, handle, i, iao, idomain, ispin, &
                                                             multip, naos, natoms, ndomains, nelec, &
@@ -561,7 +561,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_initial_guess'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_initial_guess'
 
       CHARACTER(LEN=default_path_length)                 :: file_name, project_name
       INTEGER                                            :: handle, iaspc, ispin, istore, naspc, &
@@ -811,7 +811,7 @@ CONTAINS
    SUBROUTINE almo_scf_store_extrapolation_data(almo_scf_env)
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_store_extrapolation_data'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_store_extrapolation_data'
 
       INTEGER                                            :: handle, ispin, istore, unit_nr
       LOGICAL :: delocalization_uses_extrapolation
@@ -959,10 +959,10 @@ CONTAINS
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_print_job_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_print_job_info'
 
-      CHARACTER(len=13)                                  :: neig_string
-      CHARACTER(len=33)                                  :: deloc_method_string
+      CHARACTER(LEN=13)                                  :: neig_string
+      CHARACTER(LEN=33)                                  :: deloc_method_string
       INTEGER                                            :: handle, idomain, index1_prev, sum_temp
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nneighbors
 
@@ -1245,7 +1245,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_s
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_init_ao_overlap'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_init_ao_overlap'
 
       INTEGER                                            :: handle, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1309,7 +1309,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'almo_scf_main'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'almo_scf_main'
 
       INTEGER                                            :: handle, ispin, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1400,7 +1400,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_delocalization'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_delocalization'
 
       INTEGER                                            :: handle, ispin, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1904,7 +1904,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: energy, eps_local, eps_start, &
                                                             max_element, spin_factor
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: occ, retained
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: data_p
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_p
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:)        :: matrix_p_tmp, matrix_t_tmp
@@ -2081,7 +2081,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'almo_scf_post'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'almo_scf_post'
 
       INTEGER                                            :: handle, ispin
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -2184,7 +2184,7 @@ CONTAINS
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_s0
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_env_create_matrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_env_create_matrices'
 
       INTEGER                                            :: handle, ispin, nspins
 
@@ -2643,7 +2643,7 @@ CONTAINS
 
       TYPE(almo_scf_env_type), INTENT(INOUT)             :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'almo_scf_clean_up'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'almo_scf_clean_up'
 
       INTEGER                                            :: handle, ispin, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger

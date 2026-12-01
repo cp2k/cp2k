@@ -80,7 +80,7 @@ MODULE qs_tddfpt2_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_utils'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
@@ -113,7 +113,7 @@ CONTAINS
                                                             nmo_virt, nspins
       INTEGER, DIMENSION(2, 2)                           :: moc, mvt
       LOGICAL                                            :: print_virtuals_newtonx
-      REAL(kind=dp), DIMENSION(:), POINTER               :: evals_virt_spin
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: evals_virt_spin
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_1d_r_p_type), DIMENSION(:), POINTER        :: evals_virt
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
@@ -250,16 +250,16 @@ CONTAINS
                                            mos_virt, evals_virt, qs_env)
       TYPE(tddfpt_ground_state_mos)                      :: gs_mos
       TYPE(mo_set_type), INTENT(IN)                      :: mo_set
-      INTEGER, INTENT(in)                                :: nlumo
+      INTEGER, INTENT(IN)                                :: nlumo
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
-      INTEGER, INTENT(in)                                :: cholesky_method
+      INTEGER, INTENT(IN)                                :: cholesky_method
       TYPE(dbcsr_type), POINTER                          :: matrix_ks, matrix_s
       TYPE(cp_fm_type), INTENT(IN), POINTER              :: mos_virt
-      REAL(kind=dp), DIMENSION(:), POINTER               :: evals_virt
-      TYPE(qs_environment_type), INTENT(in), POINTER     :: qs_env
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: evals_virt
+      TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_init_ground_state_mos'
-      REAL(kind=dp), PARAMETER                           :: eps_dp = EPSILON(0.0_dp)
+      REAL(KIND=dp), PARAMETER                           :: eps_dp = EPSILON(0.0_dp)
 
       INTEGER :: cholesky_method_inout, handle, icol_global, icol_local, imo, iounit, irow_global, &
          irow_local, nao, ncol_local, nelectrons, nmo_occ, nmo_scf, nmo_virt, nrow_local, sign_int
@@ -267,10 +267,10 @@ CONTAINS
                                                             sum_sign_array
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL                                            :: do_eigen, print_phases
-      REAL(kind=dp)                                      :: element, maxocc
+      REAL(KIND=dp)                                      :: element, maxocc
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: my_block
-      REAL(kind=dp), DIMENSION(:), POINTER               :: mo_evals_extended, mo_occ_extended, &
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_evals_extended, mo_occ_extended, &
                                                             mo_occ_scf
       TYPE(cp_fm_struct_type), POINTER                   :: ao_ao_fm_struct, ao_mo_occ_fm_struct, &
                                                             ao_mo_virt_fm_struct, wfn_fm_struct
@@ -568,7 +568,7 @@ CONTAINS
 !>    * 06.2016 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE tddfpt_release_ground_state_mos(gs_mos)
-      TYPE(tddfpt_ground_state_mos), INTENT(inout)       :: gs_mos
+      TYPE(tddfpt_ground_state_mos), INTENT(INOUT)       :: gs_mos
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_release_ground_state_mos'
 
@@ -778,8 +778,8 @@ CONTAINS
    PURE FUNCTION tddfpt_total_number_of_states(tddfpt_control, gs_mos) RESULT(nstates_total)
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      INTEGER(kind=int_8)                                :: nstates_total
+         INTENT(IN)                                      :: gs_mos
+      INTEGER(KIND=int_8)                                :: nstates_total
 
       INTEGER                                            :: ispin, nspins
 
@@ -791,12 +791,12 @@ CONTAINS
          DO ispin = 1, nspins
             nstates_total = nstates_total + &
                             gs_mos(ispin)%nmo_active* &
-                            SIZE(gs_mos(ispin)%evals_virt, kind=int_8)
+                            SIZE(gs_mos(ispin)%evals_virt, KIND=int_8)
          END DO
       ELSE
          ! Total number of possible excitations for spin-flip TDDFT
          nstates_total = gs_mos(1)%nmo_active* &
-                         SIZE(gs_mos(2)%evals_virt, kind=int_8)
+                         SIZE(gs_mos(2)%evals_virt, KIND=int_8)
       END IF
    END FUNCTION tddfpt_total_number_of_states
 
@@ -821,7 +821,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       REAL(KIND=dp), INTENT(IN)                          :: ev_shift, eos_shift
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ev_shift_operator'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ev_shift_operator'
 
       INTEGER                                            :: handle, ispin, n_spins, na, nb, nhomo, &
                                                             nl, nos, nrow, nu, nvirt
@@ -985,27 +985,27 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_guess_vectors(evects, evals, gs_mos, log_unit, tddfpt_control, &
                                    fm_pool_ao_mo_active, qs_env, nspins)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(inout)   :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(inout)         :: evals
-      INTEGER, INTENT(in)                                :: nspins
-      TYPE(qs_environment_type), INTENT(in), POINTER     :: qs_env
-      TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(in)  :: fm_pool_ao_mo_active
-      TYPE(tddfpt2_control_type), INTENT(in), POINTER    :: tddfpt_control
-      INTEGER, INTENT(in)                                :: log_unit
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: evals
+      INTEGER, INTENT(IN)                                :: log_unit
+      TYPE(tddfpt2_control_type), INTENT(IN), POINTER    :: tddfpt_control
+      TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(IN)  :: fm_pool_ao_mo_active
+      TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
+      INTEGER, INTENT(IN)                                :: nspins
       TYPE(tddfpt_ground_state_mos), DIMENSION(nspins), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_guess_vectors'
 
-      CHARACTER(len=5)                                   :: spin_label1, spin_label2
+      CHARACTER(LEN=5)                                   :: spin_label1, spin_label2
       INTEGER :: handle, i, imo_occ, imo_virt, ind, ispin, istate, j, jspin, k, no, nstates, &
          nstates_occ_virt_alpha, nstates_selected, nv, spin1, spin2
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inds
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: reverse_index
       INTEGER, DIMENSION(maxspins)                       :: nmo, nmo_occ_avail, nmo_occ_selected, &
                                                             nmo_virt_selected
-      REAL(kind=dp)                                      :: e_occ
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: e_virt_minus_occ, ev_occ, ev_virt
+      REAL(KIND=dp)                                      :: e_occ
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: e_virt_minus_occ, ev_occ, ev_virt
       TYPE(excited_energy_type), POINTER                 :: ex_env
 
       CALL timeset(routineN, handle)

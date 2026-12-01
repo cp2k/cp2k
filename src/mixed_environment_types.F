@@ -99,7 +99,7 @@ MODULE mixed_environment_types
              mixed_env_create, &
              mixed_env_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mixed_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mixed_environment_types'
 
 CONTAINS
 

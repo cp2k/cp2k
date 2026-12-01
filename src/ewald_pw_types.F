@@ -54,7 +54,7 @@ MODULE ewald_pw_types
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ewald_pw_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ewald_pw_types'
    PUBLIC :: ewald_pw_type, ewald_pw_release, &
              ewald_pw_create, &
              ewald_pw_get, ewald_pw_set
@@ -132,7 +132,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell, cell_ref
       TYPE(section_vals_type), POINTER                   :: print_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ewald_pw_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ewald_pw_init'
 
       INTEGER                                            :: bo(2, 3), ewald_type, gmax(3), handle, &
                                                             npts_s(3), ns_max, o_spline, &

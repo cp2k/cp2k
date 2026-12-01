@@ -56,7 +56,7 @@ MODULE efield_tb_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'efield_tb_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'efield_tb_methods'
 
    PUBLIC :: efield_tb_matrix
 
@@ -77,11 +77,11 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
       TYPE(qs_rho_type), POINTER                         :: rho
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: mcharge
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'efield_tb_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'efield_tb_matrix'
 
       INTEGER                                            :: handle
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -129,9 +129,9 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
       TYPE(qs_rho_type), POINTER                         :: rho
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: mcharge
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'efield_tb_local'
 
@@ -274,9 +274,9 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
       TYPE(qs_rho_type), POINTER                         :: rho
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: mcharge
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'efield_tb_berry'
 
@@ -605,9 +605,9 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
       TYPE(qs_rho_type), POINTER                         :: rho
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: mcharge
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dfield_tb_berry', smoothness_warning = &
          "Large change of e-field energy detected. Correct for non-smooth energy surface"

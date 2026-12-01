@@ -41,7 +41,7 @@ MODULE ipi_environment
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ipi_environment'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ipi_environment'
 
 ! *** Public subroutines ***
 
@@ -67,7 +67,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: force_env_section, subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ipi_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ipi_init'
 
       INTEGER                                            :: handle
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -112,7 +112,7 @@ CONTAINS
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ipi_init_subsys'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ipi_init_subsys'
 
       INTEGER                                            :: handle, natom
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set

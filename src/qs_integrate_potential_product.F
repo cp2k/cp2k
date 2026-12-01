@@ -85,7 +85,7 @@ MODULE qs_integrate_potential_product
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_integrate_potential_product'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_integrate_potential_product'
 
 ! *** Public subroutines ***
 ! *** Don't include this routines directly, use the interface to
@@ -113,7 +113,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: lambda
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_v_dbasis'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_v_dbasis'
 
       INTEGER :: bcol, brow, handle, i, iatom, igrid_level, ikind, ikind_old, ilevel, img, ipair, &
          ipgf, ipgf_new, iset, iset_new, iset_old, itask, ithread, jatom, jkind, jkind_old, jpgf, &
@@ -137,7 +137,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: h_block, hab, p_block, pab, rpgfa, &
                                                             rpgfb, sphi_a, sphi_b, work, zeta, zetb
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: habt, hadb, hdab, pabt, workt
-      REAL(kind=dp), DIMENSION(:, :, :, :), POINTER      :: hadbt, hdabt
+      REAL(KIND=dp), DIMENSION(:, :, :, :), POINTER      :: hadbt, hdabt
       TYPE(atom_pair_type), DIMENSION(:), POINTER        :: atom_pair_recv, atom_pair_send
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(block_p_type)                                 :: vhxc_block(3)
@@ -615,16 +615,16 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: calculate_forces
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: force_adm
       LOGICAL, INTENT(IN), OPTIONAL                      :: compute_tau, gapw
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: basis_type
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
       TYPE(pw_env_type), OPTIONAL, POINTER               :: pw_env_external
       TYPE(task_list_type), OPTIONAL, POINTER            :: task_list_external
       REAL(dp), INTENT(OUT), OPTIONAL                    :: force_response(:, :), &
                                                             virial_response(3, 3)
       TYPE(qs_ks_env_type), INTENT(IN), OPTIONAL         :: ks_env_external
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_v_rspace'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_v_rspace'
 
-      CHARACTER(len=default_string_length)               :: my_basis_type
+      CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER                                            :: atom_a, handle, iatom, ikind, img, &
                                                             maxco, maxsgf_set, natoms, nimages, &
                                                             nkind

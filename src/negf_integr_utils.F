@@ -11,14 +11,15 @@
 !>   * 06.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
 MODULE negf_integr_utils
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: pi
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: pi
 #include "./base/base_uses.f90"
+
    #:include 'negf_integr_utils.fypp'
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_integr_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_integr_utils'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: equidistant_nodes_a_b, rescale_normalised_nodes
@@ -47,35 +48,35 @@ CONTAINS
 !>    * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
       SUBROUTINE equidistant_${nametype1}$nodes_a_b(a, b, nnodes, xnodes)
-         ${type1}$, INTENT(in)                              :: a, b
-         INTEGER, INTENT(in)                                :: nnodes
-         ${type1}$, DIMENSION(nnodes), INTENT(out)          :: xnodes
+         ${type1}$, INTENT(IN)                              :: a, b
+         INTEGER, INTENT(IN)                                :: nnodes
+         ${type1}$, DIMENSION(nnodes), INTENT(OUT)          :: xnodes
 
-         INTEGER                                            :: i
          ${type1}$                                          :: rscale
+         INTEGER                                            :: i
 
          CPASSERT(nnodes >= 1)
 
-         rscale = (b - a)/REAL(nnodes - 1, kind=dp)
+         rscale = (b - a)/REAL(nnodes - 1, KIND=dp)
          DO i = 1, nnodes
-            xnodes(i) = a + rscale*REAL(i - 1, kind=dp)
+            xnodes(i) = a + rscale*REAL(i - 1, KIND=dp)
          END DO
       END SUBROUTINE equidistant_${nametype1}$nodes_a_b
    #:endfor
 
    SUBROUTINE rescale_normalised_nodes(nnodes, tnodes, a, b, shape_id, xnodes, weights)
-      INTEGER, INTENT(in)                                :: nnodes
-      REAL(kind=dp), DIMENSION(nnodes), INTENT(in)       :: tnodes
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      INTEGER, INTENT(in)                                :: shape_id
-      COMPLEX(kind=dp), DIMENSION(nnodes), INTENT(out), &
+      INTEGER, INTENT(IN)                                :: nnodes
+      REAL(KIND=dp), DIMENSION(nnodes), INTENT(IN)       :: tnodes
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      INTEGER, INTENT(IN)                                :: shape_id
+      COMPLEX(KIND=dp), DIMENSION(nnodes), INTENT(OUT), &
          OPTIONAL                                        :: xnodes, weights
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rescale_normalised_nodes'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rescale_normalised_nodes'
 
-      INTEGER :: handle, i
-      REAL(kind=dp)                                      :: rscale
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes_angle
+      INTEGER                                            :: handle, i
+      REAL(KIND=dp)                                      :: rscale
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes_angle
 
       CALL timeset(routineN, handle)
 
@@ -97,7 +98,7 @@ CONTAINS
             rscale = (pi - get_arc_smallest_angle(a, b))*get_arc_radius(a, b)
 
             DO i = 1, nnodes
-               weights(i) = rscale*CMPLX(SIN(tnodes_angle(i)), -COS(tnodes_angle(i)), kind=dp)
+               weights(i) = rscale*CMPLX(SIN(tnodes_angle(i)), -COS(tnodes_angle(i)), KIND=dp)
             END DO
          END IF
 
@@ -127,16 +128,16 @@ CONTAINS
 !                  <--- r --->
 ! **************************************************************************************************
    PURE FUNCTION get_arc_radius(a, b) RESULT(radius)
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      REAL(kind=dp)                                      :: radius
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      REAL(KIND=dp)                                      :: radius
 
-      COMPLEX(kind=dp) :: b_minus_a
+      COMPLEX(KIND=dp)                                   :: b_minus_a
 
       b_minus_a = b - a
 
       ! l = REAL(B - A); delta = AIMAG(B - A)
       ! radius = (l^2 + delta^2) / (2 * l)
-      radius = 0.5_dp*REAL(b_minus_a*CONJG(b_minus_a), kind=dp)/REAL(b_minus_a, kind=dp)
+      radius = 0.5_dp*REAL(b_minus_a*CONJG(b_minus_a), KIND=dp)/REAL(b_minus_a, KIND=dp)
    END FUNCTION get_arc_radius
 
 ! **************************************************************************************************
@@ -157,11 +158,11 @@ CONTAINS
 !                  <--- r --->
 ! **************************************************************************************************
    PURE FUNCTION get_arc_smallest_angle(a, b) RESULT(phi)
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      REAL(kind=dp)                                      :: phi
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      REAL(KIND=dp)                                      :: phi
 
-      COMPLEX(kind=dp) :: b_minus_a
-      REAL(kind=dp)    :: delta2, l2
+      COMPLEX(KIND=dp)                                   :: b_minus_a
+      REAL(KIND=dp)                                      :: delta2, l2
 
       b_minus_a = b - a
 
@@ -176,10 +177,10 @@ CONTAINS
    END FUNCTION get_arc_smallest_angle
 
    PURE FUNCTION get_axis_rotation_angle(a, b) RESULT(phi)
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      REAL(kind=dp)                                      :: phi
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      REAL(KIND=dp)                                      :: phi
 
-      COMPLEX(kind=dp) :: b_minus_a
+      COMPLEX(KIND=dp)                                   :: b_minus_a
 
       b_minus_a = b - a
       phi = ACOS(REAL(b_minus_a, dp)/ABS(b_minus_a))
@@ -197,20 +198,20 @@ CONTAINS
 !> \note Assuming Re(a) < Re(b) and Im(a) < Im(b)
 ! **************************************************************************************************
    SUBROUTINE rescale_nodes_arc(nnodes, tnodes_angle, a, b, xnodes)
-      INTEGER, INTENT(in)                                :: nnodes
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: tnodes_angle
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      COMPLEX(kind=dp), DIMENSION(:), INTENT(out)        :: xnodes
+      INTEGER, INTENT(IN)                                :: nnodes
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: tnodes_angle
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      COMPLEX(KIND=dp), DIMENSION(:), INTENT(OUT)        :: xnodes
 
-      COMPLEX(kind=dp)                                   :: origin
+      COMPLEX(KIND=dp)                                   :: origin
       INTEGER                                            :: i
-      REAL(kind=dp)                                      :: radius
+      REAL(KIND=dp)                                      :: radius
 
       radius = get_arc_radius(a, b)
-      origin = a + CMPLX(radius, 0.0_dp, kind=dp)
+      origin = a + CMPLX(radius, 0.0_dp, KIND=dp)
 
       DO i = 1, nnodes
-         xnodes(i) = origin + radius*CMPLX(COS(tnodes_angle(i)), SIN(tnodes_angle(i)), kind=dp)
+         xnodes(i) = origin + radius*CMPLX(COS(tnodes_angle(i)), SIN(tnodes_angle(i)), KIND=dp)
       END DO
    END SUBROUTINE rescale_nodes_arc
 
@@ -222,8 +223,8 @@ CONTAINS
 !> \note Assuming Re(a) < Re(b) and Im(a) < Im(b)
 ! **************************************************************************************************
    SUBROUTINE rescale_nodes_cos(nnodes, tnodes)
-      INTEGER, INTENT(in)                                :: nnodes
-      REAL(kind=dp), DIMENSION(nnodes), INTENT(inout)    :: tnodes
+      INTEGER, INTENT(IN)                                :: nnodes
+      REAL(KIND=dp), DIMENSION(nnodes), INTENT(INOUT)    :: tnodes
 
       tnodes(:) = COS(0.5_dp*pi*(1.0_dp - tnodes(:)))
    END SUBROUTINE rescale_nodes_cos
@@ -239,12 +240,12 @@ CONTAINS
 !>    * 05.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE rescale_nodes_linear(nnodes, tnodes, a, b, xnodes)
-      INTEGER, INTENT(in)                                :: nnodes
-      REAL(kind=dp), DIMENSION(nnodes), INTENT(in)       :: tnodes
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      COMPLEX(kind=dp), DIMENSION(nnodes), INTENT(out)   :: xnodes
+      INTEGER, INTENT(IN)                                :: nnodes
+      REAL(KIND=dp), DIMENSION(nnodes), INTENT(IN)       :: tnodes
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      COMPLEX(KIND=dp), DIMENSION(nnodes), INTENT(OUT)   :: xnodes
 
-      COMPLEX(kind=dp)                                   :: half_len, median
+      COMPLEX(KIND=dp)                                   :: half_len, median
 
       median = 0.5_dp*(b + a)
       half_len = 0.5_dp*(b - a)
@@ -263,11 +264,11 @@ CONTAINS
 !> \note Assuming Re(a) < Re(b) and Im(a) < Im(b)
 ! **************************************************************************************************
    SUBROUTINE rescale_nodes_pi_phi(a, b, nnodes, tnodes)
-      COMPLEX(kind=dp), INTENT(in)                       :: a, b
-      INTEGER, INTENT(in)                                :: nnodes
-      REAL(kind=dp), DIMENSION(nnodes), INTENT(inout)    :: tnodes
+      COMPLEX(KIND=dp), INTENT(IN)                       :: a, b
+      INTEGER, INTENT(IN)                                :: nnodes
+      REAL(KIND=dp), DIMENSION(nnodes), INTENT(INOUT)    :: tnodes
 
-      REAL(kind=dp)                                      :: half_pi_minus_phi, phi
+      REAL(KIND=dp)                                      :: half_pi_minus_phi, phi
 
       phi = get_arc_smallest_angle(a, b)
       half_pi_minus_phi = 0.5_dp*(pi - phi)

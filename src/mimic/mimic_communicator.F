@@ -58,7 +58,7 @@ MODULE mimic_communicator
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mimic_communicator'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mimic_communicator'
 
 ! **************************************************************************************************
 !> \brief MiMiC communicator class that facilitates MiMiC client-server data exchange
@@ -120,15 +120,15 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       TYPE(force_env_type), TARGET                       :: force_env
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':initialize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'initialize'
 
+      INTEGER                                            :: handle
+      LOGICAL                                            :: mcl_initialized
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
-      INTEGER                                            :: handle
-      LOGICAL                                            :: mcl_initialized
 
       CALL timeset(routineN, handle)
 
@@ -186,7 +186,7 @@ CONTAINS
    SUBROUTINE finalize(this)
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':finalize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'finalize'
 
       INTEGER                                            :: handle
 
@@ -209,7 +209,7 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       INTEGER                                            :: request
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':receive_request'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'receive_request'
 
       INTEGER                                            :: handle
 
@@ -233,10 +233,10 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       CHARACTER(LEN=*)                                   :: option
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_value'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_value'
 
-      REAL(dp)                                           :: energy
       INTEGER                                            :: handle
+      REAL(dp)                                           :: energy
 
       CALL timeset(routineN, handle)
 
@@ -271,11 +271,11 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       CHARACTER(LEN=*)                                   :: option
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_client_info'
+      CHARACTER(LEN=*), PARAMETER                        :: client_name = "CP2K", &
+                                                            routineN = 'send_client_info'
 
-      CHARACTER(LEN=*), PARAMETER                        :: client_name = "CP2K"
-      INTEGER, DIMENSION(3)                              :: api_version
       INTEGER                                            :: handle, length
+      INTEGER, DIMENSION(3)                              :: api_version
 
       CALL timeset(routineN, handle)
 
@@ -308,10 +308,10 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       CHARACTER(LEN=*)                                   :: option
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_atom_info'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_atom_info'
 
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: buffer
       INTEGER                                            :: handle, i
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: buffer
 
       CALL timeset(routineN, handle)
 
@@ -343,15 +343,15 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       CHARACTER(LEN=*)                                   :: option
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_kind_info'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_kind_info'
 
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kinds
-      REAL(dp), DIMENSION(:), ALLOCATABLE                :: buffer_dp
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: buffer_i
       CHARACTER(LEN=:), ALLOCATABLE                      :: labels
       CHARACTER(LEN=default_string_length)               :: label
-      INTEGER                                            :: handle, length, i
+      INTEGER                                            :: handle, i, length
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: buffer_i
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: buffer_dp
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kinds
 
       CALL timeset(routineN, handle)
 
@@ -404,12 +404,12 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       CHARACTER(LEN=*)                                   :: option
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_box_info'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_box_info'
 
+      INTEGER                                            :: handle, i
       INTEGER, DIMENSION(3)                              :: npts_glob
       REAL(dp), DIMENSION(3)                             :: origin
       REAL(dp), DIMENSION(9)                             :: box_vectors
-      INTEGER                                            :: handle, i
 
       CALL timeset(routineN, handle)
 
@@ -441,13 +441,13 @@ CONTAINS
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
       CHARACTER(LEN=*)                                   :: option
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_result'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_result'
 
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_result_type), POINTER                      :: results
       CHARACTER(LEN=default_string_length)               :: description
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: buffer
       INTEGER                                            :: handle
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buffer
+      TYPE(cp_result_type), POINTER                      :: results
+      TYPE(qs_environment_type), POINTER                 :: qs_env
 
       CALL timeset(routineN, handle)
 
@@ -476,13 +476,13 @@ CONTAINS
    SUBROUTINE send_grid_coordinates(this)
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_grid_coordinates'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'send_grid_coordinates'
 
-      INTEGER, DIMENSION(3)                              :: npts_glob, npts, lb_glob, lb, ub
-      REAL(dp), DIMENSION(3)                             :: origin
-      REAL(dp), DIMENSION(3, 3)                           :: box_vectors
-      REAL(dp), DIMENSION(:, :), ALLOCATABLE              :: coords
       INTEGER                                            :: handle, i, j, k, offset
+      INTEGER, DIMENSION(3)                              :: lb, lb_glob, npts, npts_glob, ub
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: coords
+      REAL(dp), DIMENSION(3)                             :: origin
+      REAL(dp), DIMENSION(3, 3)                          :: box_vectors
 
       CALL timeset(routineN, handle)
 
@@ -523,14 +523,14 @@ CONTAINS
    SUBROUTINE receive_potential(this)
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':receive_potential'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'receive_potential'
 
-      INTEGER, DIMENSION(3)                              :: npts, lb, ub
-      REAL(dp), DIMENSION(:), ALLOCATABLE, TARGET        :: buffer
-      REAL(dp), DIMENSION(:), ALLOCATABLE                :: buffer_loc
+      INTEGER                                            :: handle, i, i_proc, j, k, length, offset, &
+                                                            tag
+      INTEGER, DIMENSION(3)                              :: lb, npts, ub
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: buffer_loc
+      REAL(dp), ALLOCATABLE, DIMENSION(:), TARGET        :: buffer
       REAL(dp), DIMENSION(:), POINTER                    :: buffer_p
-      INTEGER                                            :: i, j, k, i_proc, offset
-      INTEGER                                            :: handle, length, tag
 
       CALL timeset(routineN, handle)
 
@@ -584,15 +584,15 @@ CONTAINS
    SUBROUTINE send_density(this)
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_density'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_density'
 
-      INTEGER, DIMENSION(3)                              :: npts, lb, ub
-      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho
-      REAL(dp), DIMENSION(:), ALLOCATABLE, TARGET        :: buffer
-      REAL(dp), DIMENSION(:), ALLOCATABLE                :: buffer_loc
+      INTEGER                                            :: handle, i, i_proc, i_spin, j, k, length, &
+                                                            offset, tag
+      INTEGER, DIMENSION(3)                              :: lb, npts, ub
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: buffer_loc
+      REAL(dp), ALLOCATABLE, DIMENSION(:), TARGET        :: buffer
       REAL(dp), DIMENSION(:), POINTER                    :: buffer_p
-      INTEGER                                            :: i_spin, i_proc, i, j, k, offset
-      INTEGER                                            :: handle, length, tag
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho
 
       CALL timeset(routineN, handle)
 
@@ -650,10 +650,10 @@ CONTAINS
    SUBROUTINE send_positions(this)
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_positions'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_positions'
 
-      REAL(dp), DIMENSION(:, :), ALLOCATABLE             :: buffer
       INTEGER                                            :: handle, i_atom
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: buffer
 
       CALL timeset(routineN, handle)
 
@@ -674,10 +674,10 @@ CONTAINS
    SUBROUTINE receive_positions(this)
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':receive_positions'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'receive_positions'
 
-      REAL(dp), DIMENSION(:, :), ALLOCATABLE             :: buffer
       INTEGER                                            :: handle, i_atom
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: buffer
 
       CALL timeset(routineN, handle)
 
@@ -699,10 +699,10 @@ CONTAINS
    SUBROUTINE send_forces(this)
       CLASS(mimic_communicator_type), INTENT(INOUT)      :: this
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = moduleN//':send_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'send_forces'
 
-      REAL(dp), DIMENSION(:, :), ALLOCATABLE             :: buffer
       INTEGER                                            :: handle, i_atom
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: buffer
 
       CALL timeset(routineN, handle)
 

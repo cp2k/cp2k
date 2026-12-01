@@ -54,7 +54,7 @@ MODULE ec_efield_local
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ec_efield_local'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ec_efield_local'
 
    ! *** Public subroutines ***
 

@@ -49,7 +49,7 @@ CONTAINS
 
       TYPE(nnp_type), INTENT(INOUT)                      :: nnp
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nnp_neighbor_interface_prepare'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nnp_neighbor_interface_prepare'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: rebuild

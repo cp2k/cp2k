@@ -45,7 +45,7 @@ MODULE qs_density_mixing_types
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_density_mixing_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_density_mixing_types'
 
    INTEGER, PARAMETER, PUBLIC :: no_mixing_nr = 0, direct_mixing_nr = 1, &
                                  gspace_mixing_nr = 2, pulay_mixing_nr = 3, &
@@ -53,7 +53,8 @@ MODULE qs_density_mixing_types
                                  modified_broyden_mixing_nr = 5, &
                                  multisecant_mixing_nr = 6, &
                                  new_pulay_mixing_nr = 7
-   PUBLIC :: cp_1d_z_p_type, mixing_storage_create, mixing_storage_type, mixing_storage_release, create_mixing_section
+   PUBLIC :: cp_1d_z_p_type, mixing_storage_create, mixing_storage_type, mixing_storage_release, &
+             create_mixing_section
 
    TYPE cp_1d_z_p_type
       COMPLEX(dp), DIMENSION(:), POINTER :: cc => NULL()
@@ -68,7 +69,7 @@ MODULE qs_density_mixing_types
       INTEGER, POINTER, DIMENSION(:)                    :: ig_global_index => NULL()
       LOGICAL                                           :: gmix_p = .FALSE.
       LOGICAL, POINTER, DIMENSION(:)                    :: paw => NULL()
-      CHARACTER(len=15)                                 :: iter_method = ""
+      CHARACTER(LEN=15)                                 :: iter_method = ""
       REAL(KIND=dp)                                     :: alpha = -1.0_dp, bconst = -1.0_dp, beta = -1.0_dp, broy_w0 = -1.0_dp, &
                                                            max_g2 = -1.0_dp, max_gvec_exp = -1.0_dp, pulay_alpha = -1.0_dp, &
                                                            pulay_beta = -1.0_dp, r_step = -1.0_dp, reg_par = -1.0_dp, &

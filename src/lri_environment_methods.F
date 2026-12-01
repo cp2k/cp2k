@@ -86,7 +86,7 @@ MODULE lri_environment_methods
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lri_environment_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lri_environment_methods'
 
    PUBLIC :: build_lri_matrices, calculate_lri_densities, &
              calculate_lri_integrals, calculate_avec_lri, &

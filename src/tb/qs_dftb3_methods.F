@@ -50,7 +50,7 @@ MODULE qs_dftb3_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb3_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb3_methods'
 
    PUBLIC :: build_dftb3_diagonal
 
@@ -75,13 +75,13 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
       TYPE(qs_rho_type), POINTER                         :: rho
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: mcharge
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: mcharge
       TYPE(qs_energy_type), POINTER                      :: energy
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: xgamma, zeff
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: xgamma, zeff
       TYPE(sap_int_type), DIMENSION(:), POINTER          :: sap_int
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_dftb3_diagonal'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_dftb3_diagonal'
 
       INTEGER                                            :: atom_i, atom_j, handle, i, ia, iac, &
                                                             iatom, ic, icol, ikind, irow, is, &

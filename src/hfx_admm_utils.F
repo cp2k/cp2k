@@ -152,7 +152,7 @@ MODULE hfx_admm_utils
    PUBLIC :: hfx_ks_matrix, hfx_admm_init, aux_admm_init, create_admm_xc_section, &
              tddft_hfx_matrix, hfx_ks_matrix_kp
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_admm_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_admm_utils'
 
 CONTAINS
 
@@ -598,9 +598,9 @@ CONTAINS
 
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      CHARACTER(len=*)                                   :: aux_basis_type
+      CHARACTER(LEN=*)                                   :: aux_basis_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'admm_init_hamiltonians'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_init_hamiltonians'
 
       INTEGER                                            :: handle, hfx_pot, ikind, nkind
       LOGICAL                                            :: do_kpoints, mic, molecule_only
@@ -757,9 +757,9 @@ CONTAINS
 
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      CHARACTER(len=*)                                   :: aux_basis_type
+      CHARACTER(LEN=*)                                   :: aux_basis_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'admm_update_s_mstruct'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_update_s_mstruct'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: skip_load_balance_distributed
@@ -797,7 +797,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'update_admm_gapw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'update_admm_gapw'
 
       INTEGER                                            :: handle, ikind, nkind
       LOGICAL                                            :: paw_atom
@@ -907,7 +907,7 @@ CONTAINS
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'admm_alloc_ks_matrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'admm_alloc_ks_matrices'
 
       INTEGER                                            :: handle, ic, ispin
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_aux_fit_dft_kp, &
@@ -973,7 +973,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hfx_ks_matrix_kp'
 
@@ -1153,7 +1153,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks
       TYPE(qs_rho_type), POINTER                         :: rho
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_rspace_new, v_tau_rspace
       TYPE(section_vals_type), OPTIONAL, POINTER         :: ext_xc_section
 

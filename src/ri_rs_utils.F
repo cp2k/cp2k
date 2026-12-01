@@ -33,11 +33,11 @@ MODULE ri_rs_utils
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: evaluate_ao_basis_on_points, evaluate_ao_on_points, &
-             collect_cluster_grid_points, get_rirs_cluster_atoms, min_screening_exponent, precompute_ri_rs_radii, &
+   PUBLIC :: evaluate_ao_basis_on_points, evaluate_ao_on_points, collect_cluster_grid_points, &
+             get_rirs_cluster_atoms, min_screening_exponent, precompute_ri_rs_radii, &
              filter_grid_to_voronoi, get_local_l_range, write_ri_rs_progress
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_utils'
 
    ! Automatic cluster radius in units of the nearest interatomic distance.
    REAL(KIND=dp), PARAMETER :: cluster_radius_per_nearest = 1.4_dp
@@ -362,7 +362,7 @@ CONTAINS
          OPTIONAL                                        :: dphi
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cutoff_squared
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'evaluate_ao_on_points'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'evaluate_ao_on_points'
 
       INTEGER                                            :: handle, ikind
       TYPE(gto_basis_set_type), POINTER                  :: basis

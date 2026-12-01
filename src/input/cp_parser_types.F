@@ -53,7 +53,7 @@ MODULE cp_parser_types
    CHARACTER(LEN=default_path_length), DIMENSION(2, 1:0) :: empty_initial_variables
 
    ! Private parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_types'
 
    ! Global variables
    CHARACTER(LEN=1), PARAMETER, PUBLIC   :: default_continuation_character = CHAR(92) ! backslash
@@ -88,7 +88,7 @@ MODULE cp_parser_types
       LOGICAL                                        :: first_separator = .TRUE., &
                                                         apply_preprocessing = .FALSE., &
                                                         parse_white_lines = .FALSE.
-      CHARACTER(len=default_path_length), DIMENSION(:, :), POINTER :: initial_variables => NULL()
+      CHARACTER(LEN=default_path_length), DIMENSION(:, :), POINTER :: initial_variables => NULL()
       TYPE(buffer_type), POINTER                     :: buffer => NULL()
       TYPE(status_type), POINTER                     :: status => NULL()
       TYPE(mp_para_env_type), POINTER                :: para_env => NULL()
@@ -146,13 +146,13 @@ CONTAINS
                             section_char, parse_white_lines, initial_variables, apply_preprocessing)
       TYPE(cp_parser_type), INTENT(OUT)                  :: parser
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: file_name
-      INTEGER, INTENT(in), OPTIONAL                      :: unit_nr
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: end_section_label, separator_chars
       CHARACTER(LEN=1), INTENT(IN), OPTIONAL             :: comment_char, continuation_char, &
                                                             quote_char, section_char
       LOGICAL, INTENT(IN), OPTIONAL                      :: parse_white_lines
-      CHARACTER(len=*), DIMENSION(:, :), OPTIONAL        :: initial_variables
+      CHARACTER(LEN=*), DIMENSION(:, :), OPTIONAL        :: initial_variables
       LOGICAL, INTENT(IN), OPTIONAL                      :: apply_preprocessing
 
       ! Load the default values and overwrite them, if requested

@@ -84,7 +84,7 @@ MODULE et_coupling_proj
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'et_coupling_proj'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'et_coupling_proj'
 
    ! Electronic-coupling calculation data structure
    !

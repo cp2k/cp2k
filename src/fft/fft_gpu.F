@@ -49,7 +49,7 @@ MODULE fft_gpu
    PUBLIC :: fft_gpu_r3dc1d_3d_ps
    PUBLIC :: fft_gpu_c1dr3d_3d_ps
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fft_gpu'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fft_gpu'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
 CONTAINS
@@ -64,7 +64,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw1
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw2
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_r3dc1d_3d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_r3dc1d_3d'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwout
       INTEGER                                            :: handle, l1, l2, l3, ngpts
@@ -122,7 +122,7 @@ CONTAINS
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw1
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pw2
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_c1dr3d_3d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_c1dr3d_3d'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwin
       INTEGER                                            :: handle, l1, l2, l3, ngpts, nmaps
@@ -180,7 +180,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw1
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fft_gpu_r3dc1d_3d_ps'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fft_gpu_r3dc1d_3d_ps'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: grays, pbuf, qbuf, rbuf, sbuf
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: tbuf
@@ -343,7 +343,7 @@ CONTAINS
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw1
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pw2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fft_gpu_c1dr3d_3d_ps'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fft_gpu_c1dr3d_3d_ps'
 
       COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: grays, pbuf, qbuf, rbuf, sbuf
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: tbuf
@@ -511,7 +511,7 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:, :, :), &
          INTENT(INOUT), TARGET                           :: pwbuf
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_cff'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_cff'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwout
       INTEGER                                            :: handle, l1, l2, l3
@@ -559,7 +559,7 @@ CONTAINS
          TARGET                                          :: pwbuf
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw2
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_ffc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_ffc'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwin
       INTEGER                                            :: handle, l1, l2, l3
@@ -607,7 +607,7 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
          TARGET                                          :: pwbuf
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_cf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_cf'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwout
       INTEGER                                            :: handle, l1, l2, l3
@@ -654,7 +654,7 @@ CONTAINS
          TARGET                                          :: pwbuf
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw2
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_fc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_fc'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwin
       INTEGER                                            :: handle, l1, l2, l3
@@ -706,7 +706,7 @@ CONTAINS
          TARGET                                          :: pwbuf2
       INTEGER, INTENT(IN)                                :: dir, n, m
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_1d_local'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_1d_local'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwin, ptr_pwout
       INTEGER                                            :: handle, ldx_in, ldx_out
@@ -767,7 +767,7 @@ CONTAINS
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw2
       REAL(KIND=dp), INTENT(IN)                          :: scale
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_fg'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_fg'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwin, ptr_pwout
       INTEGER                                            :: handle, mg, mmax, ngpts
@@ -827,7 +827,7 @@ CONTAINS
          TARGET                                          :: pwbuf
       REAL(KIND=dp), INTENT(IN)                          :: scale
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft_gpu_sf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft_gpu_sf'
 
       COMPLEX(KIND=dp), POINTER                          :: ptr_pwin, ptr_pwout
       INTEGER                                            :: handle, mg, mmax, ngpts, nmaps

@@ -26,7 +26,7 @@ MODULE qs_electrons_utils
              qs_electrons_drift, &
              qs_electrons_thermostat_step
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_utils'
    REAL(KIND=dp), PARAMETER, PRIVATE :: HARTREE_TO_EV = 27.211386245988_dp
 
 CONTAINS

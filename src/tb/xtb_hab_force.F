@@ -65,7 +65,7 @@ MODULE xtb_hab_force
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_hab_force'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_hab_force'
 
    PUBLIC :: build_xtb_hab_force
 

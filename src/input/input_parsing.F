@@ -49,7 +49,7 @@ MODULE input_parsing
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_parsing'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_parsing'
 
    PUBLIC :: section_vals_parse
 !***
@@ -67,11 +67,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: section_vals
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       TYPE(cp_unit_set_type), INTENT(IN)                 :: default_units
-      LOGICAL, INTENT(in), OPTIONAL                      :: root_section
+      LOGICAL, INTENT(IN), OPTIONAL                      :: root_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'section_vals_parse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'section_vals_parse'
 
-      CHARACTER(len=max_line_length)                     :: token
+      CHARACTER(LEN=max_line_length)                     :: token
       INTEGER                                            :: desc_level, handle, ik, imatch, irs, is, &
                                                             nsub, output_unit
       LOGICAL                                            :: at_end, compatible_end, root_sect, &
@@ -336,24 +336,24 @@ CONTAINS
    SUBROUTINE val_create_parsing(val, type_of_var, n_var, enum, &
                                  parser, unit, default_units, default_value)
       TYPE(val_type), POINTER                            :: val
-      INTEGER, INTENT(in)                                :: type_of_var, n_var
+      INTEGER, INTENT(IN)                                :: type_of_var, n_var
       TYPE(enumeration_type), POINTER                    :: enum
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       TYPE(cp_unit_type), POINTER                        :: unit
       TYPE(cp_unit_set_type), INTENT(IN)                 :: default_units
       TYPE(val_type), OPTIONAL, POINTER                  :: default_value
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'val_create_parsing'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'val_create_parsing'
 
-      CHARACTER(len=default_string_length)               :: c_val, info, location
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length)               :: c_val, info, location
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: c_val_p
       INTEGER                                            :: handle, i, i_val
       INTEGER, DIMENSION(:), POINTER                     :: i_val_p
       LOGICAL                                            :: check, eol, l_val, quoted
       LOGICAL, DIMENSION(:), POINTER                     :: l_val_p
-      REAL(kind=dp)                                      :: r_val
-      REAL(kind=dp), DIMENSION(:), POINTER               :: r_val_p
+      REAL(KIND=dp)                                      :: r_val
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: r_val_p
       TYPE(cp_sll_char_type), POINTER                    :: c_first, c_last, c_new
       TYPE(cp_sll_int_type), POINTER                     :: i_first, i_last, i_new
       TYPE(cp_sll_logical_type), POINTER                 :: l_first, l_last, l_new
@@ -656,11 +656,11 @@ CONTAINS
 !> \author Teodoro Laino - 11.2007 [tlaino] - University of Zurich
 ! **************************************************************************************************
    SUBROUTINE get_r_val(r_val, parser, unit, default_units, c_val)
-      REAL(kind=dp), INTENT(OUT)                         :: r_val
+      REAL(KIND=dp), INTENT(OUT)                         :: r_val
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       TYPE(cp_unit_type), POINTER                        :: unit
       TYPE(cp_unit_set_type), INTENT(IN)                 :: default_units
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          INTENT(INOUT)                                   :: c_val
 
       TYPE(cp_unit_type), POINTER                        :: my_unit

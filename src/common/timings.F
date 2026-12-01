@@ -58,7 +58,7 @@ MODULE timings
    PUBLIC :: timings_setup_tracing
 
    ! global variables
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'timings'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'timings'
    TYPE(list_timerenv_type), SAVE, PRIVATE                  :: timers_stack
 
    !API (via pointer assignment to hook, PR67982, not meant to be called directly)
@@ -293,7 +293,7 @@ CONTAINS
 !> \author JGH
 ! **************************************************************************************************
    SUBROUTINE timestop_handler(handle)
-      INTEGER, INTENT(in)                                :: handle
+      INTEGER, INTENT(IN)                                :: handle
 
       CHARACTER(LEN=400)                                 :: line, mystring
       CHARACTER(LEN=60)                                  :: sformat
@@ -401,8 +401,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE timings_setup_tracing(trace_max, unit_nr, trace_str, routine_names)
       INTEGER, INTENT(IN)                                :: trace_max, unit_nr
-      CHARACTER(len=13), INTENT(IN)                      :: trace_str
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=13), INTENT(IN)                      :: trace_str
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), INTENT(IN), OPTIONAL              :: routine_names
 
       INTEGER                                            :: i, routine_id

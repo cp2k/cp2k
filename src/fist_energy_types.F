@@ -16,15 +16,15 @@ MODULE fist_energy_types
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_energy_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_energy_types'
 
    PRIVATE
 
 ! **************************************************************************************************
    TYPE fist_energy_type
-      REAL(kind=dp) :: kin = 0.0_dp, pot = 0.0_dp, e_gspace = 0.0_dp, e_self = 0.0_dp, &
+      REAL(KIND=dp) :: kin = 0.0_dp, pot = 0.0_dp, e_gspace = 0.0_dp, e_self = 0.0_dp, &
                        e_neut = 0.0_dp, e_bonded = 0.0_dp, e_induction = 0.0_dp
-      REAL(kind=dp) :: kin_shell = 0.0_dp, harm_shell = 0.0_dp
+      REAL(KIND=dp) :: kin_shell = 0.0_dp, harm_shell = 0.0_dp
    END TYPE fist_energy_type
 
 ! *** Public data types ***

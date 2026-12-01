@@ -35,7 +35,7 @@ MODULE qs_basis_rotation_methods
 
    ! Global parameters (only in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_basis_rotation_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_basis_rotation_methods'
 
    ! Public subroutines
 

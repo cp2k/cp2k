@@ -35,7 +35,7 @@ MODULE dkh_main
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dkh_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dkh_main'
 
    PUBLIC                               :: dkh_atom_transformation
 

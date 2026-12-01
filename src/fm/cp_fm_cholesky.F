@@ -26,7 +26,7 @@ MODULE cp_fm_cholesky
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_cholesky'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_cholesky'
 
    PUBLIC :: cp_fm_cholesky_decompose, cp_fm_cholesky_invert, &
              cp_fm_cholesky_reduce, cp_fm_cholesky_restore, &
@@ -59,16 +59,16 @@ CONTAINS
 !> \author Joost
 ! **************************************************************************************************
    SUBROUTINE cp_fm_cholesky_decompose(matrix, n, info_out)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix
-      INTEGER, INTENT(in), OPTIONAL            :: n
-      INTEGER, INTENT(out), OPTIONAL           :: info_out
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      INTEGER, INTENT(IN), OPTIONAL                      :: n
+      INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_cholesky_decompose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_decompose'
 
-      INTEGER                                  :: handle, info, my_n
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
+      INTEGER                                            :: handle, info, my_n
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #endif
 
       CALL timeset(routineN, handle)
@@ -124,17 +124,17 @@ CONTAINS
 !> \param info_out ...
 ! **************************************************************************************************
    SUBROUTINE cp_fm_cholesky_solve(matrix, matrixb, n, info_out)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix
-      TYPE(cp_fm_type), INTENT(INOUT)          :: matrixb
-      INTEGER, INTENT(IN), OPTIONAL            :: n
-      INTEGER, INTENT(OUT), OPTIONAL           :: info_out
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      TYPE(cp_fm_type), INTENT(INOUT)                    :: matrixb
+      INTEGER, INTENT(IN), OPTIONAL                      :: n
+      INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_cholesky_solve'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_solve'
 
-      INTEGER                                  :: handle, info, my_n, nrhs
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a, b
+      INTEGER                                            :: handle, info, my_n, nrhs
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca, descb
+      INTEGER, DIMENSION(9)                              :: desca, descb
 #endif
 
       CALL timeset(routineN, handle)
@@ -182,16 +182,16 @@ CONTAINS
 !> \author Joost VandeVondele
 ! **************************************************************************************************
    SUBROUTINE cp_fm_cholesky_invert(matrix, n, info_out, work)
-      TYPE(cp_fm_type), INTENT(IN)              :: matrix
-      INTEGER, INTENT(in), OPTIONAL             :: n
-      INTEGER, INTENT(OUT), OPTIONAL            :: info_out
-      TYPE(cp_fm_type), INTENT(IN), OPTIONAL    :: work
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      INTEGER, INTENT(IN), OPTIONAL                      :: n
+      INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
+      TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: work
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_cholesky_invert'
-      REAL(KIND=dp), DIMENSION(:, :), POINTER   :: a
-      INTEGER                                   :: info, handle, my_n
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_invert'
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
+      INTEGER                                            :: info, handle, my_n
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                     :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #endif
 
       CALL timeset(routineN, handle)
@@ -258,16 +258,16 @@ CONTAINS
 !> \author Joost VandeVondele
 ! **************************************************************************************************
    SUBROUTINE cp_fm_cholesky_reduce(matrix, matrixb, itype)
-      TYPE(cp_fm_type), INTENT(IN)              :: matrix, matrixb
-      INTEGER, OPTIONAL                         :: itype
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, matrixb
+      INTEGER, OPTIONAL                                  :: itype
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_cholesky_reduce'
-      REAL(KIND=dp), DIMENSION(:, :), POINTER   :: a, b
-      INTEGER                                   :: info, handle
-      INTEGER                                   :: n, my_itype
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_reduce'
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b
+      INTEGER                                            :: info, handle
+      INTEGER                                            :: n, my_itype
 #if defined(__parallel)
-      REAL(KIND=dp)                             :: scale
-      INTEGER, DIMENSION(9)                     :: desca, descb
+      REAL(KIND=dp)                                      :: scale
+      INTEGER, DIMENSION(9)                              :: desca, descb
 #endif
 
       CALL timeset(routineN, handle)
@@ -316,22 +316,22 @@ CONTAINS
 !> \param transa ...
 ! **************************************************************************************************
    SUBROUTINE cp_fm_cholesky_restore(fm_matrix, neig, fm_matrixb, fm_matrixout, op, pos, transa)
-      TYPE(cp_fm_type), INTENT(IN)              :: fm_matrix, fm_matrixb, fm_matrixout
-      INTEGER, INTENT(IN)                       :: neig
-      CHARACTER(LEN=*), INTENT(IN)              :: op
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL    :: pos
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL    :: transa
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_matrix, fm_matrixb, fm_matrixout
+      INTEGER, INTENT(IN)                                :: neig
+      CHARACTER(LEN=*), INTENT(IN)                       :: op
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: pos
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: transa
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_cholesky_restore'
-      REAL(KIND=dp), DIMENSION(:, :), POINTER   :: a, b, outm
-      REAL(KIND=dp)                             :: alpha
-      INTEGER                                   :: handle, mdim, n
-      CHARACTER                                 :: chol_pos, chol_transa
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_cholesky_restore'
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b, outm
+      REAL(KIND=dp)                                      :: alpha
+      INTEGER                                            :: handle, mdim, n
+      CHARACTER                                          :: chol_pos, chol_transa
 #if defined(__parallel)
-      INTEGER                                   :: i
-      INTEGER, DIMENSION(9)                     :: desca, descb, descout
+      INTEGER                                            :: i
+      INTEGER, DIMENSION(9)                              :: desca, descb, descout
 #elif defined(__MKL) && (2025 <= __INTEL_MKL__)
-      REAL(KIND=dp)                             :: beta
+      REAL(KIND=dp)                                      :: beta
 #endif
 
       CALL timeset(routineN, handle)

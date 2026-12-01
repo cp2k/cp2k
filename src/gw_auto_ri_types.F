@@ -20,7 +20,7 @@ MODULE gw_auto_ri_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_auto_ri_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_auto_ri_types'
 
    PUBLIC :: auto_ri_release, auto_ri_type
 

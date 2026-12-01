@@ -13,61 +13,63 @@
 #:enddef
 
 MODULE mp2_eri
-   USE ai_contraction_sphi, ONLY: ab_contract, &
-                                  abc_contract
-   USE atomic_kind_types, ONLY: atomic_kind_type, &
-                                get_atomic_kind_set
-   USE basis_set_types, ONLY: gto_basis_set_p_type, &
-                              gto_basis_set_type
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE cp_eri_mme_interface, ONLY: cp_eri_mme_finalize, &
-                                   cp_eri_mme_init_read_input, &
-                                   cp_eri_mme_param, &
-                                   cp_eri_mme_set_params
-   USE message_passing, ONLY: mp_para_env_type
-   USE cp_dbcsr_api, ONLY: dbcsr_get_block_p, &
-                           dbcsr_p_type
-   USE eri_mme_integrate, ONLY: eri_mme_2c_integrate, &
-                                eri_mme_3c_integrate
-   USE eri_mme_test, ONLY: eri_mme_2c_perf_acc_test, &
-                           eri_mme_3c_perf_acc_test
-   USE eri_mme_types, ONLY: eri_mme_param, &
-                            eri_mme_set_potential, eri_mme_coulomb, eri_mme_longrange
-   USE input_constants, ONLY: do_eri_gpw, &
-                              do_eri_mme, &
-                              do_eri_os, &
-                              do_potential_coulomb, &
-                              do_potential_long
-   USE input_section_types, ONLY: section_vals_get_subs_vals, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE kinds, ONLY: dp
-   USE coulomb_integral_interface, ONLY: compute_coulomb_2c, &
-                                         compute_coulomb_3c, &
-                                         coulomb_integral_cleanup, &
-                                         coulomb_integral_context_type, &
-                                         coulomb_integral_init
-   USE integral_library_types, ONLY: coulomb_operator_type
-   USE orbital_pointers, ONLY: coset, &
-                               init_orbital_pointers, &
-                               ncoset
-   USE particle_types, ONLY: particle_type
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_integral_utils, ONLY: basis_set_list_setup
-   USE qs_kind_types, ONLY: get_qs_kind, &
-                            get_qs_kind_set, &
-                            qs_kind_type
-   USE qs_neighbor_list_types, ONLY: get_iterator_info, &
-                                     get_neighbor_list_set_p, &
-                                     neighbor_list_iterate, &
-                                     neighbor_list_iterator_create, &
-                                     neighbor_list_iterator_p_type, &
-                                     neighbor_list_iterator_release, &
-                                     neighbor_list_set_p_type
-   USE util, ONLY: get_limit
-   USE cp_eri_mme_interface, ONLY: cp_eri_mme_update_local_counts
+   USE ai_contraction_sphi,             ONLY: ab_contract,&
+                                              abc_contract
+   USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind_set
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE coulomb_integral_interface,      ONLY: compute_coulomb_2c,&
+                                              compute_coulomb_3c,&
+                                              coulomb_integral_cleanup,&
+                                              coulomb_integral_context_type,&
+                                              coulomb_integral_init
+   USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
+                                              dbcsr_p_type
+   USE cp_eri_mme_interface,            ONLY: cp_eri_mme_finalize,&
+                                              cp_eri_mme_init_read_input,&
+                                              cp_eri_mme_param,&
+                                              cp_eri_mme_set_params,&
+                                              cp_eri_mme_update_local_counts
+   USE eri_mme_integrate,               ONLY: eri_mme_2c_integrate,&
+                                              eri_mme_3c_integrate
+   USE eri_mme_test,                    ONLY: eri_mme_2c_perf_acc_test,&
+                                              eri_mme_3c_perf_acc_test
+   USE eri_mme_types,                   ONLY: eri_mme_coulomb,&
+                                              eri_mme_longrange,&
+                                              eri_mme_param,&
+                                              eri_mme_set_potential
+   USE input_constants,                 ONLY: do_eri_gpw,&
+                                              do_eri_mme,&
+                                              do_eri_os,&
+                                              do_potential_coulomb,&
+                                              do_potential_long
+   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE integral_library_types,          ONLY: coulomb_operator_type
+   USE kinds,                           ONLY: dp
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE orbital_pointers,                ONLY: coset,&
+                                              init_orbital_pointers,&
+                                              ncoset
+   USE particle_types,                  ONLY: particle_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_integral_utils,               ONLY: basis_set_list_setup
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              get_qs_kind_set,&
+                                              qs_kind_type
+   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
+                                              get_neighbor_list_set_p,&
+                                              neighbor_list_iterate,&
+                                              neighbor_list_iterator_create,&
+                                              neighbor_list_iterator_p_type,&
+                                              neighbor_list_iterator_release,&
+                                              neighbor_list_set_p_type
+   USE util,                            ONLY: get_limit
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -76,7 +78,7 @@ MODULE mp2_eri
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_eri'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_eri'
 
    PUBLIC :: &
       mp2_eri_2c_integrate, &
@@ -121,9 +123,9 @@ CONTAINS
                                    reflection_z_a, reflection_z_b, do_reflection_a, do_reflection_b)
       TYPE(cp_eri_mme_param), INTENT(INOUT)              :: param
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
-      TYPE(mp_para_env_type), INTENT(IN)        :: para_env
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: basis_type_a, basis_type_b
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type_a, basis_type_b
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: hab
       INTEGER, INTENT(IN)                                :: first_b, last_b
       INTEGER, INTENT(IN), OPTIONAL                      :: eri_method
@@ -136,7 +138,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: reflection_z_a, reflection_z_b
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_reflection_a, do_reflection_b
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mp2_eri_2c_integrate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mp2_eri_2c_integrate'
 
       INTEGER :: atom_a, atom_b, atom_end, atom_start, first_set, G_count, handle, iatom, ikind, &
                  iset, jatom, jkind, jset, jset_end, jset_start, last_set, max_am_a, max_am_b, &
@@ -153,7 +155,8 @@ CONTAINS
                                                             my_do_reflection_b
       REAL(KIND=dp)                                      :: dab
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, sphi_a, sphi_b, zeta, zetb
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, sphi_a, sphi_b, zeta, &
+                                                            zetb
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(coulomb_integral_context_type)                :: integral_context
@@ -385,20 +388,17 @@ CONTAINS
                                do_reflection_a, do_reflection_b, rpgfa, rpgfb, coulomb_context)
       TYPE(eri_mme_param), INTENT(INOUT)                 :: param
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
-      INTEGER, INTENT(IN)                                :: la_min, la_max, lb_min, lb_max, npgfa
+      INTEGER, INTENT(IN)                                :: la_min, la_max, lb_min, lb_max, npgfa, &
+                                                            npgfb
       REAL(KIND=dp), DIMENSION(npgfa), INTENT(IN)        :: zeta
-      INTEGER, INTENT(IN)                                :: npgfb
       REAL(KIND=dp), DIMENSION(npgfb), INTENT(IN)        :: zetb
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra, rb
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: hab
       INTEGER, INTENT(IN)                                :: n_hab_a, n_hab_b, offset_hab_a, &
                                                             offset_hab_b, offset_set_a, &
                                                             offset_set_b
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a
-      INTEGER, INTENT(IN)                                :: sgfa, nsgfa
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_b
-      INTEGER, INTENT(IN)                                :: sgfb, nsgfb, eri_method
-      TYPE(coulomb_integral_context_type), INTENT(INOUT), OPTIONAL :: coulomb_context
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a, sphi_b
+      INTEGER, INTENT(IN)                                :: sgfa, sgfb, nsgfa, nsgfb, eri_method
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: pab
       REAL(KIND=dp), DIMENSION(3), INTENT(INOUT), &
@@ -408,19 +408,21 @@ CONTAINS
       INTEGER, INTENT(INOUT), OPTIONAL                   :: G_count, R_count
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_reflection_a, do_reflection_b
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: rpgfa, rpgfb
+      TYPE(coulomb_integral_context_type), &
+         INTENT(INOUT), OPTIONAL                         :: coulomb_context
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_set_2c'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_set_2c'
 
       INTEGER :: ax, ay, az, bx, by, bz, hab_a_end, hab_a_start, hab_b_end, hab_b_start, handle, &
-                 i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
-                 lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
-                 sphi_a_start, sphi_b_start
+         i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
+         lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
+         sphi_a_start, sphi_b_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
-      LOGICAL                                            :: calculate_forces, my_do_reflection_a, &
-                                                            my_do_reflection_b, do_force_a, do_force_b
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: hab_contr, hab_uncontr, &
-                                                            hab_uncontr_d, pab_hh, pab_hs, &
-                                                            pab_ss
+      LOGICAL                                            :: calculate_forces, do_force_a, &
+                                                            do_force_b, my_do_reflection_a, &
+                                                            my_do_reflection_b
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: hab_contr, hab_uncontr, hab_uncontr_d, &
+                                                            pab_hh, pab_hs, pab_ss
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: hadb_contr, hadb_uncontr, hdab_contr, &
                                                             hdab_uncontr
 
@@ -634,12 +636,13 @@ CONTAINS
                                    mat_dabc, mat_adbc, mat_abdc)
       TYPE(cp_eri_mme_param), INTENT(INOUT)              :: param
       TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
-      TYPE(mp_para_env_type), INTENT(IN)        :: para_env
+      TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
       INTEGER, INTENT(IN)                                :: first_c, last_c
       TYPE(dbcsr_p_type), DIMENSION(last_c - first_c + 1), &
          INTENT(INOUT)                                   :: mat_ab
-      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_a, basis_type_b, basis_type_c
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_a, basis_type_b, &
+                                                            basis_type_c
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_nl
       INTEGER, INTENT(IN), OPTIONAL                      :: eri_method
@@ -666,7 +669,8 @@ CONTAINS
                                                             lc_min, npgfa, npgfb, npgfc, nsgfa, &
                                                             nsgfb, nsgfc
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb, first_sgfc
-      LOGICAL                                            :: calculate_forces, do_symmetric, found, to_be_asserted
+      LOGICAL                                            :: calculate_forces, do_symmetric, found, &
+                                                            to_be_asserted
       REAL(KIND=dp)                                      :: dab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: habc, pabc_block
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: habdc, hadbc, hdabc
@@ -1120,11 +1124,12 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra, rb, rc
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: habc
       INTEGER, INTENT(IN) :: n_habc_a, n_habc_b, n_habc_c, offset_habc_a, offset_habc_b, &
-                             offset_habc_c, offset_set_a, offset_set_b, offset_set_c
+         offset_habc_c, offset_set_a, offset_set_b, offset_set_c
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a, sphi_b, sphi_c
       INTEGER, INTENT(IN)                                :: sgfa, sgfb, sgfc, nsgfa, nsgfb, nsgfc, &
                                                             eri_method
-      TYPE(coulomb_integral_context_type), INTENT(INOUT), OPTIONAL :: coulomb_context
+      TYPE(coulomb_integral_context_type), &
+         INTENT(INOUT), OPTIONAL                         :: coulomb_context
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          OPTIONAL                                        :: pabc
       REAL(KIND=dp), DIMENSION(3), INTENT(INOUT), &
@@ -1135,24 +1140,24 @@ CONTAINS
          INTENT(OUT), OPTIONAL                           :: hdabc, hadbc, habdc
       INTEGER, INTENT(INOUT), OPTIONAL                   :: GG_count, GR_count, RR_count
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_set_3c'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_set_3c'
 
       INTEGER :: ax, ay, az, bx, by, bz, cx, cy, cz, habc_a_end, habc_a_start, habc_b_end, &
-                 habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
-                 jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, &
-                 lb_max_d, lc, lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, &
-                 set_a_end, set_a_start, set_b_end, set_b_start, &
-                 set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
+         habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
+         jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, lb_max_d, lc, &
+         lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, set_a_end, set_a_start, &
+         set_b_end, set_b_start, set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
-      LOGICAL                                            :: calculate_forces, do_force_a, do_force_b, &
-                                                            do_force_c
+      LOGICAL                                            :: calculate_forces, do_force_a, &
+                                                            do_force_b, do_force_c
       REAL(KIND=dp)                                      :: w
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pab_hh, pab_hs
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: habc_contr, habc_uncontr, &
-                                                            habc_uncontr_d, pabc_hhh, &
-                                                            pabc_hsh, pabc_hss, pabc_sss
+                                                            habc_uncontr_d, pabc_hhh, pabc_hsh, &
+                                                            pabc_hss, pabc_sss
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: habdc_contr, habdc_uncontr, hadbc_contr, &
-                                                            hadbc_uncontr, hdabc_contr, hdabc_uncontr
+                                                            hadbc_uncontr, hdabc_contr, &
+                                                            hdabc_uncontr
 
       CALL timeset(routineN, handle)
 
@@ -1409,7 +1414,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_eri_offsets(qs_env, basis_type, eri_offsets)
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: basis_type
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
       INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: eri_offsets
 
       INTEGER                                            :: dimen_basis, iatom, ikind, iset, isgf, &
@@ -1459,8 +1464,8 @@ CONTAINS
 !> \param natom_of_kind ...
 ! **************************************************************************************************
    PURE SUBROUTINE mp2_eri_allocate_forces(force, natom_of_kind)
-      TYPE(mp2_eri_force), ALLOCATABLE, &
-         DIMENSION(:), INTENT(OUT)                       :: force
+      TYPE(mp2_eri_force), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: force
       INTEGER, DIMENSION(:), INTENT(IN)                  :: natom_of_kind
 
       INTEGER                                            :: ikind, n, nkind
@@ -1481,8 +1486,8 @@ CONTAINS
 !> \param force ...
 ! **************************************************************************************************
    PURE SUBROUTINE mp2_eri_deallocate_forces(force)
-      TYPE(mp2_eri_force), ALLOCATABLE, &
-         DIMENSION(:), INTENT(INOUT)                     :: force
+      TYPE(mp2_eri_force), ALLOCATABLE, DIMENSION(:), &
+         INTENT(INOUT)                                   :: force
 
       INTEGER                                            :: ikind, nkind
 

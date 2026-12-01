@@ -24,7 +24,7 @@ MODULE cp_fm_dlaf_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_dlaf_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_dlaf_api'
 
    PUBLIC :: cp_pdpotrf_dlaf, cp_pdpotri_dlaf
    PUBLIC :: cp_fm_diag_dlaf, cp_fm_diag_gen_dlaf
@@ -52,7 +52,7 @@ CONTAINS
       INTEGER, DIMENSION(9)                              :: desca
       INTEGER, TARGET                                    :: info
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_pdpotrf_dlaf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_pdpotrf_dlaf'
 
       INTEGER                                            :: handle
 
@@ -91,7 +91,7 @@ CONTAINS
       INTEGER, DIMENSION(9)                              :: desca
       INTEGER, TARGET                                    :: info
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_pdpotri_dlaf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_pdpotri_dlaf'
 
       INTEGER                                            :: handle
 
@@ -156,9 +156,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_diag_dlaf_base(matrix, eigenvectors, eigenvalues)
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
-      REAL(kind=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: dlaf_name = 'pdsyevd_dlaf', routineN = 'cp_fm_diag_dlaf_base'
+      CHARACTER(LEN=*), PARAMETER :: dlaf_name = 'pdsyevd_dlaf', routineN = 'cp_fm_diag_dlaf_base'
       CHARACTER, PARAMETER                               :: uplo = 'L'
 
       CHARACTER(LEN=100)                                 :: message
@@ -265,9 +265,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_diag_gen_dlaf_base(a_matrix, b_matrix, eigenvectors, eigenvalues)
       TYPE(cp_fm_type), INTENT(IN)                       :: a_matrix, b_matrix, eigenvectors
-      REAL(kind=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: dlaf_name = 'pdsygvd_dlaf', &
+      CHARACTER(LEN=*), PARAMETER :: dlaf_name = 'pdsygvd_dlaf', &
          routineN = 'cp_fm_diag_gen_dlaf_base'
       CHARACTER, PARAMETER                               :: uplo = 'L'
 

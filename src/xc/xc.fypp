@@ -56,10 +56,10 @@
 
 !$OMP       PARALLEL WORKSHARE DEFAULT(NONE) SHARED(${darg1}$,gradient_cut,${arg1}$,${v_arg1}$,deriv_data)
                ! derivative of 1/MAX(|∇ρ|, gradient_cut); MAX(...) is constant below the cutoff, so no term there
-               WHERE (${arg1}$ (:, :, :) > gradient_cut)
+               WHERE (${arg1}$(:, :, :) > gradient_cut)
                   #:for i in range(start1, end1+1)
-                     ${v_arg1}$ (${i}$)%array(:, :, :) = ${v_arg1}$ (${i}$)%array(:, :, :) + &
-                                                    deriv_data(:, :, :)*${darg1}$ (:, :, :)/MAX(gradient_cut, ${arg1}$ (:, :, :))**2
+                     ${v_arg1}$(${i}$)%array(:, :, :) = ${v_arg1}$(${i}$)%array(:, :, :) + &
+                                                      deriv_data(:, :, :)*${darg1}$(:, :, :)/MAX(gradient_cut, ${arg1}$(:, :, :))**2
                   #:endfor
                END WHERE
 !$OMP       END PARALLEL WORKSHARE
@@ -73,7 +73,7 @@
                IF (ASSOCIATED(deriv_att)) THEN
                   CALL xc_derivative_get(deriv_att, deriv_data=deriv_data)
 
-                  virial_pw%array(:, :, :) = -rho1${appendix1}$ (:, :, :)
+                  virial_pw%array(:, :, :) = -rho1${appendix1}$(:, :, :)
                   CALL virial_laplace(virial_pw, pw_pool, virial_xc, deriv_data)
                END IF
             END IF ! my_compute_virial

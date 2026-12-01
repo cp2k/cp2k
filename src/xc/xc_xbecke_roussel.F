@@ -40,7 +40,7 @@ MODULE xc_xbecke_roussel
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_xbecke_roussel'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_xbecke_roussel'
 
    REAL(dp), PARAMETER, PRIVATE  :: br_a1 = 1.5255251812009530_dp, &
                                     br_a2 = 0.4576575543602858_dp, &
@@ -89,8 +89,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xbecke_roussel_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       CALL cite_reference(BeckeRoussel1989)
       CALL cite_reference(Proynov2007)
@@ -125,8 +125,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xbecke_roussel_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       CALL cite_reference(BeckeRoussel1989)
       CALL cite_reference(Proynov2007)
@@ -161,16 +161,16 @@ CONTAINS
    SUBROUTINE xbecke_roussel_lda_eval(rho_set, deriv_set, grad_deriv, br_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: br_params
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xbecke_roussel_lda_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xbecke_roussel_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
       REAL(dp)                                           :: gamma, R, sx
-      REAL(kind=dp)                                      :: epsilon_rho
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_rho
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0, e_laplace_rho, e_ndrho, &
                                                             e_rho, e_tau, laplace_rho, norm_drho, &
                                                             rho, tau
@@ -262,10 +262,10 @@ CONTAINS
                                       e_ndrho, e_tau, e_laplace_rho, grad_deriv, npoints, &
                                       epsilon_rho, sx, R, gamma)
 
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_laplace_rho, e_tau, e_ndrho, e_rho, e_0
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: tau, laplace_rho, norm_drho, rho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, R, gamma
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: e_laplace_rho, e_tau, e_ndrho, e_rho, e_0
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(IN)    :: tau, laplace_rho, norm_drho, rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, R, gamma
 
       INTEGER                                            :: ip
       REAL(dp)                                           :: e_diff, e_old, my_laplace_rho, my_ndrho, &
@@ -352,16 +352,16 @@ CONTAINS
    SUBROUTINE xbecke_roussel_lsd_eval(rho_set, deriv_set, grad_deriv, br_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: br_params
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xbecke_roussel_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xbecke_roussel_lsd_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
       REAL(dp)                                           :: gamma, R, sx
-      REAL(kind=dp)                                      :: epsilon_rho
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_laplace_rhoa, &
+      REAL(KIND=dp)                                      :: epsilon_rho
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_laplace_rhoa, &
          e_laplace_rhob, e_ndrhoa, e_ndrhob, e_rhoa, e_rhob, e_tau_a, e_tau_b, laplace_rhoa, &
          laplace_rhob, norm_drhoa, norm_drhob, rhoa, rhob, tau_a, tau_b
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -478,10 +478,10 @@ CONTAINS
                                       e_ndrho, e_tau, e_laplace_rho, grad_deriv, npoints, &
                                       epsilon_rho, sx, R, gamma)
 
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_laplace_rho, e_tau, e_ndrho, e_rho, e_0
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: tau, laplace_rho, norm_drho, rho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx, R, gamma
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: e_laplace_rho, e_tau, e_ndrho, e_rho, e_0
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(IN)    :: tau, laplace_rho, norm_drho, rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx, R, gamma
 
       INTEGER                                            :: ip
       REAL(dp)                                           :: my_laplace_rho, my_ndrho, my_rho, &

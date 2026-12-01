@@ -64,7 +64,7 @@ MODULE wannier_states
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'wannier_states'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'wannier_states'
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .TRUE.
 
@@ -89,7 +89,7 @@ CONTAINS
    SUBROUTINE construct_wannier_states(mo_localized, &
                                        Hks, qs_env, loc_print_section, WannierCentres, ns, states)
 
-      TYPE(cp_fm_type), INTENT(in)                       :: mo_localized
+      TYPE(cp_fm_type), INTENT(IN)                       :: mo_localized
       TYPE(dbcsr_type), POINTER                          :: Hks
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: loc_print_section
@@ -97,7 +97,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ns
       INTEGER, INTENT(IN), POINTER                       :: states(:)
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'construct_wannier_states'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'construct_wannier_states'
 
       CHARACTER(default_string_length)                   :: unit_str
       CHARACTER(LEN=12)                                  :: symbol

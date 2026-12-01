@@ -48,7 +48,7 @@ MODULE atom_output
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_output'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_output'
 
    PUBLIC :: atom_print_state, atom_print_energies, atom_print_iteration, &
              atom_print_basis, atom_print_method, atom_print_info, atom_print_potential, &
@@ -67,7 +67,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE atom_print_info(zval, info, iw)
       INTEGER, INTENT(IN)                                :: zval
-      CHARACTER(len=*), INTENT(IN)                       :: info
+      CHARACTER(LEN=*), INTENT(IN)                       :: info
       INTEGER, INTENT(IN)                                :: iw
 
       WRITE (iw, '(/," ",A,T40,A," [",A,"]",T62,"Atomic number:",T78,I3,/)') &
@@ -300,7 +300,7 @@ CONTAINS
    SUBROUTINE atom_print_basis(atom_basis, iw, title)
       TYPE(atom_basis_type)                              :: atom_basis
       INTEGER, INTENT(IN)                                :: iw
-      CHARACTER(len=*)                                   :: title
+      CHARACTER(LEN=*)                                   :: title
 
       INTEGER                                            :: i, j, l
 
@@ -514,8 +514,8 @@ CONTAINS
       TYPE(atom_type)                                    :: atom
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=160)                                 :: shortform
-      CHARACTER(len=:), ALLOCATABLE                      :: reference
+      CHARACTER(LEN=160)                                 :: shortform
+      CHARACTER(LEN=:), ALLOCATABLE                      :: reference
       INTEGER                                            :: ifun, il, meth, myfun, reltyp
       LOGICAL                                            :: lsd
       TYPE(section_vals_type), POINTER                   :: xc_fun, xc_fun_section, xc_section
@@ -647,7 +647,7 @@ CONTAINS
       TYPE(atom_potential_type)                          :: potential
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=60)                                  :: pline
+      CHARACTER(LEN=60)                                  :: pline
       INTEGER                                            :: i, j, k, l
 
       SELECT CASE (potential%ppot_type)
@@ -918,7 +918,7 @@ CONTAINS
    SUBROUTINE atom_print_orbitals_helper(atom, wfn, description, iw)
       TYPE(atom_type), POINTER                           :: atom
       REAL(KIND=dp), DIMENSION(:, :, 0:), INTENT(INOUT)  :: wfn
-      CHARACTER(len=*), INTENT(IN)                       :: description
+      CHARACTER(LEN=*), INTENT(IN)                       :: description
       INTEGER, INTENT(IN)                                :: iw
 
       INTEGER                                            :: b, l, maxl, nb, nv, v
@@ -953,7 +953,7 @@ CONTAINS
    SUBROUTINE atom_orbitals_grace(atom, wfn, fnbody)
       TYPE(atom_type), POINTER                           :: atom
       REAL(KIND=dp), DIMENSION(:, :, 0:), INTENT(INOUT)  :: wfn
-      CHARACTER(len=*), INTENT(IN)                       :: fnbody
+      CHARACTER(LEN=*), INTENT(IN)                       :: fnbody
 
       CHARACTER(LEN=1), DIMENSION(0:8)                   :: lname
       CHARACTER(LEN=1), DIMENSION(1:9)                   :: wnum

@@ -47,7 +47,7 @@ MODULE gw_utils_compute_integrals
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_integrals'
 
    PUBLIC :: build_3c_integral_block, build_3c_integral_block_ctx, build_3c_integral_block_images, &
              gw_3c_ctx_type, gw_3c_ctx_create, gw_3c_ctx_release, &

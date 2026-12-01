@@ -149,7 +149,7 @@ MODULE xas_tdp_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_tdp_methods'
 
    PUBLIC :: xas_tdp, xas_tdp_init
 
@@ -167,7 +167,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(rixs_env_type), OPTIONAL, POINTER             :: rixs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xas_tdp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xas_tdp'
 
       CHARACTER(default_string_length)                   :: rst_filename
       INTEGER                                            :: handle, n_rep, output_unit
@@ -2096,7 +2096,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_dipole_fosc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_dipole_fosc'
 
       INTEGER                                            :: handle, iosc, j, nao, ndo_mo, ndo_so, &
                                                             ngs, nosc, nspins
@@ -2235,7 +2235,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(xas_tdp_env_type), POINTER                    :: xas_tdp_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_quadrupole_fosc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_quadrupole_fosc'
 
       INTEGER                                            :: handle, iosc, j, nao, ndo_mo, ndo_so, &
                                                             ngs, nosc, nspins
@@ -2538,9 +2538,9 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xas_tdp_section
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xas_tdp_post'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xas_tdp_post'
 
-      CHARACTER(len=default_string_length)               :: domo, domon, excite, pos, xas_mittle
+      CHARACTER(LEN=default_string_length)               :: domo, domon, excite, pos, xas_mittle
       INTEGER :: ex_state_idx, handle, ic, ido_mo, imo, irep, ispin, n_dependent, n_rep, nao, &
          ncubes, ndo_mo, ndo_so, nlumo, nmo, nspins, output_unit
       INTEGER, DIMENSION(:), POINTER                     :: bounds, list, state_list
@@ -2828,7 +2828,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'make_lumo_guess'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'make_lumo_guess'
 
       INTEGER                                            :: handle, ispin, nao, nelec_spin(2), &
                                                             nlumo(2), nocc(2), nspins
@@ -2928,7 +2928,7 @@ CONTAINS
       TYPE(xas_tdp_control_type), POINTER                :: xas_tdp_control
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_ot_spin_prec'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_ot_spin_prec'
 
       INTEGER                                            :: handle, nao, nelec_spin(2), nguess, &
                                                             nocc, nspins
@@ -3367,10 +3367,10 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xas_tdp_section
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_donor_state_restart'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_donor_state_restart'
 
-      CHARACTER(len=default_path_length)                 :: filename
-      CHARACTER(len=default_string_length)               :: domo, excite, my_middle
+      CHARACTER(LEN=default_path_length)                 :: filename
+      CHARACTER(LEN=default_string_length)               :: domo, excite, my_middle
       INTEGER                                            :: ex_atom, handle, ispin, nao, ndo_mo, &
                                                             nex, nspins, output_unit, rst_unit, &
                                                             state_type
@@ -3485,10 +3485,10 @@ CONTAINS
 
       TYPE(donor_state_type), POINTER                    :: donor_state
       INTEGER, INTENT(OUT)                               :: ex_type
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_donor_state_restart'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_donor_state_restart'
 
       INTEGER                                            :: handle, ispin, nao, nex, nspins, &
                                                             output_unit, read_params(7), rst_unit
@@ -3602,7 +3602,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE restart_calculation(rst_filename, xas_tdp_section, qs_env)
 
-      CHARACTER(len=*), INTENT(IN)                       :: rst_filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: rst_filename
       TYPE(section_vals_type), POINTER                   :: xas_tdp_section
       TYPE(qs_environment_type), POINTER                 :: qs_env
 

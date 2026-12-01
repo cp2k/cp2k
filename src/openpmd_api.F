@@ -274,8 +274,8 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION as_pointer(this) RESULT(res)
-         CLASS(openpmd_series_type), INTENT(IN) :: this
-         TYPE(C_PTR) :: res
+         CLASS(openpmd_series_type), INTENT(IN)             :: this
+         TYPE(C_PTR)                                        :: res
 
          res = this%c_ptr
       END FUNCTION as_pointer
@@ -283,12 +283,12 @@ MODULE openpmd_api
       #:for child, parent in upcasts
          #:set child_f = fortran_names[child] if child in fortran_names else child
          #:set parent_f = fortran_names[parent] if parent in fortran_names else parent
-         FUNCTION openpmd_${child_f}$_as_${parent_f}$ (this) RESULT(res)
-            CLASS(openpmd_${child_f}$_type), INTENT(IN) :: this
-            TYPE(openpmd_${parent_f}$_type) :: res
+         FUNCTION openpmd_${child_f}$_as_${parent_f}$(this) RESULT(res)
+            CLASS(openpmd_${child_f}$_type), INTENT(IN)        :: this
+            TYPE(openpmd_${parent_f}$_type)                    :: res
 
             INTERFACE
-               SUBROUTINE openpmd_c_${child_f}$_as_${parent_f}$ (child, parent) &
+               SUBROUTINE openpmd_c_${child_f}$_as_${parent_f}$(child, parent) &
                   BIND(C, name="openPMD_${child}$_upcast_to_${parent}$")
                   IMPORT :: C_PTR
                   TYPE(C_PTR), VALUE :: child
@@ -296,7 +296,7 @@ MODULE openpmd_api
                END SUBROUTINE openpmd_c_${child_f}$_as_${parent_f}$
             END INTERFACE
 
-            CALL openpmd_c_${child_f}$_as_${parent_f}$ (this%c_ptr, res%c_ptr)
+            CALL openpmd_c_${child_f}$_as_${parent_f}$(this%c_ptr, res%c_ptr)
          END FUNCTION openpmd_${child_f}$_as_${parent_f}$
       #:endfor
 
@@ -306,16 +306,16 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_series_present(this) RESULT(res)
-         CLASS(openpmd_series_type), INTENT(IN) :: this
-         LOGICAL :: res
-         INTEGER :: res_internal
+         CLASS(openpmd_series_type), INTENT(IN)             :: this
+         LOGICAL                                            :: res
 
+         INTEGER                                            :: res_internal
          INTERFACE
             FUNCTION openpmd_c_series_present(series) RESULT(res) &
                BIND(C, NAME="openPMD_Series_present")
                IMPORT :: C_PTR, C_INT
                TYPE(C_PTR), VALUE, INTENT(IN) :: series
-               INTEGER(kind=C_INT) :: res
+               INTEGER(KIND=C_INT) :: res
             END FUNCTION openpmd_c_series_present
          END INTERFACE
 
@@ -337,15 +337,15 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_series_create(path, access, mpi_comm, config) RESULT(series)
-         CHARACTER(len=*), INTENT(IN)                       :: path
-         INTEGER(kind=C_INT), INTENT(IN)                    :: access
-         CLASS(mp_comm_type), INTENT(in), OPTIONAL          :: mpi_comm
-         CHARACTER(len=*), INTENT(IN), OPTIONAL, TARGET     :: config
+         CHARACTER(LEN=*), INTENT(IN)                       :: path
+         INTEGER(KIND=C_INT), INTENT(IN)                    :: access
+         CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: mpi_comm
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL, TARGET     :: config
          TYPE(openpmd_series_type)                          :: series
 
-         TYPE(c_ptr), SAVE                                  :: comm_c = C_NULL_PTR
-         CHARACTER(len=default_string_length), TARGET, SAVE :: default_config = "{}"
          CHARACTER(:), POINTER                              :: my_config
+         CHARACTER(LEN=default_string_length), SAVE, TARGET :: default_config = "{}"
+         TYPE(c_ptr), SAVE                                  :: comm_c = C_NULL_PTR
          INTERFACE
 ! **************************************************************************************************
 !> \brief ...
@@ -356,7 +356,7 @@ MODULE openpmd_api
 ! **************************************************************************************************
             SUBROUTINE cp2k_c_mpi_comm_f2c(comm_f, comm_c) bind(C, name="CP2K_MPI_Comm_f2c")
                import :: c_ptr, mp_comm_type, c_int
-               INTEGER(kind=C_INT), VALUE :: comm_f
+               INTEGER(KIND=C_INT), VALUE :: comm_f
                TYPE(c_ptr) :: comm_c
             END SUBROUTINE cp2k_c_mpi_comm_f2c
          END INTERFACE
@@ -364,10 +364,10 @@ MODULE openpmd_api
             SUBROUTINE openpmd_c_series_create_mpi(path, access, mpi_comm, config, series) &
                BIND(C, name="openPMD_Series_create_mpi")
                IMPORT :: C_PTR, C_CHAR, C_INT
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: path
-               INTEGER(kind=C_INT), VALUE :: access
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: path
+               INTEGER(KIND=C_INT), VALUE :: access
                TYPE(C_PTR), value :: mpi_comm
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: config
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: config
                TYPE(C_PTR) :: series
             END SUBROUTINE openpmd_c_series_create_mpi
          END INTERFACE
@@ -376,9 +376,9 @@ MODULE openpmd_api
                BIND(C, name="openPMD_Series_create")
                IMPORT :: C_PTR, C_CHAR, C_INT
                TYPE(C_PTR) :: series
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: path
-               INTEGER(kind=C_INT), VALUE :: access
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: config
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: path
+               INTEGER(KIND=C_INT), VALUE :: access
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: config
             END SUBROUTINE openpmd_c_series_create
          END INTERFACE
 
@@ -412,7 +412,7 @@ MODULE openpmd_api
 !> \param series ...
 ! **************************************************************************************************
       SUBROUTINE openpmd_series_close(series)
-         CLASS(openpmd_series_type), INTENT(INOUT)           :: series
+         CLASS(openpmd_series_type), INTENT(INOUT)          :: series
 
          INTERFACE
 ! **************************************************************************************************
@@ -438,17 +438,17 @@ MODULE openpmd_api
 !> \param version ...
 ! **************************************************************************************************
       SUBROUTINE openpmd_series_set_software(this, name, version)
-         CLASS(openpmd_series_type), INTENT(IN)           :: this
-         CHARACTER(len=*), INTENT(IN)                     :: name
-         CHARACTER(len=*), INTENT(IN), OPTIONAL           :: version
+         CLASS(openpmd_series_type), INTENT(IN)             :: this
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: version
 
          INTERFACE
             SUBROUTINE openpmd_c_series_set_software(series, name, version) &
                BIND(C, name="openPMD_Series_setSoftware")
                IMPORT :: C_PTR, C_CHAR
                TYPE(C_PTR), VALUE :: series
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: name
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: version
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: name
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: version
             END SUBROUTINE openpmd_c_series_set_software
          END INTERFACE
 
@@ -467,18 +467,18 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_series_write_iteration(this, index) RESULT(iteration)
-         CLASS(openpmd_series_type)                          :: this
+         CLASS(openpmd_series_type)                         :: this
          INTEGER, TARGET                                    :: index
          TYPE(openpmd_iteration_type)                       :: iteration
 
          INTEGER(8)                                         :: cast_index
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_series_write_iteration(series, index, iteration) RESULT(status) &
                BIND(C, name="openPMD_Series_write_Iteration")
                IMPORT :: C_PTR, C_INT64_T, C_INT, C_SIZE_T
                TYPE(C_PTR), VALUE :: series
-               INTEGER(kind=C_INT64_T), VALUE :: index
+               INTEGER(KIND=C_INT64_T), VALUE :: index
                TYPE(C_PTR) :: iteration
                INTEGER(KIND=C_INT) :: status
             END FUNCTION openpmd_c_series_write_iteration
@@ -491,18 +491,18 @@ MODULE openpmd_api
       END FUNCTION openpmd_series_write_iteration
 
       FUNCTION openpmd_series_get_iteration(this, index) RESULT(iteration)
-         CLASS(openpmd_series_type)                          :: this
+         CLASS(openpmd_series_type)                         :: this
          INTEGER, TARGET                                    :: index
          TYPE(openpmd_iteration_type)                       :: iteration
 
          INTEGER(8)                                         :: cast_index
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_series_get_iteration(series, index, iteration) RESULT(status) &
                BIND(C, name="openPMD_Series_get_Iteration")
                IMPORT :: C_PTR, C_INT64_T, C_INT, C_SIZE_T
                TYPE(C_PTR), VALUE :: series
-               INTEGER(kind=C_INT64_T), VALUE :: index
+               INTEGER(KIND=C_INT64_T), VALUE :: index
                TYPE(C_PTR) :: iteration
                INTEGER(KIND=C_INT) :: status
             END FUNCTION openpmd_c_series_get_iteration
@@ -519,12 +519,12 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_get_default_extension() RESULT(extension)
-         CHARACTER(len=default_string_length)               :: extension
+         CHARACTER(LEN=default_string_length)               :: extension
 
          CHARACTER(LEN=1, KIND=C_CHAR), DIMENSION(:), &
-            POINTER                                          :: c_extension_f
-         INTEGER(C_SIZE_T)                                  :: c_extension_length, extension_length
+            POINTER                                         :: c_extension_f
          INTEGER                                            :: i
+         INTEGER(C_SIZE_T)                                  :: c_extension_length, extension_length
          TYPE(C_PTR)                                        :: c_extension
          INTERFACE
             FUNCTION openpmd_c_get_default_extension() RESULT(extension) &
@@ -567,8 +567,8 @@ MODULE openpmd_api
 !> \param vec ...
 ! **************************************************************************************************
       SUBROUTINE openpmd_attributable_set_attribute_vec_int(this, name, vec)
-         CLASS(openpmd_attributable_type)                    :: this
-         CHARACTER(len=*), INTENT(IN)                       :: name
+         CLASS(openpmd_attributable_type)                   :: this
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
          INTEGER, DIMENSION(:), TARGET                      :: vec
 
          INTEGER, TARGET                                    :: size_
@@ -577,9 +577,9 @@ MODULE openpmd_api
                BIND(C, NAME="openPMD_attributable_set_attribute_vec_int")
                IMPORT :: C_CHAR, C_SIZE_T, C_INT, C_PTR
                TYPE(C_PTR), VALUE :: attributable
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: name
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: name
                TYPE(C_PTR), VALUE :: vec
-               INTEGER(kind=C_INT), VALUE :: length
+               INTEGER(KIND=C_INT), VALUE :: length
             END SUBROUTINE openpmd_c_attributable_set_attribute_vec_int
          END INTERFACE
 
@@ -591,15 +591,15 @@ MODULE openpmd_api
 
       SUBROUTINE openpmd_attributable_series_flush(this, backendconfig)
          CLASS(openpmd_attributable_type)                   :: this
-         CHARACTER(len=*), INTENT(IN), OPTIONAL             :: backendconfig
-         CHARACTER(len=default_string_length), SAVE         :: my_backendconfig = ""
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: backendconfig
 
+         CHARACTER(LEN=default_string_length), SAVE         :: my_backendconfig = ""
          INTERFACE
             SUBROUTINE openpmd_c_attributable_series_flush(attributable, config) &
                BIND(C, NAME="openPMD_Attributable_series_flush")
                IMPORT :: C_CHAR, C_SIZE_T, C_INT, C_PTR
                TYPE(C_PTR), VALUE :: attributable
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: config
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: config
             END SUBROUTINE openpmd_c_attributable_series_flush
          END INTERFACE
 
@@ -608,15 +608,15 @@ MODULE openpmd_api
       END SUBROUTINE openpmd_attributable_series_flush
 
       SUBROUTINE openpmd_iteration_set_time_unit_SI(this, timeUnitSI)
-         CLASS(openpmd_iteration_type) :: this
-         REAL(kind=C_DOUBLE), INTENT(IN), VALUE :: timeUnitSI
+         CLASS(openpmd_iteration_type)                      :: this
+         REAL(KIND=C_DOUBLE), INTENT(IN), VALUE             :: timeUnitSI
 
          INTERFACE
             SUBROUTINE openpmd_c_iteration_set_time_unit_SI(iteration, timeUnitSI) &
                BIND(C, NAME="openPMD_Iteration_setTimeUnitSI")
                IMPORT :: C_PTR, C_DOUBLE
                TYPE(C_PTR), VALUE :: iteration
-               REAL(kind=C_DOUBLE), VALUE :: timeUnitSI
+               REAL(KIND=C_DOUBLE), VALUE :: timeUnitSI
             END SUBROUTINE openpmd_c_iteration_set_time_unit_SI
          END INTERFACE
 
@@ -624,15 +624,15 @@ MODULE openpmd_api
       END SUBROUTINE openpmd_iteration_set_time_unit_SI
 
       SUBROUTINE openpmd_iteration_set_time(this, time)
-         CLASS(openpmd_iteration_type) :: this
-         REAL(kind=C_DOUBLE), INTENT(IN), VALUE :: time
+         CLASS(openpmd_iteration_type)                      :: this
+         REAL(KIND=C_DOUBLE), INTENT(IN), VALUE             :: time
 
          INTERFACE
             SUBROUTINE openpmd_c_iteration_set_time(iteration, time) &
                BIND(C, NAME="openPMD_Iteration_setTime")
                IMPORT :: C_PTR, C_DOUBLE
                TYPE(C_PTR), VALUE :: iteration
-               REAL(kind=C_DOUBLE), VALUE :: time
+               REAL(KIND=C_DOUBLE), VALUE :: time
             END SUBROUTINE openpmd_c_iteration_set_time
          END INTERFACE
 
@@ -640,15 +640,15 @@ MODULE openpmd_api
       END SUBROUTINE openpmd_iteration_set_time
 
       FUNCTION openpmd_json_merge(into, from, mpi_comm) RESULT(merged)
-         CHARACTER(len=*), INTENT(IN)                       :: into, from
-         CLASS(mp_comm_type), INTENT(in), OPTIONAL          :: mpi_comm
+         CHARACTER(LEN=*), INTENT(IN)                       :: into, from
+         CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: mpi_comm
          CHARACTER(:), ALLOCATABLE                          :: merged
-         CHARACTER(LEN=1, KIND=C_CHAR), DIMENSION(:), &
-            POINTER                                          :: c_merged_f
-         INTEGER(C_SIZE_T)                                  :: length_of_c_string
-         INTEGER                                            :: i
-         TYPE(C_PTR)                                        :: c_merged, comm_c
 
+         CHARACTER(LEN=1, KIND=C_CHAR), DIMENSION(:), &
+            POINTER                                         :: c_merged_f
+         INTEGER                                            :: i
+         INTEGER(C_SIZE_T)                                  :: length_of_c_string
+         TYPE(C_PTR)                                        :: c_merged, comm_c
          INTERFACE
 ! **************************************************************************************************
 !> \brief ...
@@ -659,7 +659,7 @@ MODULE openpmd_api
 ! **************************************************************************************************
             SUBROUTINE cp2k_c_mpi_comm_f2c(comm_f, comm_c) bind(C, name="CP2K_MPI_Comm_f2c")
                import :: c_ptr, mp_comm_type, c_int
-               INTEGER(kind=C_INT), VALUE :: comm_f
+               INTEGER(KIND=C_INT), VALUE :: comm_f
                TYPE(c_ptr) :: comm_c
             END SUBROUTINE cp2k_c_mpi_comm_f2c
          END INTERFACE
@@ -667,7 +667,7 @@ MODULE openpmd_api
             FUNCTION openpmd_c_json_merge(into, from, mpi_comm) RESULT(merged) &
                BIND(C, NAME="openPMD_json_merge")
                IMPORT :: C_CHAR, C_PTR
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: into, from
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: into, from
                TYPE(C_PTR), VALUE                   :: mpi_comm
                TYPE(C_PTR)                          :: merged
             END FUNCTION openpmd_c_json_merge
@@ -717,17 +717,17 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_iteration_get_mesh(this, name) RESULT(mesh)
-         CLASS(openpmd_iteration_type)                       :: this
-         CHARACTER(len=*), INTENT(IN)                       :: name
+         CLASS(openpmd_iteration_type)                      :: this
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
          TYPE(openpmd_mesh_type)                            :: mesh
 
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_iteration_get_mesh(iteration, name, mesh) RESULT(status) &
                BIND(C, name="openPMD_Iteration_get_mesh")
                IMPORT :: C_PTR, C_INT64_T, C_INT, C_SIZE_T, C_CHAR
                TYPE(C_PTR), VALUE :: iteration
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: name
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: name
                TYPE(C_PTR) :: mesh
                INTEGER(KIND=C_INT) :: status
             END FUNCTION openpmd_c_iteration_get_mesh
@@ -745,17 +745,17 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_iteration_get_particle_species(this, name) RESULT(particle_species)
-         CLASS(openpmd_iteration_type)                       :: this
-         CHARACTER(len=*), INTENT(IN)                       :: name
+         CLASS(openpmd_iteration_type)                      :: this
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
          TYPE(openpmd_particle_species_type)                :: particle_species
 
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_iteration_get_particle_species(iteration, name, particle_species) RESULT(status) &
                BIND(C, name="openPMD_Iteration_get_particle_species")
                IMPORT :: C_PTR, C_INT64_T, C_INT, C_SIZE_T, C_CHAR
                TYPE(C_PTR), VALUE :: iteration
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: name
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: name
                TYPE(C_PTR) :: particle_species
                INTEGER(KIND=C_INT) :: status
             END FUNCTION openpmd_c_iteration_get_particle_species
@@ -772,7 +772,7 @@ MODULE openpmd_api
 !> \param iteration ...
 ! **************************************************************************************************
       SUBROUTINE openpmd_iteration_open(iteration)
-         CLASS(openpmd_iteration_type), INTENT(INOUT)           :: iteration
+         CLASS(openpmd_iteration_type), INTENT(INOUT)       :: iteration
 
          INTERFACE
 ! **************************************************************************************************
@@ -791,7 +791,7 @@ MODULE openpmd_api
       END SUBROUTINE openpmd_iteration_open
 
       SUBROUTINE openpmd_iteration_close(iteration)
-         CLASS(openpmd_iteration_type), INTENT(INOUT)           :: iteration
+         CLASS(openpmd_iteration_type), INTENT(INOUT)       :: iteration
 
          INTERFACE
 ! **************************************************************************************************
@@ -811,11 +811,10 @@ MODULE openpmd_api
       END SUBROUTINE openpmd_iteration_close
 
       FUNCTION openpmd_iteration_closed(iteration) RESULT(res)
-         CLASS(openpmd_iteration_type), INTENT(IN)           :: iteration
-         LOGICAL :: res
+         CLASS(openpmd_iteration_type), INTENT(IN)          :: iteration
+         LOGICAL                                            :: res
 
-         INTEGER(kind=C_INT) :: res_tmp
-
+         INTEGER(KIND=C_INT)                                :: res_tmp
          INTERFACE
 ! **************************************************************************************************
 !> \brief ...
@@ -825,7 +824,7 @@ MODULE openpmd_api
                BIND(C, name="openPMD_Iteration_closed")
                IMPORT :: C_PTR, C_INT
                TYPE(C_PTR), VALUE :: iteration
-               INTEGER(kind=C_INT) :: res
+               INTEGER(KIND=C_INT) :: res
             END FUNCTION openpmd_c_iteration_closed
          END INTERFACE
 
@@ -845,11 +844,11 @@ MODULE openpmd_api
 !> \param dimensionality ...
 ! **************************************************************************************************
       SUBROUTINE openpmd_record_component_make_empty(this, dtype, dimensionality)
-         CLASS(openpmd_record_component_type)                :: this
-         INTEGER(kind=C_INT)                                :: dtype
+         CLASS(openpmd_record_component_type)               :: this
+         INTEGER(KIND=C_INT)                                :: dtype
          INTEGER                                            :: dimensionality
 
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_record_component_make_empty(record_component, dtype, dimensionality) RESULT(status) &
                BIND(C, name="openPMD_RecordComponent_makeEmpty")
@@ -871,11 +870,11 @@ MODULE openpmd_api
 !> \param extent ...
 ! **************************************************************************************************
       SUBROUTINE openpmd_record_component_make_constant_zero(this, dtype, extent)
-         CLASS(openpmd_record_component_type)                :: this
-         INTEGER(kind=C_INT)                                :: dtype
+         CLASS(openpmd_record_component_type)               :: this
+         INTEGER(KIND=C_INT)                                :: dtype
          INTEGER, DIMENSION(:), TARGET                      :: extent
 
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_record_component_make_constant( &
                record_component, dtype, dimensions, extent, invert, value) RESULT(status) &
@@ -895,20 +894,20 @@ MODULE openpmd_api
       END SUBROUTINE openpmd_record_component_make_constant_zero
 
       SUBROUTINE openpmd_mesh_set_axis_labels(this, labels)
-         CLASS(openpmd_mesh_type) :: this
-         CHARACTER(len=*), DIMENSION(:) :: labels
+         CLASS(openpmd_mesh_type)                           :: this
+         CHARACTER(LEN=*), DIMENSION(:)                     :: labels
 
-         INTEGER :: i
-         CHARACTER(len=default_string_length), ALLOCATABLE, TARGET :: labels_as_null_terminated_strings(:)
-         TYPE(C_PTR), ALLOCATABLE, TARGET :: labels_as_c_strings(:)
-
+         CHARACTER(LEN=default_string_length), ALLOCATABLE, TARGET :: &
+            labels_as_null_terminated_strings(:)
+         INTEGER                                            :: i
+         TYPE(C_PTR), ALLOCATABLE, TARGET                   :: labels_as_c_strings(:)
          INTERFACE
             SUBROUTINE openpmd_c_mesh_set_axis_labels(mesh, labels, len_labels, invert) &
                BIND(C, NAME="openPMD_Mesh_set_axis_labels")
                IMPORT :: C_CHAR, C_SIZE_T, C_INT, C_PTR
                TYPE(C_PTR), VALUE :: mesh
                TYPE(C_PTR), VALUE :: labels
-               INTEGER(kind=C_INT), VALUE :: len_labels, invert
+               INTEGER(KIND=C_INT), VALUE :: len_labels, invert
             END SUBROUTINE openpmd_c_mesh_set_axis_labels
          END INTERFACE
 
@@ -928,12 +927,12 @@ MODULE openpmd_api
 
       SUBROUTINE openpmd_record_component_reset_dataset(this, dtype, extent, cfg)
          CLASS(openpmd_record_component_type)               :: this
-         INTEGER(kind=C_INT)                                :: dtype
+         INTEGER(KIND=C_INT)                                :: dtype
          INTEGER, DIMENSION(:), TARGET                      :: extent
-         CHARACTER(len=*), OPTIONAL :: cfg
+         CHARACTER(LEN=*), OPTIONAL                         :: cfg
 
-         CHARACTER(len=default_string_length), SAVE         :: my_config = "{}"
-         INTEGER(kind=C_INT)                                :: status
+         CHARACTER(LEN=default_string_length), SAVE         :: my_config = "{}"
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_record_component_reset_dataset( &
                record_component, dtype, dimensions, extent, invert, cfg) RESULT(status) &
@@ -943,7 +942,7 @@ MODULE openpmd_api
                INTEGER(KIND=C_INT), VALUE :: dtype
                INTEGER(KIND=C_INT), VALUE :: dimensions, invert
                TYPE(C_PTR), VALUE :: extent
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: cfg
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: cfg
                INTEGER(KIND=C_INT) :: status
             END FUNCTION openpmd_c_record_component_reset_dataset
          END INTERFACE
@@ -955,15 +954,15 @@ MODULE openpmd_api
       END SUBROUTINE openpmd_record_component_reset_dataset
 
       SUBROUTINE openpmd_record_component_set_unit_SI(this, unitSI)
-         CLASS(openpmd_record_component_type) :: this
-         REAL(kind=C_DOUBLE), INTENT(IN), VALUE :: unitSI
+         CLASS(openpmd_record_component_type)               :: this
+         REAL(KIND=C_DOUBLE), INTENT(IN), VALUE             :: unitSI
 
          INTERFACE
             SUBROUTINE openpmd_c_record_component_set_unit_SI(record_component, unitSI) &
                BIND(C, NAME="openPMD_RecordComponent_setUnitSI")
                IMPORT :: C_PTR, C_DOUBLE
                TYPE(C_PTR), VALUE :: record_component
-               REAL(kind=C_DOUBLE), VALUE :: unitSI
+               REAL(KIND=C_DOUBLE), VALUE :: unitSI
             END SUBROUTINE openpmd_c_record_component_set_unit_SI
          END INTERFACE
 
@@ -974,13 +973,13 @@ MODULE openpmd_api
          #:for dim in [1, 2, 3]
             ! e.g. ':,:,:'
             #:set dimensionality_wildcard = ','.join(':' for _ in range(dim))
-            SUBROUTINE openpmd_record_component_store_chunk_${dim}$d_${type_enum}$ (record_component, data_, offset)
-               CLASS(openpmd_record_component_type)                        :: record_component
-               ${type_f}$, TARGET                                         :: data_(${dimensionality_wildcard}$)
-               INTEGER, DIMENSION(${dim}$), TARGET                        :: offset, extent
+            SUBROUTINE openpmd_record_component_store_chunk_${dim}$d_${type_enum}$(record_component, data_, offset)
+               CLASS(openpmd_record_component_type)               :: record_component
+               ${type_f}$, TARGET :: data_(${dimensionality_wildcard}$)
+               INTEGER, DIMENSION(${dim}$), TARGET                :: offset
 
-               INTEGER(kind=C_INT)                                        :: status
-
+               INTEGER(KIND=C_INT)                                :: status
+               INTEGER, DIMENSION(${dim}$), TARGET                :: extent
                INTERFACE
                   FUNCTION openpmd_c_record_component_store_chunk( &
                      record_component, dtype, dimensions, offset, extent, invert, data_) RESULT(status) &
@@ -1007,15 +1006,13 @@ MODULE openpmd_api
 
             END SUBROUTINE openpmd_record_component_store_chunk_${dim}$d_${type_enum}$
 
-            FUNCTION openpmd_record_component_store_chunk_span_${dim}$d_${type_enum}$ ( &
+            FUNCTION openpmd_record_component_store_chunk_span_${dim}$d_${type_enum}$( &
                record_component, offset, extent) RESULT(memory_view)
-               CLASS(openpmd_record_component_type)                        :: record_component
-               INTEGER, DIMENSION(${dim}$), TARGET                        :: offset, extent
+               CLASS(openpmd_record_component_type)               :: record_component
+               INTEGER, DIMENSION(${dim}$), TARGET                :: offset, extent
+               TYPE(openpmd_dynamic_memory_view_type_${dim}$d)    :: memory_view
 
-               TYPE(openpmd_dynamic_memory_view_type_${dim}$d)            :: memory_view
-
-               INTEGER(kind=C_INT)                                        :: status
-
+               INTEGER(KIND=C_INT)                                :: status
                INTERFACE
                   FUNCTION openpmd_c_record_component_store_chunk_span( &
                      record_component, dtype, dimensions, offset, extent, invert, memory_view) RESULT(status) &
@@ -1042,16 +1039,15 @@ MODULE openpmd_api
 
             END FUNCTION openpmd_record_component_store_chunk_span_${dim}$d_${type_enum}$
 
-            FUNCTION openpmd_dynamic_memory_view_resolve_${dim}$d_${type_enum}$ (memory_view, deallocate) RESULT(buffer)
-               CLASS(openpmd_dynamic_memory_view_type_${dim}$d)            :: memory_view
-               LOGICAL                                                    :: deallocate
-               ${type_f}$, POINTER                                        :: buffer(${dimensionality_wildcard}$)
+            FUNCTION openpmd_dynamic_memory_view_resolve_${dim}$d_${type_enum}$(memory_view, DEALLOCATE) RESULT(buffer)
+               CLASS(openpmd_dynamic_memory_view_type_${dim}$d)   :: memory_view
+               LOGICAL                                            :: deallocate
+               ${type_f}$, POINTER :: buffer(${dimensionality_wildcard}$)
 
-               INTEGER(kind=C_INT)                                        :: status, deallocate_c
-               TYPE(C_PTR), TARGET                                        :: c_buffer
-
+               INTEGER(KIND=C_INT)                                :: deallocate_c, status
+               TYPE(C_PTR), TARGET                                :: c_buffer
                INTERFACE
-                  FUNCTION openpmd_c_dynamic_memory_view_resolve(memory_view, deallocate, write_buffer) RESULT(status) &
+                  FUNCTION openpmd_c_dynamic_memory_view_resolve(memory_view, DEALLOCATE, write_buffer) RESULT(status) &
                      BIND(C, name="openPMD_DynamicMemoryView_resolve")
                      IMPORT :: C_PTR, C_INT
                      TYPE(C_PTR), VALUE :: memory_view
@@ -1061,7 +1057,7 @@ MODULE openpmd_api
                   END FUNCTION openpmd_c_dynamic_memory_view_resolve
                END INTERFACE
 
-               IF (deallocate) THEN
+               IF (DEALLOCATE) THEN
                   deallocate_c = 1
                ELSE
                   deallocate_c = 0
@@ -1080,17 +1076,17 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_particle_species_get_record(this, name) RESULT(record)
-         CLASS(openpmd_particle_species_type)                :: this
-         CHARACTER(len=*), INTENT(IN)                       :: name
+         CLASS(openpmd_particle_species_type)               :: this
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
          TYPE(openpmd_record_type)                          :: record
 
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_particle_species_get_record(particle_species, name, record) RESULT(status) &
                BIND(C, name="openPMD_ParticleSpecies_get_Record")
                IMPORT :: C_PTR, C_INT64_T, C_INT, C_SIZE_T, C_CHAR
                TYPE(C_PTR), VALUE :: particle_species
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: name
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: name
                TYPE(C_PTR) :: record
                INTEGER(KIND=C_INT) :: status
             END FUNCTION openpmd_c_particle_species_get_record
@@ -1108,17 +1104,17 @@ MODULE openpmd_api
 !> \return ...
 ! **************************************************************************************************
       FUNCTION openpmd_record_get_component(this, name) RESULT(record_component)
-         CLASS(openpmd_record_type)                          :: this
-         CHARACTER(len=*), INTENT(IN)                       :: name
+         CLASS(openpmd_record_type)                         :: this
+         CHARACTER(LEN=*), INTENT(IN)                       :: name
          TYPE(openpmd_record_component_type)                :: record_component
 
-         INTEGER(kind=C_INT)                                :: status
+         INTEGER(KIND=C_INT)                                :: status
          INTERFACE
             FUNCTION openpmd_c_record_get_component(record, name, record_component) RESULT(status) &
                BIND(C, name="openPMD_Record_get_Component")
                IMPORT :: C_PTR, C_INT64_T, C_INT, C_SIZE_T, C_CHAR
                TYPE(C_PTR), VALUE :: record
-               CHARACTER(kind=C_CHAR), DIMENSION(*) :: name
+               CHARACTER(KIND=C_CHAR), DIMENSION(*) :: name
                TYPE(C_PTR) :: record_component
                INTEGER(KIND=C_INT) :: status
             END FUNCTION openpmd_c_record_get_component
@@ -1137,15 +1133,15 @@ MODULE openpmd_api
       ! N, //!< amount of substance
       ! J //!< luminous intensity
       SUBROUTINE openpmd_record_set_unit_dimension(this, unitDimension)
-         CLASS(openpmd_record_type) :: this
-         REAL(kind=C_DOUBLE), DIMENSION(7), TARGET :: unitDimension
+         CLASS(openpmd_record_type)                         :: this
+         REAL(KIND=C_DOUBLE), DIMENSION(7), TARGET          :: unitDimension
 
          INTERFACE
             SUBROUTINE openpmd_c_record_set_unit_dimension(record, unitDimension) &
                BIND(C, NAME="openPMD_Record_setUnitDimension")
                IMPORT :: C_PTR, C_DOUBLE
                TYPE(C_PTR), VALUE :: record
-               REAL(kind=C_DOUBLE), DIMENSION(*) :: unitDimension
+               REAL(KIND=C_DOUBLE), DIMENSION(*) :: unitDimension
             END SUBROUTINE openpmd_c_record_set_unit_dimension
          END INTERFACE
 
@@ -1157,18 +1153,18 @@ MODULE openpmd_api
       #:set f_vector_types = ["REAL(KIND=dp)" for _ in range(3)]
 
       #:for f_routine, c_function, f_vector_type in zip(f_routines, c_functions, f_vector_types)
-         SUBROUTINE ${f_routine}$ (this, vec)
-         CLASS(openpmd_mesh_type)                        :: this
-         ${f_vector_type}$, DIMENSION(:), TARGET        :: vec
+         SUBROUTINE ${f_routine}$(this, vec)
+            CLASS(openpmd_mesh_type)                           :: this
+            ${f_vector_type}$, DIMENSION(:), TARGET            :: vec
 
-         INTEGER, TARGET                                :: size_
+            INTEGER, TARGET                                    :: size_
          INTERFACE
             SUBROUTINE openpmd_c_set_vector_attribute(mesh, vec, length, invert) &
                BIND(C, NAME="${c_function}$")
                IMPORT :: C_CHAR, C_SIZE_T, C_INT, C_PTR
                TYPE(C_PTR), VALUE :: mesh
                TYPE(C_PTR), VALUE :: vec
-               INTEGER(kind=C_INT), VALUE :: length, invert
+               INTEGER(KIND=C_INT), VALUE :: length, invert
             END SUBROUTINE openpmd_c_set_vector_attribute
          END INTERFACE
 
@@ -1179,15 +1175,15 @@ MODULE openpmd_api
          #:endfor
 
          SUBROUTINE openpmd_mesh_set_grid_unit_SI(this, gridUnitSI)
-            CLASS(openpmd_mesh_type) :: this
-            REAL(kind=C_DOUBLE), INTENT(IN), VALUE :: gridUnitSI
+            CLASS(openpmd_mesh_type)                           :: this
+            REAL(KIND=C_DOUBLE), INTENT(IN), VALUE             :: gridUnitSI
 
             INTERFACE
                SUBROUTINE openpmd_c_mesh_set_grid_unit_SI(mesh, gridUnitSI) &
                   BIND(C, NAME="openPMD_Mesh_setGridUnitSI")
                   IMPORT :: C_PTR, C_DOUBLE
                   TYPE(C_PTR), VALUE :: mesh
-                  REAL(kind=C_DOUBLE), VALUE :: gridUnitSI
+                  REAL(KIND=C_DOUBLE), VALUE :: gridUnitSI
                END SUBROUTINE openpmd_c_mesh_set_grid_unit_SI
             END INTERFACE
 
@@ -1202,15 +1198,15 @@ MODULE openpmd_api
          ! N, //!< amount of substance
          ! J //!< luminous intensity
          SUBROUTINE openpmd_mesh_set_unit_dimension(this, unitDimension)
-            CLASS(openpmd_mesh_type) :: this
-            REAL(kind=C_DOUBLE), DIMENSION(7), TARGET :: unitDimension
+            CLASS(openpmd_mesh_type)                           :: this
+            REAL(KIND=C_DOUBLE), DIMENSION(7), TARGET          :: unitDimension
 
             INTERFACE
                SUBROUTINE openpmd_c_mesh_set_unit_dimension(mesh, unitDimension) &
                   BIND(C, NAME="openPMD_Mesh_setUnitDimension")
                   IMPORT :: C_PTR, C_DOUBLE
                   TYPE(C_PTR), VALUE :: mesh
-                  REAL(kind=C_DOUBLE), DIMENSION(*) :: unitDimension
+                  REAL(KIND=C_DOUBLE), DIMENSION(*) :: unitDimension
                END SUBROUTINE openpmd_c_mesh_set_unit_dimension
             END INTERFACE
 

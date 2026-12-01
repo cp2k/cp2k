@@ -16,7 +16,7 @@ MODULE constants_operator
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'constants_operator'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constants_operator'
 
    ! operators for integrals
    INTEGER, PARAMETER, PUBLIC                :: operator_coulomb = 0, &

@@ -39,7 +39,7 @@ MODULE input_keyword_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_keyword_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_keyword_types'
 
    INTEGER, PARAMETER, PUBLIC :: usage_string_length = default_string_length*2
 
@@ -154,43 +154,43 @@ CONTAINS
                              lone_keyword_c_vals, lone_keyword_i_vals, enum_c_vals, enum_i_vals, &
                              enum, enum_strict, enum_desc, unit_str, citations, deprecation_notice, removed)
       TYPE(keyword_type), POINTER                        :: keyword
-      CHARACTER(len=*), INTENT(in)                       :: location, name, description
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: usage
-      INTEGER, INTENT(in), OPTIONAL                      :: type_of_var, n_var
-      LOGICAL, INTENT(in), OPTIONAL                      :: repeats
-      CHARACTER(len=*), DIMENSION(:), INTENT(in), &
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, name, description
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: usage
+      INTEGER, INTENT(IN), OPTIONAL                      :: type_of_var, n_var
+      LOGICAL, INTENT(IN), OPTIONAL                      :: repeats
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: variants
       TYPE(val_type), OPTIONAL, POINTER                  :: default_val
-      LOGICAL, INTENT(in), OPTIONAL                      :: default_l_val
-      REAL(KIND=DP), INTENT(in), OPTIONAL                :: default_r_val
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: default_lc_val, default_c_val
-      INTEGER, INTENT(in), OPTIONAL                      :: default_i_val
-      LOGICAL, DIMENSION(:), INTENT(in), OPTIONAL        :: default_l_vals
-      REAL(KIND=DP), DIMENSION(:), INTENT(in), OPTIONAL  :: default_r_vals
-      CHARACTER(len=*), DIMENSION(:), INTENT(in), &
+      LOGICAL, INTENT(IN), OPTIONAL                      :: default_l_val
+      REAL(KIND=DP), INTENT(IN), OPTIONAL                :: default_r_val
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: default_lc_val, default_c_val
+      INTEGER, INTENT(IN), OPTIONAL                      :: default_i_val
+      LOGICAL, DIMENSION(:), INTENT(IN), OPTIONAL        :: default_l_vals
+      REAL(KIND=DP), DIMENSION(:), INTENT(IN), OPTIONAL  :: default_r_vals
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: default_c_vals
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: default_i_vals
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: default_i_vals
       TYPE(val_type), OPTIONAL, POINTER                  :: lone_keyword_val
-      LOGICAL, INTENT(in), OPTIONAL                      :: lone_keyword_l_val
-      REAL(KIND=DP), INTENT(in), OPTIONAL                :: lone_keyword_r_val
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: lone_keyword_c_val
-      INTEGER, INTENT(in), OPTIONAL                      :: lone_keyword_i_val
-      LOGICAL, DIMENSION(:), INTENT(in), OPTIONAL        :: lone_keyword_l_vals
-      REAL(KIND=DP), DIMENSION(:), INTENT(in), OPTIONAL  :: lone_keyword_r_vals
-      CHARACTER(len=*), DIMENSION(:), INTENT(in), &
+      LOGICAL, INTENT(IN), OPTIONAL                      :: lone_keyword_l_val
+      REAL(KIND=DP), INTENT(IN), OPTIONAL                :: lone_keyword_r_val
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: lone_keyword_c_val
+      INTEGER, INTENT(IN), OPTIONAL                      :: lone_keyword_i_val
+      LOGICAL, DIMENSION(:), INTENT(IN), OPTIONAL        :: lone_keyword_l_vals
+      REAL(KIND=DP), DIMENSION(:), INTENT(IN), OPTIONAL  :: lone_keyword_r_vals
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: lone_keyword_c_vals
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: lone_keyword_i_vals
-      CHARACTER(len=*), DIMENSION(:), INTENT(in), &
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: lone_keyword_i_vals
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: enum_c_vals
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: enum_i_vals
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: enum_i_vals
       TYPE(enumeration_type), OPTIONAL, POINTER          :: enum
-      LOGICAL, INTENT(in), OPTIONAL                      :: enum_strict
-      CHARACTER(len=*), DIMENSION(:), INTENT(in), &
+      LOGICAL, INTENT(IN), OPTIONAL                      :: enum_strict
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: enum_desc
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: unit_str
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: citations
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: deprecation_notice
-      LOGICAL, INTENT(in), OPTIONAL                      :: removed
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: unit_str
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: citations
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: deprecation_notice
+      LOGICAL, INTENT(IN), OPTIONAL                      :: removed
 
       CHARACTER(LEN=default_string_length)               :: tmp_string
       INTEGER                                            :: i, n
@@ -487,12 +487,12 @@ CONTAINS
    SUBROUTINE keyword_get(keyword, names, usage, description, type_of_var, n_var, &
                           default_value, lone_keyword_value, repeats, enum, citations)
       TYPE(keyword_type), POINTER                        :: keyword
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), OPTIONAL, POINTER                 :: names
-      CHARACTER(len=*), INTENT(out), OPTIONAL            :: usage, description
-      INTEGER, INTENT(out), OPTIONAL                     :: type_of_var, n_var
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: usage, description
+      INTEGER, INTENT(OUT), OPTIONAL                     :: type_of_var, n_var
       TYPE(val_type), OPTIONAL, POINTER                  :: default_value, lone_keyword_value
-      LOGICAL, INTENT(out), OPTIONAL                     :: repeats
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: repeats
       TYPE(enumeration_type), OPTIONAL, POINTER          :: enum
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: citations
 
@@ -521,9 +521,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE keyword_describe(keyword, unit_nr, level)
       TYPE(keyword_type), POINTER                        :: keyword
-      INTEGER, INTENT(in)                                :: unit_nr, level
+      INTEGER, INTENT(IN)                                :: unit_nr, level
 
-      CHARACTER(len=cp_unit_desc_length)                 :: c_string
+      CHARACTER(LEN=cp_unit_desc_length)                 :: c_string
       INTEGER                                            :: i, l
 
       CPASSERT(ASSOCIATED(keyword))

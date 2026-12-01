@@ -69,7 +69,7 @@ MODULE qs_band_structure
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_band_structure'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_band_structure'
    ! Target per-rank working-set budget for band-structure k-point batches:
    ! covers per-group diagonalization workspaces plus batch-resident MOs (and S^{1/2}).
    INTEGER(KIND=int_8), PARAMETER :: bs_batch_mem_bytes = 384_int_8*1024_int_8**2

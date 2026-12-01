@@ -32,7 +32,7 @@ MODULE arnoldi_vector
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_vector'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_vector'
 
 ! **************************************************************************************************
 !> \brief Types needed for the hashtable.
@@ -249,7 +249,7 @@ CONTAINS
 
       INTEGER                                            :: col, handle, iblock, nblk_local, &
                                                             nthreads, row
-      REAL(kind=real_8), DIMENSION(:, :), POINTER        :: vec_bl
+      REAL(KIND=real_8), DIMENSION(:, :), POINTER        :: vec_bl
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
@@ -299,7 +299,7 @@ CONTAINS
 
       INTEGER                                            :: col, handle, iblock, nblk_local, &
                                                             nthreads, row
-      REAL(kind=real_8), DIMENSION(:, :), POINTER        :: vec_bl
+      REAL(KIND=real_8), DIMENSION(:, :), POINTER        :: vec_bl
       TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
@@ -531,7 +531,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_matrix_colvec_multiply(matrix, vec_in, vec_out, alpha, beta, work_row, work_col)
       TYPE(dbcsr_type)                                   :: matrix, vec_in, vec_out
-      REAL(kind=real_8)                                  :: alpha, beta
+      REAL(KIND=real_8)                                  :: alpha, beta
       TYPE(dbcsr_type)                                   :: work_row, work_col
 
       CHARACTER                                          :: matrix_type
@@ -564,7 +564,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_matrix_vector_mult(matrix, vec_in, vec_out, alpha, beta, work_row, work_col)
       TYPE(dbcsr_type)                                   :: matrix, vec_in, vec_out
-      REAL(kind=real_8)                                  :: alpha, beta
+      REAL(KIND=real_8)                                  :: alpha, beta
       TYPE(dbcsr_type)                                   :: work_row, work_col
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_matrix_vector_mult'
@@ -572,7 +572,7 @@ CONTAINS
       INTEGER                                            :: col, handle, handle1, ithread, k, m, &
                                                             mypcol, myprow, n, pcol, prow, &
                                                             prow_handle, row
-      REAL(kind=real_8), DIMENSION(:, :), POINTER        :: data_d, vec_res
+      REAL(KIND=real_8), DIMENSION(:, :), POINTER        :: data_d, vec_res
       TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(fast_vec_access_type)                         :: fast_vec_col, fast_vec_row
@@ -662,7 +662,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_matrixT_vector_mult(matrix, vec_in, vec_out, alpha, beta, work_row, work_col, skip_diag)
       TYPE(dbcsr_type)                                   :: matrix, vec_in, vec_out
-      REAL(kind=real_8)                                  :: alpha, beta
+      REAL(KIND=real_8)                                  :: alpha, beta
       TYPE(dbcsr_type)                                   :: work_row, work_col
       LOGICAL                                            :: skip_diag
 
@@ -672,7 +672,7 @@ CONTAINS
                                                             mypcol, myprow, ncols, pcol, &
                                                             pcol_handle, prow, prow_handle, row, &
                                                             row_size
-      REAL(kind=real_8), DIMENSION(:, :), POINTER        :: data_d, vec_bl, vec_res
+      REAL(KIND=real_8), DIMENSION(:, :), POINTER        :: data_d, vec_bl, vec_res
       TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(fast_vec_access_type)                         :: fast_vec_col, fast_vec_row
@@ -775,7 +775,7 @@ CONTAINS
       INTEGER                                            :: col, handle, mypcol, myprow, ncols, &
                                                             nrows, pcol_handle, prow_handle, row
       INTEGER, DIMENSION(:), POINTER                     :: local_cols, row_dist
-      REAL(kind=real_8), DIMENSION(:, :), POINTER        :: vec_row
+      REAL(KIND=real_8), DIMENSION(:, :), POINTER        :: vec_row
       TYPE(dbcsr_distribution_type)                      :: dist_in, dist_rep_col
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(mp_comm_type)                                 :: pcol_group, prow_group
@@ -849,7 +849,7 @@ CONTAINS
       INTEGER                                            :: col, handle, mypcol, myprow, &
                                                             prow_handle, row
       INTEGER, DIMENSION(:), POINTER                     :: col_dist
-      REAL(kind=real_8), DIMENSION(:, :), POINTER        :: vec_col
+      REAL(KIND=real_8), DIMENSION(:, :), POINTER        :: vec_col
       TYPE(dbcsr_distribution_type)                      :: dist_rep_col, dist_rep_row
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(mp_comm_type)                                 :: prow_group
@@ -902,7 +902,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_sym_matrix_vector_mult(matrix, vec_in, vec_out, alpha, beta, work_row, work_col)
       TYPE(dbcsr_type)                                   :: matrix, vec_in, vec_out
-      REAL(kind=real_8)                                  :: alpha, beta
+      REAL(KIND=real_8)                                  :: alpha, beta
       TYPE(dbcsr_type)                                   :: work_row, work_col
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_sym_matrix_vector_mult'
@@ -910,7 +910,7 @@ CONTAINS
       INTEGER                                            :: col, handle, handle1, ithread, mypcol, &
                                                             myprow, pcol, pcol_handle, prow, row, &
                                                             rpcol, rprow, vec_dim
-      REAL(kind=real_8), DIMENSION(:, :), POINTER        :: data_d, vec_res
+      REAL(KIND=real_8), DIMENSION(:, :), POINTER        :: data_d, vec_res
       TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_type)                                   :: result_col, result_row
@@ -1032,14 +1032,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE transfer_dbcsr_to_local_array(vec, array, n, is_local)
       TYPE(dbcsr_type)                                   :: vec
-      REAL(kind=dp), DIMENSION(:)                        :: array
+      REAL(KIND=dp), DIMENSION(:)                        :: array
       INTEGER, INTENT(IN)                                :: n
       LOGICAL, INTENT(IN)                                :: is_local
 
       INTEGER                                            :: i, j, m, offset
       INTEGER, DIMENSION(:), POINTER                     :: local_cols, local_rows
       LOGICAL                                            :: found
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: blk
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blk
 
       IF (.NOT. is_local .OR. n <= 0) RETURN
       CALL dbcsr_get_info(vec, local_rows=local_rows, local_cols=local_cols)
@@ -1068,14 +1068,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE transfer_local_array_to_dbcsr(vec, array, n, is_local)
       TYPE(dbcsr_type)                                   :: vec
-      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: array
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: array
       INTEGER, INTENT(IN)                                :: n
       LOGICAL, INTENT(IN)                                :: is_local
 
       INTEGER                                            :: i, j, m, offset
       INTEGER, DIMENSION(:), POINTER                     :: local_cols, local_rows
       LOGICAL                                            :: found
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: blk
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blk
 
       IF (.NOT. is_local .OR. n <= 0) RETURN
       CALL dbcsr_get_info(vec, local_rows=local_rows, local_cols=local_cols)
@@ -1105,7 +1105,7 @@ CONTAINS
       TYPE(mp_comm_type), INTENT(IN)                     :: group
 
       INTEGER                                            :: n, ncols, nrows
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buf
 
       IF (group%num_pe <= 1) RETURN
       CALL dbcsr_get_info(matrix=vec, nfullrows_local=nrows, nfullcols_local=ncols)
@@ -1130,7 +1130,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: source
 
       INTEGER                                            :: n, ncols, nrows
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buf
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buf
 
       IF (group%num_pe <= 1) RETURN
       CALL dbcsr_get_info(matrix=vec, nfullrows_local=nrows, nfullcols_local=ncols)

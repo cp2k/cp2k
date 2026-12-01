@@ -36,7 +36,7 @@ MODULE input_cp2k_loc
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_loc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_loc'
 
    PUBLIC :: create_localize_section, print_wanniers
 

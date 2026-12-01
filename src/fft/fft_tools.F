@@ -54,7 +54,7 @@ MODULE fft_tools
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fft_tools'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fft_tools'
 
    TYPE fft_plan_type
       LOGICAL                             :: fsign = .TRUE.
@@ -822,7 +822,7 @@ CONTAINS
          INTENT(INOUT), OPTIONAL, TARGET                 :: zout
       LOGICAL, INTENT(IN), OPTIONAL                      :: debug
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft3d_s'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft3d_s'
 
       INTEGER                                            :: handle, ld(3), lo(3), output_unit
       LOGICAL                                            :: fft_in_place, test
@@ -941,7 +941,7 @@ CONTAINS
          INTENT(IN)                                      :: bo
       LOGICAL, INTENT(IN), OPTIONAL                      :: debug
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft3d_ps'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft3d_ps'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: pbuf, qbuf, rbuf, sbuf
@@ -1364,7 +1364,7 @@ CONTAINS
          INTENT(IN)                                      :: bo
       LOGICAL, INTENT(IN), OPTIONAL                      :: debug
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fft3d_pb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fft3d_pb'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: abuf, bbuf
@@ -1763,7 +1763,6 @@ CONTAINS
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(IN)                                      :: sb
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(IN)                                :: my_pos
       INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)     :: p2p
@@ -1776,7 +1775,7 @@ CONTAINS
          INTENT(INOUT)                                   :: tb
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'x_to_yz'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'x_to_yz'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rr
@@ -1879,7 +1878,6 @@ CONTAINS
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          INTENT(IN)                                      :: tb
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(IN)                                :: my_pos
       INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)     :: p2p
@@ -1891,7 +1889,7 @@ CONTAINS
          INTENT(INOUT)                                   :: sb
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'yz_to_x'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'yz_to_x'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rr
@@ -1996,27 +1994,31 @@ CONTAINS
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(IN)                                      :: sb
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, DIMENSION(2), INTENT(IN)                  :: dims
       INTEGER, INTENT(IN)                                :: my_pos
-      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)                 :: p2p
-      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), INTENT(IN)           :: yzp
-      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)                 :: nray
-      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), INTENT(IN)           :: bo
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT), CONTIGUOUS   :: tb
+      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)     :: p2p
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), &
+         INTENT(IN)                                      :: yzp
+      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)     :: nray
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), &
+         INTENT(IN)                                      :: bo
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: tb
       TYPE(fft_scratch_type), INTENT(INOUT)              :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'yz_to_xz'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'yz_to_xz'
 
-      COMPLEX(KIND=dp), DIMENSION(:), POINTER, CONTIGUOUS            :: xzbuf, yzbuf
-      COMPLEX(KIND=sp), DIMENSION(:), POINTER, CONTIGUOUS            :: xzbuf_sgl, yzbuf_sgl
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
+         POINTER                                         :: xzbuf, yzbuf
+      COMPLEX(KIND=sp), CONTIGUOUS, DIMENSION(:), &
+         POINTER                                         :: xzbuf_sgl, yzbuf_sgl
       INTEGER                                            :: handle, icrs, ip, ipl, ipr, ir, ix, iz, &
                                                             jj, jx, jy, jz, myx, myz, np, npx, &
                                                             npz, nx, nz, rs_pos
-      INTEGER, DIMENSION(:), POINTER, CONTIGUOUS                     :: pzcoord, rcount, rdispl, scount, sdispl, &
-                                                                        xcor, zcor
-      INTEGER, DIMENSION(:, :), CONTIGUOUS, POINTER                  :: pgrid
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: pzcoord, rcount, rdispl, scount, sdispl, &
+                                                            xcor, zcor
+      INTEGER, CONTIGUOUS, DIMENSION(:, :), POINTER      :: pgrid
 
       CALL timeset(routineN, handle)
 
@@ -2206,27 +2208,31 @@ CONTAINS
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(IN)                                      :: sb
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, DIMENSION(2), INTENT(IN)                  :: dims
       INTEGER, INTENT(IN)                                :: my_pos
-      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)                 :: p2p
-      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), INTENT(IN)           :: yzp
-      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)                 :: nray
-      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), INTENT(IN)           :: bo
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT), CONTIGUOUS   :: tb
+      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)     :: p2p
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), &
+         INTENT(IN)                                      :: yzp
+      INTEGER, CONTIGUOUS, DIMENSION(0:), INTENT(IN)     :: nray
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), &
+         INTENT(IN)                                      :: bo
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(INOUT)                                   :: tb
       TYPE(fft_scratch_type), INTENT(INOUT)              :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xz_to_yz'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xz_to_yz'
 
-      COMPLEX(KIND=dp), DIMENSION(:), POINTER, CONTIGUOUS            :: xzbuf, yzbuf
-      COMPLEX(KIND=sp), DIMENSION(:), POINTER, CONTIGUOUS            :: xzbuf_sgl, yzbuf_sgl
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:), &
+         POINTER                                         :: xzbuf, yzbuf
+      COMPLEX(KIND=sp), CONTIGUOUS, DIMENSION(:), &
+         POINTER                                         :: xzbuf_sgl, yzbuf_sgl
       INTEGER                                            :: handle, icrs, ip, ipl, ir, ix, ixx, iz, &
                                                             jj, jx, jy, jz, mp, myx, myz, np, npx, &
                                                             npz, nx, nz
-      INTEGER, DIMENSION(:), POINTER, CONTIGUOUS                     :: pzcoord, rcount, rdispl, scount, sdispl, &
-                                                                        xcor, zcor
-      INTEGER, DIMENSION(:, :), CONTIGUOUS, POINTER                  :: pgrid
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: pzcoord, rcount, rdispl, scount, sdispl, &
+                                                            xcor, zcor
+      INTEGER, CONTIGUOUS, DIMENSION(:, :), POINTER      :: pgrid
 
       CALL timeset(routineN, handle)
 
@@ -2406,7 +2412,7 @@ CONTAINS
          INTENT(OUT)                                     :: sout
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cube_transpose_1'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cube_transpose_1'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rbuf
@@ -2496,7 +2502,7 @@ CONTAINS
          INTENT(OUT)                                     :: sout
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cube_transpose_2'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cube_transpose_2'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rbuf
@@ -2586,7 +2592,7 @@ CONTAINS
          INTENT(OUT)                                     :: sout
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cube_transpose_3'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cube_transpose_3'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rbuf
@@ -2691,7 +2697,7 @@ CONTAINS
          INTENT(OUT)                                     :: sout
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cube_transpose_4'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cube_transpose_4'
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: rbuf
@@ -2787,19 +2793,21 @@ CONTAINS
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(IN)                                      :: cin
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
-      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), INTENT(IN)           :: boin, boout
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT), CONTIGUOUS     :: sout
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), &
+         INTENT(IN)                                      :: boin, boout
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: sout
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cube_transpose_5'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cube_transpose_5'
 
-      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER, CONTIGUOUS         :: rbuf
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: rbuf
       INTEGER                                            :: handle, ip, ir, is, ixz, iy, lb, mip, &
                                                             my, my_id, np, num_threads, nx, ny, &
                                                             nz, ub
-      INTEGER, DIMENSION(:), POINTER, CONTIGUOUS                     :: rcount, rdispl, scount, sdispl
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: rcount, rdispl, scount, sdispl
 
       CALL timeset(routineN, handle)
 
@@ -2882,18 +2890,20 @@ CONTAINS
 
       COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          INTENT(IN)                                      :: cin
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
-      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), INTENT(IN)           :: boin, boout
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT), CONTIGUOUS     :: sout
+      INTEGER, CONTIGUOUS, DIMENSION(:, :, 0:), &
+         INTENT(IN)                                      :: boin, boout
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: sout
       TYPE(fft_scratch_type), INTENT(IN)                 :: fft_scratch
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cube_transpose_6'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cube_transpose_6'
 
-      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER, CONTIGUOUS         :: rbuf
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
+         POINTER                                         :: rbuf
       INTEGER                                            :: handle, ip, ir, iy, izx, lb, mip, my, &
                                                             my_id, np, num_threads, nx, ny, nz, ub
-      INTEGER, DIMENSION(:), POINTER, CONTIGUOUS                     :: rcount, rdispl, scount, sdispl
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: rcount, rdispl, scount, sdispl
 
       CALL timeset(routineN, handle)
 
@@ -2981,11 +2991,11 @@ CONTAINS
 !> \param fft_scratch ...
 ! **************************************************************************************************
    SUBROUTINE deallocate_fft_scratch_type(fft_scratch)
-      TYPE(fft_scratch_type), INTENT(INOUT)    :: fft_scratch
+      TYPE(fft_scratch_type), INTENT(INOUT)              :: fft_scratch
 
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-      INTEGER                   :: ierr
-      COMPLEX(KIND=dp), POINTER :: dummy_ptr_z
+      INTEGER                                            :: ierr
+      COMPLEX(KIND=dp), POINTER                          :: dummy_ptr_z
 #endif
 
       ! deallocate structures
@@ -3257,26 +3267,26 @@ CONTAINS
 !> \param fft_sizes ...
 ! **************************************************************************************************
    SUBROUTINE get_fft_scratch(fft_scratch, tf_type, n, fft_sizes)
-      TYPE(fft_scratch_type), POINTER          :: fft_scratch
-      INTEGER, INTENT(IN)                      :: tf_type
-      INTEGER, DIMENSION(:), INTENT(IN)        :: n
+      TYPE(fft_scratch_type), POINTER                    :: fft_scratch
+      INTEGER, INTENT(IN)                                :: tf_type
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: n
       TYPE(fft_scratch_sizes), INTENT(IN), &
          OPTIONAL                              :: fft_sizes
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_fft_scratch'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_fft_scratch'
 
       INTEGER :: coord(2), DIM(2), handle, i, ix, iz, lg, lmax, m1, m2, &
                  mcx2, mcy3, mcz1, mcz2, mg, mmax, mx1, mx2, my1, my3, mz1, mz2, mz3, &
                  nbx, nbz, nm, nmax, nmray, np, nx, ny, nyzray, nz, pos(2)
-      INTEGER, DIMENSION(3)                    :: pcoord
-      LOGICAL                                  :: equal
-      LOGICAL, DIMENSION(2)                    :: dims
+      INTEGER, DIMENSION(3)                              :: pcoord
+      LOGICAL                                            :: equal
+      LOGICAL, DIMENSION(2)                              :: dims
       TYPE(fft_scratch_pool_type), POINTER     :: fft_scratch_current, &
                                                   fft_scratch_last, &
                                                   fft_scratch_new
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
-      INTEGER                   :: ierr
-      INTEGER(KIND=C_SIZE_T)    :: length
+      INTEGER                                            :: ierr
+      INTEGER(KIND=C_SIZE_T)                             :: length
       TYPE(C_PTR)               :: cptr_r1buf, cptr_tbuf, &
                                    cptr_p2buf, cptr_p3buf, cptr_p4buf, cptr_p5buf, cptr_p7buf
 #endif
@@ -3701,7 +3711,6 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: scount, sdispl
       COMPLEX(KIND=dp), DIMENSION(:), POINTER            :: rq
       INTEGER, DIMENSION(:), POINTER                     :: rcount, rdispl
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
 
       COMPLEX(KIND=dp), DIMENSION(:), POINTER            :: msgin, msgout

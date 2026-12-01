@@ -32,7 +32,7 @@ MODULE swarm_worker
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'swarm_worker'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'swarm_worker'
 
    PUBLIC :: swarm_worker_init, swarm_worker_finalize
    PUBLIC :: swarm_worker_execute
@@ -66,7 +66,7 @@ CONTAINS
       TYPE(section_type), POINTER                        :: input_declaration
       TYPE(section_vals_type), POINTER                   :: root_section
       CHARACTER(LEN=*), INTENT(IN)                       :: input_path
-      INTEGER, INTENT(in)                                :: worker_id
+      INTEGER, INTENT(IN)                                :: worker_id
 
       TYPE(cp_logger_type), POINTER                      :: logger
 

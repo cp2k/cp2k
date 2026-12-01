@@ -68,7 +68,7 @@ MODULE qs_ks_reference
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_reference'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_reference'
 
    PUBLIC :: ks_ref_potential, ks_ref_potential_atom
 

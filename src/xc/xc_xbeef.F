@@ -40,12 +40,12 @@ MODULE xc_xbeef
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_xbeef'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_xbeef'
 
    PUBLIC :: xbeef_lda_info, xbeef_lsd_info, xbeef_lda_eval, xbeef_lsd_eval
 
    !for beef functional pulled out of GPAW source, Feb 2014
-   REAL(kind=dp), PARAMETER :: a(0:29) = [1.516501714304992365356_dp, 0.441353209874497942611_dp, -0.091821352411060291887_dp, &
+   REAL(KIND=dp), PARAMETER :: a(0:29) = [1.516501714304992365356_dp, 0.441353209874497942611_dp, -0.091821352411060291887_dp, &
                                           -0.023527543314744041314_dp, 0.034188284548603550816_dp, 0.002411870075717384172_dp, &
                                           -0.014163813515916020766_dp, 0.000697589558149178113_dp, 0.009859205136982565273_dp, &
                                           -0.006737855050935187551_dp, -0.001573330824338589097_dp, 0.005036146253345903309_dp, &
@@ -71,8 +71,8 @@ CONTAINS
 
    SUBROUTINE xbeef_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "Wellendorff, J. et al., Phys. Rev. B 85, 235149 (2012) {LDA}"
@@ -102,8 +102,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xbeef_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "Wellendorff, J. et al., Phys. Rev. B 85, 235149 (2012) {LSD}"
@@ -134,15 +134,15 @@ CONTAINS
    SUBROUTINE xbeef_lda_eval(rho_set, deriv_set, grad_deriv, xbeef_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: xbeef_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xbeef_lda_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xbeef_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho, sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_rho, sx
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0, e_ndrho, e_rho, norm_drho, &
                                                             rho, rho_1_3
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -211,18 +211,18 @@ CONTAINS
    SUBROUTINE xbeef_lda_calc(rho, rho_1_3, norm_drho, &
                              e_0, e_rho, e_ndrho, &
                              grad_deriv, npoints, epsilon_rho, sx)
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_ndrho, e_rho, e_0
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: norm_drho, rho_1_3, rho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: e_ndrho, e_rho, e_0
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(IN)    :: norm_drho, rho_1_3, rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx
 
       INTEGER, PARAMETER                                 :: m = 30
 
       INTEGER                                            :: i, ii
-      REAL(kind=dp)                                      :: ds_ndrho, ds_rho, dt, e_ueg, e_ueg_drho, &
+      REAL(KIND=dp)                                      :: ds_ndrho, ds_rho, dt, e_ueg, e_ueg_drho, &
                                                             epsilon_rho43, k_lda, kf, my_rho, &
                                                             my_rho_1_3, s, s2, t, t3
-      REAL(kind=dp), DIMENSION(0:29)                     :: de_leg, e_leg
+      REAL(KIND=dp), DIMENSION(0:29)                     :: de_leg, e_leg
 
 !energies, first and second derivatives from legendre pol
 
@@ -299,15 +299,15 @@ CONTAINS
    SUBROUTINE xbeef_lsd_eval(rho_set, deriv_set, grad_deriv, xbeef_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: xbeef_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xbeef_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xbeef_lsd_eval'
 
       INTEGER                                            :: handle, i, ispin, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho, sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_rho, sx
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0
       TYPE(cp_3d_r_cp_type), DIMENSION(2)                :: e_ndrho, e_rho, norm_drho, rho, rho_1_3
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -401,19 +401,19 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xbeef_lsd_calc(rho_spin, rho_1_3_spin, norm_drho_spin, e_0, &
                              e_rho_spin, e_ndrho_spin, grad_deriv, npoints, epsilon_rho, sx)
-      REAL(kind=dp), DIMENSION(*), INTENT(in)            :: rho_spin, rho_1_3_spin, norm_drho_spin
-      REAL(kind=dp), DIMENSION(*), INTENT(inout)         :: e_0, e_rho_spin, e_ndrho_spin
-      INTEGER, INTENT(in)                                :: grad_deriv, npoints
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho_spin, rho_1_3_spin, norm_drho_spin
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, e_rho_spin, e_ndrho_spin
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx
 
       INTEGER, PARAMETER                                 :: m = 30
 
       INTEGER                                            :: i, ii
-      REAL(kind=dp)                                      :: ds_ndrho, ds_rho, dt, e_ueg, e_ueg_drho, &
+      REAL(KIND=dp)                                      :: ds_ndrho, ds_rho, dt, e_ueg, e_ueg_drho, &
                                                             epsilon_rho43, k_lsd, kf, &
                                                             my_epsilon_rho, my_rho, my_rho_1_3, s, &
                                                             s2, t, t3
-      REAL(kind=dp), DIMENSION(0:29)                     :: de_leg, e_leg
+      REAL(KIND=dp), DIMENSION(0:29)                     :: de_leg, e_leg
 
 !energies and first derivatives from legendre pol
 

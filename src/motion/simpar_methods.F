@@ -48,7 +48,7 @@ MODULE simpar_methods
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'simpar_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'simpar_methods'
    PUBLIC :: read_md_section
 
 CONTAINS
@@ -66,7 +66,7 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER                                            :: iprint, iw
-      REAL(kind=dp)                                      :: tmp_r1, tmp_r2, tmp_r3
+      REAL(KIND=dp)                                      :: tmp_r1, tmp_r2, tmp_r3
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(enumeration_type), POINTER                    :: enum
       TYPE(keyword_type), POINTER                        :: keyword

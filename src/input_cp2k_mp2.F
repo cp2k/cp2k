@@ -12,62 +12,59 @@
 !> \author MDB
 ! **************************************************************************************************
 MODULE input_cp2k_mp2
-   USE bibliography, ONLY: &
-      Bates2013, DelBen2012, DelBen2013, DelBen2015, DelBen2015b, Rybkin2016, Wilhelm2016a, &
-      Wilhelm2016b, Wilhelm2017, Wilhelm2018, Wilhelm2021, Stein2022, Stein2024, Bussy2023, Hedin1965, &
-      Hybertsen1986, Tyagi2024, Tyagi2026, Graml2026
-   USE cp_eri_mme_interface, ONLY: create_eri_mme_section
-   USE cp_output_handling, ONLY: add_last_numeric, &
-                                 cp_print_key_section_create, &
-                                 debug_print_level, &
-                                 high_print_level, &
-                                 low_print_level, &
-                                 medium_print_level, &
-                                 silent_print_level
-   USE cp_units, ONLY: cp_unit_to_cp2k
-   USE input_constants, ONLY: &
-      bse_fulldiag, bse_iterdiag, bse_tda, bse_abba, bse_both, &
-      bse_screening_w0, bse_screening_tdhf, bse_screening_rpa, bse_screening_alpha, &
-      cohsex_diagonal, cohsex_off, cohsex_qp_update, &
-      bse_abba_mk_davidson, bse_abba_olsen_stratmann, bse_iter_and_cond, bse_iter_en_cond, &
-      bse_iter_or_cond, bse_iter_res_cond, bse_precond_full_diag, bse_precond_qp_diff, bse_singlet, &
-      bse_triplet, do_eri_gpw, do_eri_mme, do_eri_os, do_potential_coulomb, do_potential_id, &
-      do_potential_long, do_potential_mix_cl, do_potential_short, do_potential_truncated, &
-      eri_default, gaussian, gw_no_print_exx, gw_pade_approx, gw_print_exx, &
-      gw_read_exx, gw_skip_for_regtest, gw_two_pole_model, kp_weights_W_auto, &
-      kp_weights_W_tailored, kp_weights_W_uniform, mp2_method_direct, mp2_method_gpw, &
-      mp2_method_none, numerical, ot_precond_full_all, ot_precond_full_kinetic, &
-      ot_precond_full_single, ot_precond_full_single_inverse, ot_precond_none, &
-      ot_precond_s_inverse, ri_default, ri_rpa_g0w0_crossing_bisection, &
-      ri_rpa_g0w0_crossing_newton, ri_rpa_g0w0_crossing_z_shot, soc_lda, soc_none, soc_pbe, &
-      wfc_mm_style_gemm, wfc_mm_style_syrk, z_solver_cg, z_solver_pople, z_solver_richardson, &
-      z_solver_sd, rpa_exchange_none, rpa_exchange_axk, rpa_exchange_sosex, G0W0, evGW0, evGW, &
-      sigma_none, sigma_PBE0_S1, sigma_PBE0_S2, sigma_PBE_S1, sigma_PBE_S2
-   USE input_cp2k_hfx, ONLY: create_hfx_section
-   USE input_cp2k_kpoints, ONLY: create_kpoint_set_section
-   USE input_cp2k_ri_rs, ONLY: create_ri_rs_rpa_section
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_add_subsection, &
-                                  section_create, &
-                                  section_release, &
-                                  section_type
-
-   USE input_val_types, ONLY: char_t, &
-                              integer_t, &
-                              logical_t, &
-                              real_t
-   USE kinds, ONLY: dp
-   USE string_utilities, ONLY: newline, &
-                               s2a
+   USE bibliography,                    ONLY: &
+        Bussy2023, DelBen2012, DelBen2013, DelBen2015, DelBen2015b, Graml2026, Hedin1965, &
+        Hybertsen1986, Rybkin2016, Stein2022, Stein2024, Tyagi2024, Tyagi2026, Wilhelm2016a, &
+        Wilhelm2016b, Wilhelm2017, Wilhelm2018, Wilhelm2021
+   USE cp_eri_mme_interface,            ONLY: create_eri_mme_section
+   USE cp_output_handling,              ONLY: add_last_numeric,&
+                                              cp_print_key_section_create,&
+                                              debug_print_level,&
+                                              high_print_level,&
+                                              low_print_level,&
+                                              medium_print_level,&
+                                              silent_print_level
+   USE cp_units,                        ONLY: cp_unit_to_cp2k
+   USE input_constants,                 ONLY: &
+        G0W0, bse_abba, bse_abba_mk_davidson, bse_abba_olsen_stratmann, bse_both, bse_fulldiag, &
+        bse_iter_and_cond, bse_iter_en_cond, bse_iter_or_cond, bse_iter_res_cond, bse_iterdiag, &
+        bse_precond_full_diag, bse_precond_qp_diff, bse_screening_alpha, bse_screening_rpa, &
+        bse_screening_tdhf, bse_screening_w0, bse_singlet, bse_tda, bse_triplet, cohsex_diagonal, &
+        cohsex_off, cohsex_qp_update, do_eri_gpw, do_eri_mme, do_eri_os, do_potential_coulomb, &
+        do_potential_id, do_potential_long, do_potential_mix_cl, do_potential_short, &
+        do_potential_truncated, eri_default, evGW, evGW0, gaussian, gw_no_print_exx, &
+        gw_pade_approx, gw_print_exx, gw_read_exx, gw_skip_for_regtest, gw_two_pole_model, &
+        kp_weights_W_auto, kp_weights_W_tailored, kp_weights_W_uniform, mp2_method_direct, &
+        mp2_method_gpw, mp2_method_none, numerical, ot_precond_full_all, ot_precond_full_kinetic, &
+        ot_precond_full_single, ot_precond_full_single_inverse, ot_precond_none, &
+        ot_precond_s_inverse, ri_default, ri_rpa_g0w0_crossing_bisection, &
+        ri_rpa_g0w0_crossing_newton, ri_rpa_g0w0_crossing_z_shot, rpa_exchange_axk, &
+        rpa_exchange_none, rpa_exchange_sosex, sigma_PBE0_S1, sigma_PBE0_S2, sigma_PBE_S1, &
+        sigma_PBE_S2, sigma_none, soc_lda, soc_none, soc_pbe, wfc_mm_style_gemm, &
+        wfc_mm_style_syrk, z_solver_cg, z_solver_pople, z_solver_richardson, z_solver_sd
+   USE input_cp2k_hfx,                  ONLY: create_hfx_section
+   USE input_cp2k_kpoints,              ONLY: create_kpoint_set_section
+   USE input_cp2k_ri_rs,                ONLY: create_ri_rs_rpa_section
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
+                                              section_type
+   USE input_val_types,                 ONLY: integer_t,&
+                                              logical_t,&
+                                              real_t
+   USE kinds,                           ONLY: dp
+   USE string_utilities,                ONLY: newline,&
+                                              s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_mp2'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_mp2'
 
    PUBLIC :: create_mp2_section, create_bse_section
 
@@ -1114,8 +1111,9 @@ CONTAINS
 !> \brief Input for GW from direct diagonalization of the full singlet RPA problem.
 ! **************************************************************************************************
    SUBROUTINE create_exact_rpa_diag_section(section)
-      TYPE(section_type), POINTER :: section
-      TYPE(keyword_type), POINTER :: keyword
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
 
       NULLIFY (keyword)
       CALL section_create(section, __LOCATION__, name="EXACT_RPA_DIAG", &
@@ -1415,7 +1413,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_bse_section(section, run_bse_from_band_structure_section)
       TYPE(section_type), POINTER                        :: section
-      LOGICAL, INTENT(IN)                                :: run_bse_from_band_structure_section
+      LOGICAL, INTENT(IN) :: run_bse_from_band_structure_section
 
       CHARACTER(LEN=:), ALLOCATABLE                      :: where_from
       TYPE(keyword_type), POINTER                        :: keyword

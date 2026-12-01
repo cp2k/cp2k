@@ -32,7 +32,7 @@ MODULE parallel_gemm_api
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'parallel_gemm_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'parallel_gemm_api'
 
    PUBLIC :: parallel_gemm
 
@@ -74,7 +74,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: a_first_col, a_first_row, b_first_col, &
                                                             b_first_row, c_first_col, c_first_row
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'parallel_gemm_fm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'parallel_gemm_fm'
 
       INTEGER                                            :: cfc, cfr, handle, my_multi
 
@@ -154,7 +154,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: a_first_col, a_first_row, b_first_col, &
                                                             b_first_row, c_first_col, c_first_row
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'parallel_gemm_cfm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'parallel_gemm_cfm'
 
       INTEGER                                            :: handle, handle1, my_multi
 

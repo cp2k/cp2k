@@ -46,7 +46,7 @@ MODULE dbt_tas_split
       default_nsplit_accept_ratio, &
       default_pdims_accept_ratio
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_split'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_split'
 
    INTEGER, PARAMETER :: rowsplit = 1, colsplit = 2
    REAL(dp), PARAMETER :: default_pdims_accept_ratio = 1.2_dp
@@ -153,7 +153,7 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION dbt_tas_mp_comm(mp_comm, split_rowcol, nsplit)
-      CLASS(mp_comm_type), INTENT(IN)                     :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       INTEGER, INTENT(IN)                                :: split_rowcol, nsplit
       TYPE(mp_cart_type)                                 :: dbt_tas_mp_comm
 
@@ -303,7 +303,7 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION dbt_tas_mp_comm_from_matrix_sizes(mp_comm, nblkrows, nblkcols) RESULT(mp_comm_new)
-      CLASS(mp_comm_type), INTENT(IN)                     :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       INTEGER(KIND=int_8), INTENT(IN)                    :: nblkrows, nblkcols
       TYPE(mp_cart_type)                                 :: mp_comm_new
 
@@ -663,8 +663,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION i8_bsearch(array, el, l_index, u_index) RESULT(res)
-      INTEGER(KIND=int_8), INTENT(in)                    :: array(:), el
-      INTEGER, INTENT(in), OPTIONAL                      :: l_index, u_index
+      INTEGER(KIND=int_8), INTENT(IN)                    :: array(:), el
+      INTEGER, INTENT(IN), OPTIONAL                      :: l_index, u_index
       INTEGER                                            :: res
 
       INTEGER                                            :: aindex, lindex, uindex
@@ -694,13 +694,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE group_to_mrowcol(info, rowcol_dist, igroup, rowcols)
       TYPE(dbt_tas_split_info), INTENT(IN)               :: info
+      CLASS(dbt_tas_distribution), INTENT(IN)            :: rowcol_dist
+      INTEGER, INTENT(IN)                                :: igroup
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: rowcols
 
-      CLASS(dbt_tas_distribution), INTENT(IN)                     :: rowcol_dist
-      INTEGER, INTENT(IN)                                         :: igroup
-      INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE, INTENT(OUT) :: rowcols
-      INTEGER, DIMENSION(0:info%pgrid_split_size - 1)             :: nrowcols_group
-      INTEGER                                                     :: pcoord, nrowcols, count, pcoord_group
-      INTEGER, DIMENSION(:), ALLOCATABLE                          :: sort_indices
+      INTEGER                                            :: count, nrowcols, pcoord, pcoord_group
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: sort_indices
+      INTEGER, DIMENSION(0:info%pgrid_split_size-1)      :: nrowcols_group
 
       nrowcols_group(:) = 0
       DO pcoord = igroup*info%pgrid_split_size, (igroup + 1)*info%pgrid_split_size - 1

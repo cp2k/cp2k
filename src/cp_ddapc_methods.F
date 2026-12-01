@@ -36,7 +36,7 @@ MODULE cp_ddapc_methods
    IMPLICIT NONE
    PRIVATE
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc_methods'
    PUBLIC :: ddapc_eval_gfunc, &
              build_b_vector, &
              build_der_b_vector, &
@@ -60,12 +60,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE ddapc_eval_gfunc(gfunc, w, gcut, rho_tot_g, radii)
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: gfunc
-      REAL(kind=dp), DIMENSION(:), POINTER               :: w
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: w
       REAL(KIND=dp), INTENT(IN)                          :: gcut
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_tot_g
-      REAL(kind=dp), DIMENSION(:), POINTER               :: radii
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: radii
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ddapc_eval_gfunc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ddapc_eval_gfunc'
 
       INTEGER                                            :: e_dim, handle, ig, igauss, s_dim
       REAL(KIND=dp)                                      :: g2, gcut2, rc, rc2
@@ -118,7 +118,7 @@ CONTAINS
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_tot_g
       REAL(KIND=dp), INTENT(IN)                          :: gcut
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_b_vector'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_b_vector'
 
       COMPLEX(KIND=dp)                                   :: phase
       INTEGER                                            :: e_dim, handle, idim, ig, igauss, igmax, &
@@ -197,7 +197,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: gcut
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: g_dot_rvec_sin, g_dot_rvec_cos
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_A_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_A_matrix'
 
       INTEGER                                            :: e_dim, handle, idim1, idim2, ig, &
                                                             igauss1, igauss2, igmax, iparticle1, &
@@ -283,7 +283,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: gcut
       INTEGER, INTENT(IN)                                :: iparticle0
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_der_b_vector'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_der_b_vector'
 
       COMPLEX(KIND=dp)                                   :: dphase
       INTEGER                                            :: e_dim, handle, idim, ig, igauss, igmax, &
@@ -376,7 +376,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iparticle0, nparticles
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: g_dot_rvec_sin, g_dot_rvec_cos
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_der_A_matrix_rows'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_der_A_matrix_rows'
 
       INTEGER                                            :: e_dim, handle, ig, igauss2, igmax, &
                                                             iparticle1, iparticle2, s_dim
@@ -559,7 +559,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw
       REAL(KIND=dp), INTENT(IN)                          :: Vol
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ddapc_eval_AmI'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ddapc_eval_AmI'
 
       INTEGER                                            :: handle, ndim
       REAL(KIND=dp)                                      :: condition_number, inv_error
@@ -640,7 +640,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: M
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ewald_ddapc_pot'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ewald_ddapc_pot'
 
       INTEGER :: ewmdim, handle, iaxis, idim, idim1, idim2, idimo, igauss1, igauss2, ip1, ip2, &
          iparticle1, iparticle2, istart_g, k1, k2, k3, n_rep, ndim, r1, r2, r3

@@ -182,7 +182,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION parse_next_line(shell, cmd, arg1, arg2) RESULT(success)
       TYPE(cp2k_shell_type)                              :: shell
-      CHARACTER(LEN=*), INTENT(out)                      :: cmd, arg1, arg2
+      CHARACTER(LEN=*), INTENT(OUT)                      :: cmd, arg1, arg2
       LOGICAL                                            :: success
 
       CHARACTER(LEN=default_path_length)                 :: line
@@ -236,7 +236,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION parse_env_id(str, shell) RESULT(success)
-      CHARACTER(LEN=*), INTENT(in)                       :: str
+      CHARACTER(LEN=*), INTENT(IN)                       :: str
       TYPE(cp2k_shell_type)                              :: shell
       LOGICAL                                            :: success
 
@@ -265,8 +265,8 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION my_assert(condition, message, shell) RESULT(success)
-      LOGICAL, INTENT(in)                                :: condition
-      CHARACTER(LEN=*), INTENT(in)                       :: message
+      LOGICAL, INTENT(IN)                                :: condition
+      CHARACTER(LEN=*), INTENT(IN)                       :: message
       TYPE(cp2k_shell_type)                              :: shell
       LOGICAL                                            :: success
 
@@ -282,7 +282,7 @@ CONTAINS
 !> \param shell ...
 ! **************************************************************************************************
    SUBROUTINE print_error(message, shell)
-      CHARACTER(LEN=*), INTENT(in)                       :: message
+      CHARACTER(LEN=*), INTENT(IN)                       :: message
       TYPE(cp2k_shell_type)                              :: shell
 
       IF (shell%harsh) CPABORT(message)

@@ -24,7 +24,7 @@ MODULE lri_compression
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lri_compression'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lri_compression'
 
    PUBLIC :: lri_comp, lri_decomp_i, lri_cont_mem
 

@@ -45,12 +45,12 @@ MODULE bse_properties
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_properties'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_properties'
 
    PUBLIC :: exciton_descr_type
 
-   PUBLIC :: get_exciton_descriptors, get_oscillator_strengths, compute_and_print_absorption_spectrum, &
-             calculate_NTOs
+   PUBLIC :: get_exciton_descriptors, get_oscillator_strengths, &
+             compute_and_print_absorption_spectrum, calculate_NTOs
 
 ! TYPE definitions for exciton wavefunction descriptors
 
@@ -282,14 +282,14 @@ CONTAINS
             abs_spectrum(i, 1) = omega
             DO j = 1, SIZE(oscill_str)
                abs_spectrum(i, 2) = abs_spectrum(i, 2) - oscill_str(j)* &
-                                    AIMAG(1/((omega + CMPLX(0.0, eta, kind=dp))**2 - Exc_ens(j)**2))
+                                    AIMAG(1/((omega + CMPLX(0.0, eta, KIND=dp))**2 - Exc_ens(j)**2))
                DO idir = 1, 3
                   DO jdir = 1, 3
                      ! Factor 2 from formula for tensor is already in the polarizability_residues
                      !  to follow the same convention as the oscillator strengths
                      abs_spectrum(i, 2 + (idir - 1)*3 + jdir) = abs_spectrum(i, 2 + (idir - 1)*3 + jdir) &
                                                                 - polarizability_residues(idir, jdir, j)* &
-                                                                AIMAG(1/((omega + CMPLX(0.0, eta, kind=dp))**2 - Exc_ens(j)**2))
+                                                                AIMAG(1/((omega + CMPLX(0.0, eta, KIND=dp))**2 - Exc_ens(j)**2))
                   END DO
                END DO
             END DO

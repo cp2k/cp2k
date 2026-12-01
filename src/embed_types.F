@@ -57,7 +57,7 @@ MODULE embed_types
              embed_env_release
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'embed_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'embed_types'
 
 ! **************************************************************************************************
 !> \brief Type containing main data for embedding potential optimization

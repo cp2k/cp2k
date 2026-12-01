@@ -109,7 +109,7 @@ MODULE qs_linres_kernel
    PUBLIC :: apply_op_2
    PUBLIC :: hfx_matrix
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_kernel'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_kernel'
 
 ! **************************************************************************************************
 
@@ -326,7 +326,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_p_env_type)                                :: p_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_op_2_dft'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_op_2_dft'
 
       INTEGER                                            :: handle, ikind, ispin, nkind, ns, nspins
       LOGICAL                                            :: do_onecenter, gapw, gapw_xc, lr_triplet, &
@@ -697,7 +697,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_p_env_type)                                :: p_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_op_2_xtb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_op_2_xtb'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, is, ispin, &
                                                             na, natom, natorb, nkind, ns, nsgf, &
@@ -972,7 +972,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_p_env_type)                                :: p_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_xc_admm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_xc_admm'
 
       CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: handle, ispin, ns, nspins

@@ -56,7 +56,7 @@ MODULE rt_projection_mo_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_projection_mo_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_projection_mo_utils'
 
    PUBLIC :: init_mo_projection, compute_and_write_proj_mo
 
@@ -463,7 +463,7 @@ CONTAINS
       INTEGER                                            :: i_ref
       TYPE(cp_fm_type), OPTIONAL                         :: S_mo_ref
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'compute_proj_mo'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_proj_mo'
 
       INTEGER                                            :: handle, j_td, nbr_ref_td, spin_td
       LOGICAL                                            :: is_emd
@@ -631,7 +631,7 @@ CONTAINS
       TYPE(proj_mo_type)                                 :: proj_mo
 
       INTEGER                                            :: i_ref
-      REAL(Kind=dp)                                      :: dt
+      REAL(KIND=dp)                                      :: dt
       TYPE(cp_fm_struct_type), POINTER                   :: mo_ref_fmstruct
       TYPE(cp_fm_type)                                   :: d_mo
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: SinvB

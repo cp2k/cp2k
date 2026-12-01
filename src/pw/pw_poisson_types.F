@@ -57,7 +57,7 @@ MODULE pw_poisson_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_poisson_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_poisson_types'
 
    PUBLIC :: pw_poisson_type
    PUBLIC :: greens_fn_type, pw_green_create, &
@@ -581,7 +581,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_poisson_release(poisson_env)
 
-      CLASS(pw_poisson_type), INTENT(INOUT)               :: poisson_env
+      CLASS(pw_poisson_type), INTENT(INOUT)              :: poisson_env
 
       IF (ASSOCIATED(poisson_env%pw_pools)) THEN
          CALL pw_pools_dealloc(poisson_env%pw_pools)

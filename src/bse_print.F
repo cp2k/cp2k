@@ -39,7 +39,7 @@ MODULE bse_print
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_print'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_print'
 
    PUBLIC :: print_BSE_start_flag, fm_write_thresh, print_excitation_energies, &
              print_output_header, print_transition_amplitudes, print_optical_properties, &
@@ -1007,7 +1007,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       CHARACTER(LEN=4), INTENT(IN)                       :: prefix_output
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_qs_particle_coordinates_bse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_qs_particle_coordinates_bse'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: handle, iatom, natom

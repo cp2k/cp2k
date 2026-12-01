@@ -17,7 +17,7 @@ MODULE xc_rho_cflags_types
    IMPLICIT NONE
    PRIVATE
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_rho_cflags_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_rho_cflags_types'
 
    PUBLIC :: xc_rho_cflags_type
    PUBLIC :: xc_rho_cflags_setall, &
@@ -60,8 +60,8 @@ CONTAINS
 !> \param value the value to set
 ! **************************************************************************************************
    ELEMENTAL SUBROUTINE xc_rho_cflags_setall(cflags, value)
-      TYPE(xc_rho_cflags_type), INTENT(out)              :: cflags
-      LOGICAL, INTENT(in)                                :: value
+      TYPE(xc_rho_cflags_type), INTENT(OUT)              :: cflags
+      LOGICAL, INTENT(IN)                                :: value
 
       cflags%rho = value
       cflags%rho_spin = value
@@ -84,7 +84,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    ELEMENTAL FUNCTION xc_rho_cflags_equal(cflags1, cflags2) RESULT(equal)
-      TYPE(xc_rho_cflags_type), INTENT(in)               :: cflags1, cflags2
+      TYPE(xc_rho_cflags_type), INTENT(IN)               :: cflags1, cflags2
       LOGICAL                                            :: equal
 
       equal = ((cflags1%rho .EQV. cflags2%rho) .AND. &

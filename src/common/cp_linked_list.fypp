@@ -135,7 +135,7 @@
 ! transorms the list in array
       INTERFACE cp_to_array
          #:for nametype in nametype1
-            module procedure cp_sll_${nametype}$_to_array
+            MODULE PROCEDURE cp_sll_${nametype}$_to_array
          #:endfor
       END INTERFACE
 
@@ -198,9 +198,10 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_create(sll, first_el, rest)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
-            ${type1in[i]}$, OPTIONAL :: first_el
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER, OPTIONAL :: rest
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            ${type1in[i]}$, OPTIONAL                           :: first_el
+            TYPE(cp_sll_${nametype1[i]}$_type), OPTIONAL, &
+               POINTER                                         :: rest
 
             IF (.NOT. PRESENT(first_el)) THEN
                NULLIFY (sll)
@@ -227,7 +228,7 @@
 !>      check more?
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_dealloc(sll)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
 
             CALL cp_sll_${nametype1[i]}$_rm_all_el(sll)
          END SUBROUTINE cp_sll_${nametype1[i]}$_dealloc
@@ -244,7 +245,7 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_dealloc_node(sll)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
 
             DEALLOCATE (sll)
          END SUBROUTINE cp_sll_${nametype1[i]}$_dealloc_node
@@ -262,8 +263,8 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
          FUNCTION cp_sll_${nametype1[i]}$_get_first_el(sll) RESULT(res)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
-            ${type1[i]}$ :: res
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            ${type1[i]}$                                       :: res
 
             res ${eq[i]}$sll%first_el
          END FUNCTION cp_sll_${nametype1[i]}$_get_first_el
@@ -283,12 +284,11 @@
 !>      split the case iter=1 to make it more optimized?
 ! **************************************************************************************************
          FUNCTION cp_sll_${nametype1[i]}$_get_rest(sll, iter) RESULT(res)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
-            INTEGER, OPTIONAL :: iter
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            INTEGER, OPTIONAL                                  :: iter
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: res
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: res
-
-            INTEGER :: i
+            INTEGER                                            :: i
 
             IF (.NOT. ASSOCIATED(sll)) THEN
                NULLIFY (res)
@@ -327,10 +327,10 @@
 !>      slow (O(n))
 ! **************************************************************************************************
          FUNCTION cp_sll_${nametype1[i]}$_get_length(sll) RESULT(res)
-            TYPE(cp_sll_${nametype1[i]}$_type), pointer :: sll
-            INTEGER ::res
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            INTEGER                                            :: res
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: iterator
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: iterator
 
             res = 0
             iterator => sll
@@ -358,11 +358,11 @@
 !>      slow (O(index))
 ! **************************************************************************************************
          FUNCTION cp_sll_${nametype1[i]}$_get_el_at(sll, index) RESULT(res)
-            ${type1[i]}$ :: res
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
-            INTEGER, INTENT(in) :: index
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            INTEGER, INTENT(IN)                                :: index
+            ${type1[i]}$                                       :: res
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: pos
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: pos
 
             IF (index == -1) THEN
                pos => cp_sll_${nametype1[i]}$_get_rest(sll, iter=-1)
@@ -389,11 +389,11 @@
 !>      slow (O(index))
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_set_el_at(sll, index, value)
-            ${type1in[i]}$ :: value
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
-            INTEGER, INTENT(in) :: index
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            INTEGER, INTENT(IN)                                :: index
+            ${type1in[i]}$                                     :: value
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: pos
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: pos
 
             IF (index == -1) THEN
                pos => cp_sll_${nametype1[i]}$_get_rest(sll, iter=-1)
@@ -420,13 +420,13 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
          FUNCTION cp_sll_${nametype1[i]}$_next(iterator, el_att) RESULT(res)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: iterator
-            ${type1out[i]}$, OPTIONAL :: el_att
-            LOGICAL :: res
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: iterator
+            ${type1out[i]}$, OPTIONAL                          :: el_att
+            LOGICAL                                            :: res
 
             IF (ASSOCIATED(iterator)) THEN
                res = .TRUE.
-               if (present(el_att)) el_att ${eq[i]}$iterator%first_el
+               IF (PRESENT(el_att)) el_att ${eq[i]}$iterator%first_el
                iterator => iterator%rest
             ELSE
                res = .FALSE.
@@ -449,7 +449,8 @@
 !>      fast (O(1))
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_insert_el(sll, el)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+
             ${type1in[i]}$:: el
 
             TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: newSlot
@@ -473,9 +474,10 @@
 !>      fast (O(1))
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_rm_first_el(sll)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: node_to_rm
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: node_to_rm
+
             node_to_rm => sll
 
             IF (ASSOCIATED(sll)) THEN
@@ -501,11 +503,11 @@
 !>      slow (O(index))
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_insert_el_at(sll, el, index)
-            ${type1in[i]}$ :: el
-            INTEGER, INTENT(in) :: index
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            ${type1in[i]}$                                     :: el
+            INTEGER, INTENT(IN)                                :: index
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: pos
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: pos
 
             IF (index == 1) THEN
                CALL cp_sll_${nametype1[i]}$_insert_el(sll, el)
@@ -533,10 +535,10 @@
 !>      slow (O(index))
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_rm_el_at(sll, index)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
-            INTEGER, INTENT(in)::index
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            INTEGER, INTENT(IN)                                :: index
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: pos
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: pos
 
             IF (index == 1) THEN
                CALL cp_sll_${nametype1[i]}$_rm_first_el(sll)
@@ -563,9 +565,9 @@
 !>      check more?
 ! **************************************************************************************************
          SUBROUTINE cp_sll_${nametype1[i]}$_rm_all_el(sll)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
 
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: next_node, actual_node
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: actual_node, next_node
 
             actual_node => sll
             DO
@@ -589,12 +591,12 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
          FUNCTION cp_sll_${nametype1[i]}$_to_array(sll) RESULT(res)
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: sll
-            ${type1arrayEl[i]}$, DIMENSION(:), POINTER :: res
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: sll
+            ${type1arrayEl[i]}$, DIMENSION(:), POINTER         :: res
 
-            INTEGER :: len, i
-            LOGICAL :: ok
-            TYPE(cp_sll_${nametype1[i]}$_type), POINTER :: iter
+            INTEGER                                            :: i, len
+            LOGICAL                                            :: ok
+            TYPE(cp_sll_${nametype1[i]}$_type), POINTER        :: iter
 
             len = cp_sll_${nametype1[i]}$_get_length(sll)
             ALLOCATE (res(len))

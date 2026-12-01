@@ -19,7 +19,7 @@ MODULE wannier_states_types
    PUBLIC :: wannier_centres_type
 
    TYPE wannier_centres_type
-      REAL(kind=dp), POINTER, DIMENSION(:)        :: WannierHamDiag => NULL()
+      REAL(KIND=dp), POINTER, DIMENSION(:)        :: WannierHamDiag => NULL()
       REAL(KIND=dp), POINTER, DIMENSION(:, :)      :: centres => NULL()
    END TYPE wannier_centres_type
 

@@ -55,7 +55,7 @@ MODULE fire_optimizer
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fire_optimizer'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fire_optimizer'
 
    PUBLIC :: geoopt_fire
 
@@ -81,9 +81,11 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'geoopt_fire'
 
       CHARACTER(LEN=5)                                   :: label
-      INTEGER                                            :: handle, iter_start, its, ncart, output_unit
+      INTEGER                                            :: handle, iter_start, its, ncart, &
+                                                            output_unit
       LOGICAL                                            :: converged, fire2, should_stop, stalled
-      REAL(KIND=dp)                                      :: cell_mass, energy, eold, emin, start_time
+      REAL(KIND=dp)                                      :: cell_mass, energy, eold, emin, &
+                                                            start_time
       REAL(KIND=dp), ALLOCATABLE                         :: old_x(:), base_x(:), step(:)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: gradient
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -191,10 +193,10 @@ CONTAINS
 !> \param displacement proposed displacement
 ! **************************************************************************************************
       SUBROUTINE set_trial(origin, displacement)
-      REAL(KIND=dp), INTENT(IN)                          :: origin(:), displacement(:)
+         REAL(KIND=dp), INTENT(IN)                          :: origin(:), displacement(:)
 
-      INTEGER                                            :: attempt, info
-      REAL(KIND=dp)                                      :: fraction, q(n_slot)
+         INTEGER                                            :: attempt, info
+         REAL(KIND=dp)                                      :: fraction, q(n_slot)
 
          x = origin + displacement
          IF (SIZE(x) == ncart) RETURN

@@ -19,7 +19,7 @@ MODULE virial_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'virial_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'virial_types'
 
    PUBLIC :: virial_type, virial_p_type
 

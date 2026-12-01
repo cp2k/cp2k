@@ -40,7 +40,7 @@ MODULE fde_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fde_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fde_methods'
 
    PUBLIC :: &
       fde_build_v_emb, &
@@ -252,10 +252,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fde_spawn(fde_control, input_file, para_env)
       TYPE(fde_control_type), POINTER                    :: fde_control
-      CHARACTER(len=*), INTENT(IN)                       :: input_file
+      CHARACTER(LEN=*), INTENT(IN)                       :: input_file
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
 
-      CHARACTER(len=:), ALLOCATABLE                      :: command
+      CHARACTER(LEN=:), ALLOCATABLE                      :: command
       INTEGER                                            :: cmdstat, exitstat
 
       IF (LEN_TRIM(fde_control%workdir) > 0) THEN
@@ -293,10 +293,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fde_write_pw(pw, filename, write_value)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       LOGICAL, INTENT(IN)                                :: write_value
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fde_write_pw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fde_write_pw'
 
       INTEGER                                            :: dest, handle, I1, I2, I3, ip, L1, L2, &
                                                             L3, mepos, num_pe, source, tag, U1, &
@@ -394,9 +394,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fde_read_pw(pw, filename)
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pw
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fde_read_pw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fde_read_pw'
 
       INTEGER                                            :: dest, handle, I1, I2, I3, ip, L1, L2, &
                                                             L3, mepos, npoints, num_pe, source, &
@@ -495,7 +495,7 @@ CONTAINS
 !> \param r_a ...
 ! **************************************************************************************************
    SUBROUTINE fde_read_results(filename, para_env, e_sub, e_emb, e_nuc, n_e, n_a, z_a, r_a)
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       REAL(KIND=dp), INTENT(OUT)                         :: e_sub, e_emb, e_nuc, n_e
       INTEGER, INTENT(OUT)                               :: n_a

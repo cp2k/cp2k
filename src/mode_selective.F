@@ -62,7 +62,7 @@ MODULE mode_selective
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mode_selective'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mode_selective'
    LOGICAL, PARAMETER                   :: debug_this_module = .FALSE.
    REAL(KIND=dp), PARAMETER             :: bfgs_guess_degeneracy_tol = 1.0E-8_dp
 
@@ -120,7 +120,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cell_type), POINTER                           :: cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ms_vb_anal'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ms_vb_anal'
 
       CHARACTER(LEN=default_string_length)               :: description
       INTEGER                                            :: handle, i, ip1, j, natoms, ncoord
@@ -271,12 +271,12 @@ CONTAINS
       TYPE(global_environment_type), POINTER             :: globenv
       TYPE(ms_vib_type)                                  :: ms_vib
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
-      REAL(Kind=dp), DIMENSION(:)                        :: mass
+      REAL(KIND=dp), DIMENSION(:)                        :: mass
       REAL(KIND=dp)                                      :: dx
       LOGICAL                                            :: calc_intens
       TYPE(cp_logger_type), POINTER                      :: logger
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'MS_initial_moves'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'MS_initial_moves'
 
       INTEGER                                            :: guess, handle, i, j, jj, k, m, &
                                                             n_rep_val, natoms, ncoord
@@ -546,7 +546,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: ms_vib_section
       TYPE(ms_vib_type)                                  :: ms_vib
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
-      REAL(Kind=dp), DIMENSION(:)                        :: mass
+      REAL(KIND=dp), DIMENSION(:)                        :: mass
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER                                            :: nrep
 
@@ -727,7 +727,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: ms_vib_section
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(ms_vib_type)                                  :: ms_vib
-      REAL(Kind=dp), DIMENSION(:)                        :: mass
+      REAL(KIND=dp), DIMENSION(:)                        :: mass
       LOGICAL                                            :: ionode
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
       INTEGER                                            :: nrep
@@ -840,7 +840,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: ms_vib_section, input
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(ms_vib_type)                                  :: ms_vib
-      REAL(Kind=dp), DIMENSION(:)                        :: mass
+      REAL(KIND=dp), DIMENSION(:)                        :: mass
       INTEGER                                            :: ncoord, nrep
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -1006,7 +1006,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       INTEGER                                            :: nrep
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
-      REAL(Kind=dp), DIMENSION(:)                        :: mass
+      REAL(KIND=dp), DIMENSION(:)                        :: mass
       LOGICAL                                            :: converged
       REAL(KIND=dp)                                      :: dx
       LOGICAL                                            :: calc_intens
@@ -1020,7 +1020,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenval, freq
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: approx_H, H_save, residuum, tmp_b, tmp_s
       REAL(KIND=dp), DIMENSION(2, nrep)                  :: criteria
-      REAL(Kind=dp), DIMENSION(:), POINTER               :: intensities
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: intensities
 
       natoms = SIZE(particles)
       ncoord = 3*natoms
@@ -1179,10 +1179,10 @@ CONTAINS
 
       TYPE(ms_vib_type)                                  :: ms_vib
       INTEGER                                            :: nrep
-      REAL(Kind=dp), DIMENSION(:)                        :: mass
+      REAL(KIND=dp), DIMENSION(:)                        :: mass
       INTEGER                                            :: ncoord
       REAL(KIND=dp), DIMENSION(:, :)                     :: approx_H
-      REAL(Kind=dp), DIMENSION(:)                        :: eigenval
+      REAL(KIND=dp), DIMENSION(:)                        :: eigenval
       INTEGER, DIMENSION(:)                              :: ind
       REAL(KIND=dp), DIMENSION(:, :)                     :: residuum
       REAL(KIND=dp), DIMENSION(2, nrep), OPTIONAL        :: criteria

@@ -54,7 +54,7 @@ MODULE qmmm_se_forces
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_se_forces'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_se_forces'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    PUBLIC :: deriv_se_qmmm_matrix
 
@@ -81,10 +81,10 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles_mm
       TYPE(cell_type), POINTER                           :: mm_cell
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: calc_force
+      LOGICAL, INTENT(IN), OPTIONAL                      :: calc_force
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: Forces, Forces_added_charges
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'deriv_se_qmmm_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'deriv_se_qmmm_matrix'
 
       INTEGER                                            :: handle, i, iatom, ikind, iqm, ispin, &
                                                             itype, natom, natorb_a, nkind, &
@@ -275,7 +275,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: delta, qmmm_spherical_cutoff(2)
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles_qm
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'deriv_se_qmmm_matrix_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'deriv_se_qmmm_matrix_low'
 
       INTEGER                                            :: handle, i1, i1L, i2, Imm, Imp, IndMM, &
                                                             Ipot, j1, j1L

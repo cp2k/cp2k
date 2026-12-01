@@ -622,7 +622,8 @@ CONTAINS
                   buffer, buffer_filled)
 
       CLASS(rng_stream_type), INTENT(IN)                 :: self
-      CHARACTER(LEN=rng_name_length), INTENT(OUT), OPTIONAL :: name
+      CHARACTER(LEN=rng_name_length), INTENT(OUT), &
+         OPTIONAL                                        :: name
       INTEGER, INTENT(OUT), OPTIONAL                     :: distribution_type
       REAL(KIND=dp), DIMENSION(3, 2), INTENT(OUT), &
          OPTIONAL                                        :: bg, cg, ig
@@ -890,7 +891,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fill_2(self, array)
       CLASS(rng_stream_type), INTENT(INOUT)              :: self
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)         :: array
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: array
 
       INTEGER                                            :: i, j
 
@@ -908,7 +909,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fill_3(self, array)
       CLASS(rng_stream_type), INTENT(INOUT)              :: self
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)       :: array
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(OUT)     :: array
 
       INTEGER                                            :: i, j, k
 

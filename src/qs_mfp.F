@@ -71,7 +71,7 @@ MODULE qs_mfp
    PUBLIC :: mfp_aat
    PUBLIC :: multiply_by_position
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_mfp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_mfp'
 
    REAL(dp), DIMENSION(3, 3, 3), PARAMETER  :: Levi_Civita = RESHAPE([ &
                                                           0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, &
@@ -1264,7 +1264,7 @@ CONTAINS
       LOGICAL                                            :: basis_function_nu
       REAL(dp), DIMENSION(3), OPTIONAL                   :: gauge_origin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'multiply_by_position'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'multiply_by_position'
 
       INTEGER                                            :: handle, iatom, icol, ikind, inode, irow, &
                                                             jatom, jkind, last_jatom, mepos, &

@@ -148,10 +148,10 @@ MODULE qs_ks_utils
    PRIVATE
 
    LOGICAL, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_utils'
 
-   PUBLIC :: low_spin_roks, sic_explicit_orbitals, calc_v_sic_rspace, check_sum_energies, print_densities, &
-             print_detailed_energy, compute_matrix_vxc, sum_up_and_integrate, &
+   PUBLIC :: low_spin_roks, sic_explicit_orbitals, calc_v_sic_rspace, check_sum_energies, &
+             print_densities, print_detailed_energy, compute_matrix_vxc, sum_up_and_integrate, &
              calculate_zmp_potential, get_embed_potential_energy
 
 CONTAINS
@@ -934,7 +934,7 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
 
       INTEGER                                            :: i, nelec, nelec_a, nelec_b, nforce
-      REAL(kind=dp)                                      :: ener, full_scaling, scaling
+      REAL(KIND=dp)                                      :: ener, full_scaling, scaling
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: store_forces
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mo_array
       TYPE(pw_c1d_gs_type)                               :: work_rho, work_v
@@ -1528,7 +1528,7 @@ CONTAINS
                                                             v_sccs_rspace
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: v_rspace_embed
       TYPE(cdft_control_type), POINTER                   :: cdft_control
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'sum_up_and_integrate'
 

@@ -44,7 +44,7 @@ MODULE topology_connectivity_util
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_connectivity_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_connectivity_util'
 
    PRIVATE
    PUBLIC :: topology_connectivity_pack, topology_conn_multiple
@@ -67,7 +67,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_connectivity_pack'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_connectivity_pack'
 
       CHARACTER(LEN=default_string_length)               :: name
       INTEGER :: counter, first, handle, handle2, i, ibend, ibond, idim, iimpr, ikind, imol, &

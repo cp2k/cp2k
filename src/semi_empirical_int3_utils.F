@@ -22,7 +22,7 @@ MODULE semi_empirical_int3_utils
    IMPLICIT NONE
    PRIVATE
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int3_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int3_utils'
 
    PUBLIC ::   ijkl_low_3, charg_int_3, dcharg_int_3, coeff_int_3
 
@@ -37,10 +37,10 @@ MODULE semi_empirical_int3_utils
 ! **************************************************************************************************
       FUNCTION eval_func(r, l1, l2, add) RESULT(res)
          USE kinds, ONLY: dp
-      REAL(KIND=dp), INTENT(IN)                          :: r
-      INTEGER, INTENT(IN)                                :: l1, l2
-      REAL(KIND=dp), INTENT(IN)                          :: add
-      REAL(KIND=dp)                                      :: res
+         REAL(KIND=dp), INTENT(IN)                          :: r
+         INTEGER, INTENT(IN)                                :: l1, l2
+         REAL(KIND=dp), INTENT(IN)                          :: add
+         REAL(KIND=dp)                                      :: res
 
       END FUNCTION eval_func
    END INTERFACE
@@ -143,9 +143,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino]
 ! **************************************************************************************************
    FUNCTION charg_int_3(r, l1, l2, add) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1, l2
-      REAL(KIND=dp), INTENT(in)                          :: add
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1, l2
+      REAL(KIND=dp), INTENT(IN)                          :: add
       REAL(KIND=dp)                                      :: charg
 
 ! Computing only residual Integral Values
@@ -176,9 +176,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino]
 ! **************************************************************************************************
    FUNCTION coeff_int_3(r, l1, l2, add) RESULT(coeff)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1, l2
-      REAL(KIND=dp), INTENT(in)                          :: add
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1, l2
+      REAL(KIND=dp), INTENT(IN)                          :: add
       REAL(KIND=dp)                                      :: coeff
 
       MARK_USED(r)  ! dummy arg to be compatible with the interface
@@ -212,9 +212,9 @@ CONTAINS
 !> \author Teodoro Laino [tlaino]
 ! **************************************************************************************************
    FUNCTION dcharg_int_3(r, l1, l2, add) RESULT(charg)
-      REAL(KIND=dp), INTENT(in)                          :: r
-      INTEGER, INTENT(in)                                :: l1, l2
-      REAL(KIND=dp), INTENT(in)                          :: add
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      INTEGER, INTENT(IN)                                :: l1, l2
+      REAL(KIND=dp), INTENT(IN)                          :: add
       REAL(KIND=dp)                                      :: charg
 
 ! Computing only residual Integral Derivatives

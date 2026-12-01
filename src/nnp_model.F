@@ -29,7 +29,7 @@ MODULE nnp_model
    PRIVATE
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nnp_model'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nnp_model'
 
    PUBLIC :: nnp_write_arc, &
              nnp_predict, &
@@ -48,7 +48,7 @@ CONTAINS
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       CHARACTER(LEN=*), INTENT(IN)                       :: printtag
 
-      CHARACTER(len=default_string_length)               :: my_label
+      CHARACTER(LEN=default_string_length)               :: my_label
       INTEGER                                            :: i, j, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -83,7 +83,7 @@ CONTAINS
       TYPE(nnp_type), INTENT(INOUT)                      :: nnp
       INTEGER, INTENT(IN)                                :: i_com
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_predict'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_predict'
 
       INTEGER                                            :: handle, i, j
       REAL(KIND=dp)                                      :: norm
@@ -171,7 +171,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: i_com
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: denergydsym
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_gradients'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_gradients'
 
       INTEGER                                            :: handle, i, j, k
       REAL(KIND=dp)                                      :: norm

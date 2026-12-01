@@ -107,7 +107,7 @@ MODULE rt_bse_linearized
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_linearized'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_linearized'
 
    PUBLIC :: run_propagation_linearized_bse
 
@@ -120,13 +120,13 @@ CONTAINS
    SUBROUTINE run_propagation_linearized_bse(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'run_propagation_linearized_bse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_linearized_bse'
 
       INTEGER                                            :: handle, i, j
       LOGICAL                                            :: restart_found
-      REAL(kind=dp)                                      :: t_phys, t_start, timestep_walltime, &
+      REAL(KIND=dp)                                      :: t_phys, t_start, timestep_walltime, &
                                                             timestep_walltime_start
-      REAL(kind=dp), DIMENSION(2)                        :: enum_re
+      REAL(KIND=dp), DIMENSION(2)                        :: enum_re
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -177,8 +177,8 @@ CONTAINS
 
       ! the FT traces hold one entry per step, so they wait until AUTO_TIMESTEP has fixed STEPS
       ALLOCATE (rtbse_env%moments_trace(rtbse_env%n_spin, 3, rtbse_env%sim_nsteps + 1), &
-                source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
-      ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=CMPLX(0.0_dp, 0.0_dp, kind=dp))
+                source=CMPLX(0.0_dp, 0.0_dp, KIND=dp))
+      ALLOCATE (rtbse_env%field_trace(3, rtbse_env%sim_nsteps + 1), source=CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ALLOCATE (rtbse_env%time_trace(rtbse_env%sim_nsteps + 1), source=0.0_dp)
 
       ! Restart phase 1b: load the trace prefix now that AUTO_TIMESTEP has sized the trace arrays.
@@ -313,12 +313,12 @@ CONTAINS
    SUBROUTINE initialize_frequency_window(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_frequency_window'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_frequency_window'
 
       INTEGER                                            :: handle, i_first, i_last, ispin
-      REAL(kind=dp) :: eps_max_ai, eps_min_ai, eps_occ_max, eps_occ_min, eps_virt_max, &
+      REAL(KIND=dp) :: eps_max_ai, eps_min_ai, eps_occ_max, eps_occ_min, eps_virt_max, &
          eps_virt_min, eps_window_max, eps_window_min, omega_max
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
 
       CALL timeset(routineN, handle)
 
@@ -428,11 +428,11 @@ CONTAINS
    SUBROUTINE initialize_timestep(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_timestep'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_timestep'
 
-      CHARACTER(len=256)                                 :: hint_msg
+      CHARACTER(LEN=256)                                 :: hint_msg
       INTEGER                                            :: handle, n_steps_new, n_steps_old
-      REAL(kind=dp)                                      :: grace_factor, sim_dt_as, total_time
+      REAL(KIND=dp)                                      :: grace_factor, sim_dt_as, total_time
 
       CALL timeset(routineN, handle)
 
@@ -517,9 +517,9 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
       INTEGER                                            :: ispin, n_steps
-      REAL(kind=dp)                                      :: e_first, e_last, fft_resolution, &
+      REAL(KIND=dp)                                      :: e_first, e_last, fft_resolution, &
                                                             nyquist_frequency, total_time
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
 
       ! Steps:
       !   1. Propagation window, FFT resolution and Nyquist frequency
@@ -651,7 +651,7 @@ CONTAINS
    SUBROUTINE populate_C_active(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'populate_C_active'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'populate_C_active'
 
       INTEGER                                            :: handle, i
 
@@ -680,10 +680,10 @@ CONTAINS
    SUBROUTINE initialize_moments(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_moments'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_moments'
 
       INTEGER                                            :: handle, ispin, k
-      REAL(kind=dp), DIMENSION(3)                        :: rpoint
+      REAL(KIND=dp), DIMENSION(3)                        :: rpoint
       TYPE(cp_fm_type)                                   :: tmp_ao
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s, moments_dbcsr_p
 
@@ -761,7 +761,7 @@ CONTAINS
    SUBROUTINE initialize_density_matrix(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_density_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_density_matrix'
 
       INTEGER                                            :: handle, i, i_row_global, ii, &
                                                             j_col_global, jj, ncol_local, &
@@ -808,10 +808,10 @@ CONTAINS
    SUBROUTINE initialize_singleparticle_hamiltonian(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_singleparticle_hamiltonian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_singleparticle_hamiltonian'
 
       INTEGER                                            :: handle, i, n_occ_active
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
 
       CALL timeset(routineN, handle)
 
@@ -849,7 +849,7 @@ CONTAINS
    SUBROUTINE initialize_hartree_potential(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_hartree_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_hartree_potential'
 
       INTEGER                                            :: handle, n_grid
 
@@ -901,7 +901,7 @@ CONTAINS
    SUBROUTINE initialize_sex_selfenergy(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_sex_selfenergy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_sex_selfenergy'
 
       INTEGER                                            :: handle
 
@@ -953,7 +953,7 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_start, rho_end
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'solve_rk4_timestep'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_rk4_timestep'
 
       INTEGER                                            :: handle, i
 
@@ -1028,8 +1028,8 @@ CONTAINS
    SUBROUTINE do_rk4_stage(rtbse_env, rho_eval, rho_base, rho_end, result_weight, advance_weight)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_eval, rho_base, rho_end
-      REAL(kind=dp), INTENT(IN)                          :: result_weight
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: advance_weight
+      REAL(KIND=dp), INTENT(IN)                          :: result_weight
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: advance_weight
 
       INTEGER                                            :: i
 
@@ -1047,19 +1047,19 @@ CONTAINS
       CALL apply_liouvillian(rtbse_env, rho_eval, rtbse_env%eps_active, rtbse_env%rk4_coefficients)
       DO i = 1, rtbse_env%n_spin
          ! k = -i L(rho_eval)
-         CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, kind=dp), rtbse_env%rk4_coefficients(i))
+         CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, KIND=dp), rtbse_env%rk4_coefficients(i))
          ! keep the OV/VO response only, so OO/VV orbital-energy spreads stay out of the RK4 bound
          CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rk4_coefficients(i), i)
       END DO
       ! Fold each spin's k into the RK4 result and (unless last stage) form the next stage density.
       ! The dt factor lives here so the call sites carry the bare RK4 weights.
       DO i = 1, rtbse_env%n_spin
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rho_end(i), &
-                                   CMPLX(result_weight*rtbse_env%sim_dt, 0.0_dp, kind=dp), rtbse_env%rk4_coefficients(i))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rho_end(i), &
+                                   CMPLX(result_weight*rtbse_env%sim_dt, 0.0_dp, KIND=dp), rtbse_env%rk4_coefficients(i))
          IF (PRESENT(advance_weight)) THEN
             CALL cp_cfm_to_cfm(rho_base(i), rtbse_env%rho_workspace(i))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_workspace(i), &
-                                      CMPLX(advance_weight*rtbse_env%sim_dt, 0.0_dp, kind=dp), rtbse_env%rk4_coefficients(i))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%rho_workspace(i), &
+                                      CMPLX(advance_weight*rtbse_env%sim_dt, 0.0_dp, KIND=dp), rtbse_env%rk4_coefficients(i))
          END IF
       END DO
    END SUBROUTINE do_rk4_stage
@@ -1084,7 +1084,7 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_stage
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_shared_sex'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_shared_sex'
 
       INTEGER                                            :: handle, ispin
       LOGICAL                                            :: use_hartree, use_sex
@@ -1141,7 +1141,7 @@ CONTAINS
    SUBROUTINE build_shared_hartree(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_shared_hartree'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_shared_hartree'
 
       INTEGER                                            :: handle, ispin
       LOGICAL                                            :: use_hartree, use_sex
@@ -1167,10 +1167,10 @@ CONTAINS
                                                          rtbse_env%hartree_total_ao, n_im=rtbse_env%hartree_diag_im)
          ELSE
             ! 2. Otherwise: ρ^total_µν = sum_σ ρ_σ,µν
-            CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+            CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
             DO ispin = 1, rtbse_env%n_spin
-               CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_total_ao_scratch, &
-                                         CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_ao_scratch(ispin))
+               CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%rho_total_ao_scratch, &
+                                         CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%rho_ao_scratch(ispin))
             END DO
             ! 3. V^H[ρ^total] on RI-RS or AO-RI, complex in TDA, real in ABBA
             IF (rtbse_env%rirs_kernel) THEN
@@ -1226,10 +1226,10 @@ CONTAINS
    SUBROUTINE apply_liouvillian(rtbse_env, drho, eps, l_drho)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: drho
-      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eps
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: l_drho
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_liouvillian'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_liouvillian'
 
       INTEGER                                            :: col_global, handle, i_local, ispin, &
                                                             j_local, ncol_local, nrow_local, &
@@ -1261,7 +1261,7 @@ CONTAINS
             DO i_local = 1, nrow_local
                row_global = row_indices(i_local)
                l_drho(ispin)%local_data(i_local, j_local) = &
-                  CMPLX(eps(row_global, ispin) - eps(col_global, ispin), 0.0_dp, kind=dp)* &
+                  CMPLX(eps(row_global, ispin) - eps(col_global, ispin), 0.0_dp, KIND=dp)* &
                   drho(ispin)%local_data(i_local, j_local)
             END DO
          END DO
@@ -1270,11 +1270,11 @@ CONTAINS
          IF (use_sex) THEN
             CALL cp_cfm_to_cfm(rtbse_env%sigma_SEX_ao(ispin), rtbse_env%kernel_ao)
          ELSE
-            CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+            CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
          END IF
          IF (use_hartree) THEN
-            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%kernel_ao, &
-                                      CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, kind=dp), &
+            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%kernel_ao, &
+                                      CMPLX(rtbse_env%spin_degeneracy, 0.0_dp, KIND=dp), &
                                       rtbse_env%hartree_total_ao)
          END IF
          ! 4. Per spin: K in the MO basis, read out with (f_n - f_m), added to l_drho
@@ -1282,8 +1282,8 @@ CONTAINS
          CALL transform_ao_to_mo_covariant_cfm(rtbse_env, rtbse_env%kernel_ao, &
                                                rtbse_env%ham_workspace(1), ispin)
          CALL apply_kernel_readout(rtbse_env, rtbse_env%ham_workspace(1), ispin)
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), l_drho(ispin), &
-                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%ham_workspace(1))
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), l_drho(ispin), &
+                                   CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%ham_workspace(1))
       END DO
       CALL timestop(handle)
    END SUBROUTINE apply_liouvillian
@@ -1304,7 +1304,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: k_mo
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_kernel_readout'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_kernel_readout'
 
       INTEGER                                            :: handle
 
@@ -1313,8 +1313,8 @@ CONTAINS
          ! K <- K_ov + K_ov^†, the VO block from the conjugate transpose (scratch rho_delta_mo)
          CALL mask_mo_block_ov(rtbse_env, k_mo, ispin)
          CALL cp_cfm_transpose(k_mo, 'C', rtbse_env%rho_delta_mo)
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), k_mo, &
-                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%rho_delta_mo)
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), k_mo, &
+                                   CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%rho_delta_mo)
       END IF
       ! k_mo_mn <- (f_n - f_m) K_mn
       CALL transform_mo_occupation_factor_diff_cfm(rtbse_env, k_mo, ispin)
@@ -1343,12 +1343,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE assemble_abba_blocks(rtbse_env, eps)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(IN)         :: eps
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'assemble_abba_blocks'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'assemble_abba_blocks'
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: ov_block
-      COMPLEX(kind=dp), DIMENSION(2)                     :: probe_ov
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: ov_block
+      COMPLEX(KIND=dp), DIMENSION(2)                     :: probe_ov
       INTEGER                                            :: b, handle, i_probe, j, k_col, k_local, &
                                                             n_ov_joint, n_probes, sigma_out, &
                                                             sigma_probe
@@ -1366,7 +1366,7 @@ CONTAINS
 
       ! 1. Probe values: e_ia in TDA, P and Q in ABBA
       ! OV element of each probe; the VO element of an ABBA probe is its conjugate, so P and Q are Hermitian
-      probe_ov = [CMPLX(1.0_dp, 0.0_dp, kind=dp), CMPLX(0.0_dp, 1.0_dp, kind=dp)]
+      probe_ov = [CMPLX(1.0_dp, 0.0_dp, KIND=dp), CMPLX(0.0_dp, 1.0_dp, KIND=dp)]
       IF (rtbse_env%tda_active) THEN
          n_probes = 1
       ELSE
@@ -1385,7 +1385,7 @@ CONTAINS
                DO i_probe = 1, n_probes
                   ! 3. Set the probe density, Hermitian in ABBA
                   DO sigma_out = 1, rtbse_env%n_spin
-                     CALL cp_cfm_set_all(rtbse_env%drho_probe(sigma_out), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+                     CALL cp_cfm_set_all(rtbse_env%drho_probe(sigma_out), CMPLX(0.0_dp, 0.0_dp, KIND=dp))
                   END DO
                   CALL cp_cfm_set_element(rtbse_env%drho_probe(sigma_probe), &
                                           j - rtbse_env%first_active_mo + 1, &
@@ -1453,19 +1453,19 @@ CONTAINS
    SUBROUTINE check_abba_matrix(rtbse_env, abba_matrix, label, check_real)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), INTENT(IN)                      :: abba_matrix
-      CHARACTER(len=*), INTENT(IN)                       :: label
+      CHARACTER(LEN=*), INTENT(IN)                       :: label
       LOGICAL, INTENT(IN)                                :: check_real
 
       LOGICAL                                            :: rho_filtered
-      REAL(kind=dp)                                      :: residual_hermitian, residual_real
+      REAL(KIND=dp)                                      :: residual_hermitian, residual_real
 
       ! EPS_FILTER_RHO filters the RI-RS probe density, which breaks the symmetries first
       rho_filtered = rtbse_env%rirs_kernel .AND. rtbse_env%eps_filter_rho >= 0.0_dp
 
       ! X^H - X
       CALL cp_cfm_transpose(abba_matrix, 'C', rtbse_env%eigvecs_pairs)
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
-                                CMPLX(-1.0_dp, 0.0_dp, kind=dp), abba_matrix)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%eigvecs_pairs, &
+                                CMPLX(-1.0_dp, 0.0_dp, KIND=dp), abba_matrix)
       residual_hermitian = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
       IF (rtbse_env%unit_nr > 0) THEN
          WRITE (rtbse_env%unit_nr, '(A,T65,ES16.6)') &
@@ -1483,8 +1483,8 @@ CONTAINS
       IF (check_real) THEN
          ! X^T - X
          CALL cp_cfm_transpose(abba_matrix, 'T', rtbse_env%eigvecs_pairs)
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), rtbse_env%eigvecs_pairs, &
-                                   CMPLX(-1.0_dp, 0.0_dp, kind=dp), abba_matrix)
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%eigvecs_pairs, &
+                                   CMPLX(-1.0_dp, 0.0_dp, KIND=dp), abba_matrix)
          residual_real = cp_cfm_norm(rtbse_env%eigvecs_pairs, 'M')
          IF (rtbse_env%unit_nr > 0) THEN
             WRITE (rtbse_env%unit_nr, '(A,T65,ES16.6)') &
@@ -1514,7 +1514,7 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       INTEGER, INTENT(IN)                                :: eig_unit, n_ov_joint
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'print_liouvillian_spectrum'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'print_liouvillian_spectrum'
 
       INTEGER                                            :: handle, n
 
@@ -1559,13 +1559,13 @@ CONTAINS
    SUBROUTINE diagnose_liouvillian_eigenvalues(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'diagnose_liouvillian_eigenvalues'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'diagnose_liouvillian_eigenvalues'
 
-      CHARACTER(len=4)                                   :: mode_label
+      CHARACTER(LEN=4)                                   :: mode_label
       INTEGER                                            :: eig_unit, handle, ispin, n_ov_joint
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
@@ -1623,15 +1623,15 @@ CONTAINS
       ! 3. Create the target blocks
       ! eigvecs_pairs receives the eigenvectors and the symmetry residuals of both modes
       CALL cp_cfm_create(rtbse_env%eigvecs_pairs, rtbse_env%fm_struct_ov_pairs)
-      CALL cp_cfm_set_all(rtbse_env%eigvecs_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      CALL cp_cfm_set_all(rtbse_env%eigvecs_pairs, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       IF (rtbse_env%tda_active) THEN
          CALL cp_cfm_create(rtbse_env%L_pairs, rtbse_env%fm_struct_ov_pairs)
-         CALL cp_cfm_set_all(rtbse_env%L_pairs, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%L_pairs, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ELSE
          CALL cp_cfm_create(rtbse_env%AmB_scratch, rtbse_env%fm_struct_ov_pairs)
          CALL cp_cfm_create(rtbse_env%ApB_scratch, rtbse_env%fm_struct_ov_pairs)
-         CALL cp_cfm_set_all(rtbse_env%AmB_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-         CALL cp_cfm_set_all(rtbse_env%ApB_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%AmB_scratch, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
+         CALL cp_cfm_set_all(rtbse_env%ApB_scratch, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       END IF
 
       ! 4. Assemble A (TDA) or A+B and A-B (ABBA)
@@ -1683,9 +1683,9 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       INTEGER, INTENT(IN)                                :: n_ov_joint
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'diagonalize_abba'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'diagonalize_abba'
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: chol_pivot
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: chol_pivot
       INTEGER                                            :: chol_info, handle
 
       CALL timeset(routineN, handle)
@@ -1759,7 +1759,7 @@ CONTAINS
       TYPE(cp_fm_type)                                   :: fm_ao, fm_mo
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transform_ao_to_mo_covariant_fm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transform_ao_to_mo_covariant_fm'
 
       INTEGER                                            :: handle
 
@@ -1790,7 +1790,7 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: cfm_ao, cfm_mo
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transform_ao_to_mo_covariant_cfm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transform_ao_to_mo_covariant_cfm'
 
       INTEGER                                            :: handle
 
@@ -1826,7 +1826,7 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: cfm_mo, cfm_ao
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transform_mo_to_ao_contravariant_cfm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transform_mo_to_ao_contravariant_cfm'
 
       INTEGER                                            :: handle
 
@@ -1873,11 +1873,11 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), INTENT(IN)                      :: mo_matrix
       INTEGER, INTENT(IN)                                :: ispin
-      COMPLEX(kind=dp), INTENT(IN)                       :: f_oo, f_ov, f_vo, f_vv
+      COMPLEX(KIND=dp), INTENT(IN)                       :: f_oo, f_ov, f_vo, f_vv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'scale_mo_blocks'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'scale_mo_blocks'
 
-      COMPLEX(kind=dp)                                   :: factor
+      COMPLEX(KIND=dp)                                   :: factor
       INTEGER                                            :: handle, i_local, j_local, n_act_occ, &
                                                             ncol_local, nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
@@ -1923,7 +1923,7 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: cfm
       INTEGER                                            :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transform_mo_occupation_factor_diff_cfm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transform_mo_occupation_factor_diff_cfm'
 
       INTEGER                                            :: handle
 
@@ -1945,7 +1945,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: cfm
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mask_mo_block_ov'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mask_mo_block_ov'
 
       INTEGER                                            :: handle
 
@@ -1967,7 +1967,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: cfm
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mask_mo_block_ovvo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mask_mo_block_ovvo'
 
       INTEGER                                            :: handle
 
@@ -1991,17 +1991,17 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type)                                  :: rho
       INTEGER, INTENT(IN)                                :: ispin
-      REAL(kind=dp), INTENT(IN)                          :: phase
+      REAL(KIND=dp), INTENT(IN)                          :: phase
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rotate_rho_phase'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rotate_rho_phase'
 
-      COMPLEX(kind=dp)                                   :: phase_ov
+      COMPLEX(KIND=dp)                                   :: phase_ov
       INTEGER                                            :: handle
 
       IF (rtbse_env%omega_shift <= 0.0_dp) RETURN
 
       CALL timeset(routineN, handle)
-      phase_ov = CMPLX(COS(phase), SIN(phase), kind=dp)
+      phase_ov = CMPLX(COS(phase), SIN(phase), KIND=dp)
       ! ρ_OV *= e^{+iφ}, ρ_VO *= e^{-iφ}
       CALL scale_mo_blocks(rtbse_env, rho, ispin, f_oo=z_one, f_ov=phase_ov, f_vo=CONJG(phase_ov), &
                            f_vv=z_one)
@@ -2021,10 +2021,10 @@ CONTAINS
    SUBROUTINE build_rho_lab(rtbse_env, rho_in, t_phys, rho_lab)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_in
-      REAL(kind=dp), INTENT(IN)                          :: t_phys
+      REAL(KIND=dp), INTENT(IN)                          :: t_phys
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_rho_lab'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_rho_lab'
 
       INTEGER                                            :: handle, i
 
@@ -2059,18 +2059,18 @@ CONTAINS
    SUBROUTINE apply_restart_basis_bridge(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_restart_basis_bridge'
-      COMPLEX(kind=dp), PARAMETER :: c_one = CMPLX(1.0_dp, 0.0_dp, kind=dp), &
-         c_zero = CMPLX(0.0_dp, 0.0_dp, kind=dp)
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_restart_basis_bridge'
+      COMPLEX(KIND=dp), PARAMETER :: c_one = CMPLX(1.0_dp, 0.0_dp, KIND=dp), &
+         c_zero = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
 
       INTEGER                                            :: handle, i, i_glob, i_mo, ii, j_glob, &
                                                             j_mo, jj, n_flip, ncol_local, &
                                                             nrow_local
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-      REAL(kind=dp)                                      :: dev_ident, dev_offdiag, dev_ov, &
+      REAL(KIND=dp)                                      :: dev_ident, dev_offdiag, dev_ov, &
                                                             dev_unitary
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: u_diag
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: u_diag
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: u_data
       TYPE(cp_fm_type)                                   :: SC_old
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: C_old
@@ -2198,7 +2198,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: rho_cfm
       TYPE(cp_cfm_type)                                  :: v_cfm
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_hartree_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_hartree_complex'
 
       INTEGER                                            :: handle
 
@@ -2247,11 +2247,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE build_dipole_source(rtbse_env, field_vec, source, ispin)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
-      REAL(kind=dp), DIMENSION(3), INTENT(IN)            :: field_vec
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: field_vec
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: source
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_dipole_source'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_dipole_source'
 
       INTEGER                                            :: handle, k
 
@@ -2289,11 +2289,11 @@ CONTAINS
    SUBROUTINE apply_delta_pulse_mo(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_delta_pulse_mo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_delta_pulse_mo'
 
       INTEGER                                            :: handle, i
-      REAL(kind=dp)                                      :: metric
-      REAL(kind=dp), DIMENSION(3)                        :: field_vec
+      REAL(KIND=dp)                                      :: metric
+      REAL(KIND=dp), DIMENSION(3)                        :: field_vec
 
       CALL timeset(routineN, handle)
 
@@ -2331,11 +2331,11 @@ CONTAINS
    SUBROUTINE get_electron_number_mo(rtbse_env, rho, electron_n_re)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
-      REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: electron_n_re
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: electron_n_re
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_electron_number_mo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_electron_number_mo'
 
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:)        :: rho_diag
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: rho_diag
       INTEGER                                            :: handle, j
 
       CALL timeset(routineN, handle)
@@ -2343,7 +2343,7 @@ CONTAINS
       DO j = 1, rtbse_env%n_spin
          CALL cp_cfm_get_diag(rho(j), rho_diag)
          ! N_e^σ = spin_degeneracy * Tr[ρ^σ] (g=2 closed shell; 1 per channel open shell)
-         electron_n_re(j) = SUM(REAL(rho_diag, kind=dp))*rtbse_env%spin_degeneracy
+         electron_n_re(j) = SUM(REAL(rho_diag, KIND=dp))*rtbse_env%spin_degeneracy
       END DO
       DEALLOCATE (rho_diag)
 

@@ -20,7 +20,7 @@ MODULE nlo_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nlo_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nlo_types'
 
    PUBLIC                                            :: release_nlo_environment
    ! A frequency is either a regular energy grid or a signed link to an earlier field.

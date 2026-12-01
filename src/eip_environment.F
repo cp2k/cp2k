@@ -43,7 +43,7 @@ MODULE eip_environment
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eip_environment'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eip_environment'
 
 ! *** Public subroutines ***
 
@@ -69,7 +69,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: force_env_section, subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eip_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eip_init'
 
       INTEGER                                            :: handle
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -114,7 +114,7 @@ CONTAINS
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eip_init_subsys'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eip_init_subsys'
 
       INTEGER                                            :: handle, natom
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -191,7 +191,7 @@ CONTAINS
    SUBROUTINE eip_init_model(eip_env)
       TYPE(eip_environment_type), POINTER                :: eip_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eip_init_model'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eip_init_model'
 
       CHARACTER(LEN=default_string_length)               :: eip_atomic_kind_name
       INTEGER                                            :: handle, i

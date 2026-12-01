@@ -50,7 +50,7 @@ MODULE rixs_types
 
    END TYPE tddfpt2_valence_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rixs_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rixs_types'
 
    PUBLIC :: rixs_env_type, tddfpt2_valence_type, tddfpt2_valence_state_create
 

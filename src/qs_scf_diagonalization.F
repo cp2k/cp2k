@@ -186,7 +186,7 @@ MODULE qs_scf_diagonalization
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_diagonalization'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_diagonalization'
 
    ! occupation below this weight sits beyond the thermal smearing tail
    ! and converges at the relaxed empty threshold. The Davidson k-point
@@ -200,11 +200,10 @@ MODULE qs_scf_diagonalization
       TYPE(local_gemm_ctxt_type) :: gemm_ctx
    END TYPE kp_diag_workspace_type
 
-   PUBLIC :: do_general_diag, do_general_diag_kp, do_roks_diag, &
-             do_special_diag, do_ot_diag, do_ot_diag_kp, do_block_davidson_diag, &
-             do_block_davidson_diag_kp, &
-             do_block_krylov_diag, do_block_krylov_diag_kp, do_scf_diag_subspace, diag_subspace_allocate, &
-             general_eigenproblem, diag_kp_smat, diag_kp_basic
+PUBLIC :: do_general_diag, do_general_diag_kp, do_roks_diag, do_special_diag, do_ot_diag, &
+          do_ot_diag_kp, do_block_davidson_diag, do_block_davidson_diag_kp, do_block_krylov_diag, &
+          do_block_krylov_diag_kp, do_scf_diag_subspace, diag_subspace_allocate, &
+          general_eigenproblem, diag_kp_smat, diag_kp_basic
 
 CONTAINS
 
@@ -717,10 +716,10 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: added_mos_auto_grow
       REAL(dp), INTENT(IN), OPTIONAL, TARGET             :: potential(:, :)
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'do_general_diag_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'do_general_diag_kp'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: coeffs
-      REAL(dp), POINTER :: effective_u(:, :), adiis_u(:, :)
+      REAL(dp), POINTER                                  :: effective_u(:, :), adiis_u(:, :)
       INTEGER :: cdiis_ncall, handle, ib, ikp, ispin, kplocal, kpmax, &
                  nb, nkp, nspin, omp_threads, nworkers
       INTEGER, DIMENSION(2)                              :: kp_range
@@ -729,9 +728,9 @@ CONTAINS
                  reuse_smat, use_adiis, use_local_kpoints, use_real_wfn
       REAL(KIND=dp)                                      :: diis_weight
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(cp_cfm_type), POINTER :: cksmat, cmos, csmat, cwork
-      TYPE(kp_diag_workspace_type), ALLOCATABLE, TARGET :: workspace(:)
-      TYPE(cp_fm_pool_type), POINTER     :: ao_ao_fm_pool
+      TYPE(cp_cfm_type), POINTER                         :: cksmat, cmos, csmat, cwork
+      TYPE(kp_diag_workspace_type), ALLOCATABLE, TARGET  :: workspace(:)
+      TYPE(cp_fm_pool_type), POINTER                     :: ao_ao_fm_pool
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct, mo_struct
       TYPE(cp_fm_type)                                   :: fmlocal, rksmat, rsmat
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
@@ -1039,7 +1038,7 @@ CONTAINS
 !> \param spin ...
 ! **************************************************************************************************
       SUBROUTINE harvest_operators(round, spin)
-      INTEGER, INTENT(IN)                                :: round, spin
+         INTEGER, INTENT(IN)                                :: round, spin
 
          IF (use_real_wfn) THEN
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_ks, fm_re=rksmat)
@@ -1497,7 +1496,7 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: fmwork
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'diag_kp_basic'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'diag_kp_basic'
 
       INTEGER                                            :: handle, ikp, ispin, kplocal, kpmax, nspin
       INTEGER, DIMENSION(2)                              :: kp_range
@@ -3647,7 +3646,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:)                     :: fmwork
       LOGICAL, INTENT(IN), OPTIONAL                      :: lowdin_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'diag_kp_smat'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'diag_kp_smat'
       COMPLEX(KIND=dp), PARAMETER                        :: cone = (1.0_dp, 0.0_dp), &
                                                             czero = (0.0_dp, 0.0_dp)
 

@@ -75,7 +75,7 @@ MODULE qs_vxc
    ! *** Public subroutines ***
    PUBLIC :: qs_vxc_create, qs_xc_density
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc'
 
 CONTAINS
 
@@ -122,19 +122,19 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho_struct
       TYPE(section_vals_type), POINTER                   :: xc_section
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: vxc_rho, vxc_tau
-      REAL(KIND=dp), INTENT(out)                         :: exc
-      LOGICAL, INTENT(in), OPTIONAL                      :: just_energy
-      REAL(KIND=dp), INTENT(out), OPTIONAL               :: edisp
+      REAL(KIND=dp), INTENT(OUT)                         :: exc
+      LOGICAL, INTENT(IN), OPTIONAL                      :: just_energy
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: edisp
       TYPE(qs_dispersion_type), OPTIONAL, POINTER        :: dispersion_env
-      REAL(KIND=dp), INTENT(in), OPTIONAL                :: adiabatic_rescale_factor
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: adiabatic_rescale_factor
       TYPE(pw_env_type), OPTIONAL, POINTER               :: pw_env_external
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL                                        :: native_skala_atom_force
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env_external
-      LOGICAL, INTENT(in), OPTIONAL :: native_gapw_composite_override, &
+      LOGICAL, INTENT(IN), OPTIONAL :: native_gapw_composite_override, &
          native_skala_defer_to_atom_composite
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_vxc_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_vxc_create'
 
       INTEGER                                            :: handle, i, ispin, j, k, mspin, myfun, &
                                                             nelec_spin(2), np, output_unit, vdw
@@ -1238,7 +1238,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), OPTIONAL                     :: exc
       TYPE(pw_r3d_rs_type), DIMENSION(:), OPTIONAL       :: vxc, vtau
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_xc_density'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_xc_density'
 
       INTEGER                                            :: handle, ispin, mspin, myfun, np, nspins, &
                                                             vdw

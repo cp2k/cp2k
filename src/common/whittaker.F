@@ -19,7 +19,7 @@ MODULE whittaker
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'whittaker'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'whittaker'
    REAL(KIND=dp), PARAMETER :: epsilon = 1.e-2_dp
 
    PRIVATE
@@ -49,8 +49,8 @@ CONTAINS
 !> \author JGH 10-08-2004
 ! **************************************************************************************************
    SUBROUTINE whittaker_c0a(wc, r, expa, erfa, alpha, l1, l2, n)
-      INTEGER, INTENT(IN)                                :: n, l2, l1
       REAL(KIND=dp), INTENT(IN)                          :: alpha
+      INTEGER, INTENT(IN)                                :: l1, l2, n
       REAL(KIND=dp), DIMENSION(n), INTENT(IN)            :: erfa, expa, r
       REAL(KIND=dp), DIMENSION(n), INTENT(OUT)           :: wc
 
@@ -109,8 +109,8 @@ CONTAINS
 !> \author JGH 10-08-2004
 ! **************************************************************************************************
    SUBROUTINE whittaker_c0(wc, r, expa, erfa, alpha, l, n)
-      INTEGER, INTENT(IN)                                :: n, l
       REAL(KIND=dp), INTENT(IN)                          :: alpha
+      INTEGER, INTENT(IN)                                :: l, n
       REAL(KIND=dp), DIMENSION(n), INTENT(IN)            :: erfa, expa, r
       REAL(KIND=dp), DIMENSION(n), INTENT(OUT)           :: wc
 
@@ -337,8 +337,8 @@ CONTAINS
 !> \author JGH 10-08-2004
 ! **************************************************************************************************
    SUBROUTINE whittaker_ci(wc, r, expa, alpha, l, n)
-      INTEGER, INTENT(IN)                                :: n, l
       REAL(KIND=dp), INTENT(IN)                          :: alpha
+      INTEGER, INTENT(IN)                                :: l, n
       REAL(KIND=dp), DIMENSION(n), INTENT(IN)            :: expa, r
       REAL(KIND=dp), DIMENSION(n), INTENT(OUT)           :: wc
 

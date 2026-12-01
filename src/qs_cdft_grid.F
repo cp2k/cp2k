@@ -36,7 +36,7 @@ MODULE qs_cdft_grid
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_grid'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_grid'
 
    TYPE cdft_point_context_type
       INTEGER                                            :: method = -1, natom = 0, ngroup = 0
@@ -73,7 +73,8 @@ CONTAINS
       TYPE(cdft_point_context_type), INTENT(OUT)         :: context
       LOGICAL, INTENT(IN), OPTIONAL                      :: calculate_derivatives
 
-      INTEGER                                            :: atom, iatom, igroup, ikind, jatom, natom
+      INTEGER                                            :: atom, iatom, igroup, ikind, jatom, &
+                                                            natom
       REAL(KIND=dp)                                      :: chi, ircov, jrcov, uij
       REAL(KIND=dp), DIMENSION(3)                        :: pair_vector
       REAL(KIND=dp), DIMENSION(:), POINTER               :: radii, radii_list
@@ -248,15 +249,15 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE store_shape_functions(environment, particles, numexp, alpha, amplitude, &
                                        include_charge)
-      TYPE(hirshfeld_type), POINTER                      :: environment
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particles
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: numexp
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(OUT)                                     :: alpha, amplitude
-      LOGICAL, INTENT(IN)                                :: include_charge
+         TYPE(hirshfeld_type), POINTER                      :: environment
+         TYPE(particle_type), DIMENSION(:), POINTER         :: particles
+         INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: numexp
+         REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+            INTENT(OUT)                                     :: alpha, amplitude
+         LOGICAL, INTENT(IN)                                :: include_charge
 
-      INTEGER                                            :: atom, iexp, ikind, maxexp
-      REAL(KIND=dp)                                      :: charge
+         INTEGER                                            :: atom, iexp, ikind, maxexp
+         REAL(KIND=dp)                                      :: charge
 
          ALLOCATE (numexp(natom))
          numexp = 0

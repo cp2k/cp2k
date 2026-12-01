@@ -49,7 +49,7 @@ MODULE cp_parser_methods
              parser_search_string, parser_get_next_line, parser_skip_space, &
              parser_read_line, read_float_object, read_integer_object
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_methods'
 
    INTERFACE parser_get_object
       MODULE PROCEDURE parser_get_integer, &
@@ -70,7 +70,7 @@ CONTAINS
 
       TYPE(cp_parser_type), INTENT(IN)                   :: parser
       CHARACTER&
-         (len=default_path_length+default_string_length) :: res
+         (LEN=default_path_length+default_string_length) :: res
 
       res = ", File: '"//TRIM(parser%input_file_name)//"', Line: "// &
             TRIM(ADJUSTL(cp_to_string(parser%input_line_number)))// &
@@ -147,7 +147,7 @@ CONTAINS
 
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       INTEGER, INTENT(IN)                                :: nline
-      LOGICAL, INTENT(out), OPTIONAL                     :: at_end
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'parser_read_line'
 
@@ -337,7 +337,7 @@ CONTAINS
 
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'broadcast_input_information'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'broadcast_input_information'
 
       INTEGER                                            :: handle
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -421,7 +421,7 @@ CONTAINS
 
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       INTEGER, INTENT(IN)                                :: nline
-      LOGICAL, INTENT(out), OPTIONAL                     :: at_end
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
 
       LOGICAL                                            :: my_at_end
 
@@ -956,7 +956,7 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: object
       LOGICAL, INTENT(IN), OPTIONAL                      :: newline
       INTEGER, INTENT(IN), OPTIONAL                      :: skip_lines, string_length
-      LOGICAL, INTENT(out), OPTIONAL                     :: at_end
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
 
       CHARACTER(LEN=max_line_length)                     :: error_message
       INTEGER                                            :: nline
@@ -1041,7 +1041,7 @@ CONTAINS
       LOGICAL, INTENT(OUT)                               :: object
       LOGICAL, INTENT(IN), OPTIONAL                      :: newline
       INTEGER, INTENT(IN), OPTIONAL                      :: skip_lines, string_length
-      LOGICAL, INTENT(out), OPTIONAL                     :: at_end
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
 
       CHARACTER(LEN=max_line_length)                     :: input_string
       INTEGER                                            :: input_string_length, nline
@@ -1118,7 +1118,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: object
       LOGICAL, INTENT(IN), OPTIONAL                      :: newline
       INTEGER, INTENT(IN), OPTIONAL                      :: skip_lines, string_length
-      LOGICAL, INTENT(out), OPTIONAL                     :: at_end
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
 
       CHARACTER(LEN=max_line_length)                     :: error_message
       INTEGER                                            :: nline
@@ -1187,7 +1187,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(OUT)                      :: object
       LOGICAL, INTENT(IN), OPTIONAL                      :: lower_to_upper, newline
       INTEGER, INTENT(IN), OPTIONAL                      :: skip_lines, string_length
-      LOGICAL, INTENT(out), OPTIONAL                     :: at_end
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: at_end
       LOGICAL, INTENT(IN), OPTIONAL                      :: allow_empty
 
       INTEGER                                            :: input_string_length, nline

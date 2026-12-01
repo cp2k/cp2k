@@ -38,7 +38,7 @@ MODULE qs_charge_mixing
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_charge_mixing'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_charge_mixing'
 
    PUBLIC :: charge_mixing, charge_mixing_scc_error, tblite_scc_error_on_cp2k_scale
 
@@ -81,7 +81,7 @@ CONTAINS
                                                             tblite_mixer_max_weight, &
                                                             tblite_mixer_weight_factor
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'charge_mixing'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'charge_mixing'
 
       INTEGER                                            :: effective_scc_mixer, handle, ia, ii, &
                                                             imin, inow, nbuffer, ns, nvec

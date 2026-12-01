@@ -19,7 +19,7 @@ MODULE qs_hash_table_functions
 ! public methods
    PUBLIC :: hash_table_matching_prime
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_hash_table_functions'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_hash_table_functions'
 
 CONTAINS
 

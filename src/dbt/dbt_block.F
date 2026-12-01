@@ -45,7 +45,7 @@ MODULE dbt_block
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_block'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_block'
 
    PUBLIC :: &
       dbt_get_block_pattern, &
@@ -112,8 +112,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION block_size(block)
-      TYPE(block_nd), INTENT(IN)         :: block
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: block_size
+      TYPE(block_nd), INTENT(IN)                         :: block
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: block_size
 
       ALLOCATE (block_size, source=block%sizes)
    END FUNCTION block_size
@@ -123,8 +123,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_iterator_start(iterator, tensor)
-      TYPE(dbt_iterator_type), INTENT(OUT)           :: iterator
-      TYPE(dbt_type), INTENT(IN), TARGET             :: tensor
+      TYPE(dbt_iterator_type), INTENT(OUT)               :: iterator
+      TYPE(dbt_type), INTENT(IN), TARGET                 :: tensor
 
       CPASSERT(tensor%valid)
       CALL dbt_tas_iterator_start(iterator%iter, tensor%matrix_rep)
@@ -136,7 +136,7 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_iterator_stop(iterator)
-      TYPE(dbt_iterator_type), INTENT(INOUT) :: iterator
+      TYPE(dbt_iterator_type), INTENT(INOUT)             :: iterator
 
       CALL dbt_tas_iterator_stop(iterator%iter)
    END SUBROUTINE dbt_iterator_stop
@@ -148,8 +148,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    PURE FUNCTION ndims_iterator(iterator)
-      TYPE(dbt_iterator_type), INTENT(IN) :: iterator
-      INTEGER                                 :: ndims_iterator
+      TYPE(dbt_iterator_type), INTENT(IN)                :: iterator
+      INTEGER                                            :: ndims_iterator
 
       ndims_iterator = iterator%tensor%nd_index%ndim_nd
    END FUNCTION ndims_iterator
@@ -164,13 +164,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbt_iterator_next_block(iterator, ind_nd, blk_size, blk_offset)
       !!
-      TYPE(dbt_iterator_type), INTENT(INOUT)     :: iterator
+      TYPE(dbt_iterator_type), INTENT(INOUT)             :: iterator
       INTEGER, DIMENSION(ndims_iterator(iterator)), &
-         INTENT(OUT)                                 :: ind_nd
+         INTENT(OUT)                                     :: ind_nd
       INTEGER, DIMENSION(ndims_iterator(iterator)), &
-         INTENT(OUT), OPTIONAL                       :: blk_size, blk_offset
+         INTENT(OUT), OPTIONAL                           :: blk_size, blk_offset
 
-      INTEGER(KIND=int_8), DIMENSION(2)              :: ind_2d
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
 
       CALL dbt_tas_iterator_next_block(iterator%iter, ind_2d(1), ind_2d(2))
 
@@ -187,8 +187,8 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    FUNCTION dbt_iterator_num_blocks(iterator)
-      TYPE(dbt_iterator_type), INTENT(IN) :: iterator
-      INTEGER                             :: dbt_iterator_num_blocks
+      TYPE(dbt_iterator_type), INTENT(IN)                :: iterator
+      INTEGER                                            :: dbt_iterator_num_blocks
 
       dbt_iterator_num_blocks = dbt_tas_iterator_num_blocks(iterator%iter)
 
@@ -199,8 +199,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION dbt_iterator_blocks_left(iterator)
-      TYPE(dbt_iterator_type), INTENT(IN) :: iterator
-      LOGICAL                                 :: dbt_iterator_blocks_left
+      TYPE(dbt_iterator_type), INTENT(IN)                :: iterator
+      LOGICAL                                            :: dbt_iterator_blocks_left
 
       dbt_iterator_blocks_left = dbt_tas_iterator_blocks_left(iterator%iter)
 
@@ -213,10 +213,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    RECURSIVE SUBROUTINE dbt_reserve_blocks_index_array(tensor, blk_ind)
-      TYPE(dbt_type), INTENT(INOUT)   :: tensor
-      INTEGER, DIMENSION(:, :), INTENT(IN) :: blk_ind
-      INTEGER                             :: handle, block_range(2)
-      LOGICAL                             :: inside_team
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: blk_ind
+      INTEGER                                            :: handle, block_range(2)
+      LOGICAL                                            :: inside_team
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index_array'
 
       CALL timeset(routineN, handle)
@@ -247,12 +247,13 @@ CONTAINS
 !> \param pattern output pattern, one for present entries and zero otherwise
 ! **************************************************************************************************
    SUBROUTINE dbt_get_block_pattern(tensor, dimensions, pattern)
-      TYPE(dbt_type), INTENT(IN) :: tensor
-      INTEGER, INTENT(IN) :: dimensions(2)
-      INTEGER, INTENT(OUT) :: pattern(:, :)
+      TYPE(dbt_type), INTENT(IN)                         :: tensor
+      INTEGER, INTENT(IN)                                :: dimensions(2)
+      INTEGER, INTENT(OUT)                               :: pattern(:, :)
 
-      INTEGER :: ind(ndims_tensor(tensor)), nblks(ndims_tensor(tensor))
-      TYPE(dbt_iterator_type) :: iter
+      TYPE(dbt_iterator_type)                            :: iter
+      INTEGER                                            :: nblks(ndims_tensor(tensor)), &
+                                                            ind(ndims_tensor(tensor))
 
       CPASSERT(omp_get_level() == 0)
       CPASSERT(ALL(dimensions >= 1) .AND. ALL(dimensions <= SIZE(ind)))
@@ -277,13 +278,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_reserve_blocks_index(tensor, ${varlist("blk_ind")}$)
-      TYPE(dbt_type), INTENT(INOUT)           :: tensor
-      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL :: ${varlist("blk_ind")}$
-      INTEGER                                     :: iblk, nblk, handle
-      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)          :: cols, rows
-      INTEGER(KIND=int_8), DIMENSION(2)                       :: ind_2d
-      TYPE(array_list)                            :: blks
-      INTEGER, DIMENSION(ndims_tensor(tensor))   :: iblk_nd, ind_nd, nblk_tmp
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: ${varlist("blk_ind")}$
+      INTEGER                                            :: iblk, nblk, handle
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: cols, rows
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+      TYPE(array_list)                                   :: blks
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: iblk_nd, ind_nd, nblk_tmp
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_index'
 
       CALL timeset(routineN, handle)
@@ -313,14 +314,14 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_reserve_blocks_template(tensor_in, tensor_out)
-      TYPE(dbt_type), INTENT(IN)           :: tensor_in
-      TYPE(dbt_type), INTENT(INOUT)        :: tensor_out
+      TYPE(dbt_type), INTENT(IN)                         :: tensor_in
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
 
-      CHARACTER(LEN=*), PARAMETER          :: routineN = 'dbt_reserve_blocks_template'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_template'
 
-      TYPE(dbt_iterator_type)              :: iter
-      INTEGER                              :: handle, nblk, iblk
-      INTEGER, DIMENSION(:, :), ALLOCATABLE :: blk_ind
+      INTEGER                                            :: handle, iblk, nblk
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: blk_ind
+      TYPE(dbt_iterator_type)                            :: iter
 
       CALL timeset(routineN, handle)
 
@@ -346,16 +347,17 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_reserve_blocks_matrix_to_tensor(matrix_in, tensor_out)
-      TYPE(dbcsr_type), TARGET, INTENT(IN)    :: matrix_in
-      TYPE(dbt_type), INTENT(INOUT)  :: tensor_out
-      TYPE(dbcsr_type), POINTER               :: matrix_in_desym
+      TYPE(dbcsr_type), INTENT(IN), TARGET               :: matrix_in
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
 
-      INTEGER                            :: iblk, my_iblk, nblk, nblk_per_thread, a, b
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: blk_ind_1, blk_ind_2
-      INTEGER, DIMENSION(2)              :: ind_2d
-      TYPE(dbcsr_iterator_type)          :: iter
-      INTEGER                            :: handle
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_matrix_to_tensor'
+
+      INTEGER                                            :: a, b, handle, iblk, my_iblk, nblk, &
+                                                            nblk_per_thread
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blk_ind_1, blk_ind_2
+      INTEGER, DIMENSION(2)                              :: ind_2d
+      TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(dbcsr_type), POINTER                          :: matrix_in_desym
 
       CALL timeset(routineN, handle)
 
@@ -371,7 +373,7 @@ CONTAINS
       iblk = 0
 
 !$OMP PARALLEL DEFAULT(NONE) SHARED(matrix_in_desym,tensor_out,nblk,iblk,blk_ind_1,blk_ind_2) &
-!$OMP PRIVATE(iter,ind_2d,my_iblk,nblk_per_thread,a,b)
+!$OMP PRIVATE(iter,ind_2d,my_iblk,nblk_per_thread,A,b)
       CALL dbcsr_iterator_readonly_start(iter, matrix_in_desym)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
          CALL dbcsr_iterator_next_block(iter, ind_2d(1), ind_2d(2))
@@ -405,14 +407,15 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_reserve_blocks_tensor_to_matrix(tensor_in, matrix_out)
-      TYPE(dbt_type), INTENT(IN)        :: tensor_in
-      TYPE(dbcsr_type), INTENT(INOUT)            :: matrix_out
-      TYPE(dbt_iterator_type)           :: iter
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: blk_ind_1, blk_ind_2
+      TYPE(dbt_type), INTENT(IN)                         :: tensor_in
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_out
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_reserve_blocks_tensor_to_matrix'
-      INTEGER :: handle, iblk, nblk
-      INTEGER, DIMENSION(2)              :: ind_2d
+
+      INTEGER                                            :: handle, iblk, nblk
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blk_ind_1, blk_ind_2
+      INTEGER, DIMENSION(2)                              :: ind_2d
+      TYPE(dbt_iterator_type)                            :: iter
 
       CALL timeset(routineN, handle)
 
@@ -450,6 +453,7 @@ CONTAINS
 ! **************************************************************************************************
    ELEMENTAL SUBROUTINE swap(a, b)
       INTEGER, INTENT(INOUT)                             :: a, b
+
       INTEGER                                            :: tmp
 
       tmp = a
@@ -462,9 +466,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE create_block_data(block, sizes, array)
-      TYPE(block_nd), INTENT(OUT)                       :: block
-      INTEGER, DIMENSION(:), INTENT(IN)                 :: sizes
-      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(IN) :: array
+      TYPE(block_nd), INTENT(OUT)                        :: block
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: sizes
+      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(IN)    :: array
 
       ALLOCATE (block%sizes, source=sizes)
       ALLOCATE (block%blk, source=array)
@@ -475,8 +479,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE create_block_nodata(block, sizes)
-      INTEGER, INTENT(IN), DIMENSION(:)       :: sizes
-      TYPE(block_nd), INTENT(OUT) :: block
+      TYPE(block_nd), INTENT(OUT)                        :: block
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: sizes
+
       ALLOCATE (block%sizes, source=sizes)
       ALLOCATE (block%blk(PRODUCT(sizes)))
    END SUBROUTINE create_block_nodata
@@ -486,7 +491,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE destroy_block(block)
-      TYPE(block_nd), INTENT(INOUT) :: block
+      TYPE(block_nd), INTENT(INOUT)                      :: block
+
       DEALLOCATE (block%blk)
       DEALLOCATE (block%sizes)
    END SUBROUTINE destroy_block
@@ -524,11 +530,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_put_anyd_block(tensor, ind, block, summation)
-      TYPE(block_nd), INTENT(IN)       :: block
-      TYPE(dbt_type), INTENT(INOUT)            :: tensor
-      LOGICAL, INTENT(IN), OPTIONAL                :: summation
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(ndims_tensor(tensor)), &
-         INTENT(IN)                                :: ind
+         INTENT(IN)                                      :: ind
+      TYPE(block_nd), INTENT(IN)                         :: block
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation
 
       CALL dbt_put_block_data(tensor, ind, block%sizes, block%blk, summation=summation)
    END SUBROUTINE dbt_put_anyd_block
@@ -546,12 +552,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_get_anyd_block(tensor, ind, block, found)
-      TYPE(block_nd), INTENT(OUT)                  :: block
-      LOGICAL, INTENT(OUT)                         :: found
-      TYPE(dbt_type), INTENT(INOUT)            :: tensor
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(ndims_tensor(tensor)), &
-         INTENT(IN)                                :: ind
-      INTEGER, DIMENSION(ndims_tensor(tensor))    :: blk_size
+         INTENT(IN)                                      :: ind
+      TYPE(block_nd), INTENT(OUT)                        :: block
+      LOGICAL, INTENT(OUT)                               :: found
+
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: blk_size
 
       CALL dbt_blk_sizes(tensor, ind, blk_size)
       CALL create_block(block, blk_size)
@@ -568,10 +575,10 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE dbt_get_block_data(tensor, ind, sizes, data, found)
-      TYPE(dbt_type), INTENT(INOUT)                        :: tensor
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(ndims_tensor(tensor)), INTENT(IN) :: ind, sizes
-      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(OUT)     :: data
-      LOGICAL, INTENT(OUT)                                 :: found
+      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(OUT)   :: data
+      LOGICAL, INTENT(OUT)                               :: found
 
       found = .FALSE.
       SELECT CASE (ndims_tensor(tensor))
@@ -592,10 +599,10 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE dbt_put_block_data(tensor, ind, sizes, data, summation)
-      TYPE(dbt_type), INTENT(INOUT)                        :: tensor
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(ndims_tensor(tensor)), INTENT(IN) :: ind, sizes
-      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(IN)      :: data
-      LOGICAL, INTENT(IN), OPTIONAL                        :: summation
+      REAL(dp), DIMENSION(PRODUCT(sizes)), INTENT(IN)    :: data
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation
 
       SELECT CASE (ndims_tensor(tensor))
          #:for ndim in ndims
@@ -615,14 +622,15 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE dbt_copy_block(tensor_in, tensor_out, ind, summation, ind_out)
-      TYPE(dbt_type), INTENT(INOUT)                           :: tensor_in, tensor_out
-      INTEGER, DIMENSION(ndims_tensor(tensor_in)), INTENT(IN) :: ind
-      LOGICAL, INTENT(IN), OPTIONAL                           :: summation
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in, tensor_out
+      INTEGER, DIMENSION(ndims_tensor(tensor_in)), &
+         INTENT(IN)                                      :: ind
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation
       INTEGER, DIMENSION(ndims_tensor(tensor_out)), &
-         INTENT(IN), OPTIONAL                               :: ind_out
+         INTENT(IN), OPTIONAL                            :: ind_out
 
-      INTEGER(KIND=int_8), DIMENSION(2)                       :: ind_2d
-      REAL(dp), DIMENSION(:, :), POINTER, CONTIGUOUS          :: block_2d
+      INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+      REAL(dp), CONTIGUOUS, DIMENSION(:, :), POINTER     :: block_2d
 
       NULLIFY (block_2d)
       ind_2d(:) = get_2d_indices_tensor(tensor_in%nd_index_blk, ind)
@@ -651,21 +659,24 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
       SUBROUTINE dbt_put_${ndim}$d_block(tensor, ind, sizes, block, summation)
-         TYPE(dbt_type), INTENT(INOUT)                     :: tensor
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: ind
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: sizes
-         REAL(dp), DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
-            INTENT(IN), TARGET                                 :: block
-         LOGICAL, INTENT(IN), OPTIONAL                         :: summation
-         INTEGER(KIND=int_8), DIMENSION(2)                     :: ind_2d
-         INTEGER, DIMENSION(2)                                 :: shape_2d
-         REAL(dp), POINTER, DIMENSION(:, :)                   :: block_2d
-         INTEGER, DIMENSION(${ndim}$)                          :: shape_nd
-         LOGICAL :: found, new_block
-         REAL(dp), DIMENSION(${arrlist("sizes", nmax=ndim)}$) :: block_check
+         TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: ind
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: sizes
+         REAL(dp), &
+            DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
+            INTENT(IN), TARGET                              :: block
+         LOGICAL, INTENT(IN), OPTIONAL                      :: summation
 
-         LOGICAL, PARAMETER :: debug = .FALSE.
-         INTEGER :: i
+         LOGICAL, PARAMETER                                 :: debug = .FALSE.
+
+         INTEGER                                            :: i
+         INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+         INTEGER, DIMENSION(2)                              :: shape_2d
+         INTEGER, DIMENSION(${ndim}$)                       :: shape_nd
+         LOGICAL                                            :: found, new_block
+         REAL(dp), DIMENSION(:, :), POINTER                 :: block_2d
+         REAL(dp), &
+            DIMENSION(${arrlist("sizes", nmax=ndim)}$)      :: block_check
 
          new_block = .FALSE.
 
@@ -716,12 +727,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
       SUBROUTINE dbt_allocate_and_get_${ndim}$d_block(tensor, ind, block, found)
-         TYPE(dbt_type), INTENT(INOUT)                     :: tensor
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN)  :: ind
-         REAL(dp), DIMENSION(${shape_colon(ndim)}$), &
-            ALLOCATABLE, INTENT(OUT)                           :: block
-         LOGICAL, INTENT(OUT)                                  :: found
-         INTEGER, DIMENSION(${ndim}$)                          :: blk_size
+         TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: ind
+         REAL(dp), ALLOCATABLE, &
+            DIMENSION(${shape_colon(ndim)}$), INTENT(OUT)   :: block
+         LOGICAL, INTENT(OUT)                               :: found
+
+         INTEGER, DIMENSION(${ndim}$)                       :: blk_size
 
          CALL dbt_blk_sizes(tensor, ind, blk_size)
          CALL allocate_any(block, shape_spec=blk_size)
@@ -740,17 +752,19 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
       SUBROUTINE dbt_get_${ndim}$d_block(tensor, ind, sizes, block, found)
-         TYPE(dbt_type), INTENT(INOUT)                     :: tensor
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: ind
-         INTEGER, DIMENSION(${ndim}$), INTENT(IN) :: sizes
-         REAL(dp), DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
-            INTENT(OUT)                                        :: block
-         LOGICAL, INTENT(OUT)                                  :: found
+         TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: ind
+         INTEGER, DIMENSION(${ndim}$), INTENT(IN)           :: sizes
+         REAL(dp), &
+            DIMENSION(${arrlist("sizes", nmax=ndim)}$), &
+            INTENT(OUT)                                     :: block
+         LOGICAL, INTENT(OUT)                               :: found
 
-         INTEGER(KIND=int_8), DIMENSION(2)                     :: ind_2d
-         REAL(dp), DIMENSION(:, :), POINTER, CONTIGUOUS       :: block_2d_ptr
-         INTEGER                                               :: i
-         REAL(dp), DIMENSION(${shape_colon(ndim)}$), POINTER  :: block_ptr
+         INTEGER                                            :: i
+         INTEGER(KIND=int_8), DIMENSION(2)                  :: ind_2d
+         REAL(dp), CONTIGUOUS, DIMENSION(:, :), POINTER     :: block_2d_ptr
+         REAL(dp), DIMENSION(${shape_colon(ndim)}$), &
+            POINTER                                         :: block_ptr
 
          NULLIFY (block_2d_ptr)
 

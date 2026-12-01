@@ -68,7 +68,7 @@ MODULE core_ppl
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'core_ppl'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'core_ppl'
 
    PUBLIC :: build_core_ppl, build_core_ppl_ri
 
@@ -149,19 +149,19 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(1:15, 0:10)               :: apot, bpot
       REAL(KIND=dp), DIMENSION(3)                        :: force_a, force_b, rab, rac, rbc
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
-      TYPE(neighbor_list_iterator_p_type), &
-         DIMENSION(:), POINTER                           :: ap_iterator
-      TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
-      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
-      TYPE(gth_potential_type), POINTER                  :: gth_potential
-      REAL(KIND=dp), DIMENSION(SIZE(particle_set))       :: at_thread
-      REAL(KIND=dp), DIMENSION(nexp_max)                 :: alpha_ppl
+      REAL(KIND=dp), DIMENSION(4, nexp_max)              :: cval_ppl
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: a_local, alpha_lpot, c_local, cexp_ppl, &
+                                                            set_radius_a, set_radius_b
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: cval_lpot, h1_1block, h1_2block, &
                                                             h1_3block, h_block, p_block, rpgfa, &
                                                             rpgfb, sphi_a, sphi_b, zeta, zetb
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: a_local, alpha_lpot, c_local, cexp_ppl, &
-                                                            set_radius_a, set_radius_b
-      REAL(KIND=dp), DIMENSION(4, nexp_max)              :: cval_ppl
+      REAL(KIND=dp), DIMENSION(nexp_max)                 :: alpha_ppl
+      TYPE(gth_potential_type), POINTER                  :: gth_potential
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
+      TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
+      TYPE(neighbor_list_iterator_p_type), &
+         DIMENSION(:), POINTER                           :: ap_iterator
+      REAL(KIND=dp), DIMENSION(SIZE(particle_set))       :: at_thread
       REAL(KIND=dp), DIMENSION(3, SIZE(particle_set))    :: force_thread
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
 
@@ -865,14 +865,14 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(1:10)                     :: aloc, bloc
       REAL(KIND=dp), DIMENSION(3)                        :: force_a, rac
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
-      TYPE(gto_basis_set_type), POINTER                  :: basis_set
-      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
-      TYPE(gth_potential_type), POINTER                  :: gth_potential
-      REAL(KIND=dp), DIMENSION(nexp_max)                 :: alpha_ppl
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: bcon, cval_lpot, rpgfa, sphi_a, zeta
+      REAL(KIND=dp), DIMENSION(4, nexp_max)              :: cval_ppl
       REAL(KIND=dp), DIMENSION(:), POINTER               :: a_local, alpha_lpot, c_local, cexp_ppl, &
                                                             set_radius_a
-      REAL(KIND=dp), DIMENSION(4, nexp_max)              :: cval_ppl
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: bcon, cval_lpot, rpgfa, sphi_a, zeta
+      REAL(KIND=dp), DIMENSION(nexp_max)                 :: alpha_ppl
+      TYPE(gth_potential_type), POINTER                  :: gth_potential
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
+      TYPE(gto_basis_set_type), POINTER                  :: basis_set
       REAL(KIND=dp), DIMENSION(3, SIZE(particle_set))    :: force_thread
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
 

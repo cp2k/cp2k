@@ -23,7 +23,7 @@ MODULE gw_utils_dbcsr
 
    PUBLIC :: dbcsr_contract_ABA, hadamard_product, hadamard_product_inplace
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_dbcsr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_dbcsr'
 
 CONTAINS
 

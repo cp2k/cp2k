@@ -18,7 +18,7 @@ MODULE ps_wavelet_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_types'
 
    INTEGER, PARAMETER, PUBLIC               :: WAVELET3D = 1400, &
                                                WAVELET2D = 1401, &
@@ -39,7 +39,7 @@ MODULE ps_wavelet_types
       INTEGER                                           :: itype_scf = 0
       INTEGER                                           :: method = WAVELET3D, special_dimension = 0
       INTEGER, DIMENSION(3)                             :: axis = [1, 2, 3]
-      REAL(kind=dp), POINTER, DIMENSION(:)             :: karray => NULL()
+      REAL(KIND=dp), POINTER, DIMENSION(:)             :: karray => NULL()
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER    :: rho_z_sliced => NULL()
       INTEGER, DIMENSION(3)                              :: PS_grid = 0
    END TYPE ps_wavelet_type

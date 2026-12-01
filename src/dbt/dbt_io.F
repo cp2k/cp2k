@@ -30,7 +30,7 @@ MODULE dbt_io
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_io'
 
    PUBLIC :: &
       dbt_write_tensor_info, &
@@ -49,17 +49,18 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_write_tensor_info(tensor, unit_nr, full_info)
-      TYPE(dbt_type), INTENT(IN) :: tensor
-      INTEGER, INTENT(IN)            :: unit_nr
-      LOGICAL, OPTIONAL, INTENT(IN)  :: full_info
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: nblks_total, nfull_total, pdims, my_ploc, nblks_local, nfull_local
+      TYPE(dbt_type), INTENT(IN)                         :: tensor
+      INTEGER, INTENT(IN)                                :: unit_nr
+      LOGICAL, OPTIONAL, INTENT(IN)                      :: full_info
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: nblks_total, nfull_total, pdims, &
+                                                            my_ploc, nblks_local, nfull_local
 
       #:for idim in range(1, maxdim+1)
          INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)) :: proc_dist_${idim}$
          INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)) :: blk_size_${idim}$
          INTEGER, DIMENSION(dbt_nblks_total(tensor, ${idim}$)) :: blks_local_${idim}$
       #:endfor
-      CHARACTER(len=default_string_length)                     :: name
+      CHARACTER(LEN=default_string_length)                     :: name
       INTEGER                                                  :: idim
       INTEGER                                                  :: iblk
       INTEGER                                                  :: unit_nr_prv
@@ -95,7 +96,7 @@ CONTAINS
                   IF (ndims_tensor(tensor) >= ${dim}$) THEN
                      WRITE (unit_nr_prv, '(/T8,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                      DO iblk = 1, SIZE(blk_size_${dim}$)
-                        WRITE (unit_nr_prv, '(I2,1X)', advance='no') blk_size_${dim}$ (iblk)
+                        WRITE (unit_nr_prv, '(I2,1X)', advance='no') blk_size_${dim}$(iblk)
                      END DO
                   END IF
                #:endfor
@@ -104,7 +105,7 @@ CONTAINS
                   IF (ndims_tensor(tensor) >= ${dim}$) THEN
                      WRITE (unit_nr_prv, '(/T8,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                      DO iblk = 1, SIZE(proc_dist_${dim}$)
-                        WRITE (unit_nr_prv, '(I3,1X)', advance='no') proc_dist_${dim}$ (iblk)
+                        WRITE (unit_nr_prv, '(I3,1X)', advance='no') proc_dist_${dim}$(iblk)
                      END DO
                   END IF
                #:endfor
@@ -120,14 +121,15 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_write_tensor_dist(tensor, unit_nr)
-      TYPE(dbt_type), INTENT(IN) :: tensor
-      INTEGER, INTENT(IN)            :: unit_nr
-      INTEGER                        :: nproc, nblock_max, nelement_max
-      INTEGER(KIND=int_8)            :: nblock_sum, nelement_sum, nblock_tot
-      INTEGER                        :: nblock, nelement, unit_nr_prv
-      INTEGER, DIMENSION(2)          :: tmp
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: bdims
-      REAL(KIND=dp)              :: occupation
+      TYPE(dbt_type), INTENT(IN)                         :: tensor
+      INTEGER, INTENT(IN)                                :: unit_nr
+
+      INTEGER                                            :: nblock, nblock_max, nelement, &
+                                                            nelement_max, nproc, unit_nr_prv
+      INTEGER(KIND=int_8)                                :: nblock_sum, nblock_tot, nelement_sum
+      INTEGER, DIMENSION(2)                              :: tmp
+      REAL(KIND=dp)                                      :: occupation
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: bdims
 
       unit_nr_prv = prep_output_unit(unit_nr)
       IF (unit_nr_prv == 0) RETURN
@@ -171,10 +173,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_write_blocks(tensor, io_unit_master, io_unit_all, write_int)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, INTENT(IN)                                :: io_unit_master, io_unit_all
       LOGICAL, INTENT(IN), OPTIONAL                      :: write_int
-      INTEGER, DIMENSION(ndims_tensor(tensor))          :: blk_index, blk_size
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: blk_index, blk_size
       #:for ndim in ndims
          REAL(KIND=dp), ALLOCATABLE, &
             DIMENSION(${shape_colon(ndim)}$)                :: blk_values_${ndim}$
@@ -251,12 +253,12 @@ CONTAINS
                         WRITE (unit_nr, '(T7,A,T16,A,${ndim}$I3,1X,A,1X,I3,A,1X,A,${ndim}$I3,1X,A,1X,I20)') &
                            TRIM(name), "(", blk_index, ") @", proc, ':', &
                            "(", ${varlist("i", nmax=ndim)}$, ")", &
-                           INT(blk_values_${ndim}$ (${varlist("i", nmax=ndim)}$), KIND=int_8)
+                           INT(blk_values_${ndim}$(${varlist("i", nmax=ndim)}$), KIND=int_8)
                      ELSE
                         WRITE (unit_nr, '(T7,A,T16,A,${ndim}$I3,1X,A,1X,I3,A,1X,A,${ndim}$I3,1X,A,1X,F10.5)') &
                            TRIM(name), "(", blk_index, ") @", proc, ':', &
                            "(", ${varlist("i", nmax=ndim)}$, ")", &
-                           blk_values_${ndim}$ (${varlist("i", nmax=ndim)}$)
+                           blk_values_${ndim}$(${varlist("i", nmax=ndim)}$)
                      END IF
                      #:for idim in range(ndim,0,-1)
                         END DO
@@ -270,10 +272,10 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_write_block_indices(tensor, io_unit_master, io_unit_all)
-            TYPE(dbt_type), INTENT(INOUT)                  :: tensor
+            TYPE(dbt_type), INTENT(INOUT)                      :: tensor
             INTEGER, INTENT(IN)                                :: io_unit_master, io_unit_all
-            TYPE(dbt_iterator_type)                        :: iterator
-            INTEGER, DIMENSION(ndims_tensor(tensor))          :: blk_index, blk_size
+            TYPE(dbt_iterator_type)                            :: iterator
+            INTEGER, DIMENSION(ndims_tensor(tensor))           :: blk_index, blk_size
             INTEGER                                            :: mynode, proc
 
             IF (io_unit_master > 0) THEN
@@ -300,8 +302,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          SUBROUTINE dbt_write_split_info(pgrid, unit_nr)
-            TYPE(dbt_pgrid_type), INTENT(IN) :: pgrid
-            INTEGER, INTENT(IN) :: unit_nr
+            TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
+            INTEGER, INTENT(IN)                                :: unit_nr
 
             IF (ALLOCATED(pgrid%tas_split_info)) THEN
                CALL dbt_tas_write_split_info(pgrid%tas_split_info, unit_nr)
@@ -312,8 +314,8 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
          FUNCTION prep_output_unit(unit_nr) RESULT(unit_nr_out)
-            INTEGER, INTENT(IN), OPTIONAL :: unit_nr
-            INTEGER                       :: unit_nr_out
+            INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+            INTEGER                                            :: unit_nr_out
 
             IF (PRESENT(unit_nr)) THEN
                unit_nr_out = unit_nr

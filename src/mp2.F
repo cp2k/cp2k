@@ -109,7 +109,7 @@ MODULE mp2
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2'
 
    PUBLIC :: mp2_main
 
@@ -125,7 +125,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: calc_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mp2_main'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp2_main'
 
       INTEGER :: bin, cholesky_method, dimen, handle, handle2, i, i_thread, iatom, ii, ikind, &
          irep, ispin, max_nset, my_bin_size, n_rep_hf, n_threads, nao, natom, ndep, &

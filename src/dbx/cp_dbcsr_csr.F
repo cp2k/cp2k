@@ -27,7 +27,7 @@ MODULE cp_dbcsr_csr
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_csr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_csr'
 
    INTEGER, PARAMETER, PUBLIC  :: dbcsr_csr_type_real_8 = 1
    INTEGER, PARAMETER, PRIVATE :: dbcsr_csr_type_complex_8 = 2

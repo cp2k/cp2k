@@ -97,7 +97,7 @@ MODULE se_fock_matrix_coulomb
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'se_fock_matrix_coulomb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'se_fock_matrix_coulomb'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
    PUBLIC :: build_fock_matrix_coulomb, build_fock_matrix_coulomb_lr, &
@@ -121,10 +121,10 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix, matrix_p
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(semi_empirical_si_type), POINTER              :: store_int_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_fock_matrix_coulomb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_fock_matrix_coulomb'
 
       INTEGER :: atom_a, atom_b, handle, iatom, ikind, inode, ispin, itype, jatom, jkind, &
          natorb_a, natorb_a2, natorb_b, natorb_b2, nkind, nspins
@@ -477,10 +477,10 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix, matrix_p
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(semi_empirical_si_type), POINTER              :: store_int_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_fock_matrix_coulomb_lr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_fock_matrix_coulomb_lr'
 
       INTEGER :: atom_a, ewald_type, forces_g_size, handle, iatom, ikind, ilist, indi, indj, &
          ispin, itype, iw, jint, natoms, natorb_a, nkind, nlocal_particles, node, nparticle_local, &
@@ -832,7 +832,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix, matrix_p
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(semi_empirical_si_type), POINTER              :: store_int_env
       TYPE(nddo_mpole_type), POINTER                     :: se_nddo_mpole
       LOGICAL, DIMENSION(3), INTENT(IN)                  :: task
@@ -840,7 +840,7 @@ CONTAINS
       TYPE(virial_type), POINTER                         :: virial
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv_glob
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_fock_matrix_coul_lrc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_fock_matrix_coul_lrc'
 
       INTEGER :: atom_a, atom_b, handle, iatom, ikind, inode, itype, jatom, jkind, natorb_a, &
          natorb_a2, natorb_b, natorb_b2, nkind, nspins, size1, size2
@@ -1197,9 +1197,9 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix, matrix_p
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_fock_matrix_coul_lr_r3'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_fock_matrix_coul_lr_r3'
 
       INTEGER :: atom_a, atom_b, ewald_type, handle, iatom, ikind, inode, ispin, itype, jatom, &
          jkind, natoms, natorb_a, natorb_a2, natorb_b, natorb_b2, nkind, nlocal_particles, nspins

@@ -79,7 +79,7 @@ MODULE reftraj_types
       TYPE(reftraj_msd_type), POINTER          :: msd => NULL()
    END TYPE reftraj_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'reftraj_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'reftraj_types'
 
 CONTAINS
 

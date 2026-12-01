@@ -58,7 +58,7 @@ MODULE xtb_eeq
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_eeq'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_eeq'
 
    PUBLIC :: xtb_eeq_calculation, xtb_eeq_forces, xtb_eeq_lagrange
 
@@ -83,7 +83,7 @@ CONTAINS
       TYPE(eeq_solver_type), INTENT(IN)                  :: eeq_sparam
       REAL(KIND=dp), INTENT(INOUT)                       :: eeq_energy, ef_energy, lambda
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xtb_eeq_calculation'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xtb_eeq_calculation'
 
       INTEGER                                            :: enshift_type, handle, iatom, ikind, &
                                                             iunit, jkind, natom, nkind
@@ -234,7 +234,7 @@ CONTAINS
       TYPE(dcnum_type), DIMENSION(:), INTENT(IN)         :: dcnum
       TYPE(eeq_solver_type), INTENT(IN)                  :: eeq_sparam
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xtb_eeq_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xtb_eeq_forces'
 
       INTEGER                                            :: atom_a, atom_b, atom_c, enshift_type, &
                                                             handle, i, ia, iatom, ikind, iunit, &
@@ -513,7 +513,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: qlagrange
       TYPE(eeq_solver_type), INTENT(IN)                  :: eeq_sparam
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xtb_eeq_lagrange'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xtb_eeq_lagrange'
 
       INTEGER                                            :: handle, ikind, iunit, jkind, natom, nkind
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of

@@ -67,7 +67,7 @@ MODULE qs_tddfpt2_eigensolver
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_eigensolver'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_eigensolver'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
@@ -104,14 +104,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_orthogonalize_psi1_psi0(evects, S_C0_C0T, qs_env, gs_mos, evals, &
                                              tddfpt_control, S_C0)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(in)         :: S_C0_C0T
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: S_C0_C0T
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals
-      TYPE(tddfpt2_control_type), INTENT(in), POINTER    :: tddfpt_control
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(in)         :: S_C0
+         INTENT(IN)                                      :: gs_mos
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals
+      TYPE(tddfpt2_control_type), INTENT(IN), POINTER    :: tddfpt_control
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: S_C0
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_orthogonalize_psi1_psi0'
 
@@ -188,17 +188,17 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION tddfpt_is_nonorthogonal_psi1_psi0(evects, S_C0, max_norm, spinflip) &
       RESULT(is_nonortho)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(in)         :: S_C0
-      REAL(kind=dp), INTENT(in)                          :: max_norm
-      INTEGER, INTENT(in)                                :: spinflip
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: S_C0
+      REAL(KIND=dp), INTENT(IN)                          :: max_norm
+      INTEGER, INTENT(IN)                                :: spinflip
       LOGICAL                                            :: is_nonortho
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_is_nonorthogonal_psi1_psi0'
 
       INTEGER                                            :: handle, ispin, ivect, nactive, nao, &
                                                             nocc, nspins, nvects, spin
-      REAL(kind=dp)                                      :: maxabs_val
+      REAL(KIND=dp)                                      :: maxabs_val
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct, matrix_struct_tmp
       TYPE(cp_fm_type)                                   :: aortho
 
@@ -277,8 +277,8 @@ CONTAINS
 !>       \endparblock
 ! **************************************************************************************************
    SUBROUTINE tddfpt_orthonormalize_psi1_psi1(evects, nvects_new, S_evects, matrix_s)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      INTEGER, INTENT(in)                                :: nvects_new
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      INTEGER, INTENT(IN)                                :: nvects_new
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: S_evects
       TYPE(dbcsr_type), POINTER                          :: matrix_s
 
@@ -287,8 +287,8 @@ CONTAINS
       INTEGER                                            :: handle, ispin, ivect, jvect, nspins, &
                                                             nvects_old, nvects_total
       INTEGER, DIMENSION(maxspins)                       :: nactive
-      REAL(kind=dp)                                      :: norm
-      REAL(kind=dp), DIMENSION(maxspins)                 :: weights
+      REAL(KIND=dp)                                      :: norm
+      REAL(KIND=dp), DIMENSION(maxspins)                 :: weights
 
       CALL timeset(routineN, handle)
 
@@ -362,13 +362,13 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects, S_evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_ks
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_ks
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(kernel_env_type), INTENT(in)                  :: kernel_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
-      TYPE(tddfpt_work_matrices), INTENT(inout)          :: work_matrices
+      TYPE(kernel_env_type), INTENT(IN)                  :: kernel_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
+      TYPE(tddfpt_work_matrices), INTENT(INOUT)          :: work_matrices
       TYPE(dbcsr_type), POINTER                          :: matrix_s
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_compute_Aop_evects'
@@ -592,17 +592,17 @@ CONTAINS
    SUBROUTINE tddfpt_compute_ritz_vects(ritz_vects, Aop_ritz, evals, krylov_vects, Aop_krylov, &
                                         Atilde, nkvo, nkvn)
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: ritz_vects, Aop_ritz
-      REAL(kind=dp), DIMENSION(:), INTENT(out)           :: evals
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: evals
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: krylov_vects, Aop_krylov
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: Atilde
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: Atilde
       INTEGER, INTENT(IN)                                :: nkvo, nkvn
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_compute_ritz_vects'
 
       INTEGER                                            :: handle, ikv, irv, ispin, nkvs, nrvs, &
                                                             nspins
-      REAL(kind=dp)                                      :: act
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: at12, at21, at22, evects_Atilde
+      REAL(KIND=dp)                                      :: act
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: at12, at21, at22, evects_Atilde
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_fm_type)                                   :: Atilde_fm, evects_Atilde_fm
@@ -695,16 +695,16 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_compute_residual_vects(residual_vects, evals, ritz_vects, Aop_ritz, gs_mos, &
                                             matrix_s, tddfpt_control)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: residual_vects
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: ritz_vects, Aop_ritz
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: residual_vects
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: ritz_vects, Aop_ritz
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(dbcsr_type), POINTER                          :: matrix_s
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_compute_residual_vects'
-      REAL(kind=dp), PARAMETER :: eref_scale = 0.99_dp, threshold = 16.0_dp*EPSILON(1.0_dp)
+      REAL(KIND=dp), PARAMETER :: eref_scale = 0.99_dp, threshold = 16.0_dp*EPSILON(1.0_dp)
 
       INTEGER                                            :: handle, ica, icb, icol_local, &
                                                             irow_local, irv, ispin, nao, &
@@ -712,8 +712,8 @@ CONTAINS
                                                             nspins, spin2, spinflip
       INTEGER, DIMENSION(:), POINTER                     :: col_indices_local, row_indices_local
       INTEGER, DIMENSION(maxspins)                       :: nactive, nmo_virt
-      REAL(kind=dp)                                      :: e_occ_plus_lambda, eref, lambda
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp)                                      :: e_occ_plus_lambda, eref, lambda
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: weights_ldata
       TYPE(cp_fm_struct_type), POINTER                   :: ao_mo_struct, virt_mo_struct
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: awork, vomat
@@ -826,32 +826,32 @@ CONTAINS
                                    matrix_ks, qs_env, kernel_env, &
                                    sub_env, logger, iter_unit, energy_unit, &
                                    tddfpt_print_section, work_matrices) RESULT(conv)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(inout)   :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(inout)         :: evals
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(inout)   :: S_evects
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: evals
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: S_evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(kernel_env_type), INTENT(in)                  :: kernel_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(kernel_env_type), INTENT(IN)                  :: kernel_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
       TYPE(cp_logger_type), POINTER                      :: logger
-      INTEGER, INTENT(in)                                :: iter_unit, energy_unit
+      INTEGER, INTENT(IN)                                :: iter_unit, energy_unit
       TYPE(section_vals_type), POINTER                   :: tddfpt_print_section
-      TYPE(tddfpt_work_matrices), INTENT(inout)          :: work_matrices
-      REAL(kind=dp)                                      :: conv
+      TYPE(tddfpt_work_matrices), INTENT(INOUT)          :: work_matrices
+      REAL(KIND=dp)                                      :: conv
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_davidson_solver'
 
       INTEGER                                            :: handle, ispin, istate, iter, &
                                                             max_krylov_vects, nspins, nstates, &
                                                             nstates_conv, nvects_exist, nvects_new
-      INTEGER(kind=int_8)                                :: nstates_total
+      INTEGER(KIND=int_8)                                :: nstates_total
       LOGICAL                                            :: is_nonortho
-      REAL(kind=dp)                                      :: t1, t2
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: evals_last
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: Atilde
+      REAL(KIND=dp)                                      :: t1, t2
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: evals_last
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: Atilde
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: Aop_krylov, Aop_ritz, krylov_vects, &
                                                             S_krylov
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s

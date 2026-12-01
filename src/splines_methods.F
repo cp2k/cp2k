@@ -24,7 +24,7 @@ MODULE splines_methods
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'splines_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'splines_methods'
 
    PUBLIC :: init_splinexy ! allocates x and y vectors for splines
    PUBLIC :: init_spline ! generate table for spline (allocates y2)
@@ -188,7 +188,7 @@ CONTAINS
          xx = yy
       END IF
       i = INT((xx - spl_p(1)%spline_data%x1)*invh + 1)
-      a = (spl_p(1)%spline_data%x1 - xx)*invh + REAL(i, kind=dp)
+      a = (spl_p(1)%spline_data%x1 - xx)*invh + REAL(i, KIND=dp)
       b = 1.0_dp - a
 
       ylo = spl_p(1)%spline_data%y(i)
@@ -230,7 +230,7 @@ CONTAINS
       invh = spl%invh
       i = INT((xx - spl%x1)*invh + 1)
 
-      a = (spl%x1 - xx)*invh + REAL(i, kind=dp)
+      a = (spl%x1 - xx)*invh + REAL(i, KIND=dp)
       b = 1.0_dp - a
       ylo = spl%y(i)
       yhi = spl%y(i + 1)

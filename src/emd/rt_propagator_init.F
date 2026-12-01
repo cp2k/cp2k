@@ -63,7 +63,7 @@ MODULE rt_propagator_init
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagator_init'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_propagator_init'
 
    PUBLIC :: init_propagators, &
              rt_initialize_rho_from_mos
@@ -199,7 +199,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: s_mat, matrix_ks
       TYPE(rtp_control_type), POINTER                    :: rtp_control
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_maxabs_eigval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_maxabs_eigval'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, ispin, method, ndim
@@ -317,7 +317,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: s_mat, matrix_ks
       TYPE(rtp_control_type), POINTER                    :: rtp_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_maxabs_eigval_sparse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_maxabs_eigval_sparse'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, ispin, method
@@ -382,10 +382,10 @@ CONTAINS
 
    SUBROUTINE backtransform_matrix(Eval, eigenvec, matrix)
 
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: Eval
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: Eval
       TYPE(cp_fm_type), INTENT(IN)                       :: eigenvec, matrix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'backtransform_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'backtransform_matrix'
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
       INTEGER                                            :: handle, i, j, l, ncol_local, ndim, &

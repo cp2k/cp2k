@@ -59,7 +59,7 @@ MODULE semi_empirical_parameters
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_parameters'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_parameters'
 
    INTEGER, PARAMETER, PRIVATE :: nelem = 106
 

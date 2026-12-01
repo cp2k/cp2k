@@ -70,7 +70,7 @@ MODULE qs_rho0_methods
 
    ! Global parameters (only in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho0_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho0_methods'
 
    ! Public subroutines
 
@@ -93,7 +93,7 @@ CONTAINS
       TYPE(harmonics_atom_type), POINTER                 :: harmonics
       INTEGER, INTENT(IN)                                :: nchannels, nsotot
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_mpole_gau'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_mpole_gau'
 
       INTEGER :: handle, icg, ig1, ig2, ipgf1, ipgf2, iset1, iset2, iso, iso1, iso2, l, l1, l2, &
          llmax, m1, m2, max_iso_not0_local, max_s_harm, maxl, maxso, n1, n2, nset
@@ -192,7 +192,7 @@ CONTAINS
       TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
       REAL(KIND=dp), INTENT(INOUT)                       :: rho0_h_tot
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho0_atom'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho0_atom'
 
       INTEGER                                            :: handle, i, iat, iatom, ic, ico, ij, ip, &
                                                             ir, is, iso, ispin, j, l, lmax0, &
@@ -419,7 +419,7 @@ CONTAINS
       TYPE(gapw_control_type), POINTER                   :: gapw_control
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: zcore
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'init_rho0'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_rho0'
 
       CHARACTER(LEN=default_string_length)               :: unit_str
       INTEGER :: handle, iat, iatom, ikind, l, l_rho1_max, l_rho1_max_nuc, laddg, lmaxg, maxl, &

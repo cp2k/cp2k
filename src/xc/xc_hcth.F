@@ -30,7 +30,7 @@ MODULE xc_hcth
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_hcth'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_hcth'
 
    PUBLIC :: hcth_lda_info, hcth_lda_eval
 CONTAINS
@@ -46,10 +46,10 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE hcth_lda_info(iparset, reference, shortform, needs, max_deriv)
-      INTEGER, INTENT(in)                                :: iparset
+      INTEGER, INTENT(IN)                                :: iparset
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       SELECT CASE (iparset)
       CASE (93)
@@ -113,15 +113,15 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE hcth_lda_eval(iparset, rho_set, deriv_set, grad_deriv)
-      INTEGER, INTENT(in)                                :: iparset
+      INTEGER, INTENT(IN)                                :: iparset
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
 
       INTEGER                                            :: npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_rho
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: e_0, e_ndrho, e_rho, norm_drho, rho
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
@@ -177,7 +177,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iparset
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, norm_drho
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, e_rho, e_ndrho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho
       INTEGER, INTENT(IN)                                :: npoints
 
       REAL(KIND=dp), DIMENSION(4), PARAMETER :: &

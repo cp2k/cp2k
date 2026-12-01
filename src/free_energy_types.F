@@ -26,7 +26,7 @@ MODULE free_energy_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'free_energy_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'free_energy_types'
 
    PUBLIC :: free_energy_type, &
              fe_env_release, &
@@ -73,7 +73,7 @@ MODULE free_energy_types
       REAL(KIND=dp)                                  :: eps_conv = 0.0_dp
       REAL(KIND=dp), DIMENSION(:, :), POINTER         :: covmx => NULL()
 
-      CHARACTER(len=default_string_length)           :: plumed_input_file = ""
+      CHARACTER(LEN=default_string_length)           :: plumed_input_file = ""
    END TYPE free_energy_type
 
 CONTAINS

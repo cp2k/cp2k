@@ -32,7 +32,7 @@ MODULE pao_linpot_rotinv
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_linpot_rotinv'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_linpot_rotinv'
 
    PUBLIC :: linpot_rotinv_count_terms, linpot_rotinv_calc_terms, linpot_rotinv_calc_forces
 
@@ -49,7 +49,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ikind
       INTEGER, INTENT(OUT)                               :: nterms
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'linpot_rotinv_count_terms'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'linpot_rotinv_count_terms'
 
       INTEGER                                            :: handle, ipot, iset, ishell, ishell_abs, &
                                                             lmax, lmin, lpot, max_shell, &
@@ -124,7 +124,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iatom
       REAL(dp), DIMENSION(:, :, :), INTENT(OUT), TARGET  :: V_blocks
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'linpot_rotinv_calc_terms'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'linpot_rotinv_calc_terms'
 
       INTEGER :: handle, i, ic, ikind, ipot, iset, ishell, ishell_abs, jatom, jkind, jset, jshell, &
          jshell_abs, kterm, la1_max, la1_min, la2_max, la2_min, lb_max, lb_min, lpot, N, na1, na2, &
@@ -338,7 +338,7 @@ CONTAINS
       REAL(dp), DIMENSION(:, :, :), INTENT(IN)           :: M_blocks
       REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'linpot_rotinv_calc_forces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'linpot_rotinv_calc_forces'
 
       INTEGER :: handle, i, ic, ikind, ipot, iset, ishell, ishell_abs, jatom, jkind, jset, jshell, &
          jshell_abs, kterm, la1_max, la1_min, la2_max, la2_min, lb_max, lb_min, lpot, N, na1, na2, &

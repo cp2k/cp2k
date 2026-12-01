@@ -51,7 +51,7 @@ MODULE nlo
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nlo'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nlo'
 
    PUBLIC :: create_nonlinear_optics_section, run_nlo
 
@@ -147,7 +147,7 @@ CONTAINS
    SUBROUTINE run_nlo(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'run_nlo'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_nlo'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: nlo_present
@@ -202,7 +202,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(nlo_type), INTENT(INOUT)                      :: nlo_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_prepare_environment'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_prepare_environment'
 
       INTEGER                                            :: handle, ik, iw
       LOGICAL                                            :: scf_has_kpoints
@@ -292,11 +292,11 @@ CONTAINS
    SUBROUTINE nlo_write_susceptibility(nlo_env)
       TYPE(nlo_type), INTENT(INOUT)                      :: nlo_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'nlo_write_susceptibility'
-      CHARACTER(len=3), PARAMETER :: &
-         omega_subscript(5) = [CHARACTER(len=3) :: '₁', '₂', '₃', '₄', '₅']
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'nlo_write_susceptibility'
+      CHARACTER(LEN=3), PARAMETER :: &
+         omega_subscript(5) = [CHARACTER(LEN=3) :: '₁', '₂', '₃', '₄', '₅']
 
-      CHARACTER(len=80)                                  :: heading_2d, heading_3d
+      CHARACTER(LEN=80)                                  :: heading_2d, heading_3d
       COMPLEX(dp), ALLOCATABLE                           :: chi_flat(:, :), current_flat_sum(:, :)
       INTEGER                                            :: a, c, code, handle, i_case, iw
       LOGICAL                                            :: zero_output
@@ -385,9 +385,9 @@ CONTAINS
 ! **************************************************************************************************
    PURE FUNCTION nlo_tensor_indices(order, output_direction, code) RESULT(indices)
       INTEGER, INTENT(IN)                                :: order, output_direction, code
-      CHARACTER(len=6)                                   :: indices
+      CHARACTER(LEN=6)                                   :: indices
 
-      CHARACTER(len=*), PARAMETER                        :: axes = 'XYZ'
+      CHARACTER(LEN=*), PARAMETER                        :: axes = 'XYZ'
 
       INTEGER                                            :: field, input_direction, remaining_code
 

@@ -115,10 +115,10 @@ MODULE mp2_ri_2c
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_ri_2c'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_ri_2c'
 
-   PUBLIC :: get_2c_integrals, trunc_coulomb_for_exchange, RI_2c_integral_mat, RI_2c_integral_mat_kp, &
-             inversion_of_M_and_mult_with_chol_dec_of_V
+PUBLIC :: get_2c_integrals, trunc_coulomb_for_exchange, RI_2c_integral_mat, RI_2c_integral_mat_kp, &
+          inversion_of_M_and_mult_with_chol_dec_of_V
 
 CONTAINS
 

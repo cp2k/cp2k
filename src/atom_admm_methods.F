@@ -44,7 +44,7 @@ MODULE atom_admm_methods
    PRIVATE
    PUBLIC  :: atom_admm
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_admm_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_admm_methods'
 
 CONTAINS
 

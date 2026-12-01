@@ -26,7 +26,7 @@ MODULE sockets_interface
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sockets_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'sockets_interface'
 
 #ifndef __NO_SOCKETS
    PUBLIC :: writebuffer, readbuffer, open_connect_socket, &
@@ -50,7 +50,7 @@ MODULE sockets_interface
    INTERFACE
       SUBROUTINE uwait(sec) BIND(C, NAME="uwait")
          USE ISO_C_BINDING, ONLY: C_DOUBLE
-      REAL(C_DOUBLE)                                     :: sec
+         REAL(C_DOUBLE)                                     :: sec
 
       END SUBROUTINE uwait
    END INTERFACE
@@ -124,7 +124,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: psockfd
       REAL(KIND=dp), INTENT(IN)                          :: fdata
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'writebuffer_d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'writebuffer_d'
 
       INTEGER                                            :: handle
       REAL(KIND=C_DOUBLE), TARGET                        :: cdata
@@ -145,7 +145,7 @@ CONTAINS
    SUBROUTINE writebuffer_i(psockfd, fdata)
       INTEGER, INTENT(IN)                                :: psockfd, fdata
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'writebuffer_i'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'writebuffer_i'
 
       INTEGER                                            :: handle
       INTEGER(KIND=C_INT), TARGET                        :: cdata
@@ -169,7 +169,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: fstring
       INTEGER, INTENT(IN)                                :: plen
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'writebuffer_s'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'writebuffer_s'
 
       INTEGER                                            :: handle, i
       CHARACTER(LEN=1, KIND=C_CHAR), TARGET              :: cstring(plen)
@@ -195,7 +195,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: psockfd, plen
       REAL(KIND=dp), INTENT(IN), TARGET                  :: fdata(plen)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'writebuffer_dv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'writebuffer_dv'
 
       INTEGER                                            :: handle
 
@@ -215,7 +215,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: psockfd
       REAL(KIND=dp), INTENT(OUT)                         :: fdata
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'readbuffer_d'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'readbuffer_d'
 
       INTEGER                                            :: handle
       REAL(KIND=C_DOUBLE), TARGET                        :: cdata
@@ -237,7 +237,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: psockfd
       INTEGER, INTENT(OUT)                               :: fdata
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'readbuffer_i'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'readbuffer_i'
 
       INTEGER                                            :: handle
       INTEGER(KIND=C_INT), TARGET                        :: cdata
@@ -261,7 +261,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(OUT)                      :: fstring
       INTEGER, INTENT(IN)                                :: plen
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'readbuffer_s'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'readbuffer_s'
 
       INTEGER                                            :: handle, i
       CHARACTER(LEN=1, KIND=C_CHAR), TARGET              :: cstring(plen)
@@ -288,7 +288,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: psockfd, plen
       REAL(KIND=dp), INTENT(OUT), TARGET                 :: fdata(plen)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'readbuffer_dv'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'readbuffer_dv'
 
       INTEGER                                            :: handle
 

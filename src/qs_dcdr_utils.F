@@ -89,7 +89,7 @@ MODULE qs_dcdr_utils
              dcdr_write_restart, dcdr_read_restart, &
              multiply_localization
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dcdr_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dcdr_utils'
 
    REAL(dp), DIMENSION(3, 3, 3), PARAMETER  :: Levi_Civita = RESHAPE([ &
                                                           0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, &
@@ -404,7 +404,7 @@ CONTAINS
                                                             lambda, natom, nsubset, output_unit
       REAL(dp), DIMENSION(:, :, :), POINTER              :: apt_el_dcdr, apt_nuc_dcdr, apt_total_dcdr
       REAL(dp), DIMENSION(:, :, :, :), POINTER           :: apt_center_dcdr, apt_subset_dcdr
-      REAL(kind=dp), DIMENSION(3, 3)                     :: sum_rule_0, sum_rule_1, sum_rule_2
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: sum_rule_0, sum_rule_1, sum_rule_2
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_result_type), POINTER                      :: results
       TYPE(molecule_type), DIMENSION(:), POINTER         :: molecule_set
@@ -525,12 +525,12 @@ CONTAINS
 !> \param r_shifted ...
 ! **************************************************************************************************
    SUBROUTINE shift_wannier_into_cell(r, cell, r_shifted)
-      REAL(dp), DIMENSION(3), INTENT(in)                 :: r
-      TYPE(cell_type), INTENT(in), POINTER               :: cell
-      REAL(dp), DIMENSION(3), INTENT(out)                :: r_shifted
+      REAL(dp), DIMENSION(3), INTENT(IN)                 :: r
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
+      REAL(dp), DIMENSION(3), INTENT(OUT)                :: r_shifted
 
       INTEGER                                            :: i
-      REAL(kind=dp), DIMENSION(3)                        :: abc
+      REAL(KIND=dp), DIMENSION(3)                        :: abc
 
       ! Only orthorombic cell for now
       CALL get_cell(cell, abc=abc)

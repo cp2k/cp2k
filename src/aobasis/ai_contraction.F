@@ -22,7 +22,7 @@ MODULE ai_contraction
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_contraction'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_contraction'
 
    PRIVATE
 

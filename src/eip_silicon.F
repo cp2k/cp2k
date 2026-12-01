@@ -47,7 +47,7 @@ MODULE eip_silicon
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eip_silicon'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eip_silicon'
 
    ! *** Public subroutines ***
    PUBLIC :: eip_bazant, eip_lenosky, eip_stillinger_weber, eip_tersoff
@@ -76,7 +76,7 @@ CONTAINS
    SUBROUTINE eip_bazant(eip_env)
       TYPE(eip_environment_type), POINTER                :: eip_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eip_bazant'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eip_bazant'
 
       INTEGER                                            :: handle, i, iparticle, iparticle_kind, &
                                                             iparticle_local, iw, natom, &
@@ -242,7 +242,7 @@ CONTAINS
    SUBROUTINE eip_lenosky(eip_env)
       TYPE(eip_environment_type), POINTER                :: eip_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eip_lenosky'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eip_lenosky'
 
       INTEGER                                            :: handle, i, iparticle, iparticle_kind, &
                                                             iparticle_local, iw, natom, &
@@ -406,7 +406,7 @@ CONTAINS
    SUBROUTINE eip_stillinger_weber(eip_env)
       TYPE(eip_environment_type), POINTER                :: eip_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'eip_stillinger_weber'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'eip_stillinger_weber'
 
       INTEGER                                            :: handle, i, iparticle, iparticle_kind, &
                                                             iparticle_local, iw, natom, &
@@ -568,7 +568,7 @@ CONTAINS
    SUBROUTINE eip_tersoff(eip_env)
       TYPE(eip_environment_type), POINTER                :: eip_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eip_tersoff'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eip_tersoff'
 
       INTEGER                                            :: handle, i, iparticle, iparticle_kind, &
                                                             iparticle_local, iw, natom, &
@@ -4278,8 +4278,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tersoff_parameters(R1, R2, Cr, Ca, alr, ala, X, Pn, Co_bcd, bcsq, dsq, h, Pmass)
 
-      REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(out)    :: R1, R2, Cr, Ca, alr, ala, X
-      REAL(KIND=dp), DIMENSION(1:2), INTENT(out)         :: Pn, Co_bcd, bcsq, dsq, h, Pmass
+      REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(OUT)    :: R1, R2, Cr, Ca, alr, ala, X
+      REAL(KIND=dp), DIMENSION(1:2), INTENT(OUT)         :: Pn, Co_bcd, bcsq, dsq, h, Pmass
 
       REAL(KIND=dp), PARAMETER :: C_ala = 2.2119_dp, C_alr = 3.4879_dp, C_b = 1.5724e-7_dp, &
          C_c = 3.8049e4_dp, C_Ca = 3.4674e2_dp, C_Cr = 1.3936e3_dp, C_d = 4.3484_dp, &
@@ -4393,20 +4393,20 @@ CONTAINS
    SUBROUTINE tersoff_pairlist_energy_forces(Nmol, Npmax, NNmax, xbox, ybox, zbox, Kinds, R, R1, R2, Cr, Ca, alr, ala, X, &
                                              XYZRrefdf, UadUrdf, Urtot, lsta, lstb, nnbrx, &
                                              Pn, Co_bcd, bcsq, dsq, h, F, Uatot, dkEij)
-      INTEGER, INTENT(in)                                :: Nmol, Npmax, NNmax
-      REAL(KIND=dp), INTENT(in)                          :: xbox, ybox, zbox
-      INTEGER, DIMENSION(1:Nmol), INTENT(in)             :: Kinds
-      REAL(KIND=dp), DIMENSION(1:3*Nmol), INTENT(in)     :: R
-      REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(in)     :: R1, R2, Cr, Ca, alr, ala, X
-      REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(out)   :: XYZRrefdf
-      REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(out)   :: UadUrdf
-      REAL(KIND=dp), INTENT(out)                         :: Urtot
+      INTEGER, INTENT(IN)                                :: Nmol, Npmax, NNmax
+      REAL(KIND=dp), INTENT(IN)                          :: xbox, ybox, zbox
+      INTEGER, DIMENSION(1:Nmol), INTENT(IN)             :: Kinds
+      REAL(KIND=dp), DIMENSION(1:3*Nmol), INTENT(IN)     :: R
+      REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(IN)     :: R1, R2, Cr, Ca, alr, ala, X
+      REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(OUT)   :: XYZRrefdf
+      REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(OUT)   :: UadUrdf
+      REAL(KIND=dp), INTENT(OUT)                         :: Urtot
       INTEGER                                            :: lsta(2, Nmol)
-      INTEGER, INTENT(inout)                             :: nnbrx
+      INTEGER, INTENT(INOUT)                             :: nnbrx
       INTEGER                                            :: lstb(nnbrx*Nmol)
-      REAL(KIND=dp), DIMENSION(1:2), INTENT(in)          :: Pn, Co_bcd, bcsq, dsq, h
-      REAL(KIND=dp), DIMENSION(1:3*Nmol), INTENT(out)    :: F
-      REAL(KIND=dp), INTENT(out)                         :: Uatot
+      REAL(KIND=dp), DIMENSION(1:2), INTENT(IN)          :: Pn, Co_bcd, bcsq, dsq, h
+      REAL(KIND=dp), DIMENSION(1:3*Nmol), INTENT(OUT)    :: F
+      REAL(KIND=dp), INTENT(OUT)                         :: Uatot
       REAL(KIND=dp), DIMENSION(1:3*NNmax)                :: dkEij
 
       INTEGER :: i, iam, iat, ii, il, in, indlst, indlstx, Ipb, istopg, jat, l1, l2, l3, laymx, &
@@ -5014,19 +5014,19 @@ CONTAINS
 !> \param rel ...
 ! **************************************************************************************************
 SUBROUTINE tersoff_subeniat_l(i, Nmol, Npmax, Kinds, X, R1, R2, Cr, Ca, alr, ala, XYZRrefdf, UadUrdf, Urtot, lsta, lstb, nnbrx, rel)
-      INTEGER                                            :: i
-      INTEGER, INTENT(in)                                :: Nmol, Npmax
-      INTEGER, DIMENSION(1:Nmol), INTENT(in)             :: Kinds
-      REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(in)     :: X, R1, R2, Cr, Ca, alr, ala
-      REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(inout) :: XYZRrefdf
-      REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(inout) :: UadUrdf
-      REAL(KIND=dp), INTENT(inout)                       :: Urtot
-      INTEGER, INTENT(in)                                :: lsta(2, Nmol), nnbrx, lstb(nnbrx*Nmol)
-      REAL(KIND=dp), INTENT(in)                          :: rel(5, nnbrx*Nmol)
+   INTEGER                                            :: i
+   INTEGER, INTENT(IN)                                :: Nmol, Npmax
+   INTEGER, DIMENSION(1:Nmol), INTENT(IN)             :: Kinds
+   REAL(KIND=dp), DIMENSION(1:2, 1:2), INTENT(IN)     :: X, R1, R2, Cr, Ca, alr, ala
+   REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(INOUT) :: XYZRrefdf
+   REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(INOUT) :: UadUrdf
+   REAL(KIND=dp), INTENT(INOUT)                       :: Urtot
+   INTEGER, INTENT(IN)                                :: lsta(2, Nmol), nnbrx, lstb(nnbrx*Nmol)
+   REAL(KIND=dp), INTENT(IN)                          :: rel(5, nnbrx*Nmol)
 
-      INTEGER                                            :: j, Ki, Kj, l, Nppt3, Nppt6, Nptot
-      REAL(KIND=dp)                                      :: alaij, alrij, dfij, fij, PL1, PL2, R1ij, &
-                                                            R2ij, Rij, Rreij, Ua, Ur, Xij, Yij, Zij
+   INTEGER                                            :: j, Ki, Kj, l, Nppt3, Nppt6, Nptot
+   REAL(KIND=dp)                                      :: alaij, alrij, dfij, fij, PL1, PL2, R1ij, &
+                                                         R2ij, Rij, Rreij, Ua, Ur, Xij, Yij, Zij
 
 !     #######################################
 !     # Calculate XYZRrefdf, UadUrdf, Urtot #
@@ -5105,15 +5105,15 @@ SUBROUTINE tersoff_subeniat_l(i, Nmol, Npmax, Kinds, X, R1, R2, Cr, Ca, alr, ala
 ! **************************************************************************************************
    SUBROUTINE tersoff_subfiat_l(i,Nmol,Npmax,NNmax,Kinds,Pn,Co_bcd,bcsq,dsq,h,XYZRrefdf,UadUrdf,F,Uatot,dkEij,lsta,lstb,nnbrx)
       INTEGER                                            :: i
-      INTEGER, INTENT(in)                                :: Nmol, Npmax, NNmax
-      INTEGER, DIMENSION(1:Nmol), INTENT(in)             :: Kinds
-      REAL(KIND=dp), DIMENSION(1:2), INTENT(in)          :: Pn, Co_bcd, bcsq, dsq, h
-      REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(in)    :: XYZRrefdf
-      REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(in)    :: UadUrdf
-      REAL(KIND=dp), DIMENSION(1:3*Nmol), INTENT(inout)  :: F
-      REAL(KIND=dp), INTENT(inout)                       :: Uatot
+      INTEGER, INTENT(IN)                                :: Nmol, Npmax, NNmax
+      INTEGER, DIMENSION(1:Nmol), INTENT(IN)             :: Kinds
+      REAL(KIND=dp), DIMENSION(1:2), INTENT(IN)          :: Pn, Co_bcd, bcsq, dsq, h
+      REAL(KIND=dp), DIMENSION(1:6*Npmax), INTENT(IN)    :: XYZRrefdf
+      REAL(KIND=dp), DIMENSION(1:3*Npmax), INTENT(IN)    :: UadUrdf
+      REAL(KIND=dp), DIMENSION(1:3*Nmol), INTENT(INOUT)  :: F
+      REAL(KIND=dp), INTENT(INOUT)                       :: Uatot
       REAL(KIND=dp), DIMENSION(1:3*NNmax)                :: dkEij
-      INTEGER, INTENT(in)                                :: lsta(2, Nmol), nnbrx, lstb(nnbrx*Nmol)
+      INTEGER, INTENT(IN)                                :: lsta(2, Nmol), nnbrx, lstb(nnbrx*Nmol)
 
       INTEGER                                            :: ij, ijpt3, ijpt6, ik, ikpt6, Ipb, Ipe, &
                                                             Ipt3, Jpt3, Ki, Kpt3, Nkpt3

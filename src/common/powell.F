@@ -13,7 +13,7 @@ MODULE powell
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'powell'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'powell'
 
    TYPE opt_state_type
       INTEGER            :: state = -1
@@ -53,7 +53,7 @@ CONTAINS
       REAL(dp), DIMENSION(*), INTENT(INOUT)              :: x
       TYPE(opt_state_type), INTENT(INOUT)                :: optstate
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'powell_optimize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'powell_optimize'
 
       INTEGER                                            :: handle, npt
 
@@ -216,28 +216,28 @@ CONTAINS
    SUBROUTINE newuob(n, npt, x, rhobeg, rhoend, maxfun, xbase, &
                      xopt, xnew, xpt, fval, gq, hq, pq, bmat, zmat, ndim, d, vlag, w, opt)
 
-      INTEGER, INTENT(in)                   :: n, npt
-      REAL(dp), DIMENSION(1:n), INTENT(inout)  :: x
-      REAL(dp), INTENT(in)                  :: rhobeg, rhoend
-      INTEGER, INTENT(in)                   :: maxfun
-      REAL(dp), DIMENSION(*), INTENT(inout)    :: xbase, xopt, xnew
+      INTEGER, INTENT(IN)                                :: n, npt
+      REAL(dp), DIMENSION(1:n), INTENT(INOUT)            :: x
+      REAL(dp), INTENT(IN)                               :: rhobeg, rhoend
+      INTEGER, INTENT(IN)                                :: maxfun
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: xbase, xopt, xnew
       REAL(dp), DIMENSION(npt, *), &
-         INTENT(inout)                          :: xpt
-      REAL(dp), DIMENSION(*), INTENT(inout)    :: fval, gq, hq, pq
-      INTEGER, INTENT(in)                   :: ndim
+         INTENT(INOUT)                          :: xpt
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: fval, gq, hq, pq
+      INTEGER, INTENT(IN)                                :: ndim
       REAL(dp), DIMENSION(npt, *), &
-         INTENT(inout)                          :: zmat
+         INTENT(INOUT)                          :: zmat
       REAL(dp), DIMENSION(ndim, *), &
-         INTENT(inout)                          :: bmat
-      REAL(dp), DIMENSION(*), INTENT(inout)    :: d, vlag, w
-      TYPE(opt_state_type)                     :: opt
+         INTENT(INOUT)                          :: bmat
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: d, vlag, w
+      TYPE(opt_state_type)                               :: opt
 
       INTEGER                                  :: i, idz, ih, ip, ipt, itemp, &
                                                   itest, j, jp, jpt, k, knew, &
                                                   kopt, ksave, ktemp, nf, nfm, &
                                                   nfmm, nfsav, nftest, nh, np, &
                                                   nptm
-      LOGICAL :: do_return, skip_check
+      LOGICAL                                            :: do_return, skip_check
       REAL(dp) :: alpha, beta, bstep, bsum, crvmin, delta, detrat, diff, diffa, &
                   diffb, diffc, distsq, dnorm, dsq, dstep, dx, f, fbeg, fopt, fsave, &
                   gisq, gqsq, half, hdiag, one, ratio, recip, reciq, rho, rhosq, sum, &
@@ -1094,17 +1094,17 @@ CONTAINS
    SUBROUTINE bigden(n, npt, xopt, xpt, bmat, zmat, idz, ndim, kopt, &
                      knew, d, w, vlag, beta, s, wvec, prod)
 
-      INTEGER, INTENT(in)                             :: n, npt
-      REAL(dp), DIMENSION(*), INTENT(in)              :: xopt
-      REAL(dp), DIMENSION(npt, *), INTENT(in)         :: xpt
-      INTEGER, INTENT(in)                             :: ndim, idz
-      REAL(dp), DIMENSION(npt, *), INTENT(inout)         :: zmat
-      REAL(dp), DIMENSION(ndim, *), INTENT(inout)        :: bmat
-      INTEGER, INTENT(inout)                             :: kopt, knew
-      REAL(dp), DIMENSION(*), INTENT(inout)              :: d, w, vlag
-      REAL(dp), INTENT(inout)                            :: beta
-      REAL(dp), DIMENSION(*), INTENT(inout)              :: s
-      REAL(dp), DIMENSION(ndim, *), INTENT(inout)        :: wvec, prod
+      INTEGER, INTENT(IN)                             :: n, npt
+      REAL(dp), DIMENSION(*), INTENT(IN)              :: xopt
+      REAL(dp), DIMENSION(npt, *), INTENT(IN)         :: xpt
+      INTEGER, INTENT(IN)                             :: ndim, idz
+      REAL(dp), DIMENSION(npt, *), INTENT(INOUT)         :: zmat
+      REAL(dp), DIMENSION(ndim, *), INTENT(INOUT)        :: bmat
+      INTEGER, INTENT(INOUT)                             :: kopt, knew
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: d, w, vlag
+      REAL(dp), INTENT(INOUT)                            :: beta
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: s
+      REAL(dp), DIMENSION(ndim, *), INTENT(INOUT)        :: wvec, prod
 
       REAL(dp), PARAMETER                                :: half = 0.5_dp, one = 1._dp, &
                                                             quart = 0.25_dp, two = 2._dp, &
@@ -1483,17 +1483,17 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE biglag(n, npt, xopt, xpt, bmat, zmat, idz, ndim, knew, &
                      delta, d, alpha, hcol, gc, gd, s, w)
-      INTEGER, INTENT(in)                                :: n, npt
-      REAL(dp), DIMENSION(*), INTENT(in)                 :: xopt
-      REAL(dp), DIMENSION(npt, *), INTENT(in)            :: xpt
-      INTEGER, INTENT(in)                                :: ndim, idz
-      REAL(dp), DIMENSION(npt, *), INTENT(inout)         :: zmat
-      REAL(dp), DIMENSION(ndim, *), INTENT(inout)        :: bmat
-      INTEGER, INTENT(inout)                             :: knew
-      REAL(dp), INTENT(inout)                            :: delta
-      REAL(dp), DIMENSION(*), INTENT(inout)              :: d
-      REAL(dp), INTENT(inout)                            :: alpha
-      REAL(dp), DIMENSION(*), INTENT(inout)              :: hcol, gc, gd, s, w
+      INTEGER, INTENT(IN)                                :: n, npt
+      REAL(dp), DIMENSION(*), INTENT(IN)                 :: xopt
+      REAL(dp), DIMENSION(npt, *), INTENT(IN)            :: xpt
+      REAL(dp), DIMENSION(npt, *), INTENT(INOUT)         :: zmat
+      INTEGER, INTENT(IN)                                :: idz, ndim
+      REAL(dp), DIMENSION(ndim, *), INTENT(INOUT)        :: bmat
+      INTEGER, INTENT(INOUT)                             :: knew
+      REAL(dp), INTENT(INOUT)                            :: delta
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: d
+      REAL(dp), INTENT(INOUT)                            :: alpha
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: hcol, gc, gd, s, w
 
       REAL(dp), PARAMETER                                :: half = 0.5_dp, one = 1._dp, zero = 0._dp
 
@@ -1707,20 +1707,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE trsapp(n, npt, xopt, xpt, gq, hq, pq, delta, step, d, g, hd, hs, crvmin)
 
-      INTEGER, INTENT(IN)                   :: n, npt
-      REAL(dp), DIMENSION(*), INTENT(IN)    :: xopt
+      INTEGER, INTENT(IN)                                :: n, npt
+      REAL(dp), DIMENSION(*), INTENT(IN)                 :: xopt
       REAL(dp), DIMENSION(npt, *), &
          INTENT(IN)                          :: xpt
-      REAL(dp), DIMENSION(*), INTENT(INOUT)    :: gq, hq, pq
-      REAL(dp), INTENT(IN)                  :: delta
-      REAL(dp), DIMENSION(*), INTENT(INOUT)    :: step, d, g, hd, hs
-      REAL(dp), INTENT(INOUT)                  :: crvmin
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: gq, hq, pq
+      REAL(dp), INTENT(IN)                               :: delta
+      REAL(dp), DIMENSION(*), INTENT(INOUT)              :: step, d, g, hd, hs
+      REAL(dp), INTENT(INOUT)                            :: crvmin
 
-      REAL(dp), PARAMETER                      :: half = 0.5_dp, zero = 0.0_dp
+      REAL(dp), PARAMETER                                :: half = 0.5_dp, zero = 0.0_dp
 
       INTEGER                                  :: i, isave, iterc, itermax, &
                                                   itersw, iu, j
-      LOGICAL                                  :: jump1, jump2
+      LOGICAL                                            :: jump1, jump2
       REAL(dp) :: alpha, angle, angtest, bstep, cf, cth, dd, delsq, dg, dhd, &
                   dhs, ds, gg, ggbeg, ggsav, qadd, qbeg, qmin, qnew, qred, qsav, ratio, &
                   reduc, sg, sgk, shs, ss, sth, temp, tempa, tempb
@@ -1941,7 +1941,7 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
       SUBROUTINE updatehd
-      INTEGER                                            :: i, ih, j, k
+         INTEGER                                            :: i, ih, j, k
 
          DO i = 1, n
             hd(i) = zero

@@ -118,8 +118,8 @@ MODULE qs_linres_module
    PRIVATE
    PUBLIC :: linres_calculation, linres_calculation_low
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_module'
-   CHARACTER(len=*), PARAMETER, PRIVATE :: dcdr_meta_gga_error = &
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_module'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: dcdr_meta_gga_error = &
                                 "Analytical DCDR is not implemented for functionals that depend on the kinetic energy density. "// &
                                            "Use PROPERTIES%LINRES%DCDR%APT_FD T to calculate APTs by finite differences."
 

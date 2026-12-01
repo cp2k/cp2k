@@ -51,7 +51,7 @@ MODULE qs_scf_wfn_mix
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_wfn_mix'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_wfn_mix'
    PUBLIC :: wfn_mix
 
 CONTAINS
@@ -87,7 +87,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), OPTIONAL, POINTER     :: marked_states
       LOGICAL, OPTIONAL                                  :: for_rtp
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'wfn_mix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'wfn_mix'
 
       CHARACTER(LEN=default_path_length)                 :: read_file_name
       INTEGER :: handle, homo, i_rep, ispin, mark_ind, mark_number, n_rep, nmo, orig_mo_index, &

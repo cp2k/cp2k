@@ -80,7 +80,7 @@ MODULE gw_tensor_large_cell_Gamma
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_large_cell_Gamma'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_large_cell_Gamma'
 
    ! shares of memory that the kept 3-center integrals may take (estimated uncompressed): compressed
    ! below a share of MEMORY_PER_PROC, kept as tensors (used in place) only below a small share of

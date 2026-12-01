@@ -95,7 +95,7 @@ MODULE tblite_interface
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tblite_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tblite_interface'
 
    INTEGER, PARAMETER                                 :: dip_n = 3
    INTEGER, PARAMETER                                 :: quad_n = 6
@@ -340,8 +340,8 @@ CONTAINS
       TYPE(tblite_type), POINTER                         :: tb
 
       CLASS(container_type), ALLOCATABLE                 :: cont
-      TYPE(spin_polarization), ALLOCATABLE               :: spin
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: wll
+      TYPE(spin_polarization), ALLOCATABLE               :: spin
 
       ALLOCATE (spin)
       CALL tb_get_spin_constants(tb, wll)
@@ -789,9 +789,9 @@ CONTAINS
 
       TYPE(tblite_type), POINTER                         :: tb
       TYPE(gto_basis_set_type), POINTER                  :: gto_basis_set
-      CHARACTER(len=2), INTENT(IN)                       :: element_symbol
+      CHARACTER(LEN=2), INTENT(IN)                       :: element_symbol
       TYPE(xtb_atom_type), POINTER                       :: param
-      INTEGER, DIMENSION(5), INTENT(out)                 :: occ
+      INTEGER, DIMENSION(5), INTENT(OUT)                 :: occ
 
 #if defined(__TBLITE)
 
@@ -921,23 +921,26 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: cell
       REAL(KIND=dp)                                      :: hij, shpoly
       REAL(KIND=dp), DIMENSION(2)                        :: condnum
-      REAL(KIND=dp), DIMENSION(3)                        :: native_h0_overlap_force, native_radial_force, raw_rij, rij
+      REAL(KIND=dp), DIMENSION(3)                        :: native_h0_overlap_force, &
+                                                            native_radial_force, raw_rij, rij
       REAL(KIND=dp), DIMENSION(3)                        :: pulay_force
       REAL(KIND=dp), DIMENSION(3, 3)                     :: native_radial_dot, pulay_virial
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
-      INTEGER, DIMENSION(:, :, :), POINTER                :: cell_to_index
+      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: owork
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: native_cn_deriv_sum, local_cn_deriv
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: native_radial_force_sum, local_radial_force
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: native_radial_force_sum, &
+                                                            local_radial_force
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: oint, sint, hint
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: radial_hint
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min
       INTEGER, DIMENSION(:), POINTER                     :: npgfa, npgfb, nsgfa, nsgfb
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
       REAL(KIND=dp), DIMENSION(:), POINTER               :: set_radius_a, set_radius_b
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, zeta, zetb, scon_a, scon_b
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rpgfa, rpgfb, zeta, zetb, scon_a, &
+                                                            scon_b
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: fblock, pblock, sblock, wblock
-      TYPE(block_p_type), DIMENSION(3, 3)                 :: radial_blocks
+      TYPE(block_p_type), DIMENSION(3, 3)                :: radial_blocks
 !$    INTEGER                                            :: hash, hash1, lock_num
 !$    INTEGER(KIND=int_8)                                :: iatom8
 !$    INTEGER(kind=omp_lock_kind), ALLOCATABLE, DIMENSION(:) :: locks
@@ -1497,11 +1500,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tb_update_charges(qs_env, dft_control, tb, calculate_forces, use_rho)
 
-      TYPE(qs_environment_type), POINTER                                 :: qs_env
-      TYPE(dft_control_type), POINTER                                    :: dft_control
-      TYPE(tblite_type), POINTER                                         :: tb
-      LOGICAL, INTENT(IN)                                                :: calculate_forces
-      LOGICAL, INTENT(IN)                                                :: use_rho
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(tblite_type), POINTER                         :: tb
+      LOGICAL, INTENT(IN)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: use_rho
 
 #if defined(__TBLITE)
 
@@ -1960,22 +1963,24 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
 
 #if defined(__TBLITE)
-      INTEGER                                           :: i, im, ispin, ikind, iatom, jatom, irow, icol, img, slot
-      INTEGER                                           :: nimg, nspin, nsgf, natorb, natom_kind, ndip, nquad
-      INTEGER, DIMENSION(3)                             :: cell
-      INTEGER, DIMENSION(25)                            :: nao
-      INTEGER, DIMENSION(:, :, :), POINTER              :: cell_to_index
-      LOGICAL                                           :: found
+      INTEGER                                            :: i, im, ispin, ikind, iatom, jatom, &
+                                                            irow, icol, img, slot
+      INTEGER                                            :: nimg, nspin, nsgf, natorb, natom_kind, &
+                                                            ndip, nquad
+      INTEGER, DIMENSION(3)                              :: cell
+      INTEGER, DIMENSION(25)                             :: nao
+      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
+      LOGICAL                                            :: found
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sblock
       REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: vat
       REAL(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE     :: vsh, vmp
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(dbcsr_iterator_type)                         :: iter
+      TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s, ks_matrix
-      TYPE(kpoint_type), POINTER                        :: kpoints
+      TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), POINTER :: n_list
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(xtb_atom_type), POINTER                      :: xtb_atom
+      TYPE(xtb_atom_type), POINTER                       :: xtb_atom
 !$    INTEGER                                           :: hash, lock_num
 !$    INTEGER(KIND=int_8)                               :: pair_index
 !$    INTEGER(KIND=omp_lock_kind), DIMENSION(:), ALLOCATABLE :: locks
@@ -2129,24 +2134,27 @@ CONTAINS
 #if defined(__TBLITE)
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tb_get_multipole'
 
-      INTEGER                                           :: handle, nimg, maxsgf, img, i, idx, slot, ic, im
-      INTEGER                                           :: ikind, jkind, iatom, jatom, irow, icol, ityp, jtyp
-      INTEGER                                           :: iset, jset, inda, indb, ia, ib, ij, ni, nj
+      INTEGER                                            :: handle, nimg, maxsgf, img, i, idx, &
+                                                            slot, ic, im
+      INTEGER                                            :: ikind, jkind, iatom, jatom, irow, &
+                                                            icol, ityp, jtyp
+      INTEGER                                            :: iset, jset, inda, indb, ia, ib, ij, &
+                                                            ni, nj
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       REAL(KIND=dp)                                      :: r2
-      REAL(KIND=dp), DIMENSION(3)                         :: rij
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE             :: stmp
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE          :: dtmp, qtmp, dtmpj, qtmpj
-      REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE    :: pair_multipole
-      TYPE(block_p_type), DIMENSION(dip_n + quad_n)        :: bra, ket
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER        :: matrix_s
+      REAL(KIND=dp), DIMENSION(3)                        :: rij
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: stmp
+      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: dtmp, qtmp, dtmpj, qtmpj
+      REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE  :: pair_multipole
+      TYPE(block_p_type), DIMENSION(dip_n + quad_n)      :: bra, ket
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
-      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER   :: basis_set_list
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(neighbor_list_set_p_type), DIMENSION(:), POINTER :: sab_orb, sab_kp
-      TYPE(qs_kind_type), DIMENSION(:), POINTER           :: qs_kind_set
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 !$    INTEGER                                           :: hash, lock_num
 !$    INTEGER(KIND=int_8)                                :: pair_index
 !$    INTEGER(KIND=omp_lock_kind), DIMENSION(:), ALLOCATABLE :: locks
@@ -2494,7 +2502,7 @@ CONTAINS
       INTEGER                                            :: ityp
       LOGICAL, INTENT(IN)                                :: replicated
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'tb_grad2force'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'tb_grad2force'
 
       INTEGER                                            :: atoma, handle, iatom, ikind, natom
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
@@ -2603,8 +2611,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hsigma
       REAL(KIND=dp), DIMENSION(dip_n)                    :: idip, jdip, idip_mag, jdip_mag
       REAL(KIND=dp), DIMENSION(quad_n)                   :: iquad, jquad, iquad_mag, jquad_mag
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)            :: t_ov
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)         :: local_grad
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: t_ov
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: local_grad
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: t_dip, t_quad, t_d_ov
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: t_i_dip, t_i_quad, t_j_dip, t_j_quad
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :, :) :: scc_strain_hint
@@ -2614,7 +2622,7 @@ CONTAINS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_dh_scc, matrix_p
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
-      TYPE(gto_basis_set_type), POINTER            :: basis_set_a, basis_set_b
+      TYPE(gto_basis_set_type), POINTER                  :: basis_set_a, basis_set_b
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &

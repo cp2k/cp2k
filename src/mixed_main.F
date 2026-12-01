@@ -32,7 +32,7 @@ MODULE mixed_main
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mixed_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mixed_main'
 
    PUBLIC :: mixed_create_force_env
 
@@ -59,7 +59,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'mixed_create_force_env'
 
-      CHARACTER(len=default_path_length)                 :: c_val, input_file_path, output_file_path
+      CHARACTER(LEN=default_path_length)                 :: c_val, input_file_path, output_file_path
       INTEGER                                            :: group_size_wish, handle, i, lp, &
                                                             n_rep_val, ngroup_wish, output_unit, &
                                                             unit_nr

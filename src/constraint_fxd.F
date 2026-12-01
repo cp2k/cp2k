@@ -49,7 +49,7 @@ MODULE constraint_fxd
              create_local_fixd_list, &
              release_local_fixd_list
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'constraint_fxd'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constraint_fxd'
 
 CONTAINS
 
@@ -65,7 +65,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL           :: w
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fix_atom_control'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fix_atom_control'
 
       INTEGER :: handle, i, ifixd, ii, ikind, iparticle, iparticle_local, my_atm_fixed, natom, &
          ncore, nfixed_atoms, nkind, nparticle, nparticle_local, nshell, shell_index

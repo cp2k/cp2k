@@ -57,7 +57,7 @@ MODULE qs_dispersion_d3
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_d3'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_d3'
 
    PUBLIC :: calculate_dispersion_d3_pairpot, dftd3_c6_param
 

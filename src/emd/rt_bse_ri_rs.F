@@ -58,7 +58,7 @@ MODULE rt_bse_ri_rs
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_ri_rs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_ri_rs'
 
    PUBLIC :: rt_bse_ri_rs_ensure_V_aux, &
              rt_bse_ri_rs_ensure_W0_grid, &
@@ -394,8 +394,8 @@ CONTAINS
                                grid_diag_accum=grid_diag_im_accum)
       CALL cp_fm_to_cfm(msourcei=fm_sigma, mtarget=sigma_AO_cfm)
 
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), sigma_AO_cfm, &
-                                CMPLX(1.0_dp, 0.0_dp, kind=dp), cfm_real_part)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), sigma_AO_cfm, &
+                                CMPLX(1.0_dp, 0.0_dp, KIND=dp), cfm_real_part)
 
       CALL cp_fm_release(fm_rho)
       CALL cp_fm_release(fm_sigma)
@@ -582,8 +582,8 @@ CONTAINS
          CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=cfm_real_part)
          CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_im, fm_v)
          CALL cp_fm_to_cfm(msourcei=fm_v, mtarget=V_H_AO_cfm)
-         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), V_H_AO_cfm, &
-                                   CMPLX(1.0_dp, 0.0_dp, kind=dp), cfm_real_part)
+         CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), V_H_AO_cfm, &
+                                   CMPLX(1.0_dp, 0.0_dp, KIND=dp), cfm_real_part)
          CALL cp_cfm_release(cfm_real_part)
       ELSE
          CALL cp_fm_to_cfm(msourcer=fm_v, mtarget=V_H_AO_cfm)
@@ -630,8 +630,8 @@ CONTAINS
       CALL compute_hartree_ri_rs(rtbse_env, fm_rho, fm_v)
       CALL cp_fm_to_cfm(msourcei=fm_v, mtarget=V_H_AO_cfm)
 
-      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, kind=dp), V_H_AO_cfm, &
-                                CMPLX(1.0_dp, 0.0_dp, kind=dp), cfm_real_part)
+      CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), V_H_AO_cfm, &
+                                CMPLX(1.0_dp, 0.0_dp, KIND=dp), cfm_real_part)
 
       CALL cp_fm_release(fm_rho)
       CALL cp_fm_release(fm_v)

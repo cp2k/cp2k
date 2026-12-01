@@ -72,7 +72,7 @@ MODULE qmmm_image_charge
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_image_charge'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_image_charge'
 
    PUBLIC :: calculate_image_pot, &
              integrate_potential_devga_rspace, &
@@ -807,7 +807,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: hab
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'integrate_s_mme'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_s_mme'
 
       INTEGER                                            :: G_count, handle, ipgf, ipgf_prod, jpgf, &
                                                             npgf_prod, npgfa, npgfb, R_count
@@ -858,7 +858,7 @@ CONTAINS
       TYPE(qs_energy_type), OPTIONAL, POINTER            :: energy
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_potential_metal'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_potential_metal'
 
       INTEGER                                            :: handle
       REAL(KIND=dp)                                      :: en_external, en_vmetal_rhohartree, &
@@ -923,7 +923,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: v_metal
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'add_image_pot_to_hartree_pot'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_image_pot_to_hartree_pot'
 
       INTEGER                                            :: handle, output_unit
       TYPE(cp_logger_type), POINTER                      :: logger

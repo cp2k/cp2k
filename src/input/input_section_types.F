@@ -50,7 +50,7 @@ MODULE input_section_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_section_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_section_types'
 
    PUBLIC :: section_type
    PUBLIC :: section_create, section_release, section_describe, &
@@ -59,8 +59,8 @@ MODULE input_section_types
    PUBLIC :: section_get_subsection_index, section_get_keyword_index
 
    PUBLIC :: section_vals_type
-   PUBLIC :: section_vals_create, section_vals_retain, section_vals_release, &
-             section_vals_get, section_vals_get_subs_vals, section_vals_val_get, section_vals_list_get, &
+   PUBLIC :: section_vals_create, section_vals_retain, section_vals_release, section_vals_get, &
+             section_vals_get_subs_vals, section_vals_val_get, section_vals_list_get, &
              section_vals_write, section_vals_add_values, section_vals_get_subs_vals2, &
              section_vals_val_set, section_vals_val_unset, section_vals_get_subs_vals3, &
              section_vals_set_subs_vals, section_vals_duplicate, section_vals_remove_values
@@ -102,8 +102,8 @@ MODULE input_section_types
    TYPE section_type
       LOGICAL :: frozen = .FALSE., repeats = .FALSE.
       INTEGER :: ref_count = 0, n_keywords = 0, n_subsections = 0
-      CHARACTER(len=default_string_length)        :: name = ""
-      CHARACTER(len=default_string_length)        :: location = ""
+      CHARACTER(LEN=default_string_length)        :: name = ""
+      CHARACTER(LEN=default_string_length)        :: location = ""
       CHARACTER, DIMENSION(:), POINTER            :: description => Null()
       CHARACTER(LEN=:), ALLOCATABLE               :: deprecation_notice
       INTEGER, POINTER, DIMENSION(:)              :: citations => NULL()
@@ -157,11 +157,11 @@ CONTAINS
                              n_subsections, repeats, citations, deprecation_notice)
 
       TYPE(section_type), POINTER                        :: section
-      CHARACTER(len=*), INTENT(in)                       :: location, name, description
-      INTEGER, INTENT(in), OPTIONAL                      :: n_keywords, n_subsections
-      LOGICAL, INTENT(in), OPTIONAL                      :: repeats
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, name, description
+      INTEGER, INTENT(IN), OPTIONAL                      :: n_keywords, n_subsections
+      LOGICAL, INTENT(IN), OPTIONAL                      :: repeats
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: citations
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: deprecation_notice
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: deprecation_notice
 
       INTEGER                                            :: i, my_n_keywords, my_n_subsections, n
 
@@ -310,9 +310,9 @@ CONTAINS
    RECURSIVE SUBROUTINE section_describe(section, unit_nr, level, hide_root, recurse)
 
       TYPE(section_type), INTENT(IN), POINTER            :: section
-      INTEGER, INTENT(in)                                :: unit_nr, level
-      LOGICAL, INTENT(in), OPTIONAL                      :: hide_root
-      INTEGER, INTENT(in), OPTIONAL                      :: recurse
+      INTEGER, INTENT(IN)                                :: unit_nr, level
+      LOGICAL, INTENT(IN), OPTIONAL                      :: hide_root
+      INTEGER, INTENT(IN), OPTIONAL                      :: recurse
 
       CHARACTER(LEN=default_path_length)                 :: message
       INTEGER                                            :: ikeyword, isub, my_recurse
@@ -382,10 +382,10 @@ CONTAINS
    FUNCTION section_get_subsection_index(section, subsection_name) RESULT(res)
 
       TYPE(section_type), INTENT(IN)                     :: section
-      CHARACTER(len=*), INTENT(IN)                       :: subsection_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: subsection_name
       INTEGER                                            :: res
 
-      CHARACTER(len=default_string_length)               :: upc_name
+      CHARACTER(LEN=default_string_length)               :: upc_name
       INTEGER                                            :: isub
 
       CPASSERT(section%ref_count > 0)
@@ -412,7 +412,7 @@ CONTAINS
    FUNCTION section_get_subsection(section, subsection_name) RESULT(res)
 
       TYPE(section_type), INTENT(IN)                     :: section
-      CHARACTER(len=*), INTENT(IN)                       :: subsection_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: subsection_name
       TYPE(section_type), POINTER                        :: res
 
       INTEGER                                            :: isub
@@ -438,11 +438,11 @@ CONTAINS
    FUNCTION section_get_keyword_index(section, keyword_name) RESULT(res)
 
       TYPE(section_type), INTENT(IN)                     :: section
-      CHARACTER(len=*), INTENT(IN)                       :: keyword_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
       INTEGER                                            :: res
 
+      CHARACTER(LEN=default_string_length)               :: upc_name
       INTEGER                                            :: ik, in
-      CHARACTER(len=default_string_length)               :: upc_name
 
       CPASSERT(section%ref_count > 0)
       CPASSERT(ASSOCIATED(section%keywords))
@@ -480,7 +480,7 @@ CONTAINS
    RECURSIVE FUNCTION section_get_keyword(section, keyword_name) RESULT(res)
 
       TYPE(section_type), INTENT(IN)                     :: section
-      CHARACTER(len=*), INTENT(IN)                       :: keyword_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
       TYPE(keyword_type), POINTER                        :: res
 
       INTEGER                                            :: ik, my_index
@@ -707,9 +707,9 @@ CONTAINS
                                n_subs_vals_rep, section, explicit)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      INTEGER, INTENT(out), OPTIONAL                     :: ref_count, n_repetition, n_subs_vals_rep
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ref_count, n_repetition, n_subs_vals_rep
       TYPE(section_type), OPTIONAL, POINTER              :: section
-      LOGICAL, INTENT(out), OPTIONAL                     :: explicit
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: explicit
 
       CPASSERT(section_vals%ref_count > 0)
       IF (PRESENT(ref_count)) ref_count = section_vals%ref_count
@@ -734,7 +734,7 @@ CONTAINS
                                                  i_rep_section, can_return_null) RESULT(res)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      CHARACTER(len=*), INTENT(IN)                       :: subsection_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: subsection_name
       INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: can_return_null
       TYPE(section_vals_type), POINTER                   :: res
@@ -790,8 +790,8 @@ CONTAINS
    FUNCTION section_vals_get_subs_vals2(section_vals, i_section, i_rep_section) RESULT(res)
 
       TYPE(section_vals_type), POINTER                   :: section_vals
-      INTEGER, INTENT(in)                                :: i_section
-      INTEGER, INTENT(in), OPTIONAL                      :: i_rep_section
+      INTEGER, INTENT(IN)                                :: i_section
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section
       TYPE(section_vals_type), POINTER                   :: res
 
       INTEGER                                            :: i, irep, isect_att
@@ -829,7 +829,7 @@ CONTAINS
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
       CHARACTER(LEN=*), INTENT(IN)                       :: subsection_name
-      INTEGER, INTENT(in), OPTIONAL                      :: i_rep_section
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section
       TYPE(section_vals_type), POINTER                   :: res
 
       INTEGER                                            :: i_section, irep
@@ -936,7 +936,7 @@ CONTAINS
    FUNCTION section_get_cval(section_vals, keyword_name) RESULT(res)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
       CHARACTER(LEN=default_string_length)               :: res
 
       CALL section_vals_val_get(section_vals, keyword_name, c_val=res)
@@ -952,8 +952,8 @@ CONTAINS
    FUNCTION section_get_rval(section_vals, keyword_name) RESULT(res)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
-      REAL(kind=dp)                                      :: res
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
+      REAL(KIND=dp)                                      :: res
 
       CALL section_vals_val_get(section_vals, keyword_name, r_val=res)
 
@@ -968,8 +968,8 @@ CONTAINS
    FUNCTION section_get_rvals(section_vals, keyword_name) RESULT(res)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
-      REAL(kind=dp), DIMENSION(:), POINTER               :: res
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: res
 
       CALL section_vals_val_get(section_vals, keyword_name, r_vals=res)
 
@@ -984,7 +984,7 @@ CONTAINS
    FUNCTION section_get_ival(section_vals, keyword_name) RESULT(res)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
       INTEGER                                            :: res
 
       CALL section_vals_val_get(section_vals, keyword_name, i_val=res)
@@ -1000,7 +1000,7 @@ CONTAINS
    FUNCTION section_get_ivals(section_vals, keyword_name) RESULT(res)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
       INTEGER, DIMENSION(:), POINTER                     :: res
 
       CALL section_vals_val_get(section_vals, keyword_name, i_vals=res)
@@ -1016,7 +1016,7 @@ CONTAINS
    FUNCTION section_get_lval(section_vals, keyword_name) RESULT(res)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
       LOGICAL                                            :: res
 
       CALL section_vals_val_get(section_vals, keyword_name, l_val=res)
@@ -1051,20 +1051,20 @@ CONTAINS
                                    c_vals, explicit)
 
       TYPE(section_vals_type), INTENT(IN), TARGET        :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
-      INTEGER, INTENT(in), OPTIONAL                      :: i_rep_section, i_rep_val
-      INTEGER, INTENT(out), OPTIONAL                     :: n_rep_val
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section, i_rep_val
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_rep_val
       TYPE(val_type), OPTIONAL, POINTER                  :: val
-      LOGICAL, INTENT(out), OPTIONAL                     :: l_val
-      INTEGER, INTENT(out), OPTIONAL                     :: i_val
-      REAL(KIND=DP), INTENT(out), OPTIONAL               :: r_val
-      CHARACTER(LEN=*), INTENT(out), OPTIONAL            :: c_val
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: l_val
+      INTEGER, INTENT(OUT), OPTIONAL                     :: i_val
+      REAL(KIND=DP), INTENT(OUT), OPTIONAL               :: r_val
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: c_val
       LOGICAL, DIMENSION(:), OPTIONAL, POINTER           :: l_vals
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: i_vals
       REAL(KIND=DP), DIMENSION(:), OPTIONAL, POINTER     :: r_vals
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), OPTIONAL, POINTER                 :: c_vals
-      LOGICAL, INTENT(out), OPTIONAL                     :: explicit
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: explicit
 
       INTEGER                                            :: ik, irk, irs, len_key, my_index, &
                                                             tmp_index
@@ -1163,7 +1163,7 @@ CONTAINS
                                     list)
 
       TYPE(section_vals_type), INTENT(IN), POINTER       :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
       INTEGER, OPTIONAL                                  :: i_rep_section
       TYPE(cp_sll_val_type), POINTER                     :: list
 
@@ -1232,13 +1232,13 @@ CONTAINS
                                    val, l_val, i_val, r_val, c_val, l_vals_ptr, i_vals_ptr, r_vals_ptr, c_vals_ptr)
 
       TYPE(section_vals_type), POINTER                   :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
-      INTEGER, INTENT(in), OPTIONAL                      :: i_rep_section, i_rep_val
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section, i_rep_val
       TYPE(val_type), OPTIONAL, POINTER                  :: val
-      LOGICAL, INTENT(in), OPTIONAL                      :: l_val
-      INTEGER, INTENT(in), OPTIONAL                      :: i_val
-      REAL(KIND=DP), INTENT(in), OPTIONAL                :: r_val
-      CHARACTER(LEN=*), INTENT(in), OPTIONAL             :: c_val
+      LOGICAL, INTENT(IN), OPTIONAL                      :: l_val
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_val
+      REAL(KIND=DP), INTENT(IN), OPTIONAL                :: r_val
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: c_val
       LOGICAL, DIMENSION(:), OPTIONAL, POINTER           :: l_vals_ptr
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: i_vals_ptr
       REAL(KIND=DP), DIMENSION(:), OPTIONAL, POINTER     :: r_vals_ptr
@@ -1368,8 +1368,8 @@ CONTAINS
    SUBROUTINE section_vals_val_unset(section_vals, keyword_name, i_rep_section, i_rep_val)
 
       TYPE(section_vals_type), POINTER                   :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: keyword_name
-      INTEGER, INTENT(in), OPTIONAL                      :: i_rep_section, i_rep_val
+      CHARACTER(LEN=*), INTENT(IN)                       :: keyword_name
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section, i_rep_val
 
       INTEGER                                            :: ik, irk, irs, len_key, my_index, &
                                                             tmp_index
@@ -1442,8 +1442,8 @@ CONTAINS
    RECURSIVE SUBROUTINE section_vals_write(section_vals, unit_nr, hide_root, hide_defaults)
 
       TYPE(section_vals_type), INTENT(IN)                :: section_vals
-      INTEGER, INTENT(in)                                :: unit_nr
-      LOGICAL, INTENT(in), OPTIONAL                      :: hide_root, hide_defaults
+      INTEGER, INTENT(IN)                                :: unit_nr
+      LOGICAL, INTENT(IN), OPTIONAL                      :: hide_root, hide_defaults
 
       INTEGER, PARAMETER                                 :: incr = 2
 
@@ -1721,9 +1721,9 @@ CONTAINS
    SUBROUTINE section_vals_set_subs_vals(section_vals, subsection_name, &
                                          new_section_vals, i_rep_section)
       TYPE(section_vals_type), POINTER                   :: section_vals
-      CHARACTER(len=*), INTENT(in)                       :: subsection_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: subsection_name
       TYPE(section_vals_type), POINTER                   :: new_section_vals
-      INTEGER, INTENT(in), OPTIONAL                      :: i_rep_section
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_rep_section
 
       INTEGER                                            :: irep, isection, len_key, my_index, &
                                                             tmp_index

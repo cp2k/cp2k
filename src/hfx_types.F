@@ -116,7 +116,7 @@ MODULE hfx_types
 #define CACHE_SIZE 1024
 #define BITS_MAX_VAL 6
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_types'
    INTEGER, PARAMETER, PUBLIC                 :: max_atom_block = 32
    INTEGER, PARAMETER, PUBLIC                 :: max_images = 27
    REAL(dp), PARAMETER, PUBLIC                :: log_zero = -1000.0_dp
@@ -157,7 +157,7 @@ MODULE hfx_types
       INTEGER                                  :: actual_memory_usage_disk = 0
       INTEGER(int_8)                           :: max_compression_counter_disk = 0_int_8
       LOGICAL                                  :: do_disk_storage = .FALSE.
-      CHARACTER(len=default_path_length)       :: storage_location = ""
+      CHARACTER(LEN=default_path_length)       :: storage_location = ""
       INTEGER(int_8)                           :: ram_counter = 0_int_8
       INTEGER(int_8)                           :: ram_counter_forces = 0_int_8
       INTEGER(int_8)                           :: size_p_screen = 0_int_8
@@ -416,7 +416,7 @@ MODULE hfx_types
       TYPE(section_vals_type), POINTER :: ri_section => NULL(), hfx_section => NULL()
 
       ! types of primary and auxiliary basis
-      CHARACTER(len=default_string_length) :: orb_basis_type = "", ri_basis_type = ""
+      CHARACTER(LEN=default_string_length) :: orb_basis_type = "", ri_basis_type = ""
 
       ! memory reduction factor
       INTEGER :: n_mem_input = 0, n_mem = 0, n_mem_RI = 0, n_mem_flavor_switch = 0
@@ -1125,7 +1125,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: orb_basis_type, ri_basis_type
       TYPE(mp_para_env_type)                             :: para_env
       INTEGER, INTENT(IN)                                :: unit_nr, unit_nr_dbcsr, nelectron_total
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: t_c_filename
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: t_c_filename
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_ri_init_read_input'
 

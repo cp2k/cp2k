@@ -211,7 +211,7 @@ CONTAINS
       TYPE(gto_basis_set_p_type), DIMENSION(:), &
          INTENT(IN), POINTER                             :: orb_basis_set_list
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'organise_printout_for_rose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'organise_printout_for_rose'
 
       INTEGER                                            :: after, colskip, handle, iatom, ii, &
                                                             ikind, iounit, jj, ncol, nfrags, nrow, &
@@ -333,7 +333,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: moments
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'print_fragment_association'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'print_fragment_association'
 
       INTEGER                                            :: handle, iatom, is, ispin, jcenter, &
                                                             natom, ncenters, nspin

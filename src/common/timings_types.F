@@ -31,7 +31,7 @@ MODULE timings_types
       TYPE(callgraph_type)                             :: callgraph = callgraph_type()
       INTEGER                                          :: trace_max = -1
       INTEGER                                          :: trace_unit = -1
-      CHARACTER(len=13)                                :: trace_str = ""
+      CHARACTER(LEN=13)                                :: trace_str = ""
       LOGICAL                                          :: trace_all = .FALSE.
    END TYPE timer_env_type
 

@@ -43,7 +43,7 @@ MODULE optimize_basis_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optimize_basis_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optimize_basis_utils'
 
    PUBLIC :: optimize_basis_init_read_input, get_set_and_basis_id, &
              update_derived_basis_sets, write_basis
@@ -1188,7 +1188,7 @@ CONTAINS
       TYPE(cp_parser_type), INTENT(INOUT)                :: parser
       TYPE(subset_type)                                  :: subset
 
-      CHARACTER(len=20*default_string_length)            :: line_att
+      CHARACTER(LEN=20*default_string_length)            :: line_att
       INTEGER                                            :: icon1, icon2, il, ipgf, ishell, istart
       REAL(KIND=dp)                                      :: gs_scale
       REAL(KIND=dp), POINTER                             :: r_val

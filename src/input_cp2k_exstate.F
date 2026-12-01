@@ -28,7 +28,7 @@ MODULE input_cp2k_exstate
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_exstate'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_exstate'
 
    PUBLIC :: create_exstate_section
 

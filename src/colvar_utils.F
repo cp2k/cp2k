@@ -54,7 +54,7 @@ MODULE colvar_utils
              get_clv_force, &
              post_process_colvar
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'colvar_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'colvar_utils'
 
 CONTAINS
 
@@ -568,7 +568,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: particles
 
-      CHARACTER(len=3)                                   :: name_kind
+      CHARACTER(LEN=3)                                   :: name_kind
       INTEGER                                            :: i, ii, j, natoms, nkinds, nr_frame, stat
       REAL(KIND=dp)                                      :: mtot
 

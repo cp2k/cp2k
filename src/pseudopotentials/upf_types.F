@@ -236,8 +236,8 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       PURE FUNCTION compatible_waves(waves) RESULT(compatible)
-         CLASS(upf_partial_waves_type), INTENT(IN) :: waves
-         LOGICAL :: compatible
+         CLASS(upf_partial_waves_type), INTENT(IN)          :: waves
+         LOGICAL                                            :: compatible
 
          compatible = .FALSE.
          IF (.NOT. ALLOCATED(waves%ae_wfc) .OR. .NOT. ALLOCATED(waves%ps_wfc)) RETURN

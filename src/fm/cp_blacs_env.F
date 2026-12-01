@@ -28,7 +28,7 @@ MODULE cp_blacs_env
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_blacs_env'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_blacs_env'
 
    ! Blacs type of distribution
    INTEGER, PARAMETER, PUBLIC               :: BLACS_GRID_SQUARE = 1, &
@@ -101,9 +101,9 @@ CONTAINS
                              my_process_number, number_of_process_rows, &
                              number_of_process_columns, number_of_processes, &
                              para_env, blacs2mpi, mpi2blacs)
-      CLASS(cp_blacs_env_type), INTENT(IN)                :: blacs_env
+      CLASS(cp_blacs_env_type), INTENT(IN)               :: blacs_env
       INTEGER, INTENT(OUT), OPTIONAL :: my_process_row, my_process_column, my_process_number, &
-                                        number_of_process_rows, number_of_process_columns, number_of_processes
+         number_of_process_rows, number_of_process_columns, number_of_processes
       TYPE(mp_para_env_type), OPTIONAL, POINTER          :: para_env
       INTEGER, DIMENSION(:, :), OPTIONAL, POINTER        :: blacs2mpi, mpi2blacs
 
@@ -156,14 +156,14 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_env_create_low(blacs_env, para_env, blacs_grid_layout, blacs_repeatable, row_major, grid_2d)
-      CLASS(cp_blacs_env_type), INTENT(OUT)    :: blacs_env
-      TYPE(mp_para_env_type), TARGET, INTENT(INOUT) :: para_env
-      INTEGER, INTENT(IN), OPTIONAL            :: blacs_grid_layout
-      LOGICAL, INTENT(IN), OPTIONAL            :: blacs_repeatable, row_major
+      CLASS(cp_blacs_env_type), INTENT(OUT)              :: blacs_env
+      TYPE(mp_para_env_type), TARGET, INTENT(INOUT)      :: para_env
+      INTEGER, INTENT(IN), OPTIONAL                      :: blacs_grid_layout
+      LOGICAL, INTENT(IN), OPTIONAL                      :: blacs_repeatable, row_major
       INTEGER, DIMENSION(:), INTENT(IN), &
          OPTIONAL                               :: grid_2d
 
-      INTEGER                                  :: ipcol, iprow
+      INTEGER                                            :: ipcol, iprow
 #if defined(__parallel)
       INTEGER                                  :: gcd_max, ipe, jpe, &
                                                   my_blacs_grid_layout, &
@@ -304,7 +304,7 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_env_release_low(blacs_env)
-      CLASS(cp_blacs_env_type), INTENT(INOUT)                   :: blacs_env
+      CLASS(cp_blacs_env_type), INTENT(INOUT)            :: blacs_env
 
 #if defined(__CUSOLVERMP)
       CALL cp_fm_cusolver_context_destroy(blacs_env%cusolver_context)
@@ -327,8 +327,8 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
    SUBROUTINE cp_blacs_env_write(blacs_env, unit_nr)
-      CLASS(cp_blacs_env_type), INTENT(IN)                :: blacs_env
-      INTEGER, INTENT(in)                                :: unit_nr
+      CLASS(cp_blacs_env_type), INTENT(IN)               :: blacs_env
+      INTEGER, INTENT(IN)                                :: unit_nr
 
       WRITE (unit=unit_nr, fmt="('  group=',i10,', ref_count=',i10,',')") &
          blacs_env%get_handle(), blacs_env%ref_count

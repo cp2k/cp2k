@@ -18,7 +18,7 @@ MODULE lazy
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lazy'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lazy'
 
 ! *** Public data types ***
 
@@ -39,7 +39,7 @@ CONTAINS
 !> \author fschiff
 ! **************************************************************************************************
    PURE SUBROUTINE lazy_arrays(itype, m, ch, cg, cgt, cht)
-      INTEGER, INTENT(in)                                :: itype, m
+      INTEGER, INTENT(IN)                                :: itype, m
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ch, cg, cgt, cht
 
       INTEGER                                            :: i

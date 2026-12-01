@@ -35,7 +35,7 @@ MODULE rt_hfx_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_hfx_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_hfx_utils'
 
    PUBLIC :: rtp_hfx_rebuild
 
@@ -92,7 +92,7 @@ CONTAINS
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_orb
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
-      INTEGER, INTENT(in)                                :: nspins
+      INTEGER, INTENT(IN)                                :: nspins
 
       INTEGER                                            :: i
 

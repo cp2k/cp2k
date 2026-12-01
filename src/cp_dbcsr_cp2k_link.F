@@ -57,7 +57,7 @@ MODULE cp_dbcsr_cp2k_link
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_cp2k_link'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_cp2k_link'
 
    PUBLIC :: create_dbcsr_section
    PUBLIC :: cp_dbcsr_config
@@ -73,7 +73,7 @@ MODULE cp_dbcsr_cp2k_link
    INTEGER, PARAMETER :: mm_driver_smm = 3
    INTEGER, PARAMETER :: mm_driver_xsmm = 4
 
-   CHARACTER(len=*), PARAMETER :: mm_name_auto = "AUTO", &
+   CHARACTER(LEN=*), PARAMETER :: mm_name_auto = "AUTO", &
                                   mm_name_blas = "BLAS", &
                                   mm_name_matmul = "MATMUL", &
                                   mm_name_smm = "SMM", &
@@ -330,11 +330,11 @@ CONTAINS
    SUBROUTINE cp_dbcsr_config(root_section)
       TYPE(section_vals_type), POINTER                   :: root_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_dbcsr_config'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_dbcsr_config'
 
       INTEGER                                            :: handle, ival
       LOGICAL                                            :: lval
-      REAL(kind=real_8)                                  :: rval
+      REAL(KIND=real_8)                                  :: rval
       TYPE(section_vals_type), POINTER                   :: dbcsr_section
 
       CALL timeset(routineN, handle)
@@ -560,7 +560,7 @@ CONTAINS
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(dbcsr_type), INTENT(INOUT)                    :: csr_sparsity
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_dbcsr_to_csr_screening'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_dbcsr_to_csr_screening'
 
       INTEGER :: atom_a, atom_b, handle, iatom, icol, ikind, ipgf, irow, iset, isgf, ishell, &
          jatom, jkind, jpgf, jset, jsgf, jshell, nkind, nset_a, nset_b

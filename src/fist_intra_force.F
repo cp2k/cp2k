@@ -39,7 +39,7 @@ MODULE fist_intra_force
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_intra_force'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_intra_force'
    PUBLIC :: force_intra_control
 
 CONTAINS
@@ -102,7 +102,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: use_virial
       TYPE(atprop_type), POINTER                         :: atprop_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_intra_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_intra_control'
 
       INTEGER :: first_atom, handle, i, ibend, ibond, ikind, imol, imul, index_a, index_b, &
          index_c, index_d, iopbend, ishell, itorsion, nbends, nbonds, nimptors, nkind, &

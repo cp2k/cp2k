@@ -73,7 +73,7 @@ MODULE dbt_methods
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_methods'
 
    PUBLIC :: &
       dbt_contract, &
@@ -149,8 +149,8 @@ CONTAINS
 
       INTEGER                                            :: i, j, k
       INTEGER(KIND=int_8)                                :: ncalls, nzcopied
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: order
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: copied
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: order
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: copied
 
       ncalls = 0
       nzcopied = 0
@@ -195,9 +195,10 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: name_1, name_2, name_3
       INTEGER                                            :: idx
 
-      CHARACTER(LEN=3*default_string_length + 6)         :: names
+      CHARACTER(LEN=3*default_string_length+6)           :: names
       INTEGER                                            :: i
-      TYPE(contract_stats_type), DIMENSION(:), ALLOCATABLE :: grown
+      TYPE(contract_stats_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: grown
 
       names = TRIM(name_1)//" x "//TRIM(name_2)//" = "//TRIM(name_3)
       idx = 0
@@ -236,14 +237,16 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_copy(tensor_in, tensor_out, order, summation, bounds, move_data, unit_nr)
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_in, tensor_out
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_in, tensor_out
       INTEGER, DIMENSION(ndims_tensor(tensor_in)), &
-         INTENT(IN), OPTIONAL                        :: order
-      LOGICAL, INTENT(IN), OPTIONAL                  :: summation, move_data
+         INTENT(IN), OPTIONAL                            :: order
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation
       INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), &
-         INTENT(IN), OPTIONAL                        :: bounds
-      INTEGER, INTENT(IN), OPTIONAL                  :: unit_nr
-      INTEGER :: handle
+         INTENT(IN), OPTIONAL                            :: bounds
+      LOGICAL, INTENT(IN), OPTIONAL                      :: move_data
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+
+      INTEGER                                            :: handle
 
       CALL timeset("dbt_total", handle)
 
@@ -260,25 +263,24 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_copy_expert(tensor_in, tensor_out, order, summation, bounds, move_data, unit_nr)
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_in, tensor_out
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_in, tensor_out
       INTEGER, DIMENSION(ndims_tensor(tensor_in)), &
-         INTENT(IN), OPTIONAL                        :: order
-      LOGICAL, INTENT(IN), OPTIONAL                  :: summation, move_data
+         INTENT(IN), OPTIONAL                            :: order
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation
       INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), &
-         INTENT(IN), OPTIONAL                        :: bounds
-      INTEGER, INTENT(IN), OPTIONAL                  :: unit_nr
+         INTENT(IN), OPTIONAL                            :: bounds
+      LOGICAL, INTENT(IN), OPTIONAL                      :: move_data
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
 
-      TYPE(dbt_type), POINTER                    :: in_tmp_1, in_tmp_2, &
-                                                    in_tmp_3, out_tmp_1
-      INTEGER                                        :: handle, unit_nr_prv
-      INTEGER, DIMENSION(:), ALLOCATABLE             :: map1_in_1, map1_in_2, map2_in_1, map2_in_2
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_copy_expert'
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_copy'
-      LOGICAL                                        :: dist_compatible_tas, dist_compatible_tensor, &
-                                                        summation_prv, new_in_1, new_in_2, &
-                                                        new_in_3, new_out_1, block_compatible, &
-                                                        move_prv, crop_reshape
-      TYPE(array_list)                               :: blk_sizes_in
+      INTEGER                                            :: handle, unit_nr_prv
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: map1_in_1, map1_in_2, map2_in_1, &
+                                                            map2_in_2
+      LOGICAL :: block_compatible, crop_reshape, dist_compatible_tas, dist_compatible_tensor, &
+         move_prv, new_in_1, new_in_2, new_in_3, new_out_1, summation_prv
+      TYPE(array_list)                                   :: blk_sizes_in
+      TYPE(dbt_type), POINTER                            :: in_tmp_1, in_tmp_2, in_tmp_3, out_tmp_1
 
       CALL timeset(routineN, handle)
 
@@ -409,10 +411,11 @@ CONTAINS
       TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in, tensor_out
       LOGICAL                                            :: copy_reshapes
 
-      INTEGER, DIMENSION(ndims_matrix_row(tensor_in))    :: map1_in_1
-      INTEGER, DIMENSION(ndims_matrix_column(tensor_in)) :: map1_in_2
       INTEGER, DIMENSION(ndims_matrix_row(tensor_out))   :: map2_in_1
-      INTEGER, DIMENSION(ndims_matrix_column(tensor_out)) :: map2_in_2
+      INTEGER, DIMENSION(ndims_matrix_row(tensor_in))    :: map1_in_1
+      INTEGER, &
+         DIMENSION(ndims_matrix_column(tensor_out))      :: map2_in_2
+      INTEGER, DIMENSION(ndims_matrix_column(tensor_in)) :: map1_in_2
 
       copy_reshapes = check_equal(tensor_in%blk_sizes, tensor_out%blk_sizes)
       IF (copy_reshapes) THEN
@@ -430,16 +433,16 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_copy_nocomm(tensor_in, tensor_out, summation)
-      TYPE(dbt_type), INTENT(INOUT) :: tensor_in
-      TYPE(dbt_type), INTENT(INOUT) :: tensor_out
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in, tensor_out
       LOGICAL, INTENT(IN), OPTIONAL                      :: summation
-      TYPE(dbt_iterator_type) :: iter
-      INTEGER, DIMENSION(ndims_tensor(tensor_in))  :: ind_nd
-      TYPE(block_nd) :: blk_data
-      LOGICAL :: found
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_copy_nocomm'
-      INTEGER :: handle
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_copy_nocomm'
+
+      INTEGER                                            :: handle
+      LOGICAL                                            :: found
+      TYPE(block_nd)                                     :: blk_data
+      TYPE(dbt_iterator_type)                            :: iter
+      INTEGER, DIMENSION(ndims_tensor(tensor_in))        :: ind_nd
 
       CALL timeset(routineN, handle)
       CPASSERT(tensor_out%valid)
@@ -474,18 +477,18 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_copy_matrix_to_tensor(matrix_in, tensor_out, summation)
-      TYPE(dbcsr_type), TARGET, INTENT(IN)               :: matrix_in
-      TYPE(dbt_type), INTENT(INOUT)             :: tensor_out
+      TYPE(dbcsr_type), INTENT(IN), TARGET               :: matrix_in
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_out
       LOGICAL, INTENT(IN), OPTIONAL                      :: summation
-      TYPE(dbcsr_type), POINTER                          :: matrix_in_desym
 
-      INTEGER, DIMENSION(2)                              :: ind_2d
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)    :: block_arr
-      REAL(KIND=dp), DIMENSION(:, :), POINTER        :: block
-      TYPE(dbcsr_iterator_type)                          :: iter
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_copy_matrix_to_tensor'
 
       INTEGER                                            :: handle
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_copy_matrix_to_tensor'
+      INTEGER, DIMENSION(2)                              :: ind_2d
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block_arr
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(dbcsr_type), POINTER                          :: matrix_in_desym
 
       CALL timeset(routineN, handle)
       CPASSERT(tensor_out%valid)
@@ -534,15 +537,17 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_copy_tensor_to_matrix(tensor_in, matrix_out, summation)
-      TYPE(dbt_type), INTENT(INOUT)      :: tensor_in
-      TYPE(dbcsr_type), INTENT(INOUT)             :: matrix_out
-      LOGICAL, INTENT(IN), OPTIONAL          :: summation
-      TYPE(dbt_iterator_type)            :: iter
-      INTEGER                                :: handle
-      INTEGER, DIMENSION(2)                  :: ind_2d
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE :: block
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_out
+      LOGICAL, INTENT(IN), OPTIONAL                      :: summation
+
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_copy_tensor_to_matrix'
-      LOGICAL :: found
+
+      INTEGER                                            :: handle
+      INTEGER, DIMENSION(2)                              :: ind_2d
+      LOGICAL                                            :: found
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block
+      TYPE(dbt_iterator_type)                            :: iter
 
       CALL timeset(routineN, handle)
 
@@ -647,38 +652,28 @@ CONTAINS
                            bounds_1, bounds_2, bounds_3, &
                            optimize_dist, pgrid_opt_1, pgrid_opt_2, pgrid_opt_3, &
                            filter_eps, flop, move_data, retain_sparsity, unit_nr, log_verbose)
-      REAL(dp), INTENT(IN)            :: alpha
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_1
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_2
-      REAL(dp), INTENT(IN)            :: beta
-      INTEGER, DIMENSION(:), INTENT(IN)              :: contract_1
-      INTEGER, DIMENSION(:), INTENT(IN)              :: contract_2
-      INTEGER, DIMENSION(:), INTENT(IN)              :: map_1
-      INTEGER, DIMENSION(:), INTENT(IN)              :: map_2
-      INTEGER, DIMENSION(:), INTENT(IN)              :: notcontract_1
-      INTEGER, DIMENSION(:), INTENT(IN)              :: notcontract_2
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_3
+      REAL(dp), INTENT(IN)                               :: alpha
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_1, tensor_2
+      REAL(dp), INTENT(IN)                               :: beta
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_3
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: contract_1, notcontract_1, contract_2, &
+                                                            notcontract_2, map_1, map_2
       INTEGER, DIMENSION(2, SIZE(contract_1)), &
-         INTENT(IN), OPTIONAL                        :: bounds_1
+         INTENT(IN), OPTIONAL                            :: bounds_1
       INTEGER, DIMENSION(2, SIZE(notcontract_1)), &
-         INTENT(IN), OPTIONAL                        :: bounds_2
+         INTENT(IN), OPTIONAL                            :: bounds_2
       INTEGER, DIMENSION(2, SIZE(notcontract_2)), &
-         INTENT(IN), OPTIONAL                        :: bounds_3
-      LOGICAL, INTENT(IN), OPTIONAL                  :: optimize_dist
-      TYPE(dbt_pgrid_type), INTENT(OUT), &
-         POINTER, OPTIONAL                           :: pgrid_opt_1
-      TYPE(dbt_pgrid_type), INTENT(OUT), &
-         POINTER, OPTIONAL                           :: pgrid_opt_2
-      TYPE(dbt_pgrid_type), INTENT(OUT), &
-         POINTER, OPTIONAL                           :: pgrid_opt_3
-      REAL(KIND=dp), INTENT(IN), OPTIONAL        :: filter_eps
-      INTEGER(KIND=int_8), INTENT(OUT), OPTIONAL     :: flop
-      LOGICAL, INTENT(IN), OPTIONAL                  :: move_data
-      LOGICAL, INTENT(IN), OPTIONAL                  :: retain_sparsity
-      INTEGER, OPTIONAL, INTENT(IN)                  :: unit_nr
-      LOGICAL, INTENT(IN), OPTIONAL                  :: log_verbose
+         INTENT(IN), OPTIONAL                            :: bounds_3
+      LOGICAL, INTENT(IN), OPTIONAL                      :: optimize_dist
+      TYPE(dbt_pgrid_type), INTENT(OUT), OPTIONAL, &
+         POINTER                                         :: pgrid_opt_1, pgrid_opt_2, pgrid_opt_3
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: filter_eps
+      INTEGER(KIND=int_8), INTENT(OUT), OPTIONAL         :: flop
+      LOGICAL, INTENT(IN), OPTIONAL                      :: move_data, retain_sparsity
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+      LOGICAL, INTENT(IN), OPTIONAL                      :: log_verbose
 
-      INTEGER                     :: handle
+      INTEGER                                            :: handle
 
       CALL timeset("dbt_total", handle)
       CALL dbt_contract_expert(alpha, tensor_1, tensor_2, beta, tensor_3, &
@@ -715,77 +710,67 @@ CONTAINS
                                   optimize_dist, pgrid_opt_1, pgrid_opt_2, pgrid_opt_3, &
                                   filter_eps, flop, move_data, retain_sparsity, &
                                   nblks_local, unit_nr, log_verbose)
-      REAL(dp), INTENT(IN)            :: alpha
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_1
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_2
-      REAL(dp), INTENT(IN)            :: beta
-      INTEGER, DIMENSION(:), INTENT(IN)              :: contract_1
-      INTEGER, DIMENSION(:), INTENT(IN)              :: contract_2
-      INTEGER, DIMENSION(:), INTENT(IN)              :: map_1
-      INTEGER, DIMENSION(:), INTENT(IN)              :: map_2
-      INTEGER, DIMENSION(:), INTENT(IN)              :: notcontract_1
-      INTEGER, DIMENSION(:), INTENT(IN)              :: notcontract_2
-      TYPE(dbt_type), INTENT(INOUT), TARGET      :: tensor_3
+      REAL(dp), INTENT(IN)                               :: alpha
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_1, tensor_2
+      REAL(dp), INTENT(IN)                               :: beta
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_3
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: contract_1, notcontract_1, contract_2, &
+                                                            notcontract_2, map_1, map_2
       INTEGER, DIMENSION(2, SIZE(contract_1)), &
-         INTENT(IN), OPTIONAL                        :: bounds_1
+         INTENT(IN), OPTIONAL                            :: bounds_1
       INTEGER, DIMENSION(2, SIZE(notcontract_1)), &
-         INTENT(IN), OPTIONAL                        :: bounds_2
+         INTENT(IN), OPTIONAL                            :: bounds_2
       INTEGER, DIMENSION(2, SIZE(notcontract_2)), &
-         INTENT(IN), OPTIONAL                        :: bounds_3
-      LOGICAL, INTENT(IN), OPTIONAL                  :: optimize_dist
-      TYPE(dbt_pgrid_type), INTENT(OUT), &
-         POINTER, OPTIONAL                           :: pgrid_opt_1
-      TYPE(dbt_pgrid_type), INTENT(OUT), &
-         POINTER, OPTIONAL                           :: pgrid_opt_2
-      TYPE(dbt_pgrid_type), INTENT(OUT), &
-         POINTER, OPTIONAL                           :: pgrid_opt_3
-      REAL(KIND=dp), INTENT(IN), OPTIONAL        :: filter_eps
-      INTEGER(KIND=int_8), INTENT(OUT), OPTIONAL     :: flop
-      LOGICAL, INTENT(IN), OPTIONAL                  :: move_data
-      LOGICAL, INTENT(IN), OPTIONAL                  :: retain_sparsity
-      INTEGER, INTENT(OUT), OPTIONAL                 :: nblks_local
-      INTEGER, OPTIONAL, INTENT(IN)                  :: unit_nr
-      LOGICAL, INTENT(IN), OPTIONAL                  :: log_verbose
+         INTENT(IN), OPTIONAL                            :: bounds_3
+      LOGICAL, INTENT(IN), OPTIONAL                      :: optimize_dist
+      TYPE(dbt_pgrid_type), INTENT(OUT), OPTIONAL, &
+         POINTER                                         :: pgrid_opt_1, pgrid_opt_2, pgrid_opt_3
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: filter_eps
+      INTEGER(KIND=int_8), INTENT(OUT), OPTIONAL         :: flop
+      LOGICAL, INTENT(IN), OPTIONAL                      :: move_data, retain_sparsity
+      INTEGER, INTENT(OUT), OPTIONAL                     :: nblks_local
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+      LOGICAL, INTENT(IN), OPTIONAL                      :: log_verbose
 
-      TYPE(dbt_type), POINTER                    :: tensor_contr_1, tensor_contr_2, tensor_contr_3
-      TYPE(dbt_type), TARGET                     :: tensor_algn_1, tensor_algn_2, tensor_algn_3
-      TYPE(dbt_type), POINTER                    :: tensor_crop_1, tensor_crop_2
-      TYPE(dbt_type), POINTER                    :: tensor_small, tensor_large
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_contract_expert'
 
-      LOGICAL                                        :: assert_stmt, tensors_remapped
-      INTEGER                                        :: max_mm_dim, max_tensor, &
-                                                        unit_nr_prv, ref_tensor, handle
-      TYPE(mp_cart_type) :: mp_comm_opt
-      INTEGER, DIMENSION(SIZE(contract_1))           :: contract_1_mod
-      INTEGER, DIMENSION(SIZE(notcontract_1))        :: notcontract_1_mod
-      INTEGER, DIMENSION(SIZE(contract_2))           :: contract_2_mod
-      INTEGER, DIMENSION(SIZE(notcontract_2))        :: notcontract_2_mod
-      INTEGER, DIMENSION(SIZE(map_1))                :: map_1_mod
-      INTEGER, DIMENSION(SIZE(map_2))                :: map_2_mod
-      LOGICAL                                        :: trans_1, trans_2, trans_3
-      LOGICAL                                        :: new_1, new_2, new_3, move_data_1, move_data_2
-      INTEGER                                        :: ndims1, ndims2, ndims3
-      INTEGER, DIMENSION(2)                          :: occ_1, occ_2 ! blocks in bounds, sticking out
-      INTEGER, DIMENSION(:), ALLOCATABLE             :: dims1, dims2, dims3
+      CHARACTER(LEN=1), ALLOCATABLE, DIMENSION(:)        :: indchar1, indchar1_mod, indchar2, &
+                                                            indchar2_mod, indchar3, indchar3_mod
+      CHARACTER(LEN=1), DIMENSION(15), SAVE :: &
+         alph = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o']
+      INTEGER                                            :: handle, istat, max_mm_dim, max_tensor, &
+                                                            ndims1, ndims2, ndims3, ref_tensor, &
+                                                            unit_nr_prv
+      INTEGER(KIND=int_8)                                :: flop_prv
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: dims1, dims2, dims3
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: bounds_a1, bounds_a2
+      INTEGER, DIMENSION(2)                              :: occ_1, occ_2, pdims_2d_opt, pdims_sub, &
+                                                            pdims_sub_opt
+      INTEGER, DIMENSION(SIZE(contract_1))               :: contract_1_mod
+      INTEGER, DIMENSION(SIZE(contract_2))               :: contract_2_mod
+      INTEGER, DIMENSION(SIZE(map_1))                    :: map_1_mod
+      INTEGER, DIMENSION(SIZE(map_2))                    :: map_2_mod
+      INTEGER, DIMENSION(SIZE(notcontract_1))            :: notcontract_1_mod
+      INTEGER, DIMENSION(SIZE(notcontract_2))            :: notcontract_2_mod
+      LOGICAL :: assert_stmt, cropped_1, cropped_2, do_batched, do_change_pgrid(2), do_crop_1, &
+         do_crop_2, do_write_3, move_data_1, move_data_2, new_1, new_2, new_3, nodata_3, &
+         pgrid_changed, pgrid_changed_any, tensors_remapped, trans_1, trans_2, trans_3
+      REAL(dp)                                           :: pdim_ratio, pdim_ratio_opt
+      TYPE(dbt_tas_split_info)                           :: split, split_opt, split_opt_avg
+      INTEGER, DIMENSION(ndims_tensor(tensor_2))         :: order_2
+      INTEGER, DIMENSION(ndims_tensor(tensor_1))         :: order_1
+      INTEGER, DIMENSION(2, ndims_tensor(tensor_2))      :: bounds_t2
+      INTEGER, DIMENSION(2, ndims_tensor(tensor_1))      :: bounds_t1
+      TYPE(dbt_type), POINTER                            :: tensor_contr_1, tensor_contr_2, &
+                                                            tensor_contr_3, tensor_crop_1, &
+                                                            tensor_crop_2, tensor_large, &
+                                                            tensor_small
+      TYPE(dbt_type), TARGET                             :: tensor_algn_1, tensor_algn_2, &
+                                                            tensor_algn_3
+      TYPE(mp_cart_type)                                 :: mp_comm_opt
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_contract'
-      CHARACTER(LEN=1), DIMENSION(:), ALLOCATABLE    :: indchar1, indchar2, indchar3, indchar1_mod, &
-                                                        indchar2_mod, indchar3_mod
-      CHARACTER(LEN=1), DIMENSION(15), SAVE :: alph = &
-                                               ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o']
-      INTEGER, DIMENSION(2, ndims_tensor(tensor_1)) :: bounds_t1
-      INTEGER, DIMENSION(2, ndims_tensor(tensor_2)) :: bounds_t2
-      LOGICAL                                        :: do_crop_1, do_crop_2, do_write_3, nodata_3, do_batched, pgrid_changed, &
-                                                        pgrid_changed_any, do_change_pgrid(2)
-      TYPE(dbt_tas_split_info)                     :: split_opt, split, split_opt_avg
-      INTEGER, DIMENSION(2) :: pdims_2d_opt, pdims_sub, pdims_sub_opt
-      REAL(dp) :: pdim_ratio, pdim_ratio_opt
-      INTEGER :: istat
-      INTEGER(KIND=int_8) :: flop_prv
-      INTEGER, DIMENSION(ndims_tensor(tensor_1)) :: order_1
-      INTEGER, DIMENSION(ndims_tensor(tensor_2)) :: order_2
-      INTEGER, DIMENSION(:, :), ALLOCATABLE :: bounds_a1, bounds_a2 ! unallocated means absent
-      LOGICAL :: cropped_1, cropped_2
+! blocks in bounds, sticking out
+! unallocated means absent
 
       NULLIFY (tensor_contr_1, tensor_contr_2, tensor_contr_3, tensor_crop_1, tensor_crop_2, &
                tensor_small)
@@ -889,10 +874,10 @@ CONTAINS
 
       IF (unit_nr_prv /= 0) THEN
          IF (unit_nr_prv > 0) THEN
-            WRITE (unit_nr_prv, '(A)') repeat("-", 80)
+            WRITE (unit_nr_prv, '(A)') REPEAT("-", 80)
             WRITE (unit_nr_prv, '(A,1X,A,1X,A,1X,A,1X,A,1X,A)') "DBT TENSOR CONTRACTION:", &
                TRIM(tensor_crop_1%name), 'x', TRIM(tensor_crop_2%name), '=', TRIM(tensor_3%name)
-            WRITE (unit_nr_prv, '(A)') repeat("-", 80)
+            WRITE (unit_nr_prv, '(A)') REPEAT("-", 80)
          END IF
          CALL dbt_write_tensor_info(tensor_crop_1, unit_nr_prv, full_info=log_verbose)
          CALL dbt_write_tensor_dist(tensor_crop_1, unit_nr_prv)
@@ -1228,9 +1213,9 @@ CONTAINS
       END IF
 
       IF (unit_nr_prv > 0) THEN
-         WRITE (unit_nr_prv, '(A)') repeat("-", 80)
+         WRITE (unit_nr_prv, '(A)') REPEAT("-", 80)
          WRITE (unit_nr_prv, '(A)') "TENSOR CONTRACTION DONE"
-         WRITE (unit_nr_prv, '(A)') repeat("-", 80)
+         WRITE (unit_nr_prv, '(A)') REPEAT("-", 80)
       END IF
 
       IF (ANY(do_change_pgrid)) THEN
@@ -1315,17 +1300,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE align_tensor(tensor_in, contract_in, notcontract_in, &
                            tensor_out, contract_out, notcontract_out, indp_in, indp_out, order)
-      TYPE(dbt_type), INTENT(INOUT)               :: tensor_in
-      INTEGER, DIMENSION(:), INTENT(IN)            :: contract_in, notcontract_in
-      TYPE(dbt_type), INTENT(OUT)              :: tensor_out
-      INTEGER, DIMENSION(SIZE(contract_in)), &
-         INTENT(OUT)                               :: contract_out
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: contract_in, notcontract_in
+      TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
+      INTEGER, DIMENSION(SIZE(contract_in)), INTENT(OUT) :: contract_out
       INTEGER, DIMENSION(SIZE(notcontract_in)), &
-         INTENT(OUT)                               :: notcontract_out
-      CHARACTER(LEN=1), DIMENSION(ndims_tensor(tensor_in)), INTENT(IN) :: indp_in
-      CHARACTER(LEN=1), DIMENSION(ndims_tensor(tensor_in)), INTENT(OUT) :: indp_out
-      INTEGER, DIMENSION(ndims_tensor(tensor_in)), INTENT(OUT), OPTIONAL :: order
-      INTEGER, DIMENSION(ndims_tensor(tensor_in)) :: align
+         INTENT(OUT)                                     :: notcontract_out
+      CHARACTER(LEN=1), &
+         DIMENSION(ndims_tensor(tensor_in)), INTENT(IN)  :: indp_in
+      CHARACTER(LEN=1), &
+         DIMENSION(ndims_tensor(tensor_in)), INTENT(OUT) :: indp_out
+      INTEGER, DIMENSION(ndims_tensor(tensor_in)), &
+         INTENT(OUT), OPTIONAL                           :: order
+
+      INTEGER, DIMENSION(ndims_tensor(tensor_in))        :: align
 
       CALL dbt_align_index(tensor_in, tensor_out, order=align)
       IF (PRESENT(order)) order = align
@@ -1358,32 +1346,32 @@ CONTAINS
                                     ind2_free, ind2_linked, trans1, trans2, new1, new2, ref_tensor, &
                                     nodata1, nodata2, move_data_1, &
                                     move_data_2, optimize_dist, unit_nr, bounds1, bounds2, crop1, crop2)
-      TYPE(dbt_type), TARGET, INTENT(INOUT)   :: tensor1
-      TYPE(dbt_type), TARGET, INTENT(INOUT)   :: tensor2
-      TYPE(dbt_type), POINTER, INTENT(OUT)    :: tensor1_out, tensor2_out
-      INTEGER, DIMENSION(:), INTENT(IN)           :: ind1_free, ind2_free
-      INTEGER, DIMENSION(:), INTENT(IN)           :: ind1_linked, ind2_linked
-      LOGICAL, INTENT(OUT)                        :: trans1, trans2
-      LOGICAL, INTENT(OUT)                        :: new1, new2
-      INTEGER, INTENT(OUT) :: ref_tensor
-      LOGICAL, INTENT(IN), OPTIONAL               :: nodata1, nodata2
-      LOGICAL, INTENT(INOUT), OPTIONAL            :: move_data_1, move_data_2
-      LOGICAL, INTENT(IN), OPTIONAL               :: optimize_dist
-      INTEGER, INTENT(IN), OPTIONAL               :: unit_nr
-      INTEGER, DIMENSION(2, ndims_tensor(tensor1)), INTENT(IN), OPTIONAL :: bounds1
-      INTEGER, DIMENSION(2, ndims_tensor(tensor2)), INTENT(IN), OPTIONAL :: bounds2
-      LOGICAL, INTENT(OUT), OPTIONAL              :: crop1, crop2
-      LOGICAL                                     :: crop1_prv, crop2_prv
-      INTEGER                                     :: compat1, compat1_old, compat2, compat2_old, &
-                                                     unit_nr_prv
-      TYPE(mp_cart_type)                          :: comm_2d
-      TYPE(array_list)                            :: dist_list
-      INTEGER, DIMENSION(:), ALLOCATABLE          :: mp_dims
-      TYPE(dbt_distribution_type)             :: dist_in
-      INTEGER(KIND=int_8)                         :: nblkrows, nblkcols
-      LOGICAL                                     :: optimize_dist_prv
-      INTEGER, DIMENSION(ndims_tensor(tensor1)) :: dims1
-      INTEGER, DIMENSION(ndims_tensor(tensor2)) :: dims2
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor1, tensor2
+      TYPE(dbt_type), INTENT(OUT), POINTER               :: tensor1_out, tensor2_out
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: ind1_free, ind1_linked, ind2_free, &
+                                                            ind2_linked
+      LOGICAL, INTENT(OUT)                               :: trans1, trans2, new1, new2
+      INTEGER, INTENT(OUT)                               :: ref_tensor
+      LOGICAL, INTENT(IN), OPTIONAL                      :: nodata1, nodata2
+      LOGICAL, INTENT(INOUT), OPTIONAL                   :: move_data_1, move_data_2
+      LOGICAL, INTENT(IN), OPTIONAL                      :: optimize_dist
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+      INTEGER, DIMENSION(2, ndims_tensor(tensor1)), &
+         INTENT(IN), OPTIONAL                            :: bounds1
+      INTEGER, DIMENSION(2, ndims_tensor(tensor2)), &
+         INTENT(IN), OPTIONAL                            :: bounds2
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: crop1, crop2
+
+      INTEGER                                            :: compat1, compat1_old, compat2, &
+                                                            compat2_old, unit_nr_prv
+      INTEGER(KIND=int_8)                                :: nblkcols, nblkrows
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: mp_dims
+      LOGICAL                                            :: crop1_prv, crop2_prv, optimize_dist_prv
+      TYPE(array_list)                                   :: dist_list
+      TYPE(dbt_distribution_type)                        :: dist_in
+      INTEGER, DIMENSION(ndims_tensor(tensor2))          :: dims2
+      INTEGER, DIMENSION(ndims_tensor(tensor1))          :: dims1
+      TYPE(mp_cart_type)                                 :: comm_2d
 
       NULLIFY (tensor1_out, tensor2_out)
 
@@ -1392,7 +1380,7 @@ CONTAINS
       CALL blk_dims_tensor(tensor1, dims1)
       CALL blk_dims_tensor(tensor2, dims2)
 
-      IF (PRODUCT(int(dims1, int_8)) >= PRODUCT(int(dims2, int_8))) THEN
+      IF (PRODUCT(INT(dims1, int_8)) >= PRODUCT(INT(dims2, int_8))) THEN
          ref_tensor = 1
       ELSE
          ref_tensor = 2
@@ -1599,19 +1587,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE reshape_mm_small(tensor_in, ind1, ind2, tensor_out, trans, new, nodata, move_data, unit_nr, &
                                bounds, crop)
-      TYPE(dbt_type), TARGET, INTENT(INOUT)   :: tensor_in
-      INTEGER, DIMENSION(:), INTENT(IN)           :: ind1, ind2
-      TYPE(dbt_type), POINTER, INTENT(OUT)    :: tensor_out
-      LOGICAL, INTENT(OUT)                        :: trans
-      LOGICAL, INTENT(OUT)                        :: new
-      LOGICAL, INTENT(IN), OPTIONAL               :: nodata
-      LOGICAL, INTENT(INOUT), OPTIONAL            :: move_data
-      INTEGER, INTENT(IN), OPTIONAL               :: unit_nr
-      INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), INTENT(IN), OPTIONAL :: bounds
-      LOGICAL, INTENT(OUT), OPTIONAL              :: crop
-      LOGICAL                                     :: crop_prv
-      INTEGER                                     :: compat1, compat2, compat1_old, compat2_old, unit_nr_prv
-      LOGICAL                                     :: nodata_prv
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_in
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: ind1, ind2
+      TYPE(dbt_type), INTENT(OUT), POINTER               :: tensor_out
+      LOGICAL, INTENT(OUT)                               :: trans, new
+      LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
+      LOGICAL, INTENT(INOUT), OPTIONAL                   :: move_data
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+      INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), &
+         INTENT(IN), OPTIONAL                            :: bounds
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: crop
+
+      INTEGER                                            :: compat1, compat1_old, compat2, &
+                                                            compat2_old, unit_nr_prv
+      LOGICAL                                            :: crop_prv, nodata_prv
 
       NULLIFY (tensor_out)
       IF (PRESENT(nodata)) THEN
@@ -1637,7 +1626,7 @@ CONTAINS
             WRITE (unit_nr_prv, '(A)') "Not compatible"
          END IF
       END IF
-      IF (compat1 == 0 .or. compat2 == 0) THEN ! index mapping not compatible with contract index
+      IF (compat1 == 0 .OR. compat2 == 0) THEN ! index mapping not compatible with contract index
 
          IF (unit_nr_prv > 0) WRITE (unit_nr_prv, '(T2,A,1X,A)') "Redistribution of", TRIM(tensor_in%name)
 
@@ -1684,11 +1673,12 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE crop_or_point(tensor_in, tensor_out, cropped, bounds, move_data)
-      TYPE(dbt_type), TARGET, INTENT(INOUT)   :: tensor_in
-      TYPE(dbt_type), POINTER, INTENT(OUT)    :: tensor_out
-      LOGICAL, INTENT(OUT)                        :: cropped
-      INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), INTENT(IN), OPTIONAL :: bounds
-      LOGICAL, INTENT(INOUT), OPTIONAL            :: move_data
+      TYPE(dbt_type), INTENT(INOUT), TARGET              :: tensor_in
+      TYPE(dbt_type), INTENT(OUT), POINTER               :: tensor_out
+      LOGICAL, INTENT(OUT)                               :: cropped
+      INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), &
+         INTENT(IN), OPTIONAL                            :: bounds
+      LOGICAL, INTENT(INOUT), OPTIONAL                   :: move_data
 
       cropped = PRESENT(bounds)
       IF (cropped) THEN
@@ -1707,12 +1697,13 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION num_blocks_in_bounds(tensor, bounds) RESULT(nblocks)
       TYPE(dbt_type), INTENT(INOUT)                      :: tensor
-      INTEGER, DIMENSION(2, ndims_tensor(tensor)), INTENT(IN) :: bounds
+      INTEGER, DIMENSION(2, ndims_tensor(tensor)), &
+         INTENT(IN)                                      :: bounds
       INTEGER, DIMENSION(2)                              :: nblocks
 
+      INTEGER                                            :: nin, nout
       TYPE(dbt_iterator_type)                            :: iter
       INTEGER, DIMENSION(ndims_tensor(tensor))           :: blk_index, blk_offset, blk_size
-      INTEGER                                            :: nin, nout
 
       nin = 0
       nout = 0
@@ -1741,13 +1732,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION update_contraction_storage(storage, split_opt, split) RESULT(do_change_pgrid)
-      TYPE(dbt_contraction_storage), INTENT(INOUT) :: storage
-      TYPE(dbt_tas_split_info), INTENT(IN)           :: split_opt
-      TYPE(dbt_tas_split_info), INTENT(IN)           :: split
-      INTEGER, DIMENSION(2) :: pdims, pdims_sub
-      LOGICAL, DIMENSION(2) :: do_change_pgrid
-      REAL(kind=dp) :: change_criterion, pdims_ratio
-      INTEGER :: nsplit_opt, nsplit
+      TYPE(dbt_contraction_storage), INTENT(INOUT)       :: storage
+      TYPE(dbt_tas_split_info), INTENT(IN)               :: split_opt, split
+      LOGICAL, DIMENSION(2)                              :: do_change_pgrid
+
+      INTEGER                                            :: nsplit, nsplit_opt
+      INTEGER, DIMENSION(2)                              :: pdims, pdims_sub
+      REAL(KIND=dp)                                      :: change_criterion, pdims_ratio
 
       CPASSERT(ALLOCATED(split_opt%ngroup_opt))
       nsplit_opt = split_opt%ngroup_opt
@@ -1785,11 +1776,12 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION compat_map(nd_index, compat_ind)
-      TYPE(nd_to_2d_mapping), INTENT(IN) :: nd_index
-      INTEGER, DIMENSION(:), INTENT(IN)  :: compat_ind
-      INTEGER, DIMENSION(ndims_mapping_row(nd_index)) :: map1
+      TYPE(nd_to_2d_mapping), INTENT(IN)                 :: nd_index
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: compat_ind
+      INTEGER                                            :: compat_map
+
+      INTEGER, DIMENSION(ndims_mapping_row(nd_index))    :: map1
       INTEGER, DIMENSION(ndims_mapping_column(nd_index)) :: map2
-      INTEGER                            :: compat_map
 
       CALL dbt_get_mapping_info(nd_index, map1_2d=map1, map2_2d=map2)
 
@@ -1807,8 +1799,9 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE index_linked_sort(ind_ref, ind_dep)
-      INTEGER, DIMENSION(:), INTENT(INOUT) :: ind_ref, ind_dep
-      INTEGER, DIMENSION(SIZE(ind_ref))    :: sort_indices
+      INTEGER, DIMENSION(:), INTENT(INOUT)               :: ind_ref, ind_dep
+
+      INTEGER, DIMENSION(SIZE(ind_ref))                  :: sort_indices
 
       CALL sort(ind_ref, SIZE(ind_ref), sort_indices)
       ind_dep(:) = ind_dep(sort_indices)
@@ -1820,12 +1813,13 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    FUNCTION opt_pgrid(tensor, tas_split_info)
-      TYPE(dbt_type), INTENT(IN) :: tensor
-      TYPE(dbt_tas_split_info), INTENT(IN) :: tas_split_info
-      INTEGER, DIMENSION(ndims_matrix_row(tensor)) :: map1
-      INTEGER, DIMENSION(ndims_matrix_column(tensor)) :: map2
-      TYPE(dbt_pgrid_type) :: opt_pgrid
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: dims
+      TYPE(dbt_type), INTENT(IN)                         :: tensor
+      TYPE(dbt_tas_split_info), INTENT(IN)               :: tas_split_info
+      TYPE(dbt_pgrid_type)                               :: opt_pgrid
+
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: dims
+      INTEGER, DIMENSION(ndims_matrix_row(tensor))       :: map1
+      INTEGER, DIMENSION(ndims_matrix_column(tensor))    :: map2
 
       CALL dbt_get_mapping_info(tensor%pgrid%nd_index_grid, map1_2d=map1, map2_2d=map2)
       CALL blk_dims_tensor(tensor, dims)
@@ -1843,26 +1837,26 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbt_remap(tensor_in, map1_2d, map2_2d, tensor_out, comm_2d, dist1, dist2, &
                         mp_dims_1, mp_dims_2, name, nodata, move_data, bounds)
-      TYPE(dbt_type), INTENT(INOUT)      :: tensor_in
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
       INTEGER, DIMENSION(2, ndims_tensor(tensor_in)), INTENT(IN), OPTIONAL :: bounds
-      INTEGER, DIMENSION(:), INTENT(IN)      :: map1_2d, map2_2d
-      TYPE(dbt_type), INTENT(OUT)        :: tensor_out
-      CHARACTER(len=*), INTENT(IN), OPTIONAL :: name
-      LOGICAL, INTENT(IN), OPTIONAL          :: nodata, move_data
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d, map2_2d
+      TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
+      LOGICAL, INTENT(IN), OPTIONAL                      :: nodata, move_data
       CLASS(mp_comm_type), INTENT(IN), OPTIONAL          :: comm_2d
-      TYPE(array_list), INTENT(IN), OPTIONAL :: dist1, dist2
-      INTEGER, DIMENSION(SIZE(map1_2d)), OPTIONAL :: mp_dims_1
-      INTEGER, DIMENSION(SIZE(map2_2d)), OPTIONAL :: mp_dims_2
-      CHARACTER(len=default_string_length)   :: name_tmp
+      TYPE(array_list), INTENT(IN), OPTIONAL             :: dist1, dist2
+      INTEGER, DIMENSION(SIZE(map1_2d)), OPTIONAL        :: mp_dims_1
+      INTEGER, DIMENSION(SIZE(map2_2d)), OPTIONAL        :: mp_dims_2
+      CHARACTER(LEN=default_string_length)               :: name_tmp
       INTEGER, DIMENSION(:), ALLOCATABLE     :: ${varlist("blk_sizes")}$, &
                                                 ${varlist("nd_dist")}$
-      TYPE(dbt_distribution_type)        :: dist
-      TYPE(mp_cart_type) :: comm_2d_prv
-      INTEGER                                :: handle, i
-      INTEGER, DIMENSION(ndims_tensor(tensor_in)) :: pdims, myploc
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_remap'
-      LOGICAL                               :: nodata_prv
-      TYPE(dbt_pgrid_type)              :: comm_nd
+      TYPE(dbt_distribution_type)                        :: dist
+      TYPE(mp_cart_type)                                 :: comm_2d_prv
+      INTEGER                                            :: handle, i
+      INTEGER, DIMENSION(ndims_tensor(tensor_in))        :: pdims, myploc
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_remap'
+      LOGICAL                                            :: nodata_prv
+      TYPE(dbt_pgrid_type)                               :: comm_nd
 
       CALL timeset(routineN, handle)
 
@@ -1912,7 +1906,7 @@ CONTAINS
                END IF
 
                IF (.NOT. ALLOCATED(nd_dist_${idim}$)) THEN
-                  ALLOCATE (nd_dist_${idim}$ (SIZE(blk_sizes_${idim}$)))
+                  ALLOCATE (nd_dist_${idim}$(SIZE(blk_sizes_${idim}$)))
                   CALL dbt_default_distvec(SIZE(blk_sizes_${idim}$), pdims(${idim}$), blk_sizes_${idim}$, nd_dist_${idim}$)
                END IF
             #:endfor
@@ -1946,15 +1940,17 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_align_index(tensor_in, tensor_out, order)
-      TYPE(dbt_type), INTENT(INOUT)               :: tensor_in
-      TYPE(dbt_type), INTENT(OUT)                 :: tensor_out
-      INTEGER, DIMENSION(ndims_matrix_row(tensor_in)) :: map1_2d
-      INTEGER, DIMENSION(ndims_matrix_column(tensor_in)) :: map2_2d
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+      TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
       INTEGER, DIMENSION(ndims_tensor(tensor_in)), &
-         INTENT(OUT), OPTIONAL                        :: order
-      INTEGER, DIMENSION(ndims_tensor(tensor_in))     :: order_prv
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_align_index'
-      INTEGER                                         :: handle
+         INTENT(OUT), OPTIONAL                           :: order
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_align_index'
+
+      INTEGER                                            :: handle
+      INTEGER, DIMENSION(ndims_tensor(tensor_in))        :: order_prv
+      INTEGER, DIMENSION(ndims_matrix_row(tensor_in))    :: map1_2d
+      INTEGER, DIMENSION(ndims_matrix_column(tensor_in)) :: map2_2d
 
       CALL timeset(routineN, handle)
 
@@ -1972,15 +1968,15 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_permute_index(tensor_in, tensor_out, order)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor_in
-      TYPE(dbt_type), INTENT(OUT)                 :: tensor_out
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor_in
+      TYPE(dbt_type), INTENT(OUT)                        :: tensor_out
       INTEGER, DIMENSION(ndims_tensor(tensor_in)), &
-         INTENT(IN)                                   :: order
+         INTENT(IN)                                      :: order
 
-      TYPE(nd_to_2d_mapping)                          :: nd_index_blk_rs, nd_index_rs
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_permute_index'
-      INTEGER                                         :: handle
-      INTEGER                                         :: ndims
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_permute_index'
+
+      INTEGER                                            :: handle, ndims
+      TYPE(nd_to_2d_mapping)                             :: nd_index_blk_rs, nd_index_rs
 
       CALL timeset(routineN, handle)
 
@@ -2038,21 +2034,22 @@ CONTAINS
                                         bounds_1, bounds_2, bounds_3, &
                                         do_crop_1, do_crop_2)
 
-      TYPE(dbt_type), INTENT(IN)      :: tensor_1, tensor_2
-      INTEGER, DIMENSION(:), INTENT(IN)   :: contract_1, contract_2, &
-                                             notcontract_1, notcontract_2
+      TYPE(dbt_type), INTENT(IN)                         :: tensor_1, tensor_2
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: contract_1, notcontract_1, contract_2, &
+                                                            notcontract_2
       INTEGER, DIMENSION(2, ndims_tensor(tensor_1)), &
-         INTENT(OUT)                                 :: bounds_t1
+         INTENT(OUT)                                     :: bounds_t1
       INTEGER, DIMENSION(2, ndims_tensor(tensor_2)), &
-         INTENT(OUT)                                 :: bounds_t2
+         INTENT(OUT)                                     :: bounds_t2
       INTEGER, DIMENSION(2, SIZE(contract_1)), &
-         INTENT(IN), OPTIONAL                        :: bounds_1
+         INTENT(IN), OPTIONAL                            :: bounds_1
       INTEGER, DIMENSION(2, SIZE(notcontract_1)), &
-         INTENT(IN), OPTIONAL                        :: bounds_2
+         INTENT(IN), OPTIONAL                            :: bounds_2
       INTEGER, DIMENSION(2, SIZE(notcontract_2)), &
-         INTENT(IN), OPTIONAL                        :: bounds_3
-      LOGICAL, INTENT(OUT), OPTIONAL                 :: do_crop_1, do_crop_2
-      LOGICAL, DIMENSION(2)                          :: do_crop
+         INTENT(IN), OPTIONAL                            :: bounds_3
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: do_crop_1, do_crop_2
+
+      LOGICAL, DIMENSION(2)                              :: do_crop
 
       do_crop = .FALSE.
 
@@ -2093,18 +2090,24 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_print_contraction_index(tensor_1, indchar1, tensor_2, indchar2, tensor_3, indchar3, unit_nr)
-      TYPE(dbt_type), INTENT(IN) :: tensor_1, tensor_2, tensor_3
-      CHARACTER(LEN=1), DIMENSION(ndims_tensor(tensor_1)), INTENT(IN) :: indchar1
-      CHARACTER(LEN=1), DIMENSION(ndims_tensor(tensor_2)), INTENT(IN) :: indchar2
-      CHARACTER(LEN=1), DIMENSION(ndims_tensor(tensor_3)), INTENT(IN) :: indchar3
-      INTEGER, INTENT(IN) :: unit_nr
-      INTEGER, DIMENSION(ndims_matrix_row(tensor_1)) :: map11
-      INTEGER, DIMENSION(ndims_matrix_column(tensor_1)) :: map12
-      INTEGER, DIMENSION(ndims_matrix_row(tensor_2)) :: map21
-      INTEGER, DIMENSION(ndims_matrix_column(tensor_2)) :: map22
-      INTEGER, DIMENSION(ndims_matrix_row(tensor_3)) :: map31
-      INTEGER, DIMENSION(ndims_matrix_column(tensor_3)) :: map32
-      INTEGER :: ichar1, ichar2, ichar3, unit_nr_prv
+      TYPE(dbt_type), INTENT(IN)                         :: tensor_1
+      CHARACTER(LEN=1), &
+         DIMENSION(ndims_tensor(tensor_1)), INTENT(IN)   :: indchar1
+      TYPE(dbt_type), INTENT(IN)                         :: tensor_2
+      CHARACTER(LEN=1), &
+         DIMENSION(ndims_tensor(tensor_2)), INTENT(IN)   :: indchar2
+      TYPE(dbt_type), INTENT(IN)                         :: tensor_3
+      CHARACTER(LEN=1), &
+         DIMENSION(ndims_tensor(tensor_3)), INTENT(IN)   :: indchar3
+      INTEGER, INTENT(IN)                                :: unit_nr
+
+      INTEGER                                            :: ichar1, ichar2, ichar3, unit_nr_prv
+      INTEGER, DIMENSION(ndims_matrix_row(tensor_3))     :: map31
+      INTEGER, DIMENSION(ndims_matrix_row(tensor_2))     :: map21
+      INTEGER, DIMENSION(ndims_matrix_row(tensor_1))     :: map11
+      INTEGER, DIMENSION(ndims_matrix_column(tensor_3))  :: map32
+      INTEGER, DIMENSION(ndims_matrix_column(tensor_2))  :: map22
+      INTEGER, DIMENSION(ndims_matrix_column(tensor_1))  :: map12
 
       unit_nr_prv = prep_output_unit(unit_nr)
 
@@ -2203,11 +2206,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_batched_contract_init(tensor, ${varlist("batch_range")}$)
-      TYPE(dbt_type), INTENT(INOUT) :: tensor
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
       INTEGER, DIMENSION(:), OPTIONAL, INTENT(IN)        :: ${varlist("batch_range")}$
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: tdims
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: tdims
       INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("batch_range_prv")}$
-      LOGICAL :: static_range
+      LOGICAL                                            :: static_range
 
       CALL dbt_get_info(tensor, nblks_total=tdims)
 
@@ -2218,9 +2221,9 @@ CONTAINS
                ALLOCATE (batch_range_prv_${idim}$, source=batch_range_${idim}$)
                static_range = .FALSE.
             ELSE
-               ALLOCATE (batch_range_prv_${idim}$ (2))
-               batch_range_prv_${idim}$ (1) = 1
-               batch_range_prv_${idim}$ (2) = tdims(${idim}$) + 1
+               ALLOCATE (batch_range_prv_${idim}$(2))
+               batch_range_prv_${idim}$(1) = 1
+               batch_range_prv_${idim}$(2) = tdims(${idim}$) + 1
             END IF
          END IF
       #:endfor
@@ -2248,10 +2251,11 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_batched_contract_finalize(tensor, unit_nr)
-      TYPE(dbt_type), INTENT(INOUT) :: tensor
-      INTEGER, INTENT(IN), OPTIONAL :: unit_nr
-      LOGICAL :: do_write
-      INTEGER :: unit_nr_prv, handle
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
+
+      INTEGER                                            :: handle, unit_nr_prv
+      LOGICAL                                            :: do_write
 
       CALL timeset("dbt_total", handle)
       unit_nr_prv = prep_output_unit(unit_nr)
@@ -2292,28 +2296,28 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbt_change_pgrid(tensor, pgrid, ${varlist("batch_range")}$, &
                                nodata, pgrid_changed, unit_nr)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor
-      TYPE(dbt_pgrid_type), INTENT(IN)               :: pgrid
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
       INTEGER, DIMENSION(:), OPTIONAL, INTENT(IN)        :: ${varlist("batch_range")}$
       !!
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
       LOGICAL, INTENT(OUT), OPTIONAL                     :: pgrid_changed
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbt_change_pgrid'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbt_change_pgrid'
       CHARACTER(default_string_length)                   :: name
       INTEGER                                            :: handle
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ${varlist("bs")}$, &
                                                             ${varlist("dist")}$
       INTEGER, DIMENSION(ndims_tensor(tensor))           :: pcoord, pcoord_ref, pdims, pdims_ref, &
                                                             tdims
-      TYPE(dbt_type)                                 :: t_tmp
-      TYPE(dbt_distribution_type)                    :: dist
-      INTEGER, DIMENSION(ndims_matrix_row(tensor)) :: map1
+      TYPE(dbt_type)                                     :: t_tmp
+      TYPE(dbt_distribution_type)                        :: dist
+      INTEGER, DIMENSION(ndims_matrix_row(tensor))       :: map1
       INTEGER, &
          DIMENSION(ndims_matrix_column(tensor))    :: map2
-      LOGICAL, DIMENSION(ndims_tensor(tensor))             :: mem_aware
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: nbatch
-      INTEGER :: ind1, ind2, batch_size, ibatch
+      LOGICAL, DIMENSION(ndims_tensor(tensor))           :: mem_aware
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: nbatch
+      INTEGER                                            :: ind1, ind2, batch_size, ibatch
 
       IF (PRESENT(pgrid_changed)) pgrid_changed = .FALSE.
       CALL mp_environ_pgrid(pgrid, pdims, pcoord)
@@ -2340,17 +2344,17 @@ CONTAINS
 
       #:for idim in range(1, maxdim+1)
          IF (ndims_tensor(tensor) >= ${idim}$) THEN
-            ALLOCATE (bs_${idim}$ (dbt_nblks_total(tensor, ${idim}$)))
+            ALLOCATE (bs_${idim}$(dbt_nblks_total(tensor, ${idim}$)))
             CALL get_ith_array(tensor%blk_sizes, ${idim}$, bs_${idim}$)
-            ALLOCATE (dist_${idim}$ (tdims(${idim}$)))
+            ALLOCATE (dist_${idim}$(tdims(${idim}$)))
             dist_${idim}$ = 0
             IF (mem_aware(${idim}$)) THEN
                DO ibatch = 1, nbatch(${idim}$)
-                  ind1 = batch_range_${idim}$ (ibatch)
-                  ind2 = batch_range_${idim}$ (ibatch + 1) - 1
+                  ind1 = batch_range_${idim}$(ibatch)
+                  ind2 = batch_range_${idim}$(ibatch + 1) - 1
                   batch_size = ind2 - ind1 + 1
                   CALL dbt_default_distvec(batch_size, pdims(${idim}$), &
-                                           bs_${idim}$ (ind1:ind2), dist_${idim}$ (ind1:ind2))
+                                           bs_${idim}$(ind1:ind2), dist_${idim}$(ind1:ind2))
                END DO
             ELSE
                CALL dbt_default_distvec(tdims(${idim}$), pdims(${idim}$), bs_${idim}$, dist_${idim}$)
@@ -2396,20 +2400,20 @@ CONTAINS
 !> \author Patrick Seewald
 ! **************************************************************************************************
    SUBROUTINE dbt_change_pgrid_2d(tensor, mp_comm, pdims, nodata, nsplit, dimsplit, pgrid_changed, unit_nr)
-      TYPE(dbt_type), INTENT(INOUT)                  :: tensor
-      TYPE(mp_cart_type), INTENT(IN)               :: mp_comm
-      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL :: pdims
+      TYPE(dbt_type), INTENT(INOUT)                      :: tensor
+      TYPE(mp_cart_type), INTENT(IN)                     :: mp_comm
+      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: pdims
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
-      INTEGER, INTENT(IN), OPTIONAL :: nsplit, dimsplit
-      LOGICAL, INTENT(OUT), OPTIONAL :: pgrid_changed
+      INTEGER, INTENT(IN), OPTIONAL                      :: nsplit, dimsplit
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: pgrid_changed
       INTEGER, INTENT(IN), OPTIONAL                      :: unit_nr
-      INTEGER, DIMENSION(ndims_matrix_row(tensor)) :: map1
-      INTEGER, DIMENSION(ndims_matrix_column(tensor)) :: map2
-      INTEGER, DIMENSION(ndims_tensor(tensor)) :: dims, nbatches
-      TYPE(dbt_pgrid_type) :: pgrid
-      INTEGER, DIMENSION(:), ALLOCATABLE :: ${varlist("batch_range")}$
-      INTEGER, DIMENSION(:), ALLOCATABLE :: array
-      INTEGER :: idim
+      INTEGER, DIMENSION(ndims_matrix_row(tensor))       :: map1
+      INTEGER, DIMENSION(ndims_matrix_column(tensor))    :: map2
+      INTEGER, DIMENSION(ndims_tensor(tensor))           :: dims, nbatches
+      TYPE(dbt_pgrid_type)                               :: pgrid
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ${varlist("batch_range")}$
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: array
+      INTEGER                                            :: idim
 
       CALL dbt_get_mapping_info(tensor%pgrid%nd_index_grid, map1_2d=map1, map2_2d=map2)
       CALL blk_dims_tensor(tensor, dims)

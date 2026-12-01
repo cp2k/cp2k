@@ -104,7 +104,7 @@ MODULE gw_tensor_large_cell_Gamma_static_cohsex
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_large_cell_Gamma_static_cohsex'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_large_cell_Gamma_static_cohsex'
 
    PUBLIC :: gw_calc_tensor_large_cell_Gamma_static_cohsex
 
@@ -484,8 +484,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'diagonalize_and_print'
 
-      CHARACTER(len=3)                                   :: occ_vir
-      CHARACTER(len=default_string_length)               :: fname
+      CHARACTER(LEN=3)                                   :: occ_vir
+      CHARACTER(LEN=default_string_length)               :: fname
       INTEGER                                            :: handle, i_col, i_row, ikp_for_print, &
                                                             iunit, j_col, j_row, m, n_mo, &
                                                             ncol_local, nrow_local

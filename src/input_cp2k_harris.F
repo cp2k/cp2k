@@ -31,7 +31,7 @@ MODULE input_cp2k_harris
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_harris'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_harris'
 
    PUBLIC :: create_harris_section
 

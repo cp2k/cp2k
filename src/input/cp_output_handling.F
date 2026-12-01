@@ -64,7 +64,7 @@ MODULE cp_output_handling
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_output_handling'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_output_handling'
    PUBLIC :: cp_print_key_should_output, cp_iterate, cp_get_iter_level_by_name, cp_get_iter_nr
    PUBLIC :: cp_add_iter_level, cp_rm_iter_level
    PUBLIC :: cp_iter_string, cp_print_key_section_create
@@ -144,7 +144,7 @@ CONTAINS
                                           print_level, each_iter_names, each_iter_values, add_last, filename, &
                                           common_iter_levels, citations, unit_str, do_backup)
       TYPE(section_type), POINTER                        :: print_key_section
-      CHARACTER(len=*), INTENT(IN)                       :: location, name, description
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, name, description
       INTEGER, INTENT(IN), OPTIONAL                      :: print_level
       CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: each_iter_names
@@ -156,7 +156,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: unit_str
       LOGICAL, OPTIONAL                                  :: do_backup
 
-      CHARACTER(len=default_path_length)                 :: my_filename
+      CHARACTER(LEN=default_path_length)                 :: my_filename
       INTEGER                                            :: i_each, i_iter, my_add_last, &
                                                             my_comm_iter_levels, my_print_level, &
                                                             my_value
@@ -344,7 +344,7 @@ CONTAINS
       RESULT(res)
       TYPE(cp_iteration_info_type), INTENT(IN)           :: iteration_info
       TYPE(section_vals_type), INTENT(IN), TARGET        :: basis_section
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: print_key_path
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: print_key_path
       TYPE(section_vals_type), INTENT(INOUT), OPTIONAL, &
          POINTER                                         :: used_print_key
       LOGICAL, INTENT(OUT), OPTIONAL                     :: first_time
@@ -517,7 +517,7 @@ CONTAINS
       TYPE(cp_iteration_info_type), POINTER              :: iter_info
       TYPE(section_vals_type), OPTIONAL, POINTER         :: print_key
       LOGICAL, INTENT(IN), OPTIONAL                      :: for_file
-      CHARACTER(len=default_string_length)               :: res
+      CHARACTER(LEN=default_string_length)               :: res
 
       INTEGER                                            :: add_last, c_i_level, ilevel, n_rlevel, &
                                                             s_level
@@ -834,13 +834,13 @@ CONTAINS
                                            my_local) RESULT(filename)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: print_key
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: middle_name
-      CHARACTER(len=*), INTENT(IN)                       :: extension
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: middle_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: extension
       LOGICAL, INTENT(IN)                                :: my_local
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=default_path_length)                 :: filename
 
-      CHARACTER(len=default_path_length)                 :: outName, outPath, postfix, root
-      CHARACTER(len=default_string_length)               :: my_middle_name
+      CHARACTER(LEN=default_path_length)                 :: outName, outPath, postfix, root
+      CHARACTER(LEN=default_string_length)               :: my_middle_name
       INTEGER                                            :: my_ind1, my_ind2
       LOGICAL                                            :: has_root
 
@@ -934,23 +934,23 @@ CONTAINS
                                  fout, file_access) RESULT(res)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), INTENT(IN)                :: basis_section
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: print_key_path
-      CHARACTER(len=*), INTENT(IN)                       :: extension
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: middle_name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: print_key_path
+      CHARACTER(LEN=*), INTENT(IN)                       :: extension
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: middle_name
       LOGICAL, INTENT(IN), OPTIONAL                      :: local, log_filename, ignore_should_output
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: file_form, file_position, file_action, &
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: file_form, file_position, file_action, &
                                                             file_status
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_backup, on_file
       LOGICAL, INTENT(OUT), OPTIONAL                     :: is_new_file
       LOGICAL, INTENT(INOUT), OPTIONAL                   :: mpi_io
-      CHARACTER(len=default_path_length), INTENT(OUT), &
+      CHARACTER(LEN=default_path_length), INTENT(OUT), &
          OPTIONAL                                        :: fout
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: file_access
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: file_access
       INTEGER                                            :: res
 
-      CHARACTER(len=default_path_length)                 :: filename, filename_bak, filename_bak_1, &
+      CHARACTER(LEN=default_path_length)                 :: filename, filename_bak, filename_bak_1, &
                                                             filename_bak_2
-      CHARACTER(len=default_string_length)               :: my_file_action, my_file_form, &
+      CHARACTER(LEN=default_string_length)               :: my_file_action, my_file_form, &
                                                             my_file_position, my_file_status, &
                                                             outPath
       INTEGER                                            :: c_i_level, f_backup_level, i, mpi_amode, &
@@ -1156,11 +1156,11 @@ CONTAINS
       INTEGER, INTENT(INOUT)                             :: unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), INTENT(IN)                :: basis_section
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: print_key_path
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: print_key_path
       LOGICAL, INTENT(IN), OPTIONAL                      :: local, ignore_should_output, on_file, &
                                                             mpi_io
 
-      CHARACTER(len=default_string_length)               :: outPath
+      CHARACTER(LEN=default_string_length)               :: outPath
       LOGICAL                                            :: my_local, my_mpi_io, my_on_file, &
                                                             my_should_output
       TYPE(mp_file_type)                                 :: mp_unit

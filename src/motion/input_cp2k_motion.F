@@ -12,72 +12,65 @@
 !> \author teo & fawzi
 ! **************************************************************************************************
 MODULE input_cp2k_motion
-   USE bibliography, ONLY: Brieuc2016, &
-                           Byrd1995, &
-                           Ceriotti2010, &
-                           Ceriotti2012, &
-                           Ceriotti2014, &
-                           Henkelman1999, &
-                           Henkelman2014, &
-                           Kapil2016, &
-                           Lindh1995
-   USE cp_output_handling, ONLY: add_last_numeric, &
-                                 cp_print_key_section_create, &
-                                 debug_print_level, &
-                                 high_print_level, &
-                                 low_print_level, &
-                                 medium_print_level
-   USE cp_units, ONLY: cp_unit_to_cp2k
-   USE input_constants, ONLY: &
-      bfgs_direct, bfgs_inverse, debug_lbfgs, default_bfgs_method_id, default_cg_method_id, default_dimer_method_id, &
-      default_fire2_method_id, default_fire_method_id, default_lbfgs_method_id, default_minimization_method_id, &
-      default_ts_method_id, &
-      dimer_init_molden, dimer_init_random, &
-      do_mc_gemc_npt, do_mc_gemc_nvt, do_mc_traditional, do_mc_virial, fmt_id_pdb, fmt_id_xyz, &
-      gaussian, helium_cell_shape_cube, &
-      helium_cell_shape_octahedron, helium_forces_average, helium_forces_last, &
-      helium_mdist_exponential, helium_mdist_gaussian, helium_mdist_linear, &
-      helium_mdist_quadratic, helium_mdist_singlev, helium_mdist_uniform, &
-      helium_sampling_ceperley, helium_sampling_worm, helium_solute_intpot_mwater, helium_solute_intpot_nnp, &
-      helium_solute_intpot_none, high_lbfgs, integrate_exact, integrate_numeric, low_lbfgs, ls_2pnt, ls_3pnt, ls_fit, &
-      ls_gold, ls_none, matrix_init_cholesky, matrix_init_diagonal, medium_lbfgs, numerical, perm_cycle, &
-      perm_plain, propagator_pimd, propagator_rpmd, propagator_cmd, propagator_bcmd, silent_lbfgs, &
-      transformation_normal, transformation_stage
-   USE input_cp2k_constraints, ONLY: create_constraint_section
-   USE input_cp2k_fire, ONLY: create_fire_section
-   USE input_cp2k_free_energy, ONLY: create_fe_section
-   USE input_cp2k_md, ONLY: create_md_section
-   USE input_cp2k_motion_print, ONLY: add_format_keyword, &
-                                      create_motion_print_section
-   USE input_cp2k_neb, ONLY: create_band_section
-   USE input_cp2k_subsys, ONLY: create_rng_section
-   USE input_cp2k_thermostats, ONLY: create_coord_section, &
-                                     create_gle_section, &
-                                     create_velocity_section
-   USE input_cp2k_tmc, ONLY: create_TMC_section
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_add_subsection, &
-                                  section_create, &
-                                  section_release, &
-                                  section_type
-   USE input_val_types, ONLY: integer_t, &
-                              lchar_t, &
-                              logical_t, &
-                              real_t, &
-                              char_t
-   USE kinds, ONLY: dp
-   USE string_utilities, ONLY: newline, &
-                               s2a
+   USE bibliography,                    ONLY: &
+        Brieuc2016, Byrd1995, Ceriotti2010, Ceriotti2012, Ceriotti2014, Henkelman1999, &
+        Henkelman2014, Kapil2016, Lindh1995
+   USE cp_output_handling,              ONLY: add_last_numeric,&
+                                              cp_print_key_section_create,&
+                                              debug_print_level,&
+                                              high_print_level,&
+                                              low_print_level,&
+                                              medium_print_level
+   USE cp_units,                        ONLY: cp_unit_to_cp2k
+   USE input_constants,                 ONLY: &
+        bfgs_direct, bfgs_inverse, debug_lbfgs, default_bfgs_method_id, default_cg_method_id, &
+        default_dimer_method_id, default_fire2_method_id, default_fire_method_id, &
+        default_lbfgs_method_id, default_minimization_method_id, default_ts_method_id, &
+        dimer_init_molden, dimer_init_random, do_mc_gemc_npt, do_mc_gemc_nvt, do_mc_traditional, &
+        do_mc_virial, fmt_id_pdb, fmt_id_xyz, gaussian, helium_cell_shape_cube, &
+        helium_cell_shape_octahedron, helium_forces_average, helium_forces_last, &
+        helium_mdist_exponential, helium_mdist_gaussian, helium_mdist_linear, &
+        helium_mdist_quadratic, helium_mdist_singlev, helium_mdist_uniform, &
+        helium_sampling_ceperley, helium_sampling_worm, helium_solute_intpot_mwater, &
+        helium_solute_intpot_nnp, helium_solute_intpot_none, high_lbfgs, integrate_exact, &
+        integrate_numeric, low_lbfgs, ls_2pnt, ls_fit, ls_gold, matrix_init_cholesky, &
+        matrix_init_diagonal, medium_lbfgs, numerical, perm_cycle, perm_plain, propagator_bcmd, &
+        propagator_cmd, propagator_pimd, propagator_rpmd, silent_lbfgs, transformation_normal, &
+        transformation_stage
+   USE input_cp2k_constraints,          ONLY: create_constraint_section
+   USE input_cp2k_fire,                 ONLY: create_fire_section
+   USE input_cp2k_free_energy,          ONLY: create_fe_section
+   USE input_cp2k_md,                   ONLY: create_md_section
+   USE input_cp2k_motion_print,         ONLY: add_format_keyword,&
+                                              create_motion_print_section
+   USE input_cp2k_neb,                  ONLY: create_band_section
+   USE input_cp2k_subsys,               ONLY: create_rng_section
+   USE input_cp2k_thermostats,          ONLY: create_coord_section,&
+                                              create_gle_section,&
+                                              create_velocity_section
+   USE input_cp2k_tmc,                  ONLY: create_TMC_section
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
+                                              section_type
+   USE input_val_types,                 ONLY: char_t,&
+                                              integer_t,&
+                                              lchar_t,&
+                                              logical_t,&
+                                              real_t
+   USE kinds,                           ONLY: dp
+   USE string_utilities,                ONLY: s2a
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_motion'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_motion'
 
    PUBLIC :: create_motion_section
 
@@ -790,19 +783,20 @@ CONTAINS
                                               use_model_hessian, fire_optimizer)
       TYPE(section_type), POINTER                        :: section
       CHARACTER(LEN=*), INTENT(IN)                       :: location, label, description
-      LOGICAL, INTENT(IN)                                :: just_optimizers, use_model_hessian, fire_optimizer
+      LOGICAL, INTENT(IN)                                :: just_optimizers, use_model_hessian, &
+                                                            fire_optimizer
 
-      CHARACTER(LEN=5), PARAMETER                         :: optimizers(5) = &
-                                                             [CHARACTER(LEN=5) :: "BFGS", "LBFGS", "CG", "FIRE", "FIRE2"]
-      CHARACTER(LEN=128), PARAMETER                       :: optimizer_desc(5) = [CHARACTER(LEN=128) :: &
-                "Most efficient minimizer, but only for small systems, as it relies on diagonalization of a full Hessian matrix.", &
-                                                                               "Limited-memory BFGS, suitable for large systems.", &
-                                                         "Conjugate gradients with line search, also suitable for large systems.", &
-                                                                             "Fast inertial relaxation engine using only forces.", &
-                                                              "FIRE 2.0 with a half-step correction when the motion points uphill."]
-      INTEGER, PARAMETER                                 :: optimizer_ids(5) = &
-                                                           [default_bfgs_method_id, default_lbfgs_method_id, default_cg_method_id, &
-                                                             default_fire_method_id, default_fire2_method_id]
+      CHARACTER(LEN=128), PARAMETER :: optimizer_desc(5) = [CHARACTER(LEN=128) :: &
+         "Most efficient minimizer, but only for small systems, as it relies on diagonalization of a full Hessian matrix."&
+         , "Limited-memory BFGS, suitable for large systems.", &
+         "Conjugate gradients with line search, also suitable for large systems.", &
+         "Fast inertial relaxation engine using only forces.", &
+         "FIRE 2.0 with a half-step correction when the motion points uphill."]
+      CHARACTER(LEN=5), PARAMETER :: &
+         optimizers(5) = [CHARACTER(LEN=5) :: "BFGS", "LBFGS", "CG", "FIRE", "FIRE2"]
+      INTEGER, PARAMETER :: optimizer_ids(5) = [default_bfgs_method_id, default_lbfgs_method_id, &
+         default_cg_method_id, default_fire_method_id, default_fire2_method_id]
+
       CHARACTER(LEN=64)                                  :: optimizer_usage
       INTEGER                                            :: nopt
       TYPE(keyword_type), POINTER                        :: keyword

@@ -45,7 +45,7 @@ MODULE eip_environment_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eip_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eip_environment_types'
 
    ! *** Public data types ***
    PUBLIC :: eip_environment_type

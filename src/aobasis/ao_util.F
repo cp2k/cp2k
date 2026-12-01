@@ -25,7 +25,7 @@ MODULE ao_util
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ao_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ao_util'
 
    ! Public subroutines
 
@@ -328,11 +328,11 @@ CONTAINS
 ! **************************************************************************************************
    PURE FUNCTION trace_r_AxB(A, lda, B, ldb, m, n)
 
-      INTEGER, INTENT(in)                                :: lda
-      REAL(dp), INTENT(in)                               :: A(lda, *)
-      INTEGER, INTENT(in)                                :: ldb
-      REAL(dp), INTENT(in)                               :: B(ldb, *)
-      INTEGER, INTENT(in)                                :: m, n
+      INTEGER, INTENT(IN)                                :: lda
+      REAL(dp), INTENT(IN)                               :: A(lda, *)
+      INTEGER, INTENT(IN)                                :: ldb
+      REAL(dp), INTENT(IN)                               :: B(ldb, *)
+      INTEGER, INTENT(IN)                                :: m, n
       REAL(dp)                                           :: trace_r_AxB
 
       INTEGER                                            :: i1, i2, imod, mminus3

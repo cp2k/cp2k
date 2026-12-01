@@ -18,7 +18,7 @@ MODULE spectral_localizer
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: localizer_evaluate, localizer_matrix_evaluate, localizer_inertia, localizer_pfaffian_sign
+PUBLIC :: localizer_evaluate, localizer_matrix_evaluate, localizer_inertia, localizer_pfaffian_sign
    PUBLIC :: localizer_periodic_evaluate, localizer_aii_skew
    PUBLIC :: localizer_3d_evaluate, localizer_3d_matrix_evaluate
 
@@ -105,17 +105,19 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE localizer_3d_matrix_evaluate(block, s, matrix_tol, metric_tol, gap_tol, &
                                            invariant, gap, metric_ratio, status)
-      COMPLEX(dp), INTENT(IN) :: block(:, :), s(:, :)
-      REAL(dp), INTENT(IN) :: matrix_tol, metric_tol, gap_tol
-      INTEGER, INTENT(OUT) :: invariant, status
-      REAL(dp), INTENT(OUT) :: gap, metric_ratio
-      COMPLEX(dp), ALLOCATABLE :: pencil(:, :), metric(:, :)
-      COMPLEX(dp) :: value
-      REAL(dp), ALLOCATABLE :: real_block(:, :)
-      REAL(dp) :: residual, scale, metric_scale, error_budget
-      INTEGER :: n, m, q, i, j, pi, pj, si, sj, signature, determinant
+      COMPLEX(dp), INTENT(IN)                            :: block(:, :), s(:, :)
+      REAL(dp), INTENT(IN)                               :: matrix_tol, metric_tol, gap_tol
+      INTEGER, INTENT(OUT)                               :: invariant, status
+      REAL(dp), INTENT(OUT)                              :: gap, metric_ratio
+      COMPLEX(dp), ALLOCATABLE                           :: pencil(:, :), metric(:, :)
+      COMPLEX(dp)                                        :: value
+      REAL(dp), ALLOCATABLE                              :: real_block(:, :)
+      REAL(dp)                                           :: residual, scale, metric_scale, &
+                                                            error_budget
+      INTEGER                                            :: n, m, q, i, j, pi, pj, si, sj, &
+                                                            signature, determinant
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       status = -1
@@ -431,7 +433,7 @@ CONTAINS
       INTEGER                                            :: info, n, negative, pf, pf_reference, &
                                                             positive, ldl_positive, ldl_negative
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
       REAL(KIND=dp)                                      :: metric_min, residual, threshold
       REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:), rwork(:), skew(:, :)
@@ -552,7 +554,7 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: pivots(:)
       REAL(KIND=dp)                                      :: scale
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       positive = 0
@@ -595,14 +597,14 @@ CONTAINS
 !> \param status 0 resolved, 1 singular, -1 invalid data, -4 factorization failure
 ! **************************************************************************************************
    SUBROUTINE localizer_inertia_real(matrix, positive, negative, status)
-      REAL(dp), INTENT(IN) :: matrix(:, :)
-      INTEGER, INTENT(OUT) :: positive, negative, status
-      REAL(dp), ALLOCATABLE :: a(:, :), work(:)
-      INTEGER, ALLOCATABLE :: pivots(:)
-      INTEGER :: i, info, n
-      REAL(dp) :: scale
+      REAL(dp), INTENT(IN)                               :: matrix(:, :)
+      INTEGER, INTENT(OUT)                               :: positive, negative, status
+      REAL(dp), ALLOCATABLE                              :: a(:, :), work(:)
+      INTEGER, ALLOCATABLE                               :: pivots(:)
+      INTEGER                                            :: i, info, n
+      REAL(dp)                                           :: scale
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       positive = 0

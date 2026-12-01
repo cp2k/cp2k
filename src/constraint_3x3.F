@@ -39,7 +39,7 @@ MODULE constraint_3x3
              shake_roll_3x3_ext, &
              rattle_roll_3x3_ext
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'constraint_3x3'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constraint_3x3'
 
 CONTAINS
 
@@ -61,7 +61,7 @@ CONTAINS
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
 
@@ -103,7 +103,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
 
@@ -141,7 +141,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_rattle
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: veps
 
       INTEGER                                            :: first_atom
@@ -175,7 +175,7 @@ CONTAINS
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
 
       INTEGER                                            :: first_atom
       TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
@@ -212,7 +212,7 @@ CONTAINS
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
 
@@ -253,7 +253,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
 
@@ -290,7 +290,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_rattle
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: veps
 
       INTEGER                                            :: first_atom
@@ -322,7 +322,7 @@ CONTAINS
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
 
       INTEGER                                            :: first_atom
       TYPE(fixd_constraint_type), DIMENSION(:), POINTER  :: fixd_list
@@ -364,7 +364,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: first_atom, ng3x3
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
 
@@ -522,7 +522,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
 
@@ -688,7 +688,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_rattle
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: veps
 
       INTEGER                                            :: iconst, index_a, index_b, index_c
@@ -788,7 +788,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: first_atom
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
 
       INTEGER                                            :: iconst, index_a, index_b, index_c
       REAL(KIND=dp)                                      :: dtby2, idt, imass1, imass2, imass3, mass

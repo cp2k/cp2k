@@ -20,7 +20,7 @@ MODULE pao_ml_neuralnet
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml_neuralnet'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml_neuralnet'
 
    PUBLIC ::pao_ml_nn_train, pao_ml_nn_predict, pao_ml_nn_gradient
 

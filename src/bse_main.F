@@ -64,7 +64,7 @@ MODULE bse_main
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_main'
 
    PUBLIC :: prepare_bse_env_from_ri_rpa_gw, prepare_bse_env_from_bandstructure_gw, bse_solve, &
              bse_fulldiag_memory_check, bse_fulldiag_memory_check_from_mos

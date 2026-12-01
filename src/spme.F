@@ -57,7 +57,7 @@ MODULE spme
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'spme'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'spme'
 
    PRIVATE
    PUBLIC :: spme_evaluate, spme_potential, spme_forces, spme_virial, get_patch
@@ -107,7 +107,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, POINTER     :: charges
       TYPE(atprop_type), POINTER                         :: atprop
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'spme_evaluate'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'spme_evaluate'
 
       INTEGER                                            :: handle, i, ipart, j, n, ncore, npart, &
                                                             nshell, o_spline, p1, p1_shell
@@ -433,7 +433,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), INTENT(IN)      :: particle_set_b
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: potential
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'spme_potential'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'spme_potential'
 
       INTEGER                                            :: handle, ipart, n, npart_a, npart_b, &
                                                             o_spline, p1
@@ -575,7 +575,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), POINTER   :: charges_b
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: forces_b
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'spme_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'spme_forces'
 
       INTEGER                                            :: handle, i, ipart, n, npart_a, npart_b, &
                                                             o_spline, p1
@@ -724,7 +724,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mcharge
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: virial
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'spme_virial'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'spme_virial'
 
       INTEGER                                            :: handle, i, ipart, j, n, npart, o_spline, &
                                                             p1

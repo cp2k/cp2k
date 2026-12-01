@@ -23,7 +23,7 @@ MODULE input_enumeration_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_enumeration_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_enumeration_types'
 
    PUBLIC :: enumeration_type
    PUBLIC :: enum_create, enum_retain, enum_release, enum_i2c, enum_c2i
@@ -42,7 +42,7 @@ MODULE input_enumeration_types
 
    TYPE enumeration_type
       INTEGER :: ref_count = 0
-      CHARACTER(len=default_string_length), DIMENSION(:), POINTER :: c_vals => NULL()
+      CHARACTER(LEN=default_string_length), DIMENSION(:), POINTER :: c_vals => NULL()
       TYPE(char_array), DIMENSION(:), POINTER :: desc => Null()
       INTEGER, DIMENSION(:), POINTER :: i_vals => NULL()
       LOGICAL :: strict = .FALSE.
@@ -62,11 +62,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE enum_create(enum, c_vals, i_vals, desc, strict)
       TYPE(enumeration_type), POINTER                    :: enum
-      CHARACTER(len=*), DIMENSION(:), INTENT(in)         :: c_vals
-      INTEGER, DIMENSION(:), INTENT(in)                  :: i_vals
-      CHARACTER(len=*), DIMENSION(:), INTENT(in), &
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: c_vals
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: i_vals
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: desc
-      LOGICAL, INTENT(in), OPTIONAL                      :: strict
+      LOGICAL, INTENT(IN), OPTIONAL                      :: strict
 
       INTEGER                                            :: i, j, n
 
@@ -150,8 +150,8 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION enum_i2c(enum, i) RESULT(res)
       TYPE(enumeration_type), POINTER                    :: enum
-      INTEGER, INTENT(in)                                :: i
-      CHARACTER(len=default_string_length)               :: res
+      INTEGER, INTENT(IN)                                :: i
+      CHARACTER(LEN=default_string_length)               :: res
 
       INTEGER                                            :: j
       LOGICAL                                            :: found
@@ -191,10 +191,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION enum_c2i(enum, c) RESULT(res)
       TYPE(enumeration_type), POINTER                    :: enum
-      CHARACTER(len=*), INTENT(in)                       :: c
+      CHARACTER(LEN=*), INTENT(IN)                       :: c
       INTEGER                                            :: res
 
-      CHARACTER(len=default_string_length)               :: upc
+      CHARACTER(LEN=default_string_length)               :: upc
       INTEGER                                            :: iostat, j
       LOGICAL                                            :: found
 

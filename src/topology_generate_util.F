@@ -65,7 +65,7 @@ MODULE topology_generate_util
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_generate_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_generate_util'
 
    PRIVATE
    LOGICAL, PARAMETER                   :: debug_this_module = .FALSE.
@@ -181,11 +181,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE topology_generate_molecule(topology, qmmm, qmmm_env, subsys_section)
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
-      LOGICAL, INTENT(in), OPTIONAL                      :: qmmm
+      LOGICAL, INTENT(IN), OPTIONAL                      :: qmmm
       TYPE(qmmm_env_mm_type), OPTIONAL, POINTER          :: qmmm_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_generate_molecule'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_generate_molecule'
       INTEGER, PARAMETER                                 :: nblock = 100
 
       INTEGER :: atom_in_kind, atom_in_mol, first, handle, handle2, i, iatm, iatom, iend, ifirst, &
@@ -567,7 +567,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_generate_bond'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_generate_bond'
 
       CHARACTER(LEN=2)                                   :: upper_sym_1
       INTEGER :: cbond, handle, handle2, i, iatm1, iatm2, iatom, ibond, idim, iw, j, jatom, k, &
@@ -935,7 +935,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: output_unit
       LOGICAL                                            :: conn_ok
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'check_generate_mol'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_generate_mol'
 
       CHARACTER(LEN=10)                                  :: ctmp1, ctmp2, ctmp3
       INTEGER                                            :: handle, i, idim, itype, j, mol_natom, &
@@ -1490,7 +1490,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_generate_bend'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_generate_bend'
 
       INTEGER                                            :: handle, handle2, i, iw, natom, nbond, &
                                                             nsize, ntheta, output_unit
@@ -1727,7 +1727,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_generate_ub'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_generate_ub'
 
       INTEGER                                            :: handle, itheta, iw, ntheta, output_unit
       TYPE(connectivity_info_type), POINTER              :: conn_info
@@ -1770,7 +1770,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_generate_dihe'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_generate_dihe'
 
       INTEGER                                            :: handle, i, iw, natom, nbond, nphi, &
                                                             nsize, output_unit
@@ -1855,7 +1855,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_generate_impr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_generate_impr'
 
       CHARACTER(LEN=2)                                   :: atm_symbol
       INTEGER                                            :: handle, i, ind, iw, j, natom, nbond, &
@@ -1962,7 +1962,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_generate_onfo'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_generate_onfo'
 
       INTEGER                                            :: atom_a, atom_b, handle, i, ionfo, iw, &
                                                             natom, nbond, nphi, ntheta, output_unit

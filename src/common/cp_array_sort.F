@@ -19,8 +19,10 @@
 ! **************************************************************************************************
 MODULE cp_array_sort
 
-   USE kinds, ONLY: sp, dp, int_4, int_8
-
+   USE kinds,                           ONLY: dp,&
+                                              int_4,&
+                                              int_8,&
+                                              sp
 #include "../base/base_uses.f90"
 
    #:include 'array_sort.fypp'
@@ -36,8 +38,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_s_less_than(a, b) RESULT(res)
-      REAL(kind=sp), INTENT(IN) :: a, b
-      LOGICAL                   :: res
+      REAL(KIND=sp), INTENT(IN)                          :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_s_less_than
 
@@ -45,8 +48,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_r_less_than(a, b) RESULT(res)
-      REAL(kind=dp), INTENT(IN) :: a, b
-      LOGICAL                   :: res
+      REAL(KIND=dp), INTENT(IN)                          :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_r_less_than
 
@@ -54,8 +58,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_i4_less_than(a, b) RESULT(res)
-      INTEGER(kind=int_4), INTENT(IN) :: a, b
-      LOGICAL                         :: res
+      INTEGER(KIND=int_4), INTENT(IN)                    :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_i4_less_than
 
@@ -63,8 +68,9 @@ CONTAINS
    #:endcall
 
    PURE FUNCTION cp_1d_i8_less_than(a, b) RESULT(res)
-      INTEGER(kind=int_8), INTENT(IN) :: a, b
-      LOGICAL                         :: res
+      INTEGER(KIND=int_8), INTENT(IN)                    :: a, b
+      LOGICAL                                            :: res
+
       res = a < b
    END FUNCTION cp_1d_i8_less_than
 

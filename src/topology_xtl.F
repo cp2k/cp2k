@@ -45,7 +45,7 @@ MODULE topology_xtl
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_xtl'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_xtl'
 
    PRIVATE
    PUBLIC :: read_coordinate_xtl
@@ -75,7 +75,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_coordinate_xtl'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_coordinate_xtl'
       INTEGER, PARAMETER                                 :: nblock = 1000
       REAL(KIND=dp), PARAMETER                           :: threshold = 1.0E-6_dp
 

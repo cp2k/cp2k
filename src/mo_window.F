@@ -16,7 +16,7 @@ MODULE mo_window
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mo_window'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mo_window'
 
    TYPE mo_window_type
       INTEGER :: first_mo = 1

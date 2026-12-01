@@ -26,7 +26,7 @@ MODULE ri_rs_grid_from_file
 
    PUBLIC :: read_ri_rs_grid_from_file
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_from_file'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_from_file'
 
 CONTAINS
 

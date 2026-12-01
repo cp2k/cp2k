@@ -87,7 +87,7 @@ MODULE rpa_gw_kpoints_util
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_kpoints_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_kpoints_util'
 
    PUBLIC :: invert_eps_compute_W_and_Erpa_kp, real_space_to_kpoint_transform_rpa, &
              get_mat_cell_T_from_mat_gamma, get_bandstruc_and_k_dependent_MOs, &
@@ -562,7 +562,7 @@ CONTAINS
 
       TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(INOUT) :: mat_P_omega, mat_P_omega_kp
       TYPE(kpoint_type), POINTER                         :: kpoints
-      REAL(kind=dp), INTENT(IN)                          :: eps_filter_im_time
+      REAL(KIND=dp), INTENT(IN)                          :: eps_filter_im_time
       INTEGER, INTENT(IN)                                :: jquad
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'transform_P_from_real_space_to_kpoints'
@@ -699,7 +699,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbcsr_add_local(mat_a, mat_b, alpha, beta)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: mat_a, mat_b
-      REAL(kind=dp), INTENT(IN)                          :: alpha, beta
+      REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
 
       INTEGER                                            :: col, row
       LOGICAL                                            :: found
@@ -1461,7 +1461,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_kpgeneral_for_Sigma_kpoints(qs_env, kpgeneral)
       TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: kpgeneral
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: kpgeneral
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_kpgeneral_for_Sigma_kpoints'
 

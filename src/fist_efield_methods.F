@@ -35,7 +35,7 @@ MODULE fist_efield_methods
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_efield_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_efield_methods'
 
    PRIVATE
 

@@ -74,9 +74,10 @@ MODULE rpa_grad
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_grad'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_grad'
 
-   PUBLIC :: rpa_grad_needed_mem, rpa_grad_type, rpa_grad_create, rpa_grad_finalize, rpa_grad_matrix_operations, rpa_grad_copy_Q
+   PUBLIC :: rpa_grad_needed_mem, rpa_grad_type, rpa_grad_create, rpa_grad_finalize, &
+             rpa_grad_matrix_operations, rpa_grad_copy_Q
 
    TYPE sos_mp2_grad_work_type
       PRIVATE

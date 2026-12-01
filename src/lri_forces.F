@@ -61,7 +61,7 @@ MODULE lri_forces
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lri_forces'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lri_forces'
 
    PUBLIC :: calculate_lri_forces, calculate_ri_forces
 

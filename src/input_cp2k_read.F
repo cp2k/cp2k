@@ -32,7 +32,7 @@ MODULE input_cp2k_read
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_read'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_read'
 
    PUBLIC :: read_input, empty_initial_variables
 
@@ -50,12 +50,12 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION read_input(input_declaration, file_path, initial_variables, para_env) RESULT(res)
       TYPE(section_type), POINTER                        :: input_declaration
-      CHARACTER(len=*), INTENT(in)                       :: file_path
-      CHARACTER(len=*), DIMENSION(:, :)                  :: initial_variables
+      CHARACTER(LEN=*), INTENT(IN)                       :: file_path
+      CHARACTER(LEN=*), DIMENSION(:, :)                  :: initial_variables
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: res
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_input'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_input'
 
       INTEGER                                            :: handle
       TYPE(cp_parser_type)                               :: cpparser

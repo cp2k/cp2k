@@ -36,7 +36,7 @@ MODULE virial_methods
    PUBLIC:: one_third_sum_diag, virial_evaluate, virial_pair_force, virial_update, &
             write_stress_tensor, write_stress_tensor_components
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'virial_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'virial_methods'
 
 CONTAINS
 ! **************************************************************************************************
@@ -85,10 +85,9 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(distribution_1d_type), POINTER                :: local_particles
       TYPE(virial_type), INTENT(INOUT)                   :: virial
+      CLASS(mp_comm_type), INTENT(IN)                    :: igroup
 
-      CLASS(mp_comm_type), INTENT(IN)                     :: igroup
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = "virial_evaluate"
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'virial_evaluate'
 
       INTEGER                                            :: handle, i, iparticle, iparticle_kind, &
                                                             iparticle_local, j, nparticle_kind, &

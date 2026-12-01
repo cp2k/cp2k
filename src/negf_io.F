@@ -28,7 +28,7 @@ MODULE negf_io
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_io'
 
    PUBLIC :: negf_restart_file_name, &
              negf_print_matrix_to_file, &
@@ -65,7 +65,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: icontact, ispin
       LOGICAL, INTENT(IN), OPTIONAL                      :: h00, h01, s00, s01, h, s, hc, sc, h_scf
 
-      CHARACTER(len=default_string_length)               :: middle_name, string1, string2
+      CHARACTER(LEN=default_string_length)               :: middle_name, string1, string2
       LOGICAL                                            :: my_h, my_h00, my_h01, my_h_scf, my_hc, &
                                                             my_s, my_s00, my_s01, my_sc
       TYPE(section_vals_type), POINTER                   :: contact_section, print_key
@@ -223,13 +223,13 @@ CONTAINS
                                    my_local, iter_string) RESULT(filename)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: print_key
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: middle_name
-      CHARACTER(len=*), INTENT(IN)                       :: extension
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: middle_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: extension
       LOGICAL, INTENT(IN), OPTIONAL                      :: my_local, iter_string
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=default_path_length)                 :: filename
 
-      CHARACTER(len=default_path_length)                 :: outName, outPath, postfix, root
-      CHARACTER(len=default_string_length)               :: my_middle_name
+      CHARACTER(LEN=default_path_length)                 :: outName, outPath, postfix, root
+      CHARACTER(LEN=default_string_length)               :: my_middle_name
       INTEGER                                            :: my_ind1, my_ind2
       LOGICAL                                            :: has_root
 
@@ -306,7 +306,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length), INTENT(IN)     :: filename
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: matrix
 
-      CHARACTER(len=100)                                 :: sfmt
+      CHARACTER(LEN=100)                                 :: sfmt
       INTEGER                                            :: i, j, ncol, nrow, print_unit
 
       CALL open_file(file_name=filename, file_status="REPLACE", &

@@ -90,8 +90,8 @@ MODULE qs_dcdr_ao
    PUBLIC :: vhxc_R_perturbed_basis_functions
    PUBLIC :: hr_mult_by_delta_1d
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dcdr_ao'
-   CHARACTER(len=*), PARAMETER, PRIVATE :: dcdr_meta_gga_error = &
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dcdr_ao'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: dcdr_meta_gga_error = &
                                 "Analytical DCDR is not implemented for functionals that depend on the kinetic energy density. "// &
                                            "Use PROPERTIES%LINRES%DCDR%APT_FD T to calculate APTs by finite differences."
 
@@ -109,7 +109,7 @@ CONTAINS
       TYPE(dcdr_env_type)                                :: dcdr_env
       TYPE(dbcsr_p_type), OPTIONAL                       :: overlap1
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_op_constant_term'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_op_constant_term'
 
       INTEGER                                            :: handle, ispin
       REAL(KIND=dp)                                      :: energy_hartree
@@ -312,7 +312,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dcdr_env_type)                                :: dcdr_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'd_core_charge_density_dR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'd_core_charge_density_dR'
 
       INTEGER                                            :: beta, handle
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -421,7 +421,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dcdr_env_type)                                :: dcdr_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'd_vhxc_dR'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'd_vhxc_dR'
 
       INTEGER                                            :: handle, idir, ispin
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: rho_ao
@@ -637,7 +637,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: lambda
       LOGICAL, INTENT(IN)                                :: direction_Or
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'hr_mult_by_delta_1d'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hr_mult_by_delta_1d'
 
       INTEGER                                            :: handle, iatom, icol, ikind, irow, jatom, &
                                                             jkind, mepos, nkind, nthread

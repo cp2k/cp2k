@@ -85,7 +85,7 @@ MODULE casino_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'casino_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'casino_utils'
    INTEGER, PARAMETER, PRIVATE          :: max_casino_l = 4
 
    PUBLIC :: write_casino
@@ -103,7 +103,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_casino'
 
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER :: ao_num, col_offset, handle, iao, iatom, ikind, ikp, ikp_loc, ikp_out, imo, ipgf, &
          iset, ishell, ishell_loc, ispin, iw, k, l, mo_num, nao_shell, natoms, nel_tot, &
          ngth_pseudo, nkp, nkp_mo, nkp_out, nmo, npseudo_atoms, nreal_k, nset, nsgf, nsgp_pseudo, &

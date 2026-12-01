@@ -44,7 +44,7 @@ MODULE cp_files
              discover_file, &
              join_paths
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_files'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_files'
 
    ! Upper bound for the search of a free logical unit number
    INTEGER, PARAMETER :: max_unit_number = 1024
@@ -572,7 +572,7 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    FUNCTION get_data_dir() RESULT(res)
-      CHARACTER(len=default_path_length)                 :: res
+      CHARACTER(LEN=default_path_length)                 :: res
 
       CHARACTER(LEN=1, KIND=C_CHAR), DIMENSION(:), &
          POINTER                                         :: path_f
@@ -603,7 +603,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION get_compile_dir() RESULT(res)
-      CHARACTER(len=default_path_length)                 :: res
+      CHARACTER(LEN=default_path_length)                 :: res
 
       CHARACTER(LEN=1, KIND=C_CHAR), DIMENSION(:), &
          POINTER                                         :: path_f

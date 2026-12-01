@@ -30,7 +30,7 @@ MODULE gopt_param_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gopt_param_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gopt_param_types'
 
    PUBLIC :: gopt_param_type
    PUBLIC :: gopt_param_read

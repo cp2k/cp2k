@@ -77,7 +77,7 @@ MODULE cp2k_info
    CHARACTER(LEN=timestamp_length), PUBLIC          :: r_timestamp
    INTEGER, PUBLIC                                  :: r_pid
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp2k_info'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp2k_info'
 CONTAINS
 
 ! **************************************************************************************************
@@ -86,9 +86,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION cp2k_flags() RESULT(flags)
-      CHARACTER(len=10*default_string_length)            :: flags
+      CHARACTER(LEN=10*default_string_length)            :: flags
 
-      CHARACTER(len=default_string_length)               :: tmp_str
+      CHARACTER(LEN=default_string_length)               :: tmp_str
 
       flags = "cp2kflags:"
 

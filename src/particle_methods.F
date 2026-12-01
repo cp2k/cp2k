@@ -97,7 +97,7 @@ MODULE particle_methods
              write_particle_matrix, &
              write_final_structure
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'particle_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'particle_methods'
 
 CONTAINS
 
@@ -235,7 +235,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: charge_occup, charge_beta, &
                                                             charge_extended, print_kind
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_particle_coordinates'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_particle_coordinates'
 
       CHARACTER(LEN=120)                                 :: line
       CHARACTER(LEN=2)                                   :: element_symbol
@@ -594,7 +594,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: subsys_section
       CHARACTER(LEN=*), INTENT(IN)                       :: label
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_qs_particle_coordinates'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_qs_particle_coordinates'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_string_length)               :: unit_str
@@ -653,7 +653,7 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_particle_distances'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_particle_distances'
 
       CHARACTER(LEN=default_string_length)               :: unit_str
       INTEGER                                            :: handle, iatom, iw, jatom, natom
@@ -1092,7 +1092,7 @@ CONTAINS
                                                             keep_volume
       CHARACTER(LEN=default_string_length), INTENT(IN)   :: gopt_env_label, constraint_label
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_final_structure'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_final_structure'
 
       CHARACTER(LEN=1)                                   :: conv_str
       CHARACTER(LEN=2)                                   :: element_symbol

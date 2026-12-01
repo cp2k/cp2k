@@ -62,9 +62,9 @@ MODULE helium_io
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_io'
 
-   CHARACTER(len=*), DIMENSION(6), PARAMETER, PRIVATE :: m_dist_name = [ &
+   CHARACTER(LEN=*), DIMENSION(6), PARAMETER, PRIVATE :: m_dist_name = [ &
                                                          "SINGLEV    ", &
                                                          "UNIFORM    ", &
                                                          "LINEAR     ", &
@@ -104,7 +104,7 @@ CONTAINS
       CHARACTER(LEN=default_path_length)                 :: file_name
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_read_xyz'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_read_xyz'
 
       CHARACTER(LEN=default_string_length)               :: strtmp
       INTEGER                                            :: frame, handle, istat, j, natom
@@ -187,7 +187,7 @@ CONTAINS
 
       TYPE(helium_solvent_type), POINTER                 :: helium
 
-      CHARACTER(len=default_string_length)               :: msg_str, my_label, stmp, stmp1, stmp2, &
+      CHARACTER(LEN=default_string_length)               :: msg_str, my_label, stmp, stmp1, stmp2, &
                                                             unit_str
       INTEGER                                            :: i, itmp, unit_nr
       INTEGER(KIND=int_8)                                :: i8tmp
@@ -445,9 +445,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE helium_write_line(line)
 
-      CHARACTER(len=*), INTENT(IN)                       :: line
+      CHARACTER(LEN=*), INTENT(IN)                       :: line
 
-      CHARACTER(len=default_string_length)               :: my_label
+      CHARACTER(LEN=default_string_length)               :: my_label
       INTEGER                                            :: unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -475,7 +475,7 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_energy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_energy'
 
       INTEGER                                            :: handle, iteration, k, m, unit_nr
       LOGICAL                                            :: cepsample, file_is_new, should_output
@@ -584,17 +584,17 @@ CONTAINS
    SUBROUTINE helium_print_vector(helium_env, pkey, DATA, uconv, col_label, cmmnt, fname, fpos, avg)
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
-      CHARACTER(len=*)                                   :: pkey
+      CHARACTER(LEN=*)                                   :: pkey
       REAL(KIND=dp), DIMENSION(:), POINTER               :: DATA
       REAL(KIND=dp)                                      :: uconv
-      CHARACTER(len=*), DIMENSION(3)                     :: col_label
-      CHARACTER(len=*)                                   :: cmmnt, fname
-      CHARACTER(len=*), OPTIONAL                         :: fpos
+      CHARACTER(LEN=*), DIMENSION(3)                     :: col_label
+      CHARACTER(LEN=*)                                   :: cmmnt, fname
+      CHARACTER(LEN=*), OPTIONAL                         :: fpos
       LOGICAL, OPTIONAL                                  :: avg
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_vector'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_vector'
 
-      CHARACTER(len=default_string_length)               :: my_fpos
+      CHARACTER(LEN=default_string_length)               :: my_fpos
       INTEGER                                            :: handle, i, irank, msglen, nenv, offset, &
                                                             unit_nr
       LOGICAL                                            :: is_new, my_avg, should_output
@@ -726,7 +726,7 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_accepts'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_accepts'
 
       INTEGER                                            :: handle, i, j, unit_nr
       LOGICAL                                            :: file_is_new, should_output
@@ -795,10 +795,10 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_print_perm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_print_perm'
 
       CHARACTER                                          :: left_delim, right_delim
-      CHARACTER(len=default_string_length)               :: msg_str, my_middle_name, stmp
+      CHARACTER(LEN=default_string_length)               :: msg_str, my_middle_name, stmp
       INTEGER                                            :: curat, handle, i, irank, j, lb, msglen, &
                                                             nused, offset, outformat, ub, unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: my_cycle, my_perm, used_indices
@@ -989,9 +989,9 @@ CONTAINS
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_action'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_action'
 
-      CHARACTER(len=default_string_length)               :: my_middle_name, stmp
+      CHARACTER(LEN=default_string_length)               :: my_middle_name, stmp
       INTEGER                                            :: handle, i, irank, iteration, k, offset, &
                                                             unit_nr
       LOGICAL                                            :: file_is_new, should_output
@@ -1107,10 +1107,10 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_coordinates'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_coordinates'
 
       CHARACTER(3)                                       :: resName
-      CHARACTER(len=default_string_length)               :: fmt_string, my_middle_name, stmp
+      CHARACTER(LEN=default_string_length)               :: fmt_string, my_middle_name, stmp
       INTEGER                                            :: handle, i, ia, ib, ib1, ib2, ic, icycle, &
                                                             irank, j, k, msglen, offset, &
                                                             outformat, tmp1, tmp2, unit_nr
@@ -1403,9 +1403,9 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_print_rdf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_print_rdf'
 
-      CHARACTER(len=default_string_length)               :: stmp
+      CHARACTER(LEN=default_string_length)               :: stmp
       INTEGER                                            :: handle, ia, ic, id, itmp, iweight, k, &
                                                             nsteps, unit_nr
       LOGICAL                                            :: should_output
@@ -1534,9 +1534,9 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'helium_print_rho'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'helium_print_rho'
 
-      CHARACTER(len=default_string_length)               :: comment, fname
+      CHARACTER(LEN=default_string_length)               :: comment, fname
       INTEGER                                            :: handle, ic, id, itmp, iweight, k, &
                                                             nsteps, unit_nr
       LOGICAL                                            :: should_output
@@ -1660,14 +1660,14 @@ CONTAINS
    SUBROUTINE helium_write_cubefile(unit, comment, origin, deltar, ndim, DATA)
 
       INTEGER, INTENT(IN)                                :: unit
-      CHARACTER(len=default_string_length), INTENT(IN)   :: comment
+      CHARACTER(LEN=default_string_length), INTENT(IN)   :: comment
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: origin
       REAL(KIND=dp), INTENT(IN)                          :: deltar
       INTEGER, INTENT(IN)                                :: ndim
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          POINTER                                         :: DATA
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_write_cubefile'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_write_cubefile'
 
       INTEGER                                            :: handle, ix, iy, iz, nw
       REAL(KIND=dp)                                      :: delr, inva3
@@ -1726,7 +1726,7 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_plength'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_plength'
 
       INTEGER                                            :: handle, i, unit_nr
       LOGICAL                                            :: is_new, should_output
@@ -1785,9 +1785,9 @@ CONTAINS
 
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_force'
 
-      CHARACTER(len=default_string_length)               :: msgstr
+      CHARACTER(LEN=default_string_length)               :: msgstr
       INTEGER                                            :: handle, ia, ib, ic, idim, unit_nr
       LOGICAL                                            :: should_output
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -1862,10 +1862,10 @@ CONTAINS
 
       TYPE(helium_solvent_type), POINTER                 :: helium
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_print_force_inst', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_print_force_inst', &
          routineP = moduleN//':'//routineN
 
-      CHARACTER(len=default_string_length)               :: my_middle_name, stmp
+      CHARACTER(LEN=default_string_length)               :: my_middle_name, stmp
       INTEGER                                            :: handle, ia, ib, ic, idim, irank, offset, &
                                                             unit_nr
       LOGICAL                                            :: should_output

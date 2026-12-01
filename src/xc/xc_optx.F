@@ -34,7 +34,7 @@ MODULE xc_optx
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_optx'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_optx'
 
    PUBLIC :: optx_lda_info, optx_lda_eval, optx_lsd_info, optx_lsd_eval
 CONTAINS
@@ -50,8 +50,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE optx_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "OPTX, Handy NC and Cohen AJ,  JCP 116, p. 5411 (2002) (LDA)"
@@ -77,8 +77,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE optx_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "OPTX, Handy NC and Cohen AJ,  JCP 116, p. 5411 (2002), (LSD) "
@@ -107,14 +107,14 @@ CONTAINS
    SUBROUTINE optx_lda_eval(rho_set, deriv_set, grad_deriv, optx_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: optx_params
 
       INTEGER                                            :: npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: a1, a2, epsilon_drho, epsilon_rho, gam, &
+      REAL(KIND=dp)                                      :: a1, a2, epsilon_drho, epsilon_rho, gam, &
                                                             sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: e_0, e_ndrho, e_rho, norm_drho, rho
       TYPE(xc_derivative_type), POINTER                  :: deriv
 
@@ -164,14 +164,14 @@ CONTAINS
    SUBROUTINE optx_lsd_eval(rho_set, deriv_set, grad_deriv, optx_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: optx_params
 
       INTEGER                                            :: ispin, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: a1, a2, epsilon_drho, epsilon_rho, gam, &
+      REAL(KIND=dp)                                      :: a1, a2, epsilon_drho, epsilon_rho, gam, &
                                                             sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: e_0
       TYPE(cp_3d_r_cp_type), DIMENSION(2)                :: e_ndrho, e_rho, ndrho, rho
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -247,9 +247,9 @@ CONTAINS
                             a1, a2, gam)
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, norm_drho
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, e_rho, e_ndrho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, epsilon_drho
-      INTEGER, INTENT(in)                                :: npoints
-      REAL(kind=dp), INTENT(in)                          :: sx, a1, a2, gam
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, epsilon_drho
+      INTEGER, INTENT(IN)                                :: npoints
+      REAL(KIND=dp), INTENT(IN)                          :: sx, a1, a2, gam
 
       REAL(KIND=dp), PARAMETER                           :: cx = 0.930525736349100_dp, &
                                                             o43 = 4.0_dp/3.0_dp
@@ -311,9 +311,9 @@ CONTAINS
                             a1, a2, gam)
       REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, norm_drho
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, e_rho, e_ndrho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, epsilon_drho
-      INTEGER, INTENT(in)                                :: npoints
-      REAL(kind=dp), INTENT(in)                          :: sx, a1, a2, gam
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, epsilon_drho
+      INTEGER, INTENT(IN)                                :: npoints
+      REAL(KIND=dp), INTENT(IN)                          :: sx, a1, a2, gam
 
       REAL(KIND=dp), PARAMETER                           :: cx = 0.930525736349100_dp, &
                                                             o43 = 4.0_dp/3.0_dp

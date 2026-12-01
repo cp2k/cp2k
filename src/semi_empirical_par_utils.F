@@ -33,7 +33,7 @@ MODULE semi_empirical_par_utils
 
    INTEGER, PARAMETER, PRIVATE :: nelem = 106
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_par_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_par_utils'
 
 !                STANDARD MOPAC PARAMETERS USED FOR AM1, RM1, MNDO, PM3, PM6,
 !                PM6-FM
@@ -800,7 +800,7 @@ CONTAINS
    SUBROUTINE sc_param(sep, r066, r266, r466, r016, r244, r036, r236, r155, r355, &
                        r125, r234, r246)
       TYPE(semi_empirical_type), POINTER                 :: sep
-      REAL(KIND=dp), INTENT(out)                         :: r066, r266, r466, r016, r244, r036, &
+      REAL(KIND=dp), INTENT(OUT)                         :: r066, r266, r466, r016, r244, r036, &
                                                             r236, r155, r355, r125, r234, r246
 
       INTEGER                                            :: nd, ns
@@ -847,14 +847,14 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION sc_param_low(k, na, ea, nb, eb, nc, ec, nd, ed) RESULT(res)
-      INTEGER, INTENT(in)                                :: k, na
-      REAL(KIND=dp), INTENT(in)                          :: ea
-      INTEGER, INTENT(in)                                :: nb
-      REAL(KIND=dp), INTENT(in)                          :: eb
-      INTEGER, INTENT(in)                                :: nc
-      REAL(KIND=dp), INTENT(in)                          :: ec
-      INTEGER, INTENT(in)                                :: nd
-      REAL(KIND=dp), INTENT(in)                          :: ed
+      INTEGER, INTENT(IN)                                :: k, na
+      REAL(KIND=dp), INTENT(IN)                          :: ea
+      INTEGER, INTENT(IN)                                :: nb
+      REAL(KIND=dp), INTENT(IN)                          :: eb
+      INTEGER, INTENT(IN)                                :: nc
+      REAL(KIND=dp), INTENT(IN)                          :: ec
+      INTEGER, INTENT(IN)                                :: nd
+      REAL(KIND=dp), INTENT(IN)                          :: ed
       REAL(KIND=dp)                                      :: res
 
       INTEGER                                            :: i, m, m1, m2, n, nab, ncd
@@ -921,7 +921,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE eisol_corr(sep, r016, r066, r244, r266, r466)
       TYPE(semi_empirical_type), POINTER                 :: sep
-      REAL(KIND=dp), INTENT(in)                          :: r016, r066, r244, r266, r466
+      REAL(KIND=dp), INTENT(IN)                          :: r016, r066, r244, r266, r466
 
       sep%eisol = sep%eisol + ir016(sep%z)*r016 + &
                   ir066(sep%z)*r066 - &
@@ -942,8 +942,8 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    FUNCTION ko_ij(l, d, fg) RESULT(res)
-      INTEGER, INTENT(in)                                :: l
-      REAL(KIND=dp), INTENT(in)                          :: d, fg
+      INTEGER, INTENT(IN)                                :: l
+      REAL(KIND=dp), INTENT(IN)                          :: d, fg
       REAL(KIND=dp)                                      :: res
 
       INTEGER, PARAMETER                                 :: niter = 100

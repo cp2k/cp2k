@@ -43,7 +43,7 @@ MODULE swarm
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'swarm'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'swarm'
 
    PUBLIC :: run_swarm
 
@@ -65,7 +65,7 @@ CONTAINS
       TYPE(global_environment_type), POINTER             :: globenv
       CHARACTER(LEN=*), INTENT(IN)                       :: input_path
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'run_swarm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_swarm'
 
       INTEGER                                            :: handle, iw, n_workers
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -230,7 +230,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: root_section
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=default_string_length)               :: command
+      CHARACTER(LEN=default_string_length)               :: command
       INTEGER                                            :: i_shutdowns, j, wid
       LOGICAL, DIMENSION(n_workers)                      :: is_waiting
       TYPE(swarm_master_type)                            :: master

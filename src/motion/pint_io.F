@@ -53,7 +53,7 @@ MODULE pint_io
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_io'
 
    PUBLIC :: pint_write_line
    PUBLIC :: pint_write_centroids
@@ -74,9 +74,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pint_write_line(line)
 
-      CHARACTER(len=*), INTENT(IN)                       :: line
+      CHARACTER(LEN=*), INTENT(IN)                       :: line
 
-      CHARACTER(len=default_string_length)               :: my_label
+      CHARACTER(LEN=default_string_length)               :: my_label
       INTEGER                                            :: unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -103,16 +103,16 @@ CONTAINS
    SUBROUTINE pint_write_centroids(pint_env)
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pint_write_centroids'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pint_write_centroids'
       INTEGER, PARAMETER                                 :: n_ids = 2, pos_id = 1, vel_id = 2
 
-      CHARACTER(len=default_string_length)               :: ext, form, my_middle_name, unit_str
-      CHARACTER(len=default_string_length), DIMENSION(2) :: content_id, middle_name, sect_path, title
+      CHARACTER(LEN=default_string_length)               :: ext, form, my_middle_name, unit_str
+      CHARACTER(LEN=default_string_length), DIMENSION(2) :: content_id, middle_name, sect_path, title
       INTEGER                                            :: handle, handle1, iat, ib, id, idim, &
                                                             idir, ierr, outformat, should_output, &
                                                             unit_nr
       LOGICAL                                            :: new_file, print_kind
-      REAL(kind=dp)                                      :: nb, ss, unit_conv, vv
+      REAL(KIND=dp)                                      :: nb, ss, unit_conv, vv
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -258,18 +258,18 @@ CONTAINS
    SUBROUTINE pint_write_trajectory(pint_env)
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pint_write_trajectory'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pint_write_trajectory'
       INTEGER, PARAMETER                                 :: force_id = 3, n_ids = 3, pos_id = 1, &
                                                             vel_id = 2
 
-      CHARACTER(len=default_string_length)               :: ext, form, ib_str, my_middle_name, &
+      CHARACTER(LEN=default_string_length)               :: ext, form, ib_str, my_middle_name, &
                                                             title, unit_str
-      CHARACTER(len=default_string_length), DIMENSION(3) :: content_id, middle_name, sect_path
+      CHARACTER(LEN=default_string_length), DIMENSION(3) :: content_id, middle_name, sect_path
       INTEGER                                            :: handle, handle1, iat, ib, id, idim, &
                                                             idir, ierr, imag_stride, outformat, &
                                                             should_output, unit_nr
       LOGICAL                                            :: new_file
-      REAL(kind=dp)                                      :: unit_conv
+      REAL(KIND=dp)                                      :: unit_conv
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(cp_subsys_type), POINTER                      :: subsys
@@ -415,10 +415,10 @@ CONTAINS
 
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=default_string_length)               :: stmp1, stmp2
+      CHARACTER(LEN=default_string_length)               :: stmp1, stmp2
       INTEGER                                            :: ic, unit_nr
       LOGICAL                                            :: new_file, should_output
-      REAL(kind=dp), DIMENSION(3)                        :: com_r
+      REAL(KIND=dp), DIMENSION(3)                        :: com_r
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: print_key
 
@@ -482,7 +482,7 @@ CONTAINS
 
       INTEGER                                            :: ndof, unit_nr
       LOGICAL                                            :: file_is_new
-      REAL(kind=dp)                                      :: t, temp
+      REAL(KIND=dp)                                      :: t, temp
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: print_key
 
@@ -558,7 +558,7 @@ CONTAINS
 
       INTEGER                                            :: unit_nr
       LOGICAL                                            :: file_is_new
-      REAL(kind=dp)                                      :: t
+      REAL(KIND=dp)                                      :: t
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: print_key
 
@@ -619,9 +619,9 @@ CONTAINS
    SUBROUTINE pint_write_step_info(pint_env)
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=default_string_length)               :: msgstr, stmp, time_unit
+      CHARACTER(LEN=default_string_length)               :: msgstr, stmp, time_unit
       INTEGER                                            :: unit_nr
-      REAL(kind=dp)                                      :: time_used
+      REAL(KIND=dp)                                      :: time_used
       TYPE(cp_logger_type), POINTER                      :: logger
 
       unit_nr = 0
@@ -675,10 +675,10 @@ CONTAINS
 
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=default_string_length)               :: unit_str
+      CHARACTER(LEN=default_string_length)               :: unit_str
       INTEGER                                            :: ia, ib, ic, idim, unit_nr
       LOGICAL                                            :: new_file, should_output
-      REAL(kind=dp)                                      :: nb, ss, unit_conv
+      REAL(KIND=dp)                                      :: nb, ss, unit_conv
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: print_key
 

@@ -66,7 +66,7 @@ MODULE gw_ri_rs_small_cell_full_kp_lattice
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_lattice'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_lattice'
 
    PUBLIC :: assemble_AA_contraction, &
              block_range, &

@@ -62,7 +62,7 @@ MODULE atom_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_types'
 
    ! maximum l-quantum number considered in atomic code/basis
    INTEGER, PARAMETER                                 :: lmat = 5
@@ -2221,7 +2221,7 @@ CONTAINS
          REAL(dp), ALLOCATABLE :: zet(:), gcc(:, :)
       END TYPE basis_set_type
 
-      CHARACTER(len=20*default_string_length)            :: line_att
+      CHARACTER(LEN=20*default_string_length)            :: line_att
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
       CHARACTER(LEN=LEN(basis_set_name))                 :: bsname
@@ -2559,7 +2559,7 @@ CONTAINS
 
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
-      CHARACTER(len=5*default_string_length)             :: line_att
+      CHARACTER(LEN=5*default_string_length)             :: line_att
       CHARACTER(LEN=LEN(element_symbol))                 :: symbol
       CHARACTER(LEN=LEN(element_symbol)+2)               :: symbol2
       CHARACTER(LEN=LEN(pseudo_name))                    :: apname
@@ -2902,7 +2902,7 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: potential_found
 
       CHARACTER(LEN=240)                                 :: line
-      CHARACTER(len=5*default_string_length)             :: line_att
+      CHARACTER(LEN=5*default_string_length)             :: line_att
       CHARACTER(LEN=LEN(element_symbol)+1)               :: symbol
       CHARACTER(LEN=LEN(pseudo_name))                    :: apname
       INTEGER                                            :: i, ic, l, ncore, nel

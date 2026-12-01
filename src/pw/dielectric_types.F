@@ -22,7 +22,7 @@ MODULE dielectric_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dielectric_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dielectric_types'
 
    INTEGER, PARAMETER, PUBLIC           :: derivative_cd3 = 1, &
                                            derivative_cd5 = 2, &
@@ -83,7 +83,7 @@ CONTAINS
       TYPE(dielectric_type), POINTER                     :: dielectric
       TYPE(pw_pool_type), INTENT(IN), OPTIONAL, POINTER  :: pw_pool
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'dielectric_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dielectric_release'
 
       INTEGER                                            :: handle, i
       LOGICAL                                            :: can_give_back

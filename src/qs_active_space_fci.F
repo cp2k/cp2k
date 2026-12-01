@@ -27,7 +27,7 @@ MODULE qs_active_space_fci
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_fci'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_active_space_fci'
 
    PUBLIC :: solve_active_space_fci
 

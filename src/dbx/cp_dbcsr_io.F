@@ -30,7 +30,7 @@ MODULE cp_dbcsr_io
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_io'
 
    INTEGER, PARAMETER, PRIVATE :: version_len = 10
    INTEGER, PARAMETER, PRIVATE :: name_v_1_0_len = 80
@@ -267,7 +267,7 @@ CONTAINS
 !> \param matrix_new ...
 ! **************************************************************************************************
    SUBROUTINE dbcsr_binary_read(filepath, distribution, matrix_new)
-      CHARACTER(len=*), INTENT(IN)                       :: filepath
+      CHARACTER(LEN=*), INTENT(IN)                       :: filepath
       TYPE(dbcsr_distribution_type), INTENT(IN)          :: distribution
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix_new
 

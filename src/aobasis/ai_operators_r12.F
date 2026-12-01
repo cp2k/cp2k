@@ -46,7 +46,7 @@ MODULE ai_operators_r12
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_operators_r12'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_operators_r12'
    PRIVATE
 
    ! *** Public subroutines ***
@@ -70,10 +70,10 @@ MODULE ai_operators_r12
 ! **************************************************************************************************
       SUBROUTINE ab_sint_os(v, nmax, zetp, zetq, zetw, rho, rac2, omega, r_cutoff)
          USE kinds, ONLY: dp
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v
-      INTEGER, INTENT(IN)                                :: nmax
-      REAL(KIND=dp), INTENT(IN)                          :: zetp, zetq, zetw, rho, rac2, omega, &
-                                                            r_cutoff
+         REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: v
+         INTEGER, INTENT(IN)                                :: nmax
+         REAL(KIND=dp), INTENT(IN)                          :: zetp, zetq, zetw, rho, rac2, omega, &
+                                                               r_cutoff
 
       END SUBROUTINE ab_sint_os
    END INTERFACE
@@ -121,7 +121,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: maxder
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL           :: vac_plus
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'operator2'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'operator2'
 
       INTEGER                                            :: ipgf, jpgf, na, nap, nc, ncp, nmax, handle
       REAL(KIND=dp)                                      :: rho, zetp, zetq, zetw

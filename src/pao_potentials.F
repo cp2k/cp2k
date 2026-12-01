@@ -33,7 +33,7 @@ MODULE pao_potentials
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_potentials'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_potentials'
 
    PUBLIC :: pao_guess_initial_potential, pao_calc_gaussian
 
@@ -50,7 +50,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iatom
       REAL(dp), DIMENSION(:, :), INTENT(OUT)             :: block_V
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_guess_initial_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_guess_initial_potential'
 
       INTEGER                                            :: handle, ikind, jatom, natoms
       REAL(dp), DIMENSION(3)                             :: Ra, Rab, Rb
@@ -108,7 +108,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: beta, weight
       INTEGER, INTENT(IN), OPTIONAL                      :: min_shell, max_shell, min_l, max_l
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_gaussian'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_gaussian'
 
       INTEGER :: handle, i, ic, iset, ishell, ishell_abs, jset, jshell, jshell_abs, la1_max, &
          la1_min, la2_max, la2_min, lb_max, lb_min, N, na1, na2, nb, ncfga1, ncfga2, ncfgb, &

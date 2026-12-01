@@ -32,7 +32,7 @@ MODULE qs_o3c_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_o3c_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_o3c_methods'
 
    PUBLIC :: calculate_o3c_integrals, contract12_o3c, contract3_o3c
 

@@ -57,7 +57,7 @@ MODULE gapw_gspace_reconstruction
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gapw_gspace_reconstruction'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gapw_gspace_reconstruction'
 
    PUBLIC :: calculate_rhotot_elec_gspace, &
              integrate_gapw_composite_vxc_gspace
@@ -756,7 +756,8 @@ CONTAINS
       REAL(dp)                                           :: f, fa, fb, gcoord, pij, potential_term, &
                                                             prefactor, reciprocal_weight, rzetp, &
                                                             twozetp, zetp
-      REAL(dp), DIMENSION(3)                             :: fap, fbp, force_product, gvec, rap, rbp, rp
+      REAL(dp), DIMENSION(3)                             :: fap, fbp, force_product, gvec, rap, &
+                                                            rbp, rp
 
       CALL timeset(routineN, handle)
 
@@ -939,7 +940,7 @@ CONTAINS
 !> \param gvector ...
 ! **************************************************************************************************
       SUBROUTINE build_cubeaxis(gvector)
-      REAL(dp), DIMENSION(3), INTENT(IN)                 :: gvector
+         REAL(dp), DIMENSION(3), INTENT(IN)                 :: gvector
 
          cubeaxis = CMPLX(0.0_dp, 0.0_dp, KIND=dp)
          DO idir = 1, 3
@@ -1007,10 +1008,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       FUNCTION tau_plane_product_shifted(shift_axis) RESULT(value)
-      INTEGER, INTENT(IN)                                :: shift_axis
-      COMPLEX(dp)                                        :: value
+         INTEGER, INTENT(IN)                                :: shift_axis
+         COMPLEX(dp)                                        :: value
 
-      INTEGER                                            :: sx, sy, sz
+         INTEGER                                            :: sx, sy, sz
 
          sx = 0
          sy = 0
@@ -1454,10 +1455,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       FUNCTION tau_plane_product_shifted(shift_axis) RESULT(value)
-      INTEGER, INTENT(IN)                                :: shift_axis
-      COMPLEX(dp)                                        :: value
+         INTEGER, INTENT(IN)                                :: shift_axis
+         COMPLEX(dp)                                        :: value
 
-      INTEGER                                            :: sx, sy, sz
+         INTEGER                                            :: sx, sy, sz
 
          sx = 0
          sy = 0

@@ -138,7 +138,7 @@ MODULE xc_libxc
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_libxc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_libxc'
 
    PUBLIC :: libxc_spin_unpolarized_info, libxc_spin_unpolarized_eval, &
              libxc_spin_polarized_info, libxc_spin_polarized_eval, &
@@ -196,8 +196,8 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION libxc_check_existence_in_libxc(libxc_params) RESULT(exists)
 
-      TYPE(section_vals_type), POINTER, INTENT(IN)         :: libxc_params
-      LOGICAL                                  :: exists
+      TYPE(section_vals_type), POINTER, INTENT(IN)       :: libxc_params
+      LOGICAL                                            :: exists
 
 #if defined (__LIBXC)
       ! Initialize once on first call
@@ -222,17 +222,17 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION libxc_get_reference_length(libxc_params, lsd) RESULT(length)
 
-      TYPE(section_vals_type), POINTER, INTENT(IN)         :: libxc_params
-      LOGICAL, INTENT(IN)                      :: lsd
-      INTEGER                                  :: length
+      TYPE(section_vals_type), POINTER, INTENT(IN)       :: libxc_params
+      LOGICAL, INTENT(IN)                                :: lsd
+      INTEGER                                            :: length
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_get_reference_length'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_get_reference_length'
 
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: func_id, handle
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: func_id, handle
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       CALL timeset(routineN, handle)
 
@@ -266,20 +266,22 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libxc_add_sections(section)
 
-      TYPE(section_type), POINTER, INTENT(IN) :: section
+      TYPE(section_type), POINTER, INTENT(IN)            :: section
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_add_sections'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_add_sections'
 
-      TYPE(section_type), POINTER :: subsection
-      TYPE(keyword_type), POINTER :: keyword
-      INTEGER :: handle, no_func, len_name, ii, func_id, n_param, iparam
-      REAL(KIND=C_DOUBLE) :: default_val
-      CHARACTER(LEN=128) :: func_name, param_name, param_descr, description
-      CHARACTER(LEN=2*default_string_length) :: warning
-      INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE :: func_ids
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      TYPE(section_type), POINTER                        :: subsection
+      TYPE(keyword_type), POINTER                        :: keyword
+      INTEGER                                            :: handle, no_func, len_name, ii, &
+                                                            func_id, n_param, iparam
+      REAL(KIND=C_DOUBLE)                                :: default_val
+      CHARACTER(LEN=128)                                 :: func_name, param_name, param_descr, &
+                                                            description
+      CHARACTER(LEN=2*default_string_length)             :: warning
+      INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE     :: func_ids
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       CALL timeset(routineN, handle)
 
@@ -372,21 +374,21 @@ CONTAINS
    SUBROUTINE libxc_spin_unpolarized_info(libxc_params, reference, shortform, needs, max_deriv, print_warn, &
                                           func_name_override)
 
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL  :: reference, shortform
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
       TYPE(xc_rho_cflags_type), &
-         INTENT(inout), OPTIONAL               :: needs
-      INTEGER, INTENT(out), OPTIONAL           :: max_deriv
-      LOGICAL, INTENT(IN), OPTIONAL            :: print_warn
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+         INTENT(INOUT), OPTIONAL               :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
+      LOGICAL, INTENT(IN), OPTIONAL                      :: print_warn
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=128)                       :: s1, s2
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: func_id
-      REAL(KIND=dp)                            :: func_scale
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      CHARACTER(LEN=128)                                 :: s1, s2
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: func_id
+      REAL(KIND=dp)                                      :: func_scale
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       IF (PRESENT(func_name_override)) THEN
          func_name = func_name_override
@@ -486,21 +488,21 @@ CONTAINS
    SUBROUTINE libxc_spin_polarized_info(libxc_params, reference, shortform, needs, max_deriv, print_warn, &
                                         func_name_override)
 
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL  :: reference, shortform
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
       TYPE(xc_rho_cflags_type), &
-         INTENT(inout), OPTIONAL               :: needs
-      INTEGER, INTENT(out), OPTIONAL           :: max_deriv
-      LOGICAL, INTENT(IN), OPTIONAL            :: print_warn
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+         INTENT(INOUT), OPTIONAL               :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
+      LOGICAL, INTENT(IN), OPTIONAL                      :: print_warn
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(LEN=128)                       :: s1, s2
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: func_id
-      REAL(KIND=dp)                            :: func_scale
-      TYPE(xc_f03_func_t)                      :: xc_func
-      TYPE(xc_f03_func_info_t)                 :: xc_info
+      CHARACTER(LEN=128)                                 :: s1, s2
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: func_id
+      REAL(KIND=dp)                                      :: func_scale
+      TYPE(xc_f03_func_t)                                :: xc_func
+      TYPE(xc_f03_func_info_t)                           :: xc_info
 
       IF (PRESENT(func_name_override)) THEN
          func_name = func_name_override
@@ -594,8 +596,8 @@ CONTAINS
 !> \author A. Gloess (agloess)
 ! **************************************************************************************************
    SUBROUTINE libxc_version_info(version, compiled_version)
-      CHARACTER(LEN=*), INTENT(OUT)      :: version ! the string that is output
-      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL :: compiled_version
+      CHARACTER(LEN=*), INTENT(OUT)                      :: version ! the string that is output
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: compiled_version
 
 #if defined (__LIBXC)
       CALL xc_libxc_wrap_version(version, compiled_version)
@@ -614,7 +616,7 @@ CONTAINS
 !> \author S. Lehtola
 ! **************************************************************************************************
    SUBROUTINE libxc_library_reference(reference, doi)
-      CHARACTER(LEN=*), INTENT(OUT)      :: reference, doi
+      CHARACTER(LEN=*), INTENT(OUT)                      :: reference, doi
 
 #if defined (__LIBXC)
       CALL xc_libxc_wrap_library_reference(reference, doi)
@@ -886,22 +888,22 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libxc_spin_unpolarized_eval(rho_set, deriv_set, grad_deriv, libxc_params, func_name_override)
 
-      TYPE(xc_rho_set_type), INTENT(IN)        :: rho_set
-      TYPE(xc_derivative_set_type), INTENT(IN) :: deriv_set
-      INTEGER, INTENT(in)                      :: grad_deriv
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+      TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
+      TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
+      INTEGER, INTENT(IN)                                :: grad_deriv
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_spin_unpolarized_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_spin_unpolarized_eval'
 
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: handle, iw, npoints
-      INTEGER, DIMENSION(2, 3)                 :: bo
-      LOGICAL                                  :: has_laplace
-      REAL(KIND=dp)                            :: epsilon_rho, epsilon_tau, func_scale
-      TYPE(libxc_worker_set_type), POINTER     :: workers
-      TYPE(section_vals_type), POINTER         :: no_params
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: handle, iw, npoints
+      INTEGER, DIMENSION(2, 3)                           :: bo
+      LOGICAL                                            :: has_laplace
+      REAL(KIND=dp)                                      :: epsilon_rho, epsilon_tau, func_scale
+      TYPE(libxc_worker_set_type), POINTER               :: workers
+      TYPE(section_vals_type), POINTER                   :: no_params
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_laplace_rho, &
                                                                 e_laplace_rho_laplace_rho, e_laplace_rho_tau, e_ndrho, &
                                                               e_ndrho_laplace_rho, e_ndrho_ndrho, e_ndrho_rho, e_ndrho_tau, e_rho, &
@@ -1229,22 +1231,22 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libxc_spin_polarized_eval(rho_set, deriv_set, grad_deriv, libxc_params, func_name_override)
 
-      TYPE(xc_rho_set_type), INTENT(IN)        :: rho_set
-      TYPE(xc_derivative_set_type), INTENT(IN) :: deriv_set
-      INTEGER, INTENT(in)                      :: grad_deriv
-      TYPE(section_vals_type), POINTER         :: libxc_params
-      CHARACTER(LEN=*), INTENT(IN), OPTIONAL   :: func_name_override
+      TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
+      TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
+      INTEGER, INTENT(IN)                                :: grad_deriv
+      TYPE(section_vals_type), POINTER                   :: libxc_params
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: func_name_override
 
 #if defined (__LIBXC)
-      CHARACTER(len=*), PARAMETER :: routineN = 'libxc_spin_polarized_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'libxc_spin_polarized_eval'
 
-      CHARACTER(LEN=default_string_length)     :: func_name
-      INTEGER                                  :: handle, iw, npoints
-      INTEGER, DIMENSION(2, 3)                 :: bo
-      LOGICAL                                  :: has_laplace
-      REAL(KIND=dp)                            :: epsilon_rho, epsilon_tau, func_scale
-      TYPE(libxc_worker_set_type), POINTER     :: workers
-      TYPE(section_vals_type), POINTER         :: no_params
+      CHARACTER(LEN=default_string_length)               :: func_name
+      INTEGER                                            :: handle, iw, npoints
+      INTEGER, DIMENSION(2, 3)                           :: bo
+      LOGICAL                                            :: has_laplace
+      REAL(KIND=dp)                                      :: epsilon_rho, epsilon_tau, func_scale
+      TYPE(libxc_worker_set_type), POINTER               :: workers
+      TYPE(section_vals_type), POINTER                   :: no_params
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_laplace_rhoa, &
                                                                 e_laplace_rhoa_laplace_rhoa, e_laplace_rhoa_laplace_rhob, &
                                                                 e_laplace_rhoa_tau_a, e_laplace_rhoa_tau_b, e_laplace_rhob, &
@@ -1848,12 +1850,15 @@ CONTAINS
 !> \param third Optional third derivatives inside each smooth branch.
 ! **************************************************************************************************
    PURE SUBROUTINE libxc_c2_maximum(a, b, value, first, second, active, third)
-      REAL(dp), INTENT(IN) :: a, b
-      REAL(dp), INTENT(OUT) :: value, first(2), second(2, 2)
-      LOGICAL, INTENT(OUT), OPTIONAL :: active
-      REAL(dp), INTENT(OUT), OPTIONAL :: third(2, 2, 2)
+      REAL(dp), INTENT(IN)                               :: a, b
+      REAL(dp), INTENT(OUT)                              :: value, first(2), second(2, 2)
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: active
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: third(2, 2, 2)
+
       REAL(dp), PARAMETER :: relative_width = 64.0_dp*SQRT(EPSILON(0.0_dp))
-      REAL(dp) :: width, u, polynomial, slope, curvature, ratio, curvature_derivative
+
+      REAL(dp)                                           :: curvature, curvature_derivative, &
+                                                            polynomial, ratio, slope, u, width
 
       width = relative_width*b
       IF (PRESENT(active)) active = a - b < width
@@ -1905,15 +1910,19 @@ CONTAINS
 !> \return Projected kinetic density.
 ! **************************************************************************************************
    FUNCTION libxc_c2_project_tau(rho, sigma, raw_tau, epsilon_rho, epsilon_tau, first, second, active, third) RESULT(value)
-      REAL(dp), INTENT(IN) :: rho, sigma, raw_tau, epsilon_rho, epsilon_tau
-      REAL(dp), INTENT(OUT), OPTIONAL :: first(3), second(3, 3), third(3, 3, 3)
-      LOGICAL, INTENT(OUT), OPTIONAL :: active
-      LOGICAL :: projection_active
-      REAL(dp) :: value, denominator, tau_w, lower, lower_first(2), lower_second(2, 2), &
-                  final_first(2), final_second(2, 2), w_first(2), w_second(2, 2), outer(2, 2)
-      REAL(dp) :: lower_third(2, 2, 2), final_third(2, 2, 2), w_third(2, 2, 2), &
-                  inner_first(2, 3), inner_second(3, 3), inner_third(3, 3, 3)
-      INTEGER :: i, j, k, a, b, c
+      REAL(dp), INTENT(IN)                               :: rho, sigma, raw_tau, epsilon_rho, &
+                                                            epsilon_tau
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: first(3), second(3, 3)
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: active
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: third(3, 3, 3)
+      REAL(dp)                                           :: value
+
+      INTEGER                                            :: a, b, c, i, j, k
+      LOGICAL                                            :: projection_active
+      REAL(dp) :: denominator, final_first(2), final_second(2, 2), final_third(2, 2, 2), &
+         inner_first(2, 3), inner_second(3, 3), inner_third(3, 3, 3), lower, lower_first(2), &
+         lower_second(2, 2), lower_third(2, 2, 2), outer(2, 2), tau_w, w_first(2), w_second(2, 2), &
+         w_third(2, 2, 2)
 
       denominator = MAX(rho, epsilon_rho, TINY(0.0_dp))
       tau_w = sigma/(8.0_dp*denominator)
@@ -2017,11 +2026,13 @@ CONTAINS
                                       epsilon_rho, epsilon_tau)
       TYPE(libxc_worker_type), INTENT(INOUT)             :: w
       INTEGER, INTENT(IN)                                :: point, nspin, grad_deriv
-      REAL(dp), INTENT(IN)                               :: raw_tau(nspin), epsilon_rho, epsilon_tau
+      REAL(dp), INTENT(IN)                               :: raw_tau(nspin), epsilon_rho, &
+                                                            epsilon_tau
       LOGICAL, INTENT(IN)                                :: has_laplace
 
       INTEGER                                            :: channel, i, irho, isigma, itau, nvar
-      REAL(dp)                                           :: projected, tau_first(3), tau_second(3, 3), tau_third(3, 3, 3)
+      REAL(dp)                                           :: projected, tau_first(3), &
+                                                            tau_second(3, 3), tau_third(3, 3, 3)
       INTEGER                                            :: indices(3), j, k
       LOGICAL                                            :: active(2)
       REAL(dp)                                           :: gradient(9), hessian(9, 9), jacobian(9, 9), &
@@ -2086,10 +2097,10 @@ CONTAINS
                #:set a = umgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  gradient(${a}$) = w%${arr}$ (${idx}$, point)
+                  gradient(${a}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               gradient(${a}$) = w%${arr}$ (${idx}$, point)
+               gradient(${a}$) = w%${arr}$(${idx}$, point)
                #:endif
             #:endfor
          END IF
@@ -2098,10 +2109,10 @@ CONTAINS
                #:set a, b = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+                  hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+               hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                #:endif
                hessian(${b}$, ${a}$) = hessian(${a}$, ${b}$)
             #:endfor
@@ -2111,10 +2122,10 @@ CONTAINS
                #:set a, b, c = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+                  third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+               third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                #:endif
                #:for p, q, r in sorted(set([(a,b,c),(a,c,b),(b,a,c),(b,c,a),(c,a,b),(c,b,a)]) - set([(a,b,c)]))
                   third(${p}$, ${q}$, ${r}$) = third(${a}$, ${b}$, ${c}$)
@@ -2127,10 +2138,10 @@ CONTAINS
                #:set a = mgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  gradient(${a}$) = w%${arr}$ (${idx}$, point)
+                  gradient(${a}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               gradient(${a}$) = w%${arr}$ (${idx}$, point)
+               gradient(${a}$) = w%${arr}$(${idx}$, point)
                #:endif
             #:endfor
          END IF
@@ -2139,10 +2150,10 @@ CONTAINS
                #:set a, b = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+                  hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+               hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
                #:endif
                hessian(${b}$, ${a}$) = hessian(${a}$, ${b}$)
             #:endfor
@@ -2152,10 +2163,10 @@ CONTAINS
                #:set a, b, c = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+                  third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                END IF
                #:else
-               third(${a}$, ${b}$, ${c}$) = w%${arr}$ (${idx}$, point)
+               third(${a}$, ${b}$, ${c}$) = w%${arr}$(${idx}$, point)
                #:endif
                #:for p, q, r in sorted(set([(a,b,c),(a,c,b),(b,a,c),(b,c,a),(c,a,b),(c,b,a)]) - set([(a,b,c)]))
                   third(${p}$, ${q}$, ${r}$) = third(${a}$, ${b}$, ${c}$)
@@ -2210,10 +2221,10 @@ CONTAINS
                #:set a = umgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+                  w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+               w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                #:endif
             #:endfor
          END IF
@@ -2222,10 +2233,10 @@ CONTAINS
                #:set a, b = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+                  w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+               w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                #:endif
             #:endfor
          END IF
@@ -2234,10 +2245,10 @@ CONTAINS
                #:set a, b, c = [umgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+                  w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+               w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                #:endif
             #:endfor
          END IF
@@ -2247,10 +2258,10 @@ CONTAINS
                #:set a = mgga_vars.index(descs[0]) + 1
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+                  w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_gradient(${a}$)
+               w%${arr}$(${idx}$, point) = pulled_gradient(${a}$)
                #:endif
             #:endfor
          END IF
@@ -2259,10 +2270,10 @@ CONTAINS
                #:set a, b = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+                  w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_hessian(${a}$, ${b}$)
+               w%${arr}$(${idx}$, point) = pulled_hessian(${a}$, ${b}$)
                #:endif
             #:endfor
          END IF
@@ -2271,10 +2282,10 @@ CONTAINS
                #:set a, b, c = [mgga_vars.index(d) + 1 for d in descs]
                #:if has_lap((descs, arr, idx))
                IF (has_laplace) THEN
-                  w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+                  w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                END IF
                #:else
-               w%${arr}$ (${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
+               w%${arr}$(${idx}$, point) = pulled_third(${a}$, ${b}$, ${c}$)
                #:endif
             #:endfor
          END IF
@@ -2293,13 +2304,13 @@ CONTAINS
 !>       leaves that energy unchanged, including its original-density normalization.
 ! **************************************************************************************************
    SUBROUTINE libxc_spin_floor_pullback(w, point, grad_deriv, has_laplace, epsilon_rho)
-      TYPE(libxc_worker_type), INTENT(INOUT) :: w
-      INTEGER, INTENT(IN) :: point, grad_deriv
-      LOGICAL, INTENT(IN) :: has_laplace
-      REAL(dp), INTENT(IN) :: epsilon_rho
+      TYPE(libxc_worker_type), INTENT(INOUT)             :: w
+      INTEGER, INTENT(IN)                                :: point, grad_deriv
+      LOGICAL, INTENT(IN)                                :: has_laplace
+      REAL(dp), INTENT(IN)                               :: epsilon_rho
 
-      INTEGER :: i, j
-      REAL(dp) :: n, m, ratio, functional, third_ratio
+      INTEGER                                            :: i, j
+      REAL(dp)                                           :: n, m, ratio, functional, third_ratio
       REAL(dp) :: diagonal(9), dn(9), dm(9), first_ratio(9), second_ratio(9, 9), &
                   gradient(9), hessian(9, 9)
 
@@ -2327,14 +2338,14 @@ CONTAINS
       #:for descs, arr, idx in mgga_deriv_1
          #:set a = mgga_vars.index(descs[0]) + 1
          IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
-            gradient(${a}$) = w%${arr}$ (${idx}$, point)
+            gradient(${a}$) = w%${arr}$(${idx}$, point)
          END IF
       #:endfor
       IF (grad_deriv >= 2) THEN
          #:for descs, arr, idx in mgga_deriv_2
             #:set a,b = [mgga_vars.index(d)+1 for d in descs]
             IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) THEN
-               hessian(${a}$, ${b}$) = w%${arr}$ (${idx}$, point)
+               hessian(${a}$, ${b}$) = w%${arr}$(${idx}$, point)
             END IF
             hessian(${b}$, ${a}$) = hessian(${a}$, ${b}$)
          #:endfor
@@ -2347,20 +2358,20 @@ CONTAINS
                third_ratio = (2.0_dp*(dn(${a}$)*dm(${b}$)*dm(${c}$) + &
                                       dn(${b}$)*dm(${a}$)*dm(${c}$) + dn(${c}$)*dm(${a}$)*dm(${b}$)) - &
                               6.0_dp*ratio*dm(${a}$)*dm(${b}$)*dm(${c}$))/m**3
-               w%${arr}$ (${idx}$, point) = ratio*diagonal(${a}$)*diagonal(${b}$)*diagonal(${c}$)* &
-                           w%${arr}$ (${idx}$, point) + first_ratio(${a}$)*diagonal(${b}$)*diagonal(${c}$)*hessian(${b}$, ${c}$) + &
-                                            first_ratio(${b}$)*diagonal(${a}$)*diagonal(${c}$)*hessian(${a}$, ${c}$) + &
-                                            first_ratio(${c}$)*diagonal(${a}$)*diagonal(${b}$)*hessian(${a}$, ${b}$) + &
-                                            second_ratio(${a}$, ${b}$)*diagonal(${c}$)*gradient(${c}$) + &
-                                            second_ratio(${a}$, ${c}$)*diagonal(${b}$)*gradient(${b}$) + &
-                                            second_ratio(${b}$, ${c}$)*diagonal(${a}$)*gradient(${a}$) + third_ratio*functional
+               w%${arr}$(${idx}$, point) = ratio*diagonal(${a}$)*diagonal(${b}$)*diagonal(${c}$)* &
+                            w%${arr}$(${idx}$, point) + first_ratio(${a}$)*diagonal(${b}$)*diagonal(${c}$)*hessian(${b}$, ${c}$) + &
+                                           first_ratio(${b}$)*diagonal(${a}$)*diagonal(${c}$)*hessian(${a}$, ${c}$) + &
+                                           first_ratio(${c}$)*diagonal(${a}$)*diagonal(${b}$)*hessian(${a}$, ${b}$) + &
+                                           second_ratio(${a}$, ${b}$)*diagonal(${c}$)*gradient(${c}$) + &
+                                           second_ratio(${a}$, ${c}$)*diagonal(${b}$)*gradient(${b}$) + &
+                                           second_ratio(${b}$, ${c}$)*diagonal(${a}$)*gradient(${a}$) + third_ratio*functional
             END IF
          #:endfor
       END IF
       IF (grad_deriv >= 2) THEN
          #:for descs, arr, idx in mgga_deriv_2
             #:set a,b = [mgga_vars.index(d)+1 for d in descs]
-            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$ (${idx}$, point) = &
+            IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$(${idx}$, point) = &
                ratio*diagonal(${a}$)*diagonal(${b}$)*hessian(${a}$, ${b}$) + &
                first_ratio(${a}$)*diagonal(${b}$)*gradient(${b}$) + &
                first_ratio(${b}$)*diagonal(${a}$)*gradient(${a}$) + second_ratio(${a}$, ${b}$)*functional
@@ -2369,7 +2380,7 @@ CONTAINS
       END IF
       #:for descs, arr, idx in mgga_deriv_1
          #:set a = mgga_vars.index(descs[0])+1
-         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$ (${idx}$, point) = &
+         IF (ALLOCATED(w%${arr}$) ${' .AND. has_laplace' if has_lap((descs,arr,idx)) else ''}$) w%${arr}$(${idx}$, point) = &
             ratio*diagonal(${a}$)*gradient(${a}$) + first_ratio(${a}$)*functional
 
       #:endfor
@@ -2398,7 +2409,7 @@ CONTAINS
                #:if 'rhoa' in descs or 'rhob' in descs
                   #:set channels = [i + 1 for i, name in enumerate(['rhoa', 'rhob']) if name in descs]
                   IF (${ ' .OR. '.join('channel == ' + str(i) for i in channels) }$) THEN
-                     IF (ALLOCATED(w%${arr}$)) w%${arr}$ (${idx}$, point) = 0.0_dp
+                     IF (ALLOCATED(w%${arr}$)) w%${arr}$(${idx}$, point) = 0.0_dp
                   END IF
                #:endif
             #:endfor
@@ -2450,7 +2461,7 @@ CONTAINS
 #:endfor
                                           grad_deriv, npoints, func_name, sc, workers)
 
-   REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, norm_drho, laplace_rho, tau
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho, norm_drho, laplace_rho, tau
    REAL(KIND=dp), DIMENSION(*), INTENT(INOUT) :: e_0, e_rho, e_ndrho, e_laplace_rho, e_tau, &
                                          e_rho_rho, e_ndrho_rho, e_ndrho_ndrho, e_rho_laplace_rho, e_rho_tau, e_ndrho_laplace_rho, &
                                                  e_ndrho_tau, e_laplace_rho_laplace_rho, e_laplace_rho_tau, e_tau_tau, e_rho_rho_rho
@@ -2460,9 +2471,9 @@ CONTAINS
    #:for descs, arr, idx in umgga_all
       REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_${'_'.join(descs)}$
    #:endfor
-   INTEGER, INTENT(in)                                :: grad_deriv, npoints
+   INTEGER, INTENT(IN)                                :: grad_deriv, npoints
    CHARACTER(LEN=default_string_length), INTENT(IN)   :: func_name
-   REAL(KIND=dp), INTENT(in)                          :: sc
+   REAL(KIND=dp), INTENT(IN)                          :: sc
    TYPE(libxc_worker_set_type), INTENT(INOUT), TARGET :: workers
 
    INTEGER                                            :: bsize, family, i, i0, ib, ii, ithread, &
@@ -2585,7 +2596,7 @@ CONTAINS
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in ugga_fill_2
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
             END DO
          END IF
@@ -2593,7 +2604,7 @@ CONTAINS
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in umgga_extra_2
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
                e_rho_tau(ii) = e_rho_tau(ii) + sc*w%v2rhotau(1, i)
                e_ndrho_tau(ii) = e_ndrho_tau(ii) + sc*2.0_dp*w%v2sigmatau(1, i)*norm_drho(ii)
@@ -2620,14 +2631,14 @@ CONTAINS
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in umgga_fill_3
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
             END DO
          ELSE IF (is_gga) THEN
             DO i = 1, nb
                ii = i0 + i
                #:for descs, arr, idx in ugga_fill_3
-                  e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+                  e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
                #:endfor
             END DO
          END IF
@@ -2768,9 +2779,9 @@ REAL(KIND=dp), DIMENSION(*), INTENT(INOUT) :: e_ndrhoa_laplace_rhob, e_ndrhob_la
 #:for descs, arr, idx in mgga_all
    REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_${'_'.join(descs)}$
 #:endfor
-INTEGER, INTENT(in)                                :: grad_deriv, npoints
+INTEGER, INTENT(IN)                                :: grad_deriv, npoints
 CHARACTER(LEN=default_string_length), INTENT(IN)   :: func_name
-REAL(KIND=dp), INTENT(in)                          :: sc
+REAL(KIND=dp), INTENT(IN)                          :: sc
 TYPE(libxc_worker_set_type), INTENT(INOUT), TARGET :: workers
 
 INTEGER                                            :: bsize, family, i, i0, ib, ii, ithread, &
@@ -3001,7 +3012,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in gamma_only_1
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3009,7 +3020,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in gamma_only_2
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3017,7 +3028,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in [e for e in mgga_fill_2 if e not in gga_fill_2]
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3025,7 +3036,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in mgga_fill_3
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF
@@ -3033,7 +3044,7 @@ DO ib = 1, nblocks
       DO i = 1, nb
          ii = i0 + i
          #:for descs, arr, idx in gamma_only_3
-            e_${'_'.join(descs)}$ (ii) = e_${'_'.join(descs)}$ (ii) + sc*w%${arr}$ (${idx}$, i)
+            e_${'_'.join(descs)}$(ii) = e_${'_'.join(descs)}$(ii) + sc*w%${arr}$(${idx}$, i)
          #:endfor
       END DO
    END IF

@@ -23,7 +23,7 @@ MODULE bse_input
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_input'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_input'
 
    PUBLIC :: read_bse_section
 

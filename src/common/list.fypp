@@ -63,8 +63,9 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_isready(list) RESULT(res)
-         TYPE(list_${valuetype}$_type), intent(in)  :: list
-         LOGICAL                                     :: res
+         TYPE(list_${valuetype}$_type), INTENT(IN)          :: list
+         LOGICAL                                            :: res
+
          res = ASSOCIATED(list%arr)
       END FUNCTION list_${valuetype}$_isready
 
@@ -79,13 +80,13 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_init(list, initial_capacity)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         INTEGER, INTENT(in), OPTIONAL               :: initial_capacity
-         INTEGER                                     :: stat
-         INTEGER                                     :: initial_capacity_
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         INTEGER, INTENT(IN), OPTIONAL                      :: initial_capacity
+
+         INTEGER                                            :: initial_capacity_, stat
 
          initial_capacity_ = 11
-         If (PRESENT(initial_capacity)) initial_capacity_ = initial_capacity
+         IF (PRESENT(initial_capacity)) initial_capacity_ = initial_capacity
 
          IF (initial_capacity_ < 0) THEN
             CPABORT("list_${valuetype}$_create: initial_capacity < 0")
@@ -113,16 +114,18 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_destroy(list)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         INTEGER :: i
-         IF (.not. ASSOCIATED(list%arr)) THEN
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+
+         INTEGER                                            :: i
+
+         IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_destroy: list is not initialized.")
          END IF
 
-         do i = 1, list%size
-            deallocate (list%arr(i)%p)
-         end do
-         deallocate (list%arr)
+         DO i = 1, list%size
+            DEALLOCATE (list%arr(i)%p)
+         END DO
+         DEALLOCATE (list%arr)
          list%size = -1
       END SUBROUTINE list_${valuetype}$_destroy
 
@@ -138,10 +141,11 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_set(list, value, pos)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         ${valuetype_in}$, intent(in) :: value
-         INTEGER, intent(in) :: pos
-         IF (.not. ASSOCIATED(list%arr)) THEN
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_in}$, INTENT(IN)                       :: value
+         INTEGER, INTENT(IN)                                :: pos
+
+         IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_set: list is not initialized.")
          END IF
          IF (pos < 1) THEN
@@ -162,15 +166,16 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_push(list, value)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         ${valuetype_in}$, intent(in)                  :: value
-         INTEGER                                     :: stat
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_in}$, INTENT(IN)                       :: value
 
-         IF (.not. ASSOCIATED(list%arr)) THEN
+         INTEGER                                            :: stat
+
+         IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_push: list is not initialized.")
          END IF
-         IF (list%size == size(list%arr)) THEN
-            CALL change_capacity_${valuetype}$ (list, 2*size(list%arr) + 1)
+         IF (list%size == SIZE(list%arr)) THEN
+            CALL change_capacity_${valuetype}$(list, 2*SIZE(list%arr) + 1)
          END IF
 
          list%size = list%size + 1
@@ -192,12 +197,13 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_insert(list, value, pos)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         ${valuetype_in}$, intent(in) :: value
-         INTEGER, intent(in) :: pos
-         INTEGER :: i, stat
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_in}$, INTENT(IN)                       :: value
+         INTEGER, INTENT(IN)                                :: pos
 
-         IF (.not. ASSOCIATED(list%arr)) THEN
+         INTEGER                                            :: i, stat
+
+         IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_insert: list is not initialized.")
          END IF
          IF (pos < 1) THEN
@@ -207,14 +213,14 @@
             CPABORT("list_${valuetype}$_insert: pos > size+1")
          END IF
 
-         if (list%size == size(list%arr)) THEN
-            call change_capacity_${valuetype}$ (list, 2*size(list%arr) + 1)
+         IF (list%size == SIZE(list%arr)) THEN
+            CALL change_capacity_${valuetype}$(list, 2*SIZE(list%arr) + 1)
          END IF
 
          list%size = list%size + 1
-         do i = list%size, pos + 1, -1
+         DO i = list%size, pos + 1, -1
             list%arr(i)%p => list%arr(i - 1)%p
-         end do
+         END DO
 
          ALLOCATE (list%arr(pos)%p, stat=stat)
          IF (stat /= 0) THEN
@@ -233,10 +239,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_peek(list) RESULT(value)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         ${valuetype_out}$  :: value
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_out}$                                  :: value
 
-         IF (.not. ASSOCIATED(list%arr)) THEN
+         IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_peek: list is not initialized.")
          END IF
          IF (list%size < 1) THEN
@@ -259,8 +265,8 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_pop(list) RESULT(value)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         ${valuetype_out}$  :: value
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         ${valuetype_out}$                                  :: value
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_pop: list is not initialized.")
@@ -270,7 +276,7 @@
          END IF
 
          value ${value_assign}$list%arr(list%size)%p%value
-         deallocate (list%arr(list%size)%p)
+         DEALLOCATE (list%arr(list%size)%p)
          list%size = list%size - 1
       END FUNCTION list_${valuetype}$_pop
 
@@ -282,15 +288,16 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_clear(list)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         INTEGER :: i
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
 
-         IF (.not. ASSOCIATED(list%arr)) THEN
+         INTEGER                                            :: i
+
+         IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_clear: list is not initialized.")
          END IF
 
          DO i = 1, list%size
-            deallocate (list%arr(i)%p)
+            DEALLOCATE (list%arr(i)%p)
          END DO
          list%size = 0
       END SUBROUTINE list_${valuetype}$_clear
@@ -306,9 +313,9 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_get(list, pos) RESULT(value)
-         TYPE(list_${valuetype}$_type), intent(in)  :: list
-         INTEGER, intent(in) :: pos
-         ${valuetype_out}$ :: value
+         TYPE(list_${valuetype}$_type), INTENT(IN)          :: list
+         INTEGER, INTENT(IN)                                :: pos
+         ${valuetype_out}$                                  :: value
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_get: list is not initialized.")
@@ -333,9 +340,10 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       SUBROUTINE list_${valuetype}$_del(list, pos)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         INTEGER, intent(in) :: pos
-         INTEGER :: i
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         INTEGER, INTENT(IN)                                :: pos
+
+         INTEGER                                            :: i
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_del: list is not initialized.")
@@ -347,7 +355,7 @@
             CPABORT("list_${valuetype}$_det: pos > size")
          END IF
 
-         deallocate (list%arr(pos)%p)
+         DEALLOCATE (list%arr(pos)%p)
          DO i = pos, list%size - 1
             list%arr(i)%p => list%arr(i + 1)%p
          END DO
@@ -365,8 +373,8 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
       FUNCTION list_${valuetype}$_size(list) RESULT(size)
-         TYPE(list_${valuetype}$_type), intent(in)  :: list
-         INTEGER :: size
+         TYPE(list_${valuetype}$_type), INTENT(IN)          :: list
+         INTEGER                                            :: size
 
          IF (.NOT. ASSOCIATED(list%arr)) THEN
             CPABORT("list_${valuetype}$_size: list is not initialized.")
@@ -383,11 +391,13 @@
 !>      12.2012 created [ole]
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE change_capacity_${valuetype}$ (list, new_capacity)
-         TYPE(list_${valuetype}$_type), intent(inout)  :: list
-         INTEGER, intent(in) :: new_capacity
-         INTEGER :: i, new_cap, stat
-         TYPE(private_item_p_type_${valuetype}$), DIMENSION(:), POINTER :: old_arr
+      SUBROUTINE change_capacity_${valuetype}$(list, new_capacity)
+         TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
+         INTEGER, INTENT(IN)                                :: new_capacity
+
+         INTEGER                                            :: i, new_cap, stat
+         TYPE(private_item_p_type_${valuetype}$), &
+            DIMENSION(:), POINTER                           :: old_arr
 
          new_cap = new_capacity
          IF (new_cap < 0) THEN
@@ -397,20 +407,20 @@
             CPABORT("list_${valuetype}$_change_capacity: new_capacity < size")
          END IF
          IF (new_cap > HUGE(i)) THEN
-            IF (size(list%arr) == HUGE(i)) THEN
+            IF (SIZE(list%arr) == HUGE(i)) THEN
                CPABORT("list_${valuetype}$_change_capacity: list has reached integer limit.")
             END IF
             new_cap = HUGE(i) ! grow as far as possible
          END IF
 
          old_arr => list%arr
-         allocate (list%arr(new_cap), stat=stat)
+         ALLOCATE (list%arr(new_cap), stat=stat)
          IF (stat /= 0) THEN
             CPABORT("list_${valuetype}$_change_capacity: allocation failed")
          END IF
 
          DO i = 1, list%size
-            allocate (list%arr(i)%p, stat=stat)
+            ALLOCATE (list%arr(i)%p, stat=stat)
             IF (stat /= 0) THEN
                CPABORT("list_${valuetype}$_change_capacity: allocation failed")
             END IF

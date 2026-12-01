@@ -40,7 +40,7 @@ MODULE swarm_mpi
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'swarm_mpi'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'swarm_mpi'
 
    PUBLIC :: swarm_mpi_type, swarm_mpi_init, swarm_mpi_finalize
    PUBLIC :: swarm_mpi_send_report, swarm_mpi_recv_report
@@ -76,9 +76,9 @@ CONTAINS
 
       INTEGER                                            :: n_groups_created, pe_per_worker, &
                                                             subgroup_rank, subgroup_size
-      TYPE(mp_comm_type)                                 :: subgroup
-      LOGICAL                                            :: im_the_master
       INTEGER, DIMENSION(:), POINTER                     :: group_distribution_p
+      LOGICAL                                            :: im_the_master
+      TYPE(mp_comm_type)                                 :: subgroup
       INTEGER, DIMENSION(0:world_para_env%num_pe-2), &
          TARGET                                          :: group_distribution
 
@@ -204,7 +204,7 @@ CONTAINS
       INTEGER                                            :: worker_id
 
       CHARACTER(LEN=default_path_length)                 :: output_path
-      CHARACTER(len=default_string_length)               :: new_project_name, project_name, &
+      CHARACTER(LEN=default_string_length)               :: new_project_name, project_name, &
                                                             worker_name
       TYPE(cp_iteration_info_type), POINTER              :: new_iter_info
       TYPE(cp_logger_type), POINTER                      :: old_logger

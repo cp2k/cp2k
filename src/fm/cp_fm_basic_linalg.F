@@ -39,7 +39,7 @@ MODULE cp_fm_basic_linalg
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_basic_linalg'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_basic_linalg'
 
    PUBLIC :: cp_fm_scale, & ! scale a matrix
              cp_fm_scale_and_add, & ! scale and add two matrices
@@ -100,18 +100,19 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_det(matrix_a, det_a)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a
-      REAL(KIND=dp), INTENT(OUT)               :: det_a
-      REAL(KIND=dp)                            :: determinant
-      TYPE(cp_fm_type)                         :: matrix_lu
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
-      INTEGER                                  :: n, i, info, P
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: ipivot
-      REAL(KIND=dp), DIMENSION(:), POINTER     :: diag
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
+      REAL(KIND=dp), INTENT(OUT)                         :: det_a
+      REAL(KIND=dp)                                      :: determinant
+      TYPE(cp_fm_type)                                   :: matrix_lu
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
+      INTEGER                                            :: n, i, info, P
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipivot
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: diag
 
 #if defined(__parallel)
-      INTEGER                                  :: myprow, nprow, npcol, nrow_local, nrow_block, irow_local
-      INTEGER, DIMENSION(9)                    :: desca
+      INTEGER                                            :: myprow, nprow, npcol, nrow_local, &
+                                                            nrow_block, irow_local
+      INTEGER, DIMENSION(9)                              :: desca
 #endif
 
       CALL cp_fm_create(matrix=matrix_lu, &
@@ -174,7 +175,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: beta
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: matrix_b
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_scale_and_add'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_scale_and_add'
 
       INTEGER                                            :: handle, size_a, size_b
       REAL(KIND=dp)                                      :: my_beta
@@ -247,18 +248,18 @@ CONTAINS
 !> \author  Lianheng Tong
 ! **************************************************************************************************
    SUBROUTINE cp_fm_geadd(alpha, trans, matrix_a, beta, matrix_b)
-      REAL(KIND=dp), INTENT(IN) :: alpha, beta
-      CHARACTER, INTENT(IN) :: trans
-      TYPE(cp_fm_type), INTENT(IN) :: matrix_a, matrix_b
+      REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
+      CHARACTER, INTENT(IN)                              :: trans
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_b
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_geadd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_geadd'
 
-      INTEGER :: nrow_global, ncol_global, handle
-      REAL(KIND=dp), DIMENSION(:, :), POINTER :: aa, bb
+      INTEGER                                            :: nrow_global, ncol_global, handle
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: aa, bb
 #if defined(__parallel)
-      INTEGER, DIMENSION(9) :: desca, descb
+      INTEGER, DIMENSION(9)                              :: desca, descb
 #elif !defined(__MKL)
-      INTEGER :: ii, jj
+      INTEGER                                            :: ii, jj
 #endif
 
       CALL timeset(routineN, handle)
@@ -323,18 +324,18 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_add_columns(msource, mtarget, ncol, alpha, source_start, target_start)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: msource, mtarget
-      INTEGER, INTENT(IN)                      :: ncol
-      REAL(KIND=dp), INTENT(IN), OPTIONAL      :: alpha
-      INTEGER, INTENT(IN), OPTIONAL            :: source_start, target_start
+      TYPE(cp_fm_type), INTENT(IN)                       :: msource, mtarget
+      INTEGER, INTENT(IN)                                :: ncol
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: alpha
+      INTEGER, INTENT(IN), OPTIONAL                      :: source_start, target_start
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_add_columns'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_add_columns'
 
-      INTEGER                                  :: handle, n, ss, ts, i
-      REAL(KIND=dp)                            :: fscale
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a, b
+      INTEGER                                            :: handle, n, ss, ts, i
+      REAL(KIND=dp)                                      :: fscale
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca, descb
+      INTEGER, DIMENSION(9)                              :: desca, descb
 #endif
 
       CALL timeset(routineN, handle)
@@ -386,21 +387,21 @@ CONTAINS
 !>      - Use cp_fm_get_diag instead of n times cp_fm_get_element (A. Bussy)
 ! **************************************************************************************************
    SUBROUTINE cp_fm_lu_decompose(matrix_a, almost_determinant, correct_sign)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a
-      REAL(KIND=dp), INTENT(OUT)               :: almost_determinant
-      LOGICAL, INTENT(IN), OPTIONAL            :: correct_sign
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
+      REAL(KIND=dp), INTENT(OUT)                         :: almost_determinant
+      LOGICAL, INTENT(IN), OPTIONAL                      :: correct_sign
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_lu_decompose'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_lu_decompose'
 
-      INTEGER                                  :: handle, i, info, n
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: ipivot
-      REAL(KIND=dp)                            :: determinant
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
+      INTEGER                                            :: handle, i, info, n
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipivot
+      REAL(KIND=dp)                                      :: determinant
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca
-      REAL(KIND=dp), DIMENSION(:), POINTER     :: diag
+      INTEGER, DIMENSION(9)                              :: desca
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: diag
 #else
-      INTEGER                                  :: lda
+      INTEGER                                            :: lda
 #endif
 
       CALL timeset(routineN, handle)
@@ -474,25 +475,25 @@ CONTAINS
                          matrix_c, a_first_col, a_first_row, b_first_col, b_first_row, &
                          c_first_col, c_first_row)
 
-      CHARACTER(LEN=1), INTENT(IN)             :: transa, transb
-      INTEGER, INTENT(IN)                      :: m, n, k
-      REAL(KIND=dp), INTENT(IN)                :: alpha
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a, matrix_b
-      REAL(KIND=dp), INTENT(IN)                :: beta
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_c
+      CHARACTER(LEN=1), INTENT(IN)                       :: transa, transb
+      INTEGER, INTENT(IN)                                :: m, n, k
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_b
+      REAL(KIND=dp), INTENT(IN)                          :: beta
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_c
       INTEGER, INTENT(IN), OPTIONAL            :: a_first_col, a_first_row, &
                                                   b_first_col, b_first_row, &
                                                   c_first_col, c_first_row
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_gemm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_gemm'
 
       INTEGER                                  :: handle, i_a, i_b, i_c, j_a, &
                                                   j_b, j_c
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a, b, c
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b, c
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca, descb, descc
+      INTEGER, DIMENSION(9)                              :: desca, descb, descc
 #else
-      INTEGER                                  :: lda, ldb, ldc
+      INTEGER                                            :: lda, ldb, ldc
 #endif
 
       CALL timeset(routineN, handle)
@@ -567,21 +568,21 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_symm(side, uplo, m, n, alpha, matrix_a, matrix_b, beta, matrix_c)
 
-      CHARACTER(LEN=1), INTENT(IN)             :: side, uplo
-      INTEGER, INTENT(IN)                      :: m, n
-      REAL(KIND=dp), INTENT(IN)                :: alpha
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a, matrix_b
-      REAL(KIND=dp), INTENT(IN)                :: beta
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_c
+      CHARACTER(LEN=1), INTENT(IN)                       :: side, uplo
+      INTEGER, INTENT(IN)                                :: m, n
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_b
+      REAL(KIND=dp), INTENT(IN)                          :: beta
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_c
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_symm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_symm'
 
-      INTEGER                                  :: handle
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a, b, c
+      INTEGER                                            :: handle
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b, c
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca, descb, descc
+      INTEGER, DIMENSION(9)                              :: desca, descb, descc
 #else
-      INTEGER                                  :: lda, ldb, ldc
+      INTEGER                                            :: lda, ldb, ldc
 #endif
 
       CALL timeset(routineN, handle)
@@ -619,16 +620,16 @@ CONTAINS
 !> \author VW
 ! **************************************************************************************************
    FUNCTION cp_fm_frobenius_norm(matrix_a) RESULT(norm)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a
-      REAL(KIND=dp)                            :: norm
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
+      REAL(KIND=dp)                                      :: norm
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_frobenius_norm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_frobenius_norm'
 
-      INTEGER                                  :: handle, size_a
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
-      REAL(KIND=dp), EXTERNAL                  :: DDOT
+      INTEGER                                            :: handle, size_a
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
+      REAL(KIND=dp), EXTERNAL                            :: DDOT
 #if defined(__parallel)
-      TYPE(mp_comm_type)                       :: group
+      TYPE(mp_comm_type)                                 :: group
 #endif
 
       CALL timeset(routineN, handle)
@@ -663,25 +664,25 @@ CONTAINS
 !> \author Matthias Krack
 ! **************************************************************************************************
    SUBROUTINE cp_fm_syrk(uplo, trans, k, alpha, matrix_a, ia, ja, beta, matrix_c)
-      CHARACTER(LEN=1), INTENT(IN)             :: uplo, trans
-      INTEGER, INTENT(IN)                      :: k
-      REAL(KIND=dp), INTENT(IN)                :: alpha
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a
-      INTEGER, INTENT(IN)                      :: ia, ja
-      REAL(KIND=dp), INTENT(IN)                :: beta
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_c
+      CHARACTER(LEN=1), INTENT(IN)                       :: uplo, trans
+      INTEGER, INTENT(IN)                                :: k
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
+      INTEGER, INTENT(IN)                                :: ia, ja
+      REAL(KIND=dp), INTENT(IN)                          :: beta
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_c
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_syrk'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_syrk'
 
-      INTEGER                                  :: handle, n
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a, c
+      INTEGER                                            :: handle, n
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, c
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca, descc
+      INTEGER, DIMENSION(9)                              :: desca, descc
 #else
-      INTEGER                                  :: lda, ldc
+      INTEGER                                            :: lda, ldc
 #endif
 #if defined (__HAS_IEEE_EXCEPTIONS)
-      LOGICAL, DIMENSION(5)                    :: halt
+      LOGICAL, DIMENSION(5)                              :: halt
 #endif
 
       CALL timeset(routineN, handle)
@@ -725,11 +726,10 @@ CONTAINS
 
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_b, matrix_c
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_schur_product'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_schur_product'
 
       INTEGER                                            :: handle, icol_local, irow_local, mypcol, &
-                                                            myprow, ncol_local, &
-                                                            nrow_local
+                                                            myprow, ncol_local, nrow_local
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, b, c
       TYPE(cp_blacs_env_type), POINTER                   :: context
 
@@ -774,7 +774,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_b
       REAL(KIND=dp), INTENT(OUT)                         :: trace
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_trace_a0b0t0'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_trace_a0b0t0'
 
       INTEGER                                            :: handle, mypcol, myprow, ncol_local, &
                                                             nrow_local
@@ -829,16 +829,16 @@ CONTAINS
 !>      \endparblock
 ! **************************************************************************************************
    #:for longname, shortname, appendix in types
-      SUBROUTINE cp_fm_trace_a1b0t1_${shortname}$ (matrix_a, matrix_b, trace)
+      SUBROUTINE cp_fm_trace_a1b0t1_${shortname}$(matrix_a, matrix_b, trace)
          TYPE(${longname}$), DIMENSION(:), INTENT(IN)       :: matrix_a
          TYPE(cp_fm_type), INTENT(IN)                       :: matrix_b
-         REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: trace
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: trace
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_trace_a1b0t1_${shortname}$'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_trace_a1b0t1_${shortname}$'
 
          INTEGER                                            :: handle, imatrix, n_matrices, &
                                                                ncols_local, nrows_local
-         REAL(kind=dp), DIMENSION(:, :), POINTER            :: ldata_a, ldata_b
+         REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ldata_a, ldata_b
          TYPE(mp_comm_type)                                 :: group
 
          CALL timeset(routineN, handle)
@@ -890,18 +890,19 @@ CONTAINS
 ! **************************************************************************************************
    #:for longname1, shortname1, appendix1 in types
       #:for longname2, shortname2, appendix2 in types
-         SUBROUTINE cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$ (matrix_a, matrix_b, trace, accurate)
+         SUBROUTINE cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$(matrix_a, matrix_b, trace, accurate)
             TYPE(${longname1}$), DIMENSION(:), INTENT(IN)      :: matrix_a
             TYPE(${longname2}$), DIMENSION(:), INTENT(IN)      :: matrix_b
-            REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: trace
+            REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: trace
             LOGICAL, INTENT(IN), OPTIONAL                      :: accurate
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$'
+            CHARACTER(LEN=*), PARAMETER :: &
+               routineN = 'cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$'
 
             INTEGER                                            :: handle, imatrix, n_matrices, &
                                                                   ncols_local, nrows_local
             LOGICAL                                            :: use_accurate_sum
-            REAL(kind=dp), DIMENSION(:, :), POINTER            :: ldata_a, ldata_b
+            REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ldata_a, ldata_b
             TYPE(mp_comm_type)                                 :: group
 
             CALL timeset(routineN, handle)
@@ -948,20 +949,21 @@ CONTAINS
 ! **************************************************************************************************
    #:for longname1, shortname1, appendix1 in types
       #:for longname2, shortname2, appendix2 in types
-         SUBROUTINE cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$ (matrix_a, matrix_b, trace, accurate)
+         SUBROUTINE cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$(matrix_a, matrix_b, trace, accurate)
             TYPE(${longname1}$), DIMENSION(:, :), INTENT(IN)   :: matrix_a
             TYPE(${longname2}$), DIMENSION(:, :), INTENT(IN)   :: matrix_b
-            REAL(kind=dp), DIMENSION(:, :), INTENT(OUT)        :: trace
+            REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: trace
             LOGICAL, INTENT(IN), OPTIONAL                      :: accurate
 
-            CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$'
+            CHARACTER(LEN=*), PARAMETER :: &
+               routineN = 'cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$'
 
-            INTEGER                                            :: handle, ia, ib, iz, na, nb, ncols_local, &
-                                                                  nrows_local, nz
-            INTEGER(kind=int_8)                                :: ib8, itrace, na8, ntraces
+            INTEGER                                            :: handle, ia, ib, iz, na, nb, &
+                                                                  ncols_local, nrows_local, nz
+            INTEGER(KIND=int_8)                                :: ib8, itrace, na8, ntraces
             LOGICAL                                            :: use_accurate_sum
-            REAL(kind=dp)                                      :: t
-            REAL(kind=dp), DIMENSION(:, :), POINTER            :: ldata_a, ldata_b
+            REAL(KIND=dp)                                      :: t
+            REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ldata_a, ldata_b
             TYPE(mp_comm_type)                                 :: group
 
             CALL timeset(routineN, handle)
@@ -980,7 +982,7 @@ CONTAINS
             ! here we use one running index (itrace) instead of two (ia, ib) in order to
             ! improve load balance between shared-memory threads
             ntraces = na*nb
-            na8 = INT(na, kind=int_8)
+            na8 = INT(na, KIND=int_8)
 
 !$OMP PARALLEL DO DEFAULT(NONE), &
 !$OMP             PRIVATE(ia, ib, ib8, itrace, iz, ldata_a, ldata_b, ncols_local), &
@@ -1060,10 +1062,10 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: n_rows, n_cols
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: alpha
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_triangular_multiply'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_triangular_multiply'
 
       CHARACTER                                          :: side_char, transa, unit_diag, uplo
-      INTEGER                                            :: handle, mdim, m, n
+      INTEGER                                            :: handle, m, mdim, n
       LOGICAL                                            :: invert
       REAL(KIND=dp)                                      :: al
 
@@ -1144,7 +1146,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: alpha
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_fm_scale'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_scale'
 
       INTEGER                                            :: handle, size_a
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
@@ -1171,17 +1173,17 @@ CONTAINS
 !>      all matrix elements are transposed (see cp_fm_uplo_to_full to symmetrise a matrix)
 ! **************************************************************************************************
    SUBROUTINE cp_fm_transpose(matrix, matrixt)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix, matrixt
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, matrixt
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_transpose'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_transpose'
 
       INTEGER                                  :: handle, ncol_global, &
                                                   nrow_global, ncol_globalt, nrow_globalt
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a, c
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, c
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca, descc
+      INTEGER, DIMENSION(9)                              :: desca, descc
 #elif !defined(__MKL)
-      INTEGER                                  :: i, j
+      INTEGER                                            :: i, j
 #endif
 
       nrow_global = matrix%matrix_struct%nrow_global
@@ -1224,24 +1226,24 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_uplo_to_full(matrix, work, uplo)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix, work
-      CHARACTER, INTENT(IN), OPTIONAL          :: uplo
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, work
+      CHARACTER, INTENT(IN), OPTIONAL                    :: uplo
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_uplo_to_full'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_uplo_to_full'
 
-      CHARACTER                                :: myuplo
+      CHARACTER                                          :: myuplo
       INTEGER                                  :: handle, icol_global, irow_global, &
                                                   mypcol, myprow, ncol_global, &
                                                   nrow_global
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
-      TYPE(cp_blacs_env_type), POINTER         :: context
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
+      TYPE(cp_blacs_env_type), POINTER                   :: context
 
 #if defined(__parallel)
       INTEGER                                  :: icol_local, irow_local, &
                                                   ncol_block, ncol_local, &
                                                   nrow_block, nrow_local
-      INTEGER, DIMENSION(9)                    :: desca, descc
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: c
+      INTEGER, DIMENSION(9)                              :: desca, descc
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: c
 #endif
 
       myuplo = 'U'
@@ -1370,16 +1372,17 @@ CONTAINS
 !> \note
 ! **************************************************************************************************
    SUBROUTINE cp_fm_row_scale(matrixa, scaling)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrixa
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)  :: scaling
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrixa
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: scaling
 
-      INTEGER                                  :: n, m, nrow_global, nrow_local, ncol_local
-      INTEGER, DIMENSION(:), POINTER           :: row_indices
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
+      INTEGER                                            :: n, m, nrow_global, nrow_local, &
+                                                            ncol_local
+      INTEGER, DIMENSION(:), POINTER                     :: row_indices
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
-      INTEGER                                  :: irow_global, icol, irow
+      INTEGER                                            :: irow_global, icol, irow
 #else
-      INTEGER                                  :: j
+      INTEGER                                            :: j
 #endif
 
       CALL cp_fm_get_info(matrixa, row_indices=row_indices, nrow_global=nrow_global, &
@@ -1422,30 +1425,31 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_invert(matrix_a, matrix_inverse, det_a, eps_svd, eigval)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a, matrix_inverse
-      REAL(KIND=dp), INTENT(OUT), OPTIONAL     :: det_a
-      REAL(KIND=dp), INTENT(IN), OPTIONAL      :: eps_svd
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_inverse
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: det_a
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: eps_svd
       REAL(KIND=dp), DIMENSION(:), POINTER, &
          INTENT(INOUT), OPTIONAL               :: eigval
 
-      INTEGER                                  :: n
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: ipivot
-      REAL(KIND=dp)                            :: determinant, my_eps_svd
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
-      TYPE(cp_fm_type)                         :: matrix_lu
+      INTEGER                                            :: n
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipivot
+      REAL(KIND=dp)                                      :: determinant, my_eps_svd
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
+      TYPE(cp_fm_type)                                   :: matrix_lu
 
 #if defined(__parallel)
-      TYPE(cp_fm_type)                         :: u, vt, sigma, inv_sigma_ut
-      TYPE(mp_comm_type) :: group
-      INTEGER                                  :: i, info, liwork, lwork, exponent_of_minus_one
-      INTEGER, DIMENSION(9)                    :: desca
-      LOGICAL                                  :: quenched
-      REAL(KIND=dp)                            :: alpha, beta
-      REAL(KIND=dp), DIMENSION(:), POINTER     :: diag
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:) :: work
+      TYPE(cp_fm_type)                                   :: u, vt, sigma, inv_sigma_ut
+      TYPE(mp_comm_type)                                 :: group
+      INTEGER                                            :: i, info, liwork, lwork, &
+                                                            exponent_of_minus_one
+      INTEGER, DIMENSION(9)                              :: desca
+      LOGICAL                                            :: quenched
+      REAL(KIND=dp)                                      :: alpha, beta
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: diag
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: work
 #else
-      LOGICAL                                  :: sign
-      REAL(KIND=dp)                            :: eps1
+      LOGICAL                                            :: sign
+      REAL(KIND=dp)                                      :: eps1
 #endif
 
       my_eps_svd = 0.0_dp
@@ -1600,16 +1604,16 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_triangular_invert(matrix_a, uplo_tr)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a
-      CHARACTER, INTENT(IN), OPTIONAL          :: uplo_tr
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
+      CHARACTER, INTENT(IN), OPTIONAL                    :: uplo_tr
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_triangular_invert'
 
-      CHARACTER                                :: unit_diag, uplo
-      INTEGER                                  :: handle, info, ncol_global
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
+      CHARACTER                                          :: unit_diag, uplo
+      INTEGER                                            :: handle, info, ncol_global
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #endif
 
       CALL timeset(routineN, handle)
@@ -1647,22 +1651,22 @@ CONTAINS
 !> \author MI
 ! **************************************************************************************************
    SUBROUTINE cp_fm_qr_factorization(matrix_a, matrix_r, nrow_fact, ncol_fact, first_row, first_col, uplo)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a, matrix_r
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, matrix_r
       INTEGER, INTENT(IN), OPTIONAL            :: nrow_fact, ncol_fact, &
                                                   first_row, first_col
-      CHARACTER, INTENT(IN), OPTIONAL          :: uplo
+      CHARACTER, INTENT(IN), OPTIONAL                    :: uplo
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_qr_factorization'
 
-      CHARACTER                                :: myuplo
+      CHARACTER                                          :: myuplo
       INTEGER                                  :: handle, i, icol, info, irow, &
                                                   j, lda, lwork, ncol, &
                                                   ndim, nrow
-      REAL(dp), ALLOCATABLE, DIMENSION(:)      :: tau, work
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :)   :: r_mat
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
+      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: tau, work
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: r_mat
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #endif
 
       CALL timeset(routineN, handle)
@@ -1740,17 +1744,17 @@ CONTAINS
 !> \author Florian Schiffmann
 ! **************************************************************************************************
    SUBROUTINE cp_fm_solve(matrix_a, general_a)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix_a, general_a
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a, general_a
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_solve'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_solve'
 
-      INTEGER                                  :: handle, info, n, nrhs
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: ipivot
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a, a_general
+      INTEGER                                            :: handle, info, n, nrhs
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipivot
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a, a_general
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca, descb
+      INTEGER, DIMENSION(9)                              :: desca, descb
 #else
-      INTEGER                                  :: lda, ldb
+      INTEGER                                            :: lda, ldb
 #endif
 
       CALL timeset(routineN, handle)
@@ -1821,7 +1825,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: a_first_col, a_first_row, b_first_col, &
                                                             b_first_row, c_first_col, c_first_row
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_complex_fm_gemm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_complex_fm_gemm'
 
       CHARACTER(LEN=1)                                   :: transa_real, transb_real
       INTEGER                                            :: handle
@@ -1884,21 +1888,21 @@ CONTAINS
 !> \author Lianheng Tong
 ! **************************************************************************************************
    SUBROUTINE cp_fm_lu_invert(matrix, info_out)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix
-      INTEGER, INTENT(OUT), OPTIONAL           :: info_out
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      INTEGER, INTENT(OUT), OPTIONAL                     :: info_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_lu_invert'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_lu_invert'
 
-      INTEGER :: nrows_global, handle, info, lwork
-      INTEGER, DIMENSION(:), ALLOCATABLE       :: ipivot
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: mat
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: work
+      INTEGER                                            :: nrows_global, handle, info, lwork
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: ipivot
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mat
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: work
 #if defined(__parallel)
-      INTEGER                                  :: liwork
-      INTEGER, DIMENSION(9)                    :: desca
-      INTEGER, DIMENSION(:), ALLOCATABLE       :: iwork
+      INTEGER                                            :: liwork
+      INTEGER, DIMENSION(9)                              :: desca
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: iwork
 #else
-      INTEGER                                  :: lda
+      INTEGER                                            :: lda
 #endif
 
       CALL timeset(routineN, handle)
@@ -1968,19 +1972,20 @@ CONTAINS
 !> \author Lianheng Tong
 ! **************************************************************************************************
    FUNCTION cp_fm_norm(matrix, mode) RESULT(res)
-      TYPE(cp_fm_type), INTENT(IN) :: matrix
-      CHARACTER, INTENT(IN) :: mode
-      REAL(KIND=dp) :: res
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      CHARACTER, INTENT(IN)                              :: mode
+      REAL(KIND=dp)                                      :: res
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_norm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_norm'
 
-      INTEGER :: nrows, ncols, handle, lwork, nrows_local, ncols_local
-      REAL(KIND=dp), DIMENSION(:, :), POINTER :: aa
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: work
+      INTEGER                                            :: nrows, ncols, handle, lwork, &
+                                                            nrows_local, ncols_local
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: aa
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: work
 #if defined(__parallel)
-      INTEGER, DIMENSION(9) :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #else
-      INTEGER :: lda
+      INTEGER                                            :: lda
 #endif
 
       CALL timeset(routineN, handle)
@@ -2039,17 +2044,17 @@ CONTAINS
 !> \author Lianheng Tong
 ! **************************************************************************************************
    FUNCTION cp_fm_latra(matrix) RESULT(res)
-      TYPE(cp_fm_type), INTENT(IN) :: matrix
-      REAL(KIND=dp) :: res
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      REAL(KIND=dp)                                      :: res
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_latra'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_latra'
 
-      INTEGER :: nrows, ncols, handle
-      REAL(KIND=dp), DIMENSION(:, :), POINTER :: aa
+      INTEGER                                            :: nrows, ncols, handle
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: aa
 #if defined(__parallel)
-      INTEGER, DIMENSION(9) :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #else
-      INTEGER :: ii
+      INTEGER                                            :: ii
 #endif
 
       CALL timeset(routineN, handle)
@@ -2090,7 +2095,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tau
       INTEGER, INTENT(IN)                                :: nrow, ncol, first_row, first_col
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_pdgeqpf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_pdgeqpf'
 
       INTEGER                                            :: handle
       INTEGER                                            :: info, lwork
@@ -2098,9 +2103,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
       REAL(KIND=dp), DIMENSION(:), POINTER               :: work
 #if defined(__parallel)
-      INTEGER, DIMENSION(9) :: descc
+      INTEGER, DIMENSION(9)                              :: descc
 #else
-      INTEGER :: lda
+      INTEGER                                            :: lda
 #endif
 
       CALL timeset(routineN, handle)
@@ -2162,16 +2167,16 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tau
       INTEGER, INTENT(IN)                                :: nrow, first_row, first_col
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_pdorgqr'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_pdorgqr'
 
       INTEGER                                            :: handle
       INTEGER                                            :: info, lwork
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
       REAL(KIND=dp), DIMENSION(:), POINTER               :: work
 #if defined(__parallel)
-      INTEGER, DIMENSION(9) :: descc
+      INTEGER, DIMENSION(9)                              :: descc
 #else
-      INTEGER :: lda
+      INTEGER                                            :: lda
 #endif
 
       CALL timeset(routineN, handle)
@@ -2218,17 +2223,17 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp_fm_rot_rows(matrix, irow, jrow, cs, sn)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix
-      INTEGER, INTENT(IN)                      :: irow, jrow
-      REAL(dp), INTENT(IN)                     :: cs, sn
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      INTEGER, INTENT(IN)                                :: irow, jrow
+      REAL(dp), INTENT(IN)                               :: cs, sn
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_rot_rows'
-      INTEGER                                  :: handle, ncol
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_rot_rows'
+      INTEGER                                            :: handle, ncol
 
 #if defined(__parallel)
-      INTEGER                                  :: info, lwork
-      INTEGER, DIMENSION(9)                    :: desc
-      REAL(dp), DIMENSION(:), ALLOCATABLE      :: work
+      INTEGER                                            :: info, lwork
+      INTEGER, DIMENSION(9)                              :: desc
+      REAL(dp), DIMENSION(:), ALLOCATABLE                :: work
 #endif
       CALL timeset(routineN, handle)
       CALL cp_fm_get_info(matrix, ncol_global=ncol)
@@ -2262,17 +2267,17 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp_fm_rot_cols(matrix, icol, jcol, cs, sn)
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix
-      INTEGER, INTENT(IN)                      :: icol, jcol
-      REAL(dp), INTENT(IN)                     :: cs, sn
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix
+      INTEGER, INTENT(IN)                                :: icol, jcol
+      REAL(dp), INTENT(IN)                               :: cs, sn
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_rot_cols'
-      INTEGER                                  :: handle, nrow
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_rot_cols'
+      INTEGER                                            :: handle, nrow
 
 #if defined(__parallel)
-      INTEGER                                  :: info, lwork
-      INTEGER, DIMENSION(9)                    :: desc
-      REAL(dp), DIMENSION(:), ALLOCATABLE      :: work
+      INTEGER                                            :: info, lwork
+      INTEGER, DIMENSION(9)                              :: desc
+      REAL(dp), DIMENSION(:), ALLOCATABLE                :: work
 #endif
       CALL timeset(routineN, handle)
       CALL cp_fm_get_info(matrix, nrow_global=nrow)
@@ -2311,19 +2316,19 @@ CONTAINS
                                            do_norm, do_print)
 
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_a
-      REAL(kind=dp), DIMENSION(:, :), INTENT(OUT)        :: B
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: B
       INTEGER, INTENT(IN), OPTIONAL                      :: nrows, ncols, start_row, start_col
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_norm, do_print
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_Gram_Schmidt_orthonorm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_Gram_Schmidt_orthonorm'
 
       INTEGER :: end_col_global, end_col_local, end_row_global, end_row_local, handle, i, j, &
-                 j_col, ncol_global, ncol_local, nrow_global, nrow_local, start_col_global, &
-                 start_col_local, start_row_global, start_row_local, this_col, unit_nr
+         j_col, ncol_global, ncol_local, nrow_global, nrow_local, start_col_global, &
+         start_col_local, start_row_global, start_row_local, this_col, unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL                                            :: my_do_norm, my_do_print
       REAL(KIND=dp)                                      :: norm
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: a
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 
       CALL timeset(routineN, handle)
 
@@ -2443,15 +2448,15 @@ CONTAINS
 !> \param uplo triangular format; defaults to 'U'
 ! **************************************************************************************************
    SUBROUTINE cp_fm_potrf(fm_matrix, n, uplo)
-      TYPE(cp_fm_type)                         :: fm_matrix
-      INTEGER, INTENT(IN)                      :: n
-      CHARACTER, INTENT(IN), OPTIONAL          :: uplo
+      TYPE(cp_fm_type)                                   :: fm_matrix
+      INTEGER, INTENT(IN)                                :: n
+      CHARACTER, INTENT(IN), OPTIONAL                    :: uplo
 
-      CHARACTER                                :: myuplo
-      INTEGER                                  :: info
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
+      CHARACTER                                          :: myuplo
+      INTEGER                                            :: info
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #endif
 
       myuplo = 'U'
@@ -2476,15 +2481,15 @@ CONTAINS
 !> \param uplo triangular format; defaults to 'U'
 ! **************************************************************************************************
    SUBROUTINE cp_fm_potri(fm_matrix, n, uplo)
-      TYPE(cp_fm_type)                         :: fm_matrix
-      INTEGER, INTENT(IN)                      :: n
-      CHARACTER, INTENT(IN), OPTIONAL          :: uplo
+      TYPE(cp_fm_type)                                   :: fm_matrix
+      INTEGER, INTENT(IN)                                :: n
+      CHARACTER, INTENT(IN), OPTIONAL                    :: uplo
 
-      CHARACTER                                :: myuplo
-      REAL(KIND=dp), DIMENSION(:, :), POINTER  :: a
-      INTEGER                                  :: info
+      CHARACTER                                          :: myuplo
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: a
+      INTEGER                                            :: info
 #if defined(__parallel)
-      INTEGER, DIMENSION(9)                    :: desca
+      INTEGER, DIMENSION(9)                              :: desca
 #endif
 
       myuplo = 'U'
@@ -2509,17 +2514,17 @@ CONTAINS
 !>        Defaults: alpha = 1, beta = 0
 ! **************************************************************************************************
    SUBROUTINE cp_fm_matvec(amat, xv, yv, alpha, beta)
-      TYPE(cp_fm_type), INTENT(IN)                   :: amat
-      REAL(KIND=dp), DIMENSION(:), INTENT(IN)        :: xv
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)     :: yv
-      REAL(KIND=dp), OPTIONAL, INTENT(IN)            :: alpha, beta
+      TYPE(cp_fm_type), INTENT(IN)                       :: amat
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: xv
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: yv
+      REAL(KIND=dp), OPTIONAL, INTENT(IN)                :: alpha, beta
 
-      INTEGER                                        :: na, nc, nx, ny
-      REAL(KIND=dp)                                  :: aval, bval
+      INTEGER                                            :: na, nc, nx, ny
+      REAL(KIND=dp)                                      :: aval, bval
 #if defined(__parallel)
-      INTEGER                                        :: nrl, ncl, ic, ir
-      INTEGER, DIMENSION(:), POINTER                 :: rind, cind
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE       :: xvl, yvl, yvm
+      INTEGER                                            :: nrl, ncl, ic, ir
+      INTEGER, DIMENSION(:), POINTER                     :: rind, cind
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: xvl, yvl, yvm
 #endif
 
       aval = 1.0_dp
@@ -2575,7 +2580,8 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: alpha
       INTEGER, INTENT(IN), OPTIONAL                      :: n_active
 
-      INTEGER                                            :: i_global, n_diag, ncol_global, nrow_global
+      INTEGER                                            :: i_global, n_diag, ncol_global, &
+                                                            nrow_global
 #if defined(__parallel)
       INTEGER                                            :: icol_local, ipcol, iprow, irow, irow_local, &
                                                             mypcol, myprow, npcol, nprow, nrow_local

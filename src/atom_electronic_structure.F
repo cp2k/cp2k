@@ -42,7 +42,7 @@ MODULE atom_electronic_structure
    PRIVATE
    PUBLIC  :: calculate_atom
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_electronic_structure'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_electronic_structure'
 
 CONTAINS
 
@@ -62,7 +62,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: noguess
       LOGICAL, INTENT(OUT), OPTIONAL                     :: converged
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calculate_atom'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calculate_atom'
 
       INTEGER                                            :: handle, method
       LOGICAL                                            :: explicit
@@ -129,7 +129,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: noguess
       LOGICAL, INTENT(OUT), OPTIONAL                     :: converged
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_atom_restricted'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_atom_restricted'
 
       INTEGER                                            :: handle, i, iter, l, max_iter, method, &
                                                             reltyp
@@ -446,7 +446,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: noguess
       LOGICAL, INTENT(OUT), OPTIONAL                     :: converged
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_atom_unrestricted'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_atom_unrestricted'
 
       INTEGER                                            :: handle, i, iter, k, l, max_iter, method, &
                                                             reltyp

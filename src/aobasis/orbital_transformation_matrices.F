@@ -37,7 +37,7 @@ MODULE orbital_transformation_matrices
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'orbital_transformation_matrices'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'orbital_transformation_matrices'
 
    TYPE orbtramat_type
       REAL(KIND=dp), DIMENSION(:, :), POINTER :: c2s => NULL(), slm => NULL(), &

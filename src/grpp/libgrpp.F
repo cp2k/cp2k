@@ -51,22 +51,22 @@ MODULE libgrpp
       END SUBROUTINE libgrpp_set_default_parameters
 
       SUBROUTINE libgrpp_set_radial_tolerance(tolerance)
-      REAL(8), INTENT(in)                                :: tolerance
+         REAL(8), INTENT(IN)                                :: tolerance
 
       END SUBROUTINE libgrpp_set_radial_tolerance
 
       SUBROUTINE libgrpp_set_angular_screening_tolerance(tolerance)
-      REAL(8), INTENT(in)                                :: tolerance
+         REAL(8), INTENT(IN)                                :: tolerance
 
       END SUBROUTINE libgrpp_set_angular_screening_tolerance
 
       SUBROUTINE libgrpp_set_modified_bessel_tolerance(tolerance)
-      REAL(8), INTENT(in)                                :: tolerance
+         REAL(8), INTENT(IN)                                :: tolerance
 
       END SUBROUTINE libgrpp_set_modified_bessel_tolerance
 
       SUBROUTINE libgrpp_set_cartesian_order(order)
-      INTEGER(4), INTENT(in)                             :: order
+         INTEGER(4), INTENT(IN)                             :: order
 
       END SUBROUTINE libgrpp_set_cartesian_order
 
@@ -77,16 +77,16 @@ MODULE libgrpp
          matrix &
          )
          ! shell centered on atom A
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_A
-      INTEGER(4), INTENT(in)                             :: L_A, num_primitives_A
-      REAL(8), INTENT(in)                                :: coeffs_A(*), alpha_A(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_B
-      INTEGER(4), INTENT(in)                             :: L_B, num_primitives_B
-      REAL(8), INTENT(in)                                :: coeffs_B(*), alpha_B(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_origin
-      INTEGER(4), DIMENSION(*), INTENT(in)               :: rpp_num_primitives, rpp_powers
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_coeffs, rpp_alpha
-      REAL(8), DIMENSION(*), INTENT(out)                 :: matrix
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_A
+         INTEGER(4), INTENT(IN)                             :: L_A, num_primitives_A
+         REAL(8), INTENT(IN)                                :: coeffs_A(*), alpha_A(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_B
+         INTEGER(4), INTENT(IN)                             :: L_B, num_primitives_B
+         REAL(8), INTENT(IN)                                :: coeffs_B(*), alpha_B(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_origin
+         INTEGER(4), DIMENSION(*), INTENT(IN)               :: rpp_num_primitives, rpp_powers
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_coeffs, rpp_alpha
+         REAL(8), DIMENSION(*), INTENT(OUT)                 :: matrix
 
 ! shell centered on atom B
 ! pseudopotential expansion
@@ -101,17 +101,17 @@ MODULE libgrpp
          matrix &
          )
          ! shell centered on atom A
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_A
-      INTEGER(4), INTENT(in)                             :: L_A, num_primitives_A
-      REAL(8), INTENT(in)                                :: coeffs_A(*), alpha_A(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_B
-      INTEGER(4), INTENT(in)                             :: L_B, num_primitives_B
-      REAL(8), INTENT(in)                                :: coeffs_B(*), alpha_B(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_origin
-      INTEGER(4), INTENT(in)                             :: rpp_ang_momentum
-      INTEGER(4), DIMENSION(*), INTENT(in)               :: rpp_num_primitives, rpp_powers
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_coeffs, rpp_alpha
-      REAL(8), DIMENSION(*), INTENT(out)                 :: matrix
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_A
+         INTEGER(4), INTENT(IN)                             :: L_A, num_primitives_A
+         REAL(8), INTENT(IN)                                :: coeffs_A(*), alpha_A(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_B
+         INTEGER(4), INTENT(IN)                             :: L_B, num_primitives_B
+         REAL(8), INTENT(IN)                                :: coeffs_B(*), alpha_B(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_origin
+         INTEGER(4), INTENT(IN)                             :: rpp_ang_momentum
+         INTEGER(4), DIMENSION(*), INTENT(IN)               :: rpp_num_primitives, rpp_powers
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_coeffs, rpp_alpha
+         REAL(8), DIMENSION(*), INTENT(OUT)                 :: matrix
 
 ! shell centered on atom B
 ! pseudopotential expansion
@@ -126,17 +126,17 @@ MODULE libgrpp
          so_x_matrix, so_y_matrix, so_z_matrix &
          )
          ! shell centered on atom A
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_A
-      INTEGER(4), INTENT(in)                             :: L_A, num_primitives_A
-      REAL(8), INTENT(in)                                :: coeffs_A(*), alpha_A(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_B
-      INTEGER(4), INTENT(in)                             :: L_B, num_primitives_B
-      REAL(8), INTENT(in)                                :: coeffs_B(*), alpha_B(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_origin
-      INTEGER(4), INTENT(in)                             :: rpp_ang_momentum
-      INTEGER(4), DIMENSION(*), INTENT(in)               :: rpp_num_primitives, rpp_powers
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_coeffs, rpp_alpha
-      REAL(8), DIMENSION(*), INTENT(out)                 :: so_x_matrix, so_y_matrix, so_z_matrix
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_A
+         INTEGER(4), INTENT(IN)                             :: L_A, num_primitives_A
+         REAL(8), INTENT(IN)                                :: coeffs_A(*), alpha_A(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_B
+         INTEGER(4), INTENT(IN)                             :: L_B, num_primitives_B
+         REAL(8), INTENT(IN)                                :: coeffs_B(*), alpha_B(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_origin
+         INTEGER(4), INTENT(IN)                             :: rpp_ang_momentum
+         INTEGER(4), DIMENSION(*), INTENT(IN)               :: rpp_num_primitives, rpp_powers
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_coeffs, rpp_alpha
+         REAL(8), DIMENSION(*), INTENT(OUT)                 :: so_x_matrix, so_y_matrix, so_z_matrix
 
 ! shell centered on atom B
 ! pseudopotential expansion
@@ -151,16 +151,16 @@ MODULE libgrpp
          point_3d, grad_arep_x, grad_arep_y, grad_arep_z &
          )
          ! shell centered on atom A
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_A
-      INTEGER(4), INTENT(in)                             :: L_A, num_primitives_A
-      REAL(8), INTENT(in)                                :: coeffs_A(*), alpha_A(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_B
-      INTEGER(4), INTENT(in)                             :: L_B, num_primitives_B
-      REAL(8), INTENT(in)                                :: coeffs_B(*), alpha_B(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_origin
-      INTEGER(4), DIMENSION(*), INTENT(in)               :: rpp_num_primitives, rpp_powers
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_coeffs, rpp_alpha, point_3d
-      REAL(8), DIMENSION(*), INTENT(out)                 :: grad_arep_x, grad_arep_y, grad_arep_z
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_A
+         INTEGER(4), INTENT(IN)                             :: L_A, num_primitives_A
+         REAL(8), INTENT(IN)                                :: coeffs_A(*), alpha_A(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_B
+         INTEGER(4), INTENT(IN)                             :: L_B, num_primitives_B
+         REAL(8), INTENT(IN)                                :: coeffs_B(*), alpha_B(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_origin
+         INTEGER(4), DIMENSION(*), INTENT(IN)               :: rpp_num_primitives, rpp_powers
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_coeffs, rpp_alpha, point_3d
+         REAL(8), DIMENSION(*), INTENT(OUT)                 :: grad_arep_x, grad_arep_y, grad_arep_z
 
 ! shell centered on atom B
 ! pseudopotential expansion
@@ -176,17 +176,17 @@ MODULE libgrpp
          point_3d, grad_arep_x, grad_arep_y, grad_arep_z &
          )
          ! shell centered on atom A
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_A
-      INTEGER(4), INTENT(in)                             :: L_A, num_primitives_A
-      REAL(8), INTENT(in)                                :: coeffs_A(*), alpha_A(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_B
-      INTEGER(4), INTENT(in)                             :: L_B, num_primitives_B
-      REAL(8), INTENT(in)                                :: coeffs_B(*), alpha_B(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_origin
-      INTEGER(4), INTENT(in)                             :: rpp_ang_momentum
-      INTEGER(4), DIMENSION(*), INTENT(in)               :: rpp_num_primitives, rpp_powers
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_coeffs, rpp_alpha, point_3d
-      REAL(8), DIMENSION(*), INTENT(out)                 :: grad_arep_x, grad_arep_y, grad_arep_z
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_A
+         INTEGER(4), INTENT(IN)                             :: L_A, num_primitives_A
+         REAL(8), INTENT(IN)                                :: coeffs_A(*), alpha_A(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_B
+         INTEGER(4), INTENT(IN)                             :: L_B, num_primitives_B
+         REAL(8), INTENT(IN)                                :: coeffs_B(*), alpha_B(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_origin
+         INTEGER(4), INTENT(IN)                             :: rpp_ang_momentum
+         INTEGER(4), DIMENSION(*), INTENT(IN)               :: rpp_num_primitives, rpp_powers
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_coeffs, rpp_alpha, point_3d
+         REAL(8), DIMENSION(*), INTENT(OUT)                 :: grad_arep_x, grad_arep_y, grad_arep_z
 
 ! shell centered on atom B
 ! pseudopotential expansion
@@ -204,19 +204,19 @@ MODULE libgrpp
          grad_soz_x, grad_soz_y, grad_soz_z &
          )
          ! shell centered on atom A
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_A
-      INTEGER(4), INTENT(in)                             :: L_A, num_primitives_A
-      REAL(8), INTENT(in)                                :: coeffs_A(*), alpha_A(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: origin_B
-      INTEGER(4), INTENT(in)                             :: L_B, num_primitives_B
-      REAL(8), INTENT(in)                                :: coeffs_B(*), alpha_B(*)
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_origin
-      INTEGER(4), INTENT(in)                             :: rpp_ang_momentum
-      INTEGER(4), DIMENSION(*), INTENT(in)               :: rpp_num_primitives, rpp_powers
-      REAL(8), DIMENSION(*), INTENT(in)                  :: rpp_coeffs, rpp_alpha, point_3d
-      REAL(8), DIMENSION(*), INTENT(out)                 :: grad_sox_x, grad_sox_y, grad_sox_z, &
-                                                            grad_soy_x, grad_soy_y, grad_soy_z, &
-                                                            grad_soz_x, grad_soz_y, grad_soz_z
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_A
+         INTEGER(4), INTENT(IN)                             :: L_A, num_primitives_A
+         REAL(8), INTENT(IN)                                :: coeffs_A(*), alpha_A(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: origin_B
+         INTEGER(4), INTENT(IN)                             :: L_B, num_primitives_B
+         REAL(8), INTENT(IN)                                :: coeffs_B(*), alpha_B(*)
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_origin
+         INTEGER(4), INTENT(IN)                             :: rpp_ang_momentum
+         INTEGER(4), DIMENSION(*), INTENT(IN)               :: rpp_num_primitives, rpp_powers
+         REAL(8), DIMENSION(*), INTENT(IN)                  :: rpp_coeffs, rpp_alpha, point_3d
+         REAL(8), DIMENSION(*), INTENT(OUT)                 :: grad_sox_x, grad_sox_y, grad_sox_z, &
+                                                               grad_soy_x, grad_soy_y, grad_soy_z, &
+                                                               grad_soz_x, grad_soz_y, grad_soz_z
 
 ! shell centered on atom B
 ! pseudopotential expansion
@@ -269,19 +269,19 @@ CONTAINS
       )
 
       ! shell centered on atom A
-      REAL(8), INTENT(in)                                :: origin_A(*)
-      INTEGER(4), INTENT(in)                             :: L_A, num_primitives_A
-      REAL(8), INTENT(in)                                :: coeffs_A(*), alpha_A(*), origin_B(*)
-      INTEGER(4), INTENT(in)                             :: L_B, num_primitives_B
-      REAL(8), INTENT(in)                                :: coeffs_B(*), alpha_B(*), rpp_origin(*)
+      REAL(8), INTENT(IN)                                :: origin_A(*)
+      INTEGER(4), INTENT(IN)                             :: L_A, num_primitives_A
+      REAL(8), INTENT(IN)                                :: coeffs_A(*), alpha_A(*), origin_B(*)
+      INTEGER(4), INTENT(IN)                             :: L_B, num_primitives_B
+      REAL(8), INTENT(IN)                                :: coeffs_B(*), alpha_B(*), rpp_origin(*)
       INTEGER(4)                                         :: num_oc_shells
-      INTEGER(4), INTENT(in)                             :: oc_shells_L(:), oc_shells_J(:), &
+      INTEGER(4), INTENT(IN)                             :: oc_shells_L(:), oc_shells_J(:), &
                                                             rpp_num_primitives(:), rpp_powers(:, :)
-      REAL(8), INTENT(in)                                :: rpp_coeffs(:, :), rpp_alpha(:, :)
+      REAL(8), INTENT(IN)                                :: rpp_coeffs(:, :), rpp_alpha(:, :)
       INTEGER(4)                                         :: oc_shells_num_primitives(:)
       REAL(8)                                            :: oc_shells_coeffs(:, :), &
                                                             oc_shells_alpha(:, :)
-      REAL(8), INTENT(out)                               :: arep_matrix(*), so_x_matrix(*), &
+      REAL(8), INTENT(OUT)                               :: arep_matrix(*), so_x_matrix(*), &
                                                             so_y_matrix(*), so_z_matrix(*)
 
       INTEGER                                            :: i, j, ncart1, ncart2
@@ -294,30 +294,30 @@ CONTAINS
             arep_matrix, so_x_matrix, so_y_matrix, so_z_matrix) &
             BIND(C, name="libgrpp_outercore_potential_integrals_part_1_")
             IMPORT :: C_INT32_T, C_DOUBLE
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: origin_A
-            INTEGER(kind=C_INT32_T)                  :: L_A
-            INTEGER(kind=C_INT32_T)                  :: num_primitives_A
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: coeffs_A
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: alpha_A
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: origin_B
-            INTEGER(kind=C_INT32_T)                  :: L_B
-            INTEGER(kind=C_INT32_T)                  :: num_primitives_B
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: coeffs_B
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: alpha_B
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot_origin
-            INTEGER(kind=C_INT32_T)                  :: pot_L
-            INTEGER(kind=C_INT32_T)                  :: pot_J
-            INTEGER(kind=C_INT32_T)                  :: pot_num_primitives
-            INTEGER(kind=C_INT32_T), DIMENSION(*)    :: pot_powers
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot_coeffs
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot_alpha
-            INTEGER(kind=C_INT32_T)                  :: oc_shell_num_primitives
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: oc_shell_coeffs
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: oc_shell_alpha
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: arep_matrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: so_x_matrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: so_y_matrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: so_z_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: origin_A
+            INTEGER(KIND=C_INT32_T)                  :: L_A
+            INTEGER(KIND=C_INT32_T)                  :: num_primitives_A
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: coeffs_A
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: alpha_A
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: origin_B
+            INTEGER(KIND=C_INT32_T)                  :: L_B
+            INTEGER(KIND=C_INT32_T)                  :: num_primitives_B
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: coeffs_B
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: alpha_B
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot_origin
+            INTEGER(KIND=C_INT32_T)                  :: pot_L
+            INTEGER(KIND=C_INT32_T)                  :: pot_J
+            INTEGER(KIND=C_INT32_T)                  :: pot_num_primitives
+            INTEGER(KIND=C_INT32_T), DIMENSION(*)    :: pot_powers
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot_coeffs
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot_alpha
+            INTEGER(KIND=C_INT32_T)                  :: oc_shell_num_primitives
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: oc_shell_coeffs
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: oc_shell_alpha
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: arep_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: so_x_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: so_y_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: so_z_matrix
          END SUBROUTINE libgrpp_outercore_potential_integrals_part_1
       END INTERFACE
       INTERFACE
@@ -332,39 +332,39 @@ CONTAINS
             arep_matrix, so_x_matrix, so_y_matrix, so_z_matrix) &
             BIND(C, name="libgrpp_outercore_potential_integrals_part_2_")
             IMPORT :: C_INT32_T, C_DOUBLE
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: origin_A
-            INTEGER(kind=C_INT32_T)                  :: L_A
-            INTEGER(kind=C_INT32_T)                  :: num_primitives_A
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: coeffs_A
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: alpha_A
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: origin_B
-            INTEGER(kind=C_INT32_T)                  :: L_B
-            INTEGER(kind=C_INT32_T)                  :: num_primitives_B
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: coeffs_B
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: alpha_B
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot_origin
-            INTEGER(kind=C_INT32_T)                  :: oc_shell_1_L
-            INTEGER(kind=C_INT32_T)                  :: oc_shell_1_J
-            INTEGER(kind=C_INT32_T)                  :: pot1_num_primitives
-            INTEGER(kind=C_INT32_T), DIMENSION(*)    :: pot1_powers
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot1_coeffs
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot1_alpha
-            INTEGER(kind=C_INT32_T)                  :: oc_shell_1_num_primitives
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: oc_shell_1_coeffs
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: oc_shell_1_alpha
-            INTEGER(kind=C_INT32_T)                  :: oc_shell_2_L
-            INTEGER(kind=C_INT32_T)                  :: oc_shell_2_J
-            INTEGER(kind=C_INT32_T)                  :: pot2_num_primitives
-            INTEGER(kind=C_INT32_T), DIMENSION(*)    :: pot2_powers
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot2_coeffs
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: pot2_alpha
-            INTEGER(kind=C_INT32_T)                  :: oc_shell_2_num_primitives
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: oc_shell_2_coeffs
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: oc_shell_2_alpha
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: arep_matrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: so_x_matrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: so_y_matrix
-            REAL(kind=C_DOUBLE), DIMENSION(*)        :: so_z_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: origin_A
+            INTEGER(KIND=C_INT32_T)                  :: L_A
+            INTEGER(KIND=C_INT32_T)                  :: num_primitives_A
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: coeffs_A
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: alpha_A
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: origin_B
+            INTEGER(KIND=C_INT32_T)                  :: L_B
+            INTEGER(KIND=C_INT32_T)                  :: num_primitives_B
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: coeffs_B
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: alpha_B
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot_origin
+            INTEGER(KIND=C_INT32_T)                  :: oc_shell_1_L
+            INTEGER(KIND=C_INT32_T)                  :: oc_shell_1_J
+            INTEGER(KIND=C_INT32_T)                  :: pot1_num_primitives
+            INTEGER(KIND=C_INT32_T), DIMENSION(*)    :: pot1_powers
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot1_coeffs
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot1_alpha
+            INTEGER(KIND=C_INT32_T)                  :: oc_shell_1_num_primitives
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: oc_shell_1_coeffs
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: oc_shell_1_alpha
+            INTEGER(KIND=C_INT32_T)                  :: oc_shell_2_L
+            INTEGER(KIND=C_INT32_T)                  :: oc_shell_2_J
+            INTEGER(KIND=C_INT32_T)                  :: pot2_num_primitives
+            INTEGER(KIND=C_INT32_T), DIMENSION(*)    :: pot2_powers
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot2_coeffs
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: pot2_alpha
+            INTEGER(KIND=C_INT32_T)                  :: oc_shell_2_num_primitives
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: oc_shell_2_coeffs
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: oc_shell_2_alpha
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: arep_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: so_x_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: so_y_matrix
+            REAL(KIND=C_DOUBLE), DIMENSION(*)        :: so_z_matrix
          END SUBROUTINE libgrpp_outercore_potential_integrals_part_2
       END INTERFACE
 

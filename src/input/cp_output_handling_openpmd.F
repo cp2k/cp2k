@@ -17,7 +17,7 @@
 ! **************************************************************************************************
 MODULE cp_output_handling_openpmd
 
-   USE cp_output_handling, only: cp_print_key_should_output, cp_p_file
+   USE cp_output_handling, ONLY: cp_print_key_should_output, cp_p_file
    USE cp_files, ONLY: close_file, &
                        open_file
    USE cp_iter_types, ONLY: cp_iteration_info_release, &
@@ -68,7 +68,7 @@ MODULE cp_output_handling_openpmd
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_output_handling_openpmd'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_output_handling_openpmd'
    PUBLIC :: cp_openpmd_print_key_unit_nr, cp_openpmd_print_key_finished_output
    PUBLIC :: cp_openpmd_get_value_unit_nr, cp_openpmd_per_call_value_type
    PUBLIC :: cp_openpmd_output_finalize
@@ -81,9 +81,9 @@ MODULE cp_output_handling_openpmd
       TYPE(openpmd_iteration_type)          :: iteration = openpmd_iteration_type()
       ! TYPE(openpmd_mesh_type)             :: mesh             = openpmd_mesh_type()
       ! TYPE(openpmd_particle_species_type) :: particle_species = openpmd_particle_species_type()
-      CHARACTER(len=default_string_length)  :: name_prefix = "" ! e.g. 'WFN_00008_1'
-      REAL(kind=dp), DIMENSION(7)           :: unit_dimension = [0, 0, 0, 0, 0, 0, 0]
-      REAL(kind=dp)                         :: unit_si = 1
+      CHARACTER(LEN=default_string_length)  :: name_prefix = "" ! e.g. 'WFN_00008_1'
+      REAL(KIND=dp), DIMENSION(7)           :: unit_dimension = [0, 0, 0, 0, 0, 0, 0]
+      REAL(KIND=dp)                         :: unit_si = 1
    END TYPE cp_openpmd_per_call_value_type
 
    TYPE :: cp_openpmd_per_call_type
@@ -107,7 +107,7 @@ MODULE cp_output_handling_openpmd
    END TYPE cp_openpmd_per_callsite_value_type
 
    TYPE :: cp_openpmd_per_callsite_type
-      CHARACTER(len=default_string_length) :: key = "" ! openpmd_basename
+      CHARACTER(LEN=default_string_length) :: key = "" ! openpmd_basename
       TYPE(cp_openpmd_per_callsite_value_type) :: value = cp_openpmd_per_callsite_value_type()
    END TYPE cp_openpmd_per_callsite_type
 
@@ -146,7 +146,7 @@ MODULE cp_output_handling_openpmd
    INTEGER, PARAMETER :: cp_allocation_size = 100
    ! Some default settings. May be overwritten / extended by specifying a JSON/TOML
    ! config in the input file.
-   CHARACTER(len=*), PARAMETER :: cp_default_backend_config = &
+   CHARACTER(LEN=*), PARAMETER :: cp_default_backend_config = &
                                   "[hdf5]"//new_line('a')// &
                                   "# will be overridden by particle flushes"//new_line('a')// &
                                   "independent_stores = false"//new_line('a')// &
@@ -164,7 +164,7 @@ MODULE cp_output_handling_openpmd
                                   "#       to specify intervals at which to flush to disk."//new_line('a')// &
                                   "preferred_flush_target = 'buffer'"//new_line('a')
 #ifndef _WIN32
-   CHARACTER(len=*), PARAMETER :: cp_default_backend_config_non_windows = &
+   CHARACTER(LEN=*), PARAMETER :: cp_default_backend_config_non_windows = &
                                   "# Raise the BufferChunkSize to the maximum (2GB), since large operations"//new_line('a')// &
                                   "# improve IO performance and the allocation overhead only cuts into"//new_line('a')// &
                                   "# virtual memory (except on Windows, hence do not do that there)"//new_line('a')// &
@@ -204,25 +204,25 @@ CONTAINS
       !> \param key ...
       !> \param value ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_add_${name_suffix}$ (key, value) RESULT(index)
-         ${key_type}$, INTENT(in)                           :: key
-         TYPE(${value_type}$), INTENT(in)                   :: value
+      FUNCTION cp_openpmd_add_${name_suffix}$(key, value) RESULT(index)
+         ${key_type}$, INTENT(IN)                           :: key
+         TYPE(${value_type}$), INTENT(IN)                   :: value
          INTEGER                                            :: index
 
-         LOGICAL                                            :: check_capacity
          INTEGER                                            :: i
+         LOGICAL                                            :: check_capacity
 
          ! Check if the key already exists
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$ (i)%key == key) THEN
-               ${map_storage}$ (i)%value = value
+            IF (${map_storage}$(i)%key == key) THEN
+               ${map_storage}$(i)%value = value
                index = i
                RETURN
             END IF
          END DO
 
          IF (${map_capacity}$ == 0) THEN
-            ALLOCATE (${map_storage}$ (cp_allocation_size))
+            ALLOCATE (${map_storage}$(cp_allocation_size))
             ${map_capacity}$ = cp_allocation_size
          END IF
 
@@ -231,9 +231,9 @@ CONTAINS
          CPASSERT(check_capacity)
 
          ! Add a new entry
-         ${map_counter}$ = ${map_counter}$+1
-         ${map_storage}$ (${map_counter}$)%key = key
-         ${map_storage}$ (${map_counter}$)%value = value
+         ${map_counter}$ = ${map_counter}$ + 1
+         ${map_storage}$(${map_counter}$)%key = key
+         ${map_storage}$(${map_counter}$)%value = value
          index = ${map_counter}$
       END FUNCTION cp_openpmd_add_${name_suffix}$
 
@@ -242,8 +242,8 @@ CONTAINS
       !> \param key ...
       !> \return ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_get_index_${name_suffix}$ (key) RESULT(index)
-         ${key_type}$, INTENT(in)                           :: key
+      FUNCTION cp_openpmd_get_index_${name_suffix}$(key) RESULT(index)
+         ${key_type}$, INTENT(IN)                           :: key
          INTEGER                                            :: index
 
          INTEGER                                            :: i
@@ -251,23 +251,23 @@ CONTAINS
          index = -1
 
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$ (i)%key == key) THEN
+            IF (${map_storage}$(i)%key == key) THEN
                index = i
                RETURN
             END IF
          END DO
       END FUNCTION cp_openpmd_get_index_${name_suffix}$
 
-      FUNCTION cp_openpmd_get_value_${name_suffix}$ (key) RESULT(value)
-         ${key_type}$, INTENT(in)                           :: key
+      FUNCTION cp_openpmd_get_value_${name_suffix}$(key) RESULT(value)
+         ${key_type}$, INTENT(IN)                           :: key
          TYPE(${value_type}$)                               :: value
 
          INTEGER                                            :: i
 
-         i = cp_openpmd_get_index_${name_suffix}$ (key)
+         i = cp_openpmd_get_index_${name_suffix}$(key)
          IF (i == -1) RETURN
 
-         value = ${map_storage}$ (i)%value
+         value = ${map_storage}$(i)%value
       END FUNCTION cp_openpmd_get_value_${name_suffix}$
 
       ! **************************************************************************************************
@@ -275,8 +275,8 @@ CONTAINS
       !> \param key ...
       !> \return ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_remove_${name_suffix}$ (key) RESULT(was_found)
-         ${key_type}$, INTENT(in)                           :: key
+      FUNCTION cp_openpmd_remove_${name_suffix}$(key) RESULT(was_found)
+         ${key_type}$, INTENT(IN)                           :: key
          LOGICAL                                            :: was_found
 
          INTEGER                                            :: i
@@ -284,14 +284,14 @@ CONTAINS
          was_found = .FALSE.
 
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$ (i)%key == key) THEN
+            IF (${map_storage}$(i)%key == key) THEN
                was_found = .TRUE.
                IF (i /= ${map_counter}$) THEN
                   ! Swap last element to now freed place
-                  ${map_storage}$ (i) = ${map_storage}$ (${map_counter}$)
+                  ${map_storage}$(i) = ${map_storage}$(${map_counter}$)
                END IF
 
-               ${map_counter}$ = ${map_counter}$-1
+               ${map_counter}$ = ${map_counter}$ - 1
                IF (${map_counter}$ == 0) THEN
                   DEALLOCATE (${map_storage}$)
                   ${map_capacity}$ = 0
@@ -317,10 +317,10 @@ CONTAINS
    FUNCTION cp_print_key_generate_openpmd_filename(logger, print_key, openpmd_basename, extension) RESULT(filename)
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: print_key
-      CHARACTER(len=*), INTENT(IN)                       :: openpmd_basename, extension
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: openpmd_basename, extension
+      CHARACTER(LEN=default_path_length)                 :: filename
 
-      CHARACTER(len=default_path_length)                 :: outName, outPath, root
+      CHARACTER(LEN=default_path_length)                 :: outName, outPath, root
       INTEGER                                            :: my_ind1, my_ind2
       LOGICAL                                            :: has_root
 
@@ -418,16 +418,15 @@ CONTAINS
       openpmd_unit_si, &
       sim_time) RESULT(res)
       INTEGER                                            :: openpmd_file_index
-      CHARACTER(len=*), INTENT(IN)                       :: middle_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: middle_name
       TYPE(cp_logger_type), POINTER                      :: logger
-      REAL(kind=dp), DIMENSION(7), OPTIONAL, INTENT(IN)  :: openpmd_unit_dimension
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: openpmd_unit_si
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: sim_time
+      REAL(KIND=dp), DIMENSION(7), INTENT(IN), OPTIONAL  :: openpmd_unit_dimension
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: openpmd_unit_si, sim_time
       TYPE(cp_openpmd_per_call_value_type)               :: res
 
       LOGICAL                                            :: opened_new_iteration
-      TYPE(openpmd_attributable_type)                    :: attr
       TYPE(cp_openpmd_per_callsite_value_type), POINTER  :: opmd
+      TYPE(openpmd_attributable_type)                    :: attr
 
       opened_new_iteration = .FALSE.
 
@@ -467,19 +466,17 @@ CONTAINS
 !         by openpmd_basename. If so, then return it (by index), otherwise open the Series now
 !         and return the index then.
    FUNCTION cp_openpmd_get_openpmd_file_entry(openpmd_basename, filename, openpmd_config, logger, use_mpi) RESULT(file_index)
-      CHARACTER(len=*), INTENT(IN)             :: openpmd_basename, filename, openpmd_config
-      TYPE(cp_logger_type), POINTER            :: logger
-      LOGICAL                                  :: use_mpi
-      INTEGER                                  :: file_index
-      CHARACTER(:), ALLOCATABLE                :: merged_config
+      CHARACTER(LEN=*), INTENT(IN)                       :: openpmd_basename, filename, &
+                                                            openpmd_config
+      TYPE(cp_logger_type), POINTER                      :: logger
+      LOGICAL                                            :: use_mpi
+      INTEGER                                            :: file_index
 
-      CHARACTER(len=default_string_length)     :: basename_copied
-      TYPE(cp_openpmd_per_callsite_value_type) :: emplace_new
-
-      INTEGER                                  :: handle
-      TYPE(cp_openpmd_per_callsite_value_type) :: series_data
-      TYPE(openpmd_iteration_type)             :: iteration
-      INTEGER                                  :: i
+      CHARACTER(:), ALLOCATABLE                          :: merged_config
+      CHARACTER(LEN=default_string_length)               :: basename_copied
+      INTEGER                                            :: handle, i
+      TYPE(cp_openpmd_per_callsite_value_type)           :: emplace_new, series_data
+      TYPE(openpmd_iteration_type)                       :: iteration
 
       basename_copied = ' '
       basename_copied(1:LEN_TRIM(openpmd_basename)) = TRIM(openpmd_basename)
@@ -525,8 +522,8 @@ CONTAINS
 #else ! defined(__OPENPMD)
 
    FUNCTION cp_openpmd_get_value_unit_nr(key) RESULT(value)
-      INTEGER, INTENT(in)                           :: key
-      TYPE(cp_openpmd_per_call_value_type)                               :: value
+      INTEGER, INTENT(IN)                                :: key
+      TYPE(cp_openpmd_per_call_value_type)               :: value
 
       MARK_USED(key)
       MARK_USED(value)
@@ -541,7 +538,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_openpmd_output_finalize()
 #ifdef __OPENPMD
-      INTEGER :: i
+      INTEGER                                            :: i
       DO i = 1, cp_num_openpmd_per_callsite
          DEALLOCATE (cp_openpmd_per_callsite(i)%value%iteration_counter%complex_iteration)
          CALL cp_openpmd_per_callsite(i)%value%output_series%close()
@@ -592,23 +589,24 @@ CONTAINS
 
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), INTENT(IN)                :: basis_section
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: print_key_path
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: middle_name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: print_key_path
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: middle_name
       LOGICAL, INTENT(IN), OPTIONAL                      :: ignore_should_output
       LOGICAL, INTENT(INOUT), OPTIONAL                   :: mpi_io
-      CHARACTER(len=default_path_length), INTENT(OUT), &
+      CHARACTER(LEN=default_path_length), INTENT(OUT), &
          OPTIONAL                                        :: fout
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: openpmd_basename
-      REAL(kind=dp), DIMENSION(7), OPTIONAL, INTENT(IN)  :: openpmd_unit_dimension
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: openpmd_unit_si
-      REAL(kind=dp), OPTIONAL, INTENT(IN)                :: sim_time
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: openpmd_basename
+      REAL(KIND=dp), DIMENSION(7), OPTIONAL, INTENT(IN)  :: openpmd_unit_dimension
+      REAL(KIND=dp), OPTIONAL, INTENT(IN)                :: openpmd_unit_si
+      REAL(KIND=dp), OPTIONAL, INTENT(IN)                :: sim_time
       INTEGER                                            :: res
 
 #ifdef __OPENPMD
 
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=default_path_length)                 :: filename
 
-      CHARACTER(len=default_string_length)               :: openpmd_config, outPath, file_extension
+      CHARACTER(LEN=default_string_length)               :: openpmd_config, outPath, &
+                                                            file_extension
       LOGICAL                                            :: found, &
                                                             my_mpi_io, &
                                                             my_should_output, &
@@ -721,13 +719,13 @@ CONTAINS
       INTEGER, INTENT(INOUT)                             :: unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), INTENT(IN)                :: basis_section
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: print_key_path
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: print_key_path
       LOGICAL, INTENT(IN), OPTIONAL                      :: local, ignore_should_output, &
                                                             mpi_io
 
 #ifdef __OPENPMD
 
-      CHARACTER(len=default_string_length)               :: outPath
+      CHARACTER(LEN=default_string_length)               :: outPath
       LOGICAL                                            :: my_local, my_mpi_io, &
                                                             my_should_output
       TYPE(section_vals_type), POINTER                   :: print_key
@@ -769,10 +767,10 @@ CONTAINS
 
    SUBROUTINE cp_openpmd_close_iterations()
 #ifdef __OPENPMD
-      INTEGER                                  :: handle
-      TYPE(cp_openpmd_per_callsite_value_type) :: series_data
-      TYPE(openpmd_iteration_type)             :: iteration
-      INTEGER                                  :: i
+      INTEGER                                            :: handle
+      TYPE(cp_openpmd_per_callsite_value_type)           :: series_data
+      TYPE(openpmd_iteration_type)                       :: iteration
+      INTEGER                                            :: i
 
       CALL timeset('openpmd_close_iterations', handle)
       DO i = 1, cp_num_openpmd_per_callsite
@@ -788,7 +786,7 @@ CONTAINS
    END SUBROUTINE cp_openpmd_close_iterations
 
    FUNCTION cp_openpmd_get_default_extension() RESULT(extension)
-      CHARACTER(len=default_string_length)               :: extension
+      CHARACTER(LEN=default_string_length)               :: extension
 
 #ifdef __OPENPMD
       extension = openpmd_get_default_extension()

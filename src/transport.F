@@ -95,7 +95,7 @@ MODULE transport
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'transport'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'transport'
 
    PUBLIC :: transport_env_create, transport_initialize, external_scf_method
    PUBLIC :: qs_scf_post_transport
@@ -169,7 +169,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(transport_env_type), INTENT(INOUT)            :: transport_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transport_init_read_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transport_init_read_input'
 
       INTEGER                                            :: contact_bandwidth, contact_injsign, &
                                                             contact_natoms, contact_start, handle, &
@@ -298,7 +298,7 @@ CONTAINS
       TYPE(transport_env_type), INTENT(INOUT)            :: transport_env
       TYPE(dbcsr_type), INTENT(IN)                       :: template_matrix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'transport_initialize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'transport_initialize'
 
       INTEGER                                            :: handle, numnodes, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -381,7 +381,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iscf
       LOGICAL, INTENT(IN)                                :: extra_scf
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'external_scf_method'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'external_scf_method'
 
       TYPE(cp2k_csr_interop_type)                        :: imagp_mat, ks_mat, p_mat, s_mat
 
@@ -445,17 +445,18 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE convert_dbcsr_to_csr_interop(dbcsr_mat, csr_mat, csr_interop_mat)
 
-      TYPE(dbcsr_type), INTENT(IN)          :: dbcsr_mat
-      TYPE(dbcsr_csr_type), INTENT(INOUT)            :: csr_mat
-      TYPE(cp2k_csr_interop_type), INTENT(INOUT)      :: csr_interop_mat
+      TYPE(dbcsr_type), INTENT(IN)                       :: dbcsr_mat
+      TYPE(dbcsr_csr_type), INTENT(INOUT)                :: csr_mat
+      TYPE(cp2k_csr_interop_type), INTENT(INOUT)         :: csr_interop_mat
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'convert_dbcsr_to_csr_interop'
 
-      INTEGER                                  :: handle
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: nrows_local_all, first_row_all
-      INTEGER(C_INT), DIMENSION(:), POINTER    :: colind_local, rowptr_local, nzerow_local
-      REAL(C_DOUBLE), DIMENSION(:), POINTER    :: nzvals_local
-      TYPE(cp_logger_type), POINTER            :: logger
+      INTEGER                                            :: handle
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nrows_local_all, first_row_all
+      INTEGER(C_INT), DIMENSION(:), POINTER              :: colind_local, rowptr_local, &
+                                                            nzerow_local
+      REAL(C_DOUBLE), DIMENSION(:), POINTER              :: nzvals_local
+      TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
 
@@ -524,10 +525,10 @@ CONTAINS
 !> \param[out] cumsum cumulative sum of the input array
 ! **************************************************************************************************
       SUBROUTINE cumsum_i(arr, cumsum)
-      INTEGER, DIMENSION(:), INTENT(IN)                  :: arr
-      INTEGER, DIMENSION(SIZE(arr)), INTENT(OUT)         :: cumsum
+         INTEGER, DIMENSION(:), INTENT(IN)                  :: arr
+         INTEGER, DIMENSION(SIZE(arr)), INTENT(OUT)         :: cumsum
 
-      INTEGER                                            :: i
+         INTEGER                                            :: i
 
          cumsum(1) = arr(1)
          DO i = 2, SIZE(arr)
@@ -647,10 +648,10 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'transport_current'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'transport_current'
 
-      CHARACTER(len=14)                                  :: ext
-      CHARACTER(len=2)                                   :: sdir
+      CHARACTER(LEN=14)                                  :: ext
+      CHARACTER(LEN=2)                                   :: sdir
       INTEGER                                            :: dir, handle, unit_nr
       LOGICAL                                            :: do_current_cube, do_transport, mpi_io
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -755,7 +756,7 @@ CONTAINS
    SUBROUTINE qs_scf_post_transport(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_scf_post_transport'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_scf_post_transport'
 
       INTEGER                                            :: handle
       TYPE(section_vals_type), POINTER                   :: input

@@ -42,7 +42,7 @@ MODULE fist_pol_scf
    IMPLICIT NONE
    PRIVATE
    LOGICAL, PRIVATE                     :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_pol_scf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_pol_scf'
 
    PUBLIC :: fist_pol_evaluate
 
@@ -153,7 +153,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_g, pv_nonbond
       TYPE(section_vals_type), POINTER                   :: mm_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fist_pol_evaluate_sc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fist_pol_evaluate_sc'
 
       INTEGER                                            :: ewald_type, handle, i, iatom, ii, ikind, &
                                                             iter, iw, iw2, j, max_ipol_iter, &
@@ -366,7 +366,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_g, pv_nonbond
       TYPE(section_vals_type), POINTER                   :: mm_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fist_pol_evaluate_cg'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fist_pol_evaluate_cg'
 
       INTEGER                                            :: ewald_type, handle, i, iatom, ii, ikind, &
                                                             iter, iw, iw2, max_ipol_iter, &
@@ -699,7 +699,7 @@ CONTAINS
          OPTIONAL                                        :: forces_local, forces_glob, pv_local, &
                                                             pv_glob
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eval_pol_ewald'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eval_pol_ewald'
 
       INTEGER                                            :: handle
 

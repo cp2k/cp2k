@@ -42,7 +42,7 @@ MODULE qs_localizer_torus
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_localizer_torus'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_localizer_torus'
    PUBLIC :: localizer_torus_operators, torus_translation_operators
 CONTAINS
 

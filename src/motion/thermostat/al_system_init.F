@@ -31,7 +31,7 @@ MODULE al_system_init
    PRIVATE
    PUBLIC :: initialize_al_part
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'al_system_init'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'al_system_init'
 
 CONTAINS
 
@@ -97,7 +97,7 @@ CONTAINS
    SUBROUTINE restart_al(al, al_section, restart)
       TYPE(al_system_type), POINTER                      :: al
       TYPE(section_vals_type), POINTER                   :: al_section
-      LOGICAL, INTENT(inout)                             :: restart
+      LOGICAL, INTENT(INOUT)                             :: restart
 
       INTEGER                                            :: i, my_index, n_rep
       LOGICAL                                            :: explicit

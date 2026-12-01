@@ -42,11 +42,12 @@ MODULE xc_lyp_adiabatic
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_lyp_adiabatic'
-   REAL(kind=dp), PARAMETER, PRIVATE :: a = 0.04918_dp, b = 0.132_dp, &
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_lyp_adiabatic'
+   REAL(KIND=dp), PARAMETER, PRIVATE :: a = 0.04918_dp, b = 0.132_dp, &
                                         c = 0.2533_dp, d = 0.349_dp
 
-   PUBLIC :: lyp_adiabatic_lda_info, lyp_adiabatic_lsd_info, lyp_adiabatic_lda_eval, lyp_adiabatic_lsd_eval
+   PUBLIC :: lyp_adiabatic_lda_info, lyp_adiabatic_lsd_info, lyp_adiabatic_lda_eval, &
+             lyp_adiabatic_lsd_eval
 
 CONTAINS
 
@@ -63,8 +64,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE lyp_adiabatic_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "C. Lee, W. Yang, R.G. Parr, Phys. Rev. B, 37, 785 (1988) {LDA version}"
@@ -94,8 +95,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE lyp_adiabatic_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "C. Lee, W. Yang, R.G. Parr, Phys. Rev. B, 37, 785 (1988) {LSD version}"
@@ -124,15 +125,15 @@ CONTAINS
    SUBROUTINE lyp_adiabatic_lda_eval(rho_set, deriv_set, grad_deriv, lyp_adiabatic_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: lyp_adiabatic_params
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'lyp_adiabatic_lda_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'lyp_adiabatic_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_norm_drho, epsilon_rho, lambda
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_norm_drho, epsilon_rho, lambda
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0, e_ndrho, e_rho, norm_drho, &
                                                             rho, rho_1_3
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -203,13 +204,13 @@ CONTAINS
    SUBROUTINE lyp_adiabatic_lda_calc(rho, norm_drho, &
                                      e_0, e_rho, e_ndrho, &
                                      grad_deriv, npoints, epsilon_rho, lambda)
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_ndrho, e_rho, e_0
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: norm_drho, rho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, lambda
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: e_ndrho, e_rho, e_0
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(IN)    :: norm_drho, rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, lambda
 
       INTEGER                                            :: ii
-      REAL(kind=dp) :: cf, my_ndrho, my_rho, t10, t107, t11, t117, t12, t122, t125, t13, t14, t15, &
+      REAL(KIND=dp) :: cf, my_ndrho, my_rho, t10, t107, t11, t117, t12, t122, t125, t13, t14, t15, &
          t153, t16, t17, t180, t189, t19, t195, t2, t20, t25, t28, t29, t3, t34, t36, t37, t38, &
          t4, t40, t41, t42, t43, t45, t46, t47, t50, t51, t52, t57, t58, t59, t6, t63, t65, t7, &
          t71, t77, t78, t87, t9, t94
@@ -322,15 +323,15 @@ CONTAINS
    SUBROUTINE lyp_adiabatic_lsd_eval(rho_set, deriv_set, grad_deriv, lyp_adiabatic_params)
       TYPE(xc_rho_set_type)                              :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: lyp_adiabatic_params
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'lyp_adiabatic_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'lyp_adiabatic_lsd_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho, lambda
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_ndr, e_ndr_ndr, &
+      REAL(KIND=dp)                                      :: epsilon_rho, lambda
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_ndr, e_ndr_ndr, &
          e_ndr_ra, e_ndr_rb, e_ndra, e_ndra_ndra, e_ndra_ra, e_ndra_rb, e_ndrb, e_ndrb_ndrb, &
          e_ndrb_ra, e_ndrb_rb, e_ra, e_ra_ra, e_ra_rb, e_rb, e_rb_rb, norm_drho, norm_drhoa, &
          norm_drhob, rhoa, rhob
@@ -438,11 +439,11 @@ CONTAINS
                                      e_ndr, &
                                      e_ndra, e_ndrb, &
                                      grad_deriv, npoints, epsilon_rho, lambda)
-      REAL(kind=dp), DIMENSION(*), INTENT(in)            :: rhoa, rhob, norm_drho, norm_drhoa, &
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rhoa, rhob, norm_drho, norm_drhoa, &
                                                             norm_drhob
-      REAL(kind=dp), DIMENSION(*), INTENT(inout)         :: e_0, e_ra, e_rb, e_ndr, e_ndra, e_ndrb
-      INTEGER, INTENT(in)                                :: grad_deriv, npoints
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, lambda
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, e_ra, e_rb, e_ndr, e_ndra, e_ndrb
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, lambda
 
       INTEGER                                            :: ii
       REAL(KIND=dp) :: cf, my_ndrho, my_ndrhoa, my_ndrhob, my_rhoa, my_rhob, t1, t10, t100, t102, &

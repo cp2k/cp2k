@@ -39,7 +39,7 @@ MODULE tblite_ks_matrix
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tblite_ks_matrix'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tblite_ks_matrix'
 
    PUBLIC :: build_tblite_ks_matrix
 
@@ -54,11 +54,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE build_tblite_ks_matrix(qs_env, calculate_forces, just_energy, ext_ks_matrix)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: ext_ks_matrix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_tblite_ks_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_tblite_ks_matrix'
 
       INTEGER                                            :: handle, img, ispin, nimg, ns, nspins
       LOGICAL                                            :: do_efield, force_use_rho

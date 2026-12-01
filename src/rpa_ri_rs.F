@@ -11,31 +11,31 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE rpa_ri_rs
-   USE gw_ri_rs_small_cell_full_kp_types,ONLY: gwkp_type
-   USE gw_ri_rs_small_cell_full_kp_utils,ONLY: compute_W0,&
-                                              compute_chi,&
-                                              compute_exchange_energy_ri_rs,&
-                                              prepare_ri_rs,&
-                                              release_gw_work
-   USE gw_utils,                        ONLY: create_and_init_bs_env_for_gw,&
-                                              de_init_bs_env
-   USE hfx_exx,                         ONLY: remove_exc_energy
-   USE input_constants,                 ONLY: ri_rs_small_cell_full_kp
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
-                                              section_vals_type
-   USE kinds,                           ONLY: dp
-   USE post_scf_bandstructure_types,    ONLY: bs_env_release,&
-                                              post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: create_and_init_bs_env
-   USE qs_energy_types,                 ONLY: qs_energy_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
+   USE gw_ri_rs_small_cell_full_kp_types, ONLY: gwkp_type
+   USE gw_ri_rs_small_cell_full_kp_utils, ONLY: compute_W0,&
+                                                compute_chi,&
+                                                compute_exchange_energy_ri_rs,&
+                                                prepare_ri_rs,&
+                                                release_gw_work
+   USE gw_utils,                          ONLY: create_and_init_bs_env_for_gw,&
+                                                de_init_bs_env
+   USE hfx_exx,                           ONLY: remove_exc_energy
+   USE input_constants,                   ONLY: ri_rs_small_cell_full_kp
+   USE input_section_types,               ONLY: section_vals_get_subs_vals,&
+                                                section_vals_type
+   USE kinds,                             ONLY: dp
+   USE post_scf_bandstructure_types,      ONLY: bs_env_release,&
+                                                post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,      ONLY: create_and_init_bs_env
+   USE qs_energy_types,                   ONLY: qs_energy_type
+   USE qs_environment_types,              ONLY: get_qs_env,&
+                                                qs_environment_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_ri_rs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_ri_rs'
 
    PUBLIC :: run_ri_rs_rpa
 

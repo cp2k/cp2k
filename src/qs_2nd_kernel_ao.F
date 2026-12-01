@@ -65,7 +65,7 @@ MODULE qs_2nd_kernel_ao
    PUBLIC :: apply_hfx_ao
    PUBLIC :: apply_xc_admm_ao
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_2nd_kernel_ao'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_2nd_kernel_ao'
 
 ! **************************************************************************************************
 
@@ -271,7 +271,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
          OPTIONAL                                        :: virial
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_xc_admm_ao'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_xc_admm_ao'
 
       INTEGER                                            :: handle, ispin, nao, nao_aux, nspins
       LOGICAL                                            :: my_calc_forces

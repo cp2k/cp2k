@@ -108,7 +108,7 @@ MODULE ed_analysis
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ed_analysis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ed_analysis'
 
    PUBLIC ::  edmf_analysis
 
@@ -127,7 +127,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input_section
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'edmf_analysis'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'edmf_analysis'
 
       INTEGER                                            :: handle, iatom, ikind, iorb, ispin, jorb, &
                                                             nao, natom, nimages, nkind, no, norb, &
@@ -775,7 +775,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:)                   :: vhxc_mat, exc_mat
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: atecc, ate1xc, ate1h
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'vhxc_correction'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'vhxc_correction'
 
       INTEGER                                            :: handle, iatom, ispin, natom, nspins
       LOGICAL                                            :: do_admm_corr, gapw, gapw_xc
@@ -929,7 +929,7 @@ CONTAINS
       TYPE(dbcsr_p_type)                                 :: vh_mat
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: atewd
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'vh_ewald_correction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'vh_ewald_correction'
 
       INTEGER                                            :: handle, ikind, ispin, natom, nkind
       REAL(KIND=dp)                                      :: eps_core_charge, rhotot, zeff
@@ -1049,7 +1049,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_hfx
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_hfx_ks_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_hfx_ks_matrix'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p

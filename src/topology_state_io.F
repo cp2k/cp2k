@@ -28,7 +28,7 @@ MODULE topology_state_io
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_state_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_state_io'
    PUBLIC :: topology_state_begin, topology_state_point
 CONTAINS
 
@@ -47,7 +47,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE topology_state_begin(qs_env, filename, nao, nband, npoint, nspin, ntotal, spin_channel, bands, unit)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       INTEGER, INTENT(IN)                                :: nao, nband, npoint, nspin, ntotal, &
                                                             spin_channel, bands(:)
       INTEGER, INTENT(OUT)                               :: unit

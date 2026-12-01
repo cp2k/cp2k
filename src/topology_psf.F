@@ -54,7 +54,7 @@ MODULE topology_psf
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_psf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_psf'
 
    PRIVATE
    PUBLIC :: read_topology_psf, &
@@ -84,7 +84,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: subsys_section
       INTEGER, INTENT(IN)                                :: psf_type
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_topology_psf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_topology_psf'
 
       CHARACTER(LEN=2*default_string_length)             :: psf_format
       CHARACTER(LEN=3)                                   :: c_int
@@ -417,7 +417,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'psf_post_process'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'psf_post_process'
 
       INTEGER                                            :: handle, i, iatom, ibond, ionfo, iw, &
                                                             jatom, N, natom, nbond, nonfo, nphi, &
@@ -561,7 +561,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: section, subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'idm_psf'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'idm_psf'
 
       INTEGER                                            :: handle, i, iend, iend1, istart, istart1, &
                                                             item, iw, j, mol_id, n_rep, natom, &
@@ -721,7 +721,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section, force_env_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_topology_psf'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_topology_psf'
 
       CHARACTER(LEN=2*default_string_length)             :: psf_format
       CHARACTER(LEN=default_path_length)                 :: record

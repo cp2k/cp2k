@@ -37,7 +37,7 @@ MODULE eri_mme_types
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eri_mme_types'
 
    INTEGER, PARAMETER, PUBLIC :: n_minimax_max = 53
 
@@ -124,7 +124,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: debug_nsum, unit_nr
       LOGICAL, INTENT(IN)                                :: print_calib
 
-      CHARACTER(len=2)                                   :: string
+      CHARACTER(LEN=2)                                   :: string
 
       WRITE (string, '(I2)') n_minimax_max
       IF (n_minimax > n_minimax_max) THEN

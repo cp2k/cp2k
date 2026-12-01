@@ -22,7 +22,7 @@ MODULE eigenvalueproblems
 
    PUBLIC :: diagonalise
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eigenvalueproblems'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eigenvalueproblems'
 
    INTERFACE diagonalise
       MODULE PROCEDURE diagonalise_ssyev

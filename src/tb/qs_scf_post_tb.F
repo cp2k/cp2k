@@ -151,7 +151,7 @@ MODULE qs_scf_post_tb
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_tb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_tb'
    PUBLIC :: scf_post_calculation_tb, make_lumo_tb, rebuild_pw_env
 
 ! **************************************************************************************************
@@ -174,7 +174,7 @@ CONTAINS
       CHARACTER(LEN=*)                                   :: tb_type
       LOGICAL, INTENT(IN)                                :: no_mos
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'scf_post_calculation_tb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'scf_post_calculation_tb'
 
       CHARACTER(LEN=6)                                   :: ana
       CHARACTER(LEN=default_string_length)               :: aname
@@ -774,8 +774,8 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: input
-      INTEGER, INTENT(in)                                :: unit_nr
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: charges
+      INTEGER, INTENT(IN)                                :: unit_nr
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: charges
 
       CHARACTER(LEN=default_string_length)               :: description, dipole_type
       COMPLEX(KIND=dp)                                   :: dzeta, dzphase(3), zeta, zphase(3)
@@ -1236,7 +1236,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: cube_section
       LOGICAL, INTENT(IN), OPTIONAL                      :: total_density, v_hartree, efield
 
-      CHARACTER(len=1), DIMENSION(3), PARAMETER          :: cdir = ["x", "y", "z"]
+      CHARACTER(LEN=1), DIMENSION(3), PARAMETER          :: cdir = ["x", "y", "z"]
 
       CHARACTER(LEN=default_path_length)                 :: filename, mpi_filename, my_pos_cube
       INTEGER                                            :: id, iounit, ispin, nd(3), unit_nr

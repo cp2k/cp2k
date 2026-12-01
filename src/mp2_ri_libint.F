@@ -64,7 +64,7 @@ MODULE mp2_ri_libint
 
    PUBLIC ::  libint_ri_mp2, read_RI_basis_set, release_RI_basis_set, prepare_integral_calc
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_ri_libint'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_ri_libint'
 
 !***
 

@@ -188,10 +188,10 @@ CONTAINS
 !> \param blocks One primitive spin matrix for every cell displacement
 ! **************************************************************************************************
    SUBROUTINE torus_blocks(matrix, starts, cell_index, para_env, blocks)
-      TYPE(localizer_matrix_type), INTENT(INOUT) :: matrix
-      INTEGER, INTENT(IN) :: starts(:), cell_index(:)
-      TYPE(mp_para_env_type), POINTER :: para_env
-      COMPLEX(dp), INTENT(OUT) :: blocks(:, :, :)
+      TYPE(localizer_matrix_type), INTENT(INOUT)         :: matrix
+      INTEGER, INTENT(IN)                                :: starts(:), cell_index(:)
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      COMPLEX(dp), INTENT(OUT)                           :: blocks(:, :, :)
 
       CALL extract(matrix%real_part, CMPLX(1.0_dp, 0.0_dp, dp), .TRUE.)
       CALL extract(matrix%imaginary_part, CMPLX(0.0_dp, 1.0_dp, dp), .FALSE.)
@@ -206,14 +206,14 @@ CONTAINS
 !> \param initialize Reset output before accumulation
 ! **************************************************************************************************
       SUBROUTINE extract(component, factor, initialize)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: component
-      COMPLEX(dp), INTENT(IN)                            :: factor
-      LOGICAL, INTENT(IN)                                :: initialize
+         TYPE(dbcsr_type), INTENT(INOUT)                    :: component
+         COMPLEX(dp), INTENT(IN)                            :: factor
+         LOGICAL, INTENT(IN)                                :: initialize
 
-      INTEGER                                            :: c, col, i, j, row
-      LOGICAL                                            :: transposed
-      REAL(dp), POINTER                                  :: block(:, :)
-      TYPE(dbcsr_iterator_type)                          :: iterator
+         INTEGER                                            :: c, col, i, j, row
+         LOGICAL                                            :: transposed
+         REAL(dp), POINTER                                  :: block(:, :)
+         TYPE(dbcsr_iterator_type)                          :: iterator
 
          IF (initialize) blocks = 0.0_dp
          CALL dbcsr_iterator_start(iterator, component)
@@ -312,19 +312,21 @@ CONTAINS
 !> \param status 0 success, -1 invalid data, -2 metric, -4 eigensolver
 ! **************************************************************************************************
    SUBROUTINE flatten_block(h, s, energy, scale, tolerance, metric_tolerance, flat, gap, bounds, threshold, errors, status)
-      COMPLEX(dp), INTENT(IN) :: h(:, :), s(:, :)
-      REAL(dp), INTENT(IN) :: energy, scale, tolerance, metric_tolerance
-      COMPLEX(dp), INTENT(OUT) :: flat(:, :)
-      REAL(dp), INTENT(OUT) :: gap, bounds(2), threshold, errors(2)
-      INTEGER, INTENT(OUT) :: status
+      COMPLEX(dp), INTENT(IN)                            :: h(:, :), s(:, :)
+      REAL(dp), INTENT(IN)                               :: energy, scale, tolerance, &
+                                                            metric_tolerance
+      COMPLEX(dp), INTENT(OUT)                           :: flat(:, :)
+      REAL(dp), INTENT(OUT)                              :: gap, bounds(2), threshold, errors(2)
+      INTEGER, INTENT(OUT)                               :: status
 
-      COMPLEX(dp), ALLOCATABLE :: a(:, :), b(:, :), work(:), sc(:, :), residual(:, :)
-      REAL(dp), ALLOCATABLE :: eigenvalues(:), rwork(:)
-      INTEGER, ALLOCATABLE :: iwork(:)
-      REAL(dp) :: hnorm, snorm, herror, serror
-      INTEGER :: n, info, i
+      COMPLEX(dp), ALLOCATABLE                           :: a(:, :), b(:, :), work(:), sc(:, :), &
+                                                            residual(:, :)
+      REAL(dp), ALLOCATABLE                              :: eigenvalues(:), rwork(:)
+      INTEGER, ALLOCATABLE                               :: iwork(:)
+      REAL(dp)                                           :: hnorm, snorm, herror, serror
+      INTEGER                                            :: n, info, i
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       status = -1

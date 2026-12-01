@@ -77,9 +77,10 @@ CONTAINS
 !> \param elem - element to insert
 ! **************************************************************************************************
    PURE SUBROUTINE extvec_insert(this, elem)
-      CLASS(extvec_type), INTENT(INOUT)       :: this
-      INTEGER, INTENT(IN)                     :: elem
-      INTEGER, DIMENSION(:), ALLOCATABLE      :: tmp
+      CLASS(extvec_type), INTENT(INOUT)                  :: this
+      INTEGER, INTENT(IN)                                :: elem
+
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: tmp
 
       IF (this%allocated == 0) THEN
          this%allocated = extvec_initial_alloc
@@ -105,7 +106,7 @@ CONTAINS
 !> \param this - instance of extvec_type
 ! **************************************************************************************************
    PURE SUBROUTINE extvec_reset(this)
-      CLASS(extvec_type), INTENT(INOUT) :: this
+      CLASS(extvec_type), INTENT(INOUT)                  :: this
 
       IF (ALLOCATED(this%darr)) DEALLOCATE (this%darr)
       this%allocated = 0
@@ -118,8 +119,8 @@ CONTAINS
 !> \param elem - element to insert
 ! **************************************************************************************************
    PURE SUBROUTINE set_insert(this, elem)
-      CLASS(set_type), INTENT(INOUT) :: this
-      INTEGER, INTENT(IN)            :: elem
+      CLASS(set_type), INTENT(INOUT)                     :: this
+      INTEGER, INTENT(IN)                                :: elem
 
       IF (.NOT. this%find(elem)) THEN
          CALL this%data(MODULO(elem, set_modulus))%insert(elem)
@@ -134,8 +135,9 @@ CONTAINS
 !> \param this - instance of set_type
 ! **************************************************************************************************
    PURE SUBROUTINE set_reset(this)
-      CLASS(set_type), INTENT(INOUT) :: this
-      INTEGER                        :: i
+      CLASS(set_type), INTENT(INOUT)                     :: this
+
+      INTEGER                                            :: i
 
       DO i = 0, set_modulus - 1
          CALL this%data(i)%reset
@@ -152,10 +154,11 @@ CONTAINS
 !> \return .TRUE. if element is contained in set, .FALSE. otherwise
 ! **************************************************************************************************
    PURE FUNCTION set_find(this, elem) RESULT(found)
-      CLASS(set_type), INTENT(IN)   :: this
-      INTEGER, INTENT(IN)           :: elem
-      LOGICAL                       :: found
-      INTEGER                       :: i, idx
+      CLASS(set_type), INTENT(IN)                        :: this
+      INTEGER, INTENT(IN)                                :: elem
+      LOGICAL                                            :: found
+
+      INTEGER                                            :: i, idx
 
       found = .FALSE.
       idx = MODULO(elem, set_modulus)
@@ -176,9 +179,9 @@ CONTAINS
 !> \return element at position idx
 ! **************************************************************************************************
    FUNCTION set_get(this, idx) RESULT(elem)
-      CLASS(set_type), INTENT(INOUT) :: this
-      INTEGER, INTENT(IN)            :: idx
-      INTEGER                        :: elem
+      CLASS(set_type), INTENT(INOUT)                     :: this
+      INTEGER, INTENT(IN)                                :: idx
+      INTEGER                                            :: elem
 
       IF (.NOT. this%sorted_up_to_date) CALL this%update_sorted
 
@@ -191,8 +194,8 @@ CONTAINS
 !> \return sorted array containing set elements
 ! **************************************************************************************************
    FUNCTION set_getall(this) RESULT(darr)
-      CLASS(set_type), INTENT(INOUT)           :: this
-      INTEGER, DIMENSION(this%elements)        :: darr
+      CLASS(set_type), INTENT(INOUT)                     :: this
+      INTEGER, DIMENSION(this%elements)                  :: darr
 
       IF (.NOT. this%sorted_up_to_date) CALL this%update_sorted
 
@@ -204,9 +207,10 @@ CONTAINS
 !> \param this - instance of extendable vector
 ! **************************************************************************************************
    SUBROUTINE set_update_sorted(this)
-      CLASS(set_type), INTENT(INOUT)     :: this
-      INTEGER                            :: i, idx
-      INTEGER, DIMENSION(:), ALLOCATABLE :: tmp
+      CLASS(set_type), INTENT(INOUT)                     :: this
+
+      INTEGER                                            :: i, idx
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: tmp
 
       IF (ALLOCATED(this%sorted)) DEALLOCATE (this%sorted)
       ALLOCATE (this%sorted(this%elements))
@@ -232,8 +236,8 @@ CONTAINS
 !> \param elements - number of elements contained in buffer
 ! **************************************************************************************************
    PURE SUBROUTINE buffer_alloc(this, elements)
-      CLASS(buffer_type), INTENT(INOUT) :: this
-      INTEGER, INTENT(IN)               :: elements
+      CLASS(buffer_type), INTENT(INOUT)                  :: this
+      INTEGER, INTENT(IN)                                :: elements
 
       ALLOCATE (this%data(elements))
       this%allocated = .TRUE.
@@ -245,7 +249,7 @@ CONTAINS
 !> \param this - instance of buffer_type
 ! **************************************************************************************************
    PURE SUBROUTINE buffer_dealloc(this)
-      CLASS(buffer_type), INTENT(INOUT) :: this
+      CLASS(buffer_type), INTENT(INOUT)                  :: this
 
       IF (this%allocated) DEALLOCATE (this%data)
       this%allocated = .FALSE.
@@ -258,8 +262,8 @@ CONTAINS
 !> \param elements - number of elements contained in buffer
 ! **************************************************************************************************
    PURE SUBROUTINE intbuffer_alloc(this, elements)
-      CLASS(intBuffer_type), INTENT(INOUT) :: this
-      INTEGER, INTENT(IN)                  :: elements
+      CLASS(intBuffer_type), INTENT(INOUT)               :: this
+      INTEGER, INTENT(IN)                                :: elements
 
       ALLOCATE (this%data(elements))
       this%allocated = .TRUE.
@@ -271,7 +275,7 @@ CONTAINS
 !> \param this - instance of intBuffer_type
 ! **************************************************************************************************
    PURE SUBROUTINE intbuffer_dealloc(this)
-      CLASS(intBuffer_type), INTENT(INOUT) :: this
+      CLASS(intBuffer_type), INTENT(INOUT)               :: this
 
       IF (this%allocated) DEALLOCATE (this%data)
       this%allocated = .FALSE.

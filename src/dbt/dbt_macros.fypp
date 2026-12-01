@@ -185,7 +185,7 @@
             ${flatten(diff,flatdiff)}$
          #:endmute
          $: stat + "(" +  " .AND. ".join([check + "(" +  prefix + str(i) + ")" for i in flatgroup]) &
-            + " .AND. " * (bool(len(diff)) * bool(len(diff) - len(varlist))) &
+            + " .AND. " * (bool(LEN(diff)) * bool(LEN(diff) - LEN(varlist))) &
             + " .AND. ".join([".NOT. " + check + "(" +  prefix + str(i) + ")" for i in flatdiff]) + ") THEN "
       #:else
          ELSE

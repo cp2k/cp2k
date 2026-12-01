@@ -27,7 +27,7 @@ MODULE qs_rho0_types
 
 ! *** Global parameters (only in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho0_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_rho0_types'
 
 ! *** Define multipole type ***
 
@@ -535,7 +535,7 @@ CONTAINS
 
       TYPE(rho0_mpole_type), POINTER                     :: rho0_mpole
       CHARACTER(LEN=*), INTENT(IN)                       :: unit_str
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
 
       INTEGER                                            :: ikind, l, nkind
       REAL(dp)                                           :: conv

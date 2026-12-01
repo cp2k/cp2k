@@ -238,7 +238,7 @@ MODULE qs_environment
    PRIVATE
 
    ! *** Global parameters ***
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_environment'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_environment'
 
    ! *** Public subroutines ***
    PUBLIC :: qs_init
@@ -1089,14 +1089,14 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(qs_subsys_type), POINTER                      :: subsys
       TYPE(cell_type), POINTER                           :: cell, cell_ref
-      LOGICAL, INTENT(in)                                :: use_ref_cell
+      LOGICAL, INTENT(IN)                                :: use_ref_cell
       TYPE(section_vals_type), POINTER                   :: subsys_section
-      LOGICAL, INTENT(in), OPTIONAL                      :: silent
+      LOGICAL, INTENT(IN), OPTIONAL                      :: silent
       INTEGER, INTENT(IN), OPTIONAL                      :: multip, charge
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_init_subsys'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_init_subsys'
 
-      CHARACTER(len=2)                                   :: element_symbol
+      CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER :: gfn_type, handle, ikind, ispin, iw, lmax_sphere, maxl, maxlgto, maxlgto_lri, &
          maxlgto_nuc, maxlppl, maxlppnl, method_id, multiplicity, my_ival, n_ao, n_mo_add, &
          n_mo_auto, n_mo_target, natom, nelectron, ngauss, nkind, nlumo_dos, nlumo_molden, &

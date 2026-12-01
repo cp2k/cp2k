@@ -57,7 +57,7 @@ MODULE qs_ot
    PUBLIC :: qs_ot_spectral_values
    PUBLIC :: qs_ot_square_transpose
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ot'
 
 CONTAINS
 
@@ -167,7 +167,7 @@ CONTAINS
       TYPE(qs_ot_type)                                   :: qs_ot_env
       TYPE(dbcsr_type), POINTER                          :: C_NEW, SC, G_OLD, D
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_on_the_fly_localize'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_on_the_fly_localize'
       INTEGER, PARAMETER                                 :: taylor_order = 50
       REAL(KIND=dp), PARAMETER                           :: alpha = 0.1_dp, f2_eps = 0.01_dp
 
@@ -291,7 +291,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: C_OLD, C_TMP, C_NEW, P, SC
       LOGICAL, INTENT(IN)                                :: update
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ot_ref_chol'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_ref_chol'
 
       INTEGER                                            :: handle, k, n
 
@@ -332,7 +332,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: C_OLD, C_TMP, C_NEW, P, SC
       LOGICAL, INTENT(IN)                                :: update
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ot_ref_lwdn'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_ref_lwdn'
 
       INTEGER                                            :: handle, i, k, n
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: eig, fun
@@ -396,7 +396,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: norm_in
       LOGICAL, INTENT(IN)                                :: update
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ot_ref_poly'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_ref_poly'
 
       INTEGER                                            :: handle, irefine, k, n
       LOGICAL                                            :: quick_exit
@@ -566,7 +566,7 @@ CONTAINS
                                                             matrix_gx_old, matrix_dx
       TYPE(qs_ot_type)                                   :: qs_ot_env, qs_ot_env1
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_orbitals_ref'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_orbitals_ref'
 
       CHARACTER(LEN=4)                                   :: ortho_irac
       INTEGER                                            :: handle, k, n
@@ -661,11 +661,11 @@ CONTAINS
 !> \param eps_irac_filter_matrix ...
 ! **************************************************************************************************
    SUBROUTINE qs_ot_refine(P, FY, P2, T, irac_degree, eps_irac_filter_matrix)
-      TYPE(dbcsr_type), INTENT(inout)                    :: P, FY, P2, T
-      INTEGER, INTENT(in)                                :: irac_degree
-      REAL(dp), INTENT(in)                               :: eps_irac_filter_matrix
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: P, FY, P2, T
+      INTEGER, INTENT(IN)                                :: irac_degree
+      REAL(dp), INTENT(IN)                               :: eps_irac_filter_matrix
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ot_refine'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_refine'
 
       INTEGER                                            :: handle, k
       REAL(dp)                                           :: r
@@ -742,7 +742,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_hc, matrix_x, matrix_sx, matrix_gx
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_derivative_ref'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative_ref'
 
       INTEGER                                            :: handle, k, n
       TYPE(dbcsr_type), POINTER                          :: C, CHC, G, HC, HC_work, SC
@@ -815,7 +815,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_x, matrix_sx
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ot_get_p'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_get_p'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle, k, max_iter, n
@@ -864,7 +864,7 @@ CONTAINS
 
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_generate_rotation'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_generate_rotation'
 
       INTEGER                                            :: handle, k
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: exp_evals_im, exp_evals_re
@@ -926,23 +926,26 @@ CONTAINS
 !>      12.2024 Rewrite to use only real matrices [Ole Schuett]
 ! **************************************************************************************************
    SUBROUTINE qs_ot_rot_mat_derivative(qs_ot_env)
-      TYPE(qs_ot_type)                         :: qs_ot_env
+      TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_rot_mat_derivative'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_rot_mat_derivative'
 
-      INTEGER                                  :: col, handle, i, iblock, j, k, max_blocks, nblocks, row
-      INTEGER, ALLOCATABLE, DIMENSION(:)       :: cols, rows
-      INTEGER, DIMENSION(:), CONTIGUOUS, POINTER           :: col_blk_offset, col_blk_size, row_blk_offset, row_blk_size
-      REAL(KIND=dp)                            :: e1, e2
+      INTEGER                                            :: col, handle, i, iblock, j, k, &
+                                                            max_blocks, nblocks, row
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: cols, rows
+      INTEGER, DIMENSION(:), CONTIGUOUS, POINTER         :: col_blk_offset, col_blk_size, &
+                                                            row_blk_offset, row_blk_size
+      REAL(KIND=dp)                                      :: e1, e2
       TYPE(dbcsr_type)                         :: outer_deriv_re, outer_deriv_im, mat_buf, &
                                                   inner_deriv_re, inner_deriv_im
-      TYPE(dbcsr_distribution_type)            :: dist
-      TYPE(dbcsr_iterator_type)                :: iter
-      REAL(dp), DIMENSION(:, :), POINTER       :: block_in_re, block_in_im, block_out_re, block_out_im
+      TYPE(dbcsr_distribution_type)                      :: dist
+      TYPE(dbcsr_iterator_type)                          :: iter
+      REAL(dp), DIMENSION(:, :), POINTER                 :: block_in_re, block_in_im, &
+                                                            block_out_re, block_out_im
       LOGICAL                                  :: duplicate, found_in_im, found_in_re, found_out_im, &
                                                   found_out_re
-      REAL(KIND=dp)                            :: im_part, re_part
-      COMPLEX(dp)                              :: cval_in, cval_out
+      REAL(KIND=dp)                                      :: im_part, re_part
+      COMPLEX(dp)                                        :: cval_in, cval_out
       CALL timeset(routineN, handle)
 
       CALL dbcsr_get_info(qs_ot_env%rot_mat_u, nfullrows_total=k)
@@ -1085,11 +1088,11 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       FUNCTION cint(e1, e2)
-      REAL(KIND=dp)                                      :: e1, e2
-      COMPLEX(KIND=dp)                                   :: cint
+         REAL(KIND=dp)                                      :: e1, e2
+         COMPLEX(KIND=dp)                                   :: cint
 
-      COMPLEX(KIND=dp)                                   :: l1, l2, x
-      INTEGER                                            :: I
+         COMPLEX(KIND=dp)                                   :: l1, l2, x
+         INTEGER                                            :: I
 
          l1 = (0.0_dp, -1.0_dp)*e1
          l2 = (0.0_dp, -1.0_dp)*e2
@@ -1151,7 +1154,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_c, matrix_x
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_orbitals'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_orbitals'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle, k, n
@@ -1204,7 +1207,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_hc, matrix_x, matrix_sx, matrix_gx
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_derivative'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle
@@ -1313,7 +1316,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_hc, matrix_x, matrix_sx, matrix_gx
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_derivative_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative_diag'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle, k, n
@@ -1387,7 +1390,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: matrix_hc, matrix_x, matrix_sx, matrix_gx
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_ot_get_derivative_taylor'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative_taylor'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle, i, k, n
@@ -1487,7 +1490,7 @@ CONTAINS
    SUBROUTINE qs_ot_p2m_taylor(qs_ot_env)
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ot_p2m_taylor'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_p2m_taylor'
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle, i, k
@@ -1549,7 +1552,7 @@ CONTAINS
    SUBROUTINE qs_ot_p2m_diag(qs_ot_env)
       TYPE(qs_ot_type)                                   :: qs_ot_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ot_p2m_diag'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ot_p2m_diag'
 
       INTEGER                                            :: handle, phase
       LOGICAL                                            :: cosine

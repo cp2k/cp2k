@@ -38,7 +38,7 @@ MODULE tblite_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tblite_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tblite_types'
 
    PUBLIC :: tblite_type, deallocate_tblite_type, allocate_tblite_type
 

@@ -49,7 +49,7 @@ MODULE libGint_wrapper
 
    PUBLIC :: cp_libGint_init, libGint_update_env, libGint_set_density, libGint_coulomb4, &
              libGint_update_fock_matrix, libGint_get_fock_matrix
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'libGint_wrapper'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'libGint_wrapper'
 
 ! Comunicates the current density to the libGint engine.
 ! Sets the Fock matrix on the device to zero
@@ -70,7 +70,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_libGint_init(actual_x_data)
 
-      TYPE(hfx_type), POINTER, INTENT(in) :: actual_x_data
+      TYPE(hfx_type), POINTER, INTENT(IN)                :: actual_x_data
 #if(__LIBGINT)
       ! Init the offload library, creates an handle unique to this omp thread
       CALL libgint_init(libGint_handle)
@@ -115,25 +115,26 @@ CONTAINS
    SUBROUTINE libGint_update_env(fac, memory_parameter, do_periodic, cell, actual_x_data, nneighbors, max_pgf, &
                                  natom, kind_of, particle_set, basis_parameter)
 
-      REAL(dp) :: fac
-      TYPE(hfx_memory_type), POINTER :: memory_parameter
-      LOGICAL :: do_periodic
-      TYPE(cell_type), POINTER :: cell
-      TYPE(hfx_type), POINTER :: actual_x_data
-      INTEGER :: nneighbors, max_pgf, natom
-      INTEGER, ALLOCATABLE, DIMENSION(:) :: kind_of
-      TYPE(particle_type), DIMENSION(:), POINTER :: particle_set
-      TYPE(hfx_basis_type), DIMENSION(:), POINTER :: basis_parameter
+      REAL(dp)                                           :: fac
+      TYPE(hfx_memory_type), POINTER                     :: memory_parameter
+      LOGICAL                                            :: do_periodic
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(hfx_type), POINTER                            :: actual_x_data
+      INTEGER                                            :: nneighbors, max_pgf, natom
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(hfx_basis_type), DIMENSION(:), POINTER        :: basis_parameter
 #if(__LIBGINT)
-      LOGICAL(1) :: do_pbc
-      REAL(dp), DIMENSION(:, :), ALLOCATABLE :: cell_r
-      REAL(dp), DIMENSION(:), ALLOCATABLE :: flat_gcc
-      INTEGER, DIMENSION(:), POINTER :: la_min, la_max, npgfa, nsgfa
-      INTEGER, DIMENSION(:, :), POINTER :: nsgfl_a
-      INTEGER :: i, l, iset, jset, iatom, ikind, nseta, inla, nla
-      REAL(dp) :: ra(3)
-      REAL(dp), DIMENSION(:, :), POINTER :: zeta
-      REAL(dp), DIMENSION(:, :, :), POINTER :: gcc
+      LOGICAL(1)                                         :: do_pbc
+      REAL(dp), DIMENSION(:, :), ALLOCATABLE             :: cell_r
+      REAL(dp), DIMENSION(:), ALLOCATABLE                :: flat_gcc
+      INTEGER, DIMENSION(:), POINTER                     :: la_min, la_max, npgfa, nsgfa
+      INTEGER, DIMENSION(:, :), POINTER                  :: nsgfl_a
+      INTEGER                                            :: i, l, iset, jset, iatom, ikind, nseta, &
+                                                            inla, nla
+      REAL(dp)                                           :: ra(3)
+      REAL(dp), DIMENSION(:, :), POINTER                 :: zeta
+      REAL(dp), DIMENSION(:, :, :), POINTER              :: gcc
       TYPE(bra_t), POINTER                               :: bra_p, ket_p
 
       ! Set the multiplicative factor fac (the fraction of exact exchange times the spin factor) for libGint
@@ -209,7 +210,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libGint_set_density_A(full_density_alpha)
 
-      REAL(dp), DIMENSION(:, :), POINTER :: full_density_alpha
+      REAL(dp), DIMENSION(:, :), POINTER                 :: full_density_alpha
 #if(__LIBGINT)
       CALL libgint_set_P(libGint_handle, full_density_alpha(:, 1))
 #else
@@ -226,7 +227,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libGint_set_density_AB(full_density_alpha, full_density_beta)
 
-      REAL(dp), DIMENSION(:, :), POINTER :: full_density_alpha, full_density_beta
+      REAL(dp), DIMENSION(:, :), POINTER                 :: full_density_alpha, full_density_beta
 #if(__LIBGINT)
       CALL libgint_set_P_polarized(libGint_handle, full_density_alpha(:, 1), full_density_beta(:, 1))
 #else
@@ -245,7 +246,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libGint_get_fock_matrix_A(full_ks_alpha_from_gpu)
 
-      REAL(dp), DIMENSION(:, :), POINTER :: full_ks_alpha_from_gpu
+      REAL(dp), DIMENSION(:, :), POINTER                 :: full_ks_alpha_from_gpu
 #if(__LIBGINT)
       CALL libGint_get_K(libGint_handle, full_ks_alpha_from_gpu(:, 1))
 #else
@@ -264,7 +265,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE libGint_get_fock_matrix_AB(full_ks_alpha_from_gpu, full_ks_beta_from_gpu)
 
-      REAL(dp), DIMENSION(:, :), POINTER :: full_ks_alpha_from_gpu, full_ks_beta_from_gpu
+      REAL(dp), DIMENSION(:, :), POINTER                 :: full_ks_alpha_from_gpu, &
+                                                            full_ks_beta_from_gpu
 #if(__LIBGINT)
       CALL libgint_get_K_polarized(libGint_handle, full_ks_alpha_from_gpu(:, 1), full_ks_beta_from_gpu(:, 1))
 #else
@@ -317,7 +319,8 @@ CONTAINS
                                pgf1, pgf2, &
                                neighbor_cells, cell, do_periodic, screened)
 
-      INTEGER, INTENT(in) :: iatom, jatom, katom, latom, iset, jset, kset, lset
+      INTEGER, INTENT(IN)                                :: iatom, jatom, katom, latom, iset, &
+                                                            jset, kset, lset
       REAL(dp), INTENT(IN)                               :: ra(3), rb(3), rc(3), rd(3)
       INTEGER, INTENT(IN)                                :: npgfa, npgfb, npgfc, npgfd
       TYPE(hfx_potential_type)                           :: potential_parameter
@@ -328,15 +331,16 @@ CONTAINS
       TYPE(hfx_cell_type), DIMENSION(:), POINTER         :: neighbor_cells
       TYPE(cell_type), POINTER                           :: cell
       LOGICAL, INTENT(IN)                                :: do_periodic
-      LOGICAL, INTENT(out) :: screened
+      LOGICAL, INTENT(OUT)                               :: screened
 
 #if(__LIBGINT)
       TYPE(bra_t), POINTER                               :: bra_p, ket_p
-      LOGICAL :: cell_was_screened
+      LOGICAL                                            :: cell_was_screened
       INTEGER  :: idx_n1, idx_n2, n1, n2, idx_ij, idx_kl, o_ij, n_ij, o_kl, n_kl !, n3
-      INTEGER  :: ipgf, jpgf, kpgf, lpgf, iatom_set, jatom_set, katom_set, latom_set
-      REAL(dp) :: pgf_max_1, pgf_max_2 ! , R1, R2, rpq2
-      INTEGER :: nelements_ij, nelements_kl
+      INTEGER                                            :: ipgf, jpgf, kpgf, lpgf, iatom_set, &
+                                                            jatom_set, katom_set, latom_set
+      REAL(dp)                                           :: pgf_max_1, pgf_max_2 ! , R1, R2, rpq2
+      INTEGER                                            :: nelements_ij, nelements_kl
 
       cell = cell
       potential_parameter = potential_parameter
@@ -507,16 +511,17 @@ CONTAINS
       lc_min, lc_max, ld_min, ld_max, &
       nsgfl_a, nsgfl_b, nsgfl_c, nsgfl_d)
 
-      REAL(dp) :: symm_fac
-      INTEGER :: iatom, jatom, katom, latom
-      INTEGER :: iset, jset, kset, lset
-      INTEGER :: atomic_offset_ac, atomic_offset_ad, atomic_offset_bc, atomic_offset_bd
-      INTEGER, DIMENSION(:, :), POINTER :: offset_ac_set, offset_ad_set
-      INTEGER, DIMENSION(:, :), POINTER :: offset_bc_set, offset_bd_set
-      INTEGER :: nsgfa, nsgfb, nsgfc, nsgfd
-      INTEGER :: la_min, la_max, lb_min, lb_max
-      INTEGER :: lc_min, lc_max, ld_min, ld_max
-      INTEGER, DIMENSION(:, :), POINTER :: nsgfl_a, nsgfl_b, nsgfl_c, nsgfl_d
+      REAL(dp)                                           :: symm_fac
+      INTEGER                                            :: iatom, jatom, katom, latom
+      INTEGER                                            :: iset, jset, kset, lset
+      INTEGER                                            :: atomic_offset_ac, atomic_offset_ad, &
+                                                            atomic_offset_bc, atomic_offset_bd
+      INTEGER, DIMENSION(:, :), POINTER                  :: offset_ac_set, offset_ad_set
+      INTEGER, DIMENSION(:, :), POINTER                  :: offset_bc_set, offset_bd_set
+      INTEGER                                            :: nsgfa, nsgfb, nsgfc, nsgfd
+      INTEGER                                            :: la_min, la_max, lb_min, lb_max
+      INTEGER                                            :: lc_min, lc_max, ld_min, ld_max
+      INTEGER, DIMENSION(:, :), POINTER                  :: nsgfl_a, nsgfl_b, nsgfl_c, nsgfl_d
 
 #if(__LIBGINT)
       !! (Hyp)
@@ -537,13 +542,19 @@ CONTAINS
       ! (2) This matrix is dense, rectangular and contigous in memory, in fortran column major order.
       ! (3) The big matrix with all pairs is block sparse triangular, only the lower part is valid.
 
-      LOGICAL(1) :: Tac, Tad, Tbc, Tbd
-      INTEGER :: offset_ac_L_set, offset_ad_L_set, offset_bc_L_set, offset_bd_L_set
-      INTEGER :: s_offset_a, s_offset_b, s_offset_c, s_offset_d
-      INTEGER :: s_offset_a_l, s_offset_b_l, s_offset_c_l, s_offset_d_l
-      INTEGER :: s_offset_ac, s_offset_ad, s_offset_bc, s_offset_bd
-      INTEGER :: ld_ac_set, ld_ad_set, ld_bc_set, ld_bd_set
-      INTEGER :: la, lb, lc, ld, nla, nlb, nlc, nld, inla, inlb, inlc, inld
+      LOGICAL(1)                                         :: Tac, Tad, Tbc, Tbd
+      INTEGER                                            :: offset_ac_L_set, offset_ad_L_set, &
+                                                            offset_bc_L_set, offset_bd_L_set
+      INTEGER                                            :: s_offset_a, s_offset_b, s_offset_c, &
+                                                            s_offset_d
+      INTEGER                                            :: s_offset_a_l, s_offset_b_l, &
+                                                            s_offset_c_l, s_offset_d_l
+      INTEGER                                            :: s_offset_ac, s_offset_ad, s_offset_bc, &
+                                                            s_offset_bd
+      INTEGER                                            :: ld_ac_set, ld_ad_set, ld_bc_set, &
+                                                            ld_bd_set
+      INTEGER                                            :: la, lb, lc, ld, nla, nlb, nlc, nld, &
+                                                            inla, inlb, inlc, inld
       ! TODO rewrite as update_fock_matrix_gpu(libGint_handle, iatomset,jatomset,katomset,latomset )
       ! AFTER TODO communicate (the pointer to) atomic_offset to libGint AND
       ! AFTER TODO communicate (the pointer to)    set_offset to libGint AND

@@ -60,7 +60,7 @@ MODULE qs_environment_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_environment_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_environment_methods'
 
    PUBLIC :: qs_env_rebuild_pw_env, &
              qs_env_setup, &
@@ -83,7 +83,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_env_setup'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_env_setup'
 
       INTEGER                                            :: handle, nhistory, nvariables
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: gradient_history, outer_scf_history, &
@@ -192,7 +192,7 @@ CONTAINS
    SUBROUTINE qs_env_rebuild_pw_env(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_env_rebuild_pw_env'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_env_rebuild_pw_env'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: nlcc

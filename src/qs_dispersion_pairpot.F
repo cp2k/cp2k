@@ -76,7 +76,7 @@ MODULE qs_dispersion_pairpot
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_pairpot'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_pairpot'
 
    PUBLIC :: qs_dispersion_pairpot_init, calculate_dispersion_pairpot
 
@@ -99,7 +99,7 @@ CONTAINS
       TYPE(section_vals_type), OPTIONAL, POINTER         :: pp_section
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_dispersion_pairpot_init'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_dispersion_pairpot_init'
 
       CHARACTER(LEN=2)                                   :: symbol
       CHARACTER(LEN=default_path_length)                 :: filename

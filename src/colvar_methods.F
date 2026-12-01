@@ -101,7 +101,7 @@ MODULE colvar_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'colvar_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'colvar_methods'
    REAL(KIND=dp), PRIVATE, PARAMETER    :: tolerance_acos = 1.0E-5_dp
 
    PUBLIC :: colvar_read, &
@@ -128,7 +128,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'colvar_read'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'colvar_read'
 
       CHARACTER(LEN=3)                                   :: fmid
       CHARACTER(LEN=7)                                   :: tag, tag_comp, tag_comp1, tag_comp2
@@ -553,7 +553,7 @@ CONTAINS
                CALL compress(path_function, full=.TRUE.)
                CALL parsef(i, TRIM(path_function), my_par)
                DO j = istart, iend
-                  my_val = REAL(j, kind=dp)*colvar%reaction_path_param%step_size
+                  my_val = REAL(j, KIND=dp)*colvar%reaction_path_param%step_size
                   colvar%reaction_path_param%f_vals(i, j) = evalf(i, my_val)
                END DO
             END DO
@@ -1666,7 +1666,7 @@ CONTAINS
       TYPE(colvar_type), POINTER                         :: colvar
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particles
-      REAL(kind=dp), DIMENSION(:, :), INTENT(IN), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: pos
       TYPE(fixd_constraint_type), DIMENSION(:), &
          OPTIONAL, POINTER                               :: fixd_list
@@ -4636,7 +4636,7 @@ CONTAINS
       ALLOCATE (ds1(ncolv, 2))
 
       DO k = istart, iend
-         s1v(1, k) = REAL(k, kind=dp)*step_size*EXP(-lambda*DOT_PRODUCT(ss_vals(:) - f_vals(:, k), ss_vals(:) - f_vals(:, k)))
+         s1v(1, k) = REAL(k, KIND=dp)*step_size*EXP(-lambda*DOT_PRODUCT(ss_vals(:) - f_vals(:, k), ss_vals(:) - f_vals(:, k)))
          s1v(2, k) = EXP(-lambda*DOT_PRODUCT(ss_vals(:) - f_vals(:, k), ss_vals(:) - f_vals(:, k)))
          DO j = 1, ncolv
             ds1v(j, 1, k) = f_vals(j, k)*s1v(1, k)
@@ -5448,11 +5448,11 @@ CONTAINS
          POINTER                                         :: particles
 
       INTEGER                                            :: i, ii, natom, nframes
-      REAL(kind=dp)                                      :: cv_val, f1, ftmp(3)
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: der, r, rmsd
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: r0
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: drmsd
-      REAL(kind=dp), DIMENSION(:), POINTER               :: weights
+      REAL(KIND=dp)                                      :: cv_val, f1, ftmp(3)
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: der, r, rmsd
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: r0
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: drmsd
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: weights
       TYPE(particle_list_type), POINTER                  :: particles_i
       TYPE(particle_type), DIMENSION(:), POINTER         :: my_particles
 
@@ -5770,7 +5770,7 @@ CONTAINS
          END DO
       ELSE IF (v_count == ncol .AND. ifunc == 1) THEN
          DO i = istart, iend
-            s1v(1, i) = REAL(i, kind=dp)*step_size*EXP(-lambda*DOT_PRODUCT(gp(:) - f_vals(:, i), &
+            s1v(1, i) = REAL(i, KIND=dp)*step_size*EXP(-lambda*DOT_PRODUCT(gp(:) - f_vals(:, i), &
                                                                            gp(:) - f_vals(:, i)))
             s1v(2, i) = EXP(-lambda*DOT_PRODUCT(gp(:) - f_vals(:, i), gp(:) - f_vals(:, i)))
          END DO
@@ -5883,24 +5883,24 @@ CONTAINS
 !> \author alin m elena
 ! **************************************************************************************************
    SUBROUTINE Wc_colvar(colvar, cell, subsys, particles, qs_env)
-      TYPE(colvar_type), POINTER               :: colvar
-      TYPE(cell_type), POINTER                 :: cell
-      TYPE(cp_subsys_type), OPTIONAL, POINTER  :: subsys
+      TYPE(colvar_type), POINTER                         :: colvar
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_subsys_type), OPTIONAL, POINTER            :: subsys
       TYPE(particle_type), DIMENSION(:), &
          OPTIONAL, POINTER                      :: particles
       TYPE(qs_environment_type), POINTER, OPTIONAL       :: qs_env
 
-      INTEGER                                  :: Od, H, Oa
+      INTEGER                                            :: Od, H, Oa
       REAL(dp)                                 :: rOd(3), rOa(3), rH(3), &
                                                   x, y, s(3), xv(3), dmin, amin
-      INTEGER                                  :: idmin, iamin, i, j
-      TYPE(particle_list_type), POINTER        :: particles_i
+      INTEGER                                            :: idmin, iamin, i, j
+      TYPE(particle_list_type), POINTER                  :: particles_i
       TYPE(particle_type), DIMENSION(:), &
          POINTER                                :: my_particles
-      TYPE(wannier_centres_type), DIMENSION(:), POINTER :: wc
-      INTEGER, ALLOCATABLE                     :: wcai(:), wcdi(:)
-      INTEGER                                  :: nwca, nwcd
-      REAL(dp)                                 :: rcut
+      TYPE(wannier_centres_type), DIMENSION(:), POINTER  :: wc
+      INTEGER, ALLOCATABLE                               :: wcai(:), wcdi(:)
+      INTEGER                                            :: nwca, nwcd
+      REAL(dp)                                           :: rcut
 
       NULLIFY (particles_i, wc)
 
@@ -5969,7 +5969,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       REAL(dp) FUNCTION distance(rij)
-      REAL(dp), INTENT(in)                               :: rij(3)
+         REAL(dp), INTENT(IN)                               :: rij(3)
 
          s = MATMUL(cell%h_inv, rij)
          s = s - NINT(s)
@@ -6086,7 +6086,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       REAL(dp) FUNCTION distance(rij)
-      REAL(dp), INTENT(in)                               :: rij(3)
+         REAL(dp), INTENT(IN)                               :: rij(3)
 
          s = MATMUL(cell%h_inv, rij)
          s = s - NINT(s)

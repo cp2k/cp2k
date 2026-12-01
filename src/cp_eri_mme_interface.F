@@ -59,7 +59,7 @@ MODULE cp_eri_mme_interface
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_eri_mme_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_eri_mme_interface'
 
    PUBLIC :: &
       cp_eri_mme_finalize, &
@@ -351,8 +351,8 @@ CONTAINS
       TYPE(cell_type), POINTER                           :: cell
       TYPE(qs_kind_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: qs_kind_set
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type_1
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: basis_type_2
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_1
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type_2
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       INTEGER, INTENT(IN), OPTIONAL                      :: potential
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pot_par
@@ -440,14 +440,14 @@ CONTAINS
    SUBROUTINE error_est_pgf_params_from_basis(qs_kind_set, basis_type_1, basis_type_2, zet_min, zet_max, l_max_zet, l_max)
       TYPE(qs_kind_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: qs_kind_set
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type_1
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: basis_type_2
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type_1
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type_2
       REAL(KIND=dp), INTENT(OUT)                         :: zet_min, zet_max
       INTEGER, INTENT(OUT)                               :: l_max_zet, l_max
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'error_est_pgf_params_from_basis'
 
-      CHARACTER(len=default_string_length)               :: basis_type
+      CHARACTER(LEN=default_string_length)               :: basis_type
       INTEGER                                            :: handle, ibasis, ikind, ipgf, iset, l_m, &
                                                             l_zet, nbasis, nkind, nset
       INTEGER, DIMENSION(:), POINTER                     :: npgf

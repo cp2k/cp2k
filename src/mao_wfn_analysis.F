@@ -75,7 +75,7 @@ MODULE mao_wfn_analysis
       REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE  :: mat
    END TYPE block_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mao_wfn_analysis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mao_wfn_analysis'
 
    PUBLIC ::  mao_analysis
 
@@ -94,9 +94,9 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input_section
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mao_analysis'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mao_analysis'
 
-      CHARACTER(len=2)                                   :: element_symbol, esa, esb, esc
+      CHARACTER(LEN=2)                                   :: element_symbol, esa, esb, esc
       INTEGER :: fall, handle, ia, iab, iabc, iatom, ib, ic, icol, ikind, irow, ispin, jatom, &
          mao_basis, max_iter, me, na, nab, nabc, natom, nb, nc, nimages, nspin, ssize
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_sizes, mao_blk, mao_blk_sizes, &

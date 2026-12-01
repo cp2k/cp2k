@@ -30,7 +30,7 @@ MODULE qs_atomic_block
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_atomic_block'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_atomic_block'
 
    PUBLIC ::  calculate_atomic_block_dm
 

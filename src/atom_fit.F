@@ -53,7 +53,7 @@ MODULE atom_fit
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_fit'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_fit'
 
    PUBLIC :: atom_fit_density, atom_fit_basis, atom_fit_pseudo, atom_fit_kgpot
 
@@ -378,8 +378,8 @@ CONTAINS
 !> \brief Restore the radial basis and its derivatives from the Powell parameters.
 ! **************************************************************************************************
       SUBROUTINE restore_basis()
-      INTEGER                                            :: i, k, l, ll, nl, nr
-      REAL(KIND=dp)                                      :: al, ear, pf, rk
+         INTEGER                                            :: i, k, l, ll, nl, nr
+         REAL(KIND=dp)                                      :: al, ear, pf, rk
 
          SELECT CASE (basis%basis_type)
          CASE DEFAULT
@@ -467,7 +467,7 @@ CONTAINS
 
       LOGICAL, PARAMETER                                 :: debug = .FALSE.
 
-      CHARACTER(len=2)                                   :: pc1, pc2, pct
+      CHARACTER(LEN=2)                                   :: pc1, pc2, pct
       INTEGER                                            :: i, i1, i2, iw, j, j1, j2, k, l, m, n, &
                                                             n10, np, nre, nreinit, ntarget
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: xtob
@@ -1142,9 +1142,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE opt_nlcc_param(atom_info, atom_refs, gthpot, iunit, preopt_nlcc)
       TYPE(atom_p_type), DIMENSION(:, :), POINTER        :: atom_info, atom_refs
-      TYPE(atom_gthpot_type), INTENT(inout)              :: gthpot
-      INTEGER, INTENT(in)                                :: iunit
-      LOGICAL, INTENT(in)                                :: preopt_nlcc
+      TYPE(atom_gthpot_type), INTENT(INOUT)              :: gthpot
+      INTEGER, INTENT(IN)                                :: iunit
+      LOGICAL, INTENT(IN)                                :: preopt_nlcc
 
       INTEGER                                            :: i, im, j, k, method
       REAL(KIND=dp)                                      :: rcov, zcore, zrc, zrch
@@ -1640,7 +1640,7 @@ CONTAINS
 !> \return squared relative error
 ! **************************************************************************************************
    FUNCTION get_error_value(fval, ftarget) RESULT(errval)
-      REAL(KIND=dp), INTENT(in)                          :: fval, ftarget
+      REAL(KIND=dp), INTENT(IN)                          :: fval, ftarget
       REAL(KIND=dp)                                      :: errval
 
       CPASSERT(fval >= 0.0_dp)
@@ -1661,10 +1661,10 @@ CONTAINS
 !> \param noopt_nlcc ...
 ! **************************************************************************************************
    SUBROUTINE get_pseudo_param(pvec, nval, gthpot, noopt_nlcc)
-      REAL(KIND=dp), DIMENSION(:), INTENT(out)           :: pvec
-      INTEGER, INTENT(out)                               :: nval
-      TYPE(atom_gthpot_type), INTENT(in)                 :: gthpot
-      LOGICAL, INTENT(in)                                :: noopt_nlcc
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: pvec
+      INTEGER, INTENT(OUT)                               :: nval
+      TYPE(atom_gthpot_type), INTENT(IN)                 :: gthpot
+      LOGICAL, INTENT(IN)                                :: noopt_nlcc
 
       INTEGER                                            :: i, ival, j, l, n
 
@@ -1736,9 +1736,9 @@ CONTAINS
 !> \param noopt_nlcc ...
 ! **************************************************************************************************
    SUBROUTINE put_pseudo_param(pvec, gthpot, noopt_nlcc)
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: pvec
-      TYPE(atom_gthpot_type), INTENT(inout)              :: gthpot
-      LOGICAL, INTENT(in)                                :: noopt_nlcc
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: pvec
+      TYPE(atom_gthpot_type), INTENT(INOUT)              :: gthpot
+      LOGICAL, INTENT(IN)                                :: noopt_nlcc
 
       INTEGER                                            :: i, ival, j, l, n
 
@@ -1994,8 +1994,8 @@ CONTAINS
 !> \param ng ...
 ! **************************************************************************************************
    PURE SUBROUTINE getvar(xvar, cvar, np, ng)
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: xvar
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: cvar
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: xvar
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: cvar
       INTEGER, INTENT(IN)                                :: np, ng
 
       INTEGER                                            :: ig, ii, ip
@@ -2020,8 +2020,8 @@ CONTAINS
 !> \param ng ...
 ! **************************************************************************************************
    PURE SUBROUTINE putvar(xvar, cvar, np, ng)
-      REAL(KIND=dp), DIMENSION(:), INTENT(inout)         :: xvar
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(in)         :: cvar
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: xvar
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: cvar
       INTEGER, INTENT(IN)                                :: np, ng
 
       INTEGER                                            :: ig, ii, ip

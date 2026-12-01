@@ -32,7 +32,7 @@ MODULE input_val_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_val_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_val_types'
 
    PUBLIC :: val_p_type, val_type
    PUBLIC :: val_create, val_retain, val_release, val_get, val_write, &
@@ -64,9 +64,9 @@ MODULE input_val_types
       INTEGER :: ref_count = 0, type_of_var = no_t
       LOGICAL, DIMENSION(:), POINTER :: l_val => NULL()
       INTEGER, DIMENSION(:), POINTER :: i_val => NULL()
-      CHARACTER(len=default_string_length), DIMENSION(:), POINTER :: &
+      CHARACTER(LEN=default_string_length), DIMENSION(:), POINTER :: &
          c_val => NULL()
-      REAL(kind=dp), DIMENSION(:), POINTER :: r_val => NULL()
+      REAL(KIND=dp), DIMENSION(:), POINTER :: r_val => NULL()
       TYPE(enumeration_type), POINTER :: enum => NULL()
    END TYPE val_type
 CONTAINS
@@ -102,22 +102,22 @@ CONTAINS
                          lc_vals_ptr, enum)
 
       TYPE(val_type), POINTER                            :: val
-      LOGICAL, INTENT(in), OPTIONAL                      :: l_val
-      LOGICAL, DIMENSION(:), INTENT(in), OPTIONAL        :: l_vals
+      LOGICAL, INTENT(IN), OPTIONAL                      :: l_val
+      LOGICAL, DIMENSION(:), INTENT(IN), OPTIONAL        :: l_vals
       LOGICAL, DIMENSION(:), OPTIONAL, POINTER           :: l_vals_ptr
-      INTEGER, INTENT(in), OPTIONAL                      :: i_val
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: i_vals
+      INTEGER, INTENT(IN), OPTIONAL                      :: i_val
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: i_vals
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: i_vals_ptr
-      REAL(KIND=DP), INTENT(in), OPTIONAL                :: r_val
-      REAL(KIND=DP), DIMENSION(:), INTENT(in), OPTIONAL  :: r_vals
+      REAL(KIND=DP), INTENT(IN), OPTIONAL                :: r_val
+      REAL(KIND=DP), DIMENSION(:), INTENT(IN), OPTIONAL  :: r_vals
       REAL(KIND=DP), DIMENSION(:), OPTIONAL, POINTER     :: r_vals_ptr
-      CHARACTER(LEN=*), INTENT(in), OPTIONAL             :: c_val
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in), &
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: c_val
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: c_vals
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), OPTIONAL, POINTER                 :: c_vals_ptr
-      CHARACTER(LEN=*), INTENT(in), OPTIONAL             :: lc_val
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in), &
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: lc_val
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: lc_vals
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), OPTIONAL, POINTER                 :: lc_vals_ptr
@@ -333,16 +333,16 @@ CONTAINS
                       i_vals, r_val, r_vals, c_val, c_vals, len_c, type_of_var, enum)
 
       TYPE(val_type), POINTER                            :: val
-      LOGICAL, INTENT(out), OPTIONAL                     :: has_l, has_i, has_r, has_lc, has_c, l_val
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: has_l, has_i, has_r, has_lc, has_c, l_val
       LOGICAL, DIMENSION(:), OPTIONAL, POINTER           :: l_vals
-      INTEGER, INTENT(out), OPTIONAL                     :: i_val
+      INTEGER, INTENT(OUT), OPTIONAL                     :: i_val
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: i_vals
-      REAL(KIND=DP), INTENT(out), OPTIONAL               :: r_val
+      REAL(KIND=DP), INTENT(OUT), OPTIONAL               :: r_val
       REAL(KIND=DP), DIMENSION(:), OPTIONAL, POINTER     :: r_vals
-      CHARACTER(LEN=*), INTENT(out), OPTIONAL            :: c_val
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: c_val
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), OPTIONAL, POINTER                 :: c_vals
-      INTEGER, INTENT(out), OPTIONAL                     :: len_c, type_of_var
+      INTEGER, INTENT(OUT), OPTIONAL                     :: len_c, type_of_var
       TYPE(enumeration_type), OPTIONAL, POINTER          :: enum
 
       INTEGER                                            :: i, l_in, l_out
@@ -479,11 +479,11 @@ CONTAINS
    SUBROUTINE val_write(val, unit_nr, unit, unit_str, fmt)
 
       TYPE(val_type), POINTER                            :: val
-      INTEGER, INTENT(in)                                :: unit_nr
+      INTEGER, INTENT(IN)                                :: unit_nr
       TYPE(cp_unit_type), OPTIONAL, POINTER              :: unit
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: unit_str, fmt
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: unit_str, fmt
 
-      CHARACTER(len=default_string_length)               :: c_string, myfmt, rcval
+      CHARACTER(LEN=default_string_length)               :: c_string, myfmt, rcval
       INTEGER                                            :: i, iend, item, j, l
       LOGICAL                                            :: owns_unit
       TYPE(cp_unit_type), POINTER                        :: my_unit

@@ -36,7 +36,7 @@ MODULE xc_fxc_kernel
    PRIVATE
    PUBLIC :: calc_fxc_kernel
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_fxc_kernel'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_fxc_kernel'
 
 CONTAINS
 
@@ -61,10 +61,10 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: triplet
       TYPE(pw_pool_type), POINTER                        :: pw_pool
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_fxc_kernel'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_fxc_kernel'
       REAL(KIND=dp), PARAMETER                           :: eps_rho = 1.E-10_dp
 
-      CHARACTER(len=20)                                  :: fxc_name
+      CHARACTER(LEN=20)                                  :: fxc_name
       INTEGER                                            :: handle, i, idir, j, k, nspins
       INTEGER, DIMENSION(2, 3)                           :: bo
       LOGICAL                                            :: lsd
@@ -243,7 +243,7 @@ CONTAINS
 !> \param lsd ...
 ! **************************************************************************************************
    SUBROUTINE fxc_kernel_info(fxc_name, needs, lsd)
-      CHARACTER(len=20), INTENT(IN)                      :: fxc_name
+      CHARACTER(LEN=20), INTENT(IN)                      :: fxc_name
       TYPE(xc_rho_cflags_type), INTENT(INOUT)            :: needs
       LOGICAL, INTENT(IN)                                :: lsd
 

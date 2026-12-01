@@ -22,7 +22,7 @@ MODULE minimax_exp_gw
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'minimax_exp_gw'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'minimax_exp_gw'
 
    PUBLIC :: get_exp_minimax_coeff_gw
 

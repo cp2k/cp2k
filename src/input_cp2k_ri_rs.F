@@ -12,19 +12,19 @@
 ! **************************************************************************************************
 MODULE input_cp2k_ri_rs
 !&<
-   USE bibliography,                    ONLY: Duchemin2019, &
+   USE bibliography,                    ONLY: Duchemin2019,&
                                               Duchemin2021
    USE cp_units,                        ONLY: cp_unit_to_cp2k
-   USE input_constants,                 ONLY: ri_rs_d_lP_analytic, &
-                                              ri_rs_d_lP_auto, &
+   USE input_constants,                 ONLY: ri_rs_d_lP_analytic,&
+                                              ri_rs_d_lP_auto,&
                                               ri_rs_d_lP_numeric
-   USE input_keyword_types,             ONLY: keyword_create, &
-                                              keyword_release, &
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
                                               keyword_type
-   USE input_section_types,             ONLY: section_add_keyword, &
-                                              section_add_subsection, &
-                                              section_create, &
-                                              section_release, &
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
                                               section_type
    USE input_val_types,                 ONLY: real_t
    USE kinds,                           ONLY: dp
@@ -35,7 +35,7 @@ MODULE input_cp2k_ri_rs
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ri_rs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_ri_rs'
 
    PUBLIC :: add_eps_filter_keyword, &
              add_minimax_keywords, &
@@ -332,6 +332,7 @@ CONTAINS
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
+
       NULLIFY (keyword)
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create( &

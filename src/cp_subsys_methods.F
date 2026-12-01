@@ -71,7 +71,7 @@ MODULE cp_subsys_methods
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_subsys_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_subsys_methods'
 
    PUBLIC :: create_small_subsys, cp_subsys_create
 
@@ -267,14 +267,14 @@ CONTAINS
       TYPE(cp_subsys_type), POINTER                      :: small_subsys, big_subsys
       TYPE(cell_type), POINTER                           :: small_cell
       TYPE(mp_para_env_type), POINTER                    :: small_para_env
-      INTEGER, DIMENSION(:), INTENT(in)                  :: sub_atom_index
-      CHARACTER(len=default_string_length), &
-         DIMENSION(:), INTENT(in)                        :: sub_atom_kind_name
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: sub_atom_index
+      CHARACTER(LEN=default_string_length), &
+         DIMENSION(:), INTENT(IN)                        :: sub_atom_kind_name
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: force_env_section, subsys_section
-      LOGICAL, INTENT(in), OPTIONAL                      :: ignore_outside_box
+      LOGICAL, INTENT(IN), OPTIONAL                      :: ignore_outside_box
 
-      CHARACTER(len=default_string_length)               :: my_element, strtmp1
+      CHARACTER(LEN=default_string_length)               :: my_element, strtmp1
       INTEGER                                            :: iat, id_, nat
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set

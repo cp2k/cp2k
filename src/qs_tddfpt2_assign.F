@@ -33,7 +33,7 @@ MODULE qs_tddfpt2_assign
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_assign'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_assign'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 

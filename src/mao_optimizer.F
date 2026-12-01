@@ -31,7 +31,7 @@ MODULE mao_optimizer
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mao_optimizer'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mao_optimizer'
 
    PUBLIC ::  mao_optimize
 
@@ -59,7 +59,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_grad, eps1
       INTEGER, INTENT(IN)                                :: iolevel, iw
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mao_optimize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mao_optimize'
 
       INTEGER                                            :: handle, i, ispin, iter, nspin
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_blk_sizes, mao_sizes_a, mao_sizes_b

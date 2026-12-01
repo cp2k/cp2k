@@ -25,11 +25,11 @@ MODULE timings_base_type
 
    TYPE routine_stat_type
       INTEGER       :: routine_id = -1
-      CHARACTER(len=default_string_length) :: routineN = ""
-      REAL(kind=dp) :: excl_walltime_accu = 0.0_dp
-      REAL(kind=dp) :: incl_walltime_accu = 0.0_dp
-      REAL(kind=dp) :: excl_energy_accu = 0.0_dp
-      REAL(kind=dp) :: incl_energy_accu = 0.0_dp
+      CHARACTER(LEN=default_string_length) :: routineN = ""
+      REAL(KIND=dp) :: excl_walltime_accu = 0.0_dp
+      REAL(KIND=dp) :: incl_walltime_accu = 0.0_dp
+      REAL(KIND=dp) :: excl_energy_accu = 0.0_dp
+      REAL(KIND=dp) :: incl_energy_accu = 0.0_dp
       INTEGER       :: active_calls = 0
       INTEGER       :: total_calls = 0
       INTEGER       :: stackdepth_accu = 0
@@ -38,14 +38,14 @@ MODULE timings_base_type
 
    TYPE call_stat_type
       INTEGER       :: total_calls = 0
-      REAL(kind=dp) :: incl_walltime_accu = 0.0_dp
-      REAL(kind=dp) :: incl_energy_accu = 0.0_dp
+      REAL(KIND=dp) :: incl_walltime_accu = 0.0_dp
+      REAL(KIND=dp) :: incl_energy_accu = 0.0_dp
    END TYPE call_stat_type
 
    TYPE callstack_entry_type
       INTEGER       :: routine_id = -1
-      REAL(kind=dp) :: walltime_start = 0.0_dp
-      REAL(kind=dp) :: energy_start = 0.0_dp
+      REAL(KIND=dp) :: walltime_start = 0.0_dp
+      REAL(KIND=dp) :: energy_start = 0.0_dp
    END TYPE callstack_entry_type
 
    TYPE routine_report_type
@@ -56,9 +56,9 @@ MODULE timings_base_type
       REAL(KIND=dp)                        :: sum_ecost = 0.0_dp
       INTEGER                              :: max_irank = 0
       INTEGER                              :: max_erank = 0
-      INTEGER(kind=int_8)                  :: max_total_calls = 0
-      INTEGER(kind=int_8)                  :: sum_total_calls = 0
-      INTEGER(kind=int_8)                  :: sum_stackdepth = 0
+      INTEGER(KIND=int_8)                  :: max_total_calls = 0
+      INTEGER(KIND=int_8)                  :: sum_total_calls = 0
+      INTEGER(KIND=int_8)                  :: sum_stackdepth = 0
    END TYPE routine_report_type
 
    PUBLIC :: routine_stat_type, call_stat_type, callstack_entry_type, routine_report_type

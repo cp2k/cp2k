@@ -94,7 +94,7 @@ MODULE qs_vcd_ao
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vcd_ao'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_vcd_ao'
    INTEGER, PARAMETER :: bi_1 = 1, bi_x = 2, bi_y = 3, bi_z = 4, bi_xx = 5, &
                          bi_xy = 6, bi_xz = 7, bi_yy = 8, bi_yz = 9, bi_zz = 10
    INTEGER, DIMENSION(3), PARAMETER :: bi_r = [bi_x, bi_y, bi_z]
@@ -379,7 +379,7 @@ CONTAINS
          POINTER                                         :: sab_nl
       REAL(KIND=dp), DIMENSION(3)                        :: rc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_tr_matrices'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_tr_matrices'
 
       INTEGER                                            :: handle, i, iatom, icol, ikind, ir, irow, &
                                                             iset, jatom, jkind, jset, ldsab, ltab, &
@@ -610,7 +610,7 @@ CONTAINS
          POINTER                                         :: sab_nl
       REAL(KIND=dp), DIMENSION(3)                        :: rf
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_rcore_matrices'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_rcore_matrices'
       INTEGER, PARAMETER                                 :: nexp_max = 30
 
       INTEGER :: atom_a, atom_b, handle, i, iatom, icol, idir, ikind, inode, irow, iset, jatom, &
@@ -967,7 +967,7 @@ CONTAINS
       INTEGER, PARAMETER                                 :: nspins = 1
 
       INTEGER                                            :: handle, idir, ispin
-      REAL(kind=dp)                                      :: edisp
+      REAL(KIND=dp)                                      :: edisp
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_rvxc, matrix_rvxc_desymm
       TYPE(pw_env_type), POINTER                         :: pw_env
@@ -1069,9 +1069,9 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), DIMENSION(3)                        :: rc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'integrate_rv_rspace'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'integrate_rv_rspace'
 
-      CHARACTER(len=default_string_length)               :: my_basis_type
+      CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER :: bcol, brow, handle, iatom, idir, igrid_level, ikind, ikind_old, ilevel, img, &
          ipair, ipgf, ipgf_new, iset, iset_new, iset_old, itask, ithread, jatom, jkind, jkind_old, &
          jpgf, jpgf_new, jset, jset_new, jset_old, ldsab, maxco, maxlgto, maxpgf, maxset, &
@@ -1460,7 +1460,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :)                     :: deltaR
       REAL(KIND=dp), DIMENSION(3)                        :: rcc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_dSdV_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_dSdV_matrix'
 
       INTEGER                                            :: handle, i
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_ks, my_matrix_dsdv, &
@@ -2180,7 +2180,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :)                     :: deltaR
       LOGICAL                                            :: direction_Or
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'hr_mult_by_delta_3d'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hr_mult_by_delta_3d'
 
       INTEGER                                            :: handle, iatom, icol, ikind, ir, irow, &
                                                             jatom, jkind, ldsab, mepos, nkind, &

@@ -69,7 +69,7 @@ MODULE kpoint_mo_dump
    INTEGER, PARAMETER, PUBLIC :: mokp_ao_gto_basis = 1, &
                                  mokp_ao_overlap_matrix = 2
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_mo_dump'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_mo_dump'
 
 CONTAINS
 
@@ -97,7 +97,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: print_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_kpoint_mo_data'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_kpoint_mo_data'
       CHARACTER(LEN=6), PARAMETER                        :: angmom = "spdfgh"
 
       CHARACTER(LEN=2)                                   :: element_symbol

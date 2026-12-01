@@ -63,7 +63,7 @@ MODULE mao_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mao_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mao_methods'
 
    TYPE mblocks
       INTEGER                                        :: n = -1, ma = -1
@@ -800,7 +800,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=2)                                   :: element_symbol
+      CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: ia, iab, iatom, ikind, iset, ishell, &
                                                             ispin, l, lmax, lshell, m, ma, na, &
                                                             natom, nspin

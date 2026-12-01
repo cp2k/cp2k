@@ -58,7 +58,7 @@ MODULE se_fock_matrix_exchange
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'se_fock_matrix_exchange'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'se_fock_matrix_exchange'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
    PUBLIC :: build_fock_matrix_exchange
@@ -79,10 +79,10 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix, matrix_p
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(semi_empirical_si_type), POINTER              :: store_int_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_fock_matrix_exchange'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_fock_matrix_exchange'
 
       INTEGER                                            :: atom_a, atom_b, handle, iatom, icol, &
                                                             ikind, integral_screening, irow, &

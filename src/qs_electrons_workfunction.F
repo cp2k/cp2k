@@ -36,7 +36,7 @@ MODULE qs_electrons_workfunction
 
    REAL(KIND=dp), PARAMETER, PRIVATE :: HARTREE_TO_EV = 27.211386245988_dp
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_workfunction'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_electrons_workfunction'
 
 CONTAINS
 

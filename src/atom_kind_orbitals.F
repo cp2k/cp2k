@@ -61,7 +61,7 @@ MODULE atom_kind_orbitals
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_kind_orbitals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_kind_orbitals'
 
    ! Default values for optimization in an atomic guess
    ! Commented values are the defaults in create_optimization_section

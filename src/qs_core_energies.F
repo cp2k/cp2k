@@ -54,7 +54,7 @@ MODULE qs_core_energies
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_core_energies'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_core_energies'
 
    PUBLIC :: calculate_ptrace, &
              calculate_ecore_overlap, &
@@ -89,7 +89,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nspin
       LOGICAL, INTENT(IN), OPTIONAL                      :: spinmat
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ptrace_gamma'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ptrace_gamma'
 
       INTEGER                                            :: handle, ispin
       LOGICAL                                            :: lspin
@@ -135,7 +135,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nspin
       LOGICAL, INTENT(IN), OPTIONAL                      :: spinmat
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ptrace_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ptrace_kp'
 
       INTEGER                                            :: handle, ic, ispin, j, nc
       LOGICAL                                            :: lspin
@@ -196,7 +196,7 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: h, p
       REAL(KIND=dp), INTENT(OUT)                         :: ecore
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ptrace_1'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ptrace_1'
 
       INTEGER                                            :: handle
 
@@ -235,7 +235,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: E_overlap_core
       REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: atecc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ecore_overlap'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ecore_overlap'
 
       INTEGER                                            :: atom_a, atom_b, handle, iatom, ikind, &
                                                             jatom, jkind, natom, nkind
@@ -400,7 +400,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: E_self_core
       REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: atecc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ecore_self'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ecore_self'
 
       INTEGER                                            :: handle, iatom, ikind, iparticle_local, &
                                                             natom, nparticle_local
@@ -495,7 +495,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: alpha
       REAL(KIND=dp), DIMENSION(:)                        :: atecc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ecore_alpha'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ecore_alpha'
 
       INTEGER                                            :: handle, iatom, ikind, jatom, jkind, &
                                                             natom, nkind

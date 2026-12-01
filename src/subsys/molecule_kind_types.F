@@ -52,7 +52,7 @@ MODULE molecule_kind_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'molecule_kind_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'molecule_kind_types'
 
    ! Define the derived structure types
 
@@ -542,7 +542,7 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: kind_number, natom, nbend, nbond, nub, &
                                                             nimpr, nopbend, nconstraint, &
                                                             nconstraint_fixd, nfixd
-      TYPE(colvar_counters), INTENT(out), OPTIONAL       :: ncolv
+      TYPE(colvar_counters), INTENT(OUT), OPTIONAL       :: ncolv
       INTEGER, INTENT(OUT), OPTIONAL :: ng3x3, ng4x6, nvsite, nfixd_restraint, ng3x3_restraint, &
          ng4x6_restraint, nvsite_restraint, nrestraints, nmolecule, nsgf, nshell, ntorsion
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: molecule_list
@@ -902,7 +902,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE write_molecule_kind(molecule_kind, output_unit)
       TYPE(molecule_kind_type), INTENT(IN)               :: molecule_kind
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
 
       CHARACTER(LEN=default_string_length)               :: name
       INTEGER                                            :: iatom, imolecule, natom, nmolecule
@@ -980,7 +980,7 @@ CONTAINS
       TYPE(molecule_kind_type), DIMENSION(:), INTENT(IN) :: molecule_kind_set
       TYPE(section_vals_type), INTENT(IN)                :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_molecule_kind_set'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_molecule_kind_set'
 
       INTEGER                                            :: handle, imolecule_kind, natom, nbend, &
                                                             nbond, nimpr, nmolecule, &

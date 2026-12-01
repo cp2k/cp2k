@@ -115,7 +115,7 @@ MODULE qs_tddfpt2_properties
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_properties'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_properties'
 
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
    INTEGER, PARAMETER, PRIVATE          :: nderivs = 3
@@ -153,10 +153,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_dipole_operator(dipole_op_mos_occ, tddfpt_control, gs_mos, qs_env)
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :), &
-         INTENT(inout)                                   :: dipole_op_mos_occ
+         INTENT(INOUT)                                   :: dipole_op_mos_occ
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_dipole_operator'
@@ -166,10 +166,10 @@ CONTAINS
                                                             ndim_periodic, nrows_local, nspins
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       INTEGER, DIMENSION(maxspins)                       :: nmo_occ, nmo_virt
-      REAL(kind=dp)                                      :: eval_occ
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp)                                      :: eval_occ
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: local_data_ediff, local_data_wfm
-      REAL(kind=dp), DIMENSION(3)                        :: kvec, reference_point
+      REAL(KIND=dp), DIMENSION(3)                        :: kvec, reference_point
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: gamma_00, gamma_inv_00
@@ -526,24 +526,24 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_print_summary(log_unit, evects, evals, gs_mos, ostrength, mult, &
                                    dipole_op_mos_occ, dipole_form)
-      INTEGER, INTENT(in)                                :: log_unit
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals
+      INTEGER, INTENT(IN)                                :: log_unit
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          POINTER                                         :: gs_mos
-      REAL(kind=dp), DIMENSION(:), INTENT(inout)         :: ostrength
-      INTEGER, INTENT(in)                                :: mult
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: dipole_op_mos_occ
-      INTEGER, INTENT(in)                                :: dipole_form
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: ostrength
+      INTEGER, INTENT(IN)                                :: mult
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: dipole_op_mos_occ
+      INTEGER, INTENT(IN)                                :: dipole_form
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_print_summary'
 
-      CHARACTER(len=1)                                   :: lsd_str
-      CHARACTER(len=20)                                  :: mult_str
+      CHARACTER(LEN=1)                                   :: lsd_str
+      CHARACTER(LEN=20)                                  :: mult_str
       INTEGER                                            :: handle, i, ideriv, ispin, istate, j, &
                                                             nactive, nao, nocc, nspins, nstates
-      REAL(kind=dp)                                      :: osc_strength
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: trans_dipoles
+      REAL(KIND=dp)                                      :: osc_strength
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: trans_dipoles
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
       TYPE(cp_fm_type)                                   :: dipact
 
@@ -670,35 +670,35 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_print_excitation_analysis(log_unit, evects, evals, gs_mos, matrix_s, spinflip, &
                                                min_amplitude)
-      INTEGER, INTENT(in)                                :: log_unit
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals
+      INTEGER, INTENT(IN)                                :: log_unit
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(dbcsr_type), POINTER                          :: matrix_s
       INTEGER                                            :: spinflip
-      REAL(kind=dp), INTENT(in)                          :: min_amplitude
+      REAL(KIND=dp), INTENT(IN)                          :: min_amplitude
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_print_excitation_analysis'
 
-      CHARACTER(len=5)                                   :: spin_label, spin_label2
+      CHARACTER(LEN=5)                                   :: spin_label, spin_label2
       INTEGER                                            :: handle, icol, iproc, irow, ispin, &
                                                             istate, nao, ncols_local, nrows_local, &
                                                             nspins, nstates, spin2, state_spin, &
                                                             state_spin2
-      INTEGER(kind=int_8)                                :: iexc, imo_act, imo_occ, imo_virt, ind, &
+      INTEGER(KIND=int_8)                                :: iexc, imo_act, imo_occ, imo_virt, ind, &
                                                             nexcs, nexcs_local, nexcs_max_local, &
                                                             nmo_virt_occ, nmo_virt_occ_alpha
-      INTEGER(kind=int_8), ALLOCATABLE, DIMENSION(:)     :: inds_local, inds_recv, nexcs_recv
-      INTEGER(kind=int_8), DIMENSION(1)                  :: nexcs_send
-      INTEGER(kind=int_8), DIMENSION(maxspins)           :: nactive8, nmo_occ8, nmo_virt8
+      INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: inds_local, inds_recv, nexcs_recv
+      INTEGER(KIND=int_8), DIMENSION(1)                  :: nexcs_send
+      INTEGER(KIND=int_8), DIMENSION(maxspins)           :: nactive8, nmo_occ8, nmo_virt8
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: inds
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       INTEGER, DIMENSION(maxspins)                       :: nactive, nmo_occ, nmo_virt
       LOGICAL                                            :: do_exc_analysis
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: weights_local, weights_neg_abs_recv, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: weights_local, weights_neg_abs_recv, &
                                                             weights_recv
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: local_data
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -718,11 +718,11 @@ CONTAINS
 
       DO ispin = 1, nspins
          nactive(ispin) = gs_mos(ispin)%nmo_active
-         nactive8(ispin) = INT(nactive(ispin), kind=int_8)
+         nactive8(ispin) = INT(nactive(ispin), KIND=int_8)
          nmo_occ(ispin) = SIZE(gs_mos(ispin)%evals_occ)
          nmo_virt(ispin) = SIZE(gs_mos(ispin)%evals_virt)
-         nmo_occ8(ispin) = SIZE(gs_mos(ispin)%evals_occ, kind=int_8)
-         nmo_virt8(ispin) = SIZE(gs_mos(ispin)%evals_virt, kind=int_8)
+         nmo_occ8(ispin) = SIZE(gs_mos(ispin)%evals_occ, KIND=int_8)
+         nmo_virt8(ispin) = SIZE(gs_mos(ispin)%evals_virt, KIND=int_8)
       END DO
 
       ! *** excitation analysis ***
@@ -969,10 +969,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE tddfpt_print_nto_analysis(qs_env, evects, evals, ostrength, gs_mos, matrix_s, print_section)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: evals, ostrength
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: evals, ostrength
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(dbcsr_type), POINTER                          :: matrix_s
       TYPE(section_vals_type), POINTER                   :: print_section
 
@@ -1234,10 +1234,10 @@ CONTAINS
    SUBROUTINE tddfpt_print_exciton_descriptors(log_unit, evects, gs_mos, matrix_s, &
                                                do_directional_exciton_descriptors, &
                                                do_directional_exciton_crosscorrelation, qs_env)
-      INTEGER, INTENT(in)                                :: log_unit
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: evects
+      INTEGER, INTENT(IN)                                :: log_unit
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(dbcsr_type), POINTER                          :: matrix_s
       LOGICAL, INTENT(IN) :: do_directional_exciton_descriptors, &
          do_directional_exciton_crosscorrelation

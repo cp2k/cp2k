@@ -74,7 +74,7 @@ MODULE realspace_grid_types
                                                rsgrid_automatic = 2
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'realspace_grid_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'realspace_grid_types'
 
 ! **************************************************************************************************
    TYPE realspace_grid_input_type
@@ -577,7 +577,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rs_grid_print(rs, iounit)
       TYPE(realspace_grid_type), INTENT(IN)              :: rs
-      INTEGER, INTENT(in)                                :: iounit
+      INTEGER, INTENT(IN)                                :: iounit
 
       INTEGER                                            :: dir, i, nn
       REAL(KIND=dp)                                      :: pp(3)
@@ -652,7 +652,7 @@ CONTAINS
       TYPE(realspace_grid_type), INTENT(IN)              :: rs
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: pw
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'transfer_rs2pw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'transfer_rs2pw'
 
       INTEGER                                            :: handle, handle2, i
 
@@ -696,7 +696,7 @@ CONTAINS
       TYPE(realspace_grid_type), INTENT(IN)              :: rs
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'transfer_pw2rs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'transfer_pw2rs'
 
       INTEGER                                            :: handle, handle2, i, im, j, jm, k, km
 
@@ -1913,7 +1913,7 @@ CONTAINS
 
       TYPE(realspace_grid_type), INTENT(IN)              :: rs
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rs_grid_zero'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rs_grid_zero'
 
       INTEGER                                            :: handle, i, j, k, l(3), u(3)
 
@@ -1950,7 +1950,7 @@ CONTAINS
       TYPE(realspace_grid_type), INTENT(IN)              :: rs1, rs2, rs3
       REAL(dp), INTENT(IN)                               :: scalar
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rs_grid_mult_and_add'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rs_grid_mult_and_add'
 
       INTEGER                                            :: handle, i, j, k, l(3), u(3)
 
@@ -2111,7 +2111,7 @@ CONTAINS
       TYPE(realspace_grid_desc_type), INTENT(IN)         :: desc
       INTEGER                                            :: max_ngpts
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rs_grid_max_ngpts'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rs_grid_max_ngpts'
 
       INTEGER                                            :: handle, i
       INTEGER, DIMENSION(3)                              :: lb, ub

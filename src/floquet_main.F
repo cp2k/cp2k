@@ -43,7 +43,7 @@ MODULE floquet_main
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'floquet_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'floquet_main'
 
    PUBLIC :: floquet
 

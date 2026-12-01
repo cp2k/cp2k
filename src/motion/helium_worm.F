@@ -34,7 +34,7 @@ MODULE helium_worm
 
    PRIVATE
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_worm'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_worm'
 
    PUBLIC :: helium_sample_worm
 
@@ -51,7 +51,7 @@ CONTAINS
       TYPE(helium_solvent_type), INTENT(INOUT)           :: helium
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
 
-      CHARACTER(len=default_string_length)               :: stmp
+      CHARACTER(LEN=default_string_length)               :: stmp
       INTEGER :: ac, iatom, ibead, icrawl, iMC, imove, ncentracc, ncentratt, ncloseacc, ncloseatt, &
          ncrawlbwdacc, ncrawlbwdatt, ncrawlfwdacc, ncrawlfwdatt, ncycle, nMC, nmoveheadacc, &
          nmoveheadatt, nmovetailacc, nmovetailatt, nopenacc, nopenatt, npswapacc, nstagacc, &

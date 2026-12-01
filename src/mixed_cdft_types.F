@@ -277,7 +277,7 @@ MODULE mixed_cdft_types
              mixed_cdft_work_type_init, &
              mixed_cdft_work_type_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mixed_cdft_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mixed_cdft_types'
 
 CONTAINS
 

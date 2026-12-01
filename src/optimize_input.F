@@ -88,7 +88,7 @@ MODULE optimize_input
       REAL(KIND=dp) :: start_time = -1.0_dp, target_time = -1.0_dp
    END TYPE oi_env_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optimize_input'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optimize_input'
 
 CONTAINS
 
@@ -104,7 +104,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: root_section
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'run_optimize_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'run_optimize_input'
 
       INTEGER                                            :: handle, i_var
       REAL(KIND=dp)                                      :: random_number, seed(3, 2)
@@ -157,10 +157,10 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: root_section
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'force_matching'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'force_matching'
 
-      CHARACTER(len=default_path_length)                 :: input_path, output_path
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_path_length)                 :: input_path, output_path
+      CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:, :)                    :: initial_variables
       INTEGER :: color, energies_unit, handle, history_unit, i_atom, i_el, i_frame, i_free_var, &
          i_var, ierr, mepos_master, mepos_minion, n_atom, n_el, n_frames, n_free_var, n_groups, &
@@ -504,10 +504,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: energy_traj
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: cell_traj
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_reference_data'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_reference_data'
 
-      CHARACTER(len=default_path_length)                 :: filename
-      CHARACTER(len=default_string_length)               :: AA
+      CHARACTER(LEN=default_path_length)                 :: filename
+      CHARACTER(LEN=default_string_length)               :: AA
       INTEGER                                            :: cell_itimes, handle, i, iframe, &
                                                             n_frames, n_frames_current, nread, &
                                                             trj_itimes
@@ -615,7 +615,7 @@ CONTAINS
       TYPE(oi_env_type)                                  :: oi_env
       TYPE(section_vals_type), POINTER                   :: root_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'parse_input'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'parse_input'
 
       INTEGER                                            :: handle, ivar, n_var
       LOGICAL                                            :: explicit

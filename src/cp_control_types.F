@@ -698,12 +698,12 @@ MODULE cp_control_types
       !> active orbitals
       INTEGER, DIMENSION(2)                :: nactive = -1
       !> target accuracy
-      REAL(kind=dp)                        :: conv = 0.0_dp
+      REAL(KIND=dp)                        :: conv = 0.0_dp
       !> the smallest excitation amplitude to print
-      REAL(kind=dp)                        :: min_excitation_amplitude = 0.0_dp
+      REAL(KIND=dp)                        :: min_excitation_amplitude = 0.0_dp
       !> threshold which controls when two wave functions considered to be orthogonal:
       !> maxabs(Ci^T * S * Cj) <= orthogonal_eps
-      REAL(kind=dp)                        :: orthogonal_eps = 0.0_dp
+      REAL(KIND=dp)                        :: orthogonal_eps = 0.0_dp
       !> read guess wave functions from restart file if exists
       LOGICAL                              :: is_restart = .FALSE.
       !> compute triplet excited states using spin-unpolarised molecular orbitals
@@ -734,7 +734,7 @@ MODULE cp_control_types
       !> type of the reference point used for calculation of electrostatic dipole moments
       INTEGER                              :: dipole_reference = 0
       !> user-defined reference point
-      REAL(kind=dp), DIMENSION(:), POINTER :: dipole_ref_point => NULL()
+      REAL(KIND=dp), DIMENSION(:), POINTER :: dipole_ref_point => NULL()
       !
       ! SOC subsection
       LOGICAL                              :: do_soc = .FALSE.
@@ -754,15 +754,15 @@ MODULE cp_control_types
       !> do not perform load balancing
       LOGICAL                              :: mgrid_skip_load_balance = .FALSE.
       !> cutoff value at the finest grid level
-      REAL(kind=dp)                        :: mgrid_cutoff = 0.0_dp
+      REAL(KIND=dp)                        :: mgrid_cutoff = 0.0_dp
       !> cutoff at the next grid level will be smaller then the cutoff
       !> at the current grid by this number of times
-      REAL(kind=dp)                        :: mgrid_progression_factor = 0.0_dp
+      REAL(KIND=dp)                        :: mgrid_progression_factor = 0.0_dp
       !> cutoff that determines to which grid a particular Gaussian function will be mapped
-      REAL(kind=dp)                        :: mgrid_relative_cutoff = 0.0_dp
+      REAL(KIND=dp)                        :: mgrid_relative_cutoff = 0.0_dp
       !> manually provided the list of cutoff values for each grid level
       !> (when it is null(), the cutoff values will be assigned automatically)
-      REAL(kind=dp), DIMENSION(:), POINTER :: mgrid_e_cutoff => NULL()
+      REAL(KIND=dp), DIMENSION(:), POINTER :: mgrid_e_cutoff => NULL()
       !> Parameter for smeared occupation TDA
       TYPE(smeared_type), DIMENSION(:), POINTER :: smeared_occup => NULL()
    END TYPE tddfpt2_control_type
@@ -875,7 +875,7 @@ MODULE cp_control_types
                                               mtlr_dft_with_perturbation = .FALSE.
    END TYPE dft_control_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_control_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_control_types'
 
    ! Public data types
 
@@ -1186,7 +1186,7 @@ CONTAINS
    SUBROUTINE tddfpt2_control_create(tddfpt_control)
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'tddfpt2_control_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt2_control_create'
 
       INTEGER                                            :: handle
 
@@ -1208,7 +1208,7 @@ CONTAINS
    SUBROUTINE tddfpt2_control_release(tddfpt_control)
       TYPE(tddfpt2_control_type), POINTER                :: tddfpt_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'tddfpt2_control_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt2_control_release'
 
       INTEGER                                            :: handle
 

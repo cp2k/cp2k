@@ -22,7 +22,7 @@ MODULE space_groups_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'space_groups_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'space_groups_types'
 
    TYPE spgr_type
       LOGICAL                                     :: keep_space_group = .FALSE.
@@ -46,9 +46,9 @@ MODULE space_groups_types
       REAL(KIND=dp), DIMENSION(3)                 :: pol = 0.0_dp
       !SPGLIB
       INTEGER                                     :: space_group_number = 0
-      CHARACTER(len=11)                           :: international_symbol = ""
-      CHARACTER(len=6)                            :: pointgroup_symbol = ""
-      CHARACTER(len=7)                            :: schoenflies = ""
+      CHARACTER(LEN=11)                           :: international_symbol = ""
+      CHARACTER(LEN=6)                            :: pointgroup_symbol = ""
+      CHARACTER(LEN=7)                            :: schoenflies = ""
       INTEGER                                     :: n_operations = 0
       INTEGER                                     :: n_reduced_operations = 0
       INTEGER                                     :: n_operations_subset = 0

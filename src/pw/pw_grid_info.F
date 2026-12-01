@@ -26,7 +26,7 @@ MODULE pw_grid_info
    PRIVATE
    PUBLIC :: pw_find_cutoff, pw_grid_init_setup, pw_grid_bounds_from_n, pw_grid_n_for_fft
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_grid_info'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_grid_info'
 
 CONTAINS
 
@@ -184,8 +184,8 @@ CONTAINS
 !>      result<=n
 ! **************************************************************************************************
    FUNCTION pw_grid_n_for_fft(n, odd) RESULT(nout)
-      INTEGER, DIMENSION(3), INTENT(in)                  :: n
-      LOGICAL, INTENT(in), OPTIONAL                      :: odd
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: n
+      LOGICAL, INTENT(IN), OPTIONAL                      :: odd
       INTEGER, DIMENSION(3)                              :: nout
 
       LOGICAL                                            :: my_odd
@@ -245,7 +245,7 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION pw_grid_bounds_from_n(npts) RESULT(bounds)
-      INTEGER, DIMENSION(3), INTENT(in)                  :: npts
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: npts
       INTEGER, DIMENSION(2, 3)                           :: bounds
 
       bounds(1, :) = -npts/2

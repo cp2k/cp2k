@@ -305,7 +305,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: first
 
       INTEGER                                            :: e, left_child, right_child, smallest
-      INTEGER(kind=valt)                                 :: left_child_value, min_value, &
+      INTEGER(KIND=valt)                                 :: left_child_value, min_value, &
                                                             right_child_value
       LOGICAL                                            :: all_done
 
@@ -359,7 +359,7 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: new_pos
 
       INTEGER                                            :: e, parent
-      INTEGER(kind=valt)                                 :: my_value, parent_value
+      INTEGER(KIND=valt)                                 :: my_value, parent_value
       LOGICAL                                            :: all_done
 
       CPASSERT(0 < first .AND. first <= heap%n)

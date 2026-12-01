@@ -101,7 +101,7 @@ MODULE qs_fb_env_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_env_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_env_methods'
 
    PUBLIC :: fb_env_do_diag, &
              fb_env_read_input, &
@@ -135,14 +135,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fb_env_do_diag'
 
-      CHARACTER(len=2)                                   :: spin_string
-      CHARACTER(len=default_string_length)               :: name
+      CHARACTER(LEN=2)                                   :: spin_string
+      CHARACTER(LEN=default_string_length)               :: name
       INTEGER :: filtered_nfullrowsORcols_total, handle, homo_filtered, ispin, lfomo_filtered, &
          my_nmo, nao, ndep, nelectron, nmo, nmo_filtered, nspin, original_nfullrowsORcols_total
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: filtered_rowORcol_block_sizes, &
                                                             original_rowORcol_block_sizes
       LOGICAL                                            :: collective_com
-      REAL(kind=dp) :: diis_error, eps_default, eps_diis, eps_eigval, fermi_level, filter_temp, &
+      REAL(KIND=dp) :: diis_error, eps_default, eps_diis, eps_eigval, fermi_level, filter_temp, &
          flexible_electron_count, KTS_filtered, maxocc, mu_filtered
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, eigenvalues_filtered, occ, &
                                                             occ_filtered
@@ -608,9 +608,9 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: ndep
       INTEGER, INTENT(IN)                                :: method
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fb_env_eigensolver'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fb_env_eigensolver'
 
-      CHARACTER(len=8)                                   :: ndep_string
+      CHARACTER(LEN=8)                                   :: ndep_string
       INTEGER                                            :: handle, info, my_method, nao, nmo
       REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_eigenvalues
       TYPE(cp_fm_type), POINTER                          :: mo_coeff
@@ -725,7 +725,7 @@ CONTAINS
       TYPE(fb_env_obj), INTENT(INOUT)                    :: fb_env
       TYPE(section_vals_type), POINTER                   :: scf_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fb_env_read_input'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fb_env_read_input'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: l_val
@@ -774,7 +774,7 @@ CONTAINS
       TYPE(fb_env_obj), INTENT(INOUT)                    :: fb_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fb_env_build_rcut_auto'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fb_env_build_rcut_auto'
 
       INTEGER                                            :: handle, ikind, nkinds
       REAL(KIND=dp)                                      :: auto_cutoff_scale, kind_radius
@@ -842,7 +842,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: scf_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fb_env_build_atomic_halos'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fb_env_build_atomic_halos'
 
       INTEGER :: handle, iatom, ihalo, max_natoms_local, natoms_global, natoms_local, nelectrons, &
          nhalo_atoms, nkinds_global, owner_id_in_halo
@@ -961,7 +961,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), INTENT(IN)                          :: maxocc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fb_env_build_trial_fns_auto'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fb_env_build_trial_fns_auto'
 
       INTEGER                                            :: counter, handle, icgf, ico, ikind, iset, &
                                                             ishell, itrial, lshell, max_n_trial, &
@@ -1165,7 +1165,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: scf_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fb_env_write_info'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fb_env_write_info'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       INTEGER                                            :: handle, ikind, nkinds, unit_nr

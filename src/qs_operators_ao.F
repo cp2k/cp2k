@@ -46,7 +46,7 @@ MODULE qs_operators_ao
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_operators_ao'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_operators_ao'
 
 ! *** Public subroutines ***
 
@@ -279,7 +279,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix
       LOGICAL, INTENT(IN), OPTIONAL                      :: minimum_image
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_lin_mom_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_lin_mom_matrix'
 
       INTEGER :: handle, i, iatom, icol, ikind, inode, irow, iset, jatom, jkind, jset, last_jatom, &
          ldai, maxco, maxlgto, maxsgf, ncoa, ncob, nkind, nseta, nsetb, sgfa, sgfb
@@ -517,7 +517,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: rc
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_ang_mom_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_ang_mom_matrix'
 
       INTEGER :: handle, i, iatom, icol, ikind, inode, irow, iset, jatom, jkind, jset, last_jatom, &
          maxco, maxsgf, ncoa, ncob, nkind, nseta, nsetb, sgfa, sgfb

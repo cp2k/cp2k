@@ -60,7 +60,7 @@ MODULE basis_set_types
 
    ! Global parameters (only in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'basis_set_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'basis_set_types'
 
    ! basis set sort criteria
    INTEGER, PARAMETER, PUBLIC               :: basis_sort_default = 0, &
@@ -780,7 +780,7 @@ CONTAINS
 
       TYPE(gto_basis_set_type), POINTER                  :: gto_basis_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_aux_basis_set'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_aux_basis_set'
 
       INTEGER                                            :: handle
 
@@ -825,7 +825,7 @@ CONTAINS
       TYPE(gto_basis_set_type), INTENT(INOUT)            :: gto_basis_set
       LOGICAL, INTENT(IN), OPTIONAL                      :: lccon
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_cphi_and_sphi'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_cphi_and_sphi'
 
       INTEGER                                            :: first_cgf, first_sgf, handle, icgf, ico, &
                                                             ipgf, iset, ishell, l, last_sgf, lmax, &
@@ -1138,7 +1138,7 @@ CONTAINS
 
       TYPE(gto_basis_set_type), POINTER                  :: gto_basis_set
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_orb_basis_set'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_orb_basis_set'
 
       INTEGER                                            :: handle
 
@@ -1220,7 +1220,7 @@ CONTAINS
 
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
-      CHARACTER(len=default_path_length)                 :: basis_set_file_name, tmp
+      CHARACTER(LEN=default_path_length)                 :: basis_set_file_name, tmp
       CHARACTER(LEN=default_path_length), DIMENSION(:), &
          POINTER                                         :: cbasis
       CHARACTER(LEN=LEN(basis_set_name))                 :: bsname
@@ -1554,7 +1554,7 @@ CONTAINS
       INTEGER                                            :: irep
       TYPE(section_vals_type), OPTIONAL, POINTER         :: dft_section
 
-      CHARACTER(len=20*default_string_length)            :: line_att
+      CHARACTER(LEN=20*default_string_length)            :: line_att
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
       CHARACTER(LEN=default_path_length)                 :: bsname, bsname2
@@ -1923,8 +1923,8 @@ CONTAINS
    SUBROUTINE write_gto_basis_set(gto_basis_set, output_unit, header)
 
       TYPE(gto_basis_set_type), INTENT(IN)               :: gto_basis_set
-      INTEGER, INTENT(in)                                :: output_unit
-      CHARACTER(len=*), OPTIONAL                         :: header
+      INTEGER, INTENT(IN)                                :: output_unit
+      CHARACTER(LEN=*), OPTIONAL                         :: header
 
       INTEGER                                            :: ipgf, iset, ishell
 
@@ -1983,8 +1983,8 @@ CONTAINS
    SUBROUTINE write_orb_basis_set(orb_basis_set, output_unit, header)
 
       TYPE(gto_basis_set_type), INTENT(IN)               :: orb_basis_set
-      INTEGER, INTENT(in)                                :: output_unit
-      CHARACTER(len=*), OPTIONAL                         :: header
+      INTEGER, INTENT(IN)                                :: output_unit
+      CHARACTER(LEN=*), OPTIONAL                         :: header
 
       INTEGER                                            :: icgf, ico, ipgf, iset, ishell
 
@@ -2042,7 +2042,7 @@ CONTAINS
    SUBROUTINE dump_gto_basis_set(gto_basis_set, output_unit)
 
       TYPE(gto_basis_set_type), INTENT(IN)               :: gto_basis_set
-      INTEGER, INTENT(in)                                :: output_unit
+      INTEGER, INTENT(IN)                                :: output_unit
 
       INTEGER                                            :: ipgf, iset, ishell
 
@@ -2268,7 +2268,7 @@ CONTAINS
       CHARACTER(LEN=2)                                   :: lsym
       CHARACTER(LEN=240)                                 :: line
       CHARACTER(LEN=242)                                 :: line2
-      CHARACTER(len=default_path_length)                 :: basis_set_file_name, tmp
+      CHARACTER(LEN=default_path_length)                 :: basis_set_file_name, tmp
       CHARACTER(LEN=default_path_length), DIMENSION(:), &
          POINTER                                         :: cbasis
       CHARACTER(LEN=LEN(basis_set_name))                 :: bsname

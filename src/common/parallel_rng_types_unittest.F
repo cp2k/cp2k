@@ -6,19 +6,19 @@
 !--------------------------------------------------------------------------------------------------!
 
 PROGRAM parallel_rng_types_TEST
-   USE message_passing, ONLY: mp_world_finalize, &
-                              mp_world_init, &
-                              mp_comm_type
-   USE kinds, ONLY: dp
-   USE machine, ONLY: m_walltime, &
-                      default_output_unit
-   USE parallel_rng_types, ONLY: GAUSSIAN, &
-                                 UNIFORM, &
-                                 check_rng, &
-                                 rng_stream_type, &
-                                 rng_stream_type_from_record, &
-                                 rng_name_length, &
-                                 rng_record_length
+   USE kinds,                           ONLY: dp
+   USE machine,                         ONLY: default_output_unit,&
+                                              m_walltime
+   USE message_passing,                 ONLY: mp_comm_type,&
+                                              mp_world_finalize,&
+                                              mp_world_init
+   USE parallel_rng_types,              ONLY: GAUSSIAN,&
+                                              UNIFORM,&
+                                              check_rng,&
+                                              rng_name_length,&
+                                              rng_record_length,&
+                                              rng_stream_type,&
+                                              rng_stream_type_from_record
 
    IMPLICIT NONE
 
@@ -27,21 +27,21 @@ PROGRAM parallel_rng_types_TEST
    REAL(KIND=dp)                    :: t, tend, tmax, tmin, tstart, tsum, tsum2
    TYPE(mp_comm_type) :: mpi_comm
    TYPE(rng_stream_type)            :: rng_stream
-   CHARACTER(len=32)                :: arg
+   CHARACTER(LEN=32)                :: arg
 
    nsamples = 1000
    nargs = command_argument_count()
 
-   IF (nargs > 1) then
+   IF (nargs > 1) THEN
       ERROR STOP "Usage: parallel_rng_types_TEST [<int:nsamples>]"
-   end if
+   END IF
 
    IF (nargs == 1) THEN
       CALL get_command_argument(1, arg)
       READ (arg, *, iostat=stat) nsamples
-      IF (stat /= 0) then
+      IF (stat /= 0) THEN
          ERROR STOP "Usage: parallel_rng_types_TEST [<int:nsamples>]"
-      end if
+      END IF
    END IF
 
    CALL mp_world_init(mpi_comm)
@@ -62,9 +62,9 @@ PROGRAM parallel_rng_types_TEST
                                 distribution_type=UNIFORM, &
                                 extended_precision=.TRUE.)
 
-   IF (ionode) then
+   IF (ionode) THEN
       CALL rng_stream%write(default_output_unit)
-   end if
+   END IF
 
    tmax = -HUGE(0.0_dp)
    tmin = +HUGE(0.0_dp)
@@ -97,9 +97,9 @@ PROGRAM parallel_rng_types_TEST
                                 distribution_type=GAUSSIAN, &
                                 extended_precision=.TRUE.)
 
-   IF (ionode) then
+   IF (ionode) THEN
       CALL rng_stream%write(default_output_unit)
-   end if
+   END IF
 
    tmax = -HUGE(0.0_dp)
    tmin = +HUGE(0.0_dp)
@@ -138,11 +138,11 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
    SUBROUTINE dump_reload_check()
-      TYPE(rng_stream_type)            :: rng_stream
-      CHARACTER(len=rng_record_length) :: rng_record
-      REAL(KIND=dp), DIMENSION(3, 2)   :: ig, ig_orig, cg, cg_orig, bg, bg_orig
-      CHARACTER(len=rng_name_length)   :: name, name_orig
-      CHARACTER(len=*), PARAMETER      :: serialized_string = &
+      TYPE(rng_stream_type)                              :: rng_stream
+      CHARACTER(LEN=rng_record_length)                   :: rng_record
+      REAL(KIND=dp), DIMENSION(3, 2)                     :: ig, ig_orig, cg, cg_orig, bg, bg_orig
+      CHARACTER(LEN=rng_name_length)                     :: name, name_orig
+      CHARACTER(LEN=*), PARAMETER      :: serialized_string = &
          "qtb_rng_gaussian                         1 F T F   0.0000000000000000E+00&
          &                12.0                12.0                12.0&
          &                12.0                12.0                12.0&
@@ -166,9 +166,9 @@ CONTAINS
       CALL rng_stream%get(ig=ig, cg=cg, bg=bg, name=name)
 
       IF (ANY(ig /= ig_orig) .OR. ANY(cg /= cg_orig) .OR. ANY(bg /= bg_orig) &
-          .OR. (name /= name_orig)) then
+          .OR. (name /= name_orig)) THEN
          ERROR STOP "Stream dump and load roundtrip failed"
-      end if
+      END IF
 
       WRITE (UNIT=default_output_unit, FMT="(T4,A)") &
          "Roundtrip successful"
@@ -190,9 +190,9 @@ CONTAINS
       WRITE (UNIT=default_output_unit, FMT="(T4,A10,A433)") &
          "GENERATED:", rng_record
 
-      IF (rng_record /= serialized_string) then
+      IF (rng_record /= serialized_string) THEN
          ERROR STOP "Serialized record does not match the expected output"
-      end if
+      END IF
 
       WRITE (UNIT=default_output_unit, FMT="(T4,A)") &
          "Serialized record matches the expected output"
@@ -203,13 +203,13 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
    SUBROUTINE shuffle_check()
-      TYPE(rng_stream_type)              :: rng_stream
+      INTEGER, PARAMETER                                 :: sz = 20
+      REAL(KIND=dp), DIMENSION(3, 2), PARAMETER          :: ig = 12.0_dp
 
-      INTEGER, PARAMETER                 :: sz = 20
-      INTEGER, DIMENSION(1:sz)           :: arr, arr2, orig
-      LOGICAL, DIMENSION(1:sz)           :: mask
-      INTEGER :: idx
-      REAL(KIND=dp), DIMENSION(3, 2), PARAMETER :: ig = 12.0_dp
+      INTEGER                                            :: idx
+      INTEGER, DIMENSION(1:sz)                           :: arr, arr2, orig
+      LOGICAL, DIMENSION(1:sz)                           :: mask
+      TYPE(rng_stream_type)                              :: rng_stream
 
       WRITE (UNIT=default_output_unit, FMT="(/,/,T2,A)", ADVANCE="no") &
          "Checking shuffle()"
@@ -220,22 +220,22 @@ CONTAINS
       arr = orig
       CALL rng_stream%shuffle(arr)
 
-      IF (ALL(arr == orig)) then
+      IF (ALL(arr == orig)) THEN
          ERROR STOP "shuffle failed: array was left untouched"
-      end if
+      END IF
       WRITE (UNIT=default_output_unit, FMT="(A)", ADVANCE="no") "."
 
-      IF (ANY(arr /= orig(arr))) then
+      IF (ANY(arr /= orig(arr))) THEN
          ERROR STOP "shuffle failed: the shuffled original is not the shuffled original"
-      end if
+      END IF
       WRITE (UNIT=default_output_unit, FMT="(A)", ADVANCE="no") "."
 
       ! sort and compare to orig
       mask = .TRUE.
-      DO idx = 1, size(orig)
-         IF (MINVAL(arr, mask) /= orig(idx)) then
+      DO idx = 1, SIZE(orig)
+         IF (MINVAL(arr, mask) /= orig(idx)) THEN
             ERROR STOP "shuffle failed: there is at least one unknown index"
-         end if
+         END IF
          mask(MINLOC(arr, mask)) = .FALSE.
       END DO
       WRITE (UNIT=default_output_unit, FMT="(A)", ADVANCE="no") "."
@@ -244,9 +244,9 @@ CONTAINS
       CALL rng_stream%reset()
       CALL rng_stream%shuffle(arr2)
 
-      IF (ANY(arr2 /= arr)) then
+      IF (ANY(arr2 /= arr)) THEN
          ERROR STOP "shuffle failed: array was shuffled differently with same rng state"
-      end if
+      END IF
       WRITE (UNIT=default_output_unit, FMT="(A)", ADVANCE="no") "."
 
       WRITE (UNIT=default_output_unit, FMT="(T4,A)") &

@@ -24,7 +24,7 @@ MODULE pint_public
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_public'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_public'
 
    PUBLIC :: pint_com_pos
    PUBLIC :: pint_levy_walk
@@ -44,10 +44,10 @@ CONTAINS
    PURE FUNCTION pint_com_pos(pint_env) RESULT(com_r)
 
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
-      REAL(kind=dp), DIMENSION(3)                        :: com_r
+      REAL(KIND=dp), DIMENSION(3)                        :: com_r
 
       INTEGER                                            :: ia, ib, ic
-      REAL(kind=dp)                                      :: tmass
+      REAL(KIND=dp)                                      :: tmass
 
       tmass = 0.0_dp
       com_r(:) = 0.0_dp
@@ -77,7 +77,7 @@ CONTAINS
    PURE FUNCTION pint_cog_pos(pint_env) RESULT(cntrd_r)
 
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
-      REAL(kind=dp), DIMENSION(3)                        :: cntrd_r
+      REAL(KIND=dp), DIMENSION(3)                        :: cntrd_r
 
       INTEGER                                            :: ia, ib, ic, natoms
 
@@ -112,15 +112,15 @@ CONTAINS
 !TODO this routine gives wrong spread of the particles, please fix before usage.
 !
       INTEGER, INTENT(IN)                                :: n
-      REAL(kind=dp), INTENT(IN)                          :: t
+      REAL(KIND=dp), INTENT(IN)                          :: t
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_gaussian
-      REAL(kind=dp), DIMENSION(:), POINTER               :: x
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: x
       INTEGER, INTENT(OUT)                               :: nout
 
       INTEGER                                            :: dl, i1, i2, ib, ic, il, ip, j, nlevels, &
                                                             np
-      REAL(kind=dp)                                      :: rtmp, tcheck, vrnc, xc
-      REAL(kind=dp), DIMENSION(3)                        :: cntrd_r
+      REAL(KIND=dp)                                      :: rtmp, tcheck, vrnc, xc
+      REAL(KIND=dp), DIMENSION(3)                        :: cntrd_r
 
       nout = 0
 
@@ -202,15 +202,15 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pint_levy_walk(x0, n, v, x, rng_gaussian)
 
-      REAL(kind=dp), DIMENSION(3), INTENT(IN)            :: x0
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: x0
       INTEGER, INTENT(IN)                                :: n
-      REAL(kind=dp), INTENT(IN)                          :: v
-      REAL(kind=dp), DIMENSION(:), POINTER               :: x
+      REAL(KIND=dp), INTENT(IN)                          :: v
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: x
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_gaussian
 
       INTEGER                                            :: ib, ic
-      REAL(kind=dp)                                      :: r, tau_i, tau_i1
-      REAL(kind=dp), DIMENSION(3)                        :: cntrd_r
+      REAL(KIND=dp)                                      :: r, tau_i, tau_i1
+      REAL(KIND=dp), DIMENSION(3)                        :: cntrd_r
 
       x(1) = x0(1)
       x(2) = x0(2)

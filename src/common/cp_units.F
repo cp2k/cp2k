@@ -45,7 +45,7 @@ MODULE cp_units
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER          :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_units'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_units'
 
    INTEGER, PARAMETER, PUBLIC :: cp_ukind_none = 0, &
                                  cp_ukind_energy = 1, &
@@ -172,7 +172,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_unit_create(unit, string)
       TYPE(cp_unit_type), INTENT(OUT)                    :: unit
-      CHARACTER(len=*), INTENT(in)                       :: string
+      CHARACTER(LEN=*), INTENT(IN)                       :: string
 
       CHARACTER(LEN=40)                                  :: formatstr
       CHARACTER(LEN=cp_unit_desc_length)                 :: desc
@@ -493,8 +493,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_unit_create2(unit, kind_id, unit_id, power)
       TYPE(cp_unit_type), INTENT(OUT)                    :: unit
-      INTEGER, DIMENSION(:), INTENT(in)                  :: kind_id, unit_id
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: power
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: kind_id, unit_id
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: power
 
       INTEGER                                            :: i, j, max_kind, max_pos
       LOGICAL                                            :: repeat
@@ -597,7 +597,7 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE cp_basic_unit_check(basic_kind, basic_unit)
-      INTEGER, INTENT(in)                                :: basic_kind, basic_unit
+      INTEGER, INTENT(IN)                                :: basic_kind, basic_unit
 
       SELECT CASE (basic_kind)
       CASE (cp_ukind_undef)
@@ -697,10 +697,10 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION cp_basic_unit_to_cp2k(value, basic_kind, basic_unit, power) RESULT(res)
-      REAL(kind=dp), INTENT(in)                          :: value
-      INTEGER, INTENT(in)                                :: basic_kind, basic_unit
-      INTEGER, INTENT(in), OPTIONAL                      :: power
-      REAL(kind=dp)                                      :: res
+      REAL(KIND=dp), INTENT(IN)                          :: value
+      INTEGER, INTENT(IN)                                :: basic_kind, basic_unit
+      INTEGER, INTENT(IN), OPTIONAL                      :: power
+      REAL(KIND=dp)                                      :: res
 
       INTEGER                                            :: my_power
 
@@ -890,10 +890,10 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION cp_basic_unit_desc(basic_kind, basic_unit, power, accept_undefined) &
       RESULT(res)
-      INTEGER, INTENT(in)                                :: basic_kind, basic_unit
-      INTEGER, INTENT(in), OPTIONAL                      :: power
-      LOGICAL, INTENT(in), OPTIONAL                      :: accept_undefined
-      CHARACTER(len=cp_unit_basic_desc_length)           :: res
+      INTEGER, INTENT(IN)                                :: basic_kind, basic_unit
+      INTEGER, INTENT(IN), OPTIONAL                      :: power
+      LOGICAL, INTENT(IN), OPTIONAL                      :: accept_undefined
+      CHARACTER(LEN=cp_unit_basic_desc_length)           :: res
 
       INTEGER                                            :: a, my_power
       LOGICAL                                            :: my_accept_undefined
@@ -1167,8 +1167,8 @@ CONTAINS
       RESULT(res)
       TYPE(cp_unit_type), INTENT(IN)                     :: unit
       TYPE(cp_unit_set_type), INTENT(IN), OPTIONAL       :: defaults
-      LOGICAL, INTENT(in), OPTIONAL                      :: accept_undefined
-      CHARACTER(len=cp_unit_desc_length)                 :: res
+      LOGICAL, INTENT(IN), OPTIONAL                      :: accept_undefined
+      CHARACTER(LEN=cp_unit_desc_length)                 :: res
 
       INTEGER                                            :: i, my_unit, pos
       LOGICAL                                            :: check, has_defaults, my_accept_undefined
@@ -1214,11 +1214,11 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION cp_unit_to_cp2k1(value, unit, defaults, power) RESULT(res)
-      REAL(kind=dp), INTENT(in)                          :: value
+      REAL(KIND=dp), INTENT(IN)                          :: value
       TYPE(cp_unit_type), INTENT(IN)                     :: unit
       TYPE(cp_unit_set_type), INTENT(IN), OPTIONAL       :: defaults
-      INTEGER, INTENT(in), OPTIONAL                      :: power
-      REAL(kind=dp)                                      :: res
+      INTEGER, INTENT(IN), OPTIONAL                      :: power
+      REAL(KIND=dp)                                      :: res
 
       INTEGER                                            :: i_unit, my_basic_unit, my_power
 
@@ -1250,11 +1250,11 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION cp_unit_from_cp2k1(value, unit, defaults, power) RESULT(res)
-      REAL(kind=dp), INTENT(in)                          :: value
+      REAL(KIND=dp), INTENT(IN)                          :: value
       TYPE(cp_unit_type), INTENT(IN)                     :: unit
       TYPE(cp_unit_set_type), INTENT(IN), OPTIONAL       :: defaults
-      INTEGER, INTENT(in), OPTIONAL                      :: power
-      REAL(kind=dp)                                      :: res
+      INTEGER, INTENT(IN), OPTIONAL                      :: power
+      REAL(KIND=dp)                                      :: res
 
       INTEGER                                            :: my_power
 
@@ -1279,11 +1279,11 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION cp_unit_to_cp2k(value, unit_str, defaults, power) RESULT(res)
-      REAL(kind=dp), INTENT(in)                          :: value
-      CHARACTER(len=*), INTENT(in)                       :: unit_str
+      REAL(KIND=dp), INTENT(IN)                          :: value
+      CHARACTER(LEN=*), INTENT(IN)                       :: unit_str
       TYPE(cp_unit_set_type), INTENT(IN), OPTIONAL       :: defaults
-      INTEGER, INTENT(in), OPTIONAL                      :: power
-      REAL(kind=dp)                                      :: res
+      INTEGER, INTENT(IN), OPTIONAL                      :: power
+      REAL(KIND=dp)                                      :: res
 
       TYPE(cp_unit_type)                                 :: my_unit
 
@@ -1308,11 +1308,11 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION cp_unit_from_cp2k(value, unit_str, defaults, power) RESULT(res)
-      REAL(kind=dp), INTENT(in)                          :: value
-      CHARACTER(len=*), INTENT(in)                       :: unit_str
+      REAL(KIND=dp), INTENT(IN)                          :: value
+      CHARACTER(LEN=*), INTENT(IN)                       :: unit_str
       TYPE(cp_unit_set_type), INTENT(IN), OPTIONAL       :: defaults
-      INTEGER, INTENT(in), OPTIONAL                      :: power
-      REAL(kind=dp)                                      :: res
+      INTEGER, INTENT(IN), OPTIONAL                      :: power
+      REAL(KIND=dp)                                      :: res
 
       TYPE(cp_unit_type)                                 :: my_unit
 
@@ -1358,9 +1358,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_unit_set_create(unit_set, name)
       TYPE(cp_unit_set_type), INTENT(OUT)                :: unit_set
-      CHARACTER(len=*), INTENT(in)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
 
-      CHARACTER(len=cp_unit_desc_length)                 :: my_name
+      CHARACTER(LEN=cp_unit_desc_length)                 :: my_name
       INTEGER                                            :: i
 
       my_name = name

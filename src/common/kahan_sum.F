@@ -138,7 +138,7 @@ CONTAINS
 !> \return dot product
 ! **************************************************************************************************
    PURE FUNCTION kahan_dot_product_d1(array1, array2) RESULT(ks)
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: array1, array2
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: array1, array2
       REAL(KIND=dp)                                      :: ks
 
       INTEGER                                            :: i, n
@@ -284,7 +284,7 @@ CONTAINS
 !> \return dot product
 ! **************************************************************************************************
    PURE FUNCTION kahan_dot_product_s2(array1, array2) RESULT(ks)
-      REAL(KIND=sp), DIMENSION(:, :), INTENT(in)         :: array1, array2
+      REAL(KIND=sp), DIMENSION(:, :), INTENT(IN)         :: array1, array2
       REAL(KIND=dp)                                      :: ks
 
       INTEGER                                            :: i1, i2, n1, n2
@@ -350,7 +350,7 @@ CONTAINS
 !> \return dot product
 ! **************************************************************************************************
    PURE FUNCTION kahan_dot_product_d2(array1, array2) RESULT(ks)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(in)         :: array1, array2
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: array1, array2
       REAL(KIND=dp)                                      :: ks
 
       INTEGER                                            :: i1, i2, n1, n2
@@ -456,7 +456,7 @@ CONTAINS
 !> \return dot product
 ! **************************************************************************************************
    PURE FUNCTION kahan_dot_product_z2(array1, array2, conjugate_a) RESULT(ks)
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(in)      :: array1, array2
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: array1, array2
       LOGICAL, INTENT(IN), OPTIONAL                      :: conjugate_a
       COMPLEX(KIND=dp)                                   :: ks
 
@@ -575,7 +575,7 @@ CONTAINS
 !> \return dot product
 ! **************************************************************************************************
    PURE FUNCTION kahan_dot_product_d3(array1, array2) RESULT(ks)
-      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(in)      :: array1, array2
+      REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: array1, array2
       REAL(KIND=dp)                                      :: ks
 
       INTEGER                                            :: i1, i2, i3, n1, n2, n3
@@ -611,7 +611,7 @@ CONTAINS
    PURE FUNCTION kahan_dot_product_masked_d3(array1, array2, mask, th) RESULT(ks)
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          POINTER                                         :: array1, array2, mask
-      REAL(KIND=dp), INTENT(in)                          :: th
+      REAL(KIND=dp), INTENT(IN)                          :: th
       REAL(KIND=dp)                                      :: ks
 
       INTEGER                                            :: i1, i2, i3
@@ -1604,7 +1604,7 @@ CONTAINS
 !> \return dot product
 ! **************************************************************************************************
    FUNCTION kahan_blocked_dot_product_d1(array1, array2, blksize) RESULT(ks)
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: array1, array2
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: array1, array2
       INTEGER, INTENT(IN), OPTIONAL                      :: blksize
       REAL(KIND=dp)                                      :: ks
 

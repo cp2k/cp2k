@@ -65,7 +65,7 @@ MODULE topology_constraint_util
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_constraint_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_constraint_util'
 
    PRIVATE
    PUBLIC :: topology_constraint_pack
@@ -93,7 +93,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input_file, subsys_section
       TYPE(global_constraint_type), POINTER              :: gci
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_constraint_pack'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_constraint_pack'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_string_length)               :: molname, name
@@ -1315,7 +1315,7 @@ CONTAINS
       TYPE(molecule_kind_type), DIMENSION(:), POINTER    :: molecule_kind_set
       LOGICAL, DIMENSION(:), POINTER                     :: exclude_qm, exclude_mm
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'give_constraint_array'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'give_constraint_array'
 
       CHARACTER(LEN=default_string_length)               :: myname, name
       INTEGER                                            :: handle, i, iglob, isize, k

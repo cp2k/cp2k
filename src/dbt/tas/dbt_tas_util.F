@@ -24,7 +24,7 @@ MODULE dbt_tas_util
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_util'
 
    PUBLIC :: array_eq, swap
 

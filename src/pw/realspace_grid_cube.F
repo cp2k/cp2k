@@ -28,13 +28,13 @@ MODULE realspace_grid_cube
    PUBLIC :: cube_reader_type, cube_value_format, cube_values_format, cube_to_pw, pw_to_cube, &
              pw_to_simple_volumetric
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'realspace_grid_cube'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'realspace_grid_cube'
    INTEGER, PARAMETER, PRIVATE          :: cube_entry_len = 14, &
                                            cube_num_entries_line = 6
-   CHARACTER(len=*), PARAMETER          :: cube_value_format = '(1X,ES13.5E3)', &
+   CHARACTER(LEN=*), PARAMETER          :: cube_value_format = '(1X,ES13.5E3)', &
                                            cube_values_format = '(6(1X,ES13.5E3))'
-   CHARACTER(len=*), PARAMETER, PRIVATE :: cube_whitespace = ' '//ACHAR(9)//ACHAR(10)//ACHAR(11)//ACHAR(12)//ACHAR(13)
-   CHARACTER(len=*), PARAMETER, PRIVATE :: missing_zeff_warning = &
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: cube_whitespace = ' '//ACHAR(9)//ACHAR(10)//ACHAR(11)//ACHAR(12)//ACHAR(13)
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: missing_zeff_warning = &
                                            "Effective nuclear charges were not supplied; "// &
                                            "zeros will be written to the Cube atom records."
 
@@ -176,7 +176,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: max_file_size_mb
       LOGICAL, INTENT(IN), OPTIONAL                      :: zero_tails, silent, mpi_io
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_to_cube'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_to_cube'
 
       INTEGER :: checksum, dest, handle, i, I1, I2, I3, iat, ip, L1, L2, L3, msglen, my_rank, &
          my_stride(3), np, num_linebreak, num_pe, rank(2), size_of_z, source, tag, U1, U2, U3
@@ -377,12 +377,12 @@ CONTAINS
    SUBROUTINE cube_to_pw(grid, filename, scaling, parallel_read, silent)
 
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: grid
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       REAL(KIND=dp), INTENT(IN)                          :: scaling
       LOGICAL, INTENT(IN)                                :: parallel_read
       LOGICAL, INTENT(IN), OPTIONAL                      :: silent
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cube_to_pw'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cube_to_pw'
 
       INTEGER                                            :: extunit, handle, i, j, my_rank, nat, &
                                                             ndum, output_unit
@@ -626,14 +626,14 @@ CONTAINS
       CHARACTER(LEN=cube_entry_len)                      :: value
       CHARACTER(LEN=header_len)                          :: header
       CHARACTER(LEN=header_len_z)                        :: header_z
-      INTEGER, DIMENSION(3)                              :: lbounds, lbounds_local, ubounds, &
-                                                            ubounds_local
-      INTEGER, ALLOCATABLE, DIMENSION(:), TARGET         :: blocklengths
-      INTEGER(kind=file_offset), ALLOCATABLE, &
-         DIMENSION(:), TARGET                            :: displacements
-      INTEGER(kind=file_offset)                          :: BOF
       INTEGER                                            :: counter, i, islice, j, k, my_rank, np, &
                                                             nslices
+      INTEGER(KIND=file_offset)                          :: BOF
+      INTEGER(KIND=file_offset), ALLOCATABLE, &
+         DIMENSION(:), TARGET                            :: displacements
+      INTEGER, ALLOCATABLE, DIMENSION(:), TARGET         :: blocklengths
+      INTEGER, DIMENSION(3)                              :: lbounds, lbounds_local, ubounds, &
+                                                            ubounds_local
       CHARACTER(LEN=msglen), ALLOCATABLE, DIMENSION(:)   :: writebuffer
       CHARACTER(LEN=msglen)                              :: tmp
       LOGICAL                                            :: should_write(2)
@@ -816,7 +816,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: stride
       TYPE(pw_r3d_rs_type), INTENT(IN), OPTIONAL         :: pw2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_to_simple_volumetric'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_to_simple_volumetric'
 
       INTEGER                                            :: checksum, dest, handle, i, I1, I2, I3, &
                                                             ip, L1, L2, L3, my_rank, my_stride(3), &

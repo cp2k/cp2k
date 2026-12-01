@@ -73,7 +73,7 @@ MODULE qs_linres_polar_utils
 
    PUBLIC :: polar_env_init, polar_polar, polar_print, polar_response, write_polarisability_tensor
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_polar_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_polar_utils'
 
 CONTAINS
 

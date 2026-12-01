@@ -77,7 +77,7 @@ MODULE mc_run
    PRIVATE
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_run'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_run'
 
    PUBLIC :: do_mon_car
 

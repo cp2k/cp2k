@@ -58,7 +58,7 @@ MODULE barostat_types
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'barostat_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'barostat_types'
 
 CONTAINS
 

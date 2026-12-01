@@ -48,7 +48,7 @@ MODULE cp_dbcsr_output
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_output'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_output'
 
    PUBLIC :: cp_dbcsr_write_sparse_matrix
    PUBLIC :: cp_dbcsr_write_matrix_dist
@@ -265,7 +265,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: sparse_matrix
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: fm
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'copy_repl_dbcsr_to_repl_fm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'copy_repl_dbcsr_to_repl_fm'
 
       INTEGER                                            :: col, handle, i, j, nblkcols_total, &
                                                             nblkrows_total, nc, nr, row

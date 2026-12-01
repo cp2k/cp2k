@@ -47,7 +47,7 @@ MODULE et_coupling
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'et_coupling'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'et_coupling'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
 ! *** Public subroutines ***
@@ -63,7 +63,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'calc_et_coupling'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'calc_et_coupling'
 
       INTEGER                                            :: handle, i, iw, j, k, nao, ncol_local, &
                                                             nmo, nrow_local

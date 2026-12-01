@@ -36,7 +36,7 @@ MODULE xtb_types
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_types'
 
 ! **************************************************************************************************
    TYPE xtb_atom_type

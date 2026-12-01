@@ -42,12 +42,12 @@ MODULE qs_tensors_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tensors_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tensors_types'
 
    PUBLIC :: distribution_3d_type, neighbor_list_3c_type, neighbor_list_3c_iterator_type, &
              distribution_2d_create, distribution_3d_create, distribution_3d_destroy, &
-             split_block_sizes, create_3c_tensor, create_2c_tensor, contiguous_tensor_dist, pgf_block_sizes, &
-             create_tensor_batches
+             split_block_sizes, create_3c_tensor, create_2c_tensor, contiguous_tensor_dist, &
+             pgf_block_sizes, create_tensor_batches
 
    INTEGER, PARAMETER, PUBLIC :: symmetric_none = 0, symmetric_ij = 1, symmetric_jk = 2, symmetrik_ik = 3, symmetric_ijk = 4
 
@@ -97,7 +97,7 @@ CONTAINS
       TYPE(mp_cart_type), INTENT(IN)                     :: mp_comm_3d
       LOGICAL, INTENT(IN), OPTIONAL                      :: own_comm
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'distribution_3d_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribution_3d_create'
 
       INTEGER                                            :: handle
       INTEGER, DIMENSION(2)                              :: mp_coor_1, mp_coor_2
@@ -136,7 +136,7 @@ CONTAINS
    SUBROUTINE distribution_3d_destroy(dist)
       TYPE(distribution_3d_type)                         :: dist
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'distribution_3d_destroy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribution_3d_destroy'
 
       INTEGER                                            :: handle
 
@@ -171,7 +171,7 @@ CONTAINS
       TYPE(mp_cart_type), INTENT(IN), OPTIONAL           :: mp_comm_2d
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: blacs_env_ext
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'distribution_2d_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'distribution_2d_create'
 
       INTEGER                                            :: handle, iatom, ikind, n, natom
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nparticle_local_col, nparticle_local_row
@@ -338,9 +338,9 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: dist_1, dist_2, dist_3
       TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
       INTEGER, DIMENSION(:), INTENT(IN)                  :: sizes_1, sizes_2, sizes_3, map1, map2
-      CHARACTER(len=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_3c_tensor'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_3c_tensor'
 
       INTEGER                                            :: handle, size_1, size_2, size_3
       INTEGER, DIMENSION(3)                              :: pcoord, pdims
@@ -386,9 +386,9 @@ CONTAINS
       TYPE(dbt_pgrid_type), INTENT(IN)                   :: pgrid
       INTEGER, DIMENSION(:), INTENT(IN)                  :: sizes_1, sizes_2
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: order
-      CHARACTER(len=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_2c_tensor'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_2c_tensor'
 
       INTEGER                                            :: handle, size_1, size_2
       INTEGER, DIMENSION(2)                              :: order_in, pcoord, pdims

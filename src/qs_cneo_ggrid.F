@@ -65,7 +65,7 @@ MODULE qs_cneo_ggrid
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_ggrid'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_ggrid'
 
    PUBLIC :: put_rhoz_cneo_s_on_grid, rhoz_cneo_s_grid_create, integrate_vhgg_rspace
 
@@ -305,7 +305,7 @@ CONTAINS
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(rho0_mpole_type), POINTER                     :: rho0_mpole
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rhoz_cneo_s_grid_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rhoz_cneo_s_grid_create'
 
       INTEGER                                            :: handle
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool

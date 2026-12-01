@@ -60,7 +60,7 @@ MODULE mc_ge_moves
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_ge_moves'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_ge_moves'
 
    PUBLIC :: mc_ge_volume_move, mc_ge_swap_move, &
              mc_quickstep_move
@@ -121,14 +121,14 @@ CONTAINS
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
       REAL(KIND=dp), INTENT(IN)                          :: unit_conv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mc_Quickstep_move'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mc_Quickstep_move'
       REAL(KIND=dp), PARAMETER                           :: eps_energies = -1.0E-08_dp
 
       INTEGER                                            :: end_mol, handle, ibox, iparticle, &
                                                             iprint, itype, jbox, nmol_types, &
                                                             source, start_mol
-      INTEGER, DIMENSION(:, :), POINTER                  :: nchains
       INTEGER, DIMENSION(:), POINTER                     :: mol_type, nunits, nunits_tot
+      INTEGER, DIMENSION(:, :), POINTER                  :: nchains
       INTEGER, DIMENSION(1:nboxes)                       :: diff
       LOGICAL                                            :: ionode, lbias, loverlap
       REAL(KIND=dp)                                      :: BETA, energies, rand, w
@@ -442,7 +442,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(1:2), INTENT(INOUT)       :: bias_energy_old, last_bias_energy
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mc_ge_swap_move'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mc_ge_swap_move'
 
       CHARACTER(default_string_length), ALLOCATABLE, &
          DIMENSION(:)                                    :: atom_names_insert, atom_names_remove
@@ -1144,7 +1144,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: r_old
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mc_ge_volume_move'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mc_ge_volume_move'
 
       CHARACTER(LEN=40), DIMENSION(1:2)                  :: dat_file
       INTEGER :: cl, end_atom, end_mol, handle, iatom, ibox, imolecule, iside, j, jatom, jbox, &

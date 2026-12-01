@@ -28,7 +28,7 @@ MODULE ri_rs_kp_compute_d_lP
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP'
 
    PUBLIC :: compute_d_lP_R
 

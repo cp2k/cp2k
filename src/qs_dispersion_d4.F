@@ -68,7 +68,7 @@ MODULE qs_dispersion_d4
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_d4'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_d4'
 
    PUBLIC :: calculate_dispersion_d4_pairpot
 
@@ -97,6 +97,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_dispersion_d4_pairpot'
 
+      CLASS(damping_param), ALLOCATABLE                  :: param
       INTEGER                                            :: atoma, cnfun, enshift, handle, i, iatom, &
                                                             ifull, ikind, mref, natom, natom_full, &
                                                             ncoup, nghost
@@ -118,21 +119,18 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3, 4)                  :: sdeb
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(d4_model)                                     :: disp
       TYPE(dcnum_type), ALLOCATABLE, DIMENSION(:)        :: dcnum
       TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(error_type), ALLOCATABLE                      :: error
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-      TYPE(virial_type), POINTER                         :: virial
-
-      CLASS(damping_param), ALLOCATABLE                  :: param
-      TYPE(d4_model)                                     :: disp
-      TYPE(structure_type)                               :: mol
       TYPE(realspace_cutoff)                             :: cutoff
+      TYPE(structure_type)                               :: mol
+      TYPE(virial_type), POINTER                         :: virial
       TYPE(work_partition)                               :: partition
-
-      TYPE(error_type), ALLOCATABLE                      :: error
 
       CALL timeset(routineN, handle)
 
@@ -612,16 +610,16 @@ CONTAINS
       TYPE(structure_type)                               :: mol
       TYPE(realspace_cutoff)                             :: cutoff
       TYPE(work_partition), INTENT(IN)                   :: partition
-      TYPE(error_type), ALLOCATABLE                      :: error
       LOGICAL, INTENT(IN)                                :: grad, doabc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: enerd2, enerd3, cnd, qd, dEdcn, dEdq
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: gradient
       REAL(KIND=dp), DIMENSION(3, 3, 4)                  :: stress
 
-      INTEGER                                            :: mref, natom, i, ncoup
+      INTEGER                                            :: i, mref, natom, ncoup
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: q, qq
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: lattr, c6, dc6dcn, dc6dq
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: cndr, cndL, qdr, qdL, gwdcn, gwdq, gwvec
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: c6, dc6dcn, dc6dq, lattr
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: cndL, cndr, gwdcn, gwdq, gwvec, qdL, qdr
+      TYPE(error_type), ALLOCATABLE                      :: error
 
       mref = MAXVAL(disp%ref)
       natom = mol%nat
@@ -806,13 +804,13 @@ CONTAINS
 
       INTEGER                                            :: ia, iatom, ik, ikind, ja, jatom, jk, &
                                                             jkind, mepos, num_pe
-      REAL(KINd=dp)                                      :: a1, a2, c6ij, cutoff2, d6, d8, dE, dr2, &
+      REAL(KIND=dp)                                      :: a1, a2, c6ij, cutoff2, d6, d8, dE, dr2, &
                                                             dswdr, edisp, edisp0, fac, gdisp, &
                                                             gdisp0, r, r0ij, rrij, s6, s8, sw, t6, &
                                                             t8
-      REAL(KINd=dp), DIMENSION(2)                        :: dcdcn, dcdq
-      REAL(KINd=dp), DIMENSION(3)                        :: dG, rij
-      REAL(KINd=dp), DIMENSION(3, 3)                     :: dS
+      REAL(KIND=dp), DIMENSION(2)                        :: dcdcn, dcdq
+      REAL(KIND=dp), DIMENSION(3)                        :: dG, rij
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: dS
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
@@ -931,16 +929,16 @@ CONTAINS
                                                             natom, num_pe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
       INTEGER, DIMENSION(3)                              :: cell_b
-      REAL(KINd=dp)                                      :: a1, a2, alp, ang, c6ij, c6ik, c6jk, c9, &
+      REAL(KIND=dp)                                      :: a1, a2, alp, ang, c6ij, c6ik, c6jk, c9, &
                                                             cutoff2, dang, dE, dfdmp, fac, fdmp, &
                                                             r0, r0ij, r0ik, r0jk, r1, r2, r2ij, &
                                                             r2ik, r2jk, r3, r5, rr, s6, s8, s9
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: rcpbc
-      REAL(KINd=dp), DIMENSION(2)                        :: dc6dcnij, dc6dcnik, dc6dcnjk, dc6dqij, &
+      REAL(KIND=dp), DIMENSION(2)                        :: dc6dcnij, dc6dcnik, dc6dcnjk, dc6dqij, &
                                                             dc6dqik, dc6dqjk
-      REAL(KINd=dp), DIMENSION(3)                        :: dGij, dGik, dGjk, ra, rb, rb0, rij, vij, &
+      REAL(KIND=dp), DIMENSION(3)                        :: dGij, dGik, dGjk, ra, rb, rb0, rij, vij, &
                                                             vik, vjk
-      REAL(KINd=dp), DIMENSION(3, 3)                     :: dS
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: dS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(neighbor_list_iterator_p_type), &
@@ -1146,7 +1144,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: gradient
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: stress
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'dEdcn_force'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dEdcn_force'
 
       INTEGER                                            :: handle, i, ia, iatom, ikind, katom, &
                                                             natom, nkind

@@ -54,7 +54,7 @@ MODULE kg_vertex_coloring_methods
       TYPE(vertex), POINTER :: vertex => NULL()
    END TYPE vertex_p_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kg_vertex_coloring_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kg_vertex_coloring_methods'
 
    PUBLIC :: kg_vertex_coloring
 
@@ -71,7 +71,7 @@ CONTAINS
          DIMENSION(:, :), INTENT(IN)                     :: pairs
       TYPE(vertex_p_type), DIMENSION(:), POINTER         :: graph
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'kg_create_graph'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kg_create_graph'
 
       INTEGER                                            :: handle, i, imol, ineighbor, jmol, kmol, &
                                                             maxdegree, nneighbors, nnodes
@@ -166,10 +166,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE color_graph_greedy(graph, maxdegree, ncolors)
       TYPE(vertex_p_type), DIMENSION(:), POINTER         :: graph
-      INTEGER, INTENT(in)                                :: maxdegree
-      INTEGER, INTENT(out)                               :: ncolors
+      INTEGER, INTENT(IN)                                :: maxdegree
+      INTEGER, INTENT(OUT)                               :: ncolors
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'color_graph_greedy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'color_graph_greedy'
 
       INTEGER                                            :: color, handle, i, j, newcolor, &
                                                             nneighbors, nnodes
@@ -220,7 +220,7 @@ CONTAINS
       TYPE(vertex_p_type), DIMENSION(:), POINTER         :: graph
       INTEGER, INTENT(IN)                                :: ncolors, unit_nr
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'print_subsets'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'print_subsets'
 
       INTEGER                                            :: counter, handle, i, j, nnodes
 
@@ -285,7 +285,7 @@ CONTAINS
          POINTER                                         :: graph
 
       INTEGER                                            :: i, nnodes
-      INTEGER(kind=valt), ALLOCATABLE, DIMENSION(:)      :: values
+      INTEGER(KIND=valt), ALLOCATABLE, DIMENSION(:)      :: values
 
       nnodes = SIZE(graph)
 
@@ -342,7 +342,7 @@ CONTAINS
       TYPE(vertex_p_type), DIMENSION(:), POINTER         :: graph
       INTEGER(KIND=int_4), INTENT(OUT)                   :: ncolors
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'kg_dsatur'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'kg_dsatur'
 
       INTEGER                                            :: color_limit, handle, i, j, key, &
                                                             maxdegree, nneighbors, nnodes
@@ -566,11 +566,11 @@ CONTAINS
 !> \param valid ...
 ! **************************************************************************************************
    SUBROUTINE check_coloring(graph, valid)
-      TYPE(vertex_p_type), DIMENSION(:), INTENT(in), &
+      TYPE(vertex_p_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: graph
-      LOGICAL, INTENT(out)                               :: valid
+      LOGICAL, INTENT(OUT)                               :: valid
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'check_coloring'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_coloring'
 
       INTEGER                                            :: handle, i, j, nneighbors, nnodes
       TYPE(vertex), POINTER                              :: neighbor, node
@@ -630,7 +630,7 @@ CONTAINS
          DIMENSION(:, :), INTENT(IN)                     :: pairs
       INTEGER(KIND=int_4), INTENT(OUT)                   :: ncolors
       INTEGER(KIND=int_4), ALLOCATABLE, DIMENSION(:), &
-         INTENT(out)                                     :: color_of_node
+         INTENT(OUT)                                     :: color_of_node
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'kg_vertex_coloring'
 

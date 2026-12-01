@@ -44,7 +44,7 @@ MODULE qmmmx_force
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmmx_force'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmmx_force'
 
    PUBLIC :: qmmmx_calc_energy_force
 

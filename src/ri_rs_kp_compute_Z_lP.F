@@ -37,7 +37,7 @@ MODULE ri_rs_kp_compute_Z_lP
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_Z_lP'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_Z_lP'
 
    ! Complex numbers in the 64 MiB batches of q points.
    INTEGER(KIND=int_8), PARAMETER :: q_batch_elements = 64_int_8*1024_int_8**2/16_int_8

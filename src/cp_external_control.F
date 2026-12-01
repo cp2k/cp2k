@@ -30,7 +30,7 @@ MODULE cp_external_control
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_external_control'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_external_control'
 
    PUBLIC :: external_control
    PUBLIC :: set_external_comm
@@ -54,7 +54,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE set_external_comm(comm, in_external_master_id, &
                                 in_scf_energy_message_tag, in_exit_tag)
-      CLASS(mp_comm_type), INTENT(IN)                     :: comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: comm
       INTEGER, INTENT(IN)                                :: in_external_master_id
       INTEGER, INTENT(IN), OPTIONAL                      :: in_scf_energy_message_tag, in_exit_tag
 

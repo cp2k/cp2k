@@ -47,7 +47,7 @@ MODULE constraint_clv
              shake_update_colv_int, &
              shake_update_colv_ext, shake_update_colv_targets, shake_update_colv_low, check_colv_int
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'constraint_clv'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constraint_clv'
 
 CONTAINS
 
@@ -121,7 +121,7 @@ CONTAINS
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -153,7 +153,7 @@ CONTAINS
    SUBROUTINE shake_update_colv_int(molecule, dt, motion_section)
 
       TYPE(molecule_type), POINTER                       :: molecule
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       TYPE(section_vals_type), POINTER                   :: motion_section
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
@@ -188,7 +188,7 @@ CONTAINS
       TYPE(molecule_type), POINTER                       :: molecule
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: irattle
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -235,8 +235,8 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
-      REAL(kind=dp), INTENT(in)                          :: dt
-      INTEGER, INTENT(in)                                :: ishake
+      REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: ishake
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
@@ -282,7 +282,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: r_rattle(:, :), dt
-      INTEGER, INTENT(in)                                :: irattle
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), INTENT(IN)                          :: veps(:, :)
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -327,7 +327,7 @@ CONTAINS
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -357,7 +357,7 @@ CONTAINS
    SUBROUTINE shake_update_colv_ext(gci, dt, motion_section)
 
       TYPE(global_constraint_type), POINTER              :: gci
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       TYPE(section_vals_type), POINTER                   :: motion_section
 
       TYPE(colvar_constraint_type), POINTER              :: colv_list(:)
@@ -390,7 +390,7 @@ CONTAINS
       TYPE(global_constraint_type), POINTER              :: gci
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: irattle
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -435,8 +435,8 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
-      REAL(kind=dp), INTENT(in)                          :: dt
-      INTEGER, INTENT(in)                                :: ishake
+      REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: ishake
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
@@ -480,7 +480,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: r_rattle(:, :), dt
-      INTEGER, INTENT(in)                                :: irattle
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), INTENT(IN)                          :: veps(:, :)
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -526,7 +526,7 @@ CONTAINS
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: ishake
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -591,7 +591,7 @@ CONTAINS
 !> \author Teodoro Laino [tlaino] - University of Zurich
 ! **************************************************************************************************
    SUBROUTINE shake_update_colv_targets(dt, motion_section)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       TYPE(section_vals_type), POINTER                   :: motion_section
 
       INTEGER                                            :: irep, n_rep
@@ -715,7 +715,7 @@ CONTAINS
       TYPE(local_colvar_constraint_type), POINTER        :: lcolv(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
-      REAL(kind=dp), INTENT(in)                          :: dt
+      REAL(KIND=dp), INTENT(IN)                          :: dt
       INTEGER, INTENT(IN)                                :: irattle
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -793,8 +793,8 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: pos(:, :), vel(:, :)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: r_shake, v_shake
-      REAL(kind=dp), INTENT(in)                          :: dt
-      INTEGER, INTENT(in)                                :: ishake
+      REAL(KIND=dp), INTENT(IN)                          :: dt
+      INTEGER, INTENT(IN)                                :: ishake
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
       REAL(KIND=dp), INTENT(INOUT)                       :: max_sigma
@@ -882,7 +882,7 @@ CONTAINS
       TYPE(particle_type), POINTER                       :: particle_set(:)
       REAL(KIND=dp), INTENT(INOUT)                       :: vel(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: r_rattle(:, :), dt
-      INTEGER, INTENT(in)                                :: irattle
+      INTEGER, INTENT(IN)                                :: irattle
       REAL(KIND=dp), INTENT(IN)                          :: veps(:, :)
       TYPE(cell_type), POINTER                           :: cell
       REAL(KIND=dp), DIMENSION(:)                        :: imass
@@ -968,7 +968,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: fac
       TYPE(local_colvar_constraint_type), INTENT(IN)     :: lcolv
       REAL(KIND=dp), INTENT(IN)                          :: lambda
-      LOGICAL, INTENT(in), OPTIONAL                      :: roll
+      LOGICAL, INTENT(IN), OPTIONAL                      :: roll
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: rmat
       REAL(KIND=dp), DIMENSION(:)                        :: imass

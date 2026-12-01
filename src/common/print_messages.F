@@ -24,7 +24,7 @@ MODULE print_messages
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'print_messages'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'print_messages'
 
    PUBLIC :: print_message
 

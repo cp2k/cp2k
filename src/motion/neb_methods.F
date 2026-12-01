@@ -90,7 +90,7 @@ MODULE neb_methods
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'neb_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'neb_methods'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    PUBLIC :: neb
 
@@ -112,7 +112,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'neb'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'neb'
 
       INTEGER                                            :: force_kind, handle, ierr, iw, iw2, &
                                                             nr_replica, nrep, nrep_total, &
@@ -296,7 +296,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'neb_md'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'neb_md'
 
       INTEGER                                            :: handle, iatom, ic, is, istep, iw, &
                                                             max_steps, natom, shell_index
@@ -554,7 +554,7 @@ CONTAINS
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'neb_diis'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'neb_diis'
 
       INTEGER                                            :: handle, istep, iw, iw2, max_sd_steps, &
                                                             max_steps, n_diis

@@ -41,7 +41,7 @@ MODULE commutator_rpnl
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'commutator_rpnl'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'commutator_rpnl'
 
    PUBLIC :: build_com_mom_nl, build_com_nl_mag, build_com_vnl_giao
 
@@ -88,7 +88,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), &
          INTENT(INOUT), OPTIONAL                         :: matrix_r_rxvr, matrix_rxvr_r, &
                                                             matrix_r_doublecom
-      INTEGER, INTENT(in), OPTIONAL                      :: pseudoatom
+      INTEGER, INTENT(IN), OPTIONAL                      :: pseudoatom
       REAL(KIND=dp), DIMENSION(3), INTENT(IN), OPTIONAL  :: ref_point
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_com_mom_nl'

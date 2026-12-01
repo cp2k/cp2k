@@ -66,7 +66,7 @@ MODULE preconditioner_apply
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner_apply'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner_apply'
 
    PUBLIC :: apply_preconditioner_cfm_complex, apply_preconditioner_dbcsr_complex, &
              apply_preconditioner_fm, apply_preconditioner_dbcsr, apply_preconditioner_complex_batch
@@ -270,7 +270,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_preconditioner_fm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_preconditioner_fm'
 
       INTEGER                                            :: handle
 
@@ -321,7 +321,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type)                                   :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_preconditioner_dbcsr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_preconditioner_dbcsr'
 
       INTEGER                                            :: handle
 
@@ -374,7 +374,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix_in
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_preconditioner_cfm_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_preconditioner_cfm_complex'
 
       INTEGER                                            :: handle, k, n, npre
       TYPE(cp_cfm_type)                                  :: canonical_in, canonical_out
@@ -472,7 +472,7 @@ CONTAINS
       TYPE(dbcsr_type), TARGET                           :: matrix_in_re, matrix_in_im, &
                                                             matrix_out_re, matrix_out_im
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_preconditioner_dbcsr_complex'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_preconditioner_dbcsr_complex'
 
       INTEGER                                            :: handle, k, n
       LOGICAL                                            :: handled
@@ -542,7 +542,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_full_single'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_full_single'
 
       INTEGER                                            :: handle, k, n
 
@@ -566,7 +566,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type)                                   :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_single'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_single'
 
       INTEGER                                            :: handle
 
@@ -594,7 +594,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_full_direct'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_full_direct'
 
       INTEGER                                            :: handle, k, n
       TYPE(cp_fm_type)                                   :: work
@@ -710,7 +710,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_low_rank_fm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_low_rank_fm'
 
       INTEGER                                            :: handle, i, j, k, n, ncol_local, nocc, &
                                                             nrow_local, rank_used
@@ -1193,7 +1193,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type)                                   :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_low_rank_dbcsr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_low_rank_dbcsr'
 
       INTEGER                                            :: col, col_offset, col_size, handle, i, j, &
                                                             k, n, nocc, rank_used, row, &
@@ -1305,7 +1305,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_full_all'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_full_all'
 
       INTEGER                                            :: handle, i, j, k, n, ncol_local, &
                                                             nrow_local
@@ -1357,7 +1357,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type)                                   :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'apply_all'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'apply_all'
 
       INTEGER                                            :: col, col_offset, col_size, handle, i, j, &
                                                             row, row_offset, row_size
@@ -1407,7 +1407,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(cp_fm_type), INTENT(IN)                       :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_full_all_covariant'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_full_all_covariant'
 
       INTEGER                                            :: handle, k, n
       TYPE(cp_fm_type)                                   :: canonical_in, canonical_out
@@ -1444,7 +1444,7 @@ CONTAINS
       TYPE(preconditioner_type)                          :: preconditioner_env
       TYPE(dbcsr_type)                                   :: matrix_in, matrix_out
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'apply_all_covariant'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_all_covariant'
 
       INTEGER                                            :: handle, k, n
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct

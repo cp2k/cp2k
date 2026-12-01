@@ -87,7 +87,7 @@ MODULE force_fields_all
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'force_fields_all'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'force_fields_all'
 
    PRIVATE
    LOGICAL, PARAMETER                   :: debug_this_module = .FALSE.
@@ -133,7 +133,7 @@ CONTAINS
       TYPE(force_field_type), INTENT(INOUT)              :: ff_type
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_unique_bond'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_unique_bond'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a2, name_atm_b, &
                                                             name_atm_b2
@@ -236,7 +236,7 @@ CONTAINS
       TYPE(force_field_type), INTENT(INOUT)              :: ff_type
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_unique_bend'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_unique_bend'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a2, name_atm_b, &
                                                             name_atm_b2, name_atm_c, name_atm_c2
@@ -348,7 +348,7 @@ CONTAINS
       TYPE(molecule_type), DIMENSION(:), POINTER         :: molecule_set
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_unique_ub'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_unique_ub'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a2, name_atm_b, &
                                                             name_atm_b2, name_atm_c, name_atm_c2
@@ -453,7 +453,7 @@ CONTAINS
       TYPE(force_field_type), INTENT(INOUT)              :: ff_type
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_unique_tors'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_unique_tors'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a2, name_atm_b, &
                                                             name_atm_b2, name_atm_c, name_atm_c2, &
@@ -584,7 +584,7 @@ CONTAINS
       TYPE(force_field_type), INTENT(INOUT)              :: ff_type
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_unique_impr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_unique_impr'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a2, name_atm_b, &
                                                             name_atm_b2, name_atm_c, name_atm_c2, &
@@ -713,7 +713,7 @@ CONTAINS
       TYPE(force_field_type), INTENT(INOUT)              :: ff_type
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_unique_opbend'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_unique_opbend'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a2, name_atm_b, &
                                                             name_atm_b2, name_atm_c, name_atm_c2, &
@@ -850,7 +850,7 @@ CONTAINS
       TYPE(amber_info_type), POINTER                     :: amb_info
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_bond'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_bond'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b
       INTEGER                                            :: atm_a, atm_b, first, handle2, i, itype, &
@@ -1009,7 +1009,7 @@ CONTAINS
       TYPE(amber_info_type), POINTER                     :: amb_info
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_bend'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_bend'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b, name_atm_c
       INTEGER                                            :: atm_a, atm_b, atm_c, first, handle2, i, &
@@ -1188,7 +1188,7 @@ CONTAINS
       TYPE(input_info_type), POINTER                     :: inp_info
       INTEGER                                            :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_ub'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_ub'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b, name_atm_c
       INTEGER                                            :: atm_a, atm_b, atm_c, first, handle2, i, &
@@ -1344,7 +1344,7 @@ CONTAINS
       TYPE(amber_info_type), POINTER                     :: amb_info
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_tors'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_tors'
 
       CHARACTER(LEN=default_string_length)               :: ldum, molecule_name, name_atm_a, &
                                                             name_atm_b, name_atm_c, name_atm_d
@@ -1629,7 +1629,7 @@ CONTAINS
       TYPE(gromos_info_type), POINTER                    :: gro_info
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_impr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_impr'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b, name_atm_c, &
                                                             name_atm_d
@@ -1841,7 +1841,7 @@ CONTAINS
       TYPE(input_info_type), POINTER                     :: inp_info
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_opbend'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_opbend'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_b, name_atm_c, &
                                                             name_atm_d
@@ -1980,7 +1980,7 @@ CONTAINS
       TYPE(input_info_type), POINTER                     :: inp_info
       INTEGER, INTENT(IN)                                :: iw4
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_charges'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_charges'
 
       CHARACTER(LEN=default_string_length)               :: atmname
       INTEGER                                            :: handle, iatom, ilink, j, nval
@@ -2114,7 +2114,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: my_qmmm
       TYPE(input_info_type), POINTER                     :: inp_info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_charge'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_charge'
 
       CHARACTER(LEN=default_string_length)               :: atmname
       INTEGER                                            :: handle, i, ilink, j
@@ -2274,7 +2274,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_radius'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_radius'
 
       CHARACTER(LEN=default_string_length)               :: inp_kind_name, kind_name
       INTEGER                                            :: handle, i, i_rep, n_rep
@@ -2337,7 +2337,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw
       TYPE(input_info_type), POINTER                     :: inp_info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_pol'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_pol'
 
       CHARACTER(LEN=default_string_length)               :: kind_name
       INTEGER                                            :: handle, i, j
@@ -2414,9 +2414,9 @@ CONTAINS
       INTEGER                                            :: iw
       TYPE(input_info_type), POINTER                     :: inp_info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_damp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_damp'
 
-      CHARACTER(len=default_string_length)               :: atm_name1, atm_name2, my_atm_name1, &
+      CHARACTER(LEN=default_string_length)               :: atm_name1, atm_name2, my_atm_name1, &
                                                             my_atm_name2
       INTEGER                                            :: handle2, i, j, k, nkinds
       LOGICAL                                            :: found
@@ -2525,7 +2525,7 @@ CONTAINS
       INTEGER                                            :: iw
       TYPE(input_info_type), POINTER                     :: inp_info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_shell'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_shell'
 
       CHARACTER(LEN=default_string_length)               :: atmname
       INTEGER                                            :: counter, first, first_shell, handle2, i, &
@@ -2750,7 +2750,7 @@ CONTAINS
       TYPE(pair_potential_pp_type), POINTER              :: potparm_nonbond14
       TYPE(ewald_environment_type), POINTER              :: ewald_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_nonbond14'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_nonbond14'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a_local, &
                                                             name_atm_b, name_atm_b_local
@@ -3063,7 +3063,7 @@ CONTAINS
       TYPE(pair_potential_pp_type), POINTER              :: potparm_nonbond
       TYPE(ewald_environment_type), POINTER              :: ewald_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_nonbond'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_nonbond'
 
       CHARACTER(LEN=default_string_length)               :: name_atm_a, name_atm_a_local, &
                                                             name_atm_b, name_atm_b_local
@@ -3443,7 +3443,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: do_zbl
       CHARACTER(LEN=*), INTENT(IN)                       :: nonbonded_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_splines'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_splines'
 
       INTEGER                                            :: handle2, ikind, jkind, n
       TYPE(spline_data_p_type), DIMENSION(:), POINTER    :: spl_p
@@ -3510,7 +3510,7 @@ CONTAINS
       TYPE(ewald_environment_type), POINTER              :: ewald_env
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'force_field_pack_eicut'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'force_field_pack_eicut'
 
       INTEGER                                            :: ewald_type, handle, i1, i2, nkinds
       REAL(KIND=dp)                                      :: alpha, beta, mm_radius1, mm_radius2, &

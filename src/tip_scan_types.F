@@ -18,7 +18,7 @@ MODULE tip_scan_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tip_scan_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tip_scan_types'
 
    PUBLIC :: scanning_type, release_scanning_type, read_scanning_section
 

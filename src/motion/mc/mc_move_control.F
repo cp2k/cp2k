@@ -30,7 +30,7 @@ MODULE mc_move_control
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_move_control'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_move_control'
 
    PUBLIC :: init_mc_moves, &
              mc_move_update, move_q_reinit, q_move_accept, mc_moves_release, &
@@ -50,7 +50,7 @@ CONTAINS
 
       TYPE(mc_moves_type), POINTER                       :: moves
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'init_mc_moves'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_mc_moves'
 
       INTEGER                                            :: handle
 
@@ -97,7 +97,7 @@ CONTAINS
 
       TYPE(mc_moves_type), POINTER                       :: moves
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mc_moves_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mc_moves_release'
 
       INTEGER                                            :: handle
 
@@ -151,7 +151,7 @@ CONTAINS
       TYPE(mc_moves_type), POINTER                       :: moves
       LOGICAL, INTENT(IN)                                :: lbias
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'move_q_reinit'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'move_q_reinit'
 
       INTEGER                                            :: handle
 
@@ -201,7 +201,7 @@ CONTAINS
       TYPE(mc_moves_type), POINTER                       :: moves
       LOGICAL, INTENT(IN)                                :: lbias
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'q_move_accept'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'q_move_accept'
 
       INTEGER                                            :: handle
 
@@ -274,7 +274,7 @@ CONTAINS
       TYPE(mc_moves_type), POINTER                       :: moves
       INTEGER, INTENT(IN)                                :: nnstep, unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'write_move_stats'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_move_stats'
 
       INTEGER                                            :: handle
 
@@ -365,7 +365,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nnstep
       LOGICAL, INTENT(IN)                                :: ionode
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mc_move_update'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mc_move_update'
 
       INTEGER                                            :: handle, nmol_types, rm
       REAL(dp), DIMENSION(:), POINTER                    :: rmangle, rmbond, rmdihedral, rmrot, &

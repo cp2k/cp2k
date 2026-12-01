@@ -96,7 +96,7 @@ MODULE xtb_matrices
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_matrices'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_matrices'
 
    PUBLIC :: build_xtb_matrices
 

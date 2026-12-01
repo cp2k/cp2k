@@ -213,15 +213,20 @@ CONTAINS
       USE kubo_hall, ONLY: hall_response
 
       IMPLICIT NONE
-      COMPLEX(dp), PARAMETER :: iu = (0.0_dp, 1.0_dp)
+      COMPLEX(dp), PARAMETER                             :: iu = (0.0_dp, 1.0_dp)
       REAL(dp), PARAMETER :: pi = 3.1415926535897932384626433832795_dp
-      REAL(dp) :: energies(4), hall(3, 3), check(3, 3), reference(3, 3), rotation(3, 3)
-      REAL(dp) :: analytic, error, gauge_error, mass, kx, ky, radius, omega, integrated, curvature, gamma
-      REAL(dp) :: e2(2), masses(3), expected(3), unit(3)
-      COMPLEX(dp) :: current(4, 4, 3), changed(4, 4, 3), u(4, 4)
-      COMPLEX(dp) :: h2(2, 2), s2(2, 2), dh2(2, 2, 3), ds2(2, 2, 3), d2(2, 2, 3), j2(2, 2, 3)
-      INTEGER :: a, b, i, j, imass, ix, iy, status
-      INTEGER, PARAMETER :: mesh = 48
+      REAL(dp)                                           :: energies(4), hall(3, 3), check(3, 3), &
+                                                            reference(3, 3), rotation(3, 3)
+      REAL(dp)                                           :: analytic, error, gauge_error, mass, &
+                                                            kx, ky, radius, omega, integrated, &
+                                                            curvature, gamma
+      REAL(dp)                                           :: e2(2), masses(3), expected(3), unit(3)
+      COMPLEX(dp)                                        :: current(4, 4, 3), changed(4, 4, 3), &
+                                                            u(4, 4)
+      COMPLEX(dp)                                        :: h2(2, 2), s2(2, 2), dh2(2, 2, 3), &
+                                                            ds2(2, 2, 3), d2(2, 2, 3), j2(2, 2, 3)
+      INTEGER                                            :: a, b, i, j, imass, ix, iy, status
+      INTEGER, PARAMETER                                 :: mesh = 48
 
       ! A two-level response fixes the sign, occupation factor and relaxation denominator.
       j2 = 0.0_dp
@@ -370,16 +375,17 @@ CONTAINS
 !> \param hall Hall response in the transformed AO frame
 ! **************************************************************************************************
       SUBROUTINE ao_gauge_reference(kx, ky, h, dh, gamma, hall)
-      REAL(dp), INTENT(IN)                               :: kx, ky
-      COMPLEX(dp), INTENT(IN)                            :: h(2, 2), dh(2, 2, 3)
-      REAL(dp), INTENT(IN)                               :: gamma
-      REAL(dp), INTENT(OUT)                              :: hall(3, 3)
+         REAL(dp), INTENT(IN)                               :: kx, ky
+         COMPLEX(dp), INTENT(IN)                            :: h(2, 2), dh(2, 2, 3)
+         REAL(dp), INTENT(IN)                               :: gamma
+         REAL(dp), INTENT(OUT)                              :: hall(3, 3)
 
-      COMPLEX(dp)                                        :: basis(2, 2), db(2, 2, 3), dhx(2, 2, 3), &
-                                                            dsx(2, 2, 3), dx(2, 2, 3), hx(2, 2), &
-                                                            jx(2, 2, 3), sx(2, 2)
-      INTEGER                                            :: a, status
-      REAL(dp)                                           :: e(2)
+         COMPLEX(dp)                                        :: basis(2, 2), db(2, 2, 3), &
+                                                               dhx(2, 2, 3), dsx(2, 2, 3), &
+                                                               dx(2, 2, 3), hx(2, 2), jx(2, 2, 3), &
+                                                               sx(2, 2)
+         INTEGER                                            :: a, status
+         REAL(dp)                                           :: e(2)
 
          basis = 0.0_dp
          basis(1, 1) = 1.1_dp + 0.1_dp*COS(kx)
@@ -418,16 +424,17 @@ CONTAINS
 !> \param sigma Complete real DC tensor without physical prefactors
 ! **************************************************************************************************
       SUBROUTINE liouville_reference(e, currents, mu, kt, gamma, sigma)
-      REAL(dp), INTENT(IN)                               :: e(4)
-      COMPLEX(dp), INTENT(IN)                            :: currents(4, 4, 3)
-      REAL(dp), INTENT(IN)                               :: mu, kt, gamma
-      REAL(dp), INTENT(OUT)                              :: sigma(3, 3)
+         REAL(dp), INTENT(IN)                               :: e(4)
+         COMPLEX(dp), INTENT(IN)                            :: currents(4, 4, 3)
+         REAL(dp), INTENT(IN)                               :: mu, kt, gamma
+         REAL(dp), INTENT(OUT)                              :: sigma(3, 3)
 
-      COMPLEX(dp)                                        :: basis(4, 4), drive(4, 4), h(4, 4), &
-                                                            liouvillian(16, 16), response(4, 4), &
-                                                            rhs(16, 3), trace, v(4, 4, 3)
-      INTEGER                                            :: a, b, column, i, info, j, k, l, &
-                                                            pivot(16), row
+         COMPLEX(dp)                                        :: basis(4, 4), drive(4, 4), h(4, 4), &
+                                                               liouvillian(16, 16), &
+                                                               response(4, 4), rhs(16, 3), trace, &
+                                                               v(4, 4, 3)
+         INTEGER                                            :: a, b, column, i, info, j, k, l, &
+                                                               pivot(16), row
 
          DO j = 1, 4
             DO i = 1, 4

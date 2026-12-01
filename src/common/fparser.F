@@ -21,7 +21,7 @@ MODULE fparser
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fparser'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fparser'
 
    !------- -------- --------- --------- --------- --------- --------- --------- -------
    PUBLIC :: initf, & ! Initialize function parser for n functions
@@ -156,7 +156,7 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Initialize function parser for n functions
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: n
+      INTEGER, INTENT(IN)                                :: n
 
 ! Number of functions
 !----- -------- --------- --------- --------- --------- --------- --------- -------
@@ -171,9 +171,9 @@ CONTAINS
 !> \param Var Array with variable names
 ! **************************************************************************************************
    SUBROUTINE parsef(i, FuncStr, Var)
-      INTEGER, INTENT(in)                                :: i
-      CHARACTER(LEN=*), INTENT(in)                       :: FuncStr
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
+      INTEGER, INTENT(IN)                                :: i
+      CHARACTER(LEN=*), INTENT(IN)                       :: FuncStr
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: Var
 
       CHARACTER(LEN=LEN(FuncStr))                        :: Func
 
@@ -206,8 +206,8 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Evaluate bytecode of ith function for the values passed in array Val(:)
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: i
-      REAL(rn), DIMENSION(:), INTENT(in)                 :: Val
+      INTEGER, INTENT(IN)                                :: i
+      REAL(rn), DIMENSION(:), INTENT(IN)                 :: Val
       REAL(rn)                                           :: res
 
       REAL(rn), PARAMETER                                :: zero = 0._rn
@@ -290,11 +290,11 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Check syntax of function string,  returns 0 if syntax is ok
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: Func, FuncStr
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
+      CHARACTER(LEN=*), INTENT(IN)                       :: Func, FuncStr
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: Var
 
-      INTEGER                                            :: ib, in, j, lFunc, ParCnt
       CHARACTER(LEN=1)                                   :: c
+      INTEGER                                            :: ib, in, j, lFunc, ParCnt
       INTEGER(is)                                        :: n
       LOGICAL                                            :: err
       REAL(rn)                                           :: r
@@ -388,11 +388,11 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Check argument count of function substring, returns 0 if count is ok
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: Func, FuncStr
-      INTEGER, INTENT(in)                                :: b, e
-      INTEGER(is), INTENT(in)                            :: FuncId
+      CHARACTER(LEN=*), INTENT(IN)                       :: Func, FuncStr
+      INTEGER, INTENT(IN)                                :: b, e
+      INTEGER(is), INTENT(IN)                            :: FuncId
 
-      CHARACTER(len=40)                                  :: Msg
+      CHARACTER(LEN=40)                                  :: Msg
       INTEGER                                            :: ArgCnt, ArgPos, j, ParCnt
 
 ! Function string without spaces
@@ -454,9 +454,9 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Print error message and terminate program
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: j
-      CHARACTER(LEN=*), INTENT(in)                       :: FuncStr
-      CHARACTER(LEN=*), INTENT(in), OPTIONAL             :: Msg
+      INTEGER, INTENT(IN)                                :: j
+      CHARACTER(LEN=*), INTENT(IN)                       :: FuncStr
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: Msg
 
       CHARACTER(LEN=default_string_length)               :: message
 
@@ -487,7 +487,7 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Return operator index
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=1), INTENT(in)                       :: c
+      CHARACTER(LEN=1), INTENT(IN)                       :: c
       INTEGER(is)                                        :: n
 
       INTEGER(is)                                        :: j
@@ -512,7 +512,7 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Return index of math function beginning at 1st position of string str
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: str
+      CHARACTER(LEN=*), INTENT(IN)                       :: str
       INTEGER(is)                                        :: n
 
       CHARACTER(LEN=LEN(Funcs))                          :: fun
@@ -544,9 +544,9 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Return index of variable at begin of string str (returns 0 if no variable found)
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: str
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
-      INTEGER, INTENT(out), OPTIONAL                     :: ibegin, inext
+      CHARACTER(LEN=*), INTENT(IN)                       :: str
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: Var
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ibegin, inext
       INTEGER(is)                                        :: n
 
       INTEGER                                            :: ib, in, j, lstr
@@ -586,7 +586,7 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Remove Spaces from string, remember positions of characters in old string
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(inout)                    :: str
+      CHARACTER(LEN=*), INTENT(INOUT)                    :: str
 
       INTEGER                                            :: k, lstr
 
@@ -615,9 +615,9 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Replace ALL appearances of character set ca in string str by character set cb
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: ca
-      CHARACTER(LEN=LEN(ca)), INTENT(in)                 :: cb
-      CHARACTER(LEN=*), INTENT(inout)                    :: str
+      CHARACTER(LEN=*), INTENT(IN)                       :: ca
+      CHARACTER(LEN=LEN(ca)), INTENT(IN)                 :: cb
+      CHARACTER(LEN=*), INTENT(INOUT)                    :: str
 
       INTEGER                                            :: j, lca
 
@@ -640,9 +640,9 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Compile i-th function string F into bytecode
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: i
-      CHARACTER(LEN=*), INTENT(in)                       :: F
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
+      INTEGER, INTENT(IN)                                :: i
+      CHARACTER(LEN=*), INTENT(IN)                       :: F
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: Var
 
 ! Function identifier
 ! Function string
@@ -677,8 +677,8 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Add compiled byte to bytecode
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: i
-      INTEGER(is), INTENT(in)                            :: b
+      INTEGER, INTENT(IN)                                :: i
+      INTEGER(is), INTENT(IN)                            :: b
 
 ! Function identifier
 ! Value of byte to be added
@@ -699,9 +699,9 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Return math item index, if item is real number, enter it into Comp-structure
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: i
-      CHARACTER(LEN=*), INTENT(in)                       :: F
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
+      INTEGER, INTENT(IN)                                :: i
+      CHARACTER(LEN=*), INTENT(IN)                       :: F
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: Var
       INTEGER(is)                                        :: n
 
 ! Function identifier
@@ -732,8 +732,8 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Check if function substring F(b:e) is completely enclosed by a pair of parenthesis
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: F
-      INTEGER, INTENT(in)                                :: b, e
+      CHARACTER(LEN=*), INTENT(IN)                       :: F
+      INTEGER, INTENT(IN)                                :: b, e
       LOGICAL                                            :: res
 
       INTEGER                                            :: j, k
@@ -769,10 +769,10 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Compile i-th function string F into bytecode
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: i
-      CHARACTER(LEN=*), INTENT(in)                       :: F
-      INTEGER, INTENT(in)                                :: b, e
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
+      INTEGER, INTENT(IN)                                :: i
+      CHARACTER(LEN=*), INTENT(IN)                       :: F
+      INTEGER, INTENT(IN)                                :: b, e
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: Var
 
       CHARACTER(LEN=*), PARAMETER :: &
          calpha = 'abcdefghijklmnopqrstuvwxyz'//'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -880,10 +880,10 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Compile i-th function arguments substring F(b,e) into bytecode
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: i
-      CHARACTER(LEN=*), INTENT(in)                       :: F
-      INTEGER, INTENT(in)                                :: b, e
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: Var
+      INTEGER, INTENT(IN)                                :: i
+      CHARACTER(LEN=*), INTENT(IN)                       :: F
+      INTEGER, INTENT(IN)                                :: b, e
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: Var
 
       INTEGER                                            :: b2, j, ParCnt
 
@@ -922,8 +922,8 @@ CONTAINS
       ! Special cases already covered elsewhere:              (that is corrected in v1.1)
       ! - operator character F(j:j) is first character of string (j=1)
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      INTEGER, INTENT(in)                                :: j
-      CHARACTER(LEN=*), INTENT(in)                       :: F
+      INTEGER, INTENT(IN)                                :: j
+      CHARACTER(LEN=*), INTENT(IN)                       :: F
       LOGICAL                                            :: res
 
       INTEGER                                            :: k
@@ -975,9 +975,9 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Get real number from string - Format: [blanks][+|-][nnn][.nnn][e|E|d|D[+|-]nnn]
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: str
-      INTEGER, INTENT(out), OPTIONAL                     :: ibegin, inext
-      LOGICAL, INTENT(out), OPTIONAL                     :: error
+      CHARACTER(LEN=*), INTENT(IN)                       :: str
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ibegin, inext
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: error
       REAL(rn)                                           :: res
 
       INTEGER                                            :: ib, in, istat
@@ -1065,8 +1065,8 @@ CONTAINS
       !----- -------- --------- --------- --------- --------- --------- --------- -------
       ! Transform upper case letters in str1 into lower case letters, result is str2
       !----- -------- --------- --------- --------- --------- --------- --------- -------
-      CHARACTER(LEN=*), INTENT(in)                       :: str1
-      CHARACTER(LEN=*), INTENT(out)                      :: str2
+      CHARACTER(LEN=*), INTENT(IN)                       :: str1
+      CHARACTER(LEN=*), INTENT(OUT)                      :: str2
 
       CHARACTER(LEN=*), PARAMETER :: lc = 'abcdefghijklmnopqrstuvwxyz', &
          uc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'

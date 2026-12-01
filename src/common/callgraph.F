@@ -5,8 +5,9 @@
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 MODULE callgraph
-   USE kinds, ONLY: int_4, int_8
-   USE timings_base_type, ONLY: call_stat_type
+   USE kinds,                           ONLY: int_4,&
+                                              int_8
+   USE timings_base_type,               ONLY: call_stat_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -27,10 +28,11 @@ MODULE callgraph
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION callgraph_hash_function(key) RESULT(hash)
-      INTEGER(kind=int_4), DIMENSION(2), INTENT(in)      :: key
+      INTEGER(KIND=int_4), DIMENSION(2), INTENT(IN)      :: key
       INTEGER(KIND=int_8)                                :: hash
 
-      INTEGER(kind=int_8)                                :: k1, k2
+      INTEGER(KIND=int_8)                                :: k1, k2
+
       k1 = key(1) ! cast to int_8
       k2 = key(2)
       hash = IOR(k1, ISHFT(k2, 32))
@@ -42,7 +44,7 @@ MODULE callgraph
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION callgraph_keys_equal(key1, key2) RESULT(res)
-      INTEGER(kind=int_4), DIMENSION(2), INTENT(in)      :: key1, key2
+      INTEGER(KIND=int_4), DIMENSION(2), INTENT(IN)      :: key1, key2
       LOGICAL                                            :: res
 
       res = ALL(key1 == key2)

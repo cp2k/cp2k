@@ -38,8 +38,8 @@ MODULE xc_xbecke88
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_xbecke88'
-   REAL(kind=dp), PARAMETER :: beta = 0.0042_dp
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_xbecke88'
+   REAL(KIND=dp), PARAMETER :: beta = 0.0042_dp
 
    PUBLIC :: xb88_lda_info, xb88_lsd_info, xb88_lda_eval, xb88_lsd_eval
 CONTAINS
@@ -57,8 +57,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xb88_lda_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "A. Becke, Phys. Rev. A 38, 3098 (1988) {LDA version}"
@@ -88,8 +88,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xb88_lsd_info(reference, shortform, needs, max_deriv)
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
       IF (PRESENT(reference)) THEN
          reference = "A. Becke, Phys. Rev. A 38, 3098 (1988) {LSD version}"
@@ -121,15 +121,15 @@ CONTAINS
    SUBROUTINE xb88_lda_eval(rho_set, deriv_set, grad_deriv, xb88_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: xb88_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xb88_lda_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xb88_lda_eval'
 
       INTEGER                                            :: handle, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho, sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_ndrho, &
+      REAL(KIND=dp)                                      :: epsilon_rho, sx
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), POINTER :: dummy, e_0, e_ndrho, &
          e_ndrho_ndrho, e_ndrho_ndrho_ndrho, e_ndrho_ndrho_rho, e_ndrho_rho, e_ndrho_rho_rho, &
          e_rho, e_rho_rho, e_rho_rho_rho, norm_drho, rho, rho_1_3
       TYPE(xc_derivative_type), POINTER                  :: deriv
@@ -246,15 +246,15 @@ CONTAINS
                             e_0, e_rho, e_ndrho, e_rho_rho, e_ndrho_rho, &
                             e_ndrho_ndrho, e_rho_rho_rho, e_ndrho_rho_rho, e_ndrho_ndrho_rho, &
                             e_ndrho_ndrho_ndrho, grad_deriv, npoints, epsilon_rho, sx)
-      INTEGER, INTENT(in)                                :: npoints, grad_deriv
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(inout) :: e_ndrho_ndrho_ndrho, &
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(INOUT) :: e_ndrho_ndrho_ndrho, &
          e_ndrho_ndrho_rho, e_ndrho_rho_rho, e_rho_rho_rho, e_ndrho_ndrho, e_ndrho_rho, e_rho_rho, &
          e_ndrho, e_rho, e_0
-      REAL(kind=dp), DIMENSION(1:npoints), INTENT(in)    :: norm_drho, rho_1_3, rho
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx
+      REAL(KIND=dp), DIMENSION(1:npoints), INTENT(IN)    :: norm_drho, rho_1_3, rho
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx
 
       INTEGER                                            :: ii
-      REAL(kind=dp) :: c, epsilon_rho43, my_rho, my_rho_1_3, t1, t10, t100, t104, t11, t12, t126, &
+      REAL(KIND=dp) :: c, epsilon_rho43, my_rho, my_rho_1_3, t1, t10, t100, t104, t11, t12, t126, &
          t13, t159, t164, t17, t170, t176, t18, t189, t2, t21, t23, t29, t3, t31, t33, t37, t39, &
          t40, t43, t44, t49, t5, t51, t54, t6, t64, t67, t7, t72, t74, t75, t79, t83, t86, t90, &
          t91, t98, t99, x
@@ -526,15 +526,15 @@ CONTAINS
    SUBROUTINE xb88_lsd_eval(rho_set, deriv_set, grad_deriv, xb88_params)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: grad_deriv
+      INTEGER, INTENT(IN)                                :: grad_deriv
       TYPE(section_vals_type), POINTER                   :: xb88_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'xb88_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'xb88_lsd_eval'
 
       INTEGER                                            :: handle, i, ispin, npoints
       INTEGER, DIMENSION(2, 3)                           :: bo
-      REAL(kind=dp)                                      :: epsilon_rho, sx
-      REAL(kind=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+      REAL(KIND=dp)                                      :: epsilon_rho, sx
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
          POINTER                                         :: dummy, e_0
       TYPE(cp_3d_r_cp_type), DIMENSION(2) :: e_ndrho, e_ndrho_ndrho, e_ndrho_ndrho_ndrho, &
          e_ndrho_ndrho_rho, e_ndrho_rho, e_ndrho_rho_rho, e_rho, e_rho_rho, e_rho_rho_rho, &
@@ -705,15 +705,15 @@ CONTAINS
                             e_ndrho_ndrho_spin, e_rho_rho_rho_spin, e_ndrho_rho_rho_spin, &
                             e_ndrho_ndrho_rho_spin, &
                             e_ndrho_ndrho_ndrho_spin, grad_deriv, npoints, epsilon_rho, sx)
-      REAL(kind=dp), DIMENSION(*), INTENT(in)            :: rho_spin, rho_1_3_spin, norm_drho_spin
-      REAL(kind=dp), DIMENSION(*), INTENT(inout) :: e_0, e_rho_spin, e_ndrho_spin, e_rho_rho_spin, &
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho_spin, rho_1_3_spin, norm_drho_spin
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT) :: e_0, e_rho_spin, e_ndrho_spin, e_rho_rho_spin, &
          e_ndrho_rho_spin, e_ndrho_ndrho_spin, e_rho_rho_rho_spin, e_ndrho_rho_rho_spin, &
          e_ndrho_ndrho_rho_spin, e_ndrho_ndrho_ndrho_spin
-      INTEGER, INTENT(in)                                :: grad_deriv, npoints
-      REAL(kind=dp), INTENT(in)                          :: epsilon_rho, sx
+      INTEGER, INTENT(IN)                                :: grad_deriv, npoints
+      REAL(KIND=dp), INTENT(IN)                          :: epsilon_rho, sx
 
       INTEGER                                            :: ii
-      REAL(kind=dp) :: c, epsilon_rho43, my_epsilon_rho, my_rho, t1, t103, t11, t12, t127, t133, &
+      REAL(KIND=dp) :: c, epsilon_rho43, my_epsilon_rho, my_rho, t1, t103, t11, t12, t127, t133, &
          t138, t14, t151, t17, t18, t2, t20, t22, t23, t27, t28, t3, t30, t35, t36, t4, t42, t43, &
          t44, t5, t51, t53, t57, t58, t59, t6, t63, t64, t66, t67, t7, t75, t76, t79, t8, t87, x
 

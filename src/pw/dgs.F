@@ -43,7 +43,7 @@ MODULE dgs
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dgs'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dgs'
 
    PUBLIC :: dg_get_patch
    PUBLIC :: dg_pme_grid_setup, &
@@ -100,10 +100,9 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: npts_s
       REAL(KIND=dp), INTENT(IN)                          :: cutoff_radius
       TYPE(pw_grid_type), POINTER                        :: grid_s, grid_b
-
-      CLASS(mp_comm_type), INTENT(IN) :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       TYPE(pw_grid_type), INTENT(IN), OPTIONAL           :: grid_ref
-      INTEGER, DIMENSION(2), INTENT(in), OPTIONAL        :: rs_dims
+      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: rs_dims
       INTEGER, INTENT(IN), OPTIONAL                      :: iounit
       LOGICAL, INTENT(IN), OPTIONAL                      :: fft_usage
 

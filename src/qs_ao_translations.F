@@ -37,7 +37,7 @@ MODULE qs_ao_translations
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ao_translations'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ao_translations'
    PUBLIC :: ao_translation_matrices
 CONTAINS
 ! **************************************************************************************************

@@ -56,7 +56,7 @@ MODULE integrator_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'integrator_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'integrator_utils'
 
 ! **************************************************************************************************
    TYPE old_variables_type
@@ -527,8 +527,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: gamma1
       TYPE(npt_info_type), INTENT(IN)                    :: npt
       REAL(KIND=dp), INTENT(IN)                          :: dt
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
 
       INTEGER                                            :: first_atom, ikind, imol, imol_local, &
                                                             ipart, last_atom, nmol_local
@@ -608,8 +607,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: gamma1
       TYPE(npt_info_type), INTENT(IN)                    :: npt
       REAL(KIND=dp), INTENT(IN)                          :: dt
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
 
       INTEGER                                            :: first_atom, ikind, imol, imol_local, &
                                                             ipart, last_atom, nmol_local
@@ -805,8 +803,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: kin
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: pv_kin
       TYPE(virial_type), INTENT(INOUT)                   :: virial
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: int_group
+      CLASS(mp_comm_type), INTENT(IN)                    :: int_group
 
       INTEGER                                            :: i, iparticle, iparticle_kind, &
                                                             iparticle_local, j, nparticle_local
@@ -880,8 +877,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: kin
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: pv_kin
       TYPE(virial_type), INTENT(INOUT)                   :: virial
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: int_group
+      CLASS(mp_comm_type), INTENT(IN)                    :: int_group
 
       INTEGER                                            :: i, iparticle, iparticle_kind, &
                                                             iparticle_local, j, nparticle_local

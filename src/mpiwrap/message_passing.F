@@ -955,14 +955,14 @@ MODULE message_passing
       MPI_DATA_TYPE :: type_handle = mp_datatype_null_handle
       INTEGER :: length = -1
 #if defined(__parallel)
-      INTEGER(kind=mpi_address_kind) :: base = -1
+      INTEGER(KIND=mpi_address_kind) :: base = -1
 #endif
-      INTEGER(kind=int_4), DIMENSION(:), POINTER :: data_i => NULL()
-      INTEGER(kind=int_8), DIMENSION(:), POINTER :: data_l => NULL()
-      REAL(kind=real_4), DIMENSION(:), POINTER :: data_r => NULL()
-      REAL(kind=real_8), DIMENSION(:), POINTER :: data_d => NULL()
-      COMPLEX(kind=real_4), DIMENSION(:), POINTER :: data_c => NULL()
-      COMPLEX(kind=real_8), DIMENSION(:), POINTER :: data_z => NULL()
+      INTEGER(KIND=int_4), DIMENSION(:), POINTER :: data_i => NULL()
+      INTEGER(KIND=int_8), DIMENSION(:), POINTER :: data_l => NULL()
+      REAL(KIND=real_4), DIMENSION(:), POINTER :: data_r => NULL()
+      REAL(KIND=real_8), DIMENSION(:), POINTER :: data_d => NULL()
+      COMPLEX(KIND=real_4), DIMENSION(:), POINTER :: data_c => NULL()
+      COMPLEX(KIND=real_8), DIMENSION(:), POINTER :: data_z => NULL()
       TYPE(mp_type_descriptor_type), DIMENSION(:), POINTER :: subtype => NULL()
       INTEGER :: vector_descriptor(2) = -1
       LOGICAL :: has_indexing = .FALSE.
@@ -971,7 +971,7 @@ MODULE message_passing
 
    TYPE mp_file_indexing_meta_type
       INTEGER, DIMENSION(:), POINTER   :: index => NULL()
-      INTEGER(kind=file_offset), &
+      INTEGER(KIND=file_offset), &
          DIMENSION(:), POINTER         :: chunks => NULL()
    END TYPE mp_file_indexing_meta_type
 
@@ -997,7 +997,7 @@ CONTAINS
    #:endmute
    #:for type in types
       LOGICAL FUNCTION mp_${type}$_op_eq(${type}$1, ${type}$2)
-         CLASS(mp_${type}$_type), INTENT(IN) :: ${type}$1, ${type}$2
+         CLASS(mp_${type}$_type), INTENT(IN)                :: ${type}$1, ${type}$2
 #if defined(__parallel) && defined(__MPI_F08)
          mp_${type}$_op_eq = (${type}$1%handle%mpi_val == ${type}$2%handle%mpi_val)
 #else
@@ -1006,7 +1006,7 @@ CONTAINS
       END FUNCTION mp_${type}$_op_eq
 
       LOGICAL FUNCTION mp_${type}$_op_neq(${type}$1, ${type}$2)
-         CLASS(mp_${type}$_type), INTENT(IN) :: ${type}$1, ${type}$2
+         CLASS(mp_${type}$_type), INTENT(IN)                :: ${type}$1, ${type}$2
 #if defined(__parallel) && defined(__MPI_F08)
          mp_${type}$_op_neq = (${type}$1%handle%mpi_val /= ${type}$2%handle%mpi_val)
 #else
@@ -1053,13 +1053,13 @@ CONTAINS
       #:endfor
 
       FUNCTION mp_comm_get_tag_ub(comm) RESULT(tag_ub)
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         INTEGER :: tag_ub
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER                                            :: tag_ub
 
 #if defined(__parallel)
-         INTEGER :: ierr
-         LOGICAL :: flag
-         INTEGER(KIND=MPI_ADDRESS_KIND) :: attrval
+         INTEGER                                            :: ierr
+         LOGICAL                                            :: flag
+         INTEGER(KIND=MPI_ADDRESS_KIND)                     :: attrval
 
          CALL MPI_COMM_GET_ATTR(comm%handle, MPI_TAG_UB, attrval, flag, ierr)
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_comm_get_attr @ mp_comm_get_tag_ub")
@@ -1077,13 +1077,13 @@ CONTAINS
       END FUNCTION mp_comm_get_tag_ub
 
       FUNCTION mp_comm_get_host_rank(comm) RESULT(host_rank)
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         INTEGER :: host_rank
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER                                            :: host_rank
 
 #if defined(__parallel)
-         INTEGER :: ierr
-         LOGICAL :: flag
-         INTEGER(KIND=MPI_ADDRESS_KIND) :: attrval
+         INTEGER                                            :: ierr
+         LOGICAL                                            :: flag
+         INTEGER(KIND=MPI_ADDRESS_KIND)                     :: attrval
 
          CALL MPI_COMM_GET_ATTR(comm%handle, MPI_HOST, attrval, flag, ierr)
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_comm_get_attr @ mp_comm_get_host_rank")
@@ -1096,13 +1096,13 @@ CONTAINS
       END FUNCTION mp_comm_get_host_rank
 
       FUNCTION mp_comm_get_io_rank(comm) RESULT(io_rank)
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         INTEGER :: io_rank
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER                                            :: io_rank
 
 #if defined(__parallel)
-         INTEGER :: ierr
-         LOGICAL :: flag
-         INTEGER(KIND=MPI_ADDRESS_KIND) :: attrval
+         INTEGER                                            :: ierr
+         LOGICAL                                            :: flag
+         INTEGER(KIND=MPI_ADDRESS_KIND)                     :: attrval
 
          CALL MPI_COMM_GET_ATTR(comm%handle, MPI_IO, attrval, flag, ierr)
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_comm_get_attr @ mp_comm_get_io_rank")
@@ -1115,13 +1115,13 @@ CONTAINS
       END FUNCTION mp_comm_get_io_rank
 
       FUNCTION mp_comm_get_wtime_is_global(comm) RESULT(wtime_is_global)
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         LOGICAL :: wtime_is_global
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         LOGICAL                                            :: wtime_is_global
 
 #if defined(__parallel)
-         INTEGER :: ierr
-         LOGICAL :: flag
-         INTEGER(KIND=MPI_ADDRESS_KIND) :: attrval
+         INTEGER                                            :: ierr
+         LOGICAL                                            :: flag
+         INTEGER(KIND=MPI_ADDRESS_KIND)                     :: attrval
 
          CALL MPI_COMM_GET_ATTR(comm%handle, MPI_TAG_UB, attrval, flag, ierr)
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_comm_get_attr @ mp_comm_get_wtime_is_global")
@@ -1135,14 +1135,14 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Abort if an MPI lifecycle operation is attempted from an OpenMP parallel region.
-!> \param routine_name name of the calling routine
+!> \param routineN name of the calling routine
 ! **************************************************************************************************
-      SUBROUTINE mp_assert_outside_parallel(routine_name)
-         CHARACTER(LEN=*), INTENT(IN)                     :: routine_name
+      SUBROUTINE mp_assert_outside_parallel(routineN)
+         CHARACTER(LEN=*), INTENT(IN)                       :: routineN
 
          IF (omp_in_parallel()) THEN
             CALL cp_abort(__LOCATION__, &
-                          TRIM(routine_name)//" must be called outside an OpenMP parallel region.")
+                          TRIM(routineN)//" must be called outside an OpenMP parallel region.")
          END IF
       END SUBROUTINE mp_assert_outside_parallel
 
@@ -1164,10 +1164,10 @@ CONTAINS
 !> \param initialize_mpi whether CP2K should initialize MPI when it is not active yet
 ! **************************************************************************************************
       SUBROUTINE mp_initialize_thread_support(initialize_mpi)
-         LOGICAL, INTENT(IN)                              :: initialize_mpi
+         LOGICAL, INTENT(IN)                                :: initialize_mpi
 #if defined(__parallel)
-         INTEGER                                          :: ierr
-         LOGICAL                                          :: finalized, initialized
+         INTEGER                                            :: ierr
+         LOGICAL                                            :: finalized, initialized
 
          CALL mpi_finalized(finalized, ierr)
          IF (ierr /= 0) CALL mp_stop(ierr, "mpi_finalized @ mp_initialize_thread_support")
@@ -1249,13 +1249,13 @@ CONTAINS
 !>      CP2K validates MPI_THREAD_MULTIPLE and attaches without taking ownership.
 ! **************************************************************************************************
       SUBROUTINE mp_world_init(mp_comm)
-         CLASS(mp_comm_type), INTENT(OUT)                     :: mp_comm
+         CLASS(mp_comm_type), INTENT(OUT)                   :: mp_comm
 #if defined(__parallel)
-         INTEGER                                  :: ierr
+         INTEGER                                            :: ierr
 #if defined(__MIMIC)
-         INTEGER                                  :: env_status, mimic_handle
-         INTEGER(KIND=MPI_ADDRESS_KIND)           :: appnum
-         LOGICAL                                  :: flag, mimic_requested
+         INTEGER                                            :: env_status, mimic_handle
+         INTEGER(KIND=MPI_ADDRESS_KIND)                     :: appnum
+         LOGICAL                                            :: flag, mimic_requested
 #endif
 #endif
 
@@ -1309,13 +1309,13 @@ CONTAINS
 !>      should only be called once, at very beginning of CP2K run
 ! **************************************************************************************************
       SUBROUTINE mp_reordering(mp_comm, mp_new_comm, ranks_order)
-         CLASS(mp_comm_type), INTENT(IN)                      :: mp_comm
-         CLASS(mp_comm_type), INTENT(out)                     :: mp_new_comm
-         INTEGER, DIMENSION(:), CONTIGUOUS, INTENT(IN)                    :: ranks_order
+         CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
+         CLASS(mp_comm_type), INTENT(OUT)                   :: mp_new_comm
+         INTEGER, DIMENSION(:), CONTIGUOUS, INTENT(IN)      :: ranks_order
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_reordering'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_reordering'
 
-         INTEGER                                  :: handle, ierr
+         INTEGER                                            :: handle, ierr
 #if defined(__parallel)
          MPI_GROUP_TYPE                                  :: newgroup, oldgroup
 #endif
@@ -1356,9 +1356,9 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_world_finalize()
 
-         CHARACTER(LEN=default_string_length) :: debug_comm_count_char
+         CHARACTER(LEN=default_string_length)               :: debug_comm_count_char
 #if defined(__parallel)
-         INTEGER                              :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_assert_outside_parallel("mp_world_finalize")
@@ -1437,15 +1437,15 @@ CONTAINS
 !>       this function is private to message_passing.F
 ! **************************************************************************************************
       SUBROUTINE mp_stop(ierr, prg_code)
-         INTEGER, INTENT(IN)                        :: ierr
-         CHARACTER(LEN=*), INTENT(IN)               :: prg_code
+         INTEGER, INTENT(IN)                                :: ierr
+         CHARACTER(LEN=*), INTENT(IN)                       :: prg_code
 
 #if defined(__parallel)
-         INTEGER                                    :: istat, len
-         CHARACTER(LEN=MPI_MAX_ERROR_STRING)        :: error_string
-         CHARACTER(LEN=MPI_MAX_ERROR_STRING + 512)  :: full_error
+         INTEGER                                            :: istat, len
+         CHARACTER(LEN=MPI_MAX_ERROR_STRING)                :: error_string
+         CHARACTER(LEN=MPI_MAX_ERROR_STRING + 512)          :: full_error
 #else
-         CHARACTER(LEN=512)                         :: full_error
+         CHARACTER(LEN=512)                                 :: full_error
 #endif
 
 #if defined(__parallel)
@@ -1464,9 +1464,9 @@ CONTAINS
 !> \param group mpi communicator
 ! **************************************************************************************************
       SUBROUTINE mp_sync(comm)
-         CLASS(mp_comm_type), INTENT(IN)                                :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_sync'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sync'
 
          INTEGER                                            :: handle, ierr
 
@@ -1493,7 +1493,7 @@ CONTAINS
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
          TYPE(mp_request_type), INTENT(OUT)                 :: request
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_isync'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isync'
 
          INTEGER                                            :: handle, ierr
 
@@ -1522,11 +1522,11 @@ CONTAINS
          INTEGER, INTENT(OUT)                               :: taskid
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_rank'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_comm_rank'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -1552,11 +1552,11 @@ CONTAINS
          INTEGER, INTENT(OUT)                               :: numtask
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_size'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_comm_size'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -1583,16 +1583,18 @@ CONTAINS
       SUBROUTINE mp_cart_get(comm, dims, task_coor, periods)
 
          CLASS(mp_cart_type), INTENT(IN)                    :: comm
-         INTEGER, INTENT(OUT), OPTIONAL                     :: dims(comm%ndims), task_coor(comm%ndims)
-         LOGICAL, INTENT(out), OPTIONAL                     :: periods(comm%ndims)
+         INTEGER, INTENT(OUT), OPTIONAL                     :: dims(comm%ndims), &
+                                                               task_coor(comm%ndims)
+         LOGICAL, INTENT(OUT), OPTIONAL                     :: periods(comm%ndims)
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_cart_get'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_cart_get'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
-         INTEGER                               :: my_dims(comm%ndims), my_task_coor(comm%ndims)
-         LOGICAL                               :: my_periods(comm%ndims)
+         INTEGER                                            :: ierr
+         INTEGER                                            :: my_dims(comm%ndims), &
+                                                               my_task_coor(comm%ndims)
+         LOGICAL                                            :: my_periods(comm%ndims)
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -1614,7 +1616,7 @@ CONTAINS
       END SUBROUTINE mp_cart_get
 
       INTEGER ELEMENTAL FUNCTION mp_comm_get_ndims(comm)
-         CLASS(mp_comm_type), INTENT(IN) :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
          mp_comm_get_ndims = comm%ndims
 
@@ -1630,17 +1632,17 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_cart_create(comm_old, ndims, dims, comm_cart)
 
-         CLASS(mp_comm_type), INTENT(IN) :: comm_old
-         INTEGER, INTENT(IN)                      :: ndims
-         INTEGER, INTENT(INOUT)                   :: dims(ndims)
-         CLASS(mp_cart_type), INTENT(OUT) :: comm_cart
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm_old
+         INTEGER, INTENT(IN)                                :: ndims
+         INTEGER, INTENT(INOUT)                             :: dims(ndims)
+         CLASS(mp_cart_type), INTENT(OUT)                   :: comm_cart
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_cart_create'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_cart_create'
 
-         INTEGER                                  :: handle, ierr
+         INTEGER                                            :: handle, ierr
 #if defined(__parallel)
-         LOGICAL, DIMENSION(1:ndims)              :: period
-         LOGICAL                                  :: reorder
+         LOGICAL, DIMENSION(1:ndims)                        :: period
+         LOGICAL                                            :: reorder
 #endif
 
          ierr = 0
@@ -1681,11 +1683,11 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_cart_coords(comm, rank, coords)
 
-         CLASS(mp_cart_type), INTENT(IN) :: comm
+         CLASS(mp_cart_type), INTENT(IN)                    :: comm
          INTEGER, INTENT(IN)                                :: rank
          INTEGER, DIMENSION(:), INTENT(OUT)                 :: coords
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_cart_coords'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_cart_coords'
 
          INTEGER                                            :: handle, ierr, m
 
@@ -1716,11 +1718,11 @@ CONTAINS
          CLASS(mp_comm_type), INTENT(IN)                    :: comm1, comm2
          INTEGER                                            :: res
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_compare'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_comm_compare'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, iout
+         INTEGER                                            :: ierr, iout
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -1757,15 +1759,15 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_cart_sub(comm, rdim, sub_comm)
 
-         CLASS(mp_cart_type), INTENT(IN)                                :: comm
-         LOGICAL, DIMENSION(:), CONTIGUOUS, INTENT(IN)                  :: rdim
-         CLASS(mp_cart_type), INTENT(OUT)                               :: sub_comm
+         CLASS(mp_cart_type), INTENT(IN)                    :: comm
+         LOGICAL, DIMENSION(:), CONTIGUOUS, INTENT(IN)      :: rdim
+         CLASS(mp_cart_type), INTENT(OUT)                   :: sub_comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_cart_sub'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_cart_sub'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_assert_outside_parallel(routineN)
@@ -1794,12 +1796,12 @@ CONTAINS
 
          CLASS(mp_comm_type), INTENT(INOUT)                 :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_free'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_comm_free'
 
          INTEGER                                            :: handle
-         LOGICAL :: free_comm
+         LOGICAL                                            :: free_comm
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_assert_outside_parallel(routineN)
@@ -1850,7 +1852,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       ELEMENTAL LOGICAL FUNCTION mp_para_env_is_valid(para_env)
-         CLASS(mp_para_env_type), INTENT(IN) :: para_env
+         CLASS(mp_para_env_type), INTENT(IN)                :: para_env
 
          mp_para_env_is_valid = para_env%ref_count > 0
 
@@ -1861,7 +1863,7 @@ CONTAINS
 !> \param para_env ...
 ! **************************************************************************************************
       ELEMENTAL IMPURE SUBROUTINE mp_para_env_retain(para_env)
-         CLASS(mp_para_env_type), INTENT(INOUT) :: para_env
+         CLASS(mp_para_env_type), INTENT(INOUT)             :: para_env
 
          CALL mp_assert_outside_parallel("mp_para_env_retain")
          para_env%ref_count = para_env%ref_count + 1
@@ -1874,7 +1876,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       ELEMENTAL LOGICAL FUNCTION mp_para_cart_is_valid(cart)
-         CLASS(mp_para_cart_type), INTENT(IN) :: cart
+         CLASS(mp_para_cart_type), INTENT(IN)               :: cart
 
          mp_para_cart_is_valid = cart%ref_count > 0
 
@@ -1885,7 +1887,7 @@ CONTAINS
 !> \param cart ...
 ! **************************************************************************************************
       ELEMENTAL IMPURE SUBROUTINE mp_para_cart_retain(cart)
-         CLASS(mp_para_cart_type), INTENT(INOUT) :: cart
+         CLASS(mp_para_cart_type), INTENT(INOUT)            :: cart
 
          CALL mp_assert_outside_parallel("mp_para_cart_retain")
          cart%ref_count = cart%ref_count + 1
@@ -1902,11 +1904,11 @@ CONTAINS
          CLASS(mp_comm_type), INTENT(IN)                    :: comm1
          CLASS(mp_comm_type), INTENT(OUT)                   :: comm2
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_dup'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_comm_dup'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_assert_outside_parallel(routineN)
@@ -1932,8 +1934,8 @@ CONTAINS
 !> \param comm_old communicator on the l.h.s. of the assignment operator
 ! **************************************************************************************************
       ELEMENTAL IMPURE SUBROUTINE mp_comm_assign(comm_new, comm_old)
-         CLASS(mp_comm_type), INTENT(IN) :: comm_old
-         CLASS(mp_comm_type), INTENT(OUT) :: comm_new
+         CLASS(mp_comm_type), INTENT(OUT)                   :: comm_new
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm_old
 
          comm_new%handle = comm_old%handle
          comm_new%ndims = comm_old%ndims
@@ -1946,7 +1948,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       ELEMENTAL LOGICAL FUNCTION mp_comm_is_source(comm)
-         CLASS(mp_comm_type), INTENT(IN) :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
          mp_comm_is_source = comm%source == comm%mepos
 
@@ -1957,8 +1959,8 @@ CONTAINS
 !> \param comm ...
 ! **************************************************************************************************
       ELEMENTAL IMPURE SUBROUTINE mp_comm_init(comm, owns_group)
-         CLASS(mp_comm_type), INTENT(INOUT) :: comm
-         LOGICAL, INTENT(IN), OPTIONAL :: owns_group
+         CLASS(mp_comm_type), INTENT(INOUT)                 :: comm
+         LOGICAL, INTENT(IN), OPTIONAL                      :: owns_group
 
          ! Only reference-counted communicators update ownership state during initialization.
          SELECT TYPE (comm)
@@ -2014,8 +2016,8 @@ CONTAINS
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
       SUBROUTINE mp_para_env_create(para_env, group)
-         TYPE(mp_para_env_type), POINTER        :: para_env
-         CLASS(mp_comm_type), INTENT(in)        :: group
+         TYPE(mp_para_env_type), POINTER                    :: para_env
+         CLASS(mp_comm_type), INTENT(IN)                    :: group
 
          CALL mp_assert_outside_parallel("mp_para_env_create")
          IF (ASSOCIATED(para_env)) &
@@ -2054,8 +2056,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
       SUBROUTINE mp_para_cart_create(cart, group)
-         TYPE(mp_para_cart_type), POINTER, INTENT(OUT)      :: cart
-         CLASS(mp_comm_type), INTENT(in)                    :: group
+         TYPE(mp_para_cart_type), INTENT(OUT), POINTER      :: cart
+         CLASS(mp_comm_type), INTENT(IN)                    :: group
 
          CALL mp_assert_outside_parallel("mp_para_cart_create")
          IF (ASSOCIATED(cart)) &
@@ -2090,15 +2092,15 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_rank_compare(comm1, comm2, rank)
 
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm1, comm2
-         INTEGER, DIMENSION(:), CONTIGUOUS, INTENT(OUT)       :: rank
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm1, comm2
+         INTEGER, DIMENSION(:), CONTIGUOUS, INTENT(OUT)     :: rank
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_rank_compare'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_rank_compare'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: i, ierr, n, n1, n2
-         INTEGER, ALLOCATABLE, DIMENSION(:)       :: rin
+         INTEGER                                            :: i, ierr, n, n1, n2
+         INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rin
          MPI_GROUP_TYPE :: g1, g2
 #endif
 
@@ -2149,11 +2151,11 @@ CONTAINS
          INTEGER, INTENT(IN)                                :: nodes
          INTEGER, DIMENSION(:), INTENT(INOUT)               :: dims
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_dims_create'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_dims_create'
 
          INTEGER                                            :: handle, ndim
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -2181,11 +2183,11 @@ CONTAINS
          INTEGER, DIMENSION(:), INTENT(IN)                  :: pos
          INTEGER, INTENT(OUT)                               :: rank
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_cart_rank'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_cart_rank'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -2212,13 +2214,13 @@ CONTAINS
 !>      see isendrecv
 ! **************************************************************************************************
       SUBROUTINE mp_wait(request)
-         CLASS(mp_request_type), INTENT(inout)              :: request
+         CLASS(mp_request_type), INTENT(INOUT)              :: request
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_wait'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_wait'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -2245,13 +2247,13 @@ CONTAINS
 !>      see isendrecv
 ! **************************************************************************************************
       SUBROUTINE mp_waitall_1(requests)
-         TYPE(mp_request_type), DIMENSION(:), INTENT(inout)     :: requests
+         TYPE(mp_request_type), DIMENSION(:), INTENT(INOUT) :: requests
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_waitall_1'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_waitall_1'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: count, ierr
+         INTEGER                                            :: count, ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -2274,13 +2276,13 @@ CONTAINS
 !> \author joost & fawzi
 ! **************************************************************************************************
       SUBROUTINE mp_waitall_2(requests)
-         TYPE(mp_request_type), DIMENSION(:, :), INTENT(inout)  :: requests
+         TYPE(mp_request_type), DIMENSION(:, :), INTENT(INOUT) :: requests
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_waitall_2'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_waitall_2'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: count, ierr
+         INTEGER                                            :: count, ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -2305,9 +2307,10 @@ CONTAINS
 ! **************************************************************************************************
 #if defined(__parallel)
       SUBROUTINE mpi_waitall_internal(count, array_of_requests, ierr)
-         INTEGER, INTENT(in)                                      :: count
-         TYPE(mp_request_type), DIMENSION(count), INTENT(inout)   :: array_of_requests
-         INTEGER, INTENT(out)                                     :: ierr
+         INTEGER, INTENT(IN)                                :: count
+         TYPE(mp_request_type), DIMENSION(count), &
+            INTENT(INOUT)                                   :: array_of_requests
+         INTEGER, INTENT(OUT)                               :: ierr
 
          MPI_REQUEST_TYPE, ALLOCATABLE, DIMENSION(:), TARGET      :: request_handles
 
@@ -2328,14 +2331,14 @@ CONTAINS
 !> \author Iain Bethune (c) The Numerical Algorithms Group (NAG) Ltd, 2008 on behalf of the HECToR project
 ! **************************************************************************************************
       SUBROUTINE mp_waitany(requests, completed)
-         TYPE(mp_request_type), DIMENSION(:), INTENT(inout)     :: requests
-         INTEGER, INTENT(out)                                   :: completed
+         TYPE(mp_request_type), DIMENSION(:), INTENT(INOUT) :: requests
+         INTEGER, INTENT(OUT)                               :: completed
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_waitany'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_waitany'
 
-         INTEGER                                      :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                      :: count, ierr
+         INTEGER                                            :: count, ierr
          MPI_REQUEST_TYPE, ALLOCATABLE, DIMENSION(:)  :: request_handles
 #endif
 
@@ -2371,11 +2374,11 @@ CONTAINS
 ! **************************************************************************************************
       FUNCTION mp_testall_tv(requests) RESULT(flag)
          TYPE(mp_request_type), DIMENSION(:), INTENT(INOUT) :: requests
-         LOGICAL                               :: flag
+         LOGICAL                                            :: flag
 
 #if defined(__parallel)
-         INTEGER                               :: i, ierr
-         LOGICAL, DIMENSION(:), POINTER        :: flags
+         INTEGER                                            :: i, ierr
+         LOGICAL, DIMENSION(:), POINTER                     :: flags
 #endif
 
          flag = .TRUE.
@@ -2402,7 +2405,7 @@ CONTAINS
 !> \author Nico Holmberg
 ! **************************************************************************************************
       FUNCTION mp_test_1(request) RESULT(flag)
-         CLASS(mp_request_type), INTENT(inout)              :: request
+         CLASS(mp_request_type), INTENT(INOUT)              :: request
          LOGICAL                                            :: flag
 
 #if defined(__parallel)
@@ -2426,13 +2429,13 @@ CONTAINS
 !> \author Iain Bethune
 ! **************************************************************************************************
       SUBROUTINE mp_testany_1(requests, completed, flag)
-         TYPE(mp_request_type), DIMENSION(:), INTENT(inout)  :: requests
-         INTEGER, INTENT(out), OPTIONAL           :: completed
-         LOGICAL, INTENT(out), OPTIONAL           :: flag
+         TYPE(mp_request_type), DIMENSION(:), INTENT(INOUT) :: requests
+         INTEGER, INTENT(OUT), OPTIONAL                     :: completed
+         LOGICAL, INTENT(OUT), OPTIONAL                     :: flag
 
 #if defined(__parallel)
-         INTEGER                                  :: completed_l, count, ierr
-         LOGICAL                                  :: flag_l
+         INTEGER                                            :: completed_l, count, ierr
+         LOGICAL                                            :: flag_l
 
          count = SIZE(requests)
 
@@ -2458,13 +2461,13 @@ CONTAINS
 !> \author Iain Bethune
 ! **************************************************************************************************
       SUBROUTINE mp_testany_2(requests, completed, flag)
-         TYPE(mp_request_type), DIMENSION(:, :), INTENT(inout)   :: requests
-         INTEGER, INTENT(out), OPTIONAL           :: completed
-         LOGICAL, INTENT(out), OPTIONAL           :: flag
+         TYPE(mp_request_type), DIMENSION(:, :), INTENT(INOUT) :: requests
+         INTEGER, INTENT(OUT), OPTIONAL                     :: completed
+         LOGICAL, INTENT(OUT), OPTIONAL                     :: flag
 
 #if defined(__parallel)
-         INTEGER                                  :: completed_l, count, ierr
-         LOGICAL                                  :: flag_l
+         INTEGER                                            :: completed_l, count, ierr
+         LOGICAL                                            :: flag_l
 
          count = SIZE(requests)
 
@@ -2493,12 +2496,14 @@ CONTAINS
 ! **************************************************************************************************
 #if defined(__parallel)
       SUBROUTINE mpi_testany_internal(count, array_of_requests, index, flag, status, ierr)
-         INTEGER, INTENT(in)                                    :: count
-         TYPE(mp_request_type), DIMENSION(count), INTENT(inout) :: array_of_requests
-         INTEGER, INTENT(out)                                   :: index
-         LOGICAL, INTENT(out)                                   :: flag
-         MPI_STATUS_TYPE, INTENT(out)                           :: status
-         INTEGER, INTENT(out)                                   :: ierr
+         INTEGER, INTENT(IN)                                :: count
+         TYPE(mp_request_type), DIMENSION(count), &
+            INTENT(INOUT)                                   :: array_of_requests
+         INTEGER, INTENT(OUT)                               :: index
+         LOGICAL, INTENT(OUT)                               :: flag
+
+         MPI_STATUS_TYPE, INTENT(OUT)                           :: status
+         INTEGER, INTENT(OUT)                                   :: ierr
 
          MPI_REQUEST_TYPE, ALLOCATABLE, DIMENSION(:) :: request_handles
 
@@ -2520,16 +2525,16 @@ CONTAINS
 !> \author Joost VandeVondele
 ! **************************************************************************************************
       SUBROUTINE mp_comm_split_direct(comm, sub_comm, color, key)
-         CLASS(mp_comm_type), INTENT(in)                    :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
          CLASS(mp_comm_type), INTENT(OUT)                   :: sub_comm
-         INTEGER, INTENT(in)                                :: color
-         INTEGER, INTENT(in), OPTIONAL                      :: key
+         INTEGER, INTENT(IN)                                :: color
+         INTEGER, INTENT(IN), OPTIONAL                      :: key
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_split_direct'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_comm_split_direct'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, my_key
+         INTEGER                                            :: ierr, my_key
 #endif
 
          CALL mp_assert_outside_parallel(routineN)
@@ -2561,16 +2566,16 @@ CONTAINS
 !> \param key controls the rank ordering within each sub_comm (default 0)
 ! **************************************************************************************************
       SUBROUTINE mp_comm_split_type(comm, sub_comm, split, key)
-         CLASS(mp_comm_type), INTENT(in)                    :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
          CLASS(mp_comm_type), INTENT(OUT)                   :: sub_comm
-         TYPE(mp_split_type), INTENT(in)                    :: split
-         INTEGER, INTENT(in), OPTIONAL                      :: key
+         TYPE(mp_split_type), INTENT(IN)                    :: split
+         INTEGER, INTENT(IN), OPTIONAL                      :: key
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_comm_split_type'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_comm_split_type'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, my_key
+         INTEGER                                            :: ierr, my_key
 #endif
 
          CALL mp_assert_outside_parallel(routineN)
@@ -2630,7 +2635,7 @@ CONTAINS
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
          REAL(KIND=dp), INTENT(OUT)                         :: mem_avail_GB, mem_node_used_GB
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_mem_node_per_rank_GB'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_mem_node_per_rank_GB'
 
          INTEGER                                            :: handle, ranks_per_node
          INTEGER(KIND=int_8)                                :: mem_buffers, mem_cached, mem_free, &
@@ -2669,7 +2674,7 @@ CONTAINS
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
          REAL(KIND=dp), INTENT(OUT)                         :: mem_used_GB
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_mem_used_per_rank_GB'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_mem_used_per_rank_GB'
 
          INTEGER                                            :: handle
          INTEGER(KIND=int_8)                                :: mem_used
@@ -2695,7 +2700,7 @@ CONTAINS
       SUBROUTINE mp_print_mem_per_rank(comm, unit_nr, label)
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
          INTEGER, INTENT(IN)                                :: unit_nr
-         CHARACTER(len=*), INTENT(IN), OPTIONAL             :: label
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: label
 
          REAL(KIND=dp)                                      :: mem_avail_GB, mem_node_used_GB, &
                                                                mem_used_GB
@@ -2739,24 +2744,24 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_comm_split(comm, sub_comm, ngroups, group_distribution, &
                                subgroup_min_size, n_subgroups, group_partition, stride)
-         CLASS(mp_comm_type), INTENT(in)                      :: comm
-         CLASS(mp_comm_type), INTENT(out)                     :: sub_comm
-         INTEGER, INTENT(out)                                 :: ngroups
-         INTEGER, DIMENSION(0:), INTENT(INOUT)                :: group_distribution
-         INTEGER, INTENT(in), OPTIONAL                        :: subgroup_min_size, &
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         CLASS(mp_comm_type), INTENT(OUT)                   :: sub_comm
+         INTEGER, INTENT(OUT)                               :: ngroups
+         INTEGER, DIMENSION(0:), INTENT(INOUT)              :: group_distribution
+         INTEGER, INTENT(IN), OPTIONAL                        :: subgroup_min_size, &
                                                                  n_subgroups
-         INTEGER, DIMENSION(0:), INTENT(IN), OPTIONAL         :: group_partition
-         INTEGER, OPTIONAL, INTENT(IN)                        :: stride
+         INTEGER, DIMENSION(0:), INTENT(IN), OPTIONAL       :: group_partition
+         INTEGER, OPTIONAL, INTENT(IN)                      :: stride
 
          CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_comm_split', &
                                         routineP = moduleN//':'//routineN
 
-         INTEGER                                  :: handle, mepos, nnodes
+         INTEGER                                            :: handle, mepos, nnodes
 #if defined(__parallel)
          INTEGER                                  :: color, i, ierr, j, k, &
                                                      my_subgroup_min_size, &
                                                      istride, local_stride, irank
-         INTEGER, DIMENSION(:), ALLOCATABLE       :: rank_permutation
+         INTEGER, DIMENSION(:), ALLOCATABLE                 :: rank_permutation
 #endif
 
          CALL mp_assert_outside_parallel(routineN)
@@ -2860,15 +2865,15 @@ CONTAINS
 !> \author Mandes
 ! **************************************************************************************************
       SUBROUTINE mp_probe(source, comm, tag)
-         INTEGER, INTENT(INOUT)                   :: source
-         CLASS(mp_comm_type), INTENT(IN)          :: comm
-         INTEGER, INTENT(OUT)                     :: tag
+         INTEGER, INTENT(INOUT)                             :: source
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         INTEGER, INTENT(OUT)                               :: tag
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_probe'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_probe'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
          MPI_STATUS_TYPE     :: status_single
          LOGICAL                                  :: flag
 #endif
@@ -2915,13 +2920,13 @@ CONTAINS
       SUBROUTINE mp_bcast_b(msg, source, comm)
          LOGICAL, INTENT(INOUT)                             :: msg
          INTEGER, INTENT(IN)                                :: source
-         CLASS(mp_comm_type), INTENT(IN) :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_b'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_b'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -2947,13 +2952,13 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_b_src(msg, comm)
          LOGICAL, INTENT(INOUT)                             :: msg
-         CLASS(mp_comm_type), INTENT(IN) :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_b_src'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_b_src'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -2979,13 +2984,13 @@ CONTAINS
       SUBROUTINE mp_bcast_bv(msg, source, comm)
          LOGICAL, CONTIGUOUS, INTENT(INOUT)                 :: msg(:)
          INTEGER, INTENT(IN)                                :: source
-         CLASS(mp_comm_type), INTENT(IN) :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_bv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_bv'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3010,13 +3015,13 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_bv_src(msg, comm)
          LOGICAL, CONTIGUOUS, INTENT(INOUT)                 :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN) :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_bv_src'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_bv_src'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3048,18 +3053,18 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_isend_bv(msgin, dest, comm, request, tag)
-         LOGICAL, DIMENSION(:), INTENT(IN)        :: msgin
-         INTEGER, INTENT(IN)                      :: dest
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         TYPE(mp_request_type), INTENT(out)       :: request
-         INTEGER, INTENT(in), OPTIONAL            :: tag
+         LOGICAL, DIMENSION(:), INTENT(IN)                  :: msgin
+         INTEGER, INTENT(IN)                                :: dest
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         TYPE(mp_request_type), INTENT(OUT)                 :: request
+         INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_isend_bv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isend_bv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen, my_tag
-         LOGICAL                                  :: foo(1)
+         INTEGER                                            :: ierr, msglen, my_tag
+         LOGICAL                                            :: foo(1)
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3107,18 +3112,18 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_irecv_bv(msgout, source, comm, request, tag)
-         LOGICAL, DIMENSION(:), INTENT(INOUT)     :: msgout
-         INTEGER, INTENT(IN)                      :: source
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         TYPE(mp_request_type), INTENT(out)       :: request
-         INTEGER, INTENT(in), OPTIONAL            :: tag
+         LOGICAL, DIMENSION(:), INTENT(INOUT)               :: msgout
+         INTEGER, INTENT(IN)                                :: source
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         TYPE(mp_request_type), INTENT(OUT)                 :: request
+         INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_irecv_bv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_irecv_bv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen, my_tag
-         LOGICAL                                  :: foo(1)
+         INTEGER                                            :: ierr, msglen, my_tag
+         LOGICAL                                            :: foo(1)
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3166,18 +3171,18 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_isend_bm3(msgin, dest, comm, request, tag)
-         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT) :: msgin
-         INTEGER, INTENT(IN)                        :: dest
-         CLASS(mp_comm_type), INTENT(IN)            :: comm
-         TYPE(mp_request_type), INTENT(out)         :: request
-         INTEGER, INTENT(in), OPTIONAL              :: tag
+         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT)         :: msgin
+         INTEGER, INTENT(IN)                                :: dest
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         TYPE(mp_request_type), INTENT(OUT)                 :: request
+         INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_isend_bm3'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isend_bm3'
 
-         INTEGER                                    :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                    :: ierr, msglen, my_tag
-         LOGICAL                                    :: foo(1)
+         INTEGER                                            :: ierr, msglen, my_tag
+         LOGICAL                                            :: foo(1)
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3225,18 +3230,18 @@ CONTAINS
 !>      arrays can be pointers or assumed shape, but they must be contiguous!
 ! **************************************************************************************************
       SUBROUTINE mp_irecv_bm3(msgout, source, comm, request, tag)
-         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT) :: msgout
-         INTEGER, INTENT(IN)                        :: source
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         TYPE(mp_request_type), INTENT(out)         :: request
-         INTEGER, INTENT(in), OPTIONAL              :: tag
+         LOGICAL, DIMENSION(:, :, :), INTENT(INOUT)         :: msgout
+         INTEGER, INTENT(IN)                                :: source
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         TYPE(mp_request_type), INTENT(OUT)                 :: request
+         INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_irecv_bm3'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_irecv_bm3'
 
-         INTEGER                                    :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                    :: ierr, msglen, my_tag
-         LOGICAL                                    :: foo(1)
+         INTEGER                                            :: ierr, msglen, my_tag
+         LOGICAL                                            :: foo(1)
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3277,15 +3282,15 @@ CONTAINS
 !> \param comm ...
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_av(msg, source, comm)
-         CHARACTER(LEN=*), INTENT(INOUT)          :: msg
-         INTEGER, INTENT(IN)                      :: source
-         CLASS(mp_comm_type), INTENT(IN)          :: comm
+         CHARACTER(LEN=*), INTENT(INOUT)                    :: msg
+         INTEGER, INTENT(IN)                                :: source
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_av'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_av'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3310,14 +3315,14 @@ CONTAINS
 !> \param comm ...
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_av_src(msg, comm)
-         CHARACTER(LEN=*), INTENT(INOUT)          :: msg
-         CLASS(mp_comm_type), INTENT(IN)          :: comm
+         CHARACTER(LEN=*), INTENT(INOUT)                    :: msg
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_av_src'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_av_src'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3342,15 +3347,15 @@ CONTAINS
 !> \param comm ...
 ! **************************************************************************************************
       SUBROUTINE mp_bcast_am(msg, source, comm)
-         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)  :: msg(:)
-         INTEGER, INTENT(IN)                          :: source
-         CLASS(mp_comm_type), INTENT(IN) :: comm
+         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)        :: msg(:)
+         INTEGER, INTENT(IN)                                :: source
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_am'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_am'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3370,14 +3375,14 @@ CONTAINS
       END SUBROUTINE mp_bcast_am
 
       SUBROUTINE mp_bcast_am_src(msg, comm)
-         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)  :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)              :: comm
+         CHARACTER(LEN=*), CONTIGUOUS, INTENT(INOUT)        :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_bcast_am_src'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_bcast_am_src'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3406,15 +3411,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_dv(msg, comm)
-         REAL(kind=real_8), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         REAL(KIND=real_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_dv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_minloc_dv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         REAL(kind=real_8), ALLOCATABLE           :: res(:)
+         INTEGER                                            :: ierr, msglen
+         REAL(KIND=real_8), ALLOCATABLE                     :: res(:)
 #endif
 
          IF ("d" == "l" .AND. real_8 == int_8) THEN
@@ -3450,15 +3455,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_iv(msg, comm)
-         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_iv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_minloc_iv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         INTEGER(KIND=int_4), ALLOCATABLE         :: res(:)
+         INTEGER                                            :: ierr, msglen
+         INTEGER(KIND=int_4), ALLOCATABLE                   :: res(:)
 #endif
 
          IF ("i" == "l" .AND. int_4 == int_8) THEN
@@ -3492,15 +3497,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_lv(msg, comm)
-         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_lv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_minloc_lv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         INTEGER(KIND=int_8), ALLOCATABLE         :: res(:)
+         INTEGER                                            :: ierr, msglen
+         INTEGER(KIND=int_8), ALLOCATABLE                   :: res(:)
 #endif
 
          IF ("l" == "l" .AND. int_8 == int_8) THEN
@@ -3534,15 +3539,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_minloc_rv(msg, comm)
-         REAL(kind=real_4), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         REAL(KIND=real_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_minloc_rv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_minloc_rv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         REAL(kind=real_4), ALLOCATABLE           :: res(:)
+         INTEGER                                            :: ierr, msglen
+         REAL(KIND=real_4), ALLOCATABLE                     :: res(:)
 #endif
 
          IF ("r" == "l" .AND. real_4 == int_8) THEN
@@ -3576,15 +3581,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_dv(msg, comm)
-         REAL(kind=real_8), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         REAL(KIND=real_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_dv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_maxloc_dv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         REAL(kind=real_8), ALLOCATABLE           :: res(:)
+         INTEGER                                            :: ierr, msglen
+         REAL(KIND=real_8), ALLOCATABLE                     :: res(:)
 #endif
 
          IF ("d" == "l" .AND. real_8 == int_8) THEN
@@ -3618,15 +3623,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_iv(msg, comm)
-         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         INTEGER(KIND=int_4), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_iv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_maxloc_iv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         INTEGER(KIND=int_4), ALLOCATABLE         :: res(:)
+         INTEGER                                            :: ierr, msglen
+         INTEGER(KIND=int_4), ALLOCATABLE                   :: res(:)
 #endif
 
          IF ("i" == "l" .AND. int_4 == int_8) THEN
@@ -3660,15 +3665,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_lv(msg, comm)
-         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         INTEGER(KIND=int_8), CONTIGUOUS, INTENT(INOUT)     :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_lv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_maxloc_lv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         INTEGER(KIND=int_8), ALLOCATABLE         :: res(:)
+         INTEGER                                            :: ierr, msglen
+         INTEGER(KIND=int_8), ALLOCATABLE                   :: res(:)
 #endif
 
          IF ("l" == "l" .AND. int_8 == int_8) THEN
@@ -3702,15 +3707,15 @@ CONTAINS
 !>      This routine is invalid for (int_8) data!
 ! **************************************************************************************************
       SUBROUTINE mp_maxloc_rv(msg, comm)
-         REAL(kind=real_4), CONTIGUOUS, INTENT(INOUT)         :: msg(:)
-         CLASS(mp_comm_type), INTENT(IN)                      :: comm
+         REAL(KIND=real_4), CONTIGUOUS, INTENT(INOUT)       :: msg(:)
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_maxloc_rv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_maxloc_rv'
 
-         INTEGER                                  :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER                                  :: ierr, msglen
-         REAL(kind=real_4), ALLOCATABLE           :: res(:)
+         INTEGER                                            :: ierr, msglen
+         REAL(KIND=real_4), ALLOCATABLE                     :: res(:)
 #endif
 
          IF ("r" == "l" .AND. real_4 == int_8) THEN
@@ -3743,13 +3748,13 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_sum_b(msg, comm)
          LOGICAL, INTENT(INOUT)                             :: msg
-         CLASS(mp_comm_type), INTENT(IN)                                :: comm
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_sum_b'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_b'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3775,14 +3780,14 @@ CONTAINS
 !>      mpi_allreduce
 ! **************************************************************************************************
       SUBROUTINE mp_sum_bv(msg, comm)
-         LOGICAL, DIMENSION(:), CONTIGUOUS, INTENT(INOUT)               :: msg
-         CLASS(mp_comm_type), INTENT(IN)                                :: comm
+         LOGICAL, DIMENSION(:), CONTIGUOUS, INTENT(INOUT)   :: msg
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_sum_bv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_sum_bv'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3810,14 +3815,14 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_isum_bv(msg, comm, request)
          LOGICAL, DIMENSION(:), INTENT(INOUT)               :: msg
-         CLASS(mp_comm_type), INTENT(IN)                                :: comm
-         TYPE(mp_request_type), INTENT(INOUT)                             :: request
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         TYPE(mp_request_type), INTENT(INOUT)               :: request
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_isum_bv'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_isum_bv'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr, msglen
+         INTEGER                                            :: ierr, msglen
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -3847,7 +3852,7 @@ CONTAINS
 !>                            the result returned in version (integer)
 ! **************************************************************************************************
       SUBROUTINE mp_get_library_version(version, resultlen)
-         CHARACTER(len=*), INTENT(OUT)                      :: version
+         CHARACTER(LEN=*), INTENT(OUT)                      :: version
          INTEGER, INTENT(OUT)                               :: resultlen
 
 #if defined(__parallel)
@@ -3880,14 +3885,14 @@ CONTAINS
 !>      11.2012 created [Hossein Bani-Hashemian]
 ! **************************************************************************************************
       SUBROUTINE mp_file_open(groupid, fh, filepath, amode_status, info)
-         CLASS(mp_comm_type), INTENT(IN)                      :: groupid
-         CLASS(mp_file_type), INTENT(OUT)                     :: fh
-         CHARACTER(len=*), INTENT(IN)                         :: filepath
-         INTEGER, INTENT(IN)                                  :: amode_status
-         TYPE(mp_info_type), INTENT(IN), OPTIONAL             :: info
+         CLASS(mp_comm_type), INTENT(IN)                    :: groupid
+         CLASS(mp_file_type), INTENT(OUT)                   :: fh
+         CHARACTER(LEN=*), INTENT(IN)                       :: filepath
+         INTEGER, INTENT(IN)                                :: amode_status
+         TYPE(mp_info_type), INTENT(IN), OPTIONAL           :: info
 
 #if defined(__parallel)
-         INTEGER                                  :: ierr
+         INTEGER                                            :: ierr
          MPI_INFO_TYPE                            :: my_info
 #else
          CHARACTER(LEN=10)                        :: fstatus, fposition
@@ -3938,11 +3943,11 @@ CONTAINS
 !>      11.2017 created [Nico Holmberg]
 ! **************************************************************************************************
       SUBROUTINE mp_file_delete(filepath, info)
-         CHARACTER(len=*), INTENT(IN)             :: filepath
-         TYPE(mp_info_type), INTENT(IN), OPTIONAL :: info
+         CHARACTER(LEN=*), INTENT(IN)                       :: filepath
+         TYPE(mp_info_type), INTENT(IN), OPTIONAL           :: info
 
 #if defined(__parallel)
-         INTEGER                                  :: ierr
+         INTEGER                                            :: ierr
          MPI_INFO_TYPE                            :: my_info
          LOGICAL                                  :: exists
 
@@ -3970,7 +3975,7 @@ CONTAINS
 !>      11.2012 created [Hossein Bani-Hashemian]
 ! **************************************************************************************************
       SUBROUTINE mp_file_close(fh)
-         CLASS(mp_file_type), INTENT(INOUT)                             :: fh
+         CLASS(mp_file_type), INTENT(INOUT)                 :: fh
 
 #if defined(__parallel)
          INTEGER                                            :: ierr
@@ -3986,8 +3991,8 @@ CONTAINS
       END SUBROUTINE mp_file_close
 
       SUBROUTINE mp_file_assign(fh_new, fh_old)
-         CLASS(mp_file_type), INTENT(OUT) :: fh_new
-         CLASS(mp_file_type), INTENT(IN) :: fh_old
+         CLASS(mp_file_type), INTENT(OUT)                   :: fh_new
+         CLASS(mp_file_type), INTENT(IN)                    :: fh_old
 
          fh_new%handle = fh_old%handle
 
@@ -4004,8 +4009,8 @@ CONTAINS
 !>      12.2012 created [Hossein Bani-Hashemian]
 ! **************************************************************************************************
       SUBROUTINE mp_file_get_size(fh, file_size)
-         CLASS(mp_file_type), INTENT(IN)                                :: fh
-         INTEGER(kind=file_offset), INTENT(OUT)             :: file_size
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER(KIND=file_offset), INTENT(OUT)             :: file_size
 
 #if defined(__parallel)
          INTEGER                                            :: ierr
@@ -4032,8 +4037,8 @@ CONTAINS
 !>      11.2017 created [Nico Holmberg]
 ! **************************************************************************************************
       SUBROUTINE mp_file_get_position(fh, pos)
-         CLASS(mp_file_type), INTENT(IN)                                :: fh
-         INTEGER(kind=file_offset), INTENT(OUT)             :: pos
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER(KIND=file_offset), INTENT(OUT)             :: pos
 
 #if defined(__parallel)
          INTEGER                                            :: ierr
@@ -4061,13 +4066,13 @@ CONTAINS
 !> \param[in](optional) msglen number of the elements of data
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_chv(fh, offset, msg, msglen)
-         CHARACTER, CONTIGUOUS, INTENT(IN)                      :: msg(:)
-         CLASS(mp_file_type), INTENT(IN)                        :: fh
-         INTEGER, INTENT(IN), OPTIONAL              :: msglen
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER, CONTIGUOUS, INTENT(IN)                  :: msg(:)
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER, INTENT(IN), OPTIONAL                      :: msglen
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr, msg_len
+         INTEGER                                            :: ierr, msg_len
 #endif
 
 #if defined(__parallel)
@@ -4089,12 +4094,12 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(IN)               :: msg
-         CLASS(mp_file_type), INTENT(IN)            :: fh
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER(LEN=*), INTENT(IN)                       :: msg
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr
+         INTEGER                                            :: ierr
 #endif
 
 #if defined(__parallel)
@@ -4117,13 +4122,13 @@ CONTAINS
 !> \par STREAM-I/O mapping   WRITE
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_all_chv(fh, offset, msg, msglen)
-         CHARACTER, CONTIGUOUS, INTENT(IN)                      :: msg(:)
-         CLASS(mp_file_type), INTENT(IN)                        :: fh
-         INTEGER, INTENT(IN), OPTIONAL              :: msglen
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER, CONTIGUOUS, INTENT(IN)                  :: msg(:)
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER, INTENT(IN), OPTIONAL                      :: msglen
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr, msg_len
+         INTEGER                                            :: ierr, msg_len
 #endif
 
 #if defined(__parallel)
@@ -4145,12 +4150,12 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_at_all_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(IN)               :: msg
-         CLASS(mp_file_type), INTENT(IN)            :: fh
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER(LEN=*), INTENT(IN)                       :: msg
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr
+         INTEGER                                            :: ierr
 #endif
 
 #if defined(__parallel)
@@ -4174,13 +4179,13 @@ CONTAINS
 !> \param[in](optional) msglen  number of elements of data
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_chv(fh, offset, msg, msglen)
-         CHARACTER, CONTIGUOUS, INTENT(OUT)                     :: msg(:)
-         CLASS(mp_file_type), INTENT(IN)                        :: fh
-         INTEGER, INTENT(IN), OPTIONAL              :: msglen
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER, CONTIGUOUS, INTENT(OUT)                 :: msg(:)
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER, INTENT(IN), OPTIONAL                      :: msglen
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr, msg_len
+         INTEGER                                            :: ierr, msg_len
 #endif
 
 #if defined(__parallel)
@@ -4202,12 +4207,12 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(OUT)              :: msg
-         CLASS(mp_file_type), INTENT(IN)            :: fh
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER(LEN=*), INTENT(OUT)                      :: msg
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr
+         INTEGER                                            :: ierr
 #endif
 
 #if defined(__parallel)
@@ -4230,13 +4235,13 @@ CONTAINS
 !> \par STREAM-I/O mapping   READ
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_all_chv(fh, offset, msg, msglen)
-         CHARACTER, INTENT(OUT)                     :: msg(:)
-         CLASS(mp_file_type), INTENT(IN)                        :: fh
-         INTEGER, INTENT(IN), OPTIONAL              :: msglen
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER, INTENT(OUT)                             :: msg(:)
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER, INTENT(IN), OPTIONAL                      :: msglen
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr, msg_len
+         INTEGER                                            :: ierr, msg_len
 #endif
 
 #if defined(__parallel)
@@ -4258,12 +4263,12 @@ CONTAINS
 !> \param msg ...
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_at_all_ch(fh, offset, msg)
-         CHARACTER(LEN=*), INTENT(OUT)              :: msg
-         CLASS(mp_file_type), INTENT(IN)            :: fh
-         INTEGER(kind=file_offset), INTENT(IN)      :: offset
+         CHARACTER(LEN=*), INTENT(OUT)                      :: msg
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
 
 #if defined(__parallel)
-         INTEGER                                    :: ierr
+         INTEGER                                            :: ierr
 #endif
 
 #if defined(__parallel)
@@ -4324,15 +4329,15 @@ CONTAINS
             OPTIONAL                                :: vector_descriptor
          TYPE(mp_indexing_meta_type), &
             INTENT(IN), OPTIONAL                    :: index_descriptor
-         TYPE(mp_type_descriptor_type)              :: type_descriptor
+         TYPE(mp_type_descriptor_type)                      :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_type_make_struct'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_type_make_struct'
 
-         INTEGER                                    :: i, n
-         INTEGER, ALLOCATABLE, DIMENSION(:)         :: lengths
+         INTEGER                                            :: i, n
+         INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lengths
 #if defined(__parallel)
-         INTEGER :: ierr
-         INTEGER(kind=mpi_address_kind), &
+         INTEGER                                            :: ierr
+         INTEGER(KIND=mpi_address_kind), &
             ALLOCATABLE, DIMENSION(:)               :: displacements
 #if defined(__MPI_F08)
          ! Even OpenMPI 5.x misses mpi_get_address in the F08 interface
@@ -4382,13 +4387,13 @@ CONTAINS
 !> \param type_descriptor ...
 ! **************************************************************************************************
       RECURSIVE SUBROUTINE mp_type_free_m(type_descriptor)
-         TYPE(mp_type_descriptor_type), INTENT(inout)       :: type_descriptor
+         TYPE(mp_type_descriptor_type), INTENT(INOUT)       :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_type_free_m'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_type_free_m'
 
          INTEGER                                            :: handle, i
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -4418,7 +4423,7 @@ CONTAINS
 ! **************************************************************************************************
       SUBROUTINE mp_type_free_v(type_descriptors)
          TYPE(mp_type_descriptor_type), DIMENSION(:), &
-            INTENT(inout)                                   :: type_descriptors
+            INTENT(INOUT)                                   :: type_descriptors
 
          INTEGER                                            :: i
 
@@ -4438,16 +4443,15 @@ CONTAINS
 ! **************************************************************************************************
       FUNCTION mp_file_type_hindexed_make_chv(count, lengths, displs) &
          RESULT(type_descriptor)
-         INTEGER, INTENT(IN)                       :: count
-         INTEGER, DIMENSION(1:count), &
-            INTENT(IN), TARGET                     :: lengths
-         INTEGER(kind=file_offset), &
-            DIMENSION(1:count), INTENT(in), TARGET :: displs
-         TYPE(mp_file_descriptor_type)             :: type_descriptor
+         INTEGER, INTENT(IN)                                :: count
+         INTEGER, DIMENSION(1:count), INTENT(IN), TARGET    :: lengths
+         INTEGER(KIND=file_offset), DIMENSION(1:count), &
+            INTENT(IN), TARGET                              :: displs
+         TYPE(mp_file_descriptor_type)                      :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_file_hindexed_make_chv'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_file_type_hindexed_make_chv'
 
-         INTEGER :: ierr, handle
+         INTEGER                                            :: handle, ierr
 
          ierr = 0
          CALL mp_timeset(routineN, handle)
@@ -4481,15 +4485,15 @@ CONTAINS
 !> \author Nico Holmberg [05.2017]
 ! **************************************************************************************************
       SUBROUTINE mp_file_type_set_view_chv(fh, offset, type_descriptor)
-         TYPE(mp_file_type), INTENT(IN)                      :: fh
-         INTEGER(kind=file_offset), INTENT(IN)    :: offset
-         TYPE(mp_file_descriptor_type)            :: type_descriptor
+         TYPE(mp_file_type), INTENT(IN)                     :: fh
+         INTEGER(KIND=file_offset), INTENT(IN)              :: offset
+         TYPE(mp_file_descriptor_type)                      :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_file_set_view_chv'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_file_set_view_chv'
 
-         INTEGER                                   :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -4523,16 +4527,16 @@ CONTAINS
 !> \author Nico Holmberg [05.2017]
 ! **************************************************************************************************
       SUBROUTINE mp_file_read_all_chv(fh, msglen, ndims, buffer, type_descriptor)
-         CLASS(mp_file_type), INTENT(IN)                       :: fh
-         INTEGER, INTENT(IN)                       :: msglen
-         INTEGER, INTENT(IN)                       :: ndims
-         CHARACTER(LEN=msglen), DIMENSION(ndims), INTENT(INOUT)   :: buffer
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER, INTENT(IN)                                :: msglen
+         INTEGER, INTENT(IN)                                :: ndims
+         CHARACTER(LEN=msglen), DIMENSION(ndims), INTENT(INOUT) :: buffer
          TYPE(mp_file_descriptor_type), &
             INTENT(IN), OPTIONAL                   :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_file_read_all_chv'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_file_read_all_chv'
 
-         INTEGER                                   :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
          INTEGER:: ierr
 #else
@@ -4578,20 +4582,20 @@ CONTAINS
 !> \author Nico Holmberg [05.2017]
 ! **************************************************************************************************
       SUBROUTINE mp_file_write_all_chv(fh, msglen, ndims, buffer, type_descriptor)
-         CLASS(mp_file_type), INTENT(IN)                      :: fh
-         INTEGER, INTENT(IN)                                  :: msglen
-         INTEGER, INTENT(IN)                                  :: ndims
-         CHARACTER(LEN=msglen), DIMENSION(ndims), INTENT(IN)  :: buffer
+         CLASS(mp_file_type), INTENT(IN)                    :: fh
+         INTEGER, INTENT(IN)                                :: msglen
+         INTEGER, INTENT(IN)                                :: ndims
+         CHARACTER(LEN=msglen), DIMENSION(ndims), INTENT(IN) :: buffer
          TYPE(mp_file_descriptor_type), &
             INTENT(IN), OPTIONAL                              :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_file_write_all_chv'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_file_write_all_chv'
 
-         INTEGER :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #else
-         INTEGER :: i
+         INTEGER                                            :: i
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -4627,13 +4631,13 @@ CONTAINS
 !> \author Nico Holmberg [05.2017]
 ! **************************************************************************************************
       SUBROUTINE mp_file_type_free(type_descriptor)
-         TYPE(mp_file_descriptor_type)             :: type_descriptor
+         TYPE(mp_file_descriptor_type)                      :: type_descriptor
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_file_type_free'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_file_type_free'
 
-         INTEGER                                   :: handle
+         INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -4675,7 +4679,7 @@ CONTAINS
       SUBROUTINE mp_file_get_amode(mpi_io, replace, amode, form, action, status, position)
          LOGICAL, INTENT(INOUT)                             :: mpi_io, replace
          INTEGER, INTENT(OUT)                               :: amode
-         CHARACTER(len=*), INTENT(IN)                       :: form, action, status, position
+         CHARACTER(LEN=*), INTENT(IN)                       :: form, action, status, position
 
          amode = -1
 #if defined(__parallel)
@@ -4806,9 +4810,9 @@ CONTAINS
       SUBROUTINE mp_isend_custom(msgin, dest, comm, request, tag)
          TYPE(mp_type_descriptor_type), INTENT(IN)          :: msgin
          INTEGER, INTENT(IN)                                :: dest
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         TYPE(mp_request_type), INTENT(out)                               :: request
-         INTEGER, INTENT(in), OPTIONAL                      :: tag
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         TYPE(mp_request_type), INTENT(OUT)                 :: request
+         INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
          INTEGER                                            :: ierr, my_tag
 
@@ -4843,9 +4847,9 @@ CONTAINS
       SUBROUTINE mp_irecv_custom(msgout, source, comm, request, tag)
          TYPE(mp_type_descriptor_type), INTENT(INOUT)       :: msgout
          INTEGER, INTENT(IN)                                :: source
-         CLASS(mp_comm_type), INTENT(IN) :: comm
-         TYPE(mp_request_type), INTENT(out)                               :: request
-         INTEGER, INTENT(in), OPTIONAL                      :: tag
+         CLASS(mp_comm_type), INTENT(IN)                    :: comm
+         TYPE(mp_request_type), INTENT(OUT)                 :: request
+         INTEGER, INTENT(IN), OPTIONAL                      :: tag
 
          INTEGER                                            :: ierr, my_tag
 
@@ -4876,11 +4880,11 @@ CONTAINS
       SUBROUTINE mp_win_free(win)
          CLASS(mp_win_type), INTENT(INOUT)                  :: win
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_win_free'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_win_free'
 
          INTEGER                                            :: handle
 #if defined(__parallel)
-         INTEGER :: ierr
+         INTEGER                                            :: ierr
 #endif
 
          CALL mp_timeset(routineN, handle)
@@ -4898,8 +4902,8 @@ CONTAINS
       END SUBROUTINE mp_win_free
 
       SUBROUTINE mp_win_assign(win_new, win_old)
-         CLASS(mp_win_type), INTENT(OUT) :: win_new
-         CLASS(mp_win_type), INTENT(IN) :: win_old
+         CLASS(mp_win_type), INTENT(OUT)                    :: win_new
+         CLASS(mp_win_type), INTENT(IN)                     :: win_old
 
          win_new%handle = win_old%handle
 
@@ -4912,7 +4916,7 @@ CONTAINS
       SUBROUTINE mp_win_flush_all(win)
          CLASS(mp_win_type), INTENT(IN)                     :: win
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_win_flush_all'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_win_flush_all'
 
          INTEGER                                            :: handle, ierr
 
@@ -4935,7 +4939,7 @@ CONTAINS
       SUBROUTINE mp_win_lock_all(win)
          CLASS(mp_win_type), INTENT(IN)                     :: win
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_win_lock_all'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_win_lock_all'
 
          INTEGER                                            :: handle, ierr
 
@@ -4961,7 +4965,7 @@ CONTAINS
       SUBROUTINE mp_win_unlock_all(win)
          CLASS(mp_win_type), INTENT(IN)                     :: win
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'mp_win_unlock_all'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mp_win_unlock_all'
 
          INTEGER                                            :: handle, ierr
 
@@ -4986,7 +4990,7 @@ CONTAINS
 !> \param handle ...
 ! **************************************************************************************************
       SUBROUTINE mp_timeset(routineN, handle)
-         CHARACTER(len=*), INTENT(IN)                       :: routineN
+         CHARACTER(LEN=*), INTENT(IN)                       :: routineN
          INTEGER, INTENT(OUT)                               :: handle
 
          handle = -1

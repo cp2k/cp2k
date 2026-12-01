@@ -44,7 +44,7 @@ MODULE excited_states
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'excited_states'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'excited_states'
 
    PUBLIC :: excited_state_energy
 
@@ -63,7 +63,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'excited_state_energy'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'excited_state_energy'
 
       INTEGER                                            :: handle, unit_nr
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: natom_of_kind

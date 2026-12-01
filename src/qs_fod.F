@@ -54,7 +54,7 @@ MODULE qs_fod
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fod'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fod'
    PUBLIC :: qs_scf_post_fod, qs_fod_validate, fod_weights
 
 CONTAINS
@@ -122,7 +122,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: output_unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_scf_post_fod'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_post_fod'
 
       INTEGER                                            :: handle, iatom, ikind, ispin, unit_nr
       LOGICAL                                            :: write_cube

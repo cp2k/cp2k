@@ -32,8 +32,8 @@ PROGRAM nequip_unittest
    INTEGER :: iatom, nedges
    REAL(sp), DIMENSION(:, :), ALLOCATABLE :: pos, cell
    REAL(dp), DIMENSION(3, 3) :: hinv
-   INTEGER(kind=int_8), DIMENSION(:), ALLOCATABLE :: atom_types
-   INTEGER(kind=int_8), DIMENSION(:, :), ALLOCATABLE :: edge_index
+   INTEGER(KIND=int_8), DIMENSION(:), ALLOCATABLE :: atom_types
+   INTEGER(KIND=int_8), DIMENSION(:, :), ALLOCATABLE :: edge_index
    REAL(sp), DIMENSION(:, :), ALLOCATABLE:: edge_cell_shift
 
    ! Torch objects.
@@ -144,14 +144,14 @@ PROGRAM nequip_unittest
                             29.6728289_dp, 4.0134825_dp, 40.4505780_dp, &
                             34.1272286_dp, -5.8796882_dp, 31.8925999_dp, &
                             33.1168884_dp, 1.2338084_dp, 43.1127997_dp, &
-                            37.1996993_dp, 2.5049007_dp, 39.7917126_dp], kind=sp), shape=[3, natoms])
+                            37.1996993_dp, 2.5049007_dp, 39.7917126_dp], KIND=sp), shape=[3, natoms])
 
    ALLOCATE (cell(3, 3))
    cell(1, :) = [9.85_sp, 0.0_sp, 0.0_sp]
    cell(2, :) = [0.0_sp, 9.85_sp, 0.0_sp]
    cell(3, :) = [0.0_sp, 0.0_sp, 9.85_sp]
 
-   hinv(:, :) = inv_3x3(REAL(cell, kind=dp))
+   hinv(:, :) = inv_3x3(REAL(cell, KIND=dp))
 
    ALLOCATE (atom_types(natoms))
    atom_types(:64) = 0 ! Hydrogen
@@ -214,7 +214,7 @@ PROGRAM nequip_unittest
       WRITE (*, *) forces(:, iatom)*angstrom/evolt
    END DO
 
-   IF (ABS(-14985.4443_dp - REAL(total_energy(1, 1), kind=dp)) > 2e-3_dp) THEN
+   IF (ABS(-14985.4443_dp - REAL(total_energy(1, 1), KIND=dp)) > 2e-3_dp) THEN
       CPABORT("NequIP unittest failed :-(")
    END IF
 
@@ -238,7 +238,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE neighbor_search(nedges, edge_index, edge_cell_shift)
       INTEGER, INTENT(OUT)                               :: nedges
-      INTEGER(kind=int_8), DIMENSION(:, :), &
+      INTEGER(KIND=int_8), DIMENSION(:, :), &
          INTENT(OUT), OPTIONAL                           :: edge_index
       REAL(sp), DIMENSION(:, :), INTENT(OUT), OPTIONAL   :: edge_cell_shift
 
@@ -260,7 +260,7 @@ CONTAINS
                   edge_index(nedges, :) = [iatom - 1, jatom - 1]
                END IF
                IF (PRESENT(edge_cell_shift)) THEN
-                  edge_cell_shift(:, nedges) = REAL(cell_shift, kind=sp)
+                  edge_cell_shift(:, nedges) = REAL(cell_shift, KIND=sp)
                END IF
             END IF
          END DO

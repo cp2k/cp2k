@@ -29,8 +29,9 @@ MODULE cp_dbcsr_redistribution
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_redistribution'
-   PUBLIC :: cp_dbcsr_to_subgroups, cp_dbcsr_from_subgroups, cp_array_to_dbcsr_slices, cp_array_to_dbcsr_blocks
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_redistribution'
+   PUBLIC :: cp_dbcsr_to_subgroups, cp_dbcsr_from_subgroups, cp_array_to_dbcsr_slices, &
+             cp_array_to_dbcsr_blocks
 
 CONTAINS
 
@@ -477,19 +478,18 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_array_to_dbcsr_blocks(array, first_entry, last_entry, comm, matrices, blocks, factors, row_major)
       REAL(KIND=dp), INTENT(IN)                          :: array(:, :, :)
-      INTEGER, INTENT(IN)                                :: first_entry, last_entry, blocks(:, :)
-
+      INTEGER, INTENT(IN)                                :: first_entry, last_entry
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
       TYPE(dbcsr_p_type), INTENT(INOUT)                  :: matrices(:)
+      INTEGER, INTENT(IN)                                :: blocks(:, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: factors(:, :)
       LOGICAL, INTENT(IN), OPTIONAL                      :: row_major
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_array_to_dbcsr_blocks'
-
       INTEGER(KIND=int_8), PARAMETER                     :: max_bytes = 64_int_8*1024**2
 
-      INTEGER :: a, b, col, component, element, first, handle, i, image, last, length, lo, &
-                 lower, middle, nc, nfast, nprocs, pass, peer, pos, rank, record, row, upper, width
+      INTEGER :: a, b, col, component, element, first, handle, i, image, last, length, lo, lower, &
+         middle, nc, nfast, nprocs, pass, peer, pos, rank, record, row, upper, width
       INTEGER(KIND=int_8)                                :: fixed_bytes, nel
       INTEGER, ALLOCATABLE                               :: counter(:), counts_rec(:, :), &
                                                             counts_send(:, :), ends(:), order(:), &

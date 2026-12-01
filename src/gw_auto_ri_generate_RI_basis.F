@@ -11,69 +11,69 @@
 !>      09.2026 created [Jan Wilhelm]
 ! **************************************************************************************************
 MODULE gw_auto_ri_generate_RI_basis
-   USE ai_contraction_sphi,             ONLY: ab_contract,&
-                                              abc_contract
-   USE atomic_kind_types,               ONLY: get_atomic_kind_set
-   USE basis_set_types,                 ONLY: get_gto_basis_set,&
-                                              gto_basis_set_type
-   USE constants_operator,              ONLY: operator_coulomb,&
-                                              operator_truncated,&
-                                              operator_verfc
-   USE coulomb_integral_interface,      ONLY: compute_coulomb_2c,&
-                                              compute_coulomb_3c,&
-                                              coulomb_integral_cleanup,&
-                                              coulomb_integral_context_type,&
-                                              coulomb_integral_init,&
-                                              coulomb_operator_type
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_dbcsr_api,                    ONLY: &
+   USE ai_contraction_sphi,                 ONLY: ab_contract,&
+                                                  abc_contract
+   USE atomic_kind_types,                   ONLY: get_atomic_kind_set
+   USE basis_set_types,                     ONLY: get_gto_basis_set,&
+                                                  gto_basis_set_type
+   USE constants_operator,                  ONLY: operator_coulomb,&
+                                                  operator_truncated,&
+                                                  operator_verfc
+   USE coulomb_integral_interface,          ONLY: compute_coulomb_2c,&
+                                                  compute_coulomb_3c,&
+                                                  coulomb_integral_cleanup,&
+                                                  coulomb_integral_context_type,&
+                                                  coulomb_integral_init,&
+                                                  coulomb_operator_type
+   USE cp_blacs_env,                        ONLY: cp_blacs_env_type
+   USE cp_dbcsr_api,                        ONLY: &
         dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_finalize, dbcsr_put_block, dbcsr_release, dbcsr_type, &
         dbcsr_type_symmetric
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_syrk,&
-                                              cp_fm_uplo_to_full
-   USE cp_fm_diag,                      ONLY: cp_fm_geeig
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_release,&
-                                              cp_fm_type
-   USE generic_os_integrals,            ONLY: int_operators_r12_ab_os
-   USE gw_ri_rs_small_cell_full_kp_lattice,ONLY: owned_mo_coefficients
-   USE ieee_arithmetic,                 ONLY: ieee_is_finite
-   USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_short,&
-                                              do_potential_truncated,&
-                                              ri_rs_small_cell_full_kp,&
-                                              tensor_small_cell_full_kp
-   USE integral_library_types,          ONLY: active_integral_library,&
-                                              coulomb_operator_type,&
-                                              library_libint
-   USE kinds,                           ONLY: dp
-   USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_HOST,&
-                                              local_gemm_ctxt_type
-   USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: z_zero
-   USE mathlib,                         ONLY: diamat_all
-   USE message_passing,                 ONLY: mp_para_env_type
-   USE orbital_pointers,                ONLY: init_orbital_pointers,&
-                                              ncoset
-   USE orbital_transformation_matrices, ONLY: init_spherical_harmonics
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE r12_fundamentals,                ONLY: r12_fundamentals_init
-   USE util,                            ONLY: sort
+   USE cp_dbcsr_operations,                 ONLY: copy_dbcsr_to_fm
+   USE cp_fm_basic_linalg,                  ONLY: cp_fm_column_scale,&
+                                                  cp_fm_syrk,&
+                                                  cp_fm_uplo_to_full
+   USE cp_fm_diag,                          ONLY: cp_fm_geeig
+   USE cp_fm_struct,                        ONLY: cp_fm_struct_create,&
+                                                  cp_fm_struct_release,&
+                                                  cp_fm_struct_type
+   USE cp_fm_types,                         ONLY: cp_fm_create,&
+                                                  cp_fm_get_info,&
+                                                  cp_fm_release,&
+                                                  cp_fm_type
+   USE generic_os_integrals,                ONLY: int_operators_r12_ab_os
+   USE gw_ri_rs_small_cell_full_kp_lattice, ONLY: owned_mo_coefficients
+   USE ieee_arithmetic,                     ONLY: ieee_is_finite
+   USE input_constants,                     ONLY: do_potential_coulomb,&
+                                                  do_potential_short,&
+                                                  do_potential_truncated,&
+                                                  ri_rs_small_cell_full_kp,&
+                                                  tensor_small_cell_full_kp
+   USE integral_library_types,              ONLY: active_integral_library,&
+                                                  coulomb_operator_type,&
+                                                  library_libint
+   USE kinds,                               ONLY: dp
+   USE local_gemm_api,                      ONLY: LOCAL_GEMM_PU_HOST,&
+                                                  local_gemm_ctxt_type
+   USE machine,                             ONLY: m_walltime
+   USE mathconstants,                       ONLY: z_zero
+   USE mathlib,                             ONLY: diamat_all
+   USE message_passing,                     ONLY: mp_para_env_type
+   USE orbital_pointers,                    ONLY: init_orbital_pointers,&
+                                                  ncoset
+   USE orbital_transformation_matrices,     ONLY: init_spherical_harmonics
+   USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+   USE qs_environment_types,                ONLY: get_qs_env,&
+                                                  qs_environment_type
+   USE r12_fundamentals,                    ONLY: r12_fundamentals_init
+   USE util,                                ONLY: sort
 #include "base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_auto_ri_generate_RI_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_auto_ri_generate_RI_basis'
 
    ! Numerical cutoffs for the reference M_PQ eigenspace and final M_pq pseudoinverse.
    REAL(KIND=dp), PARAMETER :: reference_M_eigenval_threshold = 1.0E-10_dp

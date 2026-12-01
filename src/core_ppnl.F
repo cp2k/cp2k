@@ -59,7 +59,7 @@ MODULE core_ppnl
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'core_ppnl'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'core_ppnl'
 
    PUBLIC :: build_core_ppnl
 
@@ -135,20 +135,20 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(1)                        :: rprjc, zetc
       REAL(KIND=dp), DIMENSION(3)                        :: fa, fb, rab, rac, rbc
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
-      TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
-      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set
-      TYPE(gth_potential_type), POINTER                  :: gth_potential
-      TYPE(gth_potential_p_type), DIMENSION(:), POINTER  :: gpotential
-      TYPE(clist_type), POINTER                          :: clist
-      TYPE(alist_type), POINTER                          :: alist_ac, alist_bc
-      REAL(KIND=dp), DIMENSION(SIZE(particle_set))       :: at_thread
-      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, acint, alkint, bchint, bcint, &
-                                                            blkint
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: a_nl, alpha_ppnl, hprj, set_radius_a
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: cprj, h_block, l_block_x, l_block_y, &
                                                             l_block_z, p_block, r_2block, &
                                                             r_3block, rpgfa, sphi_a, vprj_ppnl, &
                                                             wprj_ppnl, zeta
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: a_nl, alpha_ppnl, hprj, set_radius_a
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, acint, alkint, bchint, bcint, &
+                                                            blkint
+      TYPE(alist_type), POINTER                          :: alist_ac, alist_bc
+      TYPE(clist_type), POINTER                          :: clist
+      TYPE(gth_potential_p_type), DIMENSION(:), POINTER  :: gpotential
+      TYPE(gth_potential_type), POINTER                  :: gth_potential
+      TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
+      REAL(KIND=dp), DIMENSION(SIZE(particle_set))       :: at_thread
       REAL(KIND=dp), DIMENSION(3, SIZE(particle_set))    :: force_thread
       TYPE(sap_int_type), DIMENSION(:), POINTER          :: sap_int
       TYPE(sgp_potential_p_type), DIMENSION(:), POINTER  :: spotential

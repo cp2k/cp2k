@@ -182,7 +182,7 @@ MODULE xtb_parameters
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_parameters'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_parameters'
 
 ! *** Public data types ***
 
@@ -242,8 +242,8 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: parameter_file_path, parameter_file_name
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=2)                                   :: esym
-      CHARACTER(len=default_string_length)               :: aname, atag, filename
+      CHARACTER(LEN=2)                                   :: esym
+      CHARACTER(LEN=default_string_length)               :: aname, atag, filename
       INTEGER                                            :: i, l, zin, znum
       LOGICAL                                            :: at_end, found
       TYPE(cp_parser_type)                               :: parser
@@ -383,8 +383,8 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: parameter_file_path, parameter_file_name
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=2)                                   :: esym
-      CHARACTER(len=default_string_length)               :: aname, atag, filename
+      CHARACTER(LEN=2)                                   :: esym
+      CHARACTER(LEN=default_string_length)               :: aname, atag, filename
       INTEGER                                            :: i, l, zin, znum
       LOGICAL                                            :: at_end, found
       TYPE(cp_parser_type)                               :: parser
@@ -510,7 +510,7 @@ CONTAINS
                                                             spinpol_param_file_name
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=default_string_length)               :: filename
+      CHARACTER(LEN=default_string_length)               :: filename
       INTEGER                                            :: zin, znum
       LOGICAL                                            :: at_end
       TYPE(cp_parser_type)                               :: parser
@@ -839,7 +839,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    SUBROUTINE xtb_get_shells(atag, nshell, nval, lval)
-      CHARACTER(len=*)                                   :: atag
+      CHARACTER(LEN=*)                                   :: atag
       INTEGER                                            :: nshell
       INTEGER, DIMENSION(:)                              :: nval, lval
 

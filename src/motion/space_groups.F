@@ -50,7 +50,7 @@ MODULE space_groups
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'space_groups'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'space_groups'
 
    PUBLIC :: spgr_create, identify_space_group, spgr_find_equivalent_atoms
    PUBLIC :: spgr_apply_rotations_coord, spgr_apply_rotations_force, print_spgr
@@ -91,7 +91,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iunit
       LOGICAL, INTENT(IN)                                :: print_atoms
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'spgr_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'spgr_create'
 #ifdef __SPGLIB
       CHARACTER(LEN=1000)                                :: buffer
       INTEGER                                            :: ierr, nchars, nop, tra_mat(3, 3)

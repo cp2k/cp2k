@@ -33,7 +33,7 @@ MODULE semi_empirical_store_int_types
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_store_int_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_store_int_types'
 
 ! **************************************************************************************************
 !> \brief Semi-empirical store integrals type
@@ -70,7 +70,7 @@ CONTAINS
    SUBROUTINE semi_empirical_si_create(store_int_env, se_section, compression)
       TYPE(semi_empirical_si_type), POINTER              :: store_int_env
       TYPE(section_vals_type), POINTER                   :: se_section
-      LOGICAL, INTENT(in), OPTIONAL                      :: compression
+      LOGICAL, INTENT(IN), OPTIONAL                      :: compression
 
       INTEGER                                            :: i
       TYPE(section_vals_type), POINTER                   :: se_mem_section

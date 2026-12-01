@@ -27,7 +27,7 @@ MODULE dg_rho0_types
    PUBLIC:: dg_rho0_type, dg_rho0_init, dg_rho0_set, dg_rho0_get, &
             dg_rho0_create, dg_rho0_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dg_rho0_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dg_rho0_types'
 
 ! **************************************************************************************************
 !> \brief   Type for Gaussian Densities
@@ -92,8 +92,8 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
    SUBROUTINE dg_rho0_get(dg_rho0, cutoff_radius, TYPE, grid, kind, gcc, zet, density)
-      INTEGER, OPTIONAL                                  :: TYPE
       REAL(KIND=dp), OPTIONAL                            :: cutoff_radius
+      INTEGER, OPTIONAL                                  :: TYPE
       TYPE(dg_rho0_type), POINTER                        :: dg_rho0
       INTEGER, OPTIONAL                                  :: grid, kind
       REAL(KIND=dp), OPTIONAL, POINTER                   :: gcc(:), zet(:)

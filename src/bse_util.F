@@ -72,15 +72,14 @@ MODULE bse_util
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_util'
 
-   PUBLIC :: screen_slabs, bse_window_from_dft, bse_window_from_mos, &
-             comp_eigvec_coeff_BSE, sort_excitations, &
-             estimate_BSE_resources, fulldiag_memory_estimate_GB, filter_eigvec_contrib, truncate_BSE_matrices, &
-             adapt_BSE_input_params, adapt_BSE_screening, get_multipoles_mo, &
-             reshuffle_eigvec, print_bse_nto_cubes, trace_exciton_descr, &
-             get_bse_spin_block_layout, assemble_joint_ov_slab, &
-             ia_of_occ_virt, occ_of_ia, virt_of_ia
+PUBLIC :: screen_slabs, bse_window_from_dft, bse_window_from_mos, comp_eigvec_coeff_BSE, &
+          sort_excitations, estimate_BSE_resources, fulldiag_memory_estimate_GB, &
+          filter_eigvec_contrib, truncate_BSE_matrices, adapt_BSE_input_params, &
+          adapt_BSE_screening, get_multipoles_mo, reshuffle_eigvec, print_bse_nto_cubes, &
+          trace_exciton_descr, get_bse_spin_block_layout, assemble_joint_ov_slab, ia_of_occ_virt, &
+          occ_of_ia, virt_of_ia
 
 CONTAINS
 
@@ -256,7 +255,7 @@ CONTAINS
    SUBROUTINE sort_excitations(idx_prim, idx_sec, eigvec_entries, idx_spin)
 
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: idx_prim, idx_sec
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries
       INTEGER, ALLOCATABLE, DIMENSION(:), OPTIONAL       :: idx_spin
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'sort_excitations'
@@ -265,7 +264,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: idx_prim_work, idx_sec_work, &
                                                             idx_spin_work, tmp_index
       LOGICAL                                            :: unique_entries
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries_work
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries_work
 
       CALL timeset(routineN, handle)
 
@@ -431,7 +430,7 @@ CONTAINS
 
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_eigvec
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: idx_homo, idx_virt
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigvec_entries
       INTEGER                                            :: i_exc, virtual, num_entries
       TYPE(bse_env_type), INTENT(IN)                     :: bse_env
       INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: offsets, virtual_per_spin
@@ -446,7 +445,7 @@ CONTAINS
                                                             num_entries_to_comm
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       REAL(KIND=dp)                                      :: eigvec_entry
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: entries_local
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: entries_local
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CALL timeset(routineN, handle)

@@ -58,7 +58,7 @@ MODULE cp_subsys_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_subsys_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_subsys_types'
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
 
    PUBLIC :: cp_subsys_type, &
@@ -362,7 +362,7 @@ CONTAINS
                             natom, nparticle, ncore, nshell, nkind, atprop, virial, &
                             results, cell, cell_ref, use_ref_cell)
       TYPE(cp_subsys_type), INTENT(IN)                   :: subsys
-      INTEGER, INTENT(out), OPTIONAL                     :: ref_count
+      INTEGER, INTENT(OUT), OPTIONAL                     :: ref_count
       TYPE(atomic_kind_list_type), OPTIONAL, POINTER     :: atomic_kinds
       TYPE(atomic_kind_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: atomic_kind_set
@@ -383,7 +383,7 @@ CONTAINS
       TYPE(particle_list_type), OPTIONAL, POINTER        :: shell_particles, core_particles
       TYPE(global_constraint_type), OPTIONAL, POINTER    :: gci
       TYPE(multipole_type), OPTIONAL, POINTER            :: multipoles
-      INTEGER, INTENT(out), OPTIONAL                     :: natom, nparticle, ncore, nshell, nkind
+      INTEGER, INTENT(OUT), OPTIONAL                     :: natom, nparticle, ncore, nshell, nkind
       TYPE(atprop_type), OPTIONAL, POINTER               :: atprop
       TYPE(virial_type), OPTIONAL, POINTER               :: virial
       TYPE(cp_result_type), OPTIONAL, POINTER            :: results

@@ -36,79 +36,78 @@
 !>      Ole Schuett (2020)
 ! **************************************************************************************************
 MODULE qs_collocate_density
-   USE admm_types, ONLY: get_admm_env
-   USE ao_util, ONLY: exp_radius_very_extended
-   USE atomic_kind_types, ONLY: atomic_kind_type, &
-                                get_atomic_kind, &
-                                get_atomic_kind_set
-   USE basis_set_types, ONLY: get_gto_basis_set, &
-                              gto_basis_set_type
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_dbcsr_operations, ONLY: dbcsr_deallocate_matrix_set
-   USE cp_fm_types, ONLY: cp_fm_get_element, &
-                          cp_fm_get_info, &
-                          cp_fm_type
-   USE cp_dbcsr_api, ONLY: dbcsr_copy, &
-                           dbcsr_get_block_p, &
-                           dbcsr_p_type, &
-                           dbcsr_type
-   USE external_potential_types, ONLY: get_potential, &
-                                       gth_potential_type
-   USE gaussian_gridlevels, ONLY: gaussian_gridlevel, &
-                                  gridlevel_info_type
-   USE grid_api, ONLY: &
-      GRID_FUNC_AB, GRID_FUNC_CORE_X, GRID_FUNC_CORE_Y, GRID_FUNC_CORE_Z, GRID_FUNC_DAB_X, &
-      GRID_FUNC_DAB_Y, GRID_FUNC_DAB_Z, GRID_FUNC_DABpADB_X, GRID_FUNC_DABpADB_Y, &
-      GRID_FUNC_DABpADB_Z, GRID_FUNC_DADB, GRID_FUNC_DX, GRID_FUNC_DXDX, GRID_FUNC_DXDY, &
-      GRID_FUNC_DY, GRID_FUNC_DYDY, GRID_FUNC_DYDZ, GRID_FUNC_DZ, GRID_FUNC_DZDX, &
-      GRID_FUNC_DZDZ, collocate_pgf_product, grid_collocate_task_list
-   USE input_constants, ONLY: &
-      orb_dx2, orb_dxy, orb_dy2, orb_dyz, orb_dz2, orb_dzx, orb_px, orb_py, orb_pz, orb_s
-   USE kinds, ONLY: default_string_length, &
-                    dp
-   USE lri_environment_types, ONLY: lri_kind_type
-   USE memory_utilities, ONLY: reallocate
-   USE message_passing, ONLY: mp_comm_type
-   USE orbital_pointers, ONLY: coset, &
-                               ncoset
-   USE particle_types, ONLY: particle_type
-   USE pw_env_types, ONLY: pw_env_get, &
-                           pw_env_type
-   USE pw_methods, ONLY: pw_axpy, &
-                         pw_integrate_function, &
-                         pw_transfer, &
-                         pw_zero
-   USE pw_pool_types, ONLY: pw_pool_p_type, &
-                            pw_pool_type, &
-                            pw_pools_create_pws, &
-                            pw_pools_give_back_pws
-   USE pw_types, ONLY: pw_r3d_rs_type, &
-                       pw_c1d_gs_type, &
-                       pw_r3d_rs_type
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_ionic_charge, ONLY: ionic_charge_fourier, &
-                              uses_augmented_gpw
-   USE qs_kind_types, ONLY: get_qs_kind, &
-                            get_qs_kind_set, &
-                            qs_kind_type
-   USE qs_ks_types, ONLY: get_ks_env, &
-                          qs_ks_env_type
-   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
-   USE qs_nlcc_methods, ONLY: get_nlcc_gaussians
-   USE realspace_grid_types, ONLY: map_gaussian_here, &
-                                   realspace_grid_desc_p_type, &
-                                   realspace_grid_type, &
-                                   rs_grid_zero, &
-                                   transfer_rs2pw
-   USE rs_pw_interface, ONLY: density_rs2pw
-   USE task_list_methods, ONLY: rs_distribute_matrix, &
-                                rs_scatter_matrices
-   USE task_list_types, ONLY: atom_pair_type, &
-                              task_list_type, &
-                              task_type
+   USE admm_types,                      ONLY: get_admm_env
+   USE ao_util,                         ONLY: exp_radius_very_extended
+   USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind,&
+                                              get_atomic_kind_set
+   USE basis_set_types,                 ONLY: get_gto_basis_set,&
+                                              gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
+                                              dbcsr_get_block_p,&
+                                              dbcsr_p_type,&
+                                              dbcsr_type
+   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
+   USE cp_fm_types,                     ONLY: cp_fm_get_element,&
+                                              cp_fm_get_info,&
+                                              cp_fm_type
+   USE external_potential_types,        ONLY: get_potential,&
+                                              gth_potential_type
+   USE gaussian_gridlevels,             ONLY: gaussian_gridlevel,&
+                                              gridlevel_info_type
+   USE grid_api,                        ONLY: &
+        GRID_FUNC_AB, GRID_FUNC_CORE_X, GRID_FUNC_CORE_Y, GRID_FUNC_CORE_Z, GRID_FUNC_DAB_X, &
+        GRID_FUNC_DAB_Y, GRID_FUNC_DAB_Z, GRID_FUNC_DABpADB_X, GRID_FUNC_DABpADB_Y, &
+        GRID_FUNC_DABpADB_Z, GRID_FUNC_DADB, GRID_FUNC_DX, GRID_FUNC_DXDX, GRID_FUNC_DXDY, &
+        GRID_FUNC_DY, GRID_FUNC_DYDY, GRID_FUNC_DYDZ, GRID_FUNC_DZ, GRID_FUNC_DZDX, &
+        GRID_FUNC_DZDZ, collocate_pgf_product, grid_collocate_task_list
+   USE input_constants,                 ONLY: &
+        orb_dx2, orb_dxy, orb_dy2, orb_dyz, orb_dz2, orb_dzx, orb_px, orb_py, orb_pz, orb_s
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
+   USE lri_environment_types,           ONLY: lri_kind_type
+   USE memory_utilities,                ONLY: reallocate
+   USE message_passing,                 ONLY: mp_comm_type
+   USE orbital_pointers,                ONLY: coset,&
+                                              ncoset
+   USE particle_types,                  ONLY: particle_type
+   USE pw_env_types,                    ONLY: pw_env_get,&
+                                              pw_env_type
+   USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_integrate_function,&
+                                              pw_transfer,&
+                                              pw_zero
+   USE pw_pool_types,                   ONLY: pw_pool_p_type,&
+                                              pw_pool_type,&
+                                              pw_pools_create_pws,&
+                                              pw_pools_give_back_pws
+   USE pw_types,                        ONLY: pw_c1d_gs_type,&
+                                              pw_r3d_rs_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_ionic_charge,                 ONLY: ionic_charge_fourier,&
+                                              uses_augmented_gpw
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              get_qs_kind_set,&
+                                              qs_kind_type
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE qs_nlcc_methods,                 ONLY: get_nlcc_gaussians
+   USE realspace_grid_types,            ONLY: map_gaussian_here,&
+                                              realspace_grid_desc_p_type,&
+                                              realspace_grid_type,&
+                                              rs_grid_zero,&
+                                              transfer_rs2pw
+   USE rs_pw_interface,                 ONLY: density_rs2pw
+   USE task_list_methods,               ONLY: rs_distribute_matrix,&
+                                              rs_scatter_matrices
+   USE task_list_types,                 ONLY: atom_pair_type,&
+                                              task_list_type,&
+                                              task_type
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
 
@@ -118,7 +117,7 @@ MODULE qs_collocate_density
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_collocate_density'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_collocate_density'
 ! *** Public subroutines ***
 
    PUBLIC :: calculate_ppl_grid, &
@@ -155,14 +154,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calculate_rho_nlcc(rho_nlcc, qs_env)
 
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: rho_nlcc
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: rho_nlcc
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_nlcc'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_nlcc'
 
       INTEGER                                            :: atom_a, handle, iatom, iexp_nlcc, ikind, &
-                                                            j, n, natom, nc, nexp_nlcc, &
-                                                            ni, npme, subpatch_pattern
+                                                            j, n, natom, nc, nexp_nlcc, ni, npme, &
+                                                            subpatch_pattern
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nct_nlcc
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, cores
       REAL(KIND=dp)                                      :: alpha, eps_rho_rspace, radius
@@ -328,10 +327,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calculate_ppl_grid(vppl, qs_env)
 
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: vppl
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: vppl
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_ppl_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_ppl_grid'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, ithread, &
                                                             j, lppl, n, natom, ni, npme, nthread, &
@@ -514,20 +513,20 @@ CONTAINS
    SUBROUTINE calculate_lri_rho_elec(lri_rho_g, lri_rho_r, qs_env, &
                                      lri_coef, total_rho, basis_type, exact_1c_terms, pmat, atomlist)
 
-      TYPE(pw_c1d_gs_type), INTENT(INOUT) :: lri_rho_g
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       ::  lri_rho_r
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: lri_rho_g
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: lri_rho_r
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(lri_kind_type), DIMENSION(:), POINTER         :: lri_coef
       REAL(KIND=dp), INTENT(OUT)                         :: total_rho
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       LOGICAL, INTENT(IN)                                :: exact_1c_terms
       TYPE(dbcsr_type), OPTIONAL                         :: pmat
       INTEGER, DIMENSION(:), OPTIONAL                    :: atomlist
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_lri_rho_elec'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_lri_rho_elec'
 
       INTEGER :: atom_a, group_size, handle, iatom, igrid_level, ikind, ipgf, iset, jpgf, jset, &
-                 m1, maxco, maxsgf_set, my_pos, na1, natom, nb1, ncoa, ncob, nseta, offset, sgfa, sgfb
+         m1, maxco, maxsgf_set, my_pos, na1, natom, nb1, ncoa, ncob, nseta, offset, sgfa, sgfb
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, la_max, la_min, npgfa, nsgfa
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa
       LOGICAL                                            :: found
@@ -543,10 +542,10 @@ CONTAINS
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
       TYPE(gto_basis_set_type), POINTER                  :: lri_basis_set, orb_basis_set
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(pw_c1d_gs_type), ALLOCATABLE, DIMENSION(:)    :: mgrid_gspace
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_p_type), DIMENSION(:), POINTER        :: pw_pools
-      TYPE(pw_c1d_gs_type), ALLOCATABLE, DIMENSION(:) :: mgrid_gspace
-      TYPE(pw_r3d_rs_type), ALLOCATABLE, DIMENSION(:)           ::  mgrid_rspace
+      TYPE(pw_r3d_rs_type), ALLOCATABLE, DIMENSION(:)    :: mgrid_rspace
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_rho
       TYPE(realspace_grid_type), POINTER                 :: rs_grid
@@ -791,15 +790,15 @@ CONTAINS
 !> \param ccore ...
 !> \param only_nopaw ...
 ! **************************************************************************************************
-      SUBROUTINE calculate_rho_core_${kind}$ (rho_core, total_rho, qs_env, calpha, ccore, only_nopaw)
+      SUBROUTINE calculate_rho_core_${kind}$(rho_core, total_rho, qs_env, calpha, ccore, only_nopaw)
 
-         TYPE(pw_${kind}$_type), INTENT(INOUT)                       :: rho_core
+         TYPE(pw_${kind}$_type), INTENT(INOUT)              :: rho_core
          REAL(KIND=dp), INTENT(OUT)                         :: total_rho
          TYPE(qs_environment_type), POINTER                 :: qs_env
          REAL(KIND=dp), DIMENSION(:), OPTIONAL              :: calpha, ccore
          LOGICAL, INTENT(IN), OPTIONAL                      :: only_nopaw
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_core'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_core'
 
          INTEGER                                            :: atom_a, handle, iatom, ikind, ithread, &
                                                                j, natom, npme, nthread, &
@@ -952,11 +951,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calculate_drho_core(drho_core, qs_env, beta, lambda)
 
-      TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: drho_core
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: drho_core
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: beta, lambda
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_drho_core'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_drho_core'
 
       INTEGER                                            :: atom_a, dabqadb_func, handle, iatom, &
                                                             ikind, ithread, j, natom, npme, &
@@ -971,7 +970,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      TYPE(pw_r3d_rs_type)                                      :: rhoc_r
+      TYPE(pw_r3d_rs_type)                               :: rhoc_r
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(realspace_grid_type), POINTER                 :: rs_rho
 
@@ -1089,11 +1088,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calculate_rho_single_gaussian(rho_gb, qs_env, iatom_in)
 
-      TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: rho_gb
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: rho_gb
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, INTENT(IN)                                :: iatom_in
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_single_gaussian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_single_gaussian'
 
       INTEGER                                            :: atom_a, handle, iatom, npme, &
                                                             subpatch_pattern
@@ -1104,7 +1103,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      TYPE(pw_r3d_rs_type)                                      :: rhoc_r
+      TYPE(pw_r3d_rs_type)                               :: rhoc_r
       TYPE(realspace_grid_type), POINTER                 :: rs_rho
 
       CALL timeset(routineN, handle)
@@ -1179,12 +1178,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calculate_rho_metal(rho_metal, coeff, total_rho_metal, qs_env)
 
-      TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: rho_metal
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: rho_metal
       REAL(KIND=dp), DIMENSION(:), POINTER               :: coeff
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: total_rho_metal
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_metal'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_metal'
 
       INTEGER                                            :: atom_a, handle, iatom, j, natom, npme, &
                                                             subpatch_pattern
@@ -1196,7 +1195,7 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      TYPE(pw_r3d_rs_type)                                      :: rhoc_r
+      TYPE(pw_r3d_rs_type)                               :: rhoc_r
       TYPE(realspace_grid_type), POINTER                 :: rs_rho
 
       CALL timeset(routineN, handle)
@@ -1286,12 +1285,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE calculate_rho_resp_single(rho_gb, qs_env, eta, iatom_in)
 
-      TYPE(pw_c1d_gs_type), INTENT(INOUT)                       :: rho_gb
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: rho_gb
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), INTENT(IN)                          :: eta
       INTEGER, INTENT(IN)                                :: iatom_in
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_single'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_resp_single'
 
       INTEGER                                            :: handle, iatom, npme, subpatch_pattern
       REAL(KIND=dp)                                      :: eps_rho_rspace, radius
@@ -1302,7 +1301,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-      TYPE(pw_r3d_rs_type)                                      :: rhoc_r
+      TYPE(pw_r3d_rs_type)                               :: rhoc_r
       TYPE(realspace_grid_type), POINTER                 :: rs_rho
 
       CALL timeset(routineN, handle)
@@ -1377,17 +1376,18 @@ CONTAINS
 !>        01.2012 created
 !> \author Dorothea Golze
 ! **************************************************************************************************
-      SUBROUTINE calculate_rho_resp_all_${kind}$ (rho_resp, coeff, natom, eta, qs_env)
+      SUBROUTINE calculate_rho_resp_all_${kind}$(rho_resp, coeff, natom, eta, qs_env)
 
-         TYPE(pw_${kind}$_type), INTENT(INOUT)                       :: rho_resp
+         TYPE(pw_${kind}$_type), INTENT(INOUT)              :: rho_resp
          REAL(KIND=dp), DIMENSION(:), POINTER               :: coeff
          INTEGER, INTENT(IN)                                :: natom
          REAL(KIND=dp), INTENT(IN)                          :: eta
          TYPE(qs_environment_type), POINTER                 :: qs_env
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_resp_all'
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_resp_all'
 
-         INTEGER                                            :: handle, iatom, j, npme, subpatch_pattern
+         INTEGER                                            :: handle, iatom, j, npme, &
+                                                               subpatch_pattern
          INTEGER, DIMENSION(:), POINTER                     :: cores
          REAL(KIND=dp)                                      :: eps_rho_rspace, radius
          REAL(KIND=dp), DIMENSION(3)                        :: ra
@@ -1397,7 +1397,7 @@ CONTAINS
          TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
          TYPE(pw_env_type), POINTER                         :: pw_env
          TYPE(pw_pool_type), POINTER                        :: auxbas_pw_pool
-         TYPE(pw_r3d_rs_type)                                      :: rhoc_r
+         TYPE(pw_r3d_rs_type)                               :: rhoc_r
          TYPE(realspace_grid_type), POINTER                 :: rs_rho
 
          CALL timeset(routineN, handle)
@@ -1501,8 +1501,8 @@ CONTAINS
       TYPE(dbcsr_type), OPTIONAL, TARGET                 :: matrix_p
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: matrix_p_kp
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: rho
-      TYPE(pw_c1d_gs_type), INTENT(INOUT) :: rho_gspace
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: rho
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: rho_gspace
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: total_rho
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: soft_valid, compute_tau, compute_grad
@@ -1511,12 +1511,12 @@ CONTAINS
       TYPE(task_list_type), OPTIONAL, POINTER            :: task_list_external
       TYPE(pw_env_type), OPTIONAL, POINTER               :: pw_env_external
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rho_elec'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_elec'
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER                                            :: ga_gb_function, handle, img, nimages
-      LOGICAL                                            :: my_compute_grad, &
-                                                            my_compute_tau, my_soft_valid
+      LOGICAL                                            :: my_compute_grad, my_compute_tau, &
+                                                            my_soft_valid
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_images
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_comm_type)                                 :: group
@@ -1655,24 +1655,25 @@ CONTAINS
       TYPE(dbcsr_type), OPTIONAL, TARGET                 :: matrix_p
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: matrix_p_kp
-      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)         :: drho
-      TYPE(pw_c1d_gs_type), DIMENSION(3), INTENT(INOUT) :: drho_gspace
+      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)  :: drho
+      TYPE(pw_c1d_gs_type), DIMENSION(3), INTENT(INOUT)  :: drho_gspace
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: soft_valid
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_drho_elec'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_drho_elec'
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER :: bcol, brow, dabqadb_func, handle, iatom, iatom_old, idir, igrid_level, ikind, &
-                 ikind_old, img, img_old, ipgf, iset, iset_old, itask, ithread, jatom, jatom_old, jkind, &
-                 jkind_old, jpgf, jset, jset_old, maxco, maxsgf_set, na1, na2, natoms, nb1, nb2, ncoa, &
-                 ncob, nimages, nseta, nsetb, ntasks, nthread, sgfa, sgfb
+         ikind_old, img, img_old, ipgf, iset, iset_old, itask, ithread, jatom, jatom_old, jkind, &
+         jkind_old, jpgf, jset, jset_old, maxco, maxsgf_set, na1, na2, natoms, nb1, nb2, ncoa, &
+         ncob, nimages, nseta, nsetb, ntasks, nthread, sgfa, sgfb
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
                                                             npgfb, nsgfa, nsgfb
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
-      LOGICAL                                            :: atom_pair_changed, redistribute_matrices, &
-                                                            do_kp, found, my_soft, use_subpatch
+      LOGICAL                                            :: atom_pair_changed, do_kp, found, &
+                                                            my_soft, redistribute_matrices, &
+                                                            use_subpatch
       REAL(KIND=dp)                                      :: eps_rho_rspace, f, prefactor, radius, &
                                                             scale, zetp
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rab_inv, rb, rp
@@ -2040,25 +2041,26 @@ CONTAINS
       TYPE(dbcsr_type), OPTIONAL, TARGET                 :: matrix_p
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: matrix_p_kp
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: drho
-      TYPE(pw_c1d_gs_type), INTENT(INOUT) :: drho_gspace
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: drho
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: drho_gspace
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: soft_valid
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: basis_type
       INTEGER, INTENT(IN)                                :: beta, lambda
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_drho_elec_dR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_drho_elec_dR'
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER :: bcol, brow, dabqadb_func, handle, iatom, iatom_old, igrid_level, ikind, &
-                 ikind_old, img, img_old, ipgf, iset, iset_old, itask, ithread, jatom, jatom_old, jkind, &
-                 jkind_old, jpgf, jset, jset_old, maxco, maxsgf_set, na1, na2, natoms, nb1, nb2, ncoa, &
-                 ncob, nimages, nseta, nsetb, ntasks, nthread, sgfa, sgfb
+         ikind_old, img, img_old, ipgf, iset, iset_old, itask, ithread, jatom, jatom_old, jkind, &
+         jkind_old, jpgf, jset, jset_old, maxco, maxsgf_set, na1, na2, natoms, nb1, nb2, ncoa, &
+         ncob, nimages, nseta, nsetb, ntasks, nthread, sgfa, sgfb
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
                                                             npgfb, nsgfa, nsgfb
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
-      LOGICAL                                            :: atom_pair_changed, redistribute_matrices, &
-                                                            do_kp, found, my_soft, use_subpatch
+      LOGICAL                                            :: atom_pair_changed, do_kp, found, &
+                                                            my_soft, redistribute_matrices, &
+                                                            use_subpatch
       REAL(KIND=dp)                                      :: eps_rho_rspace, f, prefactor, radius, &
                                                             scale, zetp
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rab_inv, rb, rp
@@ -2448,8 +2450,8 @@ CONTAINS
                                         atomic_kind_set, qs_kind_set, cell, dft_control, particle_set, &
                                         pw_env, required_function, basis_type)
 
-      TYPE(pw_r3d_rs_type), INTENT(INOUT)                       :: rho
-      TYPE(pw_c1d_gs_type), INTENT(INOUT) :: rho_gspace
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: rho
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: rho_gspace
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -2463,7 +2465,7 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER :: group_size, handle, i, iatom, igrid_level, ikind, ipgf, iset, maxco, maxsgf_set, &
-                 my_index, my_pos, na1, na2, natom, ncoa, nseta, offset, sgfa
+         my_index, my_pos, na1, na2, natom, ncoa, nseta, offset, sgfa
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: where_is_the_point
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, npgfa, nsgfa
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa
@@ -2474,9 +2476,9 @@ CONTAINS
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
       TYPE(mp_comm_type)                                 :: group
+      TYPE(pw_c1d_gs_type), ALLOCATABLE, DIMENSION(:)    :: mgrid_gspace
       TYPE(pw_pool_p_type), DIMENSION(:), POINTER        :: pw_pools
-      TYPE(pw_c1d_gs_type), ALLOCATABLE, DIMENSION(:) :: mgrid_gspace
-      TYPE(pw_r3d_rs_type), ALLOCATABLE, DIMENSION(:)           ::  mgrid_rspace
+      TYPE(pw_r3d_rs_type), ALLOCATABLE, DIMENSION(:)    :: mgrid_rspace
       TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_rho
 
       IF (PRESENT(basis_type)) THEN
@@ -2707,7 +2709,7 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: my_basis_type
       INTEGER :: group_size, handle, i, iatom, igrid_level, ikind, ipgf, iset, maxco, maxsgf_set, &
-                 my_pos, na1, na2, natom, ncoa, nseta, offset, sgfa
+         my_pos, na1, na2, natom, ncoa, nseta, offset, sgfa
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: where_is_the_point
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, npgfa, nsgfa
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa
@@ -2717,8 +2719,8 @@ CONTAINS
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis_set
       TYPE(mp_comm_type)                                 :: group
-      TYPE(pw_pool_p_type), DIMENSION(:), POINTER        :: pw_pools
       TYPE(pw_c1d_gs_type), ALLOCATABLE, DIMENSION(:)    :: mgrid_gspace
+      TYPE(pw_pool_p_type), DIMENSION(:), POINTER        :: pw_pools
       TYPE(pw_r3d_rs_type), ALLOCATABLE, DIMENSION(:)    :: mgrid_rspace
       TYPE(realspace_grid_type), DIMENSION(:), POINTER   :: rs_rho
 

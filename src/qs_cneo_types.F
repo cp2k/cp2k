@@ -23,7 +23,7 @@ MODULE qs_cneo_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cneo_types'
 
    ! Essential matrices, density and potential for each quantum nucleus
    TYPE rhoz_cneo_type

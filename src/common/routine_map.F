@@ -5,7 +5,9 @@
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 MODULE routine_map
-   USE kinds, ONLY: default_string_length, int_4, int_8
+   USE kinds,                           ONLY: default_string_length,&
+                                              int_4,&
+                                              int_8
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -58,7 +60,7 @@ MODULE routine_map
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION routine_map_keys_equal(key1, key2) RESULT(res)
-      CHARACTER(LEN=*), INTENT(IN)                      :: key1, key2
+      CHARACTER(LEN=*), INTENT(IN)                       :: key1, key2
       LOGICAL                                            :: res
 
       res = (key1 == key2)

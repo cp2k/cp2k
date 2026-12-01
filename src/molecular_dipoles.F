@@ -46,7 +46,7 @@ MODULE molecular_dipoles
    ! *** Public ***
    PUBLIC :: calculate_molecular_dipole
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'molecular_dipoles'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'molecular_dipoles'
 
 CONTAINS
 

@@ -66,7 +66,7 @@ MODULE qs_tddfpt2_operators
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_operators'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_operators'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
@@ -101,9 +101,9 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects, S_evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in)       :: matrix_ks
-      TYPE(tddfpt2_control_type), INTENT(in), POINTER    :: tddfpt_control
+         INTENT(IN)                                      :: gs_mos
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN)       :: matrix_ks
+      TYPE(tddfpt2_control_type), INTENT(IN), POINTER    :: tddfpt_control
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_apply_energy_diff'
 
@@ -189,7 +189,7 @@ CONTAINS
       TYPE(local_rho_type), POINTER                      :: local_rho_set
       TYPE(hartree_local_type), POINTER                  :: hartree_local
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(tddfpt_subgroup_env_type), INTENT(in)         :: sub_env
+      TYPE(tddfpt_subgroup_env_type), INTENT(IN)         :: sub_env
       LOGICAL, INTENT(IN)                                :: gapw
       TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: work_v_gspace
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: work_v_rspace
@@ -198,7 +198,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_apply_coulomb'
 
       INTEGER                                            :: handle, ispin, nspins
-      REAL(kind=dp)                                      :: alpha, pair_energy
+      REAL(KIND=dp)                                      :: alpha, pair_energy
       TYPE(pw_env_type), POINTER                         :: pw_env
       TYPE(pw_poisson_type), POINTER                     :: poisson_env
       TYPE(pw_pool_p_type), DIMENSION(:), POINTER        :: my_pools
@@ -278,7 +278,7 @@ CONTAINS
       TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(INOUT)  :: A_ia_rspace
       TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: fxc_rspace
       TYPE(qs_rho_type), POINTER                         :: rho_ia_struct
-      LOGICAL, INTENT(in)                                :: is_rks_triplets
+      LOGICAL, INTENT(IN)                                :: is_rks_triplets
 
       INTEGER                                            :: nspins
       REAL(KIND=dp)                                      :: alpha
@@ -331,8 +331,8 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(INOUT)   :: Aop_evects
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
-      LOGICAL, INTENT(in)                                :: do_admm
+         INTENT(IN)                                      :: gs_mos
+      LOGICAL, INTENT(IN)                                :: do_admm
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT)    :: work_rho_ia_ao_symm
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
@@ -348,7 +348,7 @@ CONTAINS
                                                             nspins, nvects
       INTEGER, DIMENSION(maxspins)                       :: nactive
       LOGICAL                                            :: do_hfx
-      REAL(kind=dp)                                      :: alpha
+      REAL(KIND=dp)                                      :: alpha
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(section_vals_type), POINTER                   :: hfx_section, input
 
@@ -495,9 +495,9 @@ CONTAINS
    SUBROUTINE tddfpt_apply_hfxsr_kernel(Aop_evects, evects, gs_mos, qs_env, admm_env, &
                                         hfx_section, x_data, symmetry, recalc_integrals, &
                                         work_rho_ia_ao, work_hmat, wfm_rho_orb)
-      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(in)      :: Aop_evects, evects
+      TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: Aop_evects, evects
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
-         INTENT(in)                                      :: gs_mos
+         INTENT(IN)                                      :: gs_mos
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(section_vals_type), POINTER                   :: hfx_section
@@ -515,7 +515,7 @@ CONTAINS
                                                             nspins, nvects
       INTEGER, DIMENSION(maxspins)                       :: nactive
       LOGICAL                                            :: reint
-      REAL(kind=dp)                                      :: alpha
+      REAL(KIND=dp)                                      :: alpha
 
       CALL timeset(routineN, handle)
 
@@ -585,7 +585,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: X
       TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: res
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'tddfpt_apply_hfxlr_kernel'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_apply_hfxlr_kernel'
       REAL(KIND=dp), PARAMETER                           :: eps_dr = 1.0E-06_dp
 
       INTEGER                                            :: handle, iatom, ispin, jatom, natom, &

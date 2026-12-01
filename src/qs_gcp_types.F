@@ -21,7 +21,7 @@ MODULE qs_gcp_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_gcp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_gcp_types'
 
 ! **************************************************************************************************
    TYPE qs_gcp_kind_type

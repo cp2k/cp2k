@@ -57,7 +57,7 @@ MODULE xc_derivative_desc
 
    LOGICAL, PARAMETER :: debug_this_module = .FALSE.
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivative_desc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_derivative_desc'
 
    PUBLIC :: desc_to_id, id_to_desc, create_split_desc, standardize_desc
 

@@ -13,30 +13,30 @@
 ! **************************************************************************************************
 MODULE input_optimize_basis
 
-   USE cp_units, ONLY: cp_unit_to_cp2k
-   USE input_constants, ONLY: do_opt_all, &
-                              do_opt_coeff, &
-                              do_opt_exps, &
-                              do_opt_none
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_add_subsection, &
-                                  section_create, &
-                                  section_release, &
-                                  section_type
-   USE input_val_types, ONLY: char_t, &
-                              integer_t, &
-                              real_t
-   USE kinds, ONLY: dp
-   USE string_utilities, ONLY: s2a
+   USE cp_units,                        ONLY: cp_unit_to_cp2k
+   USE input_constants,                 ONLY: do_opt_all,&
+                                              do_opt_coeff,&
+                                              do_opt_exps,&
+                                              do_opt_none
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
+                                              section_type
+   USE input_val_types,                 ONLY: char_t,&
+                                              integer_t,&
+                                              real_t
+   USE kinds,                           ONLY: dp
+   USE string_utilities,                ONLY: s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_optimize_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_optimize_basis'
    PUBLIC :: create_optimize_basis_section
 
 CONTAINS
@@ -168,7 +168,8 @@ CONTAINS
    SUBROUTINE create_frontier_orbitals_section(section)
       TYPE(section_type), POINTER                        :: section
 
-      CHARACTER(len=2), PARAMETER                        :: paragraph_break = NEW_LINE("A")//NEW_LINE("A")
+      CHARACTER(LEN=2), PARAMETER :: paragraph_break = NEW_LINE("A")//NEW_LINE("A")
+
       TYPE(keyword_type), POINTER                        :: keyword
 
       NULLIFY (keyword)

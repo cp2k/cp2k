@@ -60,7 +60,7 @@ MODULE dbt_tas_mm
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_mm'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbt_tas_mm'
 
    PUBLIC :: &
       dbt_tas_multiply, &
@@ -1107,17 +1107,17 @@ CONTAINS
       LOGICAL, INTENT(INOUT), OPTIONAL                   :: move_data
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
 
-      CHARACTER(len=default_string_length)               :: name
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'change_split'
+
+      CHARACTER(LEN=default_string_length)               :: name
+      CLASS(dbt_tas_distribution), ALLOCATABLE           :: cdist, rdist
+      CLASS(dbt_tas_rowcol_data), ALLOCATABLE            :: cbsize, rbsize
       INTEGER                                            :: handle, nsplit_new, nsplit_old, &
                                                             nsplit_prv, split_rc
       LOGICAL                                            :: nodata_prv
       TYPE(dbt_tas_distribution_type)                    :: dist
       TYPE(dbt_tas_split_info)                           :: split_info
       TYPE(mp_cart_type)                                 :: mp_comm
-
-      CLASS(dbt_tas_distribution), ALLOCATABLE :: rdist, cdist
-      CLASS(dbt_tas_rowcol_data), ALLOCATABLE  :: rbsize, cbsize
-      CHARACTER(LEN=*), PARAMETER                :: routineN = 'change_split'
 
       NULLIFY (matrix_out)
 
@@ -1273,16 +1273,16 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: split_rc
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata, move_data
 
-      CLASS(dbt_tas_distribution), ALLOCATABLE :: row_dist, col_dist
-
-      TYPE(dbt_tas_distribution_type)          :: dist_new
-      TYPE(dbt_tas_split_info)                 :: info_template, info_matrix
-      INTEGER                                    :: dim_split_template, dim_split_matrix, &
-                                                    handle
-      INTEGER, DIMENSION(2)                      :: pdims
-      LOGICAL                                    :: nodata_prv, transposed
-      TYPE(mp_cart_type) :: mp_comm
       CHARACTER(LEN=*), PARAMETER :: routineN = 'reshape_mm_template'
+
+      CLASS(dbt_tas_distribution), ALLOCATABLE           :: col_dist, row_dist
+      INTEGER                                            :: dim_split_matrix, dim_split_template, &
+                                                            handle
+      INTEGER, DIMENSION(2)                              :: pdims
+      LOGICAL                                            :: nodata_prv, transposed
+      TYPE(dbt_tas_distribution_type)                    :: dist_new
+      TYPE(dbt_tas_split_info)                           :: info_matrix, info_template
+      TYPE(mp_cart_type)                                 :: mp_comm
 
       CALL timeset(routineN, handle)
 
@@ -1479,7 +1479,7 @@ CONTAINS
       TYPE(dbt_tas_type), INTENT(OUT)                    :: matrix_out
       LOGICAL, INTENT(IN), OPTIONAL                      :: nodata
 
-      CHARACTER(len=default_string_length)               :: name
+      CHARACTER(LEN=default_string_length)               :: name
       INTEGER(KIND=int_8)                                :: column, nblkcols, nblkrows, row
       LOGICAL                                            :: nodata_prv
       REAL(dp), DIMENSION(1, 1)                          :: blk_put
@@ -1592,7 +1592,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'convert_to_new_pgrid'
 
-      CHARACTER(len=default_string_length)               :: name
+      CHARACTER(LEN=default_string_length)               :: name
       INTEGER                                            :: handle, nbcols, nbrows
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, rbsize, rcsize, row_dist
       INTEGER, DIMENSION(2)                              :: pdims

@@ -134,7 +134,7 @@ MODULE rpa_main
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_main'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_main'
 
    PUBLIC :: rpa_ri_compute_en
 

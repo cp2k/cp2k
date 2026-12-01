@@ -12,38 +12,36 @@
 !> \author Manuel Guidon
 ! **************************************************************************************************
 MODULE input_cp2k_hfx
-   USE bibliography, ONLY: Guidon2008, &
-                           Guidon2009, &
-                           Lin2016ACE
-   USE cp_output_handling, ONLY: add_last_numeric, &
-                                 cp_print_key_section_create, &
-                                 high_print_level, &
-                                 medium_print_level
-   USE input_constants, ONLY: &
-      do_potential_coulomb, do_potential_gaussian, do_potential_id, do_potential_long, &
-      do_potential_mix_cl, do_potential_mix_cl_trunc, do_potential_mix_lg, do_potential_short, &
-      do_potential_truncated, ehrenfest, gaussian, hfx_ri_do_2c_cholesky, hfx_ri_do_2c_diag, &
-      hfx_ri_do_2c_iter, hfx_library_is_both, hfx_library_is_libGint, &
-      hfx_library_is_libint
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_add_subsection, &
-                                  section_create, &
-                                  section_release, &
-                                  section_type
-   USE input_val_types, ONLY: real_t
-   USE kinds, ONLY: dp
-   USE string_utilities, ONLY: s2a
-
+   USE bibliography,                    ONLY: Guidon2008,&
+                                              Guidon2009,&
+                                              Lin2016ACE
+   USE cp_output_handling,              ONLY: add_last_numeric,&
+                                              cp_print_key_section_create,&
+                                              high_print_level,&
+                                              medium_print_level
+   USE input_constants,                 ONLY: &
+        do_potential_coulomb, do_potential_gaussian, do_potential_id, do_potential_long, &
+        do_potential_mix_cl, do_potential_mix_cl_trunc, do_potential_mix_lg, do_potential_short, &
+        do_potential_truncated, ehrenfest, gaussian, hfx_library_is_both, hfx_library_is_libGint, &
+        hfx_library_is_libint, hfx_ri_do_2c_cholesky, hfx_ri_do_2c_diag, hfx_ri_do_2c_iter
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
+                                              section_type
+   USE input_val_types,                 ONLY: real_t
+   USE kinds,                           ONLY: dp
+   USE string_utilities,                ONLY: s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_hfx'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_hfx'
    INTEGER, PARAMETER, PUBLIC                 :: ri_mo = 1, ri_pmat = 2
 
    PUBLIC :: create_hfx_section
@@ -850,9 +848,9 @@ CONTAINS
    ! ACE Keyword section
 
    SUBROUTINE create_hf_ace_section(section)
-      TYPE(section_type), POINTER :: section
+      TYPE(section_type), POINTER                        :: section
 
-      TYPE(keyword_type), POINTER :: keyword
+      TYPE(keyword_type), POINTER                        :: keyword
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, &

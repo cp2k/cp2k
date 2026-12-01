@@ -12,48 +12,48 @@
 !> Rodolphe Vuilleumier and Mathieu Salanne - 12.2009
 ! **************************************************************************************************
 MODULE ewalds_multipole
-   USE atomic_kind_types, ONLY: atomic_kind_type
-   USE bibliography, ONLY: Aguado2003, &
-                           Laino2008, &
-                           cite_reference
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_type
-   USE damping_dipole_types, ONLY: damping_type, &
-                                   no_damping, &
-                                   tang_toennies
-   USE dg_rho0_types, ONLY: dg_rho0_type
-   USE dg_types, ONLY: dg_get, &
-                       dg_type
-   USE distribution_1d_types, ONLY: distribution_1d_type
-   USE ewald_environment_types, ONLY: ewald_env_get, &
-                                      ewald_environment_type
-   USE ewald_pw_types, ONLY: ewald_pw_get, &
-                             ewald_pw_type
-   USE fist_neighbor_list_control, ONLY: list_control
-   USE fist_neighbor_list_types, ONLY: fist_neighbor_type, &
-                                       neighbor_kind_pairs_type
-   USE fist_nonbond_env_types, ONLY: fist_nonbond_env_get, &
-                                     fist_nonbond_env_type, &
-                                     pos_type
-   USE input_section_types, ONLY: section_vals_type
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: fourpi, &
-                            oorootpi, &
-                            pi, &
-                            sqrthalf, &
-                            z_zero
-   USE message_passing, ONLY: mp_comm_type
-   USE parallel_rng_types, ONLY: UNIFORM, &
-                                 rng_stream_type
-   USE particle_types, ONLY: particle_type
-   USE pw_grid_types, ONLY: pw_grid_type
-   USE pw_pool_types, ONLY: pw_pool_type
-   USE structure_factor_types, ONLY: structure_factor_type
-   USE structure_factors, ONLY: structure_factor_allocate, &
-                                structure_factor_deallocate, &
-                                structure_factor_evaluate
+   USE atomic_kind_types,               ONLY: atomic_kind_type
+   USE bibliography,                    ONLY: Aguado2003,&
+                                              Laino2008,&
+                                              cite_reference
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type
+   USE damping_dipole_types,            ONLY: damping_type,&
+                                              no_damping,&
+                                              tang_toennies
+   USE dg_rho0_types,                   ONLY: dg_rho0_type
+   USE dg_types,                        ONLY: dg_get,&
+                                              dg_type
+   USE distribution_1d_types,           ONLY: distribution_1d_type
+   USE ewald_environment_types,         ONLY: ewald_env_get,&
+                                              ewald_environment_type
+   USE ewald_pw_types,                  ONLY: ewald_pw_get,&
+                                              ewald_pw_type
+   USE fist_neighbor_list_control,      ONLY: list_control
+   USE fist_neighbor_list_types,        ONLY: fist_neighbor_type,&
+                                              neighbor_kind_pairs_type
+   USE fist_nonbond_env_types,          ONLY: fist_nonbond_env_get,&
+                                              fist_nonbond_env_type,&
+                                              pos_type
+   USE input_section_types,             ONLY: section_vals_type
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: fourpi,&
+                                              oorootpi,&
+                                              pi,&
+                                              sqrthalf,&
+                                              z_zero
+   USE message_passing,                 ONLY: mp_comm_type
+   USE parallel_rng_types,              ONLY: UNIFORM,&
+                                              rng_stream_type
+   USE particle_types,                  ONLY: particle_type
+   USE pw_grid_types,                   ONLY: pw_grid_type
+   USE pw_pool_types,                   ONLY: pw_pool_type
+   USE structure_factor_types,          ONLY: structure_factor_type
+   USE structure_factors,               ONLY: structure_factor_allocate,&
+                                              structure_factor_deallocate,&
+                                              structure_factor_evaluate
 #include "./base/base_uses.f90"
 
    #:include "ewalds_multipole_sr.fypp"
@@ -77,7 +77,7 @@ MODULE ewalds_multipole
    LOGICAL, PRIVATE, PARAMETER :: debug_g_space = .FALSE.
    LOGICAL, PRIVATE, PARAMETER :: debug_e_field = .FALSE.
    LOGICAL, PRIVATE, PARAMETER :: debug_e_field_en = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ewalds_multipole'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ewalds_multipole'
 
    PUBLIC :: ewald_multipole_evaluate
 
@@ -159,7 +159,7 @@ CONTAINS
          POINTER                                         :: atomic_kind_set
       TYPE(section_vals_type), OPTIONAL, POINTER         :: mm_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_evaluate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_evaluate'
 
       INTEGER                                            :: handle, i, j, size1, size2
       LOGICAL                                            :: check_debug, check_efield, check_forces, &
@@ -170,7 +170,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0_lr, efield0_sr
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1_lr, efield1_sr, efield2_lr, &
                                                             efield2_sr
-      TYPE(mp_comm_type) :: group
+      TYPE(mp_comm_type)                                 :: group
 
       CALL cite_reference(Aguado2003)
       CALL cite_reference(Laino2008)
@@ -379,7 +379,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_SR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_SR'
 
       INTEGER :: a, atom_a, atom_b, b, c, d, e, handle, i, iend, igrp, ikind, ilist, ipair, &
                  istart, itype_ij, itype_ji, jkind, k, kind_a, kind_b, kk, nkdamp_ij, nkdamp_ji, nkinds, &
@@ -555,7 +555,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_bonded'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_bonded'
 
       INTEGER                                            :: a, atom_a, atom_b, b, c, d, e, handle, &
                                                             i, iend, igrp, ilist, ipair, istart, &
@@ -568,7 +568,8 @@ CONTAINS
                        tmp, tmp1, tmp11, tmp12, tmp13, tmp2, tmp21, tmp22, tmp23, tmp31, tmp32, tmp33, tmp_ij, &
                        tmp_ji
       REAL(KIND=dp), DIMENSION(0:5)                      :: f
-      REAL(KIND=dp), DIMENSION(3)                        :: dp_i, dp_j, ef1_i, ef1_j, fr, rab, tij_a
+      REAL(KIND=dp), DIMENSION(3)                        :: dp_i, dp_j, ef1_i, ef1_j, fr, rab, &
+                                                            tij_a
       REAL(KIND=dp), DIMENSION(3, 3)                     :: ef2_i, ef2_j, qp_i, qp_j, tij_ab
       REAL(KIND=dp), DIMENSION(3, 3, 3)                  :: tij_abc
       REAL(KIND=dp), DIMENSION(3, 3, 3, 3)               :: tij_abcd
@@ -671,14 +672,15 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: efield0
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: efield1, efield2
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ewald_multipole_LR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ewald_multipole_LR'
 
       COMPLEX(KIND=dp)                                   :: atm_factor, atm_factor_st(3), cnjg_fac, &
                                                             fac, summe_tmp
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: summe_ef
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: summe_st
-      INTEGER :: gpt, handle, iparticle, iparticle_kind, iparticle_local, lp, mp, nnodes, &
-                 node, np, nparticle_kind, nparticle_local
+      INTEGER                                            :: gpt, handle, iparticle, iparticle_kind, &
+                                                            iparticle_local, lp, mp, nnodes, node, &
+                                                            np, nparticle_kind, nparticle_local
       INTEGER, DIMENSION(:, :), POINTER                  :: bds
       LOGICAL                                            :: do_efield0, do_efield1, do_efield2
       REAL(KIND=dp)                                      :: alpha, denom, dipole_t(3), f0, factor, &
@@ -689,10 +691,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rho0
       TYPE(dg_rho0_type), POINTER                        :: dg_rho0
       TYPE(dg_type), POINTER                             :: dg
+      TYPE(mp_comm_type)                                 :: group
       TYPE(pw_grid_type), POINTER                        :: pw_grid
       TYPE(pw_pool_type), POINTER                        :: pw_pool
       TYPE(structure_factor_type)                        :: exp_igr
-      TYPE(mp_comm_type) :: group
 
       CALL timeset(routineN, handle)
       do_efield0 = do_efield .AND. ASSOCIATED(efield0)
@@ -1116,7 +1118,7 @@ CONTAINS
                                                             dipole_self, fac1, fac2, fac3, fac4, &
                                                             q, q_neutg, q_self, q_sum, qu_qu_self, &
                                                             radius
-      TYPE(mp_comm_type) :: group
+      TYPE(mp_comm_type)                                 :: group
 
       CALL ewald_env_get(ewald_env, ewald_type=ewald_type, alpha=alpha, &
                          group=group)
@@ -1287,28 +1289,28 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE debug_ewald_multipoles(ewald_env, ewald_pw, nonbond_env, cell, &
                                      particle_set, local_particles, iw, debug_r_space)
-      TYPE(ewald_environment_type), POINTER    :: ewald_env
-      TYPE(ewald_pw_type), POINTER             :: ewald_pw
-      TYPE(fist_nonbond_env_type), POINTER     :: nonbond_env
-      TYPE(cell_type), POINTER                 :: cell
+      TYPE(ewald_environment_type), POINTER              :: ewald_env
+      TYPE(ewald_pw_type), POINTER                       :: ewald_pw
+      TYPE(fist_nonbond_env_type), POINTER               :: nonbond_env
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), &
          POINTER                                :: particle_set
-      TYPE(distribution_1d_type), POINTER      :: local_particles
-      INTEGER, INTENT(IN)                      :: iw
-      LOGICAL, INTENT(IN)                      :: debug_r_space
+      TYPE(distribution_1d_type), POINTER                :: local_particles
+      INTEGER, INTENT(IN)                                :: iw
+      LOGICAL, INTENT(IN)                                :: debug_r_space
 
-      INTEGER                                  :: nparticles
-      LOGICAL, DIMENSION(3)                    :: task
+      INTEGER                                            :: nparticles
+      LOGICAL, DIMENSION(3)                              :: task
       REAL(KIND=dp)                            :: e_neut, e_self, g_energy, &
                                                   r_energy, debug_energy
-      REAL(KIND=dp), POINTER, DIMENSION(:)     :: charges
+      REAL(KIND=dp), POINTER, DIMENSION(:)               :: charges
       REAL(KIND=dp), POINTER, &
          DIMENSION(:, :)                     :: dipoles, g_forces, g_pv, &
                                                 r_forces, r_pv, e_field1, &
                                                 e_field2
       REAL(KIND=dp), POINTER, &
          DIMENSION(:, :, :)                  :: quadrupoles
-      TYPE(rng_stream_type)                    :: random_stream
+      TYPE(rng_stream_type)                              :: random_stream
       TYPE(multi_charge_type), DIMENSION(:), &
          POINTER                             :: multipoles
 

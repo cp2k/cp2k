@@ -34,7 +34,7 @@ MODULE molecule_types
 
    ! Global parameters (in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'molecule_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'molecule_types'
 
    ! Molecular constraint types
    TYPE local_colvar_constraint_type

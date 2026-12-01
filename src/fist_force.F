@@ -76,7 +76,7 @@ MODULE fist_force
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: fist_calc_energy_force
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'fist_force'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fist_force'
 
    TYPE debug_variables_type
       REAL(KIND=dp)                           :: pot_manybody = 0.0_dp, pot_bend = 0.0_dp, pot_torsion = 0.0_dp
@@ -113,7 +113,7 @@ CONTAINS
       TYPE(debug_variables_type), INTENT(INOUT), &
          OPTIONAL                                        :: debug
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'fist_calc_energy_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'fist_calc_energy_force'
 
       INTEGER :: do_ipol, ewald_type, fg_coulomb_size, handle, i, ii, ikind, iparticle_kind, &
          iparticle_local, iw, iw2, j, natoms, nlocal_particles, node, nparticle_kind, &

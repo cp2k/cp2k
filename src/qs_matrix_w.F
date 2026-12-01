@@ -64,7 +64,7 @@ MODULE qs_matrix_w
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_matrix_w'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_matrix_w'
 
    PUBLIC :: compute_matrix_w
 
@@ -85,7 +85,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: calc_forces
       LOGICAL, INTENT(IN), OPTIONAL                      :: include_lowdin_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'compute_matrix_w'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_matrix_w'
 
       INTEGER                                            :: handle, is, ispin, nao, nspin
       LOGICAL                                            :: do_kpoints, has_unit_metric, symmetrize

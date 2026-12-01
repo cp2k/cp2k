@@ -100,9 +100,9 @@ MODULE generic_function_input
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'generic_function_input'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'generic_function_input'
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: name_kw_dx = "DX", &
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: name_kw_dx = "DX", &
                                            name_kw_error = "ERROR_LIMIT", &
                                            name_kw_parameters = "PARAMETERS", &
                                            name_kw_units = "UNITS", &

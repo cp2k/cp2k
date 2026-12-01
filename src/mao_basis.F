@@ -46,7 +46,7 @@ MODULE mao_basis
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mao_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mao_basis'
 
    PUBLIC ::  mao_generate_basis
 
@@ -74,7 +74,7 @@ CONTAINS
                                  eps1_mao, iolevel, unit_nr)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mao_coef
-      CHARACTER(len=*), OPTIONAL                         :: ref_basis_set
+      CHARACTER(LEN=*), OPTIONAL                         :: ref_basis_set
       TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
          POINTER                                         :: pmat_external, smat_external
       LOGICAL, INTENT(IN), OPTIONAL                      :: molecular
@@ -84,9 +84,9 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: eps1_mao
       INTEGER, INTENT(IN), OPTIONAL                      :: iolevel, unit_nr
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mao_generate_basis'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mao_generate_basis'
 
-      CHARACTER(len=10)                                  :: mao_basis_set
+      CHARACTER(LEN=10)                                  :: mao_basis_set
       INTEGER                                            :: handle, iab, iatom, ikind, iolev, ispin, &
                                                             iw, mao_max_iter, natom, nbas, &
                                                             nimages, nkind, nmao, nspin

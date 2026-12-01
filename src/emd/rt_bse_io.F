@@ -11,58 +11,58 @@
 ! **************************************************************************************************
 
 MODULE rt_bse_io
-   USE cp_cfm_types, ONLY: cp_cfm_to_fm, &
-                           cp_cfm_type, &
-                           cp_fm_to_cfm
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_files, ONLY: close_file, &
-                       file_exists, &
-                       open_file
-   USE cp_fm_basic_linalg, ONLY: cp_fm_trace
-   USE cp_fm_types, ONLY: cp_fm_read_unformatted, &
-                          cp_fm_type, &
-                          cp_fm_write_formatted, &
-                          cp_fm_write_unformatted
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_type, &
-                              cp_to_string
-   USE cp_output_handling, ONLY: cp_print_key_finished_output, &
-                                 cp_print_key_generate_filename, &
-                                 cp_print_key_unit_nr, &
-                                 cp_printkey_is_on, &
-                                 low_print_level, &
-                                 medium_print_level
-   USE force_env_types, ONLY: force_env_type
-   USE input_constants, ONLY: do_bch, &
-                              do_exact, &
-                              evGW0, &
-                              restart_guess, &
-                              rtp_bse_ham_gw, &
-                              rtp_bse_ham_ks, &
-                              use_rt_restart
-   USE input_section_types, ONLY: section_vals_get_subs_vals, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE kinds, ONLY: default_path_length, &
-                    dp
-   USE physcon, ONLY: evolt, &
-                      femtoseconds
-   USE qs_environment_types, ONLY: get_qs_env
-   USE rt_bse_types, ONLY: multiply_cfm_fm, &
-                           multiply_fm_cfm, &
-                           reference_eigenvalues, &
-                           rtbse_env_type
-   USE rt_propagation_output, ONLY: print_moments, &
-                                    print_rt_file, &
-                                    rt_file_comp_real
-   USE scf_control_types, ONLY: scf_control_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_to_fm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_files,                        ONLY: close_file,&
+                                              file_exists,&
+                                              open_file
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_trace
+   USE cp_fm_types,                     ONLY: cp_fm_read_unformatted,&
+                                              cp_fm_type,&
+                                              cp_fm_write_formatted,&
+                                              cp_fm_write_unformatted
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type,&
+                                              cp_to_string
+   USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
+                                              cp_print_key_generate_filename,&
+                                              cp_print_key_unit_nr,&
+                                              cp_printkey_is_on,&
+                                              low_print_level,&
+                                              medium_print_level
+   USE force_env_types,                 ONLY: force_env_type
+   USE input_constants,                 ONLY: do_bch,&
+                                              do_exact,&
+                                              evGW0,&
+                                              restart_guess,&
+                                              rtp_bse_ham_gw,&
+                                              rtp_bse_ham_ks,&
+                                              use_rt_restart
+   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE kinds,                           ONLY: default_path_length,&
+                                              dp
+   USE physcon,                         ONLY: evolt,&
+                                              femtoseconds
+   USE qs_environment_types,            ONLY: get_qs_env
+   USE rt_bse_types,                    ONLY: multiply_cfm_fm,&
+                                              multiply_fm_cfm,&
+                                              reference_eigenvalues,&
+                                              rtbse_env_type
+   USE rt_propagation_output,           ONLY: print_moments,&
+                                              print_rt_file,&
+                                              rt_file_comp_real
+   USE scf_control_types,               ONLY: scf_control_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_io'
 
    ! bump when the header, the record layout or the meaning of any stored record changes
    INTEGER, PARAMETER, PRIVATE :: restart_trace_version = 2
@@ -155,7 +155,7 @@ CONTAINS
    SUBROUTINE print_etrs_info(rtbse_env, step, metric)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       INTEGER                                            :: step
-      REAL(kind=dp)                                      :: metric
+      REAL(KIND=dp)                                      :: metric
 
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -193,8 +193,8 @@ CONTAINS
    SUBROUTINE print_timestep_info(rtbse_env, step, electron_num_re, convergence, etrs_num)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       INTEGER                                            :: step
-      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
-      REAL(kind=dp)                                      :: convergence
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
+      REAL(KIND=dp)                                      :: convergence
       INTEGER                                            :: etrs_num
 
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -221,10 +221,10 @@ CONTAINS
    SUBROUTINE print_rk4_timestep_info(rtbse_env, step, electron_num_re, step_walltime)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       INTEGER, INTENT(IN)                                :: step
-      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
-      REAL(kind=dp), INTENT(IN)                          :: step_walltime
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: electron_num_re
+      REAL(KIND=dp), INTENT(IN)                          :: step_walltime
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'print_rk4_timestep_info'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'print_rk4_timestep_info'
 
       INTEGER                                            :: handle
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -273,7 +273,7 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
       TYPE(section_vals_type), POINTER                   :: print_key_section
 
-      CHARACTER(len=14), DIMENSION(4)                    :: file_labels
+      CHARACTER(LEN=14), DIMENSION(4)                    :: file_labels
       INTEGER                                            :: j, rho_unit_im, rho_unit_re
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -346,7 +346,7 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: ham
       TYPE(section_vals_type), POINTER                   :: print_key_section
 
-      CHARACTER(len=21), DIMENSION(4)                    :: file_labels
+      CHARACTER(LEN=21), DIMENSION(4)                    :: file_labels
       INTEGER                                            :: j, rho_unit_im, rho_unit_re
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -397,7 +397,7 @@ CONTAINS
       ! Need the absolute index
       n = rtbse_env%sim_step - rtbse_env%sim_start_orig + 1
       DO i = 1, 3
-         rtbse_env%field_trace(i, n) = CMPLX(rtbse_env%field(i), 0.0, kind=dp)
+         rtbse_env%field_trace(i, n) = CMPLX(rtbse_env%field(i), 0.0, KIND=dp)
       END DO
       rtbse_env%time_trace(n) = rtbse_env%sim_time
 
@@ -429,9 +429,9 @@ CONTAINS
    SUBROUTINE read_field(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=default_path_length)                 :: save_name
+      CHARACTER(LEN=default_path_length)                 :: save_name
       INTEGER                                            :: field_unit, k, n
-      REAL(kind=dp), DIMENSION(3)                        :: real_field
+      REAL(KIND=dp), DIMENSION(3)                        :: real_field
       TYPE(cp_logger_type), POINTER                      :: logger
 
       ! Get logger
@@ -447,7 +447,7 @@ CONTAINS
             n = k - rtbse_env%sim_start_orig + 1
             READ (field_unit, '(E20.8E3,E20.8E3,E20.8E3,E20.8E3)') rtbse_env%time_trace(n), &
                real_field(1), real_field(2), real_field(3)
-            rtbse_env%field_trace(:, n) = CMPLX(real_field(:), 0.0, kind=dp)
+            rtbse_env%field_trace(:, n) = CMPLX(real_field(:), 0.0, KIND=dp)
             ! Set the time units back to atomic units
             rtbse_env%time_trace(n) = rtbse_env%time_trace(n)/femtoseconds
          END DO
@@ -470,7 +470,7 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
 
       INTEGER                                            :: i, j, n
-      REAL(kind=dp), DIMENSION(3)                        :: moments_re
+      REAL(KIND=dp), DIMENSION(3)                        :: moments_re
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ws
 
       n = rtbse_env%sim_step - rtbse_env%sim_start_orig + 1
@@ -489,7 +489,7 @@ CONTAINS
             CALL cp_fm_trace(rtbse_env%moments(i, j), ws(2), moments_re(i))
             ! Scale by spin degeneracy and electron charge
             moments_re(i) = -moments_re(i)*rtbse_env%spin_degeneracy
-            rtbse_env%moments_trace(j, i, n) = CMPLX(moments_re(i), 0.0, kind=dp)
+            rtbse_env%moments_trace(j, i, n) = CMPLX(moments_re(i), 0.0, KIND=dp)
          END DO
          ! Same for imaginary part
          CALL cp_cfm_to_fm(msource=rho(j), mtargeti=ws(2))
@@ -497,7 +497,7 @@ CONTAINS
             CALL cp_fm_trace(rtbse_env%moments(i, j), ws(2), moments_re(i))
             ! Scale by spin degeneracy and electron charge
             moments_re(i) = -moments_re(i)*rtbse_env%spin_degeneracy
-            rtbse_env%moments_trace(j, i, n) = rtbse_env%moments_trace(j, i, n) + CMPLX(0.0, moments_re(i), kind=dp)
+            rtbse_env%moments_trace(j, i, n) = rtbse_env%moments_trace(j, i, n) + CMPLX(0.0, moments_re(i), KIND=dp)
          END DO
       END DO
       ! Output to the file
@@ -515,7 +515,7 @@ CONTAINS
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
       INTEGER                                            :: time_index
 
-      CHARACTER(len=17), DIMENSION(4)                    :: file_labels
+      CHARACTER(LEN=17), DIMENSION(4)                    :: file_labels
       INTEGER                                            :: i, rho_unit_nr
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: workspace
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -556,8 +556,8 @@ CONTAINS
    SUBROUTINE read_restart(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=17), DIMENSION(4)                    :: file_labels
-      CHARACTER(len=default_path_length)                 :: save_name, save_name_2
+      CHARACTER(LEN=17), DIMENSION(4)                    :: file_labels
+      CHARACTER(LEN=default_path_length)                 :: save_name, save_name_2
       INTEGER                                            :: j, rho_unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -618,8 +618,8 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
 
-      CHARACTER(len=16), DIMENSION(2)                    :: c_file_labels
-      CHARACTER(len=17), DIMENSION(4)                    :: file_labels
+      CHARACTER(LEN=16), DIMENSION(2)                    :: c_file_labels
+      CHARACTER(LEN=17), DIMENSION(4)                    :: file_labels
       INTEGER                                            :: i, rho_unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -690,10 +690,10 @@ CONTAINS
    SUBROUTINE write_restart_trace(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=default_path_length)                 :: save_name
+      CHARACTER(LEN=default_path_length)                 :: save_name
       INTEGER                                            :: ispin, n, n_eps, n_slot, trace_unit
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
       TYPE(cp_logger_type), POINTER                      :: logger
 
       logger => cp_get_default_logger()
@@ -756,12 +756,12 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: trace_unit
       INTEGER, INTENT(OUT)                               :: ios, version, n_spin_file, n_basis_file, &
                                                             n_ao_file
-      REAL(kind=dp), INTENT(OUT)                         :: dt_file
-      REAL(kind=dp), DIMENSION(3), INTENT(OUT)           :: kick_dir_file
-      REAL(kind=dp), INTENT(OUT)                         :: kick_scale_file
+      REAL(KIND=dp), INTENT(OUT)                         :: dt_file
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: kick_dir_file
+      REAL(KIND=dp), INTENT(OUT)                         :: kick_scale_file
       INTEGER, INTENT(OUT)                               :: n_eps
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_restart_trace_header'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_restart_trace_header'
 
       INTEGER                                            :: handle
 
@@ -798,21 +798,21 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       LOGICAL, INTENT(OUT)                               :: restart_found
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'check_restart_files_before_scf'
-      CHARACTER(len=1), DIMENSION(2), PARAMETER          :: spin_letters = ["A", "B"]
-      CHARACTER(len=10), DIMENSION(3), PARAMETER :: &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_restart_files_before_scf'
+      CHARACTER(LEN=1), DIMENSION(2), PARAMETER          :: spin_letters = ["A", "B"]
+      CHARACTER(LEN=10), DIMENSION(3), PARAMETER :: &
          matrix_suffixes = ["_RE.matrix", "_IM.matrix", "_C.matrix "]
 
-      CHARACTER(len=default_path_length), DIMENSION(8)   :: file_names
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
-      COMPLEX(kind=dp), DIMENSION(3)                     :: field_record
+      CHARACTER(LEN=default_path_length), DIMENSION(8)   :: file_names
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: moments_record
+      COMPLEX(KIND=dp), DIMENSION(3)                     :: field_record
       INTEGER :: handle, i_file, i_missing, i_spin, info_unit, ios, n_ao_file, n_basis_file, &
-                 n_eps, n_files, n_missing, n_records, n_spin, n_spin_file, n_steps, n_steps_input, &
-                 record_index, sim_start, trace_unit, version
+         n_eps, n_files, n_missing, n_records, n_spin, n_spin_file, n_steps, n_steps_input, &
+         record_index, sim_start, trace_unit, version
       LOGICAL                                            :: auto_timestep
-      REAL(kind=dp)                                      :: dt_file, dt_input, kick_scale_file, &
+      REAL(KIND=dp)                                      :: dt_file, dt_input, kick_scale_file, &
                                                             time_record
-      REAL(kind=dp), DIMENSION(3)                        :: kick_dir_file
+      REAL(KIND=dp), DIMENSION(3)                        :: kick_dir_file
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(section_vals_type), POINTER                   :: input, md_section, restart_section
@@ -1011,14 +1011,14 @@ CONTAINS
    SUBROUTINE read_restart_info(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_restart_info'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_restart_info'
 
-      CHARACTER(len=default_path_length)                 :: save_name
+      CHARACTER(LEN=default_path_length)                 :: save_name
       INTEGER                                            :: handle, info_unit, ios, n_ao_file, &
                                                             n_basis_file, n_eps, n_spin_file, &
                                                             trace_unit, version
-      REAL(kind=dp)                                      :: dt_file, kick_scale_file
-      REAL(kind=dp), DIMENSION(3)                        :: kick_dir_file
+      REAL(KIND=dp)                                      :: dt_file, kick_scale_file
+      REAL(KIND=dp), DIMENSION(3)                        :: kick_dir_file
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(scf_control_type), POINTER                    :: scf_control
 
@@ -1065,16 +1065,16 @@ CONTAINS
    SUBROUTINE read_restart_trace(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_restart_trace'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_restart_trace'
 
-      CHARACTER(len=default_path_length)                 :: save_name
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:, :)     :: mom_rec
-      COMPLEX(kind=dp), DIMENSION(3)                     :: field_rec
+      CHARACTER(LEN=default_path_length)                 :: save_name
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: mom_rec
+      COMPLEX(KIND=dp), DIMENSION(3)                     :: field_rec
       INTEGER                                            :: handle, ios, n, n_ao_file, n_basis_file, &
                                                             n_eps, n_spin_file, trace_unit, version
-      REAL(kind=dp)                                      :: dt_file, kick_scale_file, t_rec
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_file
-      REAL(kind=dp), DIMENSION(3)                        :: kick_dir_file
+      REAL(KIND=dp)                                      :: dt_file, kick_scale_file, t_rec
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_file
+      REAL(KIND=dp), DIMENSION(3)                        :: kick_dir_file
       TYPE(cp_logger_type), POINTER                      :: logger
 
       CALL timeset(routineN, handle)
@@ -1148,12 +1148,12 @@ CONTAINS
    SUBROUTINE check_restart_eps_consistency(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'check_restart_eps_consistency'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'check_restart_eps_consistency'
 
       INTEGER                                            :: handle, ispin
-      REAL(kind=dp)                                      :: eps_dev
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eps_s
+      REAL(KIND=dp)                                      :: eps_dev
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: eps_reference
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eps_s
 
       IF (.NOT. ASSOCIATED(rtbse_env%eps_active_restart)) RETURN
 
@@ -1189,10 +1189,10 @@ CONTAINS
    SUBROUTINE read_restart_density(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_restart_density'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_restart_density'
 
-      CHARACTER(len=17), DIMENSION(4)                    :: file_labels
-      CHARACTER(len=default_path_length)                 :: save_name, save_name_2
+      CHARACTER(LEN=17), DIMENSION(4)                    :: file_labels
+      CHARACTER(LEN=default_path_length)                 :: save_name, save_name_2
       INTEGER                                            :: handle, j, rho_unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
 
@@ -1236,10 +1236,10 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: C_old
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_restart_C'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_restart_C'
 
-      CHARACTER(len=16), DIMENSION(2)                    :: c_file_labels
-      CHARACTER(len=default_path_length)                 :: save_name
+      CHARACTER(LEN=16), DIMENSION(2)                    :: c_file_labels
+      CHARACTER(LEN=default_path_length)                 :: save_name
       INTEGER                                            :: c_unit, handle, j
       TYPE(cp_logger_type), POINTER                      :: logger
 

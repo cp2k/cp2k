@@ -19,7 +19,7 @@ MODULE pao_ml_gaussprocess
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml_gaussprocess'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_ml_gaussprocess'
 
    PUBLIC ::pao_ml_gp_train, pao_ml_gp_predict, pao_ml_gp_gradient
 

@@ -28,7 +28,7 @@ MODULE input_cp2k_rsgrid
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_rsgrid'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_rsgrid'
 
    PUBLIC :: create_rsgrid_section
 

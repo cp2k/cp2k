@@ -74,7 +74,7 @@ MODULE qs_vcd_utils
    PUBLIC :: vcd_read_restart, vcd_write_restart
    PUBLIC :: vcd_print
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vcd_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_vcd_utils'
 
    REAL(dp), DIMENSION(3, 3, 3), PARAMETER  :: Levi_Civita = RESHAPE([ &
                                                           0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, 0.0_dp, -1.0_dp, 0.0_dp, 1.0_dp, 0.0_dp, &
@@ -734,7 +734,7 @@ CONTAINS
       TYPE(vcd_env_type)                                 :: vcd_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'vcd_print'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'vcd_print'
 
       CHARACTER(LEN=default_string_length)               :: description
       INTEGER                                            :: alpha, beta, delta, gamma, handle, i, l, &
@@ -745,7 +745,7 @@ CONTAINS
                                                             apt_nuc_nvpt, apt_total_dcdr, &
                                                             apt_total_nvpt
       REAL(dp), DIMENSION(:, :, :, :), POINTER           :: apt_center_dcdr, apt_subset_dcdr
-      REAL(kind=dp), DIMENSION(3, 3)                     :: sum_rule_0, sum_rule_0_second, &
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: sum_rule_0, sum_rule_0_second, &
                                                             sum_rule_1, sum_rule_2, &
                                                             sum_rule_2_second, sum_rule_3_mfp, &
                                                             sum_rule_3_second

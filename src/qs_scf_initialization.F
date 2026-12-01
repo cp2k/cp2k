@@ -149,7 +149,7 @@ MODULE qs_scf_initialization
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_initialization'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_initialization'
 
    PUBLIC:: qs_scf_env_initialize, qs_scf_env_init_basic
 
@@ -640,7 +640,7 @@ CONTAINS
    SUBROUTINE qs_scf_ensure_mos(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_scf_ensure_mos'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_ensure_mos'
 
       INTEGER                                            :: handle, ik, ikk, ispin, nmo, nmo_mat
       TYPE(cp_fm_pool_p_type), DIMENSION(:), POINTER     :: ao_mo_fm_pools
@@ -1365,7 +1365,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: scf_section
       TYPE(scf_control_type), POINTER                    :: scf_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'scf_env_initial_rho_setup'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'scf_env_initial_rho_setup'
 
       INTEGER                                            :: extrapolation_method_nr, handle, ispin, &
                                                             nmo, output_unit

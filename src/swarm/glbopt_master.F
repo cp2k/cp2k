@@ -58,7 +58,7 @@ MODULE glbopt_master
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_master'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_master'
 
    PUBLIC :: glbopt_master_type
    PUBLIC :: glbopt_master_init, glbopt_master_finalize
@@ -223,7 +223,7 @@ CONTAINS
       TYPE(glbopt_master_type), INTENT(INOUT)            :: this
       TYPE(swarm_message_type)                           :: report
 
-      CHARACTER(len=default_string_length)               :: status
+      CHARACTER(LEN=default_string_length)               :: status
       INTEGER                                            :: gopt_steps, md_steps, report_worker_id
       REAL(KIND=dp)                                      :: report_Epot
 
@@ -270,7 +270,7 @@ CONTAINS
       TYPE(glbopt_master_type), INTENT(INOUT)            :: this
       TYPE(swarm_message_type), INTENT(IN)               :: report
 
-      CHARACTER(len=default_string_length)               :: title, unit_str
+      CHARACTER(LEN=default_string_length)               :: title, unit_str
       INTEGER                                            :: report_worker_id
       REAL(KIND=dp)                                      :: report_Epot, unit_conv
       REAL(KIND=dp), DIMENSION(:), POINTER               :: report_positions

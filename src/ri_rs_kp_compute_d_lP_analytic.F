@@ -67,7 +67,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_analytic'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_analytic'
 
    ! A product φ_μ φ_ν (μ0 νS'|P T') is skipped below this fraction of the d_lP accuracy.
    REAL(dp), PARAMETER :: screening_fraction = 1.0E-3_dp

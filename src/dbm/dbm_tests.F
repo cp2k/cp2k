@@ -52,18 +52,18 @@ CONTAINS
                             bs_m, bs_n, bs_k, sparsities, alpha, beta, &
                             n_loops, eps, retain_sparsity, always_checksum)
 
-      CLASS(mp_comm_type), INTENT(IN)                     :: mp_group
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_group
       INTEGER, INTENT(IN)                                :: io_unit
-      INTEGER, DIMENSION(:), INTENT(in)                  :: matrix_sizes
-      LOGICAL, DIMENSION(2), INTENT(in)                  :: trs
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: matrix_sizes
+      LOGICAL, DIMENSION(2), INTENT(IN)                  :: trs
       INTEGER, DIMENSION(:), POINTER                     :: bs_m, bs_n, bs_k
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: sparsities
-      REAL(kind=dp), INTENT(in)                          :: alpha, beta
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: sparsities
+      REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
       INTEGER, INTENT(IN)                                :: n_loops
-      REAL(kind=dp), INTENT(in)                          :: eps
-      LOGICAL, INTENT(in)                                :: retain_sparsity, always_checksum
+      REAL(KIND=dp), INTENT(IN)                          :: eps
+      LOGICAL, INTENT(IN)                                :: retain_sparsity, always_checksum
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'dbm_run_tests'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_run_tests'
 
       INTEGER                                            :: bmax, bmin, handle
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist_a, col_dist_b, col_dist_c, &
@@ -199,23 +199,22 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE run_multiply_test(matrix_a, matrix_b, matrix_c, transa, transb, alpha, beta, &
                                 retain_sparsity, n_loops, eps, group, io_unit, always_checksum)
-      TYPE(dbm_type), INTENT(in)                         :: matrix_a, matrix_b
-      TYPE(dbm_type), INTENT(inout)                      :: matrix_c
-      LOGICAL, INTENT(in)                                :: transa, transb
-      REAL(kind=dp), INTENT(in)                          :: alpha, beta
-      LOGICAL, INTENT(in)                                :: retain_sparsity
+      TYPE(dbm_type), INTENT(IN)                         :: matrix_a, matrix_b
+      TYPE(dbm_type), INTENT(INOUT)                      :: matrix_c
+      LOGICAL, INTENT(IN)                                :: transa, transb
+      REAL(KIND=dp), INTENT(IN)                          :: alpha, beta
+      LOGICAL, INTENT(IN)                                :: retain_sparsity
       INTEGER, INTENT(IN)                                :: n_loops
-      REAL(kind=dp), INTENT(in)                          :: eps
-
+      REAL(KIND=dp), INTENT(IN)                          :: eps
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(IN)                                :: io_unit
-      LOGICAL, INTENT(in)                                :: always_checksum
+      LOGICAL, INTENT(IN)                                :: always_checksum
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'run_multiply_test'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_multiply_test'
 
       INTEGER                                            :: handle, loop_iter
-      INTEGER(kind=int_8)                                :: flop
-      REAL(kind=dp)                                      :: cs, duration, flops_all, time_start
+      INTEGER(KIND=int_8)                                :: flop
+      REAL(KIND=dp)                                      :: cs, duration, flops_all, time_start
       TYPE(dbm_type)                                     :: matrix_c_orig
 
       CALL timeset(routineN, handle)
@@ -269,21 +268,19 @@ CONTAINS
 !> \param group ...
 ! **************************************************************************************************
    SUBROUTINE fill_matrix(matrix, sparsity, group)
-      TYPE(dbm_type), INTENT(inout)                      :: matrix
-      REAL(kind=dp), INTENT(in)                          :: sparsity
+      TYPE(dbm_type), INTENT(INOUT)                      :: matrix
+      REAL(KIND=dp), INTENT(IN)                          :: sparsity
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
 
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fill_matrix'
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fill_matrix'
-
-      INTEGER                                            :: block_node, col, handle, ncol, &
-                                                            nrow, row
+      INTEGER                                            :: block_node, col, handle, ncol, nrow, row
       INTEGER(KIND=int_8)                                :: counter, ele, increment, nmax
       INTEGER, DIMENSION(4)                              :: iseed, jseed
       INTEGER, DIMENSION(:), POINTER                     :: col_block_sizes, row_block_sizes
-      REAL(kind=dp)                                      :: my_sparsity
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: block
-      REAL(kind=dp), DIMENSION(1)                        :: value
+      REAL(KIND=dp)                                      :: my_sparsity
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block
+      REAL(KIND=dp), DIMENSION(1)                        :: value
 
       CALL timeset(routineN, handle)
 
@@ -374,9 +371,9 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE generate_mixed_block_sizes(block_sizes, size_sum, size_mix)
-      INTEGER, DIMENSION(:), INTENT(inout), POINTER      :: block_sizes
-      INTEGER, INTENT(in)                                :: size_sum
-      INTEGER, DIMENSION(:), INTENT(in)                  :: size_mix
+      INTEGER, DIMENSION(:), INTENT(INOUT), POINTER      :: block_sizes
+      INTEGER, INTENT(IN)                                :: size_sum
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: size_mix
 
       INTEGER                                            :: block_size, current_sum, ipass, nblocks, &
                                                             nsize_mix, selector

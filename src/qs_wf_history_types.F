@@ -33,7 +33,7 @@ MODULE qs_wf_history_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_history_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_history_types'
 
    PUBLIC :: qs_wf_mo_state_type, qs_wf_snapshot_type, &
              qs_wf_history_type, qs_wf_history_p_type
@@ -284,7 +284,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION wfi_get_snapshot(wf_history, wf_index) RESULT(res)
       TYPE(qs_wf_history_type), POINTER                  :: wf_history
-      INTEGER, INTENT(in)                                :: wf_index
+      INTEGER, INTENT(IN)                                :: wf_index
       TYPE(qs_wf_snapshot_type), POINTER                 :: res
 
       NULLIFY (res)

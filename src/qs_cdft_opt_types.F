@@ -27,7 +27,7 @@ MODULE qs_cdft_opt_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_opt_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_opt_types'
 
    ! Public data types
 

@@ -20,7 +20,7 @@ MODULE qs_charges_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_charges_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_charges_types'
 
    PUBLIC :: qs_charges_type
    PUBLIC :: qs_charges_create, qs_charges_release
@@ -69,8 +69,8 @@ CONTAINS
    SUBROUTINE qs_charges_create(qs_charges, nspins, total_rho_core_rspace, &
                                 total_rho_gspace)
       TYPE(qs_charges_type), INTENT(OUT)                 :: qs_charges
-      INTEGER, INTENT(in)                                :: nspins
-      REAL(KIND=dp), INTENT(in), OPTIONAL                :: total_rho_core_rspace, total_rho_gspace
+      INTEGER, INTENT(IN)                                :: nspins
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: total_rho_core_rspace, total_rho_gspace
 
       qs_charges%total_rho_core_rspace = 0.0_dp
       IF (PRESENT(total_rho_core_rspace)) THEN

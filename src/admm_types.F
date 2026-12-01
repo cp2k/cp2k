@@ -63,9 +63,10 @@ MODULE admm_types
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: admm_env_create, admm_env_release, admm_type, admm_gapw_r3d_rs_type, set_admm_env, get_admm_env
+   PUBLIC :: admm_env_create, admm_env_release, admm_type, admm_gapw_r3d_rs_type, set_admm_env, &
+             get_admm_env
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'admm_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'admm_types'
 
    TYPE eigvals_type
       REAL(dp), DIMENSION(:), POINTER          :: DATA => NULL()

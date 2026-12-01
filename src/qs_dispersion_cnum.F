@@ -41,7 +41,7 @@ MODULE qs_dispersion_cnum
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_cnum'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_cnum'
 
    PUBLIC :: exclude_d3_kind_pair, setcn, setr0ab, setrcov, seten
 
@@ -1234,9 +1234,9 @@ CONTAINS
    SUBROUTINE exclude_d3_kind_pair(exclude_list, za, zb, zc, exclude)
 
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: exclude_list
-      INTEGER, INTENT(in)                                :: za, zb
-      INTEGER, INTENT(in), OPTIONAL                      :: zc
-      LOGICAL, INTENT(out)                               :: exclude
+      INTEGER, INTENT(IN)                                :: za, zb
+      INTEGER, INTENT(IN), OPTIONAL                      :: zc
+      LOGICAL, INTENT(OUT)                               :: exclude
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'exclude_d3_kind_pair'
 

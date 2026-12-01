@@ -33,7 +33,7 @@ MODULE upf_projector_integrals
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'upf_projector_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'upf_projector_integrals'
 
    TYPE upf_projector_type
       INTEGER :: degree = -1, lmax = -1, harmonic_max = -1, nproj = 0

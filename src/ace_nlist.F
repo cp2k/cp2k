@@ -30,7 +30,7 @@ MODULE ace_nlist
    PRIVATE
    PUBLIC ace_interface
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ace_nlist'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ace_nlist'
 
 CONTAINS
 
@@ -52,7 +52,7 @@ CONTAINS
                             fist_nonbond_env, cell, ace_data)
 
       INTEGER, INTENT(IN)                                :: ace_natom, ace_atype(1:ace_natom)
-      REAL(kind=dp), INTENT(OUT)                         :: pot_ace, ace_force(1:3, 1:ace_natom), &
+      REAL(KIND=dp), INTENT(OUT)                         :: pot_ace, ace_force(1:3, 1:ace_natom), &
                                                             ace_virial(1:6)
       TYPE(fist_nonbond_env_type), POINTER               :: fist_nonbond_env
       TYPE(cell_type), POINTER                           :: cell
@@ -63,7 +63,8 @@ CONTAINS
                                                             natom, nghost, num_update
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ghostidx, listidx
       REAL(KIND=8), ALLOCATABLE                          :: forceunroll(:)
-      REAL(kind=dp)                                      :: cell_v(3), dv(1:3), energy(1:ace_natom)
+      REAL(KIND=dp)                                      :: cell_v(3), dv(1:3), &
+                                                            energy(1:ace_natom)
       TYPE(fist_neighbor_type), POINTER                  :: nonbonded
       TYPE(neighbor_kind_pairs_type), POINTER            :: neighbor_kind_pair
       TYPE(pos_type), DIMENSION(:), POINTER              :: r_last_update_pbc

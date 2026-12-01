@@ -96,7 +96,7 @@ MODULE ewald_environment_types
              read_ewald_section, &
              read_ewald_section_tb
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ewald_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ewald_environment_types'
 
 CONTAINS
 

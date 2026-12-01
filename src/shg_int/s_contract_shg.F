@@ -31,7 +31,7 @@ MODULE s_contract_shg
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 's_contract_shg'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 's_contract_shg'
 
 ! *** Public subroutines ***
    PUBLIC :: s_overlap_ab, s_overlap_abb, s_coulomb_ab, s_verf_ab, s_verfc_ab, &

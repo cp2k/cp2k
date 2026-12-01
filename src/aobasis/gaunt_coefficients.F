@@ -35,7 +35,7 @@ MODULE gaunt_coefficients
 
    PUBLIC :: real_gaunt_coefficients
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gaunt_coefficients'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gaunt_coefficients'
 
    ! Coefficients below this threshold are not entered in the non-zero list
    REAL(KIND=dp), PARAMETER, PRIVATE :: cg_eps = 1.0E-8_dp
@@ -66,7 +66,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), INTENT(OUT), OPTIONAL, &
          POINTER                                         :: ncg_none0
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'real_gaunt_coefficients'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'real_gaunt_coefficients'
 
       INTEGER                                            :: handle, ilist, im, iso, iso1, iso2, l1, &
                                                             l2, lp, m1, m2, mp(4), nlist, &

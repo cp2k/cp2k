@@ -31,7 +31,7 @@ MODULE tmc_tree_search
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_tree_search'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_tree_search'
 
    PUBLIC :: most_prob_end
    PUBLIC :: search_next_energy_calc
@@ -581,7 +581,7 @@ CONTAINS
       TYPE(global_tree_type), INTENT(IN), POINTER        :: global_tree_ptr
       INTEGER, DIMENSION(:), POINTER                     :: counters
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'count_prepared_nodes_in_trees'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'count_prepared_nodes_in_trees'
 
       INTEGER                                            :: handle, i
       TYPE(tree_type), POINTER                           :: begin_ptr
@@ -671,7 +671,7 @@ CONTAINS
       TYPE(elem_array_type), DIMENSION(:), POINTER       :: end_of_clean_trees
       INTEGER, DIMENSION(:), POINTER                     :: counters, head_elements_nr
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'count_nodes_in_trees'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'count_nodes_in_trees'
 
       INTEGER                                            :: handle, i
       TYPE(global_tree_type), POINTER                    :: begin_gt_ptr

@@ -34,7 +34,7 @@ MODULE splines
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'splines'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'splines'
 
    PUBLIC :: spline3, spline3ders
 
@@ -52,7 +52,7 @@ CONTAINS
       ! at the given grid 'xnew' using cubic splines interpolation with such
       ! boundary conditions so that the 2nd derivative is consistent with the
       ! interpolating cubic.
-      REAL(dp), INTENT(in)                               :: x(:), y(:), xnew(:)
+      REAL(dp), INTENT(IN)                               :: x(:), y(:), xnew(:)
       REAL(dp)                                           :: ynew(SIZE(xnew))
 
       INTEGER                                            :: i, ip
@@ -79,8 +79,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE spline3ders(x, y, xnew, ynew, dynew, d2ynew)
       ! Just like 'spline', but also calculate 1st and 2nd derivatives
-      REAL(dp), INTENT(in)                               :: x(:), y(:), xnew(:)
-      REAL(dp), INTENT(out), OPTIONAL                    :: ynew(:), dynew(:), d2ynew(:)
+      REAL(dp), INTENT(IN)                               :: x(:), y(:), xnew(:)
+      REAL(dp), INTENT(OUT), OPTIONAL                    :: ynew(:), dynew(:), d2ynew(:)
 
       INTEGER                                            :: i, ip
       REAL(dp)                                           :: c(0:4, SIZE(x) - 1)
@@ -107,10 +107,10 @@ CONTAINS
    SUBROUTINE spline3pars(xi, yi, bctype, bcval, c)
       ! Returns parameters c defining cubic spline interpolating x-y data xi, yi, with
       ! boundary conditions specified by bcytpe, bcvals
-      REAL(dp), INTENT(in)                               :: xi(:), yi(:)
-      INTEGER, INTENT(in)                                :: bctype(2)
-      REAL(dp), INTENT(in)                               :: bcval(2)
-      REAL(dp), INTENT(out)                              :: c(0:, :)
+      REAL(dp), INTENT(IN)                               :: xi(:), yi(:)
+      INTEGER, INTENT(IN)                                :: bctype(2)
+      REAL(dp), INTENT(IN)                               :: bcval(2)
+      REAL(dp), INTENT(OUT)                              :: c(0:, :)
 
       INTEGER                                            :: i, i2, info, ipiv(4), j, n
       REAL(dp) :: Ae(4, 4), be(4), bemat(4, 1), c1, c2, c3, c4, ce(4), d2p1, d2pn, x0, xe(4), &
@@ -260,8 +260,8 @@ CONTAINS
    SUBROUTINE spline3valder(x, xi, c, val, der)
       ! Returns value and 1st derivative of spline defined by knots xi and parameters c
       ! returned by spline3pars
-      REAL(dp), INTENT(in)                               :: x, xi(:), c(0:, :)
-      REAL(dp), INTENT(out)                              :: val, der
+      REAL(dp), INTENT(IN)                               :: x, xi(:), c(0:, :)
+      REAL(dp), INTENT(OUT)                              :: val, der
 
       INTEGER                                            :: i1, n
 
@@ -299,7 +299,7 @@ CONTAINS
       ! N.B.: x outside [x1,xn] are indexed to nearest end.
       ! Uses bisection, except if "x" lies in the first or second elements (which is
       ! often the case)
-      REAL(dp), INTENT(in)                               :: x, xi(:)
+      REAL(dp), INTENT(IN)                               :: x, xi(:)
 
       INTEGER                                            :: i2, ic, n
 
@@ -351,8 +351,8 @@ CONTAINS
 ! **************************************************************************************************
    INTEGER FUNCTION iixmin(x, xi, i_min) RESULT(ip)
       ! Just like iix, but assumes that x >= xi(i_min)
-      REAL(dp), INTENT(in)                               :: x, xi(:)
-      INTEGER, INTENT(in)                                :: i_min
+      REAL(dp), INTENT(IN)                               :: x, xi(:)
+      INTEGER, INTENT(IN)                                :: i_min
 
       IF (i_min >= 1 .AND. i_min <= SIZE(xi) - 1) THEN
          ip = iix(x, xi(i_min:)) + i_min - 1
@@ -376,9 +376,9 @@ CONTAINS
       !   x(i) = x1 + (i-1)/(n-1)*(xn-x1), i = 1 .. n,
       ! with intervals indexed by left-most points.
       ! N.B.: x outside [x1,xn] are indexed to nearest end.
-      REAL(dp), INTENT(in)                               :: x
-      INTEGER, INTENT(in)                                :: n
-      REAL(dp), INTENT(in)                               :: x1, xn
+      REAL(dp), INTENT(IN)                               :: x
+      INTEGER, INTENT(IN)                                :: n
+      REAL(dp), INTENT(IN)                               :: x1, xn
       INTEGER                                            :: iixun
 
       INTEGER                                            :: i
@@ -415,9 +415,9 @@ CONTAINS
       ! beta = log(r)/(n-2), r = (x(n)-x(n-1))/(x(2)-x(1)) = ratio of last to first interval,
       ! and intervals indexed by left-most points.
       ! N.B.: x outside [x1,xn] are indexed to nearest end.
-      REAL(dp), INTENT(in)                               :: x
-      INTEGER, INTENT(in)                                :: n
-      REAL(dp), INTENT(in)                               :: x1, alpha, beta
+      REAL(dp), INTENT(IN)                               :: x
+      INTEGER, INTENT(IN)                                :: n
+      REAL(dp), INTENT(IN)                               :: x1, alpha, beta
       INTEGER                                            :: iixexp
 
       INTEGER                                            :: i
@@ -450,7 +450,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION poly3(x, c)
       ! returns value of polynomial \sum_{i=1}^4 c(i) (x-c(0))^(i-1)
-      REAL(dp), INTENT(in)                               :: x, c(0:)
+      REAL(dp), INTENT(IN)                               :: x, c(0:)
       REAL(dp)                                           :: poly3
 
       REAL(dp)                                           :: dx
@@ -472,7 +472,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION dpoly3(x, c)
       ! returns 1st derivative of polynomial \sum_{i=1}^4 c(i) (x-c(0))^(i-1)
-      REAL(dp), INTENT(in)                               :: x, c(0:)
+      REAL(dp), INTENT(IN)                               :: x, c(0:)
       REAL(dp)                                           :: dpoly3
 
       REAL(dp)                                           :: dx
@@ -494,7 +494,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION d2poly3(x, c)
       ! returns 2nd derivative of polynomial \sum_{i=1}^4 c(i) (x-c(0))^(i-1)
-      REAL(dp), INTENT(in)                               :: x, c(0:)
+      REAL(dp), INTENT(IN)                               :: x, c(0:)
       REAL(dp)                                           :: d2poly3
 
       REAL(dp)                                           :: dx

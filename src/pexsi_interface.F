@@ -38,7 +38,7 @@ MODULE pexsi_interface
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pexsi_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pexsi_interface'
 
    PUBLIC :: cp_pexsi_options, cp_pexsi_plan_initialize, &
              cp_pexsi_load_real_hs_matrix, cp_pexsi_dft_driver, &
@@ -86,8 +86,8 @@ CONTAINS
                                    matrixType, isSymbolicFactorize, ordering, rowOrdering, &
                                    npSymbFact, verbosity)
 
-      TYPE(cp_pexsi_options), INTENT(INOUT)    :: pexsi_options
-      REAL(KIND=real_8), INTENT(IN), OPTIONAL  :: temperature, gap, deltaE
+      TYPE(cp_pexsi_options), INTENT(INOUT)              :: pexsi_options
+      REAL(KIND=real_8), INTENT(IN), OPTIONAL            :: temperature, gap, deltaE
       INTEGER, INTENT(IN), OPTIONAL            :: numPole, isInertiaCount, &
                                                   maxPEXSIIter
       REAL(KIND=real_8), INTENT(IN), OPTIONAL  :: muMin0, muMax0, mu0, &
@@ -188,8 +188,8 @@ CONTAINS
                                    muPEXSISafeGuard, numElectronPEXSITolerance, &
                                    matrixType, isSymbolicFactorize, ordering, rowOrdering, &
                                    npSymbFact, verbosity)
-      TYPE(cp_pexsi_options), INTENT(IN)       :: pexsi_options
-      REAL(KIND=real_8), INTENT(OUT), OPTIONAL :: temperature, gap, deltaE
+      TYPE(cp_pexsi_options), INTENT(IN)                 :: pexsi_options
+      REAL(KIND=real_8), INTENT(OUT), OPTIONAL           :: temperature, gap, deltaE
       INTEGER, INTENT(OUT), OPTIONAL           :: numPole, isInertiaCount, &
                                                   maxPEXSIIter
       REAL(KIND=real_8), INTENT(OUT), OPTIONAL :: muMin0, muMax0, mu0, &
@@ -261,7 +261,7 @@ CONTAINS
 !> \param pexsi_options ...
 ! **************************************************************************************************
    SUBROUTINE cp_pexsi_set_default_options(pexsi_options)
-      TYPE(cp_pexsi_options), INTENT(OUT)      :: pexsi_options
+      TYPE(cp_pexsi_options), INTENT(OUT)                :: pexsi_options
 
 #if defined(__PEXSI)
       ALLOCATE (pexsi_options%options)
@@ -280,14 +280,14 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION cp_pexsi_plan_initialize(comm, numProcRow, numProcCol, outputFileIndex)
-      TYPE(mp_comm_type), INTENT(IN) :: comm
+      TYPE(mp_comm_type), INTENT(IN)                     :: comm
       INTEGER, INTENT(IN)                      :: numProcRow, numProcCol, &
                                                   outputFileIndex
-      INTEGER(KIND=C_INTPTR_T)                 :: cp_pexsi_plan_initialize
+      INTEGER(KIND=C_INTPTR_T)                           :: cp_pexsi_plan_initialize
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER              :: routineN = 'cp_pexsi_plan_initialize'
-      INTEGER                                  :: info, handle
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_plan_initialize'
+      INTEGER                                            :: info, handle
 
       CALL timeset(routineN, handle)
       cp_pexsi_plan_initialize = f_ppexsi_plan_initialize(comm%get_handle(), numProcRow, &
@@ -324,18 +324,18 @@ CONTAINS
                                            nnzLocal, numColLocal, colptrLocal, &
                                            rowindLocal, HnzvalLocal, isSIdentity, &
                                            SnzvalLocal)
-      INTEGER(KIND=C_INTPTR_T), INTENT(IN)     :: plan
-      TYPE(cp_pexsi_options), INTENT(IN)       :: pexsi_options
+      INTEGER(KIND=C_INTPTR_T), INTENT(IN)               :: plan
+      TYPE(cp_pexsi_options), INTENT(IN)                 :: pexsi_options
       INTEGER, INTENT(IN)                      :: nrows, nnz, nnzLocal, &
                                                   numColLocal, colptrLocal(*), &
                                                   rowindLocal(*)
-      REAL(KIND=real_8), INTENT(IN)            :: HnzvalLocal(*)
-      INTEGER, INTENT(IN)                      :: isSIdentity
-      REAL(KIND=real_8), INTENT(IN)            :: SnzvalLocal(*)
+      REAL(KIND=real_8), INTENT(IN)                      :: HnzvalLocal(*)
+      INTEGER, INTENT(IN)                                :: isSIdentity
+      REAL(KIND=real_8), INTENT(IN)                      :: SnzvalLocal(*)
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER              :: routineN = 'cp_pexsi_load_real_symmetric_hs_matrix'
-      INTEGER                                  :: handle, info
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_load_real_symmetric_hs_matrix'
+      INTEGER                                            :: handle, info
 
       CALL timeset(routineN, handle)
       CALL f_ppexsi_load_real_hs_matrix(plan, pexsi_options%options, nrows, nnz, nnzLocal, &
@@ -379,19 +379,19 @@ CONTAINS
    SUBROUTINE cp_pexsi_dft_driver(plan, pexsi_options, numElectronExact, muPEXSI, &
                                   numElectronPEXSI, muMinInertia, muMaxInertia, &
                                   numTotalInertiaIter, numTotalPEXSIIter)
-      INTEGER(KIND=C_INTPTR_T), INTENT(IN)     :: plan
-      TYPE(cp_pexsi_options), INTENT(IN)       :: pexsi_options
-      REAL(KIND=real_8), INTENT(IN)            :: numElectronExact
-      REAL(KIND=real_8), INTENT(out)           :: muPEXSI, numElectronPEXSI, &
+      INTEGER(KIND=C_INTPTR_T), INTENT(IN)               :: plan
+      TYPE(cp_pexsi_options), INTENT(IN)                 :: pexsi_options
+      REAL(KIND=real_8), INTENT(IN)                      :: numElectronExact
+      REAL(KIND=real_8), INTENT(OUT)           :: muPEXSI, numElectronPEXSI, &
                                                   muMinInertia, muMaxInertia
-      INTEGER, INTENT(out)                     :: numTotalInertiaIter, &
+      INTEGER, INTENT(OUT)                     :: numTotalInertiaIter, &
                                                   numTotalPEXSIIter
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER              :: routineN = 'cp_pexsi_dft_driver'
-      INTEGER                                  :: handle, info
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_dft_driver'
+      INTEGER                                            :: handle, info
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL, DIMENSION(5)                    :: halt
+      LOGICAL, DIMENSION(5)                              :: halt
 #endif
 
       CALL timeset(routineN, handle)
@@ -443,14 +443,14 @@ CONTAINS
    SUBROUTINE cp_pexsi_retrieve_real_dft_matrix(plan, DMnzvalLocal, EDMnzvalLocal, &
                                                 FDMnzvalLocal, totalEnergyH, &
                                                 totalEnergyS, totalFreeEnergy)
-      INTEGER(KIND=C_INTPTR_T), INTENT(IN)     :: plan
-      REAL(KIND=real_8), INTENT(out)           :: DMnzvalLocal(*), EDMnzvalLocal(*), &
+      INTEGER(KIND=C_INTPTR_T), INTENT(IN)               :: plan
+      REAL(KIND=real_8), INTENT(OUT)           :: DMnzvalLocal(*), EDMnzvalLocal(*), &
                                                   FDMnzvalLocal(*), totalEnergyH, totalEnergyS, &
                                                   totalFreeEnergy
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER              :: routineN = 'cp_pexsi_retrieve_real_symmetric_dft_matrix'
-      INTEGER                                  :: handle, info
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_retrieve_real_symmetric_dft_matrix'
+      INTEGER                                            :: handle, info
 
       CALL timeset(routineN, handle)
       CALL f_ppexsi_retrieve_real_dft_matrix(plan, DMnzvalLocal, EDMnzvalLocal, &
@@ -479,11 +479,11 @@ CONTAINS
 !> \param plan ...
 ! **************************************************************************************************
    SUBROUTINE cp_pexsi_plan_finalize(plan)
-      INTEGER(KIND=C_INTPTR_T), INTENT(IN)     :: plan
+      INTEGER(KIND=C_INTPTR_T), INTENT(IN)               :: plan
 
 #if defined(__PEXSI)
-      CHARACTER(LEN=*), PARAMETER              :: routineN = 'cp_pexsi_plan_finalize'
-      INTEGER                                  :: info, handle
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_pexsi_plan_finalize'
+      INTEGER                                            :: info, handle
 
       CALL timeset(routineN, handle)
       CALL f_ppexsi_plan_finalize(plan, info)

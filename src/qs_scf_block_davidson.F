@@ -78,7 +78,7 @@ MODULE qs_scf_block_davidson
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_block_davidson'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_block_davidson'
 
    PUBLIC :: generate_extended_space, generate_extended_space_c, generate_extended_space_sparse
 
@@ -102,7 +102,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: output_unit
       TYPE(preconditioner_type), OPTIONAL, POINTER       :: preconditioner
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'generate_extended_space'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_extended_space'
 
       INTEGER :: handle, homo, i_first, i_last, imo, iter, j, jj, max_iter, n, nao, nmat, nmat2, &
          nmo, nmo_converged, nmo_not_converged, nset, nset_conv, nset_not_conv
@@ -506,7 +506,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_iter, eps_iter_empty
       TYPE(preconditioner_type), OPTIONAL, POINTER       :: preconditioner
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'generate_extended_space_c'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_extended_space_c'
       REAL(KIND=dp), PARAMETER                           :: eps_exhaust = 1.0E-12_dp, &
                                                             occ_tol = 1.0E-3_dp
 
@@ -1073,7 +1073,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: output_unit
       TYPE(preconditioner_type), OPTIONAL, POINTER       :: preconditioner
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'generate_extended_space_sparse'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_extended_space_sparse'
 
       INTEGER :: col_offset, handle, homo, i_first, i_last, imo, iteration, j, jj, k, max_iter, n, &
          nao, nmat, nmat2, nmo, nmo_converged, nmo_not_converged, nset, nset_conv, nset_not_conv
@@ -1542,7 +1542,7 @@ CONTAINS
       REAL(dp), DIMENSION(:)                             :: evals
       INTEGER                                            :: ndim
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'reduce_extended_space'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'reduce_extended_space'
 
       INTEGER                                            :: handle, info
 

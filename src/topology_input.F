@@ -36,7 +36,7 @@ MODULE topology_input
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_input'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_input'
 
    PRIVATE
    PUBLIC :: read_topology_section, read_constraints_section
@@ -55,7 +55,7 @@ CONTAINS
       TYPE(topology_parameters_type)                     :: topology
       TYPE(section_vals_type), POINTER                   :: topology_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_topology_section'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_topology_section'
 
       INTEGER                                            :: handle, ival
 

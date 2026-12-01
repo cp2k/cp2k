@@ -46,7 +46,7 @@ MODULE ec_methods
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ec_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ec_methods'
 
    PUBLIC :: ec_mos_init
 
@@ -67,7 +67,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_type)                                   :: matrix_s
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'ec_mos_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'ec_mos_init'
 
       INTEGER                                            :: handle, ispin, multiplicity, n_ao, &
                                                             nelectron, nmo, nspins

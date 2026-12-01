@@ -11,21 +11,21 @@
 ! **************************************************************************************************
 MODULE swarm_message
 
-   USE cp_parser_methods, ONLY: parser_get_next_line
-   USE cp_parser_types, ONLY: cp_parser_type
-   USE kinds, ONLY: default_string_length, &
-                    dp, &
-                    int_4, &
-                    int_8, &
-                    real_4, &
-                    real_8
-   USE message_passing, ONLY: mp_comm_type
+   USE cp_parser_methods,               ONLY: parser_get_next_line
+   USE cp_parser_types,                 ONLY: cp_parser_type
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              int_4,&
+                                              int_8,&
+                                              real_4,&
+                                              real_8
+   USE message_passing,                 ONLY: mp_comm_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'swarm_message'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'swarm_message'
 
    TYPE swarm_message_type
       PRIVATE
@@ -182,7 +182,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE swarm_message_mpi_send(msg, group, dest, tag)
       TYPE(swarm_message_type), INTENT(IN)               :: msg
-      CLASS(mp_comm_type), INTENT(IN) :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(IN)                                :: dest, tag
 
       TYPE(message_entry_type), POINTER                  :: curr_entry
@@ -205,7 +205,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE swarm_message_mpi_recv(msg, group, src, tag)
       TYPE(swarm_message_type), INTENT(INOUT)            :: msg
-      CLASS(mp_comm_type), INTENT(IN)                                :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(INOUT)                             :: src, tag
 
       INTEGER                                            :: i, length
@@ -232,7 +232,7 @@ CONTAINS
    SUBROUTINE swarm_message_mpi_bcast(msg, src, group)
       TYPE(swarm_message_type), INTENT(INOUT)            :: msg
       INTEGER, INTENT(IN)                                :: src
-      CLASS(mp_comm_type), INTENT(IN) :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
 
       INTEGER                                            :: i, length
       TYPE(message_entry_type), POINTER                  :: curr_entry
@@ -362,8 +362,7 @@ CONTAINS
       TYPE(swarm_message_type), INTENT(IN)               :: msg1, msg2
       LOGICAL                                            :: res
 
-      REAL(KIND=dp), PARAMETER                           :: eps_r4 = 1.0E-05_dp, &
-                                                            eps_r8 = 1.0E-10_dp
+      REAL(KIND=dp), PARAMETER                           :: eps_r4 = 1.0E-05_dp, eps_r8 = 1.0E-10_dp
 
       LOGICAL                                            :: found
       TYPE(message_entry_type), POINTER                  :: entry1, entry2
@@ -443,7 +442,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE swarm_message_entry_mpi_send(ENTRY, group, dest, tag)
       TYPE(message_entry_type), INTENT(IN)               :: ENTRY
-      CLASS(mp_comm_type), INTENT(IN) :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(IN)                                :: dest, tag
 
       INTEGER, DIMENSION(default_string_length)          :: value_str_arr
@@ -507,7 +506,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE swarm_message_entry_mpi_recv(ENTRY, group, src, tag)
       TYPE(message_entry_type), INTENT(INOUT)            :: ENTRY
-      CLASS(mp_comm_type), INTENT(IN)                                :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       INTEGER, INTENT(INOUT)                             :: src, tag
 
       INTEGER                                            :: datatype, s
@@ -567,8 +566,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE swarm_message_entry_mpi_bcast(ENTRY, src, group, mepos)
       TYPE(message_entry_type), INTENT(INOUT)            :: ENTRY
-      INTEGER, INTENT(IN)                                :: src, mepos
-      CLASS(mp_comm_type), INTENT(IN) :: group
+      INTEGER, INTENT(IN)                                :: src
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
+      INTEGER, INTENT(IN)                                :: mepos
 
       INTEGER                                            :: datasize, datatype
       INTEGER, DIMENSION(default_string_length)          :: value_str_arr
@@ -863,12 +863,12 @@ CONTAINS
 !> \param value ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE swarm_message_add_${label}$ (msg, key, value)
-         TYPE(swarm_message_type), INTENT(INOUT)   :: msg
-         CHARACTER(LEN=*), INTENT(IN)              :: key
-         ${type}$, INTENT(IN)                      :: value
+      SUBROUTINE swarm_message_add_${label}$(msg, key, value)
+         TYPE(swarm_message_type), INTENT(INOUT)            :: msg
+         CHARACTER(LEN=*), INTENT(IN)                       :: key
+         ${type}$, INTENT(IN)                               :: value
 
-         TYPE(message_entry_type), POINTER :: new_entry
+         TYPE(message_entry_type), POINTER                  :: new_entry
 
          IF (swarm_message_haskey(msg, key)) THEN
             CPABORT("swarm_message_add_${label}$: key already exists: "//TRIM(key))
@@ -878,7 +878,7 @@ CONTAINS
          new_entry%key = key
 
          #:if label.startswith("1d_")
-            ALLOCATE (new_entry%value_${label}$ (SIZE(value)))
+            ALLOCATE (new_entry%value_${label}$(SIZE(value)))
          #:else
             ALLOCATE (new_entry%value_${label}$)
          #:endif
@@ -903,9 +903,9 @@ CONTAINS
 !> \param value ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE swarm_message_get_${label}$ (msg, key, value)
-         TYPE(swarm_message_type), INTENT(IN)  :: msg
-         CHARACTER(LEN=*), INTENT(IN)          :: key
+      SUBROUTINE swarm_message_get_${label}$(msg, key, value)
+         TYPE(swarm_message_type), INTENT(IN)               :: msg
+         CHARACTER(LEN=*), INTENT(IN)                       :: key
 
          #:if label=="str"
             CHARACTER(LEN=default_string_length)  :: value

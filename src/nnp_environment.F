@@ -76,7 +76,7 @@ MODULE nnp_environment
    PRIVATE
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nnp_environment'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nnp_environment'
 
    PUBLIC :: nnp_init
    PUBLIC :: nnp_init_model
@@ -102,7 +102,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(INOUT), POINTER    :: force_env_section, subsys_section
       LOGICAL, INTENT(IN)                                :: use_motion_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_init'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: explicit
@@ -155,7 +155,7 @@ CONTAINS
       TYPE(cp_subsys_type), INTENT(IN), POINTER          :: subsys
       TYPE(section_vals_type), INTENT(IN), POINTER       :: subsys_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_init_subsys'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_init_subsys'
 
       INTEGER                                            :: handle, natom
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -249,13 +249,13 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: printtag
       LOGICAL, INTENT(IN), OPTIONAL                      :: gpu_capable
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'nnp_init_model'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'nnp_init_model'
       INTEGER, PARAMETER                                 :: def_str_len = 256
 
-      CHARACTER(len=1), ALLOCATABLE, DIMENSION(:)        :: cactfnct
-      CHARACTER(len=2)                                   :: ele
-      CHARACTER(len=def_str_len)                         :: dummy, line
-      CHARACTER(len=default_path_length)                 :: file_name
+      CHARACTER(LEN=1), ALLOCATABLE, DIMENSION(:)        :: cactfnct
+      CHARACTER(LEN=2)                                   :: ele
+      CHARACTER(LEN=def_str_len)                         :: dummy, line
+      CHARACTER(LEN=default_path_length)                 :: file_name
       INTEGER                                            :: handle, i, io, j, k, nele, nuc_ele, &
                                                             symfnct_type, unit_nr
       LOGICAL                                            :: atom_e_found, explicit, first, found, &
@@ -987,7 +987,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: model_section
       CHARACTER(LEN=*), INTENT(IN)                       :: printtag
 
-      CHARACTER(len=default_path_length)                 :: base_name, file_name
+      CHARACTER(LEN=default_path_length)                 :: base_name, file_name
       INTEGER                                            :: i, i_com, iweight, j, k, l, n_weight, &
                                                             unit_nr
       LOGICAL                                            :: at_end

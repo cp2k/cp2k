@@ -85,7 +85,7 @@ MODULE negf_env_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_env_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_env_types'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: negf_env_type, negf_env_contact_type
@@ -96,8 +96,8 @@ MODULE negf_env_types
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    TYPE negf_env_contact_type
-      REAL(kind=dp), DIMENSION(3)                        :: direction_vector = -1.0_dp, origin = -1.0_dp
-      REAL(kind=dp), DIMENSION(3)                        :: direction_vector_bias = -1.0_dp, origin_bias = -1.0_dp
+      REAL(KIND=dp), DIMENSION(3)                        :: direction_vector = -1.0_dp, origin = -1.0_dp
+      REAL(KIND=dp), DIMENSION(3)                        :: direction_vector_bias = -1.0_dp, origin_bias = -1.0_dp
       !> an axis towards the secondary contact unit cell which coincides with the transport direction
       !> 0 (undefined), 1 (+x), 2 (+y), 3 (+z), -1 (-x), -2 (-y), -3 (-z)
       INTEGER                                            :: direction_axis = -1
@@ -109,13 +109,13 @@ MODULE negf_env_types
       TYPE(negf_atom_map_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: atom_map_cell0, atom_map_cell1
       !> Fermi energy
-      REAL(kind=dp)                                      :: fermi_energy = 0.0_dp
+      REAL(KIND=dp)                                      :: fermi_energy = 0.0_dp
       !> energy of the HOMO
-      REAL(kind=dp)                                      :: homo_energy = -1.0_dp
+      REAL(KIND=dp)                                      :: homo_energy = -1.0_dp
       !> number of electrons Sp(rho_00,s_00)
-      REAL(kind=dp)                                      :: nelectrons_qs_cell0 = 0.0_dp
+      REAL(KIND=dp)                                      :: nelectrons_qs_cell0 = 0.0_dp
       !> number of electrons Sp(rho_01,s_01)
-      REAL(kind=dp)                                      :: nelectrons_qs_cell1 = 0.0_dp
+      REAL(KIND=dp)                                      :: nelectrons_qs_cell1 = 0.0_dp
       !> diagonal (h_00) and off-diagonal (h_01) blocks of the contact Kohn-Sham matrix ([number_of_spins]).
       !> The matrix h_01 is of the shape [nao_cell0 x nao_cell1]
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: h_00, h_01
@@ -148,9 +148,9 @@ MODULE negf_env_types
       !> density mixing method
       INTEGER                                           :: mixing_method = -1
       !> number of electrons Sp(rho_s,s_s)
-      REAL(kind=dp)                                     :: nelectrons_ref = 0.0_dp
+      REAL(KIND=dp)                                     :: nelectrons_ref = 0.0_dp
       !> number of electrons Sp(rho_s,s_s)
-      REAL(kind=dp)                                     :: nelectrons = 0.0_dp
+      REAL(KIND=dp)                                     :: nelectrons = 0.0_dp
    END TYPE negf_env_type
 
 ! **************************************************************************************************
@@ -175,16 +175,16 @@ CONTAINS
 !>   * 01.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE negf_env_create(negf_env, sub_env, negf_control, force_env, negf_mixing_section, log_unit)
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(negf_control_type), POINTER                   :: negf_control
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(section_vals_type), POINTER                   :: negf_mixing_section
-      INTEGER, INTENT(in)                                :: log_unit
+      INTEGER, INTENT(IN)                                :: log_unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'negf_env_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'negf_env_create'
 
-      CHARACTER(len=default_string_length)               :: contact_str, force_env_str, &
+      CHARACTER(LEN=default_string_length)               :: contact_str, force_env_str, &
                                                             n_force_env_str
       INTEGER                                            :: handle, icontact, in_use, n_force_env, &
                                                             ncontacts
@@ -374,11 +374,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_env_contact_init_maps(contact_env, contact_control, atom_map, &
                                          eps_geometry, subsys_device, subsys_contact)
-      TYPE(negf_env_contact_type), INTENT(inout)         :: contact_env
-      TYPE(negf_control_contact_type), INTENT(in)        :: contact_control
+      TYPE(negf_env_contact_type), INTENT(INOUT)         :: contact_env
+      TYPE(negf_control_contact_type), INTENT(IN)        :: contact_control
       TYPE(negf_atom_map_type), ALLOCATABLE, &
-         DIMENSION(:), INTENT(inout)                     :: atom_map
-      REAL(kind=dp), INTENT(in)                          :: eps_geometry
+         DIMENSION(:), INTENT(INOUT)                     :: atom_map
+      REAL(KIND=dp), INTENT(IN)                          :: eps_geometry
       TYPE(qs_subsys_type), POINTER                      :: subsys_device, subsys_contact
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_contact_init_maps'
@@ -453,17 +453,17 @@ CONTAINS
       INTEGER                                            :: icontact
       TYPE(force_env_type), POINTER                      :: el_force_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(negf_control_type), POINTER                   :: negf_control
       TYPE(section_vals_type), POINTER                   :: negf_section
-      INTEGER, INTENT(in)                                :: log_unit
-      LOGICAL, INTENT(in)                                :: is_separate
-      LOGICAL, INTENT(inout), OPTIONAL                   :: is_dft_entire
+      INTEGER, INTENT(IN)                                :: log_unit
+      LOGICAL, INTENT(IN)                                :: is_separate
+      LOGICAL, INTENT(INOUT), OPTIONAL                   :: is_dft_entire
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_env_contact_read_write_hs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_contact_read_write_hs'
 
-      CHARACTER(len=default_path_length)                 :: filename_h00_1, filename_h00_2, &
+      CHARACTER(LEN=default_path_length)                 :: filename_h00_1, filename_h00_2, &
                                                             filename_h01_1, filename_h01_2, &
                                                             filename_s00, filename_s01
       INTEGER                                            :: handle, ispin, ncol, nrow, nspins, &
@@ -698,8 +698,8 @@ CONTAINS
 !>             [Dmitry Ryndyk]
 ! **************************************************************************************************
    SUBROUTINE negf_env_contact_init_matrices(contact_env, sub_env, qs_env_contact)
-      TYPE(negf_env_contact_type), INTENT(inout)         :: contact_env
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_env_contact_type), INTENT(INOUT)         :: contact_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(qs_environment_type), POINTER                 :: qs_env_contact
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_contact_init_matrices'
@@ -833,19 +833,19 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    SUBROUTINE negf_env_contact_init_matrices_gamma(contact_env, contact_control, sub_env, qs_env, eps_geometry)
-      TYPE(negf_env_contact_type), INTENT(inout)         :: contact_env
-      TYPE(negf_control_contact_type), INTENT(in)        :: contact_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_env_contact_type), INTENT(INOUT)         :: contact_env
+      TYPE(negf_control_contact_type), INTENT(IN)        :: contact_control
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(kind=dp), INTENT(in)                          :: eps_geometry
+      REAL(KIND=dp), INTENT(IN)                          :: eps_geometry
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_contact_init_matrices_gamma'
 
       INTEGER                                            :: handle, iatom, icell, ispin, nao_c, &
                                                             nspins
       LOGICAL                                            :: do_kpoints
-      REAL(kind=dp), DIMENSION(2)                        :: r2_origin_cell
-      REAL(kind=dp), DIMENSION(3)                        :: direction_vector, origin
+      REAL(KIND=dp), DIMENSION(2)                        :: r2_origin_cell
+      REAL(KIND=dp), DIMENSION(3)                        :: direction_vector, origin
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp, rho_ao_kp
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -900,14 +900,14 @@ CONTAINS
       DO iatom = 2, SIZE(contact_control%atomlist_screening)
          origin = origin + particle_set(contact_control%atomlist_screening(iatom))%r
       END DO
-      origin = origin/REAL(SIZE(contact_control%atomlist_screening), kind=dp)
+      origin = origin/REAL(SIZE(contact_control%atomlist_screening), KIND=dp)
 
       DO icell = 1, 2
          direction_vector = particle_set(contact_control%atomlist_cell(icell)%vector(1))%r
          DO iatom = 2, SIZE(contact_control%atomlist_cell(icell)%vector)
             direction_vector = direction_vector + particle_set(contact_control%atomlist_cell(icell)%vector(iatom))%r
          END DO
-         direction_vector = direction_vector/REAL(SIZE(contact_control%atomlist_cell(icell)%vector), kind=dp)
+         direction_vector = direction_vector/REAL(SIZE(contact_control%atomlist_cell(icell)%vector), KIND=dp)
          direction_vector = direction_vector - origin
          r2_origin_cell(icell) = DOT_PRODUCT(direction_vector, direction_vector)
       END DO
@@ -1013,17 +1013,17 @@ CONTAINS
                                            log_unit, is_dft_entire)
       TYPE(force_env_type), POINTER                      :: force_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(negf_control_type), POINTER                   :: negf_control
       TYPE(section_vals_type), POINTER                   :: negf_section
-      INTEGER, INTENT(in)                                :: log_unit
-      LOGICAL, INTENT(inout), OPTIONAL                   :: is_dft_entire
+      INTEGER, INTENT(IN)                                :: log_unit
+      LOGICAL, INTENT(INOUT), OPTIONAL                   :: is_dft_entire
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_env_scatt_read_write_hs'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_scatt_read_write_hs'
 
-      CHARACTER(len=default_path_length)                 :: filename_h_1, filename_h_2, filename_s
-      CHARACTER(len=default_path_length), ALLOCATABLE, &
+      CHARACTER(LEN=default_path_length)                 :: filename_h_1, filename_h_2, filename_s
+      CHARACTER(LEN=default_path_length), ALLOCATABLE, &
          DIMENSION(:)                                    :: filename_hc_1, filename_hc_2, filename_sc
       INTEGER                                            :: handle, icontact, ispin, ncol_s, &
                                                             ncol_sc, ncontacts, nrow_s, nrow_sc, &
@@ -1290,9 +1290,9 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    SUBROUTINE negf_env_device_init_matrices(negf_env, negf_control, sub_env, qs_env)
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
       TYPE(negf_control_type), POINTER                   :: negf_control
-      TYPE(negf_subgroup_env_type), INTENT(in)           :: sub_env
+      TYPE(negf_subgroup_env_type), INTENT(IN)           :: sub_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_device_init_matrices'
@@ -1437,17 +1437,17 @@ CONTAINS
    SUBROUTINE negf_env_init_v_hartree(v_hartree, contact_env, contact_control)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: v_hartree
       TYPE(negf_env_contact_type), DIMENSION(:), &
-         INTENT(in)                                      :: contact_env
+         INTENT(IN)                                      :: contact_env
       TYPE(negf_control_contact_type), DIMENSION(:), &
-         INTENT(in)                                      :: contact_control
+         INTENT(IN)                                      :: contact_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_env_init_v_hartree'
-      REAL(kind=dp), PARAMETER :: threshold = 16.0_dp*EPSILON(0.0_dp)
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_init_v_hartree'
+      REAL(KIND=dp), PARAMETER :: threshold = 16.0_dp*EPSILON(0.0_dp)
 
       INTEGER                                            :: dx, dy, dz, handle, icontact, ix, iy, &
                                                             iz, lx, ly, lz, ncontacts, ux, uy, uz
-      REAL(kind=dp)                                      :: dvol, pot, proj, v1, v2
-      REAL(kind=dp), DIMENSION(3)                        :: dirvector_bias, point_coord, &
+      REAL(KIND=dp)                                      :: dvol, pot, proj, v1, v2
+      REAL(KIND=dp), DIMENSION(3)                        :: dirvector_bias, point_coord, &
                                                             point_indices, vector
 
       CALL timeset(routineN, handle)
@@ -1474,12 +1474,12 @@ CONTAINS
       dvol = v_hartree%pw_grid%dvol
 
       DO iz = lz, uz
-         point_indices(3) = REAL(iz + dz, kind=dp)
+         point_indices(3) = REAL(iz + dz, KIND=dp)
          DO iy = ly, uy
-            point_indices(2) = REAL(iy + dy, kind=dp)
+            point_indices(2) = REAL(iy + dy, KIND=dp)
 
             DO ix = lx, ux
-               point_indices(1) = REAL(ix + dx, kind=dp)
+               point_indices(1) = REAL(ix + dx, KIND=dp)
                point_coord(:) = MATMUL(v_hartree%pw_grid%dh, point_indices)
 
                vector = point_coord - contact_env(1)%origin_bias
@@ -1525,13 +1525,13 @@ CONTAINS
 !>   * 08.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    FUNCTION contact_direction_axis(direction_vector, subsys_contact, eps_geometry) RESULT(direction_axis)
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: direction_vector
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: direction_vector
       TYPE(qs_subsys_type), POINTER                      :: subsys_contact
-      REAL(kind=dp), INTENT(in)                          :: eps_geometry
+      REAL(KIND=dp), INTENT(IN)                          :: eps_geometry
       INTEGER                                            :: direction_axis
 
       INTEGER                                            :: i, naxes
-      REAL(kind=dp), DIMENSION(3)                        :: scaled
+      REAL(KIND=dp), DIMENSION(3)                        :: scaled
       TYPE(cell_type), POINTER                           :: cell
 
       CALL qs_subsys_get(subsys_contact, cell=cell)
@@ -1563,7 +1563,7 @@ CONTAINS
 !>   * 01.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE negf_homo_energy_estimate(homo_energy, qs_env)
-      REAL(kind=dp), INTENT(out)                         :: homo_energy
+      REAL(KIND=dp), INTENT(OUT)                         :: homo_energy
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_homo_energy_estimate'
@@ -1573,8 +1573,8 @@ CONTAINS
                                                             ispin, kplocal, nmo, nspins
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL                                            :: do_kpoints
-      REAL(kind=dp)                                      :: my_homo_energy
-      REAL(kind=dp), DIMENSION(:), POINTER               :: eigenvalues
+      REAL(KIND=dp)                                      :: my_homo_energy
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
       TYPE(kpoint_env_p_type), DIMENSION(:), POINTER     :: kp_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos, mos_kp
@@ -1653,13 +1653,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE list_atoms_in_bulk_primary_unit_cell(atomlist_cell0, atom_map_cell0, atomlist_bulk, atom_map, &
                                                    origin, direction_vector, direction_axis, subsys_device)
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(inout)  :: atomlist_cell0
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(INOUT)  :: atomlist_cell0
       TYPE(negf_atom_map_type), ALLOCATABLE, &
-         DIMENSION(:), INTENT(inout)                     :: atom_map_cell0
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atomlist_bulk
-      TYPE(negf_atom_map_type), DIMENSION(:), INTENT(in) :: atom_map
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: origin, direction_vector
-      INTEGER, INTENT(in)                                :: direction_axis
+         DIMENSION(:), INTENT(INOUT)                     :: atom_map_cell0
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atomlist_bulk
+      TYPE(negf_atom_map_type), DIMENSION(:), INTENT(IN) :: atom_map
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: origin, direction_vector
+      INTEGER, INTENT(IN)                                :: direction_axis
       TYPE(qs_subsys_type), POINTER                      :: subsys_device
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'list_atoms_in_bulk_primary_unit_cell'
@@ -1667,8 +1667,8 @@ CONTAINS
       INTEGER                                            :: atom_min, dir_axis_min, &
                                                             direction_axis_abs, handle, iatom, &
                                                             natoms_bulk, natoms_cell0
-      REAL(kind=dp)                                      :: proj, proj_min
-      REAL(kind=dp), DIMENSION(3)                        :: vector
+      REAL(KIND=dp)                                      :: proj, proj_min
+      REAL(KIND=dp), DIMENSION(3)                        :: vector
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
       CALL timeset(routineN, handle)
@@ -1734,13 +1734,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE list_atoms_in_bulk_secondary_unit_cell(atomlist_cell1, atom_map_cell1, atomlist_bulk, atom_map, &
                                                      origin, direction_vector, direction_axis, subsys_device)
-      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(inout)  :: atomlist_cell1
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(INOUT)  :: atomlist_cell1
       TYPE(negf_atom_map_type), ALLOCATABLE, &
-         DIMENSION(:), INTENT(inout)                     :: atom_map_cell1
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atomlist_bulk
-      TYPE(negf_atom_map_type), DIMENSION(:), INTENT(in) :: atom_map
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: origin, direction_vector
-      INTEGER, INTENT(in)                                :: direction_axis
+         DIMENSION(:), INTENT(INOUT)                     :: atom_map_cell1
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atomlist_bulk
+      TYPE(negf_atom_map_type), DIMENSION(:), INTENT(IN) :: atom_map
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: origin, direction_vector
+      INTEGER, INTENT(IN)                                :: direction_axis
       TYPE(qs_subsys_type), POINTER                      :: subsys_device
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'list_atoms_in_bulk_secondary_unit_cell'
@@ -1748,8 +1748,8 @@ CONTAINS
       INTEGER                                            :: atom_min, dir_axis_min, &
                                                             direction_axis_abs, handle, iatom, &
                                                             natoms_bulk, natoms_cell1, offset
-      REAL(kind=dp)                                      :: proj, proj_min
-      REAL(kind=dp), DIMENSION(3)                        :: vector
+      REAL(KIND=dp)                                      :: proj, proj_min
+      REAL(KIND=dp), DIMENSION(3)                        :: vector
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
       CALL timeset(routineN, handle)
@@ -1805,9 +1805,9 @@ CONTAINS
 !>   * 01.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE negf_env_release(negf_env)
-      TYPE(negf_env_type), INTENT(inout)                 :: negf_env
+      TYPE(negf_env_type), INTENT(INOUT)                 :: negf_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'negf_env_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'negf_env_release'
 
       INTEGER                                            :: handle, icontact
 
@@ -1858,9 +1858,9 @@ CONTAINS
 !> \param contact_env  NEGF contact environment to release
 ! **************************************************************************************************
    SUBROUTINE negf_env_contact_release(contact_env)
-      TYPE(negf_env_contact_type), INTENT(inout)         :: contact_env
+      TYPE(negf_env_contact_type), INTENT(INOUT)         :: contact_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'negf_env_contact_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_env_contact_release'
 
       INTEGER                                            :: handle
 

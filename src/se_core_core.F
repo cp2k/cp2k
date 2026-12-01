@@ -60,7 +60,7 @@ MODULE se_core_core
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'se_core_core'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'se_core_core'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
    PUBLIC :: se_core_core_interaction
@@ -78,9 +78,9 @@ CONTAINS
    SUBROUTINE se_core_core_interaction(qs_env, para_env, calculate_forces)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'se_core_core_interaction'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'se_core_core_interaction'
 
       INTEGER                                            :: atom_a, atom_b, handle, iab, iatom, &
                                                             ikind, itype, jatom, jkind, nkind

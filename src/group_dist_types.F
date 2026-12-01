@@ -20,7 +20,7 @@ MODULE group_dist_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'group_dist_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'group_dist_types'
 
    PUBLIC :: group_dist_d0_type, group_dist_d1_type, &
              create_group_dist, get_group_dist, release_group_dist, maxsize, group_dist_proc
@@ -134,7 +134,6 @@ CONTAINS
    SUBROUTINE create_group_dist_d1_i3(this, starts, ends, sizes, comm)
       TYPE(group_dist_d1_type), INTENT(INOUT)            :: this
       INTEGER, INTENT(IN)                                :: starts, ends, sizes
-
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_group_dist_d1_i3'
@@ -164,7 +163,6 @@ CONTAINS
    SUBROUTINE create_group_dist_d1_gd(this, group_dist_ext, comm)
       TYPE(group_dist_d1_type), INTENT(INOUT)            :: this
       TYPE(group_dist_d0_type), INTENT(IN)               :: group_dist_ext
-
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_group_dist_d1_gd'

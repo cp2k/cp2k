@@ -122,7 +122,7 @@ MODULE mixed_cdft_utils
              mixed_cdft_get_blocks, mixed_cdft_diagonalize_blocks, &
              mixed_cdft_assemble_block_diag
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mixed_cdft_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mixed_cdft_utils'
 
 CONTAINS
 
@@ -659,7 +659,7 @@ CONTAINS
       TYPE(mixed_cdft_type), POINTER                     :: mixed_cdft
       TYPE(mixed_cdft_settings_type)                     :: settings
 
-      CHARACTER(len=default_path_length)                 :: c_val, input_file_path, output_file_path
+      CHARACTER(LEN=default_path_length)                 :: c_val, input_file_path, output_file_path
       INTEGER                                            :: i, imap, iounit, j, lp, n_force_eval, &
                                                             ncpu, nforce_eval, ntargets, offset, &
                                                             unit_nr

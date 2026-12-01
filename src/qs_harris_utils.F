@@ -61,10 +61,10 @@ MODULE qs_harris_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_harris_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_harris_utils'
 
-   PUBLIC :: harris_env_create, harris_write_input, harris_density_update, calculate_harris_density, &
-             harris_set_potentials
+PUBLIC :: harris_env_create, harris_write_input, harris_density_update, calculate_harris_density, &
+          harris_set_potentials
 
 CONTAINS
 

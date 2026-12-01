@@ -41,7 +41,7 @@ MODULE cp_lbfgs_geo
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_lbfgs_geo'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_lbfgs_geo'
 
    PUBLIC :: geoopt_lbfgs
 
@@ -69,7 +69,7 @@ CONTAINS
       TYPE(gopt_f_type), POINTER                         :: gopt_env
       REAL(KIND=dp), DIMENSION(:), POINTER               :: x0
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'geoopt_lbfgs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'geoopt_lbfgs'
 
       INTEGER                                            :: handle, iter_nr, its, output_unit
       LOGICAL                                            :: converged, should_stop

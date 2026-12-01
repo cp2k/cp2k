@@ -37,7 +37,7 @@ MODULE qs_fb_atomic_matrix_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_atomic_matrix_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_atomic_matrix_methods'
 
    PUBLIC :: fb_atmatrix_calc_size, &
              fb_atmatrix_construct, &

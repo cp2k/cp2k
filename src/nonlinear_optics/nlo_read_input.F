@@ -12,24 +12,24 @@ MODULE nlo_read_input
    USE bibliography,                    ONLY: Cheng2015
    USE cp_units,                        ONLY: cp_unit_to_cp2k
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
-   USE input_keyword_types,             ONLY: keyword_create, &
-                                              keyword_release, &
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
                                               keyword_type
-   USE input_section_types,             ONLY: section_add_keyword, &
-                                              section_create, &
-                                              section_type, &
-                                              section_vals_get_subs_vals, &
-                                              section_vals_type, &
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_create,&
+                                              section_type,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_type,&
                                               section_vals_val_get
-   USE input_val_types,                 ONLY: char_t, &
-                                              integer_t, &
-                                              real_t, &
+   USE input_val_types,                 ONLY: char_t,&
+                                              integer_t,&
+                                              real_t,&
                                               val_type
-   USE kinds,                           ONLY: default_string_length, &
+   USE kinds,                           ONLY: default_string_length,&
                                               dp
-   USE nlo_types,                       ONLY: nlo_frequency_type, &
+   USE nlo_types,                       ONLY: nlo_frequency_type,&
                                               nlo_type
-   USE qs_environment_types,            ONLY: get_qs_env, &
+   USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE string_utilities,                ONLY: uppercase
 !&>
@@ -39,7 +39,7 @@ MODULE nlo_read_input
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'nlo_read_input'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'nlo_read_input'
 
    PUBLIC :: create_nonlinear_optics_section, read_nlo_input
    PUBLIC :: nlo_frequency_case_count, nlo_frequency_case
@@ -265,7 +265,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(nlo_type), INTENT(OUT)                        :: nlo_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_nlo_input'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_nlo_input'
 
       INTEGER                                            :: handle, i_case
       LOGICAL                                            :: zero_output
@@ -295,12 +295,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: section
       TYPE(nlo_type), INTENT(OUT)                        :: nlo_env
 
-      CHARACTER(len=6)                                   :: frequency_name
-      CHARACTER(len=default_string_length), POINTER      :: words(:)
+      CHARACTER(LEN=6)                                   :: frequency_name
+      CHARACTER(LEN=default_string_length), POINTER      :: words(:)
       INTEGER                                            :: i_frequency
-      LOGICAL                                            :: common_explicit, t1_explicit, &
-                                                            t2_explicit
       INTEGER, POINTER                                   :: mesh(:)
+      LOGICAL                                            :: common_explicit, t1_explicit, t2_explicit
       TYPE(val_type), POINTER                            :: input_value
 
       nlo_env = nlo_type()
@@ -380,7 +379,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: section
       TYPE(nlo_type), INTENT(INOUT)                      :: nlo_env
 
-      CHARACTER(len=default_string_length), POINTER      :: words(:)
+      CHARACTER(LEN=default_string_length), POINTER      :: words(:)
       INTEGER                                            :: i_rep, n_rep
       LOGICAL, ALLOCATABLE                               :: elements(:, :)
 
@@ -408,11 +407,11 @@ CONTAINS
 !> \note elements(c,1+sum_j(a_j-1)*3**(j-1)) selects χ_(c;a_1,...,a_order).
 ! **************************************************************************************************
    SUBROUTINE parse_nlo_elements(tokens, order, elements)
-      CHARACTER(len=*), INTENT(IN)                       :: tokens(:)
+      CHARACTER(LEN=*), INTENT(IN)                       :: tokens(:)
       INTEGER, INTENT(IN)                                :: order
       LOGICAL, INTENT(OUT)                               :: elements(:, :)
 
-      CHARACTER(len=6)                                   :: element
+      CHARACTER(LEN=6)                                   :: element
       INTEGER                                            :: i_code, i_direction, i_letter, i_out, &
                                                             i_token
 
@@ -459,11 +458,11 @@ CONTAINS
 !> \param frequency Parsed single, ranged, or linked incident frequency.
 ! **************************************************************************************************
    SUBROUTINE parse_nlo_frequency(tokens, i_frequency, frequency)
-      CHARACTER(len=*), INTENT(IN)                       :: tokens(:)
+      CHARACTER(LEN=*), INTENT(IN)                       :: tokens(:)
       INTEGER, INTENT(IN)                                :: i_frequency
       TYPE(nlo_frequency_type), INTENT(OUT)              :: frequency
 
-      CHARACTER(len=32)                                  :: mode, reference_name
+      CHARACTER(LEN=32)                                  :: mode, reference_name
       INTEGER                                            :: i_reference, io_error
       REAL(KIND=dp)                                      :: end_ev, interval_count
 

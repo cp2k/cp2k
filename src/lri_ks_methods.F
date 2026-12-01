@@ -46,7 +46,7 @@ MODULE lri_ks_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'lri_ks_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'lri_ks_methods'
 
    PUBLIC :: calculate_lri_ks_matrix, calculate_ri_ks_matrix
 

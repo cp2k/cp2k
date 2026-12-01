@@ -67,7 +67,7 @@ MODULE optbas_frontier_orbital_screening
 
    PUBLIC :: run_frontier_orbital_screening
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optbas_frontier_orbital_screening'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optbas_frontier_orbital_screening'
 
    TYPE frontier_orbital_screening_candidate_type
       REAL(KIND=dp) :: condition_number = 0.0_dp

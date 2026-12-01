@@ -26,80 +26,80 @@
 !> \author Ritaj Tyagi
 ! **************************************************************************************************
 MODULE gw_ri_rs_large_cell_Gamma_q0_corr
-   USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type
-   USE commutator_rpnl,                 ONLY: build_com_mom_nl
-   USE constants_operator,              ONLY: operator_verfc
-   USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: &
+   USE atomic_kind_types,                   ONLY: atomic_kind_type
+   USE basis_set_types,                     ONLY: gto_basis_set_type
+   USE cell_types,                          ONLY: cell_type
+   USE commutator_rpnl,                     ONLY: build_com_mom_nl
+   USE constants_operator,                  ONLY: operator_verfc
+   USE cp_control_types,                    ONLY: dft_control_type
+   USE cp_dbcsr_api,                        ONLY: &
         dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_iterator_blocks_left, &
         dbcsr_iterator_next_block, dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, &
         dbcsr_multiply, dbcsr_p_type, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, &
         dbcsr_type_antisymmetric, dbcsr_type_no_symmetry
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks,&
-                                              dbcsr_scale_by_vector
-   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              cp_dbcsr_sm_fm_multiply,&
-                                              dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
-                                              cp_fm_scale_and_add
-   USE cp_fm_diag,                      ONLY: cp_fm_syevd
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_maxabsval,&
-                                              cp_fm_release,&
-                                              cp_fm_set_all,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_to_fm_submat,&
-                                              cp_fm_type
-   USE gw_ri_rs_small_cell_full_kp_lattice,ONLY: gamma_auxiliary_charges
-   USE input_constants,                 ONLY: ri_rs_large_cell_Gamma
-   USE kinds,                           ONLY: default_string_length,&
-                                              dp
-   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal_2d_fm,&
-                                              add_ewald_reciprocal_fm,&
-                                              build_2c_coulomb_matrix_kp
-   USE kpoint_types,                    ONLY: kpoint_create,&
-                                              kpoint_release,&
-                                              kpoint_type
-   USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: fourpi,&
-                                              pi,&
-                                              twopi
-   USE mathlib,                         ONLY: det_3x3,&
-                                              gauss_legendre,&
-                                              inv_3x3,&
-                                              vector_product
-   USE message_passing,                 ONLY: mp_comm_type
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE orbital_pointers,                ONLY: indco,&
-                                              ncoset
-   USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE particle_types,                  ONLY: particle_type
-   USE physcon,                         ONLY: evolt
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
-   USE qs_moments,                      ONLY: build_berry_moment_matrix
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE qs_operators_ao,                 ONLY: build_lin_mom_matrix
-   USE ri_rs_types,                     ONLY: gamma_corr_type
-   USE util,                            ONLY: sort
+   USE cp_dbcsr_contrib,                    ONLY: dbcsr_reserve_all_blocks,&
+                                                  dbcsr_scale_by_vector
+   USE cp_dbcsr_cp2k_link,                  ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_operations,                 ONLY: copy_dbcsr_to_fm,&
+                                                  cp_dbcsr_sm_fm_multiply,&
+                                                  dbcsr_allocate_matrix_set,&
+                                                  dbcsr_deallocate_matrix_set
+   USE cp_fm_basic_linalg,                  ONLY: cp_fm_column_scale,&
+                                                  cp_fm_scale_and_add
+   USE cp_fm_diag,                          ONLY: cp_fm_syevd
+   USE cp_fm_struct,                        ONLY: cp_fm_struct_create,&
+                                                  cp_fm_struct_release,&
+                                                  cp_fm_struct_type
+   USE cp_fm_types,                         ONLY: cp_fm_create,&
+                                                  cp_fm_get_info,&
+                                                  cp_fm_maxabsval,&
+                                                  cp_fm_release,&
+                                                  cp_fm_set_all,&
+                                                  cp_fm_to_fm,&
+                                                  cp_fm_to_fm_submat,&
+                                                  cp_fm_type
+   USE gw_ri_rs_small_cell_full_kp_lattice, ONLY: gamma_auxiliary_charges
+   USE input_constants,                     ONLY: ri_rs_large_cell_Gamma
+   USE kinds,                               ONLY: default_string_length,&
+                                                  dp
+   USE kpoint_coulomb_2c,                   ONLY: add_ewald_reciprocal_2d_fm,&
+                                                  add_ewald_reciprocal_fm,&
+                                                  build_2c_coulomb_matrix_kp
+   USE kpoint_types,                        ONLY: kpoint_create,&
+                                                  kpoint_release,&
+                                                  kpoint_type
+   USE machine,                             ONLY: m_walltime
+   USE mathconstants,                       ONLY: fourpi,&
+                                                  pi,&
+                                                  twopi
+   USE mathlib,                             ONLY: det_3x3,&
+                                                  gauss_legendre,&
+                                                  inv_3x3,&
+                                                  vector_product
+   USE message_passing,                     ONLY: mp_comm_type
+   USE mp2_ri_2c,                           ONLY: RI_2c_integral_mat
+   USE orbital_pointers,                    ONLY: indco,&
+                                                  ncoset
+   USE parallel_gemm_api,                   ONLY: parallel_gemm
+   USE particle_types,                      ONLY: particle_type
+   USE physcon,                             ONLY: evolt
+   USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+   USE qs_environment_types,                ONLY: get_qs_env,&
+                                                  qs_environment_type
+   USE qs_kind_types,                       ONLY: get_qs_kind,&
+                                                  qs_kind_type
+   USE qs_moments,                          ONLY: build_berry_moment_matrix
+   USE qs_neighbor_list_types,              ONLY: neighbor_list_set_p_type
+   USE qs_operators_ao,                     ONLY: build_lin_mom_matrix
+   USE ri_rs_types,                         ONLY: gamma_corr_type
+   USE util,                                ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_large_cell_Gamma_q0_corr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_large_cell_Gamma_q0_corr'
 
    ! Relative eigenvalue cut for V_b^(±1/2), V_b = Π V(0) Π: removes the charge null direction
    ! and the linear dependence of the RI basis.
@@ -2028,7 +2028,7 @@ CONTAINS
          sigma_frac = [1.0_dp/16.0_dp, 1.0_dp/20.0_dp, 1.0_dp/24.0_dp]
       REAL(KIND=dp), PARAMETER                           :: q_cut_sigma = 6.0_dp
 
-      INTEGER :: i_item, last_pass, n_chunks
+      INTEGER                                            :: i_item, last_pass, n_chunks
       INTEGER :: cls_a, cls_b, handle, i_a, i_c, i_dir, i_g, i_pair, i_pass, i_q, i_r, i_s, &
                  i_tab, i_u, i_v, i_w, j_s, m1, m2, m_max, n_c, n_cell, n_dir, n_g, n_half, n_pair, n_pass, &
                  n_q, n_t, n_w
@@ -2279,13 +2279,13 @@ CONTAINS
 !> \param is σ index
 ! **************************************************************************************************
       SUBROUTINE node_weights(i_q, qq, qh, w, is)
-      INTEGER, INTENT(IN)                                :: i_q
-      REAL(KIND=dp), INTENT(IN)                          :: qq
-      REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qh
-      REAL(KIND=dp), INTENT(IN)                          :: w
-      INTEGER, INTENT(IN)                                :: is
+         INTEGER, INTENT(IN)                                :: i_q
+         REAL(KIND=dp), INTENT(IN)                          :: qq
+         REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qh
+         REAL(KIND=dp), INTENT(IN)                          :: w
+         INTEGER, INTENT(IN)                                :: is
 
-      INTEGER                                            :: ic, iw
+         INTEGER                                            :: ic, iw
 
          DO iw = 1, n_t
             a_q = DOT_PRODUCT(qh, MATMUL(gc%S_head(1:2, 1:2, iw), qh))*gamma_corr_head_ratio(gc, qq, iw)
@@ -2303,11 +2303,11 @@ CONTAINS
 !> \param out φ at the nodes
 ! **************************************************************************************************
       SUBROUTINE interpolate_phi(cls, out)
-      INTEGER, INTENT(IN)                                :: cls
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: out
+         INTEGER, INTENT(IN)                                :: cls
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: out
 
-      INTEGER                                            :: ig, iq
-      REAL(KIND=dp)                                      :: x
+         INTEGER                                            :: ig, iq
+         REAL(KIND=dp)                                      :: x
 
          DO iq = 1, n_q
             x = q_abs(iq)/dq_phi
@@ -2771,12 +2771,12 @@ CONTAINS
 !> \param w weights (w00, w10, w01, w11)
 ! **************************************************************************************************
       SUBROUTINE pair_weights(X, Y, n, k00, w)
-      INTEGER, INTENT(IN)                                :: X, Y, n
-      INTEGER, INTENT(OUT)                               :: k00
-      REAL(KIND=dp), DIMENSION(4), INTENT(OUT)           :: w
+         INTEGER, INTENT(IN)                                :: X, Y, n
+         INTEGER, INTENT(OUT)                               :: k00
+         REAL(KIND=dp), DIMENSION(4), INTENT(OUT)           :: w
 
-      INTEGER                                            :: i_u, i_v
-      REAL(KIND=dp)                                      :: du, dv, f_u, f_v
+         INTEGER                                            :: i_u, i_v
+         REAL(KIND=dp)                                      :: du, dv, f_u, f_v
 
          du = frac_atom(1, X) - frac_atom(1, Y)
          dv = frac_atom(2, X) - frac_atom(2, Y)
@@ -2805,11 +2805,11 @@ CONTAINS
 !> \param v kernel per frequency
 ! **************************************************************************************************
       SUBROUTINE head_element(X, Y, k, l, v)
-      INTEGER, INTENT(IN)                                :: X, Y, k, l
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
+         INTEGER, INTENT(IN)                                :: X, Y, k, l
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
 
-      INTEGER                                            :: cls_hi, cls_lo, i_pair, k00, kl, n
-      REAL(KIND=dp), DIMENSION(4)                        :: w
+         INTEGER                                            :: cls_hi, cls_lo, i_pair, k00, kl, n
+         REAL(KIND=dp), DIMENSION(4)                        :: w
 
          v(:) = 0.0_dp
          kl = 10*MIN(k, l) + MAX(k, l)
@@ -2854,8 +2854,8 @@ CONTAINS
 !> \param v_at aT form per frequency
 ! **************************************************************************************************
       SUBROUTINE wing_element(X, Y, alpha, l, v_ta, v_at)
-      INTEGER, INTENT(IN)                                :: X, Y, alpha, l
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v_ta, v_at
+         INTEGER, INTENT(IN)                                :: X, Y, alpha, l
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v_ta, v_at
 
          v_ta(:) = 0.0_dp
          v_at(:) = 0.0_dp
@@ -2875,11 +2875,11 @@ CONTAINS
 !> \param v kernel per frequency
 ! **************************************************************************************************
       SUBROUTINE wing_kernel(X, Y, Z, alpha, l, v)
-      INTEGER, INTENT(IN)                                :: X, Y, Z, alpha, l
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
+         INTEGER, INTENT(IN)                                :: X, Y, Z, alpha, l
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: v
 
-      INTEGER                                            :: k00, n
-      REAL(KIND=dp), DIMENSION(4)                        :: w
+         INTEGER                                            :: k00, n
+         REAL(KIND=dp), DIMENSION(4)                        :: w
 
          n = gc%n_tab(1)
          CALL pair_weights(X, Y, n, k00, w)
@@ -3136,14 +3136,14 @@ CONTAINS
 !> \return F_n(d)
 ! **************************************************************************************************
       PURE FUNCTION z_abs_moment(n, alpha, d, mu) RESULT(f)
-      INTEGER, INTENT(IN)                                :: n
-      REAL(KIND=dp), INTENT(IN)                          :: alpha, d
-      REAL(KIND=dp), DIMENSION(0:), INTENT(IN)           :: mu
-      REAL(KIND=dp)                                      :: f
+         INTEGER, INTENT(IN)                                :: n
+         REAL(KIND=dp), INTENT(IN)                          :: alpha, d
+         REAL(KIND=dp), DIMENSION(0:), INTENT(IN)           :: mu
+         REAL(KIND=dp)                                      :: f
 
-      INTEGER                                            :: k
-      REAL(KIND=dp)                                      :: a, gauss
-      REAL(KIND=dp), DIMENSION(0:n+1)                    :: i_tail, j_sign
+         INTEGER                                            :: k
+         REAL(KIND=dp)                                      :: a, gauss
+         REAL(KIND=dp), DIMENSION(0:n+1)                    :: i_tail, j_sign
 
          ! I_k(a) at a = −d by the upward recurrence
          a = -d

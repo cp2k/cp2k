@@ -54,7 +54,7 @@ MODULE extended_system_init
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'extended_system_init'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'extended_system_init'
 
    PUBLIC :: initialize_nhc_part, initialize_nhc_baro, initialize_npt, &
              initialize_nhc_shell, initialize_nhc_slow, initialize_nhc_fast
@@ -181,7 +181,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: nose_section
       LOGICAL, INTENT(IN)                                :: save_mem
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_nhc_baro'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_nhc_baro'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: restart
@@ -250,7 +250,7 @@ CONTAINS
       TYPE(global_constraint_type), POINTER              :: gci
       LOGICAL, INTENT(IN)                                :: save_mem
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_nhc_slow'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_nhc_slow'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: restart
@@ -316,7 +316,7 @@ CONTAINS
       TYPE(global_constraint_type), POINTER              :: gci
       LOGICAL, INTENT(IN)                                :: save_mem
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_nhc_fast'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_nhc_fast'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: restart
@@ -384,7 +384,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: save_mem
       CHARACTER(LEN=*), INTENT(IN)                       :: binary_restart_file_name
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_nhc_part'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_nhc_part'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: restart
@@ -453,7 +453,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: save_mem
       CHARACTER(LEN=*), INTENT(IN)                       :: binary_restart_file_name
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'initialize_nhc_shell'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_nhc_shell'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: restart
@@ -584,7 +584,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: binary_restart_file_name, thermostat_name
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'restart_nose'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'restart_nose'
 
       INTEGER                                            :: handle, i, ind, j
       LOGICAL                                            :: explicit
@@ -715,7 +715,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_nhc_variables'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_nhc_variables'
 
       INTEGER                                            :: handle, i, icount, j, number, tot_rn
       REAL(KIND=dp)                                      :: akin, dum, temp
@@ -850,7 +850,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: cmass
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'init_barostat_variables'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'init_barostat_variables'
 
       INTEGER                                            :: handle, i, j, number
       REAL(KIND=dp)                                      :: akin, temp, v
@@ -932,7 +932,7 @@ CONTAINS
 
       TYPE(lnhc_parameters_type), POINTER                :: nhc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'init_nhc_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_nhc_forces'
 
       INTEGER                                            :: handle, i, j
 

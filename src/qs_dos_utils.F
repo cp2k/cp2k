@@ -21,7 +21,7 @@ MODULE qs_dos_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dos_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dos_utils'
 
    INTEGER, PARAMETER, PUBLIC :: broadening_gaussian = 1, &
                                  broadening_lorentzian = 2, &

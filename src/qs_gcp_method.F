@@ -40,7 +40,7 @@ MODULE qs_gcp_method
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_gcp_method'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_gcp_method'
 
    PUBLIC :: calculate_gcp_pairpot
 

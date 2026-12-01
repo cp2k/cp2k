@@ -29,28 +29,28 @@ MODULE base_hooks
    ! the regular subroutines/functions - otherwise prettify.py will screw up.
    INTERFACE
       SUBROUTINE cp_abort_interface(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+         CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       END SUBROUTINE cp_abort_interface
 
       SUBROUTINE cp_warn_interface(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+         CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       END SUBROUTINE cp_warn_interface
 
       SUBROUTINE cp_hint_interface(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+         CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       END SUBROUTINE cp_hint_interface
 
       SUBROUTINE timeset_interface(routineN, handle)
-      CHARACTER(LEN=*), INTENT(IN)                       :: routineN
-      INTEGER, INTENT(OUT)                               :: handle
+         CHARACTER(LEN=*), INTENT(IN)                       :: routineN
+         INTEGER, INTENT(OUT)                               :: handle
 
       END SUBROUTINE timeset_interface
 
       SUBROUTINE timestop_interface(handle)
-      INTEGER, INTENT(IN)                                :: handle
+         INTEGER, INTENT(IN)                                :: handle
 
       END SUBROUTINE timestop_interface
    END INTERFACE
@@ -70,7 +70,7 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp_abort(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       IF (ASSOCIATED(cp_abort_hook)) THEN
          CALL cp_abort_hook(location, message)
@@ -90,7 +90,7 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp_warn(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       IF (ASSOCIATED(cp_warn_hook)) THEN
          CALL cp_warn_hook(location, message)
@@ -107,7 +107,7 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE cp_hint(location, message)
-      CHARACTER(len=*), INTENT(in)                       :: location, message
+      CHARACTER(LEN=*), INTENT(IN)                       :: location, message
 
       IF (ASSOCIATED(cp_hint_hook)) THEN
          CALL cp_hint_hook(location, message)
@@ -158,8 +158,8 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp__a(filename, lineNr)
-      CHARACTER(len=*), INTENT(in)                       :: filename
-      INTEGER, INTENT(in)                                :: lineNr
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+      INTEGER, INTENT(IN)                                :: lineNr
 
       CALL cp_abort(location=cp__l(filename, lineNr), message="CPASSERT failed")
       ! compiler hint
@@ -174,9 +174,9 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp__b(filename, lineNr, message)
-      CHARACTER(len=*), INTENT(in)                       :: filename
-      INTEGER, INTENT(in)                                :: lineNr
-      CHARACTER(len=*), INTENT(in)                       :: message
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+      INTEGER, INTENT(IN)                                :: lineNr
+      CHARACTER(LEN=*), INTENT(IN)                       :: message
 
       CALL cp_abort(location=cp__l(filename, lineNr), message=message)
       ! compiler hint
@@ -191,9 +191,9 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE cp__w(filename, lineNr, message)
-      CHARACTER(len=*), INTENT(in)                       :: filename
-      INTEGER, INTENT(in)                                :: lineNr
-      CHARACTER(len=*), INTENT(in)                       :: message
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+      INTEGER, INTENT(IN)                                :: lineNr
+      CHARACTER(LEN=*), INTENT(IN)                       :: message
 
       CALL cp_warn(location=cp__l(filename, lineNr), message=message)
    END SUBROUTINE cp__w
@@ -206,9 +206,9 @@ CONTAINS
 !> \author Hans Pabst
 ! **************************************************************************************************
    SUBROUTINE cp__h(filename, lineNr, message)
-      CHARACTER(len=*), INTENT(in)                       :: filename
-      INTEGER, INTENT(in)                                :: lineNr
-      CHARACTER(len=*), INTENT(in)                       :: message
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+      INTEGER, INTENT(IN)                                :: lineNr
+      CHARACTER(LEN=*), INTENT(IN)                       :: message
 
       CALL cp_hint(location=cp__l(filename, lineNr), message=message)
    END SUBROUTINE cp__h
@@ -221,11 +221,11 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    FUNCTION cp__l(filename, lineNr) RESULT(location)
-      CHARACTER(len=*), INTENT(in)                       :: filename
-      INTEGER, INTENT(in)                                :: lineNr
-      CHARACTER(len=default_string_length)               :: location
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
+      INTEGER, INTENT(IN)                                :: lineNr
+      CHARACTER(LEN=default_string_length)               :: location
 
-      CHARACTER(len=15)                                  :: lineNr_str
+      CHARACTER(LEN=15)                                  :: lineNr_str
 
       WRITE (lineNr_str, FMT='(I10)') lineNr
       location = TRIM(filename)//":"//TRIM(ADJUSTL(lineNr_str))

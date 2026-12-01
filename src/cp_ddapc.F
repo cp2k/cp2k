@@ -54,7 +54,7 @@ MODULE cp_ddapc
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_ddapc'
 
    PUBLIC :: cp_ddapc_apply_CD, & ! Apply Coupling/Decoupling to Periodic Images
              qs_ks_ddapc
@@ -84,9 +84,9 @@ CONTAINS
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_tot_gspace, v_hartree_gspace
       TYPE(pw_r3d_rs_type), POINTER                      :: v_spin_ddapc_rest_r
       TYPE(qs_energy_type), POINTER                      :: energy
-      LOGICAL, INTENT(in)                                :: calculate_forces
+      LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: ks_matrix
-      LOGICAL, INTENT(in)                                :: just_energy
+      LOGICAL, INTENT(IN)                                :: just_energy
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ks_ddapc'
 
@@ -230,11 +230,11 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: calculate_forces
       CHARACTER(LEN=*)                                   :: Itype_of_density
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_ddapc_apply_CD'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_ddapc_apply_CD'
 
       INTEGER                                            :: handle, iw
       LOGICAL                                            :: apply_decpl, need_f
-      REAL(KINd=dp)                                      :: e_decpl, e_recpl
+      REAL(KIND=dp)                                      :: e_decpl, e_recpl
       REAL(KIND=dp), DIMENSION(:), POINTER               :: charges, radii
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: dq
       TYPE(cell_type), POINTER                           :: cell, super_cell
@@ -363,7 +363,7 @@ CONTAINS
       TYPE(ddapc_restraint_type), POINTER                :: ddapc_restraint_control
       LOGICAL, INTENT(IN), OPTIONAL                      :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_ddapc_apply_RS'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_ddapc_apply_RS'
 
       INTEGER                                            :: handle, iw, my_id
       LOGICAL                                            :: apply_restrain, need_f
@@ -468,11 +468,11 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: calculate_forces
       CHARACTER(LEN=*)                                   :: Itype_of_density
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_ddapc_apply_RF'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_ddapc_apply_RF'
 
       INTEGER                                            :: handle, iw
       LOGICAL                                            :: apply_solvation, need_f
-      REAL(KINd=dp)                                      :: e_recpl
+      REAL(KIND=dp)                                      :: e_recpl
       REAL(KIND=dp), DIMENSION(:), POINTER               :: charges, radii
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: dq
       TYPE(cell_type), POINTER                           :: cell, super_cell

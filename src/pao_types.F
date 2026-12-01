@@ -28,7 +28,7 @@ MODULE pao_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_types'
 
    PUBLIC :: pao_env_type, training_matrix_type, pao_model_type, pao_finalize
 
@@ -68,7 +68,7 @@ MODULE pao_types
       INTEGER                                   :: num_layers = -1
       REAL(dp)                                  :: cutoff = 0.0_dp
       INTEGER, DIMENSION(:), ALLOCATABLE        :: kinds_mapping
-      INTEGER(kind=omp_lock_kind)               :: lock = -1
+      INTEGER(KIND=omp_lock_kind)               :: lock = -1
    END TYPE pao_model_type
 
 ! **************************************************************************************************
@@ -239,7 +239,7 @@ CONTAINS
    SUBROUTINE pao_finalize(pao)
       TYPE(pao_env_type)                                 :: pao
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_finalize'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_finalize'
 
       INTEGER                                            :: handle, i
 

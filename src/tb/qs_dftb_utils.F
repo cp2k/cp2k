@@ -27,7 +27,7 @@ MODULE qs_dftb_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dftb_utils'
 
    ! Maximum number of points used for interpolation
    INTEGER, PARAMETER                     :: max_inter = 5
@@ -303,11 +303,11 @@ CONTAINS
 !> \author 07. Feb. 2004, TH
 ! **************************************************************************************************
    SUBROUTINE getskz(slakotab, skpar, dx, ngrd, ngrdcut, dgrd, llm)
-      REAL(dp), INTENT(in)                               :: slakotab(:, :), dx
-      INTEGER, INTENT(in)                                :: ngrd, ngrdcut
-      REAL(dp), INTENT(in)                               :: dgrd
-      INTEGER, INTENT(in)                                :: llm
-      REAL(dp), INTENT(out)                              :: skpar(llm)
+      REAL(dp), INTENT(IN)                               :: slakotab(:, :), dx
+      INTEGER, INTENT(IN)                                :: ngrd, ngrdcut
+      REAL(dp), INTENT(IN)                               :: dgrd
+      INTEGER, INTENT(IN)                                :: llm
+      REAL(dp), INTENT(OUT)                              :: skpar(llm)
 
       INTEGER                                            :: clgp
 
@@ -349,12 +349,12 @@ CONTAINS
 !> \param clgp ...
 ! **************************************************************************************************
    SUBROUTINE interpol(slakotab, skpar, dx, ngrd, dgrd, llm, clgp)
-      REAL(dp), INTENT(in)                               :: slakotab(:, :), dx
-      INTEGER, INTENT(in)                                :: ngrd
-      REAL(dp), INTENT(in)                               :: dgrd
-      INTEGER, INTENT(in)                                :: llm
-      REAL(dp), INTENT(out)                              :: skpar(llm)
-      INTEGER, INTENT(in)                                :: clgp
+      REAL(dp), INTENT(IN)                               :: slakotab(:, :), dx
+      INTEGER, INTENT(IN)                                :: ngrd
+      REAL(dp), INTENT(IN)                               :: dgrd
+      INTEGER, INTENT(IN)                                :: llm
+      REAL(dp), INTENT(OUT)                              :: skpar(llm)
+      INTEGER, INTENT(IN)                                :: clgp
 
       INTEGER                                            :: fgpm, k, l, lgpm
       REAL(dp)                                           :: error, xa(max_inter), ya(max_inter)
@@ -386,11 +386,11 @@ CONTAINS
 !> \param llm ...
 ! **************************************************************************************************
    SUBROUTINE extrapol(slakotab, skpar, dx, ngrd, dgrd, llm)
-      REAL(dp), INTENT(in)                               :: slakotab(:, :), dx
-      INTEGER, INTENT(in)                                :: ngrd
-      REAL(dp), INTENT(in)                               :: dgrd
-      INTEGER, INTENT(in)                                :: llm
-      REAL(dp), INTENT(out)                              :: skpar(llm)
+      REAL(dp), INTENT(IN)                               :: slakotab(:, :), dx
+      INTEGER, INTENT(IN)                                :: ngrd
+      REAL(dp), INTENT(IN)                               :: dgrd
+      INTEGER, INTENT(IN)                                :: llm
+      REAL(dp), INTENT(OUT)                              :: skpar(llm)
 
       INTEGER                                            :: fgp, k, l, lgp, ntable, nzero
       REAL(dp)                                           :: error, xa(max_extra), ya(max_extra)
@@ -445,12 +445,12 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
    SUBROUTINE turnsk(mat, skab1, skab2, dxv, dx, lmaxa, lmaxb)
-      REAL(dp), INTENT(inout)                  :: mat(:, :)
-      REAL(dp), INTENT(in)                     :: skab1(:), skab2(:), dxv(3), dx
-      INTEGER, INTENT(in)                      :: lmaxa, lmaxb
+      REAL(dp), INTENT(INOUT)                            :: mat(:, :)
+      REAL(dp), INTENT(IN)                               :: skab1(:), skab2(:), dxv(3), dx
+      INTEGER, INTENT(IN)                                :: lmaxa, lmaxb
 
-      INTEGER                                  :: lmaxab, minlmaxab
-      REAL(dp)                                 :: rinv, rr(6), rr2(6)
+      INTEGER                                            :: lmaxab, minlmaxab
+      REAL(dp)                                           :: rinv, rr(6), rr2(6)
 
       lmaxab = MAX(lmaxa, lmaxb)
       ! Determine l quantum limits.
@@ -550,8 +550,8 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
       SUBROUTINE skss(skpar, mat)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
+         REAL(dp), INTENT(IN)                               :: skpar(:)
+         REAL(dp), INTENT(INOUT)                            :: mat(:, :)
 
          mat(1, 1) = mat(1, 1) + skpar(1)
          !
@@ -566,13 +566,13 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
       SUBROUTINE sksp(skpar, mat, ind, transposed)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
-      LOGICAL, INTENT(in)                                :: transposed
+         REAL(dp), INTENT(IN)                               :: skpar(:)
+         REAL(dp), INTENT(INOUT)                            :: mat(:, :)
+         INTEGER, INTENT(IN)                                :: ind(0:, 0:, 0:)
+         LOGICAL, INTENT(IN)                                :: transposed
 
-      INTEGER                                            :: l
-      REAL(dp)                                           :: skp
+         INTEGER                                            :: l
+         REAL(dp)                                           :: skp
 
          skp = skpar(ind(1, 0, 0))
          IF (transposed) THEN
@@ -594,12 +594,12 @@ CONTAINS
 !> \param ind ...
 ! **************************************************************************************************
       SUBROUTINE skpp(skpar, mat, ind)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
+         REAL(dp), INTENT(IN)                               :: skpar(:)
+         REAL(dp), INTENT(INOUT)                            :: mat(:, :)
+         INTEGER, INTENT(IN)                                :: ind(0:, 0:, 0:)
 
-      INTEGER                                            :: ii, ir, is, k, l
-      REAL(dp)                                           :: epp(6), matel(6), skppp, skpps
+         INTEGER                                            :: ii, ir, is, k, l
+         REAL(dp)                                           :: epp(6), matel(6), skppp, skpps
 
          epp(1:3) = rr2(1:3)
          DO l = 1, 3
@@ -634,13 +634,13 @@ CONTAINS
 !> \param transposed ...
 ! **************************************************************************************************
       SUBROUTINE sksd(skpar, mat, ind, transposed)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
-      LOGICAL, INTENT(in)                                :: transposed
+         REAL(dp), INTENT(IN)                               :: skpar(:)
+         REAL(dp), INTENT(INOUT)                            :: mat(:, :)
+         INTEGER, INTENT(IN)                                :: ind(0:, 0:, 0:)
+         LOGICAL, INTENT(IN)                                :: transposed
 
-      INTEGER                                            :: l
-      REAL(dp)                                           :: d4, d5, es(5), r3, sksds
+         INTEGER                                            :: l
+         REAL(dp)                                           :: d4, d5, es(5), r3, sksds
 
          sksds = skpar(ind(2, 0, 0))
          r3 = SQRT(3._dp)
@@ -672,14 +672,14 @@ CONTAINS
 !> \param transposed ...
 ! **************************************************************************************************
       SUBROUTINE skpd(skpar, mat, ind, transposed)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
-      LOGICAL, INTENT(in)                                :: transposed
+         REAL(dp), INTENT(IN)                               :: skpar(:)
+         REAL(dp), INTENT(INOUT)                            :: mat(:, :)
+         INTEGER, INTENT(IN)                                :: ind(0:, 0:, 0:)
+         LOGICAL, INTENT(IN)                                :: transposed
 
-      INTEGER                                            :: ir, is, k, l, m
-      REAL(dp)                                           :: d3, d4, d5, d6, dm(15), epd(13, 2), r3, &
-                                                            sktmp
+         INTEGER                                            :: ir, is, k, l, m
+         REAL(dp)                                           :: d3, d4, d5, d6, dm(15), epd(13, 2), &
+                                                               r3, sktmp
 
          r3 = SQRT(3.0_dp)
          d3 = rr2(1) + rr2(2)
@@ -748,12 +748,13 @@ CONTAINS
 !> \param ind ...
 ! **************************************************************************************************
       SUBROUTINE skdd(skpar, mat, ind)
-      REAL(dp), INTENT(in)                               :: skpar(:)
-      REAL(dp), INTENT(inout)                            :: mat(:, :)
-      INTEGER, INTENT(in)                                :: ind(0:, 0:, 0:)
+         REAL(dp), INTENT(IN)                               :: skpar(:)
+         REAL(dp), INTENT(INOUT)                            :: mat(:, :)
+         INTEGER, INTENT(IN)                                :: ind(0:, 0:, 0:)
 
-      INTEGER                                            :: ii, ir, is, k, l, m
-      REAL(dp)                                           :: d3, d4, d5, dd(3), dm(15), e(15, 3), r3
+         INTEGER                                            :: ii, ir, is, k, l, m
+         REAL(dp)                                           :: d3, d4, d5, dd(3), dm(15), e(15, 3), &
+                                                               r3
 
          r3 = SQRT(3._dp)
          d3 = rr2(1) + rr2(2)
@@ -835,9 +836,9 @@ CONTAINS
 !> \param dy ...
 ! **************************************************************************************************
    SUBROUTINE polint(xa, ya, n, x, y, dy)
-      INTEGER, INTENT(in)                                :: n
-      REAL(dp), INTENT(in)                               :: ya(n), xa(n), x
-      REAL(dp), INTENT(out)                              :: y, dy
+      INTEGER, INTENT(IN)                                :: n
+      REAL(dp), INTENT(IN)                               :: ya(n), xa(n), x
+      REAL(dp), INTENT(OUT)                              :: y, dy
 
       INTEGER                                            :: i, m, ns
       REAL(dp)                                           :: c(n), d(n), den, dif, dift, ho, hp, w
@@ -902,15 +903,15 @@ CONTAINS
    SUBROUTINE urep_egr(rv, r, erep, derep, &
                        n_urpoly, urep, spdim, s_cut, srep, spxr, scoeff, surr, dograd)
 
-      REAL(dp), INTENT(in)                               :: rv(3), r
-      REAL(dp), INTENT(inout)                            :: erep, derep(3)
-      INTEGER, INTENT(in)                                :: n_urpoly
-      REAL(dp), INTENT(in)                               :: urep(:)
-      INTEGER, INTENT(in)                                :: spdim
-      REAL(dp), INTENT(in)                               :: s_cut, srep(3)
+      REAL(dp), INTENT(IN)                               :: rv(3), r
+      REAL(dp), INTENT(INOUT)                            :: erep, derep(3)
+      INTEGER, INTENT(IN)                                :: n_urpoly
+      REAL(dp), INTENT(IN)                               :: urep(:)
+      INTEGER, INTENT(IN)                                :: spdim
+      REAL(dp), INTENT(IN)                               :: s_cut, srep(3)
       REAL(dp), POINTER                                  :: spxr(:, :), scoeff(:, :)
-      REAL(dp), INTENT(in)                               :: surr(2)
-      LOGICAL, INTENT(in)                                :: dograd
+      REAL(dp), INTENT(IN)                               :: surr(2)
+      LOGICAL, INTENT(IN)                                :: dograd
 
       INTEGER                                            :: ic, isp, jsp, nsp
       REAL(dp)                                           :: de_z, rz

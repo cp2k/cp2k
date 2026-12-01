@@ -69,7 +69,7 @@ MODULE s_square_methods
 
    ! Global parameters
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 's_square_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 's_square_methods'
 
    PUBLIC :: compute_s_square, compute_s_square_kp
    PUBLIC :: s2_restraint
@@ -96,7 +96,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       REAL(KIND=dp), INTENT(OUT)                         :: s_square, s_square_ideal
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'compute_s_square'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_s_square'
 
       INTEGER                                            :: handle, nalpha, nao, nao_beta, nbeta
       REAL(KIND=dp)                                      :: nela, nelb, s2
@@ -157,7 +157,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
       REAL(KIND=dp), INTENT(OUT)                         :: s_square, s_square_ideal
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_s_square_kp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_s_square_kp'
 
       INTEGER                                            :: handle, ik, ikp, kplocal, nalpha, nao, &
                                                             nbeta
@@ -309,14 +309,14 @@ CONTAINS
       TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mos
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
       TYPE(cp_fm_type), DIMENSION(:), INTENT(INOUT)      :: mo_derivs
-      REAL(kind=dp)                                      :: energy
+      REAL(KIND=dp)                                      :: energy
       TYPE(s2_restraint_type), POINTER                   :: s2_restraint_control
       LOGICAL                                            :: just_energy
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 's2_restraint'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 's2_restraint'
 
       INTEGER                                            :: handle
-      REAL(kind=dp)                                      :: s_square, s_square_ideal
+      REAL(KIND=dp)                                      :: s_square, s_square_ideal
 
       CALL timeset(routineN, handle)
 
@@ -364,7 +364,7 @@ CONTAINS
          OPTIONAL                                        :: mo_derivs
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: strength
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_s2_energyforce'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_s2_energyforce'
 
       INTEGER                                            :: handle, i, j, nalpha, nao, nao_beta, &
                                                             nbeta, ncol_local, nmo_alpha, &

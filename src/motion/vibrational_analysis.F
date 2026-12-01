@@ -88,7 +88,7 @@ MODULE vibrational_analysis
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'vibrational_analysis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'vibrational_analysis'
    LOGICAL, PARAMETER                   :: debug_this_module = .FALSE.
 
    PUBLIC :: vb_anal
@@ -109,7 +109,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'vb_anal'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'vb_anal'
       CHARACTER(LEN=1), DIMENSION(3), PARAMETER          :: lab = ["X", "Y", "Z"]
 
       CHARACTER(LEN=default_string_length)               :: description_d, description_p
@@ -771,7 +771,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       INTEGER, DIMENSION(:), POINTER                     :: Ilist
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_moving_atoms'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_moving_atoms'
 
       INTEGER                                            :: handle, i, ii, ikind, j, ndim, &
                                                             nfixed_atoms, nfixed_atoms_total, nkind
@@ -940,7 +940,7 @@ CONTAINS
       LOGICAL, OPTIONAL                                  :: full
       INTEGER, INTENT(IN)                                :: natoms
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'build_D_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_D_matrix'
 
       INTEGER                                            :: handle, i, ifound, iseq, j, nvib
       LOGICAL                                            :: my_full
@@ -1200,7 +1200,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenvalues
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: eigenvectors
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_eigs_unformatted'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_eigs_unformatted'
 
       INTEGER                                            :: handle, jj
 

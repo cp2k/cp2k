@@ -61,7 +61,7 @@ MODULE molecular_states
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'molecular_states'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'molecular_states'
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
@@ -105,7 +105,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: marked_states
       INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'construct_molecular_states'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'construct_molecular_states'
 
       CHARACTER(LEN=default_path_length)                 :: filename
       CHARACTER(LEN=default_string_length)               :: title

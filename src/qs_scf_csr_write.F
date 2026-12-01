@@ -58,7 +58,7 @@ MODULE qs_scf_csr_write
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_csr_write'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_csr_write'
    PUBLIC :: write_ks_matrix_csr, &
              write_s_matrix_csr, &
              write_p_matrix_csr, &
@@ -80,7 +80,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: input
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_ks_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_ks_matrix_csr'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: do_kpoints, do_ks_csr_write, real_space
@@ -130,7 +130,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: input
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_s_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_s_matrix_csr'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: do_kpoints, do_s_csr_write, real_space
@@ -179,7 +179,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: input
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_p_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_p_matrix_csr'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: do_kpoints, do_p_csr_write, real_space
@@ -230,7 +230,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(section_vals_type), POINTER                   :: input
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_hcore_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_hcore_matrix_csr'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: do_h_csr_write, do_kpoints, real_space
@@ -285,10 +285,10 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN), &
          POINTER                                         :: mat
       TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
-      CHARACTER(*), INTENT(in)                           :: prefix
+      CHARACTER(*), INTENT(IN)                           :: prefix
       LOGICAL, INTENT(IN)                                :: do_kpoints
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'write_matrix_csr'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'write_matrix_csr'
 
       CHARACTER(LEN=default_path_length)                 :: file_name, fileformat, subs_string
       INTEGER                                            :: handle, ic, ispin, ncell, nspin, &
@@ -425,9 +425,9 @@ CONTAINS
          POINTER                                         :: mat
       TYPE(section_vals_type), INTENT(IN), POINTER       :: dft_section
       TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
-      CHARACTER(*), INTENT(in)                           :: prefix
+      CHARACTER(*), INTENT(IN)                           :: prefix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_matrix_kp_csr'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_matrix_kp_csr'
 
       CHARACTER(LEN=default_path_length)                 :: file_name, fileformat, subs_string
       INTEGER                                            :: handle, igroup, ik, ikp, ispin, kpmax, &
@@ -563,7 +563,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: index_to_cell
       TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'desymmetrize_rs_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'desymmetrize_rs_matrix'
 
       INTEGER                                            :: handle, iatom, ic, icn, icol, irow, &
                                                             ispin, jatom, ncell, nomirror, nspin, &

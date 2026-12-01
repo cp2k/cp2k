@@ -27,7 +27,7 @@ MODULE qs_integral_utils
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_integral_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_integral_utils'
 
 ! *** Interfaces ***
 
@@ -148,7 +148,7 @@ CONTAINS
    SUBROUTINE basis_set_list_setup(basis_set_list, basis_type, qs_kind_set)
 
       TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_set_list
-      CHARACTER(len=*), INTENT(IN)                       :: basis_type
+      CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       INTEGER                                            :: ikind

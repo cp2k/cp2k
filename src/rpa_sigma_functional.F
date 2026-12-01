@@ -34,7 +34,7 @@ MODULE rpa_sigma_functional
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_sigma_functional'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_sigma_functional'
 
    PUBLIC :: rpa_sigma_matrix_spectral, rpa_sigma_create, rpa_sigma_type, finalize_rpa_sigma
 
@@ -66,7 +66,6 @@ CONTAINS
       INTEGER                                            :: sigma_param
       TYPE(cp_fm_type)                                   :: fm_mat_Q
       INTEGER                                            :: unit_nr
-
       CLASS(mp_comm_type), INTENT(IN)                    :: para_env
 
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct
@@ -216,7 +215,7 @@ CONTAINS
 !> \return ... Integration value H(sigma) wrt to coupling constant eq 35 in Trushin et al  JCP 2021
 ! **************************************************************************************************
    FUNCTION cubic_spline_integr(sigma, sigma_param) RESULT(integral)
-      REAL(KIND=dp), INTENT(in)                          :: sigma
+      REAL(KIND=dp), INTENT(IN)                          :: sigma
       INTEGER                                            :: sigma_param
       REAL(KIND=dp)                                      :: integral
 
@@ -727,7 +726,7 @@ CONTAINS
    INTEGER FUNCTION intervalnum(x_coord, n, sigma) RESULT(inum)
 
       INTEGER                                            :: n
-      REAL(KIND=dp), INTENT(in)                          :: x_coord(n), sigma
+      REAL(KIND=dp), INTENT(IN)                          :: x_coord(n), sigma
 
       INTEGER                                            :: i
 

@@ -98,7 +98,7 @@ MODULE topology
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology'
 
    PRIVATE
 
@@ -319,15 +319,15 @@ CONTAINS
 
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: qmmm
+      LOGICAL, INTENT(IN), OPTIONAL                      :: qmmm
       TYPE(qmmm_env_mm_type), OPTIONAL, POINTER          :: qmmm_env
       TYPE(section_vals_type), POINTER                   :: subsys_section, force_env_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'connectivity_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'connectivity_control'
       INTEGER, PARAMETER                                 :: map0 = ICHAR("0"), map9 = ICHAR("9")
 
-      CHARACTER(len=default_string_length)               :: element0, my_element
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length)               :: element0, my_element
+      CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:)                       :: elements
       INTEGER                                            :: handle, handle2, i, id, itmp, iw, j, k
       LOGICAL                                            :: check, my_qmmm, use_mm_map_first
@@ -521,7 +521,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=default_path_length)                 :: filename
+      CHARACTER(LEN=default_path_length)                 :: filename
       INTEGER                                            :: i_rep, imol, loc_conn_type, n_rep, nmol
       TYPE(section_vals_type), POINTER                   :: section
 
@@ -588,7 +588,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'coordinate_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'coordinate_control'
 
       CHARACTER(LEN=default_string_length)               :: message
       INTEGER                                            :: handle, handle2, istat, iw

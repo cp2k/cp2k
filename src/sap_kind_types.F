@@ -11,37 +11,37 @@
 ! **************************************************************************************************
 MODULE sap_kind_types
 
-   USE ai_moments, ONLY: moment
-   USE ai_overlap, ONLY: overlap
-   USE basis_set_types, ONLY: gto_basis_set_p_type, &
-                              gto_basis_set_type
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE external_potential_types, ONLY: gth_potential_p_type, &
-                                       gth_potential_type, &
-                                       sgp_potential_p_type, &
-                                       sgp_potential_type
-   USE kinds, ONLY: dp
-   USE orbital_pointers, ONLY: init_orbital_pointers, &
-                               nco, &
-                               ncoset
-   USE particle_types, ONLY: particle_type
-   USE qs_kind_types, ONLY: get_qs_kind, &
-                            get_qs_kind_set, &
-                            qs_kind_type
-   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
-   USE upf_projector_integrals, ONLY: upf_projector_init, &
-                                      upf_projector_overlap, &
-                                      upf_projector_type
-   USE util, ONLY: locate, &
-                   sort
+   USE ai_moments,                      ONLY: moment
+   USE ai_overlap,                      ONLY: overlap
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE external_potential_types,        ONLY: gth_potential_p_type,&
+                                              gth_potential_type,&
+                                              sgp_potential_p_type,&
+                                              sgp_potential_type
+   USE kinds,                           ONLY: dp
+   USE orbital_pointers,                ONLY: init_orbital_pointers,&
+                                              nco,&
+                                              ncoset
+   USE particle_types,                  ONLY: particle_type
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              get_qs_kind_set,&
+                                              qs_kind_type
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE upf_projector_integrals,         ONLY: upf_projector_init,&
+                                              upf_projector_overlap,&
+                                              upf_projector_type
+   USE util,                            ONLY: locate,&
+                                              sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sap_kind_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'sap_kind_types'
 
    #:for type_suffix, integral_type in [('', 'REAL'), ('_complex', 'COMPLEX')]
       TYPE clist${type_suffix}$_type
@@ -53,10 +53,10 @@ MODULE sap_kind_types
          REAL(KIND=dp)                              :: maxac = 0.0_dp
          REAL(KIND=dp)                              :: maxach = 0.0_dp
          REAL(KIND=dp), DIMENSION(3)                :: rac = 0.0_dp
-         ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: acint => NULL()
-         ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: achint => NULL()
-         ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: alint => NULL()
-         ${integral_type}$ (KIND=dp), DIMENSION(:, :, :), POINTER :: alkint => NULL()
+         ${integral_type}$(KIND=dp), DIMENSION(:, :, :), POINTER :: acint => NULL()
+         ${integral_type}$(KIND=dp), DIMENSION(:, :, :), POINTER :: achint => NULL()
+         ${integral_type}$(KIND=dp), DIMENSION(:, :, :), POINTER :: alint => NULL()
+         ${integral_type}$(KIND=dp), DIMENSION(:, :, :), POINTER :: alkint => NULL()
       END TYPE clist${type_suffix}$_type
 
       TYPE alist${type_suffix}$_type
@@ -99,12 +99,13 @@ CONTAINS
 !> \brief ...
 !> \param sap_int ...
 ! **************************************************************************************************
-      SUBROUTINE release_sap_int_${suffix}$ (sap_int)
+      SUBROUTINE release_sap_int_${suffix}$(sap_int)
 
-         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), POINTER          :: sap_int
+         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), &
+            POINTER                                         :: sap_int
 
          INTEGER                                            :: i, j, k
-         TYPE(clist${type_suffix}$_type), POINTER                          :: clist
+         TYPE(clist${type_suffix}$_type), POINTER           :: clist
 
          CPASSERT(ASSOCIATED(sap_int))
 
@@ -155,10 +156,11 @@ CONTAINS
 !> \param alist ...
 !> \param atom ...
 ! **************************************************************************************************
-      SUBROUTINE get_alist_${suffix}$ (sap_int, alist, atom)
+      SUBROUTINE get_alist_${suffix}$(sap_int, alist, atom)
 
-         TYPE(sap_int${type_suffix}$_type), INTENT(IN)                     :: sap_int
-         TYPE(alist${type_suffix}$_type), INTENT(OUT), POINTER             :: alist
+         TYPE(sap_int${type_suffix}$_type), INTENT(IN)      :: sap_int
+         TYPE(alist${type_suffix}$_type), INTENT(OUT), &
+            POINTER                                         :: alist
          INTEGER, INTENT(IN)                                :: atom
 
          INTEGER                                            :: i
@@ -264,8 +266,9 @@ CONTAINS
 !> \brief ...
 !> \param sap_int ...
 ! **************************************************************************************************
-      SUBROUTINE sap_sort_${suffix}$ (sap_int)
-         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), POINTER          :: sap_int
+      SUBROUTINE sap_sort_${suffix}$(sap_int)
+         TYPE(sap_int${type_suffix}$_type), DIMENSION(:), &
+            POINTER                                         :: sap_int
 
          INTEGER                                            :: iac, na
 
@@ -318,9 +321,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_sap_ints'
 
       INTEGER :: first_col, handle, i, iac, iatom, ikind, ilist, iset, j, jneighbor, katom, kkind, &
-                 l, lc_max, lc_min, ldai, ldai_nl, ldsab, lppnl, maxco, maxder, maxl, maxlgto, maxlppnl, &
-                 maxppnl, maxsgf, na, nb, ncoa, ncoc, nkind, nlist, nneighbor, nnl, np, nppnl, nprjc, &
-                 nseta, nsgfa, prjc, sgfa, slot
+         l, lc_max, lc_min, ldai, ldai_nl, ldsab, lppnl, maxco, maxder, maxl, maxlgto, maxlppnl, &
+         maxppnl, maxsgf, na, nb, ncoa, ncoc, nkind, nlist, nneighbor, nnl, np, nppnl, nprjc, &
+         nseta, nsgfa, prjc, sgfa, slot
       INTEGER, DIMENSION(3)                              :: cell_c
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, npgfa, nprj_ppnl, &
                                                             nsgf_seta

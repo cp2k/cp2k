@@ -78,7 +78,7 @@ MODULE force_env_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'force_env_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'force_env_types'
 
    INTEGER, PARAMETER, PUBLIC :: use_fist_force = 501, &
                                  use_qs_force = 502, &
@@ -342,7 +342,7 @@ CONTAINS
                                       qmmm_env, qmmmx_env, eip_env, pwdft_env, globenv, input, force_env_section, &
                                       method_name_id, root_section, mixed_env, nnp_env, embed_env, ipi_env)
       TYPE(force_env_type), INTENT(IN)                   :: force_env
-      INTEGER, INTENT(out), OPTIONAL                     :: in_use
+      INTEGER, INTENT(OUT), OPTIONAL                     :: in_use
       TYPE(fist_environment_type), OPTIONAL, POINTER     :: fist_env
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env
       TYPE(meta_env_type), OPTIONAL, POINTER             :: meta_env
@@ -361,7 +361,7 @@ CONTAINS
       TYPE(pwdft_environment_type), OPTIONAL, POINTER    :: pwdft_env
       TYPE(global_environment_type), OPTIONAL, POINTER   :: globenv
       TYPE(section_vals_type), OPTIONAL, POINTER         :: input, force_env_section
-      INTEGER, INTENT(out), OPTIONAL                     :: method_name_id
+      INTEGER, INTENT(OUT), OPTIONAL                     :: method_name_id
       TYPE(section_vals_type), OPTIONAL, POINTER         :: root_section
       TYPE(mixed_environment_type), OPTIONAL, POINTER    :: mixed_env
       TYPE(nnp_type), OPTIONAL, POINTER                  :: nnp_env
@@ -609,7 +609,7 @@ CONTAINS
    SUBROUTINE force_env_get_pos(force_env, pos, n)
 
       TYPE(force_env_type), INTENT(IN)                   :: force_env
-      REAL(kind=dp), DIMENSION(*), INTENT(OUT)           :: pos
+      REAL(KIND=dp), DIMENSION(*), INTENT(OUT)           :: pos
       INTEGER, INTENT(IN)                                :: n
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'force_env_get_pos'

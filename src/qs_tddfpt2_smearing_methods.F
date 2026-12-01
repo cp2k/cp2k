@@ -44,7 +44,7 @@ MODULE qs_tddfpt2_smearing_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_smearing_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_smearing_methods'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
@@ -65,13 +65,13 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          INTENT(IN), POINTER                             :: gs_mos
-      INTEGER, INTENT(in)                                :: log_unit
+      INTEGER, INTENT(IN)                                :: log_unit
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'tddfpt_smeared_occupation'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'tddfpt_smeared_occupation'
 
       INTEGER                                            :: handle, iocc, ispin, nspins
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nocc, nvirt
-      REAL(kind=dp), DIMENSION(:), POINTER               :: mo_evals, occup
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: mo_evals, occup
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(scf_control_type), POINTER                    :: scf_control
       TYPE(smear_type), POINTER                          :: smear
@@ -123,11 +123,11 @@ CONTAINS
          INTENT(IN), POINTER                             :: gs_mos
       INTEGER, INTENT(IN)                                :: log_unit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'compute_fermia'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_fermia'
 
       INTEGER                                            :: handle, iocc, ispin, nocc, nspins
-      REAL(kind=dp)                                      :: maxvalue, mu
-      REAL(kind=dp), DIMENSION(:), POINTER               :: fermia, mo_evals
+      REAL(KIND=dp)                                      :: maxvalue, mu
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: fermia, mo_evals
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(scf_control_type), POINTER                    :: scf_control
@@ -186,11 +186,11 @@ CONTAINS
    SUBROUTINE add_smearing_aterm(qs_env, Aop_evects, evects, S_evects, mos_occ, fermia, matrix_s)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), INTENT(in)                       :: Aop_evects, evects, S_evects, mos_occ
-      REAL(kind=dp), DIMENSION(:), POINTER               :: fermia
+      TYPE(cp_fm_type), INTENT(IN)                       :: Aop_evects, evects, S_evects, mos_occ
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: fermia
       TYPE(dbcsr_type), POINTER                          :: matrix_s
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'add_smearing_aterm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'add_smearing_aterm'
 
       INTEGER                                            :: handle, iounit, nactive, nao
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct, matrix_struct_tmp
@@ -252,16 +252,16 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          INTENT(IN)                                      :: gs_mos
-      REAL(kind=dp), INTENT(in)                          :: evals
+      REAL(KIND=dp), INTENT(IN)                          :: evals
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'compute_fermib'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_fermib'
 
       INTEGER                                            :: handle, iocc, iounit, ispin, jocc, &
                                                             nactive, nspins
       REAL(KIND=dp)                                      :: dummykTS, interocc, nelec
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: occuptmp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: occup_im
-      REAL(kind=dp), DIMENSION(:), POINTER               :: fermia, mo_evals, occup
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: fermia, mo_evals, occup
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: fermib
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -353,7 +353,7 @@ CONTAINS
       TYPE(tddfpt_ground_state_mos), DIMENSION(:), &
          INTENT(IN), POINTER                             :: gs_mos
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'allocate_fermi_params'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'allocate_fermi_params'
 
       INTEGER                                            :: handle, ispin, nocc, nspins
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -412,14 +412,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE orthogonalize_smeared_occupation(evects, qs_env, mos_occ, S_C0)
 
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(in)         :: evects
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: evects
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), DIMENSION(:), INTENT(in)         :: mos_occ, S_C0
+      TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mos_occ, S_C0
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'orthogonalize_smeared_occupation'
 
       INTEGER                                            :: handle, iocc, ispin, nactive, nao, nspins
-      REAL(kind=dp), DIMENSION(:), POINTER               :: occup
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: occup
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: fermib
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
       TYPE(cp_fm_struct_type), POINTER                   :: matrix_struct

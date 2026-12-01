@@ -10,84 +10,84 @@
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_small_cell_full_kp_q0_corr
-   USE cell_types,                      ONLY: cell_type,&
-                                              get_cell
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_create,&
-                                              cp_blacs_env_release,&
-                                              cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
-                                              cp_cfm_scale_and_add,&
-                                              cp_cfm_transpose
-   USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_info,&
-                                              cp_cfm_get_submatrix,&
-                                              cp_cfm_release,&
-                                              cp_cfm_set_submatrix,&
-                                              cp_cfm_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
-                                              dbcsr_get_info,&
-                                              dbcsr_get_readonly_block_p,&
-                                              dbcsr_p_type,&
-                                              dbcsr_type_antisymmetric,&
-                                              dbcsr_type_no_symmetry
-   USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
-                                              cp_fm_struct_release,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_get_info,&
-                                              cp_fm_release,&
-                                              cp_fm_type
-   USE cp_log_handling,                 ONLY: cp_to_string
-   USE gw_auto_ri_types,                ONLY: auto_ri_type
-   USE gw_ri_rs_small_cell_full_kp_lattice,ONLY: &
+   USE cell_types,                          ONLY: cell_type,&
+                                                  get_cell
+   USE cp_blacs_env,                        ONLY: cp_blacs_env_create,&
+                                                  cp_blacs_env_release,&
+                                                  cp_blacs_env_type
+   USE cp_cfm_basic_linalg,                 ONLY: cp_cfm_column_scale,&
+                                                  cp_cfm_scale_and_add,&
+                                                  cp_cfm_transpose
+   USE cp_cfm_diag,                         ONLY: cp_cfm_heevd
+   USE cp_cfm_types,                        ONLY: cp_cfm_create,&
+                                                  cp_cfm_get_info,&
+                                                  cp_cfm_get_submatrix,&
+                                                  cp_cfm_release,&
+                                                  cp_cfm_set_submatrix,&
+                                                  cp_cfm_type
+   USE cp_dbcsr_api,                        ONLY: dbcsr_copy,&
+                                                  dbcsr_get_info,&
+                                                  dbcsr_get_readonly_block_p,&
+                                                  dbcsr_p_type,&
+                                                  dbcsr_type_antisymmetric,&
+                                                  dbcsr_type_no_symmetry
+   USE cp_dbcsr_operations,                 ONLY: dbcsr_allocate_matrix_set,&
+                                                  dbcsr_deallocate_matrix_set
+   USE cp_fm_struct,                        ONLY: cp_fm_struct_create,&
+                                                  cp_fm_struct_release,&
+                                                  cp_fm_struct_type
+   USE cp_fm_types,                         ONLY: cp_fm_get_info,&
+                                                  cp_fm_release,&
+                                                  cp_fm_type
+   USE cp_log_handling,                     ONLY: cp_to_string
+   USE gw_auto_ri_types,                    ONLY: auto_ri_type
+   USE gw_ri_rs_small_cell_full_kp_lattice, ONLY: &
         assemble_AA_contraction, block_range, build_full_cell_grid, build_ri_2c_lattice, &
         complex_bytes, gamma_auxiliary_charges, grid_pair_indices, grid_pair_shift, &
         owned_mo_coefficients, ri_2c_lattice_to_kp, ri_metric_head_zero
-   USE gw_ri_rs_small_cell_full_kp_types,ONLY: gamma_atom_projection_type,&
-                                              gamma_correction_type,&
-                                              gwkp_type
-   USE gw_utils_fm,                     ONLY: local_complex_power
-   USE kinds,                           ONLY: dp,&
-                                              int_8
-   USE kpoint_coulomb_2c,               ONLY: add_ewald_reciprocal,&
-                                              build_2c_coulomb_matrix_kp_dense
-   USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_fft
-   USE kpoint_methods,                  ONLY: kpoint_init_cell_index
-   USE kpoint_transform,                ONLY: kp_transform_plan_create,&
-                                              kp_transform_plan_type
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_create,&
-                                              kpoint_release,&
-                                              kpoint_type
-   USE mathconstants,                   ONLY: fourpi,&
-                                              gaussi,&
-                                              pi,&
-                                              twopi,&
-                                              z_one,&
-                                              z_zero
-   USE mathlib,                         ONLY: gauss_legendre,&
-                                              get_pseudo_inverse_diag,&
-                                              inv_3x3,&
-                                              vector_product
-   USE message_passing,                 ONLY: mp_comm_split_type_shared,&
-                                              mp_comm_type,&
-                                              mp_mem_avail_per_rank_GB,&
-                                              mp_para_env_type
-   USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE qs_moments,                      ONLY: build_local_moment_matrix_rs_img
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE util,                            ONLY: sort
+   USE gw_ri_rs_small_cell_full_kp_types,   ONLY: gamma_atom_projection_type,&
+                                                  gamma_correction_type,&
+                                                  gwkp_type
+   USE gw_utils_fm,                         ONLY: local_complex_power
+   USE kinds,                               ONLY: dp,&
+                                                  int_8
+   USE kpoint_coulomb_2c,                   ONLY: add_ewald_reciprocal,&
+                                                  build_2c_coulomb_matrix_kp_dense
+   USE kpoint_lattice_fft,                  ONLY: k_grid_to_cell_fft
+   USE kpoint_methods,                      ONLY: kpoint_init_cell_index
+   USE kpoint_transform,                    ONLY: kp_transform_plan_create,&
+                                                  kp_transform_plan_type
+   USE kpoint_types,                        ONLY: get_kpoint_info,&
+                                                  kpoint_create,&
+                                                  kpoint_release,&
+                                                  kpoint_type
+   USE mathconstants,                       ONLY: fourpi,&
+                                                  gaussi,&
+                                                  pi,&
+                                                  twopi,&
+                                                  z_one,&
+                                                  z_zero
+   USE mathlib,                             ONLY: gauss_legendre,&
+                                                  get_pseudo_inverse_diag,&
+                                                  inv_3x3,&
+                                                  vector_product
+   USE message_passing,                     ONLY: mp_comm_split_type_shared,&
+                                                  mp_comm_type,&
+                                                  mp_mem_avail_per_rank_GB,&
+                                                  mp_para_env_type
+   USE parallel_gemm_api,                   ONLY: parallel_gemm
+   USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+   USE qs_environment_types,                ONLY: get_qs_env,&
+                                                  qs_environment_type
+   USE qs_moments,                          ONLY: build_local_moment_matrix_rs_img
+   USE qs_neighbor_list_types,              ONLY: neighbor_list_set_p_type
+   USE util,                                ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_q0_corr'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_ri_rs_small_cell_full_kp_q0_corr'
 
    PUBLIC :: add_gamma_corr_pairs, &
              gamma_point_correction, &
@@ -1068,6 +1068,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'accumulate_time_state'
 
+      CLASS(mp_comm_type), POINTER                       :: k_comm
       COMPLEX(KIND=dp), ALLOCATABLE                      :: gamma_corr(:, :, :), orbitals(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: partial(:, :, :)
       INTEGER :: c, first_group_row, group, group_size, handle, k, local_k, n_grid, n_groups, n_k, &
@@ -1075,8 +1076,6 @@ CONTAINS
       INTEGER, ALLOCATABLE                               :: rank_slot(:)
       TYPE(mp_comm_type)                                 :: column_env
       TYPE(mp_comm_type), TARGET                         :: group_env
-
-      CLASS(mp_comm_type), POINTER                       :: k_comm
 
       CALL timeset(routineN, handle)
 

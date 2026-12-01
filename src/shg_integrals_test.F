@@ -58,7 +58,7 @@ MODULE shg_integrals_test
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'shg_integrals_test'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'shg_integrals_test'
 
    PUBLIC :: create_shg_integrals_test_section, shg_integrals_perf_acc_test
 
@@ -205,7 +205,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw
       TYPE(section_vals_type), INTENT(INOUT), POINTER    :: shg_integrals_test_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'shg_integrals_perf_acc_test'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'shg_integrals_perf_acc_test'
       REAL(KIND=dp), PARAMETER                           :: d_nab = 1.0E-06_dp
 
       CHARACTER(LEN=default_string_length)               :: basis_type

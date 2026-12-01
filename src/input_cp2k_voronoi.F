@@ -39,7 +39,7 @@ MODULE input_cp2k_voronoi
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_voronoi'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_voronoi'
 
    PUBLIC :: create_print_voronoi_section
 

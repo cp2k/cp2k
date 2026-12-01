@@ -34,7 +34,7 @@ MODULE qs_dispersion_s_dftd3
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_s_dftd3'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_dispersion_s_dftd3'
 
    PUBLIC :: dftd3_param_from_library, dftd3_functional_supported
 

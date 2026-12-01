@@ -69,13 +69,12 @@ CONTAINS
                                         cbsizes, dist_splitsize, name, sparsity, reuse_comm)
       TYPE(dbt_tas_type), INTENT(OUT)                    :: matrix
       TYPE(mp_cart_type), INTENT(OUT)                    :: mp_comm_out
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       INTEGER(KIND=int_8), INTENT(IN)                    :: nrows, ncols
       INTEGER, DIMENSION(nrows), INTENT(IN)              :: rbsizes
       INTEGER, DIMENSION(ncols), INTENT(IN)              :: cbsizes
       INTEGER, DIMENSION(2), INTENT(IN)                  :: dist_splitsize
-      CHARACTER(len=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
       REAL(KIND=dp), INTENT(IN)                          :: sparsity
       LOGICAL, INTENT(IN), OPTIONAL                      :: reuse_comm
 

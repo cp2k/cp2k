@@ -84,7 +84,7 @@ MODULE md_vel_utils
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'md_vel_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'md_vel_utils'
 
    PUBLIC :: temperature_control, &
              comvel_control, &
@@ -2226,7 +2226,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_cascade'
 
-      CHARACTER(len=2*default_string_length)             :: line
+      CHARACTER(LEN=2*default_string_length)             :: line
       INTEGER                                            :: handle, iatom, ifixd, imolecule_kind, &
                                                             iparticle, iw, natom, nparticle
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_index, is_fixed

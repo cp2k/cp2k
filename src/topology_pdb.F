@@ -84,7 +84,7 @@ MODULE topology_pdb
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_pdb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_pdb'
 
    PRIVATE
    PUBLIC :: read_coordinate_pdb, write_coordinate_pdb
@@ -104,7 +104,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_coordinate_pdb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_coordinate_pdb'
       INTEGER, PARAMETER                                 :: nblock = 1000
 
       CHARACTER(LEN=default_path_length)                 :: line
@@ -294,7 +294,7 @@ CONTAINS
       TYPE(topology_parameters_type)                     :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_coordinate_pdb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_coordinate_pdb'
 
       CHARACTER(LEN=120)                                 :: line
       CHARACTER(LEN=default_path_length)                 :: record

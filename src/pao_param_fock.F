@@ -21,7 +21,7 @@ MODULE pao_param_fock
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_fock'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_fock'
 
    PUBLIC :: pao_calc_U_block_fock
 
@@ -48,7 +48,7 @@ CONTAINS
       REAL(dp), DIMENSION(:), INTENT(OUT), OPTIONAL      :: evals
       REAL(dp), DIMENSION(:, :), OPTIONAL, POINTER       :: M1, G
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_calc_U_block_fock'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_calc_U_block_fock'
 
       INTEGER                                            :: handle, i, j, m, n
       INTEGER, DIMENSION(:), POINTER                     :: blk_sizes_pao, blk_sizes_pri

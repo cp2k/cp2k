@@ -172,7 +172,7 @@ MODULE qs_environment_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_environment_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_environment_types'
 
    ! Public data types
 
@@ -640,7 +640,7 @@ CONTAINS
       TYPE(cp_ddapc_type), OPTIONAL, POINTER             :: cp_ddapc_env
       TYPE(cp_ddapc_ewald_type), OPTIONAL, POINTER       :: cp_ddapc_ewald
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: outer_scf_history
-      INTEGER, INTENT(out), OPTIONAL                     :: outer_scf_ihistory
+      INTEGER, INTENT(OUT), OPTIONAL                     :: outer_scf_ihistory
       TYPE(hfx_type), DIMENSION(:, :), OPTIONAL, POINTER :: x_data
       TYPE(et_coupling_type), OPTIONAL, POINTER          :: et_coupling
       TYPE(qs_dftb_pairpot_type), DIMENSION(:, :), &

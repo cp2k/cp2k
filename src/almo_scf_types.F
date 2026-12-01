@@ -31,7 +31,7 @@ MODULE almo_scf_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'almo_scf_types'
 
    INTEGER, PARAMETER, PUBLIC   :: almo_mat_dim_aobasis = 1, &
                                    almo_mat_dim_occ = 2, &
@@ -558,7 +558,7 @@ CONTAINS
    SUBROUTINE almo_scf_env_release(almo_scf_env)
       TYPE(almo_scf_env_type), POINTER                   :: almo_scf_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'almo_scf_env_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_env_release'
 
       INTEGER                                            :: handle, ispin, istore
 

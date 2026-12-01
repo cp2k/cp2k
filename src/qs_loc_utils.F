@@ -83,7 +83,7 @@ MODULE qs_loc_utils
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_loc_utils'
 
 ! *** Public ***
    PUBLIC :: qs_loc_env_init, loc_write_restart, loc_write_wfn_restart, loc_set_mo_coeff, &
@@ -102,7 +102,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: mo_loc_history
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: mo_loc
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'retain_history'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'retain_history'
 
       INTEGER                                            :: handle, i, ncol_hist, ncol_loc
 
@@ -138,7 +138,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: mo_new, mo_ref
       TYPE(dbcsr_type), POINTER                          :: matrix_S
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rotate_state_to_ref'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rotate_state_to_ref'
 
       INTEGER                                            :: handle, ncol, ncol_ref, nrow
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues
@@ -228,7 +228,7 @@ CONTAINS
          OPTIONAL                                        :: loc_coeff
       TYPE(cp_fm_type), DIMENSION(:), OPTIONAL, POINTER  :: mo_loc_history
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_loc_env_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_loc_env_init'
 
       INTEGER                                            :: dim_op, handle, i, iatom, icoeff, imo, &
                                                             imoloc, ispin, j, l_spin, lb, nao, &
@@ -469,7 +469,7 @@ CONTAINS
       TYPE(qs_loc_env_type), POINTER                     :: qs_loc_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_berry_operator'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_berry_operator'
 
       INTEGER                                            :: dim_op, handle
       TYPE(cell_type), POINTER                           :: cell
@@ -508,7 +508,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: op_sm_set
       INTEGER                                            :: dim_op
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'compute_berry_operator'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_berry_operator'
 
       INTEGER                                            :: handle
       REAL(KIND=dp), DIMENSION(3, 6)                     :: vector_k
@@ -788,7 +788,7 @@ CONTAINS
          POINTER                                         :: evals
       LOGICAL, INTENT(IN), OPTIONAL                      :: do_mixed
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'loc_read_restart'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'loc_read_restart'
 
       CHARACTER(LEN=25)                                  :: fname_key
       CHARACTER(LEN=default_path_length)                 :: filename
@@ -1029,7 +1029,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: tot_zeff_corr
       LOGICAL, OPTIONAL                                  :: do_mixed
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_loc_init'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_loc_init'
 
       INTEGER :: handle, homo, i, ilast_intocc, ilow, ispin, iup, n_mo(2), n_mos(2), nao, &
          nelectron, nextra, nmoloc(2), nocc, npocc, nspin, output_unit
@@ -1602,7 +1602,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: nspins
       INTEGER, INTENT(IN), OPTIONAL                      :: my_spin
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'set_loc_wfn_lists'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'set_loc_wfn_lists'
 
       INTEGER                                            :: i, ispin, max_iloc, max_nmoloc, state
 

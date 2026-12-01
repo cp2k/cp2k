@@ -44,7 +44,7 @@ MODULE qs_fb_hash_table_types
              fb_hash_table_nullify, &
              fb_hash_table_release
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_hash_table_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_fb_hash_table_types'
 
 ! key value indicating an empty slot
    INTEGER(KIND=int_8), PARAMETER, PRIVATE :: EMPTY_KEY = -1_int_8

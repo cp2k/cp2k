@@ -36,7 +36,7 @@ MODULE cell_opt_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cell_opt_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cell_opt_utils'
 
    PUBLIC :: cell_opt_constraint_label, &
              comp_ax, comp_bx, comp_by, comp_cx, comp_cy, comp_cz, &

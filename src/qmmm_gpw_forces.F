@@ -80,7 +80,7 @@ MODULE qmmm_gpw_forces
    LOGICAL, PARAMETER, PRIVATE    :: debug_this_module = .FALSE.
    REAL(KIND=dp), PARAMETER, PRIVATE    :: Dx = 0.01_dp     ! Debug Variables
    REAL(KIND=dp), PARAMETER, PRIVATE    :: MaxErr = 10.0_dp ! Debug Variables
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_gpw_forces'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qmmm_gpw_forces'
    PUBLIC :: qmmm_forces
 
 CONTAINS
@@ -101,10 +101,10 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qmmm_env_qm_type), POINTER                    :: qmmm_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: mm_particles
-      LOGICAL, INTENT(in), OPTIONAL                      :: calc_force
+      LOGICAL, INTENT(IN), OPTIONAL                      :: calc_force
       TYPE(cell_type), POINTER                           :: mm_cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qmmm_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qmmm_forces'
 
       INTEGER                                            :: handle, iatom, image_IndMM, Imm, IndMM, &
                                                             ispin, iw
@@ -420,7 +420,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw
       TYPE(cell_type), POINTER                           :: mm_cell
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_forces_with_gaussian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_forces_with_gaussian'
 
       INTEGER                                            :: handle, i, igrid, j, k, kind_interp, me, &
                                                             ngrids
@@ -613,13 +613,13 @@ CONTAINS
       TYPE(pw_pool_p_type), DIMENSION(:), POINTER        :: aug_pools
       TYPE(cell_type), POINTER                           :: mm_cell
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: dOmmOqm
-      LOGICAL, INTENT(in)                                :: periodic
+      LOGICAL, INTENT(IN)                                :: periodic
       TYPE(qmmm_per_pot_p_type), DIMENSION(:), POINTER   :: per_potentials
       INTEGER, INTENT(IN)                                :: iw, par_scheme
       REAL(KIND=dp), INTENT(IN)                          :: qmmm_spherical_cutoff(2)
-      LOGICAL, INTENT(in)                                :: shells
+      LOGICAL, INTENT(IN)                                :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_force_with_gaussian_low', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_force_with_gaussian_low', &
          routineNb = 'qmmm_forces_gaussian_low'
 
       INTEGER                                            :: handle, handle2, IGauss, ilevel, Imm, &
@@ -811,7 +811,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qmmm_spherical_cutoff
       LOGICAL                                            :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_forces_with_gaussian_LG'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_forces_with_gaussian_LG'
 
       INTEGER :: handle, i, ii1, ii2, ii3, ii4, ij1, ij2, ij3, ij4, ik1, ik2, ik3, ik4, Imm, &
          IndMM, IRadTyp, ivec(3), j, k, LIndMM, my_i, my_j, my_k, myind, npts(3)
@@ -903,7 +903,7 @@ CONTAINS
                ik2 = MODULO(ivec(3), npts(3)) + 1
                ik3 = MODULO(ivec(3) + 1, npts(3)) + 1
                ik4 = MODULO(ivec(3) + 2, npts(3)) + 1
-               xd3 = (vec(3)/dr3) - REAL(ivec(3), kind=dp)
+               xd3 = (vec(3)/dr3) - REAL(ivec(3), KIND=dp)
                p1 = 3.0_dp + xd3
                p2 = p1*p1
                p3 = p2*p1
@@ -934,7 +934,7 @@ CONTAINS
                   ij2 = MODULO(ivec(2), npts(2)) + 1
                   ij3 = MODULO(ivec(2) + 1, npts(2)) + 1
                   ij4 = MODULO(ivec(2) + 2, npts(2)) + 1
-                  xd2 = (vec(2)/dr2) - REAL(ivec(2), kind=dp)
+                  xd2 = (vec(2)/dr2) - REAL(ivec(2), KIND=dp)
                   e1 = 3.0_dp + xd2
                   e2 = e1*e1
                   e3 = e2*e1
@@ -963,7 +963,7 @@ CONTAINS
                      ii2 = MODULO(ivec(1), npts(1)) + 1
                      ii3 = MODULO(ivec(1) + 1, npts(1)) + 1
                      ii4 = MODULO(ivec(1) + 2, npts(1)) + 1
-                     xd1 = (vec(1)/dr1) - REAL(ivec(1), kind=dp)
+                     xd1 = (vec(1)/dr1) - REAL(ivec(1), KIND=dp)
                      a1 = 3.0_dp + xd1
                      a2 = a1*a1
                      a3 = a2*a1
@@ -1167,7 +1167,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qmmm_spherical_cutoff
       LOGICAL                                            :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qmmm_forces_with_gaussian_LR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qmmm_forces_with_gaussian_LR'
 
       INTEGER                                            :: handle, i, Imm, IndMM, IRadTyp, ix, j, &
                                                             k, LIndMM, my_i, my_j, my_k, myind, &
@@ -1339,7 +1339,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: interp_section
       TYPE(cell_type), POINTER                           :: mm_cell
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qmmm_debug_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qmmm_debug_forces'
 
       INTEGER                                            :: handle, I, IndMM, iw, J, K
       REAL(KIND=dp)                                      :: Coord_save
@@ -1484,7 +1484,7 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: n_rep_real
       INTEGER, INTENT(IN)                                :: iw
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'debug_integrate_gf_rspace_NoPBC'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'debug_integrate_gf_rspace_NoPBC'
 
       INTEGER                                            :: handle, i, igrid, k, ngrids
       INTEGER, DIMENSION(2, 3)                           :: bo2
@@ -1605,7 +1605,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qmmm_spherical_cutoff
       LOGICAL                                            :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'debug_qmmm_forces_with_gauss_LG'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'debug_qmmm_forces_with_gauss_LG'
 
       INTEGER                                            :: handle, I, igrid, IndMM, J, K, ngrids
       REAL(KIND=dp)                                      :: Coord_save
@@ -1721,7 +1721,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(2), INTENT(IN)            :: qmmm_spherical_cutoff
       LOGICAL                                            :: shells
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'debug_qmmm_forces_with_gauss_LR'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'debug_qmmm_forces_with_gauss_LR'
 
       INTEGER                                            :: handle, I, igrid, IndMM, J, K, ngrids
       REAL(KIND=dp)                                      :: Coord_save

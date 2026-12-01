@@ -12,32 +12,32 @@
 !> \author JGH
 ! **************************************************************************************************
 MODULE input_cp2k_kpoints
-   USE bibliography, ONLY: MacDonald1978, &
-                           Monkhorst1976, &
-                           Quan2026
-   USE cp_units, ONLY: cp_unit_to_cp2k
-   USE input_constants, ONLY: rskp_backend_fft, &
-                              rskp_backend_gemm
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_create, &
-                                  section_type
-   USE input_val_types, ONLY: char_t, &
-                              enum_t, &
-                              integer_t, &
-                              real_t
-   USE kinds, ONLY: default_path_length, &
-                    dp
-   USE string_utilities, ONLY: newline, &
-                               s2a
+   USE bibliography,                    ONLY: MacDonald1978,&
+                                              Monkhorst1976,&
+                                              Quan2026
+   USE cp_units,                        ONLY: cp_unit_to_cp2k
+   USE input_constants,                 ONLY: rskp_backend_fft,&
+                                              rskp_backend_gemm
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_create,&
+                                              section_type
+   USE input_val_types,                 ONLY: char_t,&
+                                              enum_t,&
+                                              integer_t,&
+                                              real_t
+   USE kinds,                           ONLY: default_path_length,&
+                                              dp
+   USE string_utilities,                ONLY: newline,&
+                                              s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_kpoints'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_kpoints'
 
    INTEGER, PARAMETER                      :: use_real_wfn = 101, &
                                               use_complex_wfn = 100, &
@@ -272,7 +272,7 @@ CONTAINS
       TYPE(section_type), POINTER                        :: section
       CHARACTER(LEN=*), OPTIONAL                         :: section_name
 
-      CHARACTER(len=default_path_length)                 :: my_section_name
+      CHARACTER(LEN=default_path_length)                 :: my_section_name
       TYPE(keyword_type), POINTER                        :: keyword
 
       IF (PRESENT(section_name)) THEN

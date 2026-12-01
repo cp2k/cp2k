@@ -72,7 +72,7 @@ MODULE qs_ks_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_ks_types'
 
    PUBLIC :: qs_ks_env_type, qs_ks_env_create, qs_ks_did_change
    PUBLIC :: qs_ks_release, qs_ks_part_release, get_ks_env, set_ks_env
@@ -1021,10 +1021,10 @@ CONTAINS
    SUBROUTINE qs_ks_did_change(ks_env, s_mstruct_changed, rho_changed, &
                                potential_changed, full_reset)
       TYPE(qs_ks_env_type), INTENT(INOUT)                :: ks_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: s_mstruct_changed, rho_changed, &
+      LOGICAL, INTENT(IN), OPTIONAL                      :: s_mstruct_changed, rho_changed, &
                                                             potential_changed, full_reset
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_ks_did_change'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_ks_did_change'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: my_mstruct_chg

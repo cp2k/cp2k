@@ -77,7 +77,7 @@ MODULE qs_energy_init
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_init'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_init'
 
    PUBLIC :: qs_energies_init
 
@@ -153,7 +153,7 @@ CONTAINS
    SUBROUTINE qs_energies_init_kg(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_energies_init_kg'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_energies_init_kg'
 
       INTEGER                                            :: handle, isubset, natom
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -255,7 +255,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: calc_forces
       LOGICAL                                            :: molecule_only
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'qs_energies_init_hamiltonians'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_energies_init_hamiltonians'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: do_kpoints

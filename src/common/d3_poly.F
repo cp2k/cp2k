@@ -46,7 +46,7 @@ MODULE d3_poly
 #define IF_CHECK(x,y) y
 #endif
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'd3_poly'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'd3_poly'
 ! maximum grad for cached values
    INTEGER, PUBLIC, PARAMETER :: max_grad2 = 5
    INTEGER, PUBLIC, PARAMETER :: max_grad3 = 3
@@ -152,7 +152,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION poly_size1(maxgrad) RESULT(res)
-      INTEGER, INTENT(in)                                :: maxgrad
+      INTEGER, INTENT(IN)                                :: maxgrad
       INTEGER                                            :: res
 
       res = maxgrad + 1
@@ -164,7 +164,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION poly_size2(maxgrad) RESULT(res)
-      INTEGER, INTENT(in)                                :: maxgrad
+      INTEGER, INTENT(IN)                                :: maxgrad
       INTEGER                                            :: res
 
       res = (maxgrad + 1)*(maxgrad + 2)/2
@@ -176,7 +176,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION poly_size3(maxgrad) RESULT(res)
-      INTEGER, INTENT(in)                                :: maxgrad
+      INTEGER, INTENT(IN)                                :: maxgrad
       INTEGER                                            :: res
 
       res = (maxgrad + 1)*(maxgrad + 2)*(maxgrad + 3)/6
@@ -188,7 +188,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION grad_size1(n) RESULT(res)
-      INTEGER, INTENT(in)                                :: n
+      INTEGER, INTENT(IN)                                :: n
       INTEGER                                            :: res
 
       res = n - 1
@@ -200,7 +200,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION grad_size2(n) RESULT(res)
-      INTEGER, INTENT(in)                                :: n
+      INTEGER, INTENT(IN)                                :: n
       INTEGER                                            :: res
 
       res = INT(FLOOR(0.5_dp*(SQRT(1.0_dp + 8.0_dp*REAL(n, dp)) - 1.0_dp) - 2.e-6_dp))
@@ -212,7 +212,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION grad_size3(n) RESULT(res)
-      INTEGER, INTENT(in)                                :: n
+      INTEGER, INTENT(IN)                                :: n
       INTEGER                                            :: res
 
       INTEGER                                            :: nn
@@ -233,7 +233,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_index1(i) RESULT(res)
-      INTEGER, INTENT(in)                                :: i
+      INTEGER, INTENT(IN)                                :: i
       INTEGER                                            :: res
 
       res = i
@@ -246,7 +246,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_index2(i, j) RESULT(res)
-      INTEGER, INTENT(in)                                :: i, j
+      INTEGER, INTENT(IN)                                :: i, j
       INTEGER                                            :: res
 
       INTEGER                                            :: grad
@@ -263,7 +263,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_index3(i, j, k) RESULT(res)
-      INTEGER, INTENT(in)                                :: i, j, k
+      INTEGER, INTENT(IN)                                :: i, j, k
       INTEGER                                            :: res
 
       INTEGER                                            :: grad, sgrad
@@ -279,7 +279,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_exp1(ii) RESULT(res)
-      INTEGER, INTENT(in)                                :: ii
+      INTEGER, INTENT(IN)                                :: ii
       INTEGER                                            :: res
 
       res = ii
@@ -291,7 +291,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_exp2(ii) RESULT(res)
-      INTEGER, INTENT(in)                                :: ii
+      INTEGER, INTENT(IN)                                :: ii
       INTEGER, DIMENSION(2)                              :: res
 
       INTEGER                                            :: grad
@@ -307,7 +307,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_exp3(n) RESULT(res)
-      INTEGER, INTENT(in)                                :: n
+      INTEGER, INTENT(IN)                                :: n
       INTEGER, DIMENSION(3)                              :: res
 
       INTEGER                                            :: grad, grad1, ii, nn
@@ -330,7 +330,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_mult1(ii, ij) RESULT(res)
-      INTEGER, INTENT(in)                                :: ii, ij
+      INTEGER, INTENT(IN)                                :: ii, ij
       INTEGER                                            :: res
 
       res = ii + ij
@@ -343,7 +343,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_mult2(ii, ij) RESULT(res)
-      INTEGER, INTENT(in)                                :: ii, ij
+      INTEGER, INTENT(IN)                                :: ii, ij
       INTEGER                                            :: res
 
       INTEGER, DIMENSION(2)                              :: monoRes
@@ -359,7 +359,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    PURE FUNCTION mono_mult3(ii, ij) RESULT(res)
-      INTEGER, INTENT(in)                                :: ii, ij
+      INTEGER, INTENT(IN)                                :: ii, ij
       INTEGER                                            :: res
 
       INTEGER, DIMENSION(3)                              :: monoRes
@@ -377,10 +377,10 @@ CONTAINS
 !> \param sumUp ...
 ! **************************************************************************************************
    SUBROUTINE poly_mult1(p1, p2, pRes, np1, sumUp)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p1, p2
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: np1
-      LOGICAL, INTENT(in), OPTIONAL                      :: sumUp
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p1, p2
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: np1
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sumUp
 
       INTEGER                                            :: i, ipoly, iPos, j, myNp1, newGrad, &
                                                             newSize, resPos, resShift_0, size_p1, &
@@ -422,10 +422,10 @@ CONTAINS
 !> \param sumUp ...
 ! **************************************************************************************************
    SUBROUTINE poly_mult2(p1, p2, pRes, np1, sumUp)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p1, p2
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: np1
-      LOGICAL, INTENT(in), OPTIONAL                      :: sumUp
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p1, p2
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: np1
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sumUp
 
       INTEGER :: g1, g1g2, g2, grad1, grad2, i, ipoly, iShift, j, msize_p1, myNp1, newGrad, &
          newSize, shift1, shift2, shiftRes, shiftRes_0, size_p1, size_p2, subG2
@@ -500,10 +500,10 @@ CONTAINS
 !> \param sumUp ...
 ! **************************************************************************************************
    SUBROUTINE poly_mult3(p1, p2, pRes, np1, sumUp)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p1, p2
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: np1
-      LOGICAL, INTENT(in), OPTIONAL                      :: sumUp
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p1, p2
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: np1
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sumUp
 
       INTEGER                                            :: grad1, grad2, myNp1, newGrad, newSize, &
                                                             size_p1, size_p2
@@ -538,17 +538,17 @@ CONTAINS
 !> \param sumUp ...
 ! **************************************************************************************************
    SUBROUTINE poly_mult3b(p1, size_p1, grad1, p2, size_p2, grad2, pRes, size_pRes, np1, sumUp)
-      INTEGER, INTENT(in)                                :: size_p1
+      INTEGER, INTENT(IN)                                :: size_p1
       REAL(dp), DIMENSION(IF_CHECK(size_p1, *)), &
-         INTENT(in)                                      :: p1
-      INTEGER, INTENT(in)                                :: grad1, size_p2
+         INTENT(IN)                                      :: p1
+      INTEGER, INTENT(IN)                                :: grad1, size_p2
       REAL(dp), DIMENSION(IF_CHECK(size_p2, *)), &
-         INTENT(in)                                      :: p2
-      INTEGER, INTENT(in)                                :: grad2, size_pRes
+         INTENT(IN)                                      :: p2
+      INTEGER, INTENT(IN)                                :: grad2, size_pRes
       REAL(dp), DIMENSION(IF_CHECK(size_pRes, *)), &
-         INTENT(inout)                                   :: pRes
-      INTEGER, INTENT(in)                                :: np1
-      LOGICAL, INTENT(in)                                :: sumUp
+         INTENT(INOUT)                                   :: pRes
+      INTEGER, INTENT(IN)                                :: np1
+      LOGICAL, INTENT(IN)                                :: sumUp
 
       INTEGER :: g1, g2, i, i1, i2, ipoly, iShift, j, j1, j2, msize_p1, my_size_p1, newSize, &
          shift1, shift1I, shift1J, shift2, shift2I, shift2J, shiftRes, shiftRes_0, shiftResI, &
@@ -640,16 +640,16 @@ CONTAINS
 !> \param sumUp ...
 ! **************************************************************************************************
    SUBROUTINE poly_mult3ab(p1, size_p1, grad1, p2, pRes, size_pRes, np1, sumUp)
-      INTEGER, INTENT(in)                                :: size_p1
+      INTEGER, INTENT(IN)                                :: size_p1
       REAL(dp), DIMENSION(IF_CHECK(size_p1, *)), &
-         INTENT(in)                                      :: p1
-      INTEGER, INTENT(in)                                :: grad1
-      REAL(dp), DIMENSION(IF_CHECK(4, *)), INTENT(in)    :: p2
-      INTEGER, INTENT(in)                                :: size_pRes
+         INTENT(IN)                                      :: p1
+      INTEGER, INTENT(IN)                                :: grad1
+      REAL(dp), DIMENSION(IF_CHECK(4, *)), INTENT(IN)    :: p2
+      INTEGER, INTENT(IN)                                :: size_pRes
       REAL(dp), DIMENSION(IF_CHECK(size_pRes, *)), &
-         INTENT(inout)                                   :: pRes
-      INTEGER, INTENT(in)                                :: np1
-      LOGICAL, INTENT(in)                                :: sumUp
+         INTENT(INOUT)                                   :: pRes
+      INTEGER, INTENT(IN)                                :: np1
+      LOGICAL, INTENT(IN)                                :: sumUp
 
       INTEGER, PARAMETER                                 :: grad2 = 1
 
@@ -734,8 +734,8 @@ CONTAINS
 !> \param out_f ...
 ! **************************************************************************************************
    SUBROUTINE poly_write1(p, out_f)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      INTEGER, INTENT(in)                                :: out_f
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      INTEGER, INTENT(IN)                                :: out_f
 
       INTEGER                                            :: i
       LOGICAL                                            :: did_write
@@ -758,8 +758,8 @@ CONTAINS
 !> \param out_f ...
 ! **************************************************************************************************
    SUBROUTINE poly_write2(p, out_f)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      INTEGER, INTENT(in)                                :: out_f
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      INTEGER, INTENT(IN)                                :: out_f
 
       INTEGER                                            :: i
       INTEGER, DIMENSION(2)                              :: mono_e
@@ -786,8 +786,8 @@ CONTAINS
 !> \param out_f ...
 ! **************************************************************************************************
    SUBROUTINE poly_write3(p, out_f)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      INTEGER, INTENT(in)                                :: out_f
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      INTEGER, INTENT(IN)                                :: out_f
 
       INTEGER                                            :: i
       INTEGER, DIMENSION(3)                              :: mono_e
@@ -818,9 +818,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION poly_random(p, maxSize, minSize) RESULT(res)
-      REAL(dp), DIMENSION(:), INTENT(out)                :: p
-      INTEGER, INTENT(in)                                :: maxSize
-      INTEGER, INTENT(in), OPTIONAL                      :: minSize
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: p
+      INTEGER, INTENT(IN)                                :: maxSize
+      INTEGER, INTENT(IN), OPTIONAL                      :: minSize
       INTEGER                                            :: res
 
       INTEGER                                            :: i, myMinSize, pSize
@@ -852,11 +852,11 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_affine_t3t(p, m, b, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), DIMENSION(3, 3), INTENT(in)              :: m
-      REAL(dp), DIMENSION(3), INTENT(in)                 :: b
-      REAL(dp), DIMENSION(:), INTENT(out)                :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), DIMENSION(3, 3), INTENT(IN)              :: m
+      REAL(dp), DIMENSION(3), INTENT(IN)                 :: b
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER :: grad, i, igrad, ii, ii1, ipoly, j, k, minResSize, monoDim1, monoDim2, monoDimAtt, &
          monoDimAtt2, monoFullDim1, monoFullDim2, monoSize1, monoSize2, my_npoly, pcoeff, pIdx, &
@@ -1012,11 +1012,11 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_affine_t3(p, m, b, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), DIMENSION(3, 3), INTENT(in)              :: m
-      REAL(dp), DIMENSION(3), INTENT(in)                 :: b
-      REAL(dp), DIMENSION(:), INTENT(out)                :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), DIMENSION(3, 3), INTENT(IN)              :: m
+      REAL(dp), DIMENSION(3), INTENT(IN)                 :: b
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER :: grad, i, igrad, ii, ii1, ipoly, j, k, minResSize, monoDim1, monoDim2, monoDimAtt, &
          monoDimAtt2, monoFullDim1, monoFullDim2, monoSize1, monoSize2, my_npoly, pcoeff, pIdx, &
@@ -1171,10 +1171,10 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_p_eval3(p, x, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), INTENT(in)                               :: x
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), INTENT(IN)                               :: x
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER                                            :: grad, my_npoly, newSize, size_p
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: xi
@@ -1204,16 +1204,16 @@ CONTAINS
 !> \param xi ...
 ! **************************************************************************************************
    SUBROUTINE poly_p_eval3b(p, size_p, x, pRes, size_pRes, npoly, grad, xi)
-      INTEGER, INTENT(in)                                :: size_p
+      INTEGER, INTENT(IN)                                :: size_p
       REAL(dp), DIMENSION(IF_CHECK(size_p, *)), &
-         INTENT(in)                                      :: p
-      REAL(dp), INTENT(in)                               :: x
-      INTEGER, INTENT(in)                                :: size_pRes
+         INTENT(IN)                                      :: p
+      REAL(dp), INTENT(IN)                               :: x
+      INTEGER, INTENT(IN)                                :: size_pRes
       REAL(dp), DIMENSION(IF_CHECK(size_pRes, *)), &
-         INTENT(inout)                                   :: pRes
-      INTEGER, INTENT(in)                                :: npoly, grad
+         INTENT(INOUT)                                   :: pRes
+      INTEGER, INTENT(IN)                                :: npoly, grad
       REAL(dp), DIMENSION(IF_CHECK(grad+1, *)), &
-         INTENT(inout)                                   :: xi
+         INTENT(INOUT)                                   :: xi
 
       INTEGER                                            :: i, igrad, ii, ii0, inSize, ipoly, j, &
                                                             msize_p, newSize, pShift, shiftRes, &
@@ -1275,10 +1275,10 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_padd_uneval3(p, x, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: p
-      REAL(dp), INTENT(in)                               :: x
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: p
+      REAL(dp), INTENT(IN)                               :: x
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER                                            :: grad, my_npoly, newSize, size_p
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: xi
@@ -1309,16 +1309,16 @@ CONTAINS
 !> \note loop should be structured differently (more contiguous pRes access)
 ! **************************************************************************************************
    SUBROUTINE poly_padd_uneval3b(p, size_p, x, pRes, size_pRes, npoly, grad, xi)
-      INTEGER, INTENT(in)                                :: size_p
+      INTEGER, INTENT(IN)                                :: size_p
       REAL(dp), DIMENSION(IF_CHECK(size_p, *)), &
-         INTENT(inout)                                   :: p
-      REAL(dp), INTENT(in)                               :: x
-      INTEGER, INTENT(in)                                :: size_pRes
+         INTENT(INOUT)                                   :: p
+      REAL(dp), INTENT(IN)                               :: x
+      INTEGER, INTENT(IN)                                :: size_pRes
       REAL(dp), DIMENSION(IF_CHECK(size_pRes, *)), &
-         INTENT(in)                                      :: pRes
-      INTEGER, INTENT(in)                                :: npoly, grad
+         INTENT(IN)                                      :: pRes
+      INTEGER, INTENT(IN)                                :: npoly, grad
       REAL(dp), DIMENSION(IF_CHECK(grad+1, *)), &
-         INTENT(inout)                                   :: xi
+         INTENT(INOUT)                                   :: xi
 
       INTEGER                                            :: i, igrad, ii, ii0, inSize, ipoly, j, &
                                                             msize_p, newSize, pShift, shiftRes, &
@@ -1378,10 +1378,10 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_p_eval2(p, x, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), INTENT(in)                               :: x
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), INTENT(IN)                               :: x
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER                                            :: grad, my_npoly, newSize, size_p
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: xi
@@ -1411,14 +1411,14 @@ CONTAINS
 !> \param xi ...
 ! **************************************************************************************************
    SUBROUTINE poly_p_eval2b(p, size_p, x, pRes, size_pRes, npoly, grad, xi)
-      INTEGER, INTENT(in)                                :: size_p
+      INTEGER, INTENT(IN)                                :: size_p
       REAL(dp), DIMENSION(IF_CHECK(size_p, *)), &
-         INTENT(in)                                      :: p
-      REAL(dp), INTENT(in)                               :: x
-      INTEGER, INTENT(in)                                :: size_pRes
+         INTENT(IN)                                      :: p
+      REAL(dp), INTENT(IN)                               :: x
+      INTEGER, INTENT(IN)                                :: size_pRes
       REAL(dp), DIMENSION(IF_CHECK(size_pRes, *)), &
-         INTENT(inout)                                   :: pRes
-      INTEGER, INTENT(in)                                :: npoly
+         INTENT(INOUT)                                   :: pRes
+      INTEGER, INTENT(IN)                                :: npoly
       INTEGER                                            :: grad
       REAL(dp), DIMENSION(IF_CHECK(grad+1, *))           :: xi
 
@@ -1477,10 +1477,10 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_padd_uneval2(p, x, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: p
-      REAL(dp), INTENT(in)                               :: x
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: p
+      REAL(dp), INTENT(IN)                               :: x
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER                                            :: grad, my_npoly, newSize, size_p
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: xi
@@ -1510,14 +1510,14 @@ CONTAINS
 !> \param xi ...
 ! **************************************************************************************************
    SUBROUTINE poly_padd_uneval2b(p, size_p, x, pRes, size_pRes, npoly, grad, xi)
-      INTEGER, INTENT(in)                                :: size_p
+      INTEGER, INTENT(IN)                                :: size_p
       REAL(dp), DIMENSION(IF_CHECK(size_p, *)), &
-         INTENT(inout)                                   :: p
-      REAL(dp), INTENT(in)                               :: x
-      INTEGER, INTENT(in)                                :: size_pRes
+         INTENT(INOUT)                                   :: p
+      REAL(dp), INTENT(IN)                               :: x
+      INTEGER, INTENT(IN)                                :: size_pRes
       REAL(dp), DIMENSION(IF_CHECK(size_pRes, *)), &
-         INTENT(in)                                      :: pRes
-      INTEGER, INTENT(in)                                :: npoly
+         INTENT(IN)                                      :: pRes
+      INTEGER, INTENT(IN)                                :: npoly
       INTEGER                                            :: grad
       REAL(dp), DIMENSION(IF_CHECK(grad+1, *))           :: xi
 
@@ -1575,10 +1575,10 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_eval1(p, x, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), INTENT(in)                               :: x
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), INTENT(IN)                               :: x
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER                                            :: i, ipoly, my_npoly, pShift, size_p
       REAL(dp)                                           :: vv, xx
@@ -1609,10 +1609,10 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_eval2(p, x, y, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), INTENT(in)                               :: x, y
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), INTENT(IN)                               :: x, y
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER                                            :: grad, i, igrad, ii, ipoly, j, msize_p, &
                                                             my_npoly, pShift, size_p
@@ -1676,10 +1676,10 @@ CONTAINS
 !> \param npoly ...
 ! **************************************************************************************************
    SUBROUTINE poly_eval3(p, x, y, z, pRes, npoly)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), INTENT(in)                               :: x, y, z
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), INTENT(IN)                               :: x, y, z
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
 
       INTEGER                                            :: grad, i, igrad, ii, ipoly, j, k, &
                                                             msize_p, my_npoly, pShift, size_p
@@ -1749,10 +1749,10 @@ CONTAINS
 !> \param sumUp ...
 ! **************************************************************************************************
    SUBROUTINE poly_derive3(p, pRes, npoly, sumUp)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: p
-      REAL(dp), DIMENSION(:), INTENT(inout)              :: pRes
-      INTEGER, INTENT(in), OPTIONAL                      :: npoly
-      LOGICAL, INTENT(in), OPTIONAL                      :: sumUp
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: p
+      REAL(dp), DIMENSION(:), INTENT(INOUT)              :: pRes
+      INTEGER, INTENT(IN), OPTIONAL                      :: npoly
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sumUp
 
       INTEGER :: grad, i, igrad, ii, ii2, ipoly, j, k, msize_p, my_npoly, newSize, pShift, size_p, &
          xDerivShift, yDerivShift, yShift, zDerivShift, zShift
@@ -1831,9 +1831,9 @@ CONTAINS
 !> \param poly_d3 ...
 ! **************************************************************************************************
    SUBROUTINE poly_cp2k2d3(poly_cp2k, grad, poly_d3)
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: poly_cp2k
-      INTEGER, INTENT(in)                                :: grad
-      REAL(dp), DIMENSION(:), INTENT(out)                :: poly_d3
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: poly_cp2k
+      INTEGER, INTENT(IN)                                :: grad
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: poly_d3
 
       INTEGER                                            :: cp_ii, i, j, k, mgrad, mgrad2, sgrad, &
                                                             sgrad2, sgrad2k, sgrad3, sgrad3k, &
@@ -1880,9 +1880,9 @@ CONTAINS
 !> \param poly_d3 ...
 ! **************************************************************************************************
    SUBROUTINE poly_d32cp2k(poly_cp2k, grad, poly_d3)
-      REAL(dp), DIMENSION(:), INTENT(out)                :: poly_cp2k
-      INTEGER, INTENT(in)                                :: grad
-      REAL(dp), DIMENSION(:), INTENT(in)                 :: poly_d3
+      REAL(dp), DIMENSION(:), INTENT(OUT)                :: poly_cp2k
+      INTEGER, INTENT(IN)                                :: grad
+      REAL(dp), DIMENSION(:), INTENT(IN)                 :: poly_d3
 
       INTEGER                                            :: cp_ii, i, j, k, mgrad, mgrad2, sgrad, &
                                                             sgrad2, sgrad2k, sgrad3, sgrad3k, &

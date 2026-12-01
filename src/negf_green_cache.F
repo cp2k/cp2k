@@ -18,7 +18,7 @@ MODULE negf_green_cache
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_green_cache'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_green_cache'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: green_functions_cache_type
@@ -38,7 +38,7 @@ MODULE negf_green_cache
       !> Coordinates of actual point where Green's functions were evaluated
       !> can be obtained by using an appropriate rescale_nodes_*() subroutine
       !> from the module 'negf_integr_utils'.
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: tnodes
    END TYPE green_functions_cache_type
 
 CONTAINS
@@ -50,8 +50,8 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    SUBROUTINE green_functions_cache_expand(cache, ncontacts, nnodes_extra)
-      TYPE(green_functions_cache_type), INTENT(inout)    :: cache
-      INTEGER, INTENT(in)                                :: ncontacts, nnodes_extra
+      TYPE(green_functions_cache_type), INTENT(INOUT)    :: cache
+      INTEGER, INTENT(IN)                                :: ncontacts, nnodes_extra
 
       INTEGER                                            :: nentries_exist
       LOGICAL                                            :: is_alloc
@@ -84,8 +84,8 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    SUBROUTINE green_functions_cache_reorder(cache, tnodes)
-      TYPE(green_functions_cache_type), INTENT(inout)    :: cache
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: tnodes
+      TYPE(green_functions_cache_type), INTENT(INOUT)    :: cache
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: tnodes
 
       INTEGER                                            :: ind_new, ind_old, ncontacts, nnodes
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: indices
@@ -121,7 +121,7 @@ CONTAINS
 !> \author Sergey Chulkov
 ! **************************************************************************************************
    SUBROUTINE green_functions_cache_release(cache)
-      TYPE(green_functions_cache_type), INTENT(inout)    :: cache
+      TYPE(green_functions_cache_type), INTENT(INOUT)    :: cache
 
       INTEGER                                            :: icontact, ipoint, ncontacts
 

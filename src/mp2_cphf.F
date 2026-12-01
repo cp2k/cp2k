@@ -128,7 +128,7 @@ MODULE mp2_cphf
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_cphf'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_cphf'
    LOGICAL, PARAMETER, PRIVATE :: debug_forces = .TRUE.
 
    PUBLIC :: solve_z_vector_eq, update_mp2_forces

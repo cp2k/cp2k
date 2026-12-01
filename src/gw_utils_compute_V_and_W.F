@@ -9,87 +9,87 @@
 !> \brief Coulomb matrices and screened interactions for imaginary-time GW.
 ! **************************************************************************************************
 MODULE gw_utils_compute_V_and_W
-   USE atomic_kind_types,               ONLY: atomic_kind_type
-   USE cell_types,                      ONLY: cell_type
-   USE constants_operator,              ONLY: operator_coulomb
-   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_add_on_diag,&
-                                              cp_cfm_uplo_to_full
-   USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose,&
-                                              cp_cfm_cholesky_invert
-   USE cp_cfm_diag,                     ONLY: cp_cfm_power
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_info,&
-                                              cp_cfm_release,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_type
-   USE cp_dbcsr_api,                    ONLY: &
+   USE atomic_kind_types,                 ONLY: atomic_kind_type
+   USE cell_types,                        ONLY: cell_type
+   USE constants_operator,                ONLY: operator_coulomb
+   USE cp_blacs_env,                      ONLY: cp_blacs_env_type
+   USE cp_cfm_basic_linalg,               ONLY: cp_cfm_add_on_diag,&
+                                                cp_cfm_uplo_to_full
+   USE cp_cfm_cholesky,                   ONLY: cp_cfm_cholesky_decompose,&
+                                                cp_cfm_cholesky_invert
+   USE cp_cfm_diag,                       ONLY: cp_cfm_power
+   USE cp_cfm_types,                      ONLY: cp_cfm_create,&
+                                                cp_cfm_get_info,&
+                                                cp_cfm_release,&
+                                                cp_cfm_to_cfm,&
+                                                cp_cfm_type
+   USE cp_dbcsr_api,                      ONLY: &
         dbcsr_add, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, &
         dbcsr_type_no_symmetry
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_all_blocks
-   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
-                                              cp_dbcsr_dist2d_to_dist,&
-                                              dbcsr_deallocate_matrix_set
-   USE cp_files,                        ONLY: close_file,&
-                                              open_file
-   USE cp_fm_basic_linalg,              ONLY: cp_fm_add_on_diag,&
-                                              cp_fm_scale_and_add,&
-                                              cp_fm_syrk,&
-                                              cp_fm_transpose,&
-                                              cp_fm_triangular_multiply,&
-                                              cp_fm_uplo_to_full
-   USE cp_fm_cholesky,                  ONLY: cp_fm_cholesky_decompose
-   USE cp_fm_diag,                      ONLY: cp_fm_power
-   USE cp_fm_redistribution,            ONLY: cp_fm_to_replicated_array
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_get_info,&
-                                              cp_fm_read_unformatted,&
-                                              cp_fm_release,&
-                                              cp_fm_set_all,&
-                                              cp_fm_to_fm,&
-                                              cp_fm_type,&
-                                              cp_fm_write_unformatted
-   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
-   USE cp_output_handling,              ONLY: cp_p_file,&
-                                              cp_print_key_should_output,&
-                                              cp_print_key_unit_nr
-   USE distribution_2d_types,           ONLY: distribution_2d_type
-   USE gw_ri_rs_large_cell_Gamma_q0_corr,ONLY: gamma_corr_add_folded_to_W
-   USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
-                                              fm_contract_ABA,&
-                                              fm_sqrt
-   USE input_constants,                 ONLY: rtp_method_bse,&
-                                              rtp_method_bse_linearized
-   USE input_section_types,             ONLY: section_vals_type
-   USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: default_path_length,&
-                                              dp
-   USE kpoint_coulomb_2c,               ONLY: build_2c_coulomb_matrix_kp
-   USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: z_one,&
-                                              z_zero
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat_kp
-   USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE particle_methods,                ONLY: get_particle_set
-   USE particle_types,                  ONLY: particle_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: MIC_contribution_from_ikp,&
-                                              cfm_ikp_from_fm_Gamma
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE qs_kind_types,                   ONLY: qs_kind_type
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&
-                                              release_neighbor_list_sets
-   USE qs_tensors,                      ONLY: build_2c_integrals,&
-                                              build_2c_neighbor_lists
-   USE rpa_gw_kpoints_util,             ONLY: cfm_screened_interaction_from_eps_cholesky
+   USE cp_dbcsr_contrib,                  ONLY: dbcsr_reserve_all_blocks
+   USE cp_dbcsr_operations,               ONLY: copy_dbcsr_to_fm,&
+                                                cp_dbcsr_dist2d_to_dist,&
+                                                dbcsr_deallocate_matrix_set
+   USE cp_files,                          ONLY: close_file,&
+                                                open_file
+   USE cp_fm_basic_linalg,                ONLY: cp_fm_add_on_diag,&
+                                                cp_fm_scale_and_add,&
+                                                cp_fm_syrk,&
+                                                cp_fm_transpose,&
+                                                cp_fm_triangular_multiply,&
+                                                cp_fm_uplo_to_full
+   USE cp_fm_cholesky,                    ONLY: cp_fm_cholesky_decompose
+   USE cp_fm_diag,                        ONLY: cp_fm_power
+   USE cp_fm_redistribution,              ONLY: cp_fm_to_replicated_array
+   USE cp_fm_types,                       ONLY: cp_fm_create,&
+                                                cp_fm_get_info,&
+                                                cp_fm_read_unformatted,&
+                                                cp_fm_release,&
+                                                cp_fm_set_all,&
+                                                cp_fm_to_fm,&
+                                                cp_fm_type,&
+                                                cp_fm_write_unformatted
+   USE cp_log_handling,                   ONLY: cp_get_default_logger,&
+                                                cp_logger_type
+   USE cp_output_handling,                ONLY: cp_p_file,&
+                                                cp_print_key_should_output,&
+                                                cp_print_key_unit_nr
+   USE distribution_2d_types,             ONLY: distribution_2d_type
+   USE gw_ri_rs_large_cell_Gamma_q0_corr, ONLY: gamma_corr_add_folded_to_W
+   USE gw_utils_fm,                       ONLY: cfm_contract_ABA,&
+                                                fm_contract_ABA,&
+                                                fm_sqrt
+   USE input_constants,                   ONLY: rtp_method_bse,&
+                                                rtp_method_bse_linearized
+   USE input_section_types,               ONLY: section_vals_type
+   USE integral_library_types,            ONLY: coulomb_operator_type
+   USE kinds,                             ONLY: default_path_length,&
+                                                dp
+   USE kpoint_coulomb_2c,                 ONLY: build_2c_coulomb_matrix_kp
+   USE machine,                           ONLY: m_walltime
+   USE mathconstants,                     ONLY: z_one,&
+                                                z_zero
+   USE mp2_ri_2c,                         ONLY: RI_2c_integral_mat_kp
+   USE parallel_gemm_api,                 ONLY: parallel_gemm
+   USE particle_methods,                  ONLY: get_particle_set
+   USE particle_types,                    ONLY: particle_type
+   USE post_scf_bandstructure_types,      ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,      ONLY: MIC_contribution_from_ikp,&
+                                                cfm_ikp_from_fm_Gamma
+   USE qs_environment_types,              ONLY: get_qs_env,&
+                                                qs_environment_type
+   USE qs_kind_types,                     ONLY: qs_kind_type
+   USE qs_neighbor_list_types,            ONLY: neighbor_list_set_p_type,&
+                                                release_neighbor_list_sets
+   USE qs_tensors,                        ONLY: build_2c_integrals,&
+                                                build_2c_neighbor_lists
+   USE rpa_gw_kpoints_util,               ONLY: cfm_screened_interaction_from_eps_cholesky
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
    ! a W k-point with all fractional coordinates below eps_kp_gamma is Γ
    REAL(KIND=dp), PARAMETER, PRIVATE :: eps_kp_gamma = 1.0E-12_dp
    PUBLIC :: compute_W, &

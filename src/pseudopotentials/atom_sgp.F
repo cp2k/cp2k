@@ -61,7 +61,7 @@ MODULE atom_sgp
    PUBLIC  :: atom_sgp_construction, sgp_construction
    PUBLIC  :: fit_core_density_gaussians
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_sgp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_sgp'
 
 ! **************************************************************************************************
 
@@ -459,7 +459,7 @@ CONTAINS
       TYPE(atom_sgp_potential_type)                      :: sgp_pot
       TYPE(atom_basis_type)                              :: basis
 
-      CHARACTER(len=4)                                   :: ptype
+      CHARACTER(LEN=4)                                   :: ptype
       INTEGER                                            :: ia, ib, ipa, ipb, ir, la, lb, na, nl, &
                                                             np, nr
       LOGICAL                                            :: nl_trans
@@ -831,7 +831,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: cutpotu
       REAL(KIND=dp), INTENT(IN)                          :: ac_local
 
-      CHARACTER(len=4)                                   :: ptype
+      CHARACTER(LEN=4)                                   :: ptype
       INTEGER                                            :: i, j, k1, k2, la, lb, m, n
       REAL(KIND=dp)                                      :: rc, zval
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: spot

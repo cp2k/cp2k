@@ -77,7 +77,7 @@ MODULE tmc_master
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tmc_master'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tmc_master'
 
    PUBLIC :: do_tmc_master
 

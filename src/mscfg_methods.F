@@ -62,7 +62,7 @@ MODULE mscfg_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mscfg_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mscfg_methods'
 
    PUBLIC :: loop_over_molecules, do_mol_loop
 
@@ -381,11 +381,11 @@ CONTAINS
                               multpl)
 
       INTEGER, DIMENSION(:), POINTER                     :: atom_index
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: atom_type
       INTEGER, INTENT(IN)                                :: frag, nfrags, charge, multpl
 
-      CHARACTER(len=11)                                  :: charI
+      CHARACTER(LEN=11)                                  :: charI
       INTEGER                                            :: i, iw
       TYPE(cp_logger_type), POINTER                      :: logger
 

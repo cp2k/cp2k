@@ -64,7 +64,7 @@ MODULE qs_energy_window
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_window'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy_window'
 
    PUBLIC :: energy_windows
 
@@ -80,11 +80,11 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'energy_windows'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'energy_windows'
       LOGICAL, PARAMETER                                 :: debug = .FALSE.
       REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
 
-      CHARACTER(len=40)                                  :: ext, title
+      CHARACTER(LEN=40)                                  :: ext, title
       INTEGER                                            :: handle, i, lanzcos_max_iter, last, nao, &
                                                             nelectron_total, newton_schulz_order, &
                                                             next, nwindows, print_unit, unit_nr

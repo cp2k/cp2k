@@ -74,7 +74,7 @@ MODULE cp_fm_elpa
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_elpa'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_elpa'
 
 #if defined(__ELPA)
    INTEGER, DIMENSION(21), PARAMETER :: elpa_kernel_ids = [ &
@@ -100,8 +100,8 @@ MODULE cp_fm_elpa
                                         ELPA_2STAGE_REAL_AMD_GPU, &
                                         ELPA_2STAGE_REAL_INTEL_GPU_SYCL]
 
-   CHARACTER(len=14), DIMENSION(SIZE(elpa_kernel_ids)), PARAMETER :: &
-      elpa_kernel_names = [CHARACTER(len=14) :: &
+   CHARACTER(LEN=14), DIMENSION(SIZE(elpa_kernel_ids)), PARAMETER :: &
+      elpa_kernel_names = [CHARACTER(LEN=14) :: &
                            "AUTO", &
                            "GENERIC", &
                            "GENERIC_SIMPLE", &
@@ -124,8 +124,8 @@ MODULE cp_fm_elpa
                            "AMD_GPU", &
                            "INTEL_GPU"]
 
-   CHARACTER(len=44), DIMENSION(SIZE(elpa_kernel_ids)), PARAMETER :: &
-      elpa_kernel_descriptions = [CHARACTER(len=44) :: &
+   CHARACTER(LEN=44), DIMENSION(SIZE(elpa_kernel_ids)), PARAMETER :: &
+      elpa_kernel_descriptions = [CHARACTER(LEN=44) :: &
                                   "Automatically selected kernel", &
                                   "Generic kernel", &
                                   "Simplified generic kernel", &
@@ -149,8 +149,8 @@ MODULE cp_fm_elpa
                                   "Kernel targeting Intel GPUs"]
 #else
    INTEGER, DIMENSION(1), PARAMETER :: elpa_kernel_ids = [-1]
-   CHARACTER(len=14), DIMENSION(1), PARAMETER :: elpa_kernel_names = ["AUTO"]
-   CHARACTER(len=44), DIMENSION(1), PARAMETER :: elpa_kernel_descriptions = ["Automatically selected kernel"]
+   CHARACTER(LEN=14), DIMENSION(1), PARAMETER :: elpa_kernel_names = ["AUTO"]
+   CHARACTER(LEN=44), DIMENSION(1), PARAMETER :: elpa_kernel_descriptions = ["Automatically selected kernel"]
 #endif
 
 #if defined(__ELPA)
@@ -189,7 +189,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION get_elpa_kernel_name(kernel) RESULT(kernel_name)
       INTEGER, INTENT(IN)                                :: kernel
-      CHARACTER(len=default_string_length)               :: kernel_name
+      CHARACTER(LEN=default_string_length)               :: kernel_name
 
       INTEGER                                            :: i
 
@@ -296,15 +296,15 @@ CONTAINS
 !> \param eigenvalues eigenvalues of the input matrix
 ! **************************************************************************************************
    SUBROUTINE cp_fm_diag_elpa(matrix, eigenvectors, eigenvalues)
-      TYPE(cp_fm_type), INTENT(IN)          :: matrix, eigenvectors
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT) :: eigenvalues
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
 #if defined(__ELPA)
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_diag_elpa'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_diag_elpa'
 
-      INTEGER                                  :: handle
-      TYPE(cp_fm_type)                         :: eigenvectors_new, matrix_new
-      TYPE(cp_fm_redistribute_info)            :: rdinfo
+      INTEGER                                            :: handle
+      TYPE(cp_fm_type)                                   :: eigenvectors_new, matrix_new
+      TYPE(cp_fm_redistribute_info)                      :: rdinfo
 
       CALL timeset(routineN, handle)
 
@@ -348,27 +348,27 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       TYPE(cp_fm_redistribute_info), INTENT(IN)          :: rdinfo
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_diag_elpa_base'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_diag_elpa_base'
 
       INTEGER                                            :: handle
 
-      CLASS(elpa_t), POINTER                   :: elpa_obj
-      CHARACTER(len=default_string_length)     :: kernel_name, message
-      TYPE(mp_comm_type) :: group
+      CLASS(elpa_t), POINTER                             :: elpa_obj
+      CHARACTER(LEN=default_string_length)               :: kernel_name, message
+      TYPE(mp_comm_type)                                 :: group
       INTEGER                                  :: fallback_kernel, &
                                                   mypcol, myprow, n, &
                                                   n_rows, n_cols, &
                                                   nblk, neig, io_unit, &
                                                   success, debug_value
-      LOGICAL                                  :: use_qr, check_eigenvalues
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: eval, eval_noqr
-      TYPE(cp_blacs_env_type), POINTER         :: context
-      TYPE(cp_fm_type)                         :: matrix_noqr, eigenvectors_noqr
-      TYPE(cp_logger_type), POINTER            :: logger
-      REAL(KIND=dp), PARAMETER                 :: th = 1.0E-14_dp
-      INTEGER, DIMENSION(:), POINTER           :: ncol_locals
+      LOGICAL                                            :: use_qr, check_eigenvalues
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eval, eval_noqr
+      TYPE(cp_blacs_env_type), POINTER                   :: context
+      TYPE(cp_fm_type)                                   :: matrix_noqr, eigenvectors_noqr
+      TYPE(cp_logger_type), POINTER                      :: logger
+      REAL(KIND=dp), PARAMETER                           :: th = 1.0E-14_dp
+      INTEGER, DIMENSION(:), POINTER                     :: ncol_locals
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL, DIMENSION(5)                    :: halt
+      LOGICAL, DIMENSION(5)                              :: halt
 #endif
 
       CALL timeset(routineN, handle)

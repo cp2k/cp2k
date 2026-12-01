@@ -179,19 +179,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE quadratic_dense_complex(operators, metric, shift, weights, nstates, iterative, max_subspace, &
                                       max_iter, tolerance, metric_tolerance, RESULT, status, unitary)
-      COMPLEX(dp), INTENT(IN), TARGET :: operators(:, :, :), metric(:, :)
-      COMPLEX(dp), INTENT(IN) :: shift(:)
-      REAL(dp), INTENT(IN) :: weights(:), tolerance, metric_tolerance
-      INTEGER, INTENT(IN) :: nstates, max_subspace, max_iter
-      LOGICAL, INTENT(IN) :: iterative
-      TYPE(quadratic_result_type), INTENT(OUT) :: result
-      INTEGER, INTENT(OUT) :: status
-      LOGICAL, INTENT(IN), OPTIONAL :: unitary(:)
-      TYPE(dense_operator_type) :: operator_backend
-      REAL(dp), ALLOCATABLE :: eigenvalues(:)
-      INTEGER :: n
+      COMPLEX(dp), INTENT(IN), TARGET                    :: operators(:, :, :), metric(:, :)
+      COMPLEX(dp), INTENT(IN)                            :: shift(:)
+      REAL(dp), INTENT(IN)                               :: weights(:), tolerance, &
+                                                            metric_tolerance
+      INTEGER, INTENT(IN)                                :: nstates, max_subspace, max_iter
+      LOGICAL, INTENT(IN)                                :: iterative
+      TYPE(quadratic_result_type), INTENT(OUT)           :: result
+      INTEGER, INTENT(OUT)                               :: status
+      LOGICAL, INTENT(IN), OPTIONAL                      :: unitary(:)
+      TYPE(dense_operator_type)                          :: operator_backend
+      REAL(dp), ALLOCATABLE                              :: eigenvalues(:)
+      INTEGER                                            :: n
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       status = -1
@@ -239,11 +240,11 @@ CONTAINS
 !> \param status Return status
 ! **************************************************************************************************
    SUBROUTINE dense_apply(this, OPERATOR, v, y, status)
-      CLASS(dense_operator_type), INTENT(INOUT) :: this
-      INTEGER, INTENT(IN) :: operator
-      COMPLEX(dp), INTENT(IN) :: v(:, :)
-      COMPLEX(dp), INTENT(OUT) :: y(:, :)
-      INTEGER, INTENT(OUT) :: status
+      CLASS(dense_operator_type), INTENT(INOUT)          :: this
+      INTEGER, INTENT(IN)                                :: operator
+      COMPLEX(dp), INTENT(IN)                            :: v(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: y(:, :)
+      INTEGER, INTENT(OUT)                               :: status
 
       status = 0
       IF (OPERATOR == 0) THEN
@@ -262,11 +263,11 @@ CONTAINS
 !> \param status Return status
 ! **************************************************************************************************
    SUBROUTINE dense_adjoint(this, OPERATOR, v, y, status)
-      CLASS(dense_operator_type), INTENT(INOUT) :: this
-      INTEGER, INTENT(IN) :: operator
-      COMPLEX(dp), INTENT(IN) :: v(:, :)
-      COMPLEX(dp), INTENT(OUT) :: y(:, :)
-      INTEGER, INTENT(OUT) :: status
+      CLASS(dense_operator_type), INTENT(INOUT)          :: this
+      INTEGER, INTENT(IN)                                :: operator
+      COMPLEX(dp), INTENT(IN)                            :: v(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: y(:, :)
+      INTEGER, INTENT(OUT)                               :: status
 
       y = MATMUL(CONJG(TRANSPOSE(this%operators(:, :, OPERATOR))), v)
       status = 0
@@ -280,14 +281,14 @@ CONTAINS
 !> \param status Return status
 ! **************************************************************************************************
    SUBROUTINE dense_solve(this, v, y, status)
-      CLASS(dense_operator_type), INTENT(INOUT) :: this
-      COMPLEX(dp), INTENT(IN) :: v(:, :)
-      COMPLEX(dp), INTENT(OUT) :: y(:, :)
-      INTEGER, INTENT(OUT) :: status
+      CLASS(dense_operator_type), INTENT(INOUT)          :: this
+      COMPLEX(dp), INTENT(IN)                            :: v(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: y(:, :)
+      INTEGER, INTENT(OUT)                               :: status
 
-      INTEGER :: n
+      INTEGER                                            :: n
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
 
       n = SIZE(this%factor, 1)
@@ -395,23 +396,25 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE quadratic_solve_core(n, shift, weights, nstates, iterative, max_subspace, max_iter, tolerance, &
                                    operator_backend, RESULT, status, unitary)
-      INTEGER, INTENT(IN) :: n, nstates, max_subspace, max_iter
-      COMPLEX(dp), INTENT(IN) :: shift(:)
-      REAL(dp), INTENT(IN) :: weights(:), tolerance
-      LOGICAL, INTENT(IN) :: iterative
-      CLASS(quadratic_operator_type), INTENT(INOUT) :: operator_backend
-      TYPE(quadratic_result_type), INTENT(OUT) :: result
-      INTEGER, INTENT(OUT) :: status
-      LOGICAL, INTENT(IN), OPTIONAL :: unitary(:)
+      INTEGER, INTENT(IN)                                :: n, nstates, max_subspace, max_iter
+      COMPLEX(dp), INTENT(IN)                            :: shift(:)
+      REAL(dp), INTENT(IN)                               :: weights(:), tolerance
+      LOGICAL, INTENT(IN)                                :: iterative
+      CLASS(quadratic_operator_type), INTENT(INOUT)      :: operator_backend
+      TYPE(quadratic_result_type), INTENT(OUT)           :: result
+      INTEGER, INTENT(OUT)                               :: status
+      LOGICAL, INTENT(IN), OPTIONAL                      :: unitary(:)
       COMPLEX(dp), ALLOCATABLE :: v(:, :), sv(:, :), qv(:, :), projected(:, :), sc(:, :), qc(:, :), &
                                   r(:, :), z(:, :), trial(:, :), strial(:, :), work(:, :), invwork(:, :), &
                                   restarted(:, :)
-      REAL(dp), ALLOCATABLE :: eigenvalues(:)
-      REAL(dp) :: square, scale, norm_before, norm_after, full_square, lost_square
-      COMPLEX(dp) :: coefficient
-      INTEGER :: capacity, m, old, first, i, j, p, iteration, seed, initial, pass, keep
-      LOGICAL :: accepted
-      LOGICAL, ALLOCATABLE :: continuum(:)
+      REAL(dp), ALLOCATABLE                              :: eigenvalues(:)
+      REAL(dp)                                           :: square, scale, norm_before, &
+                                                            norm_after, full_square, lost_square
+      COMPLEX(dp)                                        :: coefficient
+      INTEGER                                            :: capacity, m, old, first, i, j, p, &
+                                                            iteration, seed, initial, pass, keep
+      LOGICAL                                            :: accepted
+      LOGICAL, ALLOCATABLE                               :: continuum(:)
 
       status = -1
       IF (n < 1 .OR. nstates < 1 .OR. nstates > n .OR. max_iter < 1) RETURN
@@ -604,7 +607,7 @@ CONTAINS
 !> \brief Deterministic complex trial block, independent of compiler random-number generators.
 ! **************************************************************************************************
       SUBROUTINE seed_vector()
-      INTEGER                                            :: k
+         INTEGER                                            :: k
 
          DO k = 1, n
             trial(k, 1) = CMPLX(SIN(REAL(k, dp)*REAL(seed + 1, dp)*1.4142135623730951_dp), &
@@ -616,7 +619,7 @@ CONTAINS
 !> \param accepted Whether a new basis vector was appended
 ! **************************************************************************************************
       SUBROUTINE append_vector(accepted)
-      LOGICAL, INTENT(OUT)                               :: accepted
+         LOGICAL, INTENT(OUT)                               :: accepted
 
          accepted = .FALSE.
          CALL operator_backend%apply(0, trial, strial, status)
@@ -651,13 +654,13 @@ CONTAINS
 !> \param status Return status
 ! **************************************************************************************************
       SUBROUTINE apply_q(block, image, status)
-      COMPLEX(dp), INTENT(IN)                            :: block(:, :)
-      COMPLEX(dp), INTENT(OUT)                           :: image(:, :)
-      INTEGER, INTENT(OUT)                               :: status
+         COMPLEX(dp), INTENT(IN)                            :: block(:, :)
+         COMPLEX(dp), INTENT(OUT)                           :: image(:, :)
+         INTEGER, INTENT(OUT)                               :: status
 
-      COMPLEX(dp), ALLOCATABLE                           :: ab(:, :), sb(:, :), second(:, :), &
-                                                            solved(:, :), ss(:, :)
-      INTEGER                                            :: nrhs, op
+         COMPLEX(dp), ALLOCATABLE                           :: ab(:, :), sb(:, :), second(:, :), &
+                                                               solved(:, :), ss(:, :)
+         INTEGER                                            :: nrhs, op
 
          nrhs = SIZE(block, 2)
          ALLOCATE (sb(n, nrhs), ab(n, nrhs), solved(n, nrhs), second(n, nrhs), ss(n, nrhs))
@@ -714,11 +717,11 @@ CONTAINS
 !> \param status ...
 ! **************************************************************************************************
    SUBROUTINE callback_adjoint(this, OPERATOR, v, y, status)
-      CLASS(callback_operator_type), INTENT(INOUT) :: this
-      INTEGER, INTENT(IN) :: operator
-      COMPLEX(dp), INTENT(IN) :: v(:, :)
-      COMPLEX(dp), INTENT(OUT) :: y(:, :)
-      INTEGER, INTENT(OUT) :: status
+      CLASS(callback_operator_type), INTENT(INOUT)       :: this
+      INTEGER, INTENT(IN)                                :: operator
+      COMPLEX(dp), INTENT(IN)                            :: v(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: y(:, :)
+      INTEGER, INTENT(OUT)                               :: status
 
       CALL this%adjoint_callback(OPERATOR, v, y, status)
    END SUBROUTINE callback_adjoint
@@ -731,10 +734,10 @@ CONTAINS
 !> \param status ...
 ! **************************************************************************************************
    SUBROUTINE callback_solve(this, v, y, status)
-      CLASS(callback_operator_type), INTENT(INOUT) :: this
-      COMPLEX(dp), INTENT(IN) :: v(:, :)
-      COMPLEX(dp), INTENT(OUT) :: y(:, :)
-      INTEGER, INTENT(OUT) :: status
+      CLASS(callback_operator_type), INTENT(INOUT)       :: this
+      COMPLEX(dp), INTENT(IN)                            :: v(:, :)
+      COMPLEX(dp), INTENT(OUT)                           :: y(:, :)
+      INTEGER, INTENT(OUT)                               :: status
 
       CALL this%solve_callback(v, y, status)
    END SUBROUTINE callback_solve
@@ -760,15 +763,15 @@ CONTAINS
 !> \param status Return status
 ! **************************************************************************************************
    SUBROUTINE diagonalize(matrix, values, status)
-      COMPLEX(dp), INTENT(INOUT) :: matrix(:, :)
-      REAL(dp), INTENT(OUT) :: values(:)
-      INTEGER, INTENT(OUT) :: status
-      COMPLEX(dp), ALLOCATABLE :: workspace(:)
-      REAL(dp), ALLOCATABLE :: rwork(:)
-      INTEGER, ALLOCATABLE :: iwork(:)
-      INTEGER :: n
+      COMPLEX(dp), INTENT(INOUT)                         :: matrix(:, :)
+      REAL(dp), INTENT(OUT)                              :: values(:)
+      INTEGER, INTENT(OUT)                               :: status
+      COMPLEX(dp), ALLOCATABLE                           :: workspace(:)
+      REAL(dp), ALLOCATABLE                              :: rwork(:)
+      INTEGER, ALLOCATABLE                               :: iwork(:)
+      INTEGER                                            :: n
 #if defined(__HAS_IEEE_EXCEPTIONS)
-      LOGICAL :: halt(SIZE(IEEE_ALL))
+      LOGICAL                                            :: halt(SIZE(IEEE_ALL))
 #endif
       n = SIZE(values)
       ALLOCATE (workspace(MAX(1, 2*n + n*n)), rwork(MAX(1, 1 + 5*n + 2*n*n)), iwork(MAX(1, 3 + 5*n)))

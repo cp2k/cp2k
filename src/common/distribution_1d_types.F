@@ -34,7 +34,7 @@ MODULE distribution_1d_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'distribution_1d_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'distribution_1d_types'
 
    PUBLIC :: distribution_1d_type
    PUBLIC :: distribution_1d_create, distribution_1d_retain, distribution_1d_release
@@ -86,9 +86,9 @@ CONTAINS
                                      n_el, n_lists)
       TYPE(distribution_1d_type), POINTER                :: distribution_1d
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      LOGICAL, INTENT(in), OPTIONAL                      :: listbased_distribution
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: n_el
-      INTEGER, INTENT(in), OPTIONAL                      :: n_lists
+      LOGICAL, INTENT(IN), OPTIONAL                      :: listbased_distribution
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: n_el
+      INTEGER, INTENT(IN), OPTIONAL                      :: n_lists
 
       INTEGER                                            :: ilist, my_n_lists
 

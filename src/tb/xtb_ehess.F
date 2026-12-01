@@ -60,7 +60,7 @@ MODULE xtb_ehess
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_ehess'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_ehess'
 
    PUBLIC :: xtb_coulomb_hessian
 
@@ -83,7 +83,7 @@ CONTAINS
       REAL(dp), DIMENSION(:)                             :: mcharge1, mcharge
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_p1
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'xtb_coulomb_hessian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'xtb_coulomb_hessian'
 
       INTEGER :: ewald_type, handle, i, ia, iatom, icol, ikind, irow, is, j, jatom, jkind, la, lb, &
          lmaxa, lmaxb, natom, natorb_a, natorb_b, ni, nj, nkind, nmat, za, zb
@@ -315,7 +315,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: ks_matrix
       REAL(dp), DIMENSION(:)                             :: mcharge, mcharge1, xgamma
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'dftb3_diagonal_hessian'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dftb3_diagonal_hessian'
 
       INTEGER                                            :: handle, icol, ikind, irow, is, jkind
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of

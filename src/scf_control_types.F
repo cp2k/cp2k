@@ -61,7 +61,7 @@ MODULE scf_control_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'scf_control_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'scf_control_types'
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
 
    ! Public data types
@@ -893,7 +893,7 @@ CONTAINS
       TYPE(qs_ot_settings_type)                          :: settings
       TYPE(section_vals_type), POINTER                   :: scf_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'ot_diag_read_input'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'ot_diag_read_input'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: explicit

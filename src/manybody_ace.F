@@ -40,7 +40,7 @@ MODULE manybody_ace
    PRIVATE
    PUBLIC ace_energy_store_force_virial, ace_add_force_virial
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'manybody_ace'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'manybody_ace'
 
 CONTAINS
 
@@ -167,12 +167,12 @@ CONTAINS
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind_set(:)
       TYPE(pair_potential_pp_type), POINTER              :: potparm
       TYPE(fist_nonbond_env_type), POINTER               :: fist_nonbond_env
-      REAL(kind=dp), INTENT(OUT)                         :: pot_ace
+      REAL(KIND=dp), INTENT(OUT)                         :: pot_ace
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ace_energy_store_force_virial'
 
       INTEGER                                            :: handle
-      REAL(kind=dp)                                      :: ace_virial(1:6)
+      REAL(KIND=dp)                                      :: ace_virial(1:6)
       TYPE(ace_data_type), POINTER                       :: ace_data
 
       CALL timeset(routineN, handle)

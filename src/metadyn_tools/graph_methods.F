@@ -67,12 +67,12 @@ CONTAINS
 ! **************************************************************************************************
    RECURSIVE SUBROUTINE fes_compute_low(idim, nn, fes, gauss, ind, ind0, nfes, ndim, &
                                         ngauss, ngrid, iperd)
-      INTEGER, INTENT(in)                                :: idim
+      INTEGER, INTENT(IN)                                :: idim
       INTEGER, DIMENSION(:)                              :: nn
       REAL(KIND=dp), DIMENSION(:), POINTER               :: fes
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: gauss
       INTEGER, DIMENSION(:)                              :: ind, ind0
-      INTEGER, INTENT(in)                                :: nfes, ndim, ngauss
+      INTEGER, INTENT(IN)                                :: nfes, ndim, ngauss
       INTEGER, DIMENSION(:), POINTER                     :: ngrid
       INTEGER, DIMENSION(:)                              :: iperd
 

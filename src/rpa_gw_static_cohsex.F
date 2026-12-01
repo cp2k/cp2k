@@ -108,7 +108,7 @@ MODULE rpa_gw_static_cohsex
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_static_cohsex'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_static_cohsex'
 
    PUBLIC :: static_cohsex_qp_energies, rotate_bse_slab, get_static_cohsex_mo_coeff
 

@@ -38,7 +38,7 @@ MODULE arnoldi_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_methods'
 
    PUBLIC :: arnoldi_init, build_subspace, compute_evals, arnoldi_iram, &
              gev_arnoldi_init, gev_build_subspace, gev_update_data
@@ -62,8 +62,8 @@ CONTAINS
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:)             :: tau, work, work_measure
       COMPLEX(dp), ALLOCATABLE, DIMENSION(:, :)          :: Q, safe_mat, tmp_mat, tmp_mat1
       INTEGER                                            :: handle, i, info, j, lwork, msize, nwant
-      REAL(kind=dp)                                      :: beta, sigma
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: Qdata
+      REAL(KIND=dp)                                      :: beta, sigma
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: Qdata
       TYPE(arnoldi_control_type), POINTER                :: control
       TYPE(arnoldi_data_type), POINTER                   :: ar_data
 
@@ -207,9 +207,9 @@ CONTAINS
                                                             ncol_local, nrow_local, row, row_size
       LOGICAL                                            :: local_comp
       REAL(dp)                                           :: rnorm
-      REAL(kind=dp)                                      :: norm
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: v_vec, w_vec
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: data_block
+      REAL(KIND=dp)                                      :: norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: v_vec, w_vec
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_block
       TYPE(arnoldi_control_type), POINTER                :: control
       TYPE(arnoldi_data_type), POINTER                   :: ar_data
       TYPE(dbcsr_iterator_type)                          :: iter
@@ -298,9 +298,9 @@ CONTAINS
                                                             ncol_local, nrow_local, row, row_size
       LOGICAL                                            :: local_comp
       REAL(dp)                                           :: rnorm
-      REAL(kind=dp)                                      :: denom, norm
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: v_vec, w_vec
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: data_block
+      REAL(KIND=dp)                                      :: denom, norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: v_vec, w_vec
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: data_block
       TYPE(arnoldi_control_type), POINTER                :: control
       TYPE(arnoldi_data_type), POINTER                   :: ar_data
       TYPE(dbcsr_iterator_type)                          :: iter
@@ -392,8 +392,8 @@ CONTAINS
 
       INTEGER                                            :: handle, i, j, ncol_local, nrow_local
       REAL(dp)                                           :: rnorm
-      REAL(kind=dp)                                      :: norm
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: h_vec, s_vec, v_vec, w_vec
+      REAL(KIND=dp)                                      :: norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: h_vec, s_vec, v_vec, w_vec
       TYPE(arnoldi_control_type), POINTER                :: control
       TYPE(arnoldi_data_type), POINTER                   :: ar_data
       TYPE(dbcsr_type), POINTER                          :: input_vec, result_vec, swap_vec
@@ -481,9 +481,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gev_build_subspace'
 
       INTEGER                                            :: handle, j, ncol_local, nrow_local
-      REAL(kind=dp)                                      :: norm
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: h_vec, s_vec, v_vec, w_vec
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: BZmat, CZmat, Zmat
+      REAL(KIND=dp)                                      :: norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: h_vec, s_vec, v_vec, w_vec
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: BZmat, CZmat, Zmat
       TYPE(arnoldi_control_type), POINTER                :: control
       TYPE(arnoldi_data_type), POINTER                   :: ar_data
       TYPE(mp_comm_type)                                 :: pcol_group
@@ -593,8 +593,8 @@ CONTAINS
       COMPLEX(dp)                                        :: val
       INTEGER                                            :: handle, i, ind, ncol_local, nrow_local
       REAL(dp)                                           :: rnorm
-      REAL(kind=dp)                                      :: norm
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: v_vec
+      REAL(KIND=dp)                                      :: norm
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: v_vec
       TYPE(arnoldi_control_type), POINTER                :: control
       TYPE(arnoldi_data_type), POINTER                   :: ar_data
 
@@ -664,9 +664,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE Gram_Schmidt_ortho(h_vec, f_vec, s_vec, w_vec, nrow_local, &
                                  j, local_history, reorth_mat, local_comp, pcol_group)
-      REAL(kind=dp), DIMENSION(:)                        :: h_vec, f_vec, s_vec, w_vec
+      REAL(KIND=dp), DIMENSION(:)                        :: h_vec, f_vec, s_vec, w_vec
       INTEGER                                            :: nrow_local, j
-      REAL(kind=dp), DIMENSION(:, :)                     :: local_history, reorth_mat
+      REAL(KIND=dp), DIMENSION(:, :)                     :: local_history, reorth_mat
       LOGICAL                                            :: local_comp
       TYPE(mp_comm_type), INTENT(IN)                     :: pcol_group
 
@@ -704,9 +704,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE DGKS_ortho(h_vec, f_vec, s_vec, nrow_local, j, &
                          local_history, reorth_mat, local_comp, pcol_group)
-      REAL(kind=dp), DIMENSION(:)                        :: h_vec, f_vec, s_vec
+      REAL(KIND=dp), DIMENSION(:)                        :: h_vec, f_vec, s_vec
       INTEGER                                            :: nrow_local, j
-      REAL(kind=dp), DIMENSION(:, :)                     :: local_history, reorth_mat
+      REAL(KIND=dp), DIMENSION(:, :)                     :: local_history, reorth_mat
       LOGICAL                                            :: local_comp
       TYPE(mp_comm_type), INTENT(IN)                     :: pcol_group
 
@@ -736,8 +736,8 @@ CONTAINS
 !> \param pcol_group ...
 ! **************************************************************************************************
    SUBROUTINE compute_norms(vec, norm, rnorm, pcol_group)
-      REAL(kind=dp), DIMENSION(:)                        :: vec
-      REAL(kind=dp)                                      :: norm
+      REAL(KIND=dp), DIMENSION(:)                        :: vec
+      REAL(KIND=dp)                                      :: norm
       REAL(dp)                                           :: rnorm
       TYPE(mp_comm_type), INTENT(IN)                     :: pcol_group
 

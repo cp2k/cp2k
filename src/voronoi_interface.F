@@ -65,7 +65,7 @@ MODULE voronoi_interface
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'voronoi_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'voronoi_interface'
    PUBLIC :: entry_voronoi_or_bqb, finalize_libvori
    INTEGER :: step_count = 0
 
@@ -77,58 +77,58 @@ MODULE voronoi_interface
 
       INTEGER(C_INT) FUNCTION libvori_setBQBSkipFirst(i) BIND(C, NAME='libvori_setBQBSkipFirst')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setBQBSkipFirst
 
       INTEGER(C_INT) FUNCTION libvori_setBQBStoreStep(i) BIND(C, NAME='libvori_setBQBStoreStep')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setBQBStoreStep
 
       INTEGER(C_INT) FUNCTION libvori_setVoronoiSkipFirst(i) BIND(C, NAME='libvori_setVoronoiSkipFirst')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setVoronoiSkipFirst
 
       INTEGER(C_INT) FUNCTION libvori_setBQBCheck(i) BIND(C, NAME='libvori_setBQBCheck')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setBQBCheck
 
       INTEGER(C_INT) FUNCTION libvori_setBQBFilename(len, s) BIND(C, NAME='libvori_setBQBFilename')
          USE ISO_C_BINDING, ONLY: C_INT, C_CHAR
-      INTEGER(C_INT), VALUE                              :: len
-      CHARACTER(C_CHAR)                                  :: s(*)
+         INTEGER(C_INT), VALUE                              :: len
+         CHARACTER(C_CHAR)                                  :: s(*)
 
       END FUNCTION libvori_setBQBFilename
 
       INTEGER(C_INT) FUNCTION libvori_setBQBParmString(len, s) BIND(C, NAME='libvori_setBQBParmString')
          USE ISO_C_BINDING, ONLY: C_INT, C_CHAR
-      INTEGER(C_INT), VALUE                              :: len
-      CHARACTER(C_CHAR)                                  :: s(*)
+         INTEGER(C_INT), VALUE                              :: len
+         CHARACTER(C_CHAR)                                  :: s(*)
 
       END FUNCTION libvori_setBQBParmString
 
       INTEGER(C_INT) FUNCTION libvori_setBQBHistory(i) BIND(C, NAME='libvori_setBQBHistory')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setBQBHistory
 
       INTEGER(C_INT) FUNCTION libvori_setBQBOptimization(i) BIND(C, NAME='libvori_setBQBOptimization')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setBQBOptimization
 
       INTEGER(C_INT) FUNCTION libvori_processBQBFrame(step, t) BIND(C, NAME='libvori_processBQBFrame')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: step
-      REAL(C_DOUBLE), VALUE                              :: t
+         INTEGER(C_INT), VALUE                              :: step
+         REAL(C_DOUBLE), VALUE                              :: t
 
       END FUNCTION libvori_processBQBFrame
 
@@ -142,31 +142,31 @@ MODULE voronoi_interface
 
       INTEGER(C_INT) FUNCTION libvori_setRefinementFactor(i) BIND(C, NAME='libvori_setRefinementFactor')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setRefinementFactor
 
       INTEGER(C_INT) FUNCTION libvori_setJitter(i) BIND(C, NAME='libvori_setJitter')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setJitter
 
       INTEGER(C_INT) FUNCTION libvori_setJitterAmplitude(amp) BIND(C, NAME='libvori_setJitterAmplitude')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      REAL(C_DOUBLE), VALUE                              :: amp
+         REAL(C_DOUBLE), VALUE                              :: amp
 
       END FUNCTION libvori_setJitterAmplitude
 
       INTEGER(C_INT) FUNCTION libvori_setJitterSeed(seed) BIND(C, NAME='libvori_setJitterSeed')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: seed
+         INTEGER(C_INT), VALUE                              :: seed
 
       END FUNCTION libvori_setJitterSeed
 
       INTEGER(C_INT) FUNCTION libvori_setEMPOutput(i) BIND(C, NAME='libvori_setEMPOutput')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setEMPOutput
 
@@ -184,107 +184,108 @@ MODULE voronoi_interface
 
       INTEGER(C_INT) FUNCTION libvori_setRadii_User(factor, rad) BIND(C, NAME='libvori_setRadii_User')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      REAL(C_DOUBLE), VALUE                              :: factor
-      REAL(C_DOUBLE)                                     :: rad(*)
+         REAL(C_DOUBLE), VALUE                              :: factor
+         REAL(C_DOUBLE)                                     :: rad(*)
 
       END FUNCTION libvori_setRadii_User
 
       INTEGER(C_INT) FUNCTION libvori_step(step, t) BIND(C, NAME='libvori_step')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: step
-      REAL(C_DOUBLE), VALUE                              :: t
+         INTEGER(C_INT), VALUE                              :: step
+         REAL(C_DOUBLE), VALUE                              :: t
 
       END FUNCTION libvori_step
 
       INTEGER(C_INT) FUNCTION libvori_sanitycheck(step, t) BIND(C, NAME='libvori_sanitycheck')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: step
-      REAL(C_DOUBLE), VALUE                              :: t
+         INTEGER(C_INT), VALUE                              :: step
+         REAL(C_DOUBLE), VALUE                              :: t
 
       END FUNCTION libvori_sanitycheck
 
       INTEGER(C_INT) FUNCTION libvori_setGrid(rx, ry, rz, ax, ay, az, bx, by, bz, cx, cy, cz, tax, tay, taz, tbx, tby, tbz, &
                                               tcx, tcy, tcz) BIND(C, NAME='libvori_setGrid')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: rx, ry, rz
-      REAL(C_DOUBLE), VALUE                              :: ax, ay, az, bx, by, bz, cx, cy, cz, tax, &
-                                                            tay, taz, tbx, tby, tbz, tcx, tcy, tcz
+         INTEGER(C_INT), VALUE                              :: rx, ry, rz
+         REAL(C_DOUBLE), VALUE                              :: ax, ay, az, bx, by, bz, cx, cy, cz, &
+                                                               tax, tay, taz, tbx, tby, tbz, tcx, &
+                                                               tcy, tcz
 
       END FUNCTION libvori_setGrid
 
       INTEGER(C_INT) FUNCTION libvori_pushAtoms(n, pord, pchg, posx, posy, posz) BIND(C, NAME='libvori_pushAtoms')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: n
-      INTEGER(C_INT)                                     :: pord(*)
-      REAL(C_DOUBLE)                                     :: pchg(*), posx(*), posy(*), posz(*)
+         INTEGER(C_INT), VALUE                              :: n
+         INTEGER(C_INT)                                     :: pord(*)
+         REAL(C_DOUBLE)                                     :: pchg(*), posx(*), posy(*), posz(*)
 
       END FUNCTION libvori_pushAtoms
 
       INTEGER(C_INT) FUNCTION libvori_push_rho_zrow(ix, iy, length, buf) BIND(C, NAME='libvori_push_rho_zrow')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: ix, iy, length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: ix, iy, length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_push_rho_zrow
 
       INTEGER(C_INT) FUNCTION libvori_setBQBOverwrite(i) BIND(C, NAME='libvori_setBQBOverwrite')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setBQBOverwrite
 
       INTEGER(C_INT) FUNCTION libvori_setVoriOverwrite(i) BIND(C, NAME='libvori_setVoriOverwrite')
          USE ISO_C_BINDING, ONLY: C_INT
-      INTEGER(C_INT), VALUE                              :: i
+         INTEGER(C_INT), VALUE                              :: i
 
       END FUNCTION libvori_setVoriOverwrite
 
       INTEGER(C_INT) FUNCTION libvori_get_radius(length, buf) BIND(C, NAME='libvori_get_radius')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_get_radius
 
       INTEGER(C_INT) FUNCTION libvori_get_volume(length, buf) BIND(C, NAME='libvori_get_volume')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_get_volume
 
       INTEGER(C_INT) FUNCTION libvori_get_charge(length, buf) BIND(C, NAME='libvori_get_charge')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_get_charge
 
       INTEGER(C_INT) FUNCTION libvori_get_dipole(component, length, buf) BIND(C, NAME='libvori_get_dipole')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: component, length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: component, length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_get_dipole
 
       INTEGER(C_INT) FUNCTION libvori_get_quadrupole(component, length, buf) BIND(C, NAME='libvori_get_quadrupole')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: component, length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: component, length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_get_quadrupole
 
       INTEGER(C_INT) FUNCTION libvori_get_wrapped_pos(component, length, buf) BIND(C, NAME='libvori_get_wrapped_pos')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: component, length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: component, length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_get_wrapped_pos
 
       INTEGER(C_INT) FUNCTION libvori_get_charge_center(component, length, buf) BIND(C, NAME='libvori_get_charge_center')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-      INTEGER(C_INT), VALUE                              :: component, length
-      REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT), VALUE                              :: component, length
+         REAL(C_DOUBLE)                                     :: buf(*)
 
       END FUNCTION libvori_get_charge_center
 
@@ -316,11 +317,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: input_voro, input_bqb
       INTEGER, INTENT(IN)                                :: unit_voro
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(pw_r3d_rs_type)                             :: rspace_pw
+      TYPE(pw_r3d_rs_type)                               :: rspace_pw
 
 #if defined(__LIBVORI)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'entry_voronoi_or_bqb'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'entry_voronoi_or_bqb'
       INTEGER                                            :: handle, iounit, &
                                                             ret, i, tag, &
                                                             nkind, natom, ikind, iat, ord, source, dest, &
@@ -357,8 +358,8 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: voro_wrapped_pos
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: voro_charge_center
       REAL(KIND=dp), DIMENSION(:), POINTER               :: user_radii
-      CHARACTER(len=default_path_length)                 :: bqb_file_name, mp_file_name
-      CHARACTER(len=128)                                 :: bqb_parm_string
+      CHARACTER(LEN=default_path_length)                 :: bqb_file_name, mp_file_name
+      CHARACTER(LEN=128)                                 :: bqb_parm_string
       TYPE(rho0_mpole_type), POINTER                     :: rho0_mpole
 #if defined(__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: halt
@@ -811,7 +812,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE finalize_libvori()
 #if defined(__LIBVORI)
-      INTEGER(KIND=C_INT) :: ret
+      INTEGER(KIND=C_INT)                                :: ret
       ret = libvori_finalize()
 #endif
    END SUBROUTINE finalize_libvori
@@ -840,10 +841,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :)                     :: particles_r
       REAL(KIND=dp), DIMENSION(:)                        :: particles_c, voro_charge
       REAL(KIND=dp), DIMENSION(:, :)                     :: voro_charge_center
-      CHARACTER(len=default_path_length)                 :: mp_file_name
+      CHARACTER(LEN=default_path_length)                 :: mp_file_name
 
-      CHARACTER(len=3)                                   :: fstatus
-      CHARACTER(len=default_path_length)                 :: fname
+      CHARACTER(LEN=3)                                   :: fstatus
+      CHARACTER(LEN=default_path_length)                 :: fname
       INTEGER                                            :: ia, imol, mk, mpunit, na, na1, na2, &
                                                             nmolecule
       REAL(KIND=dp)                                      :: cm, ddip

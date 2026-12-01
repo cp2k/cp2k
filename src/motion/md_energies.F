@@ -92,7 +92,7 @@ MODULE md_energies
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'md_energies'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'md_energies'
 
    PUBLIC :: initialize_md_ener, &
              md_energy, &
@@ -233,7 +233,7 @@ CONTAINS
          CALL force_env_get(force_env, potential_energy=md_ener%epot)
       ELSE
          md_ener%epot = reftraj%epot
-         md_ener%delta_epot = (reftraj%epot - reftraj%epot0)/REAL(reftraj%natom, kind=dp)*kelvin
+         md_ener%delta_epot = (reftraj%epot - reftraj%epot0)/REAL(reftraj%natom, KIND=dp)*kelvin
       END IF
 
    END SUBROUTINE md_ener_reftraj
@@ -252,7 +252,7 @@ CONTAINS
 
       TYPE(md_environment_type), POINTER                 :: md_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'md_write_output'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'md_write_output'
 
       CHARACTER(LEN=default_string_length)               :: fmd, my_act, my_pos
       INTEGER                                            :: ene, ener_mix, handle, i, nat, nkind, &

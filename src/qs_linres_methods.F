@@ -93,7 +93,7 @@ MODULE qs_linres_methods
    PUBLIC :: linres_write_restart, linres_read_restart
    PUBLIC :: build_dm_response
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_methods'
 
 ! **************************************************************************************************
 

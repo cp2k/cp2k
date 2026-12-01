@@ -70,7 +70,7 @@ MODULE rtp_admm_methods
    ! *** Public subroutines ***
    PUBLIC :: rtp_admm_calc_rho_aux, rtp_admm_merge_ks_matrix
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rtp_admm_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rtp_admm_methods'
 
 CONTAINS
 
@@ -195,10 +195,10 @@ CONTAINS
       TYPE(admm_type), POINTER                           :: admm_env
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: rtp_coeff_aux_fit
       TYPE(dbcsr_type), POINTER                          :: density_matrix_aux, density_matrix_aux_im
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: occupation
-      INTEGER, INTENT(in)                                :: ispin
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: occupation
+      INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rtp_admm_calculate_dm'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rtp_admm_calculate_dm'
 
       INTEGER                                            :: handle
 
@@ -389,10 +389,10 @@ CONTAINS
 
       TYPE(dbcsr_type), POINTER                          :: density_matrix_aux, density_matrix_aux_im
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: rtp_coeff_aux_fit
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: occupation
-      INTEGER, INTENT(in)                                :: ispin
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: occupation
+      INTEGER, INTENT(IN)                                :: ispin
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_rtp_admm_density'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rtp_admm_density'
       REAL(KIND=dp), PARAMETER                           :: zero = 0.0_dp
 
       INTEGER                                            :: handle, im, ncol, re

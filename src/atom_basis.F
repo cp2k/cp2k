@@ -39,7 +39,7 @@ MODULE atom_basis
    PRIVATE
    PUBLIC  :: atom_basis_opt
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_basis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_basis'
 
 CONTAINS
 
@@ -52,7 +52,7 @@ CONTAINS
    SUBROUTINE atom_basis_opt(atom_section)
       TYPE(section_vals_type), POINTER                   :: atom_section
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'atom_basis_opt'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom_basis_opt'
 
       CHARACTER(LEN=2)                                   :: elem
       CHARACTER(LEN=default_string_length), &

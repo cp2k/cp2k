@@ -50,7 +50,7 @@ MODULE input_cp2k_pwdft
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_pwdft'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_pwdft'
 
    PUBLIC :: create_pwdft_section
 
@@ -161,7 +161,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_sirius_section(section, section_name)
       TYPE(section_type), POINTER                        :: section
-      CHARACTER(len=*), INTENT(in)                       :: section_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: section_name
 
       INTEGER                                            :: length
 
@@ -185,11 +185,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE fill_in_section(section, section_name)
       TYPE(section_type), POINTER                        :: section
-      CHARACTER(len=*), INTENT(in)                       :: section_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: section_name
 
-      CHARACTER(len=128)                                 :: name
-      CHARACTER(len=128), TARGET                         :: possible_values(1:256)
-      CHARACTER(len=4096)                                :: description, usage
+      CHARACTER(LEN=128)                                 :: name
+      CHARACTER(LEN=128), TARGET                         :: possible_values(1:256)
+      CHARACTER(LEN=4096)                                :: description, usage
       INTEGER                                            :: ctype, enum_length, i, j, length, &
                                                             num_possible_values
       INTEGER, ALLOCATABLE, DIMENSION(:), TARGET         :: enum_i_val, ivec
@@ -197,8 +197,8 @@ CONTAINS
       LOGICAL                                            :: jump_dft_parameters, lvecl(1:16)
       LOGICAL(4), ALLOCATABLE, DIMENSION(:), TARGET      :: lvec
       LOGICAL(4), TARGET                                 :: dummy_l
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: rvec
-      REAL(kind=dp), TARGET                              :: dummy_r
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: rvec
+      REAL(KIND=dp), TARGET                              :: dummy_r
       TYPE(keyword_type), POINTER                        :: keyword
 
       ALLOCATE (ivec(1:16))

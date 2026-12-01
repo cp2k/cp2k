@@ -48,7 +48,7 @@ MODULE qs_external_potential
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_external_potential'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_external_potential'
 
 ! *** Public subroutines ***
    PUBLIC :: external_e_potential, &
@@ -67,15 +67,15 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'external_e_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'external_e_potential'
 
       INTEGER                                            :: handle, i, j, k
-      INTEGER(kind=int_8)                                :: npoints
+      INTEGER(KIND=int_8)                                :: npoints
       INTEGER, DIMENSION(2, 3)                           :: bo_global, bo_local
-      REAL(kind=dp)                                      :: dvol, scaling_factor
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: efunc, grid_p_i, grid_p_j, grid_p_k
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: grid_p
-      REAL(kind=dp), DIMENSION(3)                        :: dr
+      REAL(KIND=dp)                                      :: dvol, scaling_factor
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: efunc, grid_p_i, grid_p_j, grid_p_k
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: grid_p
+      REAL(KIND=dp), DIMENSION(3)                        :: dr
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_r3d_rs_type), POINTER                      :: v_ee
       TYPE(section_vals_type), POINTER                   :: ext_pot_section, input
@@ -106,9 +106,9 @@ CONTAINS
                bo_local = v_ee%pw_grid%bounds_local
                bo_global = v_ee%pw_grid%bounds
 
-               npoints = INT(bo_local(2, 1) - bo_local(1, 1) + 1, kind=int_8)* &
-                         INT(bo_local(2, 2) - bo_local(1, 2) + 1, kind=int_8)* &
-                         INT(bo_local(2, 3) - bo_local(1, 3) + 1, kind=int_8)
+               npoints = INT(bo_local(2, 1) - bo_local(1, 1) + 1, KIND=int_8)* &
+                         INT(bo_local(2, 2) - bo_local(1, 2) + 1, KIND=int_8)* &
+                         INT(bo_local(2, 3) - bo_local(1, 3) + 1, KIND=int_8)
                ALLOCATE (efunc(npoints))
                ALLOCATE (grid_p(3, npoints))
                ALLOCATE (grid_p_i(bo_local(1, 1):bo_local(2, 1)))
@@ -172,7 +172,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, OPTIONAL                                  :: calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'external_c_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'external_c_potential'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, natom, &
                                                             nkind, nparticles
@@ -306,14 +306,14 @@ CONTAINS
          OPTIONAL                                        :: dfunc
       LOGICAL, INTENT(IN), OPTIONAL                      :: calc_derivatives
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_external_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_external_potential'
 
       CHARACTER(LEN=default_path_length)                 :: coupling_function
       CHARACTER(LEN=default_string_length)               :: def_error, this_error
       CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:)                       :: my_par
       INTEGER                                            :: handle, j
-      INTEGER(kind=int_8)                                :: ipoint, npoints
+      INTEGER(KIND=int_8)                                :: ipoint, npoints
       LOGICAL                                            :: check, my_force
       REAL(KIND=dp)                                      :: dedf, dx, err, lerr
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: my_val
@@ -329,7 +329,7 @@ CONTAINS
       CALL initf(1)
       CALL parsef(1, TRIM(coupling_function), my_par)
 
-      npoints = SIZE(r, 2, kind=int_8)
+      npoints = SIZE(r, 2, KIND=int_8)
 
       DO ipoint = 1, npoints
          my_val(1) = r(1, ipoint)
@@ -375,7 +375,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: func, dfunc(3)
       LOGICAL, INTENT(IN), OPTIONAL                      :: calc_derivatives
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'interpolate_external_potential'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'interpolate_external_potential'
 
       INTEGER                                            :: buffer_i, buffer_j, buffer_k, &
                                                             data_source, fd_extra_point, handle, &

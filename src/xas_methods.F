@@ -130,7 +130,7 @@ MODULE xas_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xas_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xas_methods'
 
 ! *** Public subroutines ***
 

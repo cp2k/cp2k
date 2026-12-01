@@ -12,62 +12,62 @@
 
 MODULE rt_bse_types
 
-   USE basis_set_types, ONLY: gto_basis_set_p_type
-   USE cp_cfm_types, ONLY: cp_cfm_create, &
-                           cp_cfm_release, &
-                           cp_cfm_set_all, &
-                           cp_cfm_to_fm, &
-                           cp_cfm_type, &
-                           cp_fm_to_cfm
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_dbcsr_api, ONLY: dbcsr_create, &
-                           dbcsr_get_info, &
-                           dbcsr_release, &
-                           dbcsr_type
-   USE cp_fm_struct, ONLY: cp_fm_struct_create, &
-                           cp_fm_struct_release, &
-                           cp_fm_struct_type
-   USE cp_fm_types, ONLY: cp_fm_create, &
-                          cp_fm_release, &
-                          cp_fm_set_all, &
-                          cp_fm_type
-   USE cp_log_handling, ONLY: cp_to_string
-   USE dbt_api, ONLY: dbt_create, &
-                      dbt_destroy, &
-                      dbt_type
-   USE force_env_types, ONLY: force_env_type
-   USE gw_tensor_large_cell_Gamma, ONLY: compute_3c_integrals
-   USE gw_utils, ONLY: rtbse_resolve_rirs_flag
-   USE gw_utils_compute_integrals, ONLY: build_3c_integral_block
-   USE input_constants, ONLY: do_bch, &
-                              do_exact, &
-                              rtp_bse_ham_gw, &
-                              use_mom_ref_coac
-   USE input_section_types, ONLY: section_vals_get_subs_vals, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE integral_library_types, ONLY: coulomb_operator_type
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: z_zero
-   USE mo_window, ONLY: combine_mo_windows, &
-                        determine_mo_window, &
-                        mo_window_type
-   USE parallel_gemm_api, ONLY: parallel_gemm
-   USE physcon, ONLY: evolt
-   USE post_scf_bandstructure_types, ONLY: eps_qp_gap, &
-                                           max_qp_gap, &
-                                           post_scf_bandstructure_type
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_tensors, ONLY: neighbor_list_3c_destroy
-   USE rt_propagation_utils, ONLY: warn_section_unused
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_release,&
+                                              cp_cfm_set_all,&
+                                              cp_cfm_to_fm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
+                                              dbcsr_get_info,&
+                                              dbcsr_release,&
+                                              dbcsr_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_release,&
+                                              cp_fm_set_all,&
+                                              cp_fm_type
+   USE cp_log_handling,                 ONLY: cp_to_string
+   USE dbt_api,                         ONLY: dbt_create,&
+                                              dbt_destroy,&
+                                              dbt_type
+   USE force_env_types,                 ONLY: force_env_type
+   USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
+   USE gw_utils,                        ONLY: rtbse_resolve_rirs_flag
+   USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
+   USE input_constants,                 ONLY: do_bch,&
+                                              do_exact,&
+                                              rtp_bse_ham_gw,&
+                                              use_mom_ref_coac
+   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE integral_library_types,          ONLY: coulomb_operator_type
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: z_zero
+   USE mo_window,                       ONLY: combine_mo_windows,&
+                                              determine_mo_window,&
+                                              mo_window_type
+   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE physcon,                         ONLY: evolt
+   USE post_scf_bandstructure_types,    ONLY: eps_qp_gap,&
+                                              max_qp_gap,&
+                                              post_scf_bandstructure_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
+   USE rt_propagation_utils,            ONLY: warn_section_unused
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_types'
 
    #:include "rt_bse_macros.fypp"
 
@@ -159,7 +159,7 @@ MODULE rt_bse_types
       ! at I/O so observables stay lab-frame. Without an active OV pair of positive lowest
       ! gap no shift is applied and the full window is kept, with a warning.
       LOGICAL                                                   :: tda_shift_to_first_peak = .FALSE.
-      REAL(kind=dp)                                             :: omega_shift = 0.0_dp
+      REAL(KIND=dp)                                             :: omega_shift = 0.0_dp
       ! Debug-only kernel switches shared by initialization and propagation.
       LOGICAL                                                   :: debug_disable_hartree = .FALSE., &
                                                                    debug_disable_sex = .FALSE.
@@ -176,9 +176,9 @@ MODULE rt_bse_types
       LOGICAL                                                   :: V_aux_built = .FALSE., &
                                                                    W0_grid_built = .FALSE.
       ! EPS_FILTER_RHO: filters Δρ_AO before the RI-RS grid projection of SEX, which the Hartree reuses while SEX runs
-      REAL(kind=dp)                                             :: eps_filter_rho = -1.0_dp
+      REAL(KIND=dp)                                             :: eps_filter_rho = -1.0_dp
       ! CUTOFF_RADIUS_W0 (bohr): W^0 grid block pairs whose centroids lie further apart are dropped
-      REAL(kind=dp)                                             :: cutoff_radius_w0 = -1.0_dp
+      REAL(KIND=dp)                                             :: cutoff_radius_w0 = -1.0_dp
       ! Liouvillian eigenvalue diagnostic, once at init without propagation: assemble_abba_blocks probes
       ! apply_liouvillian for A (TDA) or A+B and A-B (ABBA), diagonalized directly or by Cholesky reduction
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
@@ -197,8 +197,8 @@ MODULE rt_bse_types
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: C_active => NULL()
       ! Rectangular n_ao x mo_active scratch used by linearized AO<->MO transforms.
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: ao_mo_workspace => NULL()
-      REAL(kind=dp)                                             :: spin_degeneracy = 2
-      REAL(kind=dp), DIMENSION(3)                               :: field = 0.0_dp
+      REAL(KIND=dp)                                             :: spin_degeneracy = 2
+      REAL(KIND=dp), DIMENSION(3)                               :: field = 0.0_dp
       TYPE(cp_fm_type), DIMENSION(:, :), POINTER                :: moments => NULL(), &
                                                                    moments_field => NULL()
       INTEGER                                                   :: sim_step = 0, &
@@ -213,8 +213,8 @@ MODULE rt_bse_types
       ! the restart key on, then appended; C_active only at the first output_restart_linearized call
       LOGICAL                                                   :: restart_trace_written = .FALSE., &
                                                                    restart_C_written = .FALSE.
-      REAL(kind=dp), DIMENSION(:), POINTER                      :: user_moment_ref_point => NULL()
-      REAL(kind=dp)                                             :: sim_time = 0.0_dp, &
+      REAL(KIND=dp), DIMENSION(:), POINTER                      :: user_moment_ref_point => NULL()
+      REAL(KIND=dp)                                             :: sim_time = 0.0_dp, &
                                                                    sim_dt = 0.1_dp, &
                                                                    ! Original-run dt from the trace header on restart (< 0 when not
                                                                    ! a restart); AUTO_TIMESTEP reuses it instead of recomputing dt
@@ -241,10 +241,10 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: ham_reference => NULL()
       ! Linearized RT-BSE: the active single-particle energies, the diagonal of H^0, replicated over
       ! all ranks. Drives the [H^0,rho]_mn = (eps_m - eps_n) rho_mn element-wise commutator (mo_active x n_spin).
-      REAL(kind=dp), DIMENSION(:, :), POINTER                  :: eps_active => NULL()
+      REAL(KIND=dp), DIMENSION(:, :), POINTER                  :: eps_active => NULL()
       ! Original run's unshifted active reference eigenvalues stashed from RESTART.trace at read time;
       ! compared against this run's once the Hamiltonian is built (consistency heads-up), then freed.
-      REAL(kind=dp), DIMENSION(:, :), POINTER                  :: eps_active_restart => NULL()
+      REAL(KIND=dp), DIMENSION(:, :), POINTER                  :: eps_active_restart => NULL()
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: ham_workspace => NULL()
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_SEX => NULL()
       TYPE(cp_fm_type), DIMENSION(:), POINTER                   :: sigma_COH => NULL(), &
@@ -277,7 +277,7 @@ MODULE rt_bse_types
                                                                    eigvecs_pairs = cp_cfm_type(), &
                                                                    AmB_scratch = cp_cfm_type(), &
                                                                    ApB_scratch = cp_cfm_type()
-      REAL(kind=dp), DIMENSION(:), POINTER                      :: eigenvalues_liouvillian => NULL()
+      REAL(KIND=dp), DIMENSION(:), POINTER                      :: eigenvalues_liouvillian => NULL()
 
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: rho => NULL(), &
                                                                    rho_new => NULL(), &
@@ -306,10 +306,10 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: sigma_complex_workspace => NULL()
       ! Workspace for saving the values for FT
       ! Index 1 : spin, Index 2 : direction, Index 3 : time point
-      COMPLEX(kind=dp), DIMENSION(:, :, :), POINTER               :: moments_trace => NULL()
-      REAL(kind=dp), DIMENSION(:), POINTER                      :: time_trace => NULL()
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER               :: moments_trace => NULL()
+      REAL(KIND=dp), DIMENSION(:), POINTER                      :: time_trace => NULL()
       ! Index 1 : direction, Index 2 : time point
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER                 :: field_trace => NULL()
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER                 :: field_trace => NULL()
       ! RI-basis Coulomb matrices of the AO-RI kernels: v_dbcsr = V, w_dbcsr = W^c, then V + W^c
       TYPE(dbcsr_type)                                          :: v_dbcsr = dbcsr_type(), &
                                                                    w_dbcsr = dbcsr_type()
@@ -330,7 +330,7 @@ MODULE rt_bse_types
       INTEGER                                                   :: ham_reference_type = rtp_bse_ham_gw
       INTEGER                                                   :: mat_exp_method = do_bch
       INTEGER                                                   :: unit_nr = -1
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER                :: int_3c_array => NULL()
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER                :: int_3c_array => NULL()
 
    END TYPE rtbse_env_type
 
@@ -349,7 +349,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       LOGICAL, OPTIONAL                                  :: linearized
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'create_rtbse_env'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'create_rtbse_env'
 
       INTEGER                                            :: handle, i, i_spin, k
       TYPE(cp_fm_struct_type), POINTER                   :: mo_struct
@@ -529,7 +529,7 @@ CONTAINS
       ALLOCATE (rtbse_env%rho_workspace(4))
       DO i = 1, SIZE(rtbse_env%rho_workspace)
          CALL cp_cfm_create(rtbse_env%rho_workspace(i), mo_struct)
-         CALL cp_cfm_set_all(rtbse_env%rho_workspace(i), CMPLX(0.0, 0.0, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%rho_workspace(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
 
       ! Allocate density matrix (MO-active sized when linearized; AO-sized otherwise)
@@ -545,7 +545,7 @@ CONTAINS
       ALLOCATE (rtbse_env%ham_workspace(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%ham_workspace(i), mo_struct)
-         CALL cp_cfm_set_all(rtbse_env%ham_workspace(i), CMPLX(0.0, 0.0, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%ham_workspace(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
 
       ! Create the matrices and workspaces for ETRS propagation
@@ -555,9 +555,9 @@ CONTAINS
       ALLOCATE (rtbse_env%rho_new_last(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%rho_new(i), mo_struct)
-         CALL cp_cfm_set_all(rtbse_env%rho_new(i), CMPLX(0.0, 0.0, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%rho_new(i), CMPLX(0.0, 0.0, KIND=dp))
          CALL cp_cfm_create(rtbse_env%rho_new_last(i), mo_struct)
-         CALL cp_cfm_set_all(rtbse_env%rho_new_last(i), CMPLX(0.0, 0.0, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%rho_new_last(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
 
       ! 7. Allocate the matrices of the full propagator
@@ -581,9 +581,9 @@ CONTAINS
          ALLOCATE (rtbse_env%rho_M(rtbse_env%n_spin))
          DO i = 1, rtbse_env%n_spin
             CALL cp_cfm_create(rtbse_env%ham_effective(i), mo_struct)
-            CALL cp_cfm_set_all(rtbse_env%ham_effective(i), CMPLX(0.0, 0.0, kind=dp))
+            CALL cp_cfm_set_all(rtbse_env%ham_effective(i), CMPLX(0.0, 0.0, KIND=dp))
             CALL cp_cfm_create(rtbse_env%rho_M(i), mo_struct)
-            CALL cp_cfm_set_all(rtbse_env%rho_M(i), CMPLX(0.0, 0.0, kind=dp))
+            CALL cp_cfm_set_all(rtbse_env%rho_M(i), CMPLX(0.0, 0.0, KIND=dp))
          END DO
          NULLIFY (rtbse_env%sigma_COH)
          NULLIFY (rtbse_env%sigma_SEX)
@@ -595,7 +595,7 @@ CONTAINS
             CALL cp_fm_create(rtbse_env%sigma_COH(i), mo_struct)
             CALL cp_fm_set_all(rtbse_env%sigma_COH(i), 0.0_dp)
             CALL cp_cfm_create(rtbse_env%sigma_SEX(i), mo_struct)
-            CALL cp_cfm_set_all(rtbse_env%sigma_SEX(i), CMPLX(0.0, 0.0, kind=dp))
+            CALL cp_cfm_set_all(rtbse_env%sigma_SEX(i), CMPLX(0.0, 0.0, KIND=dp))
             CALL cp_fm_create(rtbse_env%hartree_curr(i), mo_struct)
             CALL cp_fm_set_all(rtbse_env%hartree_curr(i), 0.0_dp)
          END DO
@@ -630,7 +630,7 @@ CONTAINS
    SUBROUTINE create_ao_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_ao_workspaces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_ao_workspaces'
 
       INTEGER                                            :: handle, i
 
@@ -657,7 +657,7 @@ CONTAINS
       NULLIFY (rtbse_env%sigma_complex_workspace)
       ALLOCATE (rtbse_env%sigma_complex_workspace(1))
       CALL cp_cfm_create(rtbse_env%sigma_complex_workspace(1), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      CALL cp_cfm_set_all(rtbse_env%sigma_complex_workspace(1), CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ! The overlap matrix
       CALL cp_fm_create(rtbse_env%S_fm, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
 
@@ -680,7 +680,7 @@ CONTAINS
    SUBROUTINE create_mo_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_mo_workspaces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_mo_workspaces'
 
       INTEGER                                            :: handle, i, n_ov_joint
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: n_act_occ, n_act_virt, n_ov, off
@@ -712,20 +712,20 @@ CONTAINS
       ALLOCATE (rtbse_env%rk4_coefficients(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%rk4_coefficients(i), rtbse_env%fm_struct_mo_active)
-         CALL cp_cfm_set_all(rtbse_env%rk4_coefficients(i), CMPLX(0.0, 0.0, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%rk4_coefficients(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
       ! 2. AO kernel buffers: SEX, Hartree and their sum
       NULLIFY (rtbse_env%sigma_SEX_ao)
       ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
       DO i = 1, rtbse_env%n_spin
          CALL cp_cfm_create(rtbse_env%sigma_SEX_ao(i), rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-         CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%sigma_SEX_ao(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
       ! one real AO Hartree buffer, for the shared Hermitian Hartree
       CALL cp_fm_create(rtbse_env%hartree_curr_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_fm_set_all(rtbse_env%hartree_curr_ao, 0.0_dp)
       CALL cp_cfm_create(rtbse_env%kernel_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      CALL cp_cfm_set_all(rtbse_env%kernel_ao, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ! 3. MO and AO-MO workspaces, C_active and the masked-copy scratch
       ! mo_active x mo_active real workspace pair for MO-side intermediates
       NULLIFY (rtbse_env%real_workspace_mo)
@@ -749,7 +749,7 @@ CONTAINS
       ! Masked-copy staging scratch for the builder (all propagation paths).
       ! Also used as conjugate-transpose scratch in the TDA consumer.
       CALL cp_cfm_create(rtbse_env%rho_delta_mo, rtbse_env%fm_struct_mo_active)
-      CALL cp_cfm_set_all(rtbse_env%rho_delta_mo, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      CALL cp_cfm_set_all(rtbse_env%rho_delta_mo, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
       ! 4. Liouvillian diagnostic: the OV-pair struct, the probes and the eigenvalues
       ! Liouvillian-eigenvalue diagnostic state, for any n_spin; its N_OV_joint x N_OV_joint
       ! matrices are created by diagnose_liouvillian_eigenvalues itself.
@@ -768,8 +768,8 @@ CONTAINS
          DO i = 1, rtbse_env%n_spin
             CALL cp_cfm_create(rtbse_env%drho_probe(i), rtbse_env%fm_struct_mo_active)
             CALL cp_cfm_create(rtbse_env%L_drho(i), rtbse_env%fm_struct_mo_active)
-            CALL cp_cfm_set_all(rtbse_env%drho_probe(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
-            CALL cp_cfm_set_all(rtbse_env%L_drho(i), CMPLX(0.0_dp, 0.0_dp, kind=dp))
+            CALL cp_cfm_set_all(rtbse_env%drho_probe(i), CMPLX(0.0_dp, 0.0_dp, KIND=dp))
+            CALL cp_cfm_set_all(rtbse_env%L_drho(i), CMPLX(0.0_dp, 0.0_dp, KIND=dp))
          END DO
          NULLIFY (rtbse_env%eigenvalues_liouvillian)
          ALLOCATE (rtbse_env%eigenvalues_liouvillian(n_ov_joint))
@@ -789,7 +789,7 @@ CONTAINS
    SUBROUTINE create_kernel_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_kernel_workspaces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_kernel_workspaces'
 
       INTEGER                                            :: handle
 
@@ -798,8 +798,8 @@ CONTAINS
       ! Shared AO Hartree buffers of every shell and mode, apart from sigma_SEX_ao
       CALL cp_cfm_create(rtbse_env%rho_total_ao_scratch, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
       CALL cp_cfm_create(rtbse_env%hartree_total_ao, rtbse_env%bs_env%fm_s_Gamma%matrix_struct)
-      CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, kind=dp))
-      CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, kind=dp))
+      CALL cp_cfm_set_all(rtbse_env%rho_total_ao_scratch, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
+      CALL cp_cfm_set_all(rtbse_env%hartree_total_ao, CMPLX(0.0_dp, 0.0_dp, KIND=dp))
 
       CALL timestop(handle)
    END SUBROUTINE create_kernel_workspaces
@@ -832,7 +832,7 @@ CONTAINS
    SUBROUTINE release_rtbse_env(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'release_rtbse_env'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'release_rtbse_env'
 
       INTEGER                                            :: handle
 
@@ -912,7 +912,7 @@ CONTAINS
    SUBROUTINE release_ao_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'release_ao_workspaces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'release_ao_workspaces'
 
       INTEGER                                            :: handle
 
@@ -935,7 +935,7 @@ CONTAINS
    SUBROUTINE release_mo_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'release_mo_workspaces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'release_mo_workspaces'
 
       INTEGER                                            :: handle
 
@@ -970,7 +970,7 @@ CONTAINS
    SUBROUTINE release_kernel_workspaces(rtbse_env)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'release_kernel_workspaces'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'release_kernel_workspaces'
 
       INTEGER                                            :: handle
 
@@ -1073,7 +1073,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: n_act_occ, n_act_virt, n_ov, off
       INTEGER, INTENT(OUT)                               :: n_ov_joint
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_ov_layout'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_ov_layout'
 
       INTEGER                                            :: handle, ispin
 
@@ -1196,7 +1196,7 @@ CONTAINS
    SUBROUTINE create_hartree_ri_3c(rho_dbcsr, int_3c, n_ao, n_RI, basis_set_AO, basis_set_RI, &
                                    i_RI_start_from_atom, ri_metric, qs_env, unit_nr)
       TYPE(dbcsr_type)                                   :: rho_dbcsr
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: int_3c
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: int_3c
       INTEGER                                            :: n_ao, n_RI
       TYPE(gto_basis_set_p_type), DIMENSION(:)           :: basis_set_AO, basis_set_RI
       INTEGER, DIMENSION(:)                              :: i_RI_start_from_atom
@@ -1204,19 +1204,19 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER                                            :: unit_nr
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_hartree_ri_3c'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_hartree_ri_3c'
 
       INTEGER :: col_local_offset, end_col_index, end_row_index, handle, i_blk_local, j_blk_local, &
-                 nblkcols_local, nblkrows_local, ncols_local, nrows_local, row_local_offset, &
-                 start_col_index, start_row_index
+         nblkcols_local, nblkrows_local, ncols_local, nrows_local, row_local_offset, &
+         start_col_index, start_row_index
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, local_blk_cols, &
                                                             local_blk_rows, row_blk_size
-      REAL(kind=dp)                                      :: size_mb
+      REAL(KIND=dp)                                      :: size_mb
 
       CALL timeset(routineN, handle)
       ! TODO : Implement option/decision to not precompute all the 3c integrals
-      size_mb = REAL(n_ao, kind=dp)*REAL(n_ao, kind=dp)*REAL(n_RI, kind=dp)* &
-                REAL(STORAGE_SIZE(size_mb), kind=dp)/8.0_dp/1024.0_dp/1024.0_dp
+      size_mb = REAL(n_ao, KIND=dp)*REAL(n_ao, KIND=dp)*REAL(n_RI, KIND=dp)* &
+                REAL(STORAGE_SIZE(size_mb), KIND=dp)/8.0_dp/1024.0_dp/1024.0_dp
       IF (unit_nr > 0) WRITE (unit_nr, '(A44,E32.2E3,A4)') &
          " RTBSE| Approximate size of the 3c integrals", size_mb, " MiB"
 
@@ -1324,7 +1324,7 @@ CONTAINS
       TYPE(dbt_type)                                     :: int_3c_dbt, work_dbt_3c_1, &
                                                             work_dbt_3c_2, work_dbt_2c
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_sigma_workspace_qs_only'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_sigma_workspace_qs_only'
 
       INTEGER                                            :: handle
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -1387,16 +1387,16 @@ CONTAINS
    SUBROUTINE multiply_fm_cfm(trans_r, trans_c, na, nb, nc, &
                               alpha, matrix_r, matrix_c, beta, res)
       ! Transposition
-      CHARACTER(len=1)                                   :: trans_r, trans_c
+      CHARACTER(LEN=1)                                   :: trans_r, trans_c
       INTEGER                                            :: na, nb, nc
-      REAL(kind=dp)                                      :: alpha
+      REAL(KIND=dp)                                      :: alpha
       TYPE(cp_fm_type)                                   :: matrix_r
       TYPE(cp_cfm_type)                                  :: matrix_c
-      REAL(kind=dp)                                      :: beta
+      REAL(KIND=dp)                                      :: beta
       TYPE(cp_cfm_type)                                  :: res
 
-      CHARACTER(len=1)                                   :: trans_cr
-      REAL(kind=dp)                                      :: i_unit
+      CHARACTER(LEN=1)                                   :: trans_cr
+      REAL(KIND=dp)                                      :: i_unit
       TYPE(cp_fm_type)                                   :: res_im, res_re, work_im, work_re
 
 ! accept real numbers
@@ -1449,16 +1449,16 @@ CONTAINS
    SUBROUTINE multiply_cfm_fm(trans_c, trans_r, na, nb, nc, &
                               alpha, matrix_c, matrix_r, beta, res)
       ! Transposition
-      CHARACTER(len=1)                                   :: trans_c, trans_r
+      CHARACTER(LEN=1)                                   :: trans_c, trans_r
       INTEGER                                            :: na, nb, nc
-      REAL(kind=dp)                                      :: alpha
+      REAL(KIND=dp)                                      :: alpha
       TYPE(cp_cfm_type)                                  :: matrix_c
       TYPE(cp_fm_type)                                   :: matrix_r
-      REAL(kind=dp)                                      :: beta
+      REAL(KIND=dp)                                      :: beta
       TYPE(cp_cfm_type)                                  :: res
 
-      CHARACTER(len=1)                                   :: trans_cr
-      REAL(kind=dp)                                      :: i_unit
+      CHARACTER(LEN=1)                                   :: trans_cr
+      REAL(KIND=dp)                                      :: i_unit
       TYPE(cp_fm_type)                                   :: res_im, res_re, work_im, work_re
 
 ! accept real numbers

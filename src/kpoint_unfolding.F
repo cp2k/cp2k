@@ -62,7 +62,7 @@ MODULE kpoint_unfolding
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_unfolding'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_unfolding'
    INTEGER, PARAMETER, PRIVATE :: msg_length = 256
    ! tolerance for identifying k-points that differ by a reciprocal lattice vector
    REAL(KIND=dp), PARAMETER :: kdifftol = 1.0E-6_dp

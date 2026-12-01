@@ -43,7 +43,7 @@ MODULE qs_kubo_bloch
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kubo_bloch'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kubo_bloch'
    PUBLIC :: setup_bloch_transport
 CONTAINS
 ! **************************************************************************************************
@@ -83,12 +83,13 @@ CONTAINS
       INTEGER                                            :: axis, channel, failed, idir, ik, n, nao, &
                                                             ni, nk, nspin, spin, status, ir, nr, iw, &
                                                             trial, ntry, operation_try, alternatives
-      INTEGER, ALLOCATABLE                              :: representative(:), operation(:)
+      INTEGER, ALLOCATABLE                               :: representative(:), operation(:)
       INTEGER(int_8)                                     :: bytes
       LOGICAL                                            :: do_kpoints, antiunitary
       REAL(dp)                                           :: k(3), rotation(3, 3), residuals(2), errors(3), &
                                                             candidate_errors(3), best_errors(3)
-      REAL(dp), ALLOCATABLE                              :: mesh(:, :), representative_k(:, :), source_energies(:)
+      REAL(dp), ALLOCATABLE                              :: mesh(:, :), representative_k(:, :), &
+                                                            source_energies(:)
       REAL(dp), ALLOCATABLE                              :: ds(:, :, :, :), hs(:, :, :, :), &
                                                             ss(:, :, :, :), vs(:, :, :, :)
       TYPE(cell_type), POINTER                           :: cell
@@ -267,7 +268,7 @@ CONTAINS
 !> \brief Fourier-transform the frozen image operators at the current (k,spin).
 ! **************************************************************************************************
       SUBROUTINE operators_at_k()
-      INTEGER                                            :: component, direction
+         INTEGER                                            :: component, direction
 
          CALL rs_to_kp(hs(spin, :, :, :), a, images%index_to_cell, k)
          CALL spin_diagonal(a, h)

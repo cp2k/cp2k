@@ -41,7 +41,7 @@ MODULE cp_fm_diag_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_diag_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_fm_diag_utils'
 
    ! Information on redistribution
    TYPE, PUBLIC :: cp_fm_redistribute_info
@@ -91,8 +91,8 @@ CONTAINS
 !> \param io_unit I/O unit to use for writing
 ! **************************************************************************************************
    SUBROUTINE cp_fm_redistribute_info_write(self, io_unit)
-      CLASS(cp_fm_redistribute_info), INTENT(IN) :: self
-      INTEGER, INTENT(IN) :: io_unit
+      CLASS(cp_fm_redistribute_info), INTENT(IN)         :: self
+      INTEGER, INTENT(IN)                                :: io_unit
 
       WRITE (UNIT=io_unit, FMT="(A)") ""
       WRITE (UNIT=io_unit, FMT="(T2,A,T71,I10)") &
@@ -284,24 +284,24 @@ CONTAINS
    SUBROUTINE cp_fm_redistribute_start(matrix, eigenvectors, matrix_new, eigenvectors_new, &
                                        caller_is_elpa, redist_info)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix, eigenvectors
-      TYPE(cp_fm_type), INTENT(OUT)            :: matrix_new, eigenvectors_new
-      LOGICAL, OPTIONAL, INTENT(IN)            :: caller_is_elpa
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
+      TYPE(cp_fm_type), INTENT(OUT)                      :: matrix_new, eigenvectors_new
+      LOGICAL, OPTIONAL, INTENT(IN)                      :: caller_is_elpa
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_redistribute_start'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_redistribute_start'
 
-      INTEGER                                  :: handle
-      LOGICAL                                  :: is_elpa
+      INTEGER                                            :: handle
+      LOGICAL                                            :: is_elpa
       TYPE(cp_fm_redistribute_info), OPTIONAL, INTENT(OUT) :: redist_info
 
 #if defined(__parallel)
-      REAL(KIND=dp)                            :: fake_local_data(1, 1)
+      REAL(KIND=dp)                                      :: fake_local_data(1, 1)
       INTEGER                                  :: fake_descriptor(9), mepos_old, &
                                                   io_unit, ngroups, ncol_block, blksize, nrow_block
-      TYPE(cp_fm_struct_type), POINTER         :: fm_struct_new
-      TYPE(mp_para_env_type), POINTER          :: para_env
-      TYPE(cp_logger_type), POINTER            :: logger
-      TYPE(cp_fm_redistribute_info)          :: rdinfo
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_new
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(cp_fm_redistribute_info)                      :: rdinfo
 #endif
 
       CALL timeset(routineN, handle)
@@ -464,17 +464,17 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_fm_redistribute_end(matrix, eigenvectors, eig, matrix_new, eigenvectors_new)
 
-      TYPE(cp_fm_type), INTENT(IN)             :: matrix, eigenvectors
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT) :: eig
-      TYPE(cp_fm_type), INTENT(INOUT)          :: matrix_new, eigenvectors_new
+      TYPE(cp_fm_type), INTENT(IN)                       :: matrix, eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: eig
+      TYPE(cp_fm_type), INTENT(INOUT)                    :: matrix_new, eigenvectors_new
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_fm_redistribute_end'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_redistribute_end'
 
-      INTEGER                                  :: handle
+      INTEGER                                            :: handle
 #if defined(__parallel)
-      REAL(KIND=dp)                            :: fake_local_data(1, 1)
-      INTEGER                                  :: fake_descriptor(9), mepos_old, n
-      TYPE(mp_para_env_type), POINTER          :: para_env
+      REAL(KIND=dp)                                      :: fake_local_data(1, 1)
+      INTEGER                                            :: fake_descriptor(9), mepos_old, n
+      TYPE(mp_para_env_type), POINTER                    :: para_env
 #endif
 
       CALL timeset(routineN, handle)
@@ -541,24 +541,24 @@ CONTAINS
    SUBROUTINE cp_cfm_redistribute_start(matrix, eigenvectors, matrix_new, eigenvectors_new, &
                                         caller_is_elpa, redist_info)
 
-      TYPE(cp_cfm_type), INTENT(IN)             :: matrix, eigenvectors
-      TYPE(cp_cfm_type), INTENT(OUT)            :: matrix_new, eigenvectors_new
-      LOGICAL, OPTIONAL, INTENT(IN)             :: caller_is_elpa
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, eigenvectors
+      TYPE(cp_cfm_type), INTENT(OUT)                     :: matrix_new, eigenvectors_new
+      LOGICAL, OPTIONAL, INTENT(IN)                      :: caller_is_elpa
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_redistribute_start'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_redistribute_start'
 
-      INTEGER                                  :: handle
-      LOGICAL                                  :: is_elpa
+      INTEGER                                            :: handle
+      LOGICAL                                            :: is_elpa
       TYPE(cp_fm_redistribute_info), OPTIONAL, INTENT(OUT) :: redist_info
 
 #if defined(__parallel)
-      COMPLEX(KIND=dp)                         :: fake_local_data(1, 1)
+      COMPLEX(KIND=dp)                                   :: fake_local_data(1, 1)
       INTEGER                                  :: fake_descriptor(9), mepos_old, &
                                                   io_unit, ngroups, ncol_block, blksize, nrow_block
-      TYPE(cp_fm_struct_type), POINTER         :: fm_struct_new
-      TYPE(mp_para_env_type), POINTER          :: para_env
-      TYPE(cp_logger_type), POINTER            :: logger
-      TYPE(cp_fm_redistribute_info)            :: rdinfo
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_new
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(cp_fm_redistribute_info)                      :: rdinfo
 #endif
 
       CALL timeset(routineN, handle)
@@ -720,17 +720,17 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_redistribute_end(matrix, eigenvectors, eig, matrix_new, eigenvectors_new)
 
-      TYPE(cp_cfm_type), INTENT(IN)             :: matrix, eigenvectors
-      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT) :: eig
-      TYPE(cp_cfm_type), INTENT(INOUT)          :: matrix_new, eigenvectors_new
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, eigenvectors
+      REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: eig
+      TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix_new, eigenvectors_new
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_redistribute_end'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_redistribute_end'
 
-      INTEGER                                  :: handle
+      INTEGER                                            :: handle
 #if defined(__parallel)
-      COMPLEX(KIND=dp)                         :: fake_local_data(1, 1)
-      INTEGER                                  :: fake_descriptor(9), mepos_old, n
-      TYPE(mp_para_env_type), POINTER          :: para_env
+      COMPLEX(KIND=dp)                                   :: fake_local_data(1, 1)
+      INTEGER                                            :: fake_descriptor(9), mepos_old, n
+      TYPE(mp_para_env_type), POINTER                    :: para_env
 #endif
 
       CALL timeset(routineN, handle)

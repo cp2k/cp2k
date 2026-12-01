@@ -52,7 +52,7 @@ MODULE cp_dbcsr_operations
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_operations'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_dbcsr_operations'
    LOGICAL, PARAMETER :: debug_mod = .FALSE.
 
    INTEGER, SAVE, PUBLIC :: max_elements_per_block = 32
@@ -349,7 +349,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'copy_dbcsr_to_fm'
 
-      CHARACTER(len=default_string_length)               :: name
+      CHARACTER(LEN=default_string_length)               :: name
       INTEGER                                            :: group_handle, handle, ncol_block, &
                                                             nfullcols_total, nfullrows_total, &
                                                             nrow_block
@@ -847,7 +847,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix_a
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: vec_b
       REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: vec_c
-      INTEGER, INTENT(in), OPTIONAL                      :: ncol
+      INTEGER, INTENT(IN), OPTIONAL                      :: ncol
       REAL(dp), INTENT(IN), OPTIONAL                     :: alpha
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_multiply_local'
@@ -952,9 +952,9 @@ CONTAINS
                                                             col_blk_size_right_out, col_dist, &
                                                             row_blk_size, row_dist
       INTEGER, DIMENSION(:), POINTER                     :: col_indices
-      TYPE(dbcsr_type)                                   :: in, out
-      TYPE(dbcsr_distribution_type)                      :: dist, dist_right_in, product_dist
       REAL(dp)                                           :: my_alpha, my_beta
+      TYPE(dbcsr_distribution_type)                      :: dist, dist_right_in, product_dist
+      TYPE(dbcsr_type)                                   :: in, out
 
       CALL timeset(routineN, timing_handle)
 
@@ -1377,7 +1377,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(OUT), POINTER        :: block_distribution, block_size
       INTEGER, INTENT(IN)                                :: nelements, nbins
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_bl_distribution', &
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_bl_distribution', &
          routineP = moduleN//':'//routineN
 
       INTEGER                                            :: bin, blk_layer, element_stack, els, &
@@ -1605,7 +1605,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       INTEGER, DIMENSION(:), INTENT(OUT), POINTER        :: row_blk_sizes, col_blk_sizes
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'dbcsr_create_dist_block_cyclic'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_create_dist_block_cyclic'
 
       INTEGER                                            :: nblkcols, nblkrows, npcols, nprows, &
                                                             pdim, sz

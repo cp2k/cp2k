@@ -34,7 +34,7 @@ MODULE cg_test
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cg_test'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cg_test'
    PUBLIC :: gaunt_coefficient_test
 
 CONTAINS

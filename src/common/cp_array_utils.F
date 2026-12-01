@@ -27,7 +27,7 @@ MODULE cp_array_utils
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PRIVATE, PARAMETER :: moduleN = 'cp_array_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_array_utils'
 
    #:for nametype in nametype1
       PUBLIC :: cp_1d_${nametype}$_p_type, &
@@ -63,9 +63,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_1d_${nametype1}$_p_type
-         ${type1}$, dimension(:), pointer :: array => NULL()
-      end type cp_1d_${nametype1}$_p_type
+      TYPE cp_1d_${nametype1}$_p_type
+         ${type1}$, DIMENSION(:), POINTER :: array => NULL()
+      END TYPE cp_1d_${nametype1}$_p_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a 2d array
@@ -73,9 +73,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_2d_${nametype1}$_p_type
-         ${type1}$, dimension(:, :), pointer :: array => NULL()
-      end type cp_2d_${nametype1}$_p_type
+      TYPE cp_2d_${nametype1}$_p_type
+         ${type1}$, DIMENSION(:, :), POINTER :: array => NULL()
+      END TYPE cp_2d_${nametype1}$_p_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a 3d array
@@ -83,9 +83,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_3d_${nametype1}$_p_type
-         ${type1}$, dimension(:, :, :), pointer :: array => NULL()
-      end type cp_3d_${nametype1}$_p_type
+      TYPE cp_3d_${nametype1}$_p_type
+         ${type1}$, DIMENSION(:, :, :), POINTER :: array => NULL()
+      END TYPE cp_3d_${nametype1}$_p_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a contiguous 1d array
@@ -93,9 +93,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_1d_${nametype1}$_cp_type
-         ${type1}$, dimension(:), contiguous, pointer :: array => NULL()
-      end type cp_1d_${nametype1}$_cp_type
+      TYPE cp_1d_${nametype1}$_cp_type
+         ${type1}$, DIMENSION(:), contiguous, POINTER :: array => NULL()
+      END TYPE cp_1d_${nametype1}$_cp_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a contiguous 2d array
@@ -103,9 +103,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_2d_${nametype1}$_cp_type
-         ${type1}$, dimension(:, :), contiguous, pointer :: array => NULL()
-      end type cp_2d_${nametype1}$_cp_type
+      TYPE cp_2d_${nametype1}$_cp_type
+         ${type1}$, DIMENSION(:, :), contiguous, POINTER :: array => NULL()
+      END TYPE cp_2d_${nametype1}$_cp_type
 
 ! **************************************************************************************************
 !> \brief represent a pointer to a contiguous 3d array
@@ -113,9 +113,9 @@ MODULE cp_array_utils
 !>      02.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-      type cp_3d_${nametype1}$_cp_type
-         ${type1}$, dimension(:, :, :), contiguous, pointer :: array => NULL()
-      end type cp_3d_${nametype1}$_cp_type
+      TYPE cp_3d_${nametype1}$_cp_type
+         ${type1}$, DIMENSION(:, :, :), contiguous, POINTER :: array => NULL()
+      END TYPE cp_3d_${nametype1}$_cp_type
 
    #:endfor
 
@@ -134,12 +134,13 @@ CONTAINS
 !>      maybe I will move to a comma separated paretized list
 ! **************************************************************************************************
       SUBROUTINE cp_1d_${nametype1}$_write(array, unit_nr, el_format)
-         ${type1}$, INTENT(in) :: array(:)
-         INTEGER, INTENT(in) :: unit_nr
-         CHARACTER(len=*), INTENT(in), OPTIONAL :: el_format
+         ${type1}$, INTENT(IN)                              :: array(:)
+         INTEGER, INTENT(IN)                                :: unit_nr
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: el_format
 
-         INTEGER :: iostat, i
-         CHARACTER(len=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
+         CHARACTER(LEN=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
+
+         INTEGER                                            :: i, iostat
 
          WRITE (unit=unit_nr, fmt="('( ')", advance="no", iostat=iostat)
          CPASSERT(iostat == 0)
@@ -169,7 +170,7 @@ CONTAINS
             END IF
          END IF
          WRITE (unit=unit_nr, fmt="(' )')")
-         call m_flush(unit_nr)
+         CALL m_flush(unit_nr)
 
       END SUBROUTINE cp_1d_${nametype1}$_write
 
@@ -185,14 +186,15 @@ CONTAINS
 !>      maybe I will move to a comma separated parentized list
 ! **************************************************************************************************
       SUBROUTINE cp_2d_${nametype1}$_write(array, unit_nr, el_format)
-         ${type1}$, INTENT(in) :: array(:, :)
-         INTEGER, INTENT(in) :: unit_nr
-         CHARACTER(len=*), INTENT(in), OPTIONAL :: el_format
+         ${type1}$, INTENT(IN)                              :: array(:, :)
+         INTEGER, INTENT(IN)                                :: unit_nr
+         CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: el_format
 
-         INTEGER :: iostat, i
-         CHARACTER(len=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
-         CHARACTER(len=200) :: fmtstr
-         CHARACTER(len=25) :: nRiga
+         CHARACTER(LEN=*), PARAMETER :: defaultFormat = ${defaultFormatType1}$
+
+         CHARACTER(LEN=200)                                 :: fmtstr
+         CHARACTER(LEN=25)                                  :: nRiga
+         INTEGER                                            :: i, iostat
 
          nRiga = cp_to_string(SIZE(array, 2))
          DO i = 1, SIZE(array, 1)
@@ -205,7 +207,7 @@ CONTAINS
             END IF
             CPASSERT(iostat == 0)
          END DO
-         call m_flush(unit_nr)
+         CALL m_flush(unit_nr)
       END SUBROUTINE cp_2d_${nametype1}$_write
 
 ! **************************************************************************************************
@@ -226,8 +228,8 @@ CONTAINS
 !>      memory_utilities. It is quite low level
 ! **************************************************************************************************
       SUBROUTINE cp_1d_${nametype1}$_guarantee_size(array, n)
-         ${type1}$, POINTER :: array(:)
-         INTEGER, INTENT(in) :: n
+         ${type1}$, POINTER                                 :: array(:)
+         INTEGER, INTENT(IN)                                :: n
 
          CPASSERT(n >= 0)
          IF (ASSOCIATED(array)) THEN
@@ -259,8 +261,8 @@ CONTAINS
 !>      memory_utilities. It is quite low level
 ! **************************************************************************************************
       SUBROUTINE cp_2d_${nametype1}$_guarantee_size(array, n_rows, n_cols)
-         ${type1}$, POINTER :: array(:, :)
-         INTEGER, INTENT(in) :: n_rows, n_cols
+         ${type1}$, POINTER                                 :: array(:, :)
+         INTEGER, INTENT(IN)                                :: n_rows, n_cols
 
          CPASSERT(n_cols >= 0)
          CPASSERT(n_rows >= 0)
@@ -291,18 +293,18 @@ CONTAINS
 !> \note
 !>      the array should be ordered in growing order
 ! **************************************************************************************************
-      FUNCTION cp_1d_${nametype1}$_bsearch(array, el, l_index, u_index) result(res)
-         ${type1}$, intent(in) :: array(:)
-         ${type1}$, intent(in) :: el
-         INTEGER, INTENT(in), OPTIONAL :: l_index, u_index
-         integer :: res
+      FUNCTION cp_1d_${nametype1}$_bsearch(array, el, l_index, u_index) RESULT(res)
+         ${type1}$, INTENT(IN)                              :: array(:)
+         ${type1}$, INTENT(IN)                              :: el
+         INTEGER, INTENT(IN), OPTIONAL                      :: l_index, u_index
+         INTEGER                                            :: res
 
-         INTEGER :: lindex, uindex, aindex
+         INTEGER                                            :: aindex, lindex, uindex
 
          lindex = 1
-         uindex = size(array)
-         if (present(l_index)) lindex = l_index
-         if (present(u_index)) uindex = u_index
+         uindex = SIZE(array)
+         IF (PRESENT(l_index)) lindex = l_index
+         IF (PRESENT(u_index)) uindex = u_index
          DO WHILE (lindex <= uindex)
             aindex = (lindex + uindex)/2
             IF (@{lessQ(array(aindex),el)}@) THEN

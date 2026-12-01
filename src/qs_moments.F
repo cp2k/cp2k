@@ -12,143 +12,134 @@
 !> \author JGH (20.07.2006)
 ! **************************************************************************************************
 MODULE qs_moments
-   USE ai_angmom, ONLY: angmom
-   USE ai_moments, ONLY: contract_expikr, &
-                         diff_momop, &
-                         expikr, &
-                         moment
-   USE atomic_kind_types, ONLY: atomic_kind_type, &
-                                get_atomic_kind
-   USE basis_set_types, ONLY: gto_basis_set_p_type, &
-                              gto_basis_set_type
-   USE bibliography, ONLY: Mattiat2019, &
-                           cite_reference
-   USE block_p_types, ONLY: block_p_type
-   USE cell_types, ONLY: cell_type, &
-                         pbc, &
-                         pbc_stable, &
-                         get_cell
-   USE commutator_rpnl, ONLY: build_com_mom_nl
-   USE cp_blacs_env, ONLY: cp_blacs_env_type
-   USE cp_cfm_basic_linalg, ONLY: cp_cfm_det
-   USE cp_cfm_types, ONLY: cp_cfm_copy_general, &
-                           cp_cfm_create, &
-                           cp_cfm_get_element, &
-                           cp_cfm_get_info, &
-                           cp_cfm_release, &
-                           cp_cfm_to_fm, &
-                           cp_fm_to_cfm, &
-                           cp_cfm_type
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_dbcsr_api, ONLY: &
-      dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_type, &
-      dbcsr_get_block_p, dbcsr_get_info, dbcsr_get_matrix_type, dbcsr_init_p, dbcsr_multiply, dbcsr_p_type, &
-      dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, dbcsr_type_symmetric
-   USE cp_dbcsr_contrib, ONLY: dbcsr_dot, &
-                               dbcsr_trace
-   USE cp_dbcsr_cp2k_link, ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cp_dbcsr_operations, ONLY: copy_dbcsr_to_fm, &
-                                  cp_dbcsr_sm_fm_multiply, &
-                                  dbcsr_allocate_matrix_set, &
-                                  dbcsr_deallocate_matrix_set
-   USE cp_files, ONLY: close_file, &
-                       open_file
-   USE cp_fm_struct, ONLY: cp_fm_struct_create, &
-                           cp_fm_struct_double, &
-                           cp_fm_struct_release, &
-                           cp_fm_struct_type
-   USE cp_fm_types, ONLY: cp_fm_copy_general, &
-                          cp_fm_create, &
-                          cp_fm_get_info, &
-                          cp_fm_release, &
-                          cp_fm_set_all, &
-                          cp_fm_type
-   USE cp_result_methods, ONLY: cp_results_erase, &
-                                put_results
-   USE cp_result_types, ONLY: cp_result_type
-   USE cp_units, ONLY: cp_ukind_dipole, &
-                       cp_unit_create, &
-                       cp_unit_from_cp2k, &
-                       cp_unit_from_cp2k1, &
-                       cp_unit_release, &
-                       cp_unit_type, &
-                       cp_units_au, &
-                       cp_units_c_m, &
-                       cp_units_debye, &
-                       cp_units_e_angstrom
-   USE distribution_1d_types, ONLY: distribution_1d_type
-   USE input_constants, ONLY: use_mom_ref_coac
-   USE kinds, ONLY: default_string_length, &
-                    dp, &
-                    max_line_length
-   USE kpoint_k_r_trafo_simple, ONLY: replicate_rs_matrices, &
-                                      rs_to_kp
-   USE kpoint_methods, ONLY: kpoint_init_cell_index, &
-                             kpoint_initialize
-   USE kpoint_types, ONLY: get_kpoint_info, &
-                           kpoint_env_p_type, &
-                           kpoint_env_type, &
-                           kpoint_type, &
-                           kpoint_create, &
-                           kpoint_release, &
-                           read_kpoint_section
-   USE mathconstants, ONLY: pi, &
-                            twopi, &
-                            gaussi, &
-                            z_one, &
-                            z_zero
-   USE message_passing, ONLY: mp_para_env_type
-   USE parallel_gemm_api, ONLY: parallel_gemm
-   USE moments_utils, ONLY: get_reference_point
-   USE orbital_pointers, ONLY: current_maxl, &
-                               indco, &
-                               ncoset
-   USE particle_methods, ONLY: get_particle_set
-   USE particle_types, ONLY: particle_type
-   USE physcon, ONLY: angstrom
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_kind_types, ONLY: get_qs_kind, &
-                            get_qs_kind_set, &
-                            qs_kind_type
-   USE kpoint_transform, ONLY: rskp_prepared_transform_type, &
-                               rskp_transform_evaluate, &
-                               rskp_transform_prepare, &
-                               rskp_transform_release
-   USE qs_ks_types, ONLY: get_ks_env, &
-                          qs_ks_env_type
-   USE qs_mo_types, ONLY: get_mo_set, &
-                          mo_set_type
-   USE qs_neighbor_list_types, ONLY: get_iterator_info, &
-                                     neighbor_list_iterate, &
-                                     neighbor_list_iterator_create, &
-                                     neighbor_list_iterator_p_type, &
-                                     neighbor_list_iterator_release, &
-                                     neighbor_list_set_p_type
-   USE qs_operators_ao, ONLY: build_exp_ikr_matrix, &
-                              build_lin_mom_matrix
-   USE qs_overlap, ONLY: build_overlap_matrix
-   USE qs_rho_types, ONLY: qs_rho_get, &
-                           qs_rho_type
-   USE rt_propagation_types, ONLY: get_rtp, &
-                                   rt_prop_type
-   USE soc_pseudopotential_methods, ONLY: V_SOC_xyz_from_pseudopotential
-   USE cp_parser_methods, ONLY: read_float_object
-   USE input_section_types, ONLY: section_vals_get, &
-                                  section_vals_get_subs_vals, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE mathlib, ONLY: geeig_right, &
-                      gemm_square
-   USE string_utilities, ONLY: uppercase
-
+   USE ai_angmom,                       ONLY: angmom
+   USE ai_moments,                      ONLY: contract_expikr,&
+                                              diff_momop,&
+                                              expikr,&
+                                              moment
+   USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE bibliography,                    ONLY: Mattiat2019,&
+                                              cite_reference
+   USE block_p_types,                   ONLY: block_p_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              get_cell,&
+                                              pbc,&
+                                              pbc_stable
+   USE commutator_rpnl,                 ONLY: build_com_mom_nl
+   USE cp_blacs_env,                    ONLY: cp_blacs_env_type
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_det
+   USE cp_cfm_types,                    ONLY: cp_cfm_copy_general,&
+                                              cp_cfm_create,&
+                                              cp_cfm_get_element,&
+                                              cp_cfm_get_info,&
+                                              cp_cfm_release,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_type, &
+        dbcsr_get_block_p, dbcsr_get_info, dbcsr_get_matrix_type, dbcsr_init_p, dbcsr_multiply, &
+        dbcsr_p_type, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, &
+        dbcsr_type_symmetric
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
+                                              dbcsr_trace
+   USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
+   USE cp_dbcsr_operations,             ONLY: cp_dbcsr_sm_fm_multiply,&
+                                              dbcsr_allocate_matrix_set,&
+                                              dbcsr_deallocate_matrix_set
+   USE cp_files,                        ONLY: close_file,&
+                                              open_file
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_double,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_copy_general,&
+                                              cp_fm_create,&
+                                              cp_fm_get_info,&
+                                              cp_fm_release,&
+                                              cp_fm_set_all,&
+                                              cp_fm_type
+   USE cp_parser_methods,               ONLY: read_float_object
+   USE cp_result_methods,               ONLY: cp_results_erase,&
+                                              put_results
+   USE cp_result_types,                 ONLY: cp_result_type
+   USE cp_units,                        ONLY: &
+        cp_ukind_dipole, cp_unit_create, cp_unit_from_cp2k, cp_unit_from_cp2k1, cp_unit_release, &
+        cp_unit_type, cp_units_au, cp_units_c_m, cp_units_debye, cp_units_e_angstrom
+   USE distribution_1d_types,           ONLY: distribution_1d_type
+   USE input_constants,                 ONLY: use_mom_ref_coac
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              max_line_length
+   USE kpoint_k_r_trafo_simple,         ONLY: replicate_rs_matrices,&
+                                              rs_to_kp
+   USE kpoint_methods,                  ONLY: kpoint_init_cell_index,&
+                                              kpoint_initialize
+   USE kpoint_transform,                ONLY: rskp_prepared_transform_type,&
+                                              rskp_transform_evaluate,&
+                                              rskp_transform_prepare,&
+                                              rskp_transform_release
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_create,&
+                                              kpoint_env_p_type,&
+                                              kpoint_env_type,&
+                                              kpoint_release,&
+                                              kpoint_type,&
+                                              read_kpoint_section
+   USE mathconstants,                   ONLY: gaussi,&
+                                              pi,&
+                                              twopi,&
+                                              z_one,&
+                                              z_zero
+   USE mathlib,                         ONLY: geeig_right,&
+                                              gemm_square
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE moments_utils,                   ONLY: get_reference_point
+   USE orbital_pointers,                ONLY: current_maxl,&
+                                              indco,&
+                                              ncoset
+   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE particle_methods,                ONLY: get_particle_set
+   USE particle_types,                  ONLY: particle_type
+   USE physcon,                         ONLY: angstrom
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              get_qs_kind_set,&
+                                              qs_kind_type
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type
+   USE qs_mo_types,                     ONLY: get_mo_set,&
+                                              mo_set_type
+   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
+                                              neighbor_list_iterate,&
+                                              neighbor_list_iterator_create,&
+                                              neighbor_list_iterator_p_type,&
+                                              neighbor_list_iterator_release,&
+                                              neighbor_list_set_p_type
+   USE qs_operators_ao,                 ONLY: build_exp_ikr_matrix,&
+                                              build_lin_mom_matrix
+   USE qs_overlap,                      ONLY: build_overlap_matrix
+   USE qs_rho_types,                    ONLY: qs_rho_get,&
+                                              qs_rho_type
+   USE rt_propagation_types,            ONLY: get_rtp,&
+                                              rt_prop_type
+   USE soc_pseudopotential_methods,     ONLY: V_SOC_xyz_from_pseudopotential
+   USE string_utilities,                ONLY: uppercase
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_moments'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_moments'
 
    ! Public subroutines
    PUBLIC :: build_berry_moment_matrix, build_local_moment_matrix, get_multipoles_ao
@@ -185,21 +176,20 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: ref_point
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: ref_points
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
-      LOGICAL, OPTIONAL                                   :: all_images, minimum_image, neighbor_image
-      INTEGER, OPTIONAL                                   :: first_component
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
+      LOGICAL, OPTIONAL                                  :: all_images, minimum_image, neighbor_image
+      INTEGER, OPTIONAL                                  :: first_component
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_moment_matrix'
 
-      INTEGER :: component_start, handle, i, iatom, icol, ikind, inode, irow, iset, jatom, jkind, jset, &
-                 last_jatom, maxco, maxsgf, ncoa, ncob, nkind, nm, nseta, nsetb, sgfa, sgfb
+      INTEGER :: component_start, handle, i, iatom, icol, ikind, inode, irow, iset, jatom, jkind, &
+         jset, last_jatom, maxco, maxsgf, ncoa, ncob, nkind, nm, nseta, nsetb, sgfa, sgfb
       LOGICAL                                            :: found, my_all_images, my_minimum_image, &
                                                             my_neighbor_image, new_atom_pair
       REAL(KIND=dp)                                      :: dab
-      REAL(KIND=dp), DIMENSION(3)                        :: half_cell
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: work
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: mab
-      REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rac, rb, rbc, rc
+      REAL(KIND=dp), DIMENSION(3)                        :: half_cell, ra, rab, rac, rb, rbc, rc
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: mint
       TYPE(cell_type), POINTER                           :: cell
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
@@ -509,25 +499,25 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: ref_point
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL, POINTER                               :: moments
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
-      LOGICAL, OPTIONAL                                   :: minimum_image, ordered
-      INTEGER, OPTIONAL                                   :: lambda
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
+      LOGICAL, OPTIONAL                                  :: minimum_image, ordered
+      INTEGER, OPTIONAL                                  :: lambda
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: deltaR
-      LOGICAL, OPTIONAL                                   :: neighbor_image
+      LOGICAL, OPTIONAL                                  :: neighbor_image
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_moments_der_matrix'
 
       INTEGER :: dimders, handle, i, iatom, icol, ider, ii, ikind, inode, ipgf, irow, iset, j, &
-                 jatom, jkind, jpgf, jset, last_jatom, lda_min, M_dim, maxco, maxsgf, na, nb, ncoa, ncob, nda, ndb, &
-                 nders, nkind, nm, nmom_build, nseta, nsetb, sgfa, sgfb
-      LOGICAL                                            :: accumulate_images, found, my_minimum_image, my_neighbor_image, &
+         jatom, jkind, jpgf, jset, last_jatom, lda_min, M_dim, maxco, maxsgf, na, nb, ncoa, ncob, &
+         nda, ndb, nders, nkind, nm, nmom_build, nseta, nsetb, sgfa, sgfb
+      LOGICAL                                            :: accumulate_images, found, &
+                                                            my_minimum_image, my_neighbor_image, &
                                                             my_ordered, new_atom_pair
       REAL(KIND=dp)                                      :: dab, derivative_sign
-      REAL(KIND=dp), DIMENSION(3)                        :: half_cell
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: work
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: mab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: difmab
-      REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rac, rb, rbc, rc
+      REAL(KIND=dp), DIMENSION(3)                        :: half_cell, ra, rab, rac, rb, rbc, rc
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: mab_tmp
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: mom_block
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:, :)   :: mom_block_der
@@ -915,12 +905,14 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: ref_point
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: ref_points
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_magmom_matrix'
 
-      INTEGER :: handle, i, iatom, icol, ikind, inode, irow, iset, jatom, jkind, jset, maxco, &
-                 maxsgf, ncoa, ncob, nkind, nm, nseta, nsetb, sgfa, sgfb
+      INTEGER                                            :: handle, i, iatom, icol, ikind, inode, &
+                                                            irow, iset, jatom, jkind, jset, maxco, &
+                                                            maxsgf, ncoa, ncob, nkind, nm, nseta, &
+                                                            nsetb, sgfa, sgfb
       LOGICAL                                            :: found
       REAL(KIND=dp)                                      :: dab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: work
@@ -1120,13 +1112,13 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: kvec
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          OPTIONAL, POINTER                               :: sab_orb_external
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_berry_moment_matrix'
 
       INTEGER                                            :: handle
-      TYPE(dbcsr_p_type), DIMENSION(2, 1)                :: op_sm_set
       REAL(KIND=dp), DIMENSION(3, 1)                     :: kvec_batch
+      TYPE(dbcsr_p_type), DIMENSION(2, 1)                :: op_sm_set
 
       CALL timeset(routineN, handle)
 
@@ -1156,20 +1148,21 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: cosmat, sinmat
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: kvec
-      CHARACTER(len=*), OPTIONAL                         :: basis_type
+      CHARACTER(LEN=*), OPTIONAL                         :: basis_type
       LOGICAL, INTENT(IN), OPTIONAL                      :: ordered
-      TYPE(kpoint_type), POINTER, OPTIONAL               :: ordered_kpoints
+      TYPE(kpoint_type), OPTIONAL, POINTER               :: ordered_kpoints
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_berry_kpoint_matrix'
 
       CHARACTER                                          :: matrix_symmetry
       COMPLEX(dp), ALLOCATABLE                           :: expab(:, :)
-      INTEGER :: handle, i, iatom, ic, icol, ikind, inode, irow, iset, jatom, jkind, jset, &
-                 ldsa, ldsb, ldwork, natom, ncoa, ncob, nimg, nkind, nseta, nsetb, sgfa, sgfb
+      INTEGER :: handle, i, iatom, ic, icol, ikind, inode, irow, iset, jatom, jkind, jset, ldsa, &
+         ldsb, ldwork, natom, ncoa, ncob, nimg, nkind, nseta, nsetb, sgfa, sgfb
+      INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: row_blk_sizes
       INTEGER, DIMENSION(3)                              :: icell
-      INTEGER, DIMENSION(:), CONTIGUOUS, POINTER                     :: row_blk_sizes
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: found, full_pairs, stable_images, use_cell_mapping
+      LOGICAL                                            :: found, full_pairs, stable_images, &
+                                                            use_cell_mapping
       REAL(dp), DIMENSION(:, :), POINTER                 :: cblock, sblock, work
       REAL(KIND=dp)                                      :: dab
       REAL(KIND=dp), DIMENSION(3)                        :: ra, rab, rb
@@ -1398,8 +1391,8 @@ CONTAINS
                                                             zij(3, 3), zijk(3, 3, 3), &
                                                             zijkl(3, 3, 3, 3), zphase(3), zz
       INTEGER                                            :: handle, i, ia, idim, ikind, ispin, ix, &
-                                                            iy, iz, j, k, l, nao, nm, nmo, nmo_max, &
-                                                            nmom, tmp_dim
+                                                            iy, iz, j, k, l, nao, nm, nmo, &
+                                                            nmo_max, nmom, tmp_dim
       LOGICAL                                            :: floating, fractional, ghost
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: all_occupied
       LOGICAL, ALLOCATABLE, DIMENSION(:, :)              :: mo_occupied
@@ -1976,7 +1969,8 @@ CONTAINS
       INTEGER                                            :: akind, handle, i, ia, iatom, idir, &
                                                             ikind, ispin, ix, iy, iz, l, nm, nmom, &
                                                             order
-      LOGICAL                                            :: my_com_nl, my_velreprs, use_periodic_images
+      LOGICAL                                            :: my_com_nl, my_velreprs, &
+                                                            use_periodic_images
       REAL(dp)                                           :: charge, dd, strace, trace
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: mmom, nlcom_rrv, nlcom_rrv_vrr, &
                                                             nlcom_rv, nlcom_rvr, nlcom_rxrv, &
@@ -2903,34 +2897,35 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_xkp_for_dipole_calc(qs_env, xkp, special_pnts)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(section_vals_type), POINTER                   :: kpnts, kpset
-      REAL(KIND=dp), DIMENSION(3, 3)                     :: cart_hmat, hmat
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp
+      CHARACTER(LEN=default_string_length), &
+         DIMENSION(:), POINTER                           :: special_pnts
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_xkp_for_dipole_calc'
 
       CHARACTER(LEN=default_string_length)               :: ustr
-      TYPE(kpoint_type), POINTER                         :: kpoint_work
-      TYPE(cell_type), POINTER                           :: cell
       CHARACTER(LEN=default_string_length), &
-         DIMENSION(:), POINTER                           :: strptr
-      CHARACTER(LEN=default_string_length), &
-         DIMENSION(:), POINTER                           :: special_pnts, spname
+         DIMENSION(:), POINTER                           :: spname, strptr
       CHARACTER(LEN=max_line_length)                     :: error_message
-      INTEGER                                            :: handle, i, ik, ikk, ip, &
-                                                            n_ptr, npline, nkp
+      INTEGER                                            :: handle, i, ik, ikk, ip, n_ptr, nkp, &
+                                                            npline
       LOGICAL                                            :: explicit_kpnts, explicit_kpset
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: kspecial, xkp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kspecial
       REAL(KIND=dp), DIMENSION(3)                        :: kpptr
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: cart_hmat, hmat
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(kpoint_type), POINTER                         :: kpoint_work
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
+      TYPE(section_vals_type), POINTER                   :: kpnts, kpset
 
       CALL timeset(routineN, handle)
       kpset => section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MOMENTS%KPOINT_SET")
       kpnts => section_vals_get_subs_vals(qs_env%input, "DFT%PRINT%MOMENTS%KPOINTS")
       CALL section_vals_get(kpset, explicit=explicit_kpset)
       CALL section_vals_get(kpnts, explicit=explicit_kpnts)
-      IF (explicit_kpset .AND. explicit_kpnts) then
+      IF (explicit_kpset .AND. explicit_kpnts) THEN
          CPABORT("Both KPOINT_SET and KPOINTS present in MOMENTS section")
-      end if
+      END IF
 
       IF (explicit_kpset) THEN
          CALL get_qs_env(qs_env, cell=cell)
@@ -3037,8 +3032,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_moment_matrix_rs_img'
 
-      INTEGER :: handle, i_dir, iatom, ic, ikind, iset, j, jatom, jkind, jset, &
-                 ldsa, ldsb, ldwork, ncoa, ncob, nimg, nkind, nseta, nsetb, nsize, sgfa, sgfb
+      INTEGER                                            :: handle, i_dir, iatom, ic, ikind, iset, &
+                                                            j, jatom, jkind, jset, ldsa, ldsb, &
+                                                            ldwork, ncoa, ncob, nimg, nkind, &
+                                                            nseta, nsetb, nsize, sgfa, sgfb
       INTEGER, DIMENSION(3)                              :: icell
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
@@ -3214,8 +3211,8 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
 
       INTEGER                                            :: i, ic, isgn, n
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: list
       INTEGER, DIMENSION(3)                              :: cell, itm
-      INTEGER, DIMENSION(:, :), ALLOCATABLE              :: list
       INTEGER, DIMENSION(:, :), POINTER                  :: itc_a, itc_b
 
       NULLIFY (itc_a, itc_b)
@@ -3273,38 +3270,40 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, energy, do_parallel)
       TYPE(qs_environment_type), POINTER                 :: qs_env
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :, :), OPTIONAL              :: dipole
+      REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: rcc
+      REAL(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :), OPTIONAL                 :: berry_c
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :, :), OPTIONAL              :: momentum
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
+         OPTIONAL                                        :: energy
       LOGICAL, OPTIONAL                                  :: do_parallel
-      LOGICAL                                            :: my_do_parallel, calc_dipole, calc_bc, &
-                                                            calc_momentum, calc_energy
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_moment_kpoints_deep'
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_moment_kpoints_deep'
+      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
+
       COMPLEX(KIND=dp)                                   :: phase, tmp_max
-      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: C_k, H_k, S_k, D_k, CDC, C_dH_C, &
-                                                            C_dS_C, dH_dk_i, dS_dk_i
-      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE  :: dip, mom
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :, :), &
-         ALLOCATABLE, OPTIONAL                           :: dipole, momentum
-      INTEGER                                            :: handle, i_dir, ikp, nkp, &
-                                                            n_img_scf, n_img_all, n_img_mom, nao, &
-                                                            num_pe, num_copy, mepos, n, m, mu, &
-                                                            ispin, nspin
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: C_dH_C, C_dS_C, C_k, CDC, D_k, dH_dk_i, &
+                                                            dS_dk_i, H_k, S_k
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: dip, mom
+      INTEGER                                            :: handle, i_dir, ikp, ispin, m, mepos, mu, &
+                                                            n, n_img_all, n_img_mom, n_img_scf, &
+                                                            nao, nkp, nspin, num_copy, num_pe
       INTEGER, DIMENSION(3)                              :: periodic
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell_all, index_to_cell_mom
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_all
-      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
-      REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: rcc
+      LOGICAL                                            :: calc_bc, calc_dipole, calc_energy, &
+                                                            calc_momentum, my_do_parallel
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvals
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bc
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: D_rs, H_rs, S_rs
       REAL(KIND=dp), DIMENSION(3)                        :: my_rcc
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigenvals
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: bc, xkp
-      REAL(KIND=dp), DIMENSION(:, :, :, :), &
-         ALLOCATABLE, OPTIONAL                           :: berry_c
-      REAL(KIND=dp), DIMENSION(:, :, :), &
-         ALLOCATABLE, OPTIONAL                           :: energy
-      REAL(KIND=dp), DIMENSION(:, :, :, :), &
-         ALLOCATABLE                                     :: D_rs, H_rs, S_rs
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: moments_rs_img, matrix_ks_kp, &
-                                                            matrix_s_kp
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp, moments_rs_img
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints_all, kpoints_scf
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
@@ -3525,7 +3524,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN), &
          OPTIONAL                                        :: hmat
 
-      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: Vx, Vy, Vz
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: Vx, Vy, Vz
       INTEGER                                            :: s
 
       s = nao + 1
@@ -3574,39 +3573,39 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_moment_kpoints_deep_soc(qs_env, xkp, dipole, rcc, berry_c, momentum, energy, do_parallel)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: xkp
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :, :), &
-         ALLOCATABLE, OPTIONAL                           :: dipole
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :, :), OPTIONAL              :: dipole
       REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: rcc
-      REAL(KIND=dp), DIMENSION(:, :, :, :), &
-         ALLOCATABLE, OPTIONAL                           :: berry_c
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :, :), &
-         ALLOCATABLE, OPTIONAL                           :: momentum
-      REAL(KIND=dp), DIMENSION(:, :, :), &
-         ALLOCATABLE, OPTIONAL                           :: energy
+      REAL(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :), OPTIONAL                 :: berry_c
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :, :), OPTIONAL              :: momentum
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
+         OPTIONAL                                        :: energy
       LOGICAL, OPTIONAL                                  :: do_parallel
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_moment_kpoints_deep_soc'
       REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
 
       COMPLEX(KIND=dp)                                   :: phase, tmp_max
-      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: D_k, dHd_k, dHu_k, dS_k, Hd_k, Hu_k, &
-                                                            S_k, D2, dH2, dS2, H2, S2, W, WD2W, &
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: D2, D_k, dH2, dHd_k, dHu_k, dS2, dS_k, &
+                                                            H2, Hd_k, Hu_k, S2, S_k, W, WD2W, &
                                                             WdH2W, WdS2W
-      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE  :: dip, mom
-      INTEGER                                            :: handle, i_dir, ikp, mepos, mu, m, n, &
-                                                            n_img_all, n_img_mom, nao, nao2, nimg, nkp, &
-                                                            nspin, num_copy, num_pe, s
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: dip, mom
+      INTEGER                                            :: handle, i_dir, ikp, m, mepos, mu, n, &
+                                                            n_img_all, n_img_mom, nao, nao2, nimg, &
+                                                            nkp, nspin, num_copy, num_pe, s
       INTEGER, DIMENSION(3)                              :: periodic
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell_all, index_to_cell_mom
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_all
       LOGICAL                                            :: calc_bc, calc_dipole, calc_energy, &
                                                             calc_momentum, my_do_parallel
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvals
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bc
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: D_rs, H_rs, S_rs, VSOC_rs
       REAL(KIND=dp), DIMENSION(3)                        :: my_rcc
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigenvals
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: bc
-      REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE  :: D_rs, H_rs, S_rs, VSOC_rs
       TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_V_SOC_xyz, matrix_ks_kp, &
                                                             matrix_s_kp, moments_rs_img
@@ -3848,43 +3847,43 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE qs_moment_kpoints_scf_mos(qs_env, dipole, rcc, nmo_spin_out)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :, :), &
-         ALLOCATABLE                                     :: dipole
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :, :)                        :: dipole
       REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: rcc
-      INTEGER, DIMENSION(:), ALLOCATABLE, INTENT(OUT), &
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT), &
          OPTIONAL                                        :: nmo_spin_out
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_moment_kpoints_scf_mos'
-      INTEGER                                            :: handle, i_dir, ikp, ikp_local, ispin, &
-                                                            m, n, nao, nkp, nmo, nspin
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: nmo_spin
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_moment_kpoints_scf_mos'
+      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
+
+      COMPLEX(KIND=dp)                                   :: moment_element
+      INTEGER                                            :: handle, i_dir, ikp, ikp_local, ispin, m, &
+                                                            n, nao, nkp, nmo, nspin
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nmo_spin
       INTEGER, DIMENSION(2)                              :: kp_range
       LOGICAL                                            :: my_kpgrp
-      REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
-      COMPLEX(KIND=dp)                                   :: moment_element
       REAL(KIND=dp)                                      :: energy_diff
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eigenvalues_kp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvalues_kp
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvals
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_all
-      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
       TYPE(cp_cfm_type)                                  :: cfm_empty, cfm_mo_coeff_global, &
                                                             cfm_moment, cfm_operator, cfm_work
-      TYPE(cp_fm_type)                                   :: fm_dummy, fm_mo_coeff_global
-      TYPE(cp_fm_type)                                   :: fm_operator_imag, fm_operator_real
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: overlap_deriv
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: overlap_deriv_xyz
+      TYPE(cp_cfm_type), POINTER                         :: cmo_coeff_source
+      TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
+      TYPE(cp_fm_type)                                   :: fm_dummy, fm_mo_coeff_global, &
+                                                            fm_operator_imag, fm_operator_real
+      TYPE(cp_fm_type), POINTER                          :: fm_mo_coeff_source
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: overlap_deriv, overlap_deriv_xyz
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_p_type), DIMENSION(:), POINTER     :: kp_env
       TYPE(kpoint_env_type), POINTER                     :: kp
       TYPE(kpoint_type), POINTER                         :: kpoints_scf
-      TYPE(rskp_prepared_transform_type)                 :: transform
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos_kp
-      TYPE(cp_cfm_type), POINTER                         :: cmo_coeff_source
-      TYPE(cp_fm_type), POINTER                          :: fm_mo_coeff_source
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_inter_kp, para_env_kp
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
          POINTER                                         :: sab_kp, sab_orb
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
+      TYPE(rskp_prepared_transform_type)                 :: transform
 
       CALL timeset(routineN, handle)
 
@@ -4077,37 +4076,38 @@ CONTAINS
    SUBROUTINE qs_moment_kpoints(qs_env, nmoments, reference, ref_point, max_nmo, unit_number, do_soc, &
                                 unit_str, dip_file, bc_file)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      INTEGER, INTENT(IN)                                :: nmoments, reference, max_nmo
+      INTEGER, INTENT(IN)                                :: nmoments, reference
       REAL(dp), DIMENSION(:), INTENT(IN), POINTER        :: ref_point
-      INTEGER, INTENT(IN)                                :: unit_number
+      INTEGER, INTENT(IN)                                :: max_nmo, unit_number
       LOGICAL, INTENT(IN)                                :: do_soc
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: unit_str, dip_file, bc_file
+
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_moment_kpoints'
+
       CHARACTER(LEN=16)                                  :: dip_label, len_label
-      INTEGER                                            :: bc_unit, dip_unit, iu
+      CHARACTER(LEN=default_string_length), &
+         DIMENSION(:), POINTER                           :: special_pnts
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: dipole_to_print
+      COMPLEX(KIND=dp), ALLOCATABLE, &
+         DIMENSION(:, :, :, :, :)                        :: dipole
+      INTEGER                                            :: bc_unit, dip_unit, handle, homo, i_dir, &
+                                                            ikp, ispin, iu, m, mepos, n, nao, nkp, &
+                                                            nmax, nmin, nmo_dim, nspin, nspin_dip, &
+                                                            num_pe
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nmo_spin_scf
       INTEGER, DIMENSION(3)                              :: out_units
-      LOGICAL                                            :: use_sci
-      LOGICAL                                            :: to_bc_file, to_dip_file
+      LOGICAL                                            :: explicit_kpnts, explicit_kpset, &
+                                                            to_bc_file, to_dip_file, use_scf_mos, &
+                                                            use_sci
       LOGICAL, DIMENSION(3)                              :: print_bc, print_dip
       REAL(KIND=dp)                                      :: dip_fac, len_fac
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp
-      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE  :: dipole_to_print
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :, :), &
-         ALLOCATABLE                                     :: dipole
-      INTEGER                                            :: handle, i_dir, ikp, nmo_dim, nkp, nao, &
-                                                            num_pe, mepos, n, m, &
-                                                            ispin, nspin, nspin_dip, nmin, nmax, homo
-      INTEGER, DIMENSION(:), ALLOCATABLE                 :: nmo_spin_scf
-      LOGICAL                                            :: explicit_kpnts, explicit_kpset, use_scf_mos
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bc_to_print, xkp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: berry_c
       REAL(KIND=dp), DIMENSION(3)                        :: rcc
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: xkp
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: bc_to_print
-      REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE  :: berry_c
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(section_vals_type), POINTER                   :: kpnts, kpset
-      CHARACTER(LEN=default_string_length), &
-         DIMENSION(:), POINTER                           :: special_pnts
 
       CALL timeset(routineN, handle)
 
@@ -4243,21 +4243,21 @@ CONTAINS
             ELSE
                CALL get_mo_set(mo_set=mos(ispin), homo=homo)
             END IF
-            nmin = max(1, homo - (max_nmo - 1)/2)
-            nmax = min(nmo_dim, homo + max_nmo/2)
+            nmin = MAX(1, homo - (max_nmo - 1)/2)
+            nmax = MIN(nmo_dim, homo + max_nmo/2)
             IF (max_nmo == 0) THEN
                nmin = 1
                nmax = nmo_dim
             END IF
             IF (use_scf_mos) THEN
-               nmax = min(nmax, nmo_spin_scf(ispin))
+               nmax = MIN(nmax, nmo_spin_scf(ispin))
             END IF
             dipole_to_print = 0.0_dp
             bc_to_print = 0.0_dp
             IF (use_scf_mos) THEN
                dipole_to_print(:, :, :) = dipole(ispin, ikp, :, :, :)
                bc_to_print(:, :) = berry_c(ispin, ikp, :, :)
-            ELSE IF (mod(ikp - 1, num_pe) == mepos) THEN
+            ELSE IF (MOD(ikp - 1, num_pe) == mepos) THEN
                dipole_to_print(:, :, :) = dipole(ispin, CEILING(REAL(ikp)/num_pe), :, :, :)
                bc_to_print(:, :) = berry_c(ispin, CEILING(REAL(ikp)/num_pe), :, :)
             END IF

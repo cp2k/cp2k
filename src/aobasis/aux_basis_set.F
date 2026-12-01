@@ -29,7 +29,7 @@ MODULE aux_basis_set
 
 ! *** Global parameters (only in this module)
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'aux_basis_set'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'aux_basis_set'
 
 ! *** Public subroutines ***
 

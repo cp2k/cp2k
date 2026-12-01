@@ -34,7 +34,7 @@ MODULE cp_cfm_types
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_cfm_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_cfm_types'
    INTEGER, PARAMETER, PRIVATE :: src_tag = 3, dest_tag = 5, send_tag = 7, recv_tag = 11
 
    PUBLIC :: cp_cfm_type, cp_cfm_p_type, copy_cfm_info_type
@@ -68,9 +68,9 @@ MODULE cp_cfm_types
 !>                      ScaLAPACK format, in sequential run it will simply contain the matrix)
 ! **************************************************************************************************
    TYPE cp_cfm_type
-      CHARACTER(len=60) :: name = ""
+      CHARACTER(LEN=60) :: name = ""
       TYPE(cp_fm_struct_type), POINTER :: matrix_struct => NULL()
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER, CONTIGUOUS :: local_data => NULL()
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER, CONTIGUOUS :: local_data => NULL()
    END TYPE cp_cfm_type
 
 ! **************************************************************************************************
@@ -106,7 +106,7 @@ MODULE cp_cfm_types
       !> rank of MPI process with BLACS coordinates (prow, pcol)
       INTEGER, ALLOCATABLE, DIMENSION(:, :)       :: src_blacs2mpi
       !> receiving and sending buffers for non-blocking MPI communication
-      COMPLEX(kind=dp), ALLOCATABLE, DIMENSION(:) :: recv_buf, send_buf
+      COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:) :: recv_buf, send_buf
    END TYPE copy_cfm_info_type
 
 CONTAINS
@@ -125,7 +125,7 @@ CONTAINS
    SUBROUTINE cp_cfm_create(matrix, matrix_struct, name, nrow, ncol, set_zero)
       TYPE(cp_cfm_type), INTENT(OUT)                     :: matrix
       TYPE(cp_fm_struct_type), INTENT(IN), TARGET        :: matrix_struct
-      CHARACTER(len=*), INTENT(in), OPTIONAL             :: name
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
       INTEGER, INTENT(IN), OPTIONAL                      :: nrow, ncol
       LOGICAL, INTENT(IN), OPTIONAL                      :: set_zero
 
@@ -200,9 +200,9 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_set_all(matrix, alpha, beta)
-      TYPE(cp_cfm_type), INTENT(IN)                   :: matrix
-      COMPLEX(kind=dp), INTENT(in)                       :: alpha
-      COMPLEX(kind=dp), INTENT(in), OPTIONAL             :: beta
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix
+      COMPLEX(KIND=dp), INTENT(IN)                       :: alpha
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: beta
 
       INTEGER                                            :: irow_local, nrow_local
 #if defined(__parallel)
@@ -254,8 +254,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_get_element(matrix, irow_global, icol_global, alpha)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix
-      INTEGER, INTENT(in)                                :: irow_global, icol_global
-      COMPLEX(kind=dp), INTENT(out)                      :: alpha
+      INTEGER, INTENT(IN)                                :: irow_global, icol_global
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: alpha
 
 #if defined(__parallel)
       INTEGER                                            :: icol_local, ipcol, iprow, irow_local, &
@@ -300,9 +300,9 @@ CONTAINS
 !> \version 1.0
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_set_element(matrix, irow_global, icol_global, alpha)
-      TYPE(cp_cfm_type), INTENT(IN)                   :: matrix
-      INTEGER, INTENT(in)                                :: irow_global, icol_global
-      COMPLEX(kind=dp), INTENT(in)                       :: alpha
+      TYPE(cp_cfm_type), INTENT(IN)                      :: matrix
+      INTEGER, INTENT(IN)                                :: irow_global, icol_global
+      COMPLEX(KIND=dp), INTENT(IN)                       :: alpha
 
 #if defined(__parallel)
       INTEGER                                            :: icol_local, ipcol, iprow, irow_local, &
@@ -355,13 +355,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_get_submatrix(fm, target_m, start_row, start_col, n_rows, n_cols, transpose)
       TYPE(cp_cfm_type), INTENT(IN)                      :: fm
-      COMPLEX(kind=dp), DIMENSION(:, :), INTENT(out)     :: target_m
-      INTEGER, INTENT(in), OPTIONAL                      :: start_row, start_col, n_rows, n_cols
-      LOGICAL, INTENT(in), OPTIONAL                      :: transpose
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: target_m
+      INTEGER, INTENT(IN), OPTIONAL                      :: start_row, start_col, n_rows, n_cols
+      LOGICAL, INTENT(IN), OPTIONAL                      :: transpose
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_get_submatrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_get_submatrix'
 
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: local_data
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: local_data
       INTEGER :: end_col_global, end_col_local, end_row_global, end_row_local, handle, i, j, &
          ncol_global, ncol_local, nrow_global, nrow_local, start_col_global, start_col_local, &
          start_row_global, start_row_local, this_col
@@ -493,15 +493,15 @@ CONTAINS
    SUBROUTINE cp_cfm_set_submatrix(matrix, new_values, start_row, &
                                    start_col, n_rows, n_cols, alpha, beta, transpose)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix
-      COMPLEX(kind=dp), DIMENSION(:, :), INTENT(in)      :: new_values
-      INTEGER, INTENT(in), OPTIONAL                      :: start_row, start_col, n_rows, n_cols
-      COMPLEX(kind=dp), INTENT(in), OPTIONAL             :: alpha, beta
-      LOGICAL, INTENT(in), OPTIONAL                      :: transpose
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: new_values
+      INTEGER, INTENT(IN), OPTIONAL                      :: start_row, start_col, n_rows, n_cols
+      COMPLEX(KIND=dp), INTENT(IN), OPTIONAL             :: alpha, beta
+      LOGICAL, INTENT(IN), OPTIONAL                      :: transpose
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_set_submatrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_set_submatrix'
 
-      COMPLEX(kind=dp)                                   :: al, be
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: local_data
+      COMPLEX(KIND=dp)                                   :: al, be
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: local_data
       INTEGER :: end_col_global, end_col_local, end_row_global, end_row_local, handle, i, j, &
          ncol_global, ncol_local, nrow_global, nrow_local, start_col_global, start_col_local, &
          start_row_global, start_row_local, this_col
@@ -630,11 +630,11 @@ CONTAINS
                               row_indices, col_indices, local_data, context, &
                               matrix_struct, para_env)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix
-      CHARACTER(len=*), INTENT(OUT), OPTIONAL            :: name
+      CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: name
       INTEGER, INTENT(OUT), OPTIONAL                     :: nrow_global, ncol_global, nrow_block, &
                                                             ncol_block, nrow_local, ncol_local
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: row_indices, col_indices
-      COMPLEX(kind=dp), CONTIGUOUS, DIMENSION(:, :), &
+      COMPLEX(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          OPTIONAL, POINTER                               :: local_data
       TYPE(cp_blacs_env_type), OPTIONAL, POINTER         :: context
       TYPE(cp_fm_struct_type), OPTIONAL, POINTER         :: matrix_struct
@@ -703,13 +703,13 @@ CONTAINS
    SUBROUTINE cp_cfm_to_cfm_columns(msource, mtarget, ncol, source_start, &
                                     target_start)
 
-      TYPE(cp_cfm_type), INTENT(IN)                   :: msource, mtarget
+      TYPE(cp_cfm_type), INTENT(IN)                      :: msource, mtarget
       INTEGER, INTENT(IN)                                :: ncol
       INTEGER, INTENT(IN), OPTIONAL                      :: source_start, target_start
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_columns'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_columns'
 
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: a, b
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: a, b
       INTEGER                                            :: handle, n, ss, ts
 #if defined(__parallel)
       INTEGER                                            :: i
@@ -750,12 +750,12 @@ CONTAINS
 !> \param uplo    'U' for upper triangular, 'L' for lower triangular
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_to_cfm_triangular(msource, mtarget, uplo)
-      TYPE(cp_cfm_type), INTENT(IN)                   :: msource, mtarget
-      CHARACTER(len=*), INTENT(IN)                       :: uplo
+      TYPE(cp_cfm_type), INTENT(IN)                      :: msource, mtarget
+      CHARACTER(LEN=*), INTENT(IN)                       :: uplo
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_triangular'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_to_cfm_triangular'
 
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: aa, bb
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: aa, bb
       INTEGER                                            :: handle, ncol, nrow
 #if defined(__parallel)
       INTEGER, DIMENSION(9)                              :: desca, descb
@@ -794,11 +794,11 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: msource
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: mtargetr, mtargeti
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_cfm_to_fm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_cfm_to_fm'
 
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: zmat
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: zmat
       INTEGER                                            :: handle
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: imat, rmat
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: imat, rmat
 
       CALL timeset(routineN, handle)
 
@@ -811,7 +811,7 @@ CONTAINS
             CPABORT("size of local_data of mtargetr differ to msource")
          END IF
          ! copy local data
-         rmat = REAL(zmat, kind=dp)
+         rmat = REAL(zmat, KIND=dp)
       ELSE
          NULLIFY (rmat)
       END IF
@@ -823,7 +823,7 @@ CONTAINS
             CPABORT("size of local_data of mtargeti differ to msource")
          END IF
          ! copy local data
-         imat = REAL(AIMAG(zmat), kind=dp)
+         imat = REAL(AIMAG(zmat), KIND=dp)
       ELSE
          NULLIFY (imat)
       END IF
@@ -845,11 +845,11 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: msourcer, msourcei
       TYPE(cp_cfm_type), INTENT(IN)                      :: mtarget
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_fm_to_cfm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_to_cfm'
 
-      COMPLEX(kind=dp), DIMENSION(:, :), POINTER         :: zmat
+      COMPLEX(KIND=dp), DIMENSION(:, :), POINTER         :: zmat
       INTEGER                                            :: handle, mode
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: imat, rmat
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: imat, rmat
 
       CALL timeset(routineN, handle)
 
@@ -882,11 +882,11 @@ CONTAINS
       CASE (0)
          zmat(:, :) = z_zero
       CASE (1)
-         zmat(:, :) = CMPLX(rmat(:, :), 0.0_dp, kind=dp)
+         zmat(:, :) = CMPLX(rmat(:, :), 0.0_dp, KIND=dp)
       CASE (2)
-         zmat(:, :) = CMPLX(0.0_dp, imat(:, :), kind=dp)
+         zmat(:, :) = CMPLX(0.0_dp, imat(:, :), KIND=dp)
       CASE (3)
-         zmat(:, :) = CMPLX(rmat(:, :), imat(:, :), kind=dp)
+         zmat(:, :) = CMPLX(rmat(:, :), imat(:, :), KIND=dp)
       END SELECT
 
       CALL timestop(handle)
@@ -936,9 +936,9 @@ CONTAINS
    SUBROUTINE cp_cfm_start_copy_general(source, destination, para_env, info)
       TYPE(cp_cfm_type), INTENT(IN)                      :: source, destination
       TYPE(mp_para_env_type), INTENT(IN), POINTER        :: para_env
-      TYPE(copy_cfm_info_type), INTENT(out)              :: info
+      TYPE(copy_cfm_info_type), INTENT(OUT)              :: info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_start_copy_general'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_start_copy_general'
 
       INTEGER :: dest_p_i, dest_q_j, global_rank, global_size, handle, i, j, k, mpi_rank, &
          ncol_block_dest, ncol_block_src, ncol_local_recv, ncol_local_send, ncols, &
@@ -1248,9 +1248,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_finish_copy_general(destination, info)
       TYPE(cp_cfm_type), INTENT(IN)                      :: destination
-      TYPE(copy_cfm_info_type), INTENT(inout)            :: info
+      TYPE(copy_cfm_info_type), INTENT(INOUT)            :: info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_finish_copy_general'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_finish_copy_general'
 
       INTEGER                                            :: handle, i, j, k, mpi_rank, ni, nj, &
                                                             src_q_j
@@ -1314,9 +1314,9 @@ CONTAINS
 !>       allocatable arrays instead of pointers wherever possible.
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_cleanup_copy_general(info)
-      TYPE(copy_cfm_info_type), INTENT(inout)            :: info
+      TYPE(copy_cfm_info_type), INTENT(INOUT)            :: info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_cleanup_copy_general'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_cleanup_copy_general'
 
       INTEGER                                            :: handle
 

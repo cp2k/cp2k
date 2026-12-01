@@ -57,7 +57,7 @@ MODULE atom_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_utils'
 
    PUBLIC :: atom_condnumber, atom_completeness, atom_basis_condnum
    PUBLIC :: atom_set_occupation, get_maxl_occ, get_maxn_occ
@@ -101,14 +101,14 @@ CONTAINS
    SUBROUTINE atom_set_occupation(ostring, occupation, wfnocc, multiplicity)
       CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: ostring
-      REAL(Kind=dp), DIMENSION(0:lmat, 10)               :: occupation, wfnocc
+      REAL(KIND=dp), DIMENSION(0:lmat, 10)               :: occupation, wfnocc
       INTEGER, INTENT(OUT), OPTIONAL                     :: multiplicity
 
-      CHARACTER(len=2)                                   :: elem
+      CHARACTER(LEN=2)                                   :: elem
       CHARACTER(LEN=default_string_length)               :: pstring
       INTEGER                                            :: i, i1, i2, ielem, is, jd, jf, jp, js, k, &
                                                             l, mult, n, no
-      REAL(Kind=dp)                                      :: e0, el, oo
+      REAL(KIND=dp)                                      :: e0, el, oo
 
       occupation = 0._dp
 
@@ -277,7 +277,7 @@ CONTAINS
 !>    * 08.2008 created [Juerg Hutter]
 ! **************************************************************************************************
    PURE FUNCTION get_maxl_occ(occupation) RESULT(maxl)
-      REAL(Kind=dp), DIMENSION(0:lmat, 10), INTENT(IN)   :: occupation
+      REAL(KIND=dp), DIMENSION(0:lmat, 10), INTENT(IN)   :: occupation
       INTEGER                                            :: maxl
 
       INTEGER                                            :: l
@@ -297,7 +297,7 @@ CONTAINS
 !>    * 08.2008 created [Juerg Hutter]
 ! **************************************************************************************************
    PURE FUNCTION get_maxn_occ(occupation) RESULT(maxn)
-      REAL(Kind=dp), DIMENSION(0:lmat, 10), INTENT(IN)   :: occupation
+      REAL(KIND=dp), DIMENSION(0:lmat, 10), INTENT(IN)   :: occupation
       INTEGER, DIMENSION(0:lmat)                         :: maxn
 
       INTEGER                                            :: k, l
@@ -2637,7 +2637,7 @@ CONTAINS
       REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: int
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: omat, cm
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'contract2'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'contract2'
 
       INTEGER                                            :: handle, m, n
 
@@ -2663,7 +2663,7 @@ CONTAINS
       REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: int
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: omat, cm
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'contract2add'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'contract2add'
 
       INTEGER                                            :: handle, m, n
 
@@ -2689,7 +2689,7 @@ CONTAINS
       REAL(dp), DIMENSION(:, :), INTENT(INOUT)           :: eri
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: omat, cm1, cm2
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'contract4'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'contract4'
 
       INTEGER                                            :: handle, i1, i2, m1, m2, mm1, mm2, n1, &
                                                             n2, nn1, nn2

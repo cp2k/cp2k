@@ -37,7 +37,7 @@ MODULE input_cp2k_external
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_external'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_external'
 
    PUBLIC :: create_ext_pot_section, create_ext_den_section, create_ext_vxc_section
 

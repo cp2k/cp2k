@@ -56,7 +56,7 @@ MODULE xtb_ks_matrix
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xtb_ks_matrix'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xtb_ks_matrix'
 
    PUBLIC :: build_xtb_ks_matrix
 
@@ -71,7 +71,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE build_xtb_ks_matrix(qs_env, calculate_forces, just_energy, ext_ks_matrix)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: ext_ks_matrix
 
@@ -103,9 +103,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE build_gfn0_xtb_ks_matrix(qs_env, calculate_forces, just_energy)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_gfn0_xtb_ks_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_gfn0_xtb_ks_matrix'
 
       INTEGER                                            :: handle, img, iounit, ispin, natom, nimg, &
                                                             nspins
@@ -233,11 +233,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE build_gfn1_xtb_ks_matrix(qs_env, calculate_forces, just_energy, ext_ks_matrix)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(in)                                :: calculate_forces, just_energy
+      LOGICAL, INTENT(IN)                                :: calculate_forces, just_energy
       TYPE(dbcsr_p_type), DIMENSION(:), OPTIONAL, &
          POINTER                                         :: ext_ks_matrix
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'build_gfn1_xtb_ks_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_gfn1_xtb_ks_matrix'
 
       INTEGER                                            :: atom_a, handle, iatom, ikind, img, &
                                                             iounit, is, ispin, na, natom, natorb, &

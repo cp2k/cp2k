@@ -40,7 +40,7 @@ MODULE glbopt_mincrawl
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_mincrawl'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'glbopt_mincrawl'
 
    PUBLIC :: mincrawl_type
    PUBLIC :: mincrawl_init, mincrawl_finalize
@@ -109,7 +109,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
       INTEGER                                            :: i
-      REAL(kind=dp)                                      :: temp_in_kelvin
+      REAL(KIND=dp)                                      :: temp_in_kelvin
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: history_section
 
@@ -167,7 +167,7 @@ CONTAINS
       TYPE(mincrawl_type)                                :: this
       TYPE(swarm_message_type)                           :: report, cmd
 
-      CHARACTER(len=default_string_length)               :: status
+      CHARACTER(LEN=default_string_length)               :: status
       INTEGER                                            :: wid
       TYPE(minima_type), POINTER                         :: best_minima
 
@@ -466,7 +466,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: Epot
       REAL(KIND=dp), DIMENSION(:), POINTER               :: positions
 
-      CHARACTER(len=default_string_length)               :: title, unit_str
+      CHARACTER(LEN=default_string_length)               :: title, unit_str
       REAL(KIND=dp)                                      :: unit_conv
 
       IF (this%minima_traj_unit <= 0) RETURN

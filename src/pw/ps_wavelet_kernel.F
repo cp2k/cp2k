@@ -31,7 +31,7 @@ MODULE ps_wavelet_kernel
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_kernel'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ps_wavelet_kernel'
 
 ! *** Public data types ***
 
@@ -82,13 +82,12 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE createKernel(geocode, n01, n02, n03, hx, hy, hz, itype_scf, iproc, nproc, kernel, mpi_group)
 
-      CHARACTER(len=1), INTENT(in)                       :: geocode
-      INTEGER, INTENT(in)                                :: n01, n02, n03
-      REAL(KIND=dp), INTENT(in)                          :: hx, hy, hz
-      INTEGER, INTENT(in)                                :: itype_scf, iproc, nproc
+      CHARACTER(LEN=1), INTENT(IN)                       :: geocode
+      INTEGER, INTENT(IN)                                :: n01, n02, n03
+      REAL(KIND=dp), INTENT(IN)                          :: hx, hy, hz
+      INTEGER, INTENT(IN)                                :: itype_scf, iproc, nproc
       REAL(KIND=dp), POINTER                             :: kernel(:)
-
-      CLASS(mp_comm_type), INTENT(in)                     :: mpi_group
+      CLASS(mp_comm_type), INTENT(IN)                    :: mpi_group
 
       INTEGER                                            :: m1, m2, m3, md1, md2, md3, n1, n2, n3, &
                                                             nd1, nd2, nd3, nlimd, nlimk
@@ -169,13 +168,13 @@ CONTAINS
    SUBROUTINE Surfaces_Kernel(n1, n2, n3, m3, nker1, nker2, nker3, h1, h2, h3, &
                               itype_scf, karray, iproc, nproc, mpi_group)
 
-      INTEGER, INTENT(in)                                :: n1, n2, n3, m3, nker1, nker2, nker3
-      REAL(KIND=dp), INTENT(in)                          :: h1, h2, h3
-      INTEGER, INTENT(in)                                :: itype_scf, nproc, iproc
+      INTEGER, INTENT(IN)                                :: n1, n2, n3, m3, nker1, nker2, nker3
+      REAL(KIND=dp), INTENT(IN)                          :: h1, h2, h3
+      INTEGER, INTENT(IN)                                :: itype_scf, iproc, nproc
       REAL(KIND=dp), &
          DIMENSION(nker1, nker2, nker3/nproc), &
-         INTENT(out)                                     :: karray
-      TYPE(mp_comm_type), INTENT(in)                     :: mpi_group
+         INTENT(OUT)                                     :: karray
+      TYPE(mp_comm_type), INTENT(IN)                     :: mpi_group
 
       INTEGER, PARAMETER                                 :: n_points = 2**6, ncache_optimal = 8*1024
 
@@ -184,7 +183,7 @@ CONTAINS
       INTEGER :: final_chunk_size, i1, i2, i3, iend, imu, ind1, ind2, ipolyord, ireim, istart, j2, &
          j2nd, j2st, jnd1, jp2, jreim, n_cell, n_range, n_scf, nact2, ncache, nfft, num_of_mus, &
          shift
-      REAL(kind=dp)                                      :: a, b, c, cp, d, diff, dx, feI, feR, foI, &
+      REAL(KIND=dp)                                      :: a, b, c, cp, d, diff, dx, feI, feR, foI, &
                                                             foR, fR, mu1, pion, ponx, pony, sp, &
                                                             value, x
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: kernel_scf, x_scf, y_scf
@@ -509,11 +508,11 @@ CONTAINS
 !> \param g_mu ...
 ! **************************************************************************************************
    SUBROUTINE calculates_green_opt(n, n_scf, itype_scf, intorder, xval, yval, c, mu, hres, g_mu)
-      INTEGER, INTENT(in)                                :: n, n_scf, itype_scf, intorder
-      REAL(KIND=dp), DIMENSION(0:n_scf), INTENT(in)      :: xval, yval
-      REAL(KIND=dp), DIMENSION(intorder+1), INTENT(in)   :: c
-      REAL(KIND=dp), INTENT(in)                          :: mu, hres
-      REAL(KIND=dp), DIMENSION(n), INTENT(out)           :: g_mu
+      INTEGER, INTENT(IN)                                :: n, n_scf, itype_scf, intorder
+      REAL(KIND=dp), DIMENSION(0:n_scf), INTENT(IN)      :: xval, yval
+      REAL(KIND=dp), DIMENSION(intorder+1), INTENT(IN)   :: c
+      REAL(KIND=dp), INTENT(IN)                          :: mu, hres
+      REAL(KIND=dp), DIMENSION(n), INTENT(OUT)           :: g_mu
 
       REAL(KIND=dp), PARAMETER                           :: mu_max = 0.2_dp
 
@@ -649,11 +648,11 @@ CONTAINS
 !> \param green ...
 ! **************************************************************************************************
    PURE SUBROUTINE calculates_green_opt_muzero(n, n_scf, intorder, xval, yval, c, hres, green)
-      INTEGER, INTENT(in)                                :: n, n_scf, intorder
-      REAL(KIND=dp), DIMENSION(0:n_scf), INTENT(in)      :: xval, yval
-      REAL(KIND=dp), DIMENSION(intorder+1), INTENT(in)   :: c
-      REAL(KIND=dp), INTENT(in)                          :: hres
-      REAL(KIND=dp), DIMENSION(n), INTENT(out)           :: green
+      INTEGER, INTENT(IN)                                :: n, n_scf, intorder
+      REAL(KIND=dp), DIMENSION(0:n_scf), INTENT(IN)      :: xval, yval
+      REAL(KIND=dp), DIMENSION(intorder+1), INTENT(IN)   :: c
+      REAL(KIND=dp), INTENT(IN)                          :: hres
+      REAL(KIND=dp), DIMENSION(n), INTENT(OUT)           :: green
 
       INTEGER                                            :: i, iend, ikern, ivalue, izero
       REAL(KIND=dp)                                      :: c0, c1, filter, gl0, gl1, gr0, gr1, x, y
@@ -743,9 +742,9 @@ CONTAINS
 ! **************************************************************************************************
    PURE ELEMENTAL SUBROUTINE indices(var_realimag, nelem, intrn, extrn, index)
 
-      INTEGER, INTENT(out)                               :: var_realimag
-      INTEGER, INTENT(in)                                :: nelem, intrn, extrn
-      INTEGER, INTENT(out)                               :: index
+      INTEGER, INTENT(OUT)                               :: var_realimag
+      INTEGER, INTENT(IN)                                :: nelem, intrn, extrn
+      INTEGER, INTENT(OUT)                               :: index
 
       INTEGER                                            :: i
 
@@ -790,13 +789,13 @@ CONTAINS
    SUBROUTINE Free_Kernel(n01, n02, n03, nfft1, nfft2, nfft3, n1k, n2k, n3k, &
                           hgrid, itype_scf, iproc, nproc, karray, mpi_group)
 
-      INTEGER, INTENT(in)                                :: n01, n02, n03, nfft1, nfft2, nfft3, n1k, &
+      INTEGER, INTENT(IN)                                :: n01, n02, n03, nfft1, nfft2, nfft3, n1k, &
                                                             n2k, n3k
-      REAL(KIND=dp), INTENT(in)                          :: hgrid
-      INTEGER, INTENT(in)                                :: itype_scf, iproc, nproc
+      REAL(KIND=dp), INTENT(IN)                          :: hgrid
+      INTEGER, INTENT(IN)                                :: itype_scf, iproc, nproc
       REAL(KIND=dp), DIMENSION(n1k, n2k, n3k/nproc), &
-         INTENT(out)                                     :: karray
-      TYPE(mp_comm_type), INTENT(in)                     :: mpi_group
+         INTENT(OUT)                                     :: karray
+      TYPE(mp_comm_type), INTENT(IN)                     :: mpi_group
 
       INTEGER, PARAMETER                                 :: n_gauss = 89, n_points = 2**6
       REAL(KIND=dp), PARAMETER                           :: p0_ref = 1._dp
@@ -991,11 +990,11 @@ CONTAINS
 !> \param zw ...
 ! **************************************************************************************************
    PURE SUBROUTINE inserthalf(n1, n3, lot, nfft, i1, zf, zw)
-      INTEGER, INTENT(in)                                :: n1, n3, lot, nfft, i1
+      INTEGER, INTENT(IN)                                :: n1, n3, lot, nfft, i1
       REAL(KIND=dp), DIMENSION(n1/2+1, n3/2+1), &
-         INTENT(in)                                      :: zf
+         INTENT(IN)                                      :: zf
       COMPLEX(KIND=dp), DIMENSION(lot, n3/2), &
-         INTENT(out)                                     :: zw
+         INTENT(OUT)                                     :: zw
 
       INTEGER                                            :: i01, i03i, i03r, i3, l1, l3
 
@@ -1043,14 +1042,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE kernelfft(n1, n2, n3, nd1, nd2, nd3, nk1, nk2, nk3, nproc, iproc, zf, zr, mpi_group)
 
-      INTEGER, INTENT(in)                                :: n1, n2, n3, nd1, nd2, nd3, nk1, nk2, &
+      INTEGER, INTENT(IN)                                :: n1, n2, n3, nd1, nd2, nd3, nk1, nk2, &
                                                             nk3, nproc, iproc
       REAL(KIND=dp), &
          DIMENSION(n1/2+1, n3/2+1, nd2/nproc), &
-         INTENT(in)                                      :: zf
+         INTENT(IN)                                      :: zf
       REAL(KIND=dp), DIMENSION(nk1, nk2, nk3/nproc), &
-         INTENT(inout)                                   :: zr
-      TYPE(mp_comm_type), INTENT(in)                     :: mpi_group
+         INTENT(INOUT)                                   :: zr
+      TYPE(mp_comm_type), INTENT(IN)                     :: mpi_group
 
       INTEGER, PARAMETER                                 :: ncache_optimal = 8*1024
 
@@ -1063,7 +1062,7 @@ CONTAINS
          POINTER                                         :: zt
       INTEGER :: final_chunk_size1, final_chunk_size2, final_chunk_size3, i1, i3, j, j2, J2st, j3, &
          Jp2st, lot1, lot2, lot3, lzt, ma, mb, ncache, nfft
-      REAL(kind=dp)                                      :: twopion
+      REAL(KIND=dp)                                      :: twopion
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cosinarr
       TYPE(fft_plan_type)                                :: fft_plan_bw1, fft_plan_bw1_last, &
                                                             fft_plan_bw2, fft_plan_bw2_last, &
@@ -1275,9 +1274,9 @@ CONTAINS
 !> \param zout ...
 ! **************************************************************************************************
    PURE SUBROUTINE realcopy(lot, nfft, n2, nk1, nk2, zin, zout)
-      INTEGER, INTENT(in)                                :: lot, nfft, n2, nk1, nk2
-      COMPLEX(KIND=dp), DIMENSION(lot, n2), INTENT(in)   :: zin
-      REAL(KIND=dp), DIMENSION(nk1, nk2), INTENT(inout)  :: zout
+      INTEGER, INTENT(IN)                                :: lot, nfft, n2, nk1, nk2
+      COMPLEX(KIND=dp), DIMENSION(lot, n2), INTENT(IN)   :: zin
+      REAL(KIND=dp), DIMENSION(nk1, nk2), INTENT(INOUT)  :: zout
 
       INTEGER                                            :: i, j
 

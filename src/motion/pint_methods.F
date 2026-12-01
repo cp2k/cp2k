@@ -148,7 +148,7 @@ MODULE pint_methods
    PRIVATE
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_methods'
 
    PUBLIC :: do_pint_run
 
@@ -177,14 +177,14 @@ CONTAINS
       TYPE(section_type), POINTER                        :: input_declaration
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pint_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pint_create'
 
-      CHARACTER(len=2*default_string_length)             :: msg
-      CHARACTER(len=default_path_length)                 :: output_file_name, project_name
+      CHARACTER(LEN=2*default_string_length)             :: msg
+      CHARACTER(LEN=default_path_length)                 :: output_file_name, project_name
       INTEGER                                            :: handle, iat, ibead, icont, idim, idir, &
                                                             ierr, ig, itmp, nrep, prep
       LOGICAL                                            :: explicit, ltmp
-      REAL(kind=dp)                                      :: dt, mass, omega
+      REAL(KIND=dp)                                      :: dt, mass, omega
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(f_env_type), POINTER                          :: f_env
       TYPE(global_constraint_type), POINTER              :: gci
@@ -844,8 +844,8 @@ CONTAINS
       TYPE(section_type), POINTER                        :: input_declaration
 
       INTEGER                                            :: i, ib, idim, unit_nr
-      REAL(kind=dp)                                      :: c, e_h, err
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: x1
+      REAL(KIND=dp)                                      :: c, e_h, err
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: x1
       TYPE(pint_env_type)                                :: pint_env
 
       CPASSERT(ASSOCIATED(para_env))
@@ -906,13 +906,13 @@ CONTAINS
       TYPE(section_type), POINTER                        :: input_declaration
       TYPE(global_environment_type), POINTER             :: globenv
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'do_pint_run'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'do_pint_run'
       INTEGER, PARAMETER                                 :: helium_only_mid = 1, &
                                                             int_pot_scan_mid = 4, &
                                                             solute_only_mid = 2, &
                                                             solute_with_helium_mid = 3
 
-      CHARACTER(len=default_string_length)               :: stmp
+      CHARACTER(LEN=default_string_length)               :: stmp
       INTEGER                                            :: handle, mode
       LOGICAL                                            :: explicit, helium_only, int_pot_scan, &
                                                             solvent_present
@@ -1064,14 +1064,14 @@ CONTAINS
 
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
 
-      CHARACTER(len=5*default_string_length)             :: msg, tmp
+      CHARACTER(LEN=5*default_string_length)             :: msg, tmp
       INTEGER                                            :: ia, ib, ic, idim, input_seed, n_rep_val
       LOGICAL                                            :: done_init, done_levy, done_rand, &
                                                             explicit, levycorr, ltmp
-      REAL(kind=dp)                                      :: tcorr, var
-      REAL(kind=dp), DIMENSION(3)                        :: x0
-      REAL(kind=dp), DIMENSION(3, 2)                     :: seed
-      REAL(kind=dp), DIMENSION(:), POINTER               :: bx, r_vals
+      REAL(KIND=dp)                                      :: tcorr, var
+      REAL(KIND=dp), DIMENSION(3)                        :: x0
+      REAL(KIND=dp), DIMENSION(3, 2)                     :: seed
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: bx, r_vals
       TYPE(rng_stream_type), ALLOCATABLE                 :: rng_gaussian
       TYPE(section_vals_type), POINTER                   :: input_section
 
@@ -1247,16 +1247,16 @@ CONTAINS
    SUBROUTINE pint_init_v(pint_env)
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
 
-      CHARACTER(len=default_string_length)               :: msg, stmp, stmp1, stmp2, unit_str
+      CHARACTER(LEN=default_string_length)               :: msg, stmp, stmp1, stmp2, unit_str
       INTEGER                                            :: first_mode, i, ia, ib, ic, idim, ierr, &
                                                             itmp, j, n_rep_val, nparticle, &
                                                             nparticle_kind
       LOGICAL                                            :: done_init, done_quench, done_scale, &
                                                             done_sped, explicit, ltmp, vels_present
-      REAL(kind=dp)                                      :: actual_t, ek, factor, rtmp, target_t, &
+      REAL(KIND=dp)                                      :: actual_t, ek, factor, rtmp, target_t, &
                                                             unit_conv
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: vel
-      REAL(kind=dp), DIMENSION(:), POINTER               :: r_vals
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: r_vals
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -1609,12 +1609,12 @@ CONTAINS
    SUBROUTINE pint_init_t(pint_env, kT)
 
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: kT
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: kT
 
       INTEGER                                            :: ib, idim, ii, inos, n_rep_val
       LOGICAL                                            :: explicit, gle_restart
-      REAL(kind=dp)                                      :: mykt
-      REAL(kind=dp), DIMENSION(:), POINTER               :: r_vals
+      REAL(KIND=dp)                                      :: mykt
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: r_vals
       TYPE(section_vals_type), POINTER                   :: input_section
 
       IF (pint_env%pimd_thermostat == thermostat_nose) THEN
@@ -1720,7 +1720,7 @@ CONTAINS
          OPTIONAL, POINTER                               :: helium_env
 
       INTEGER                                            :: ib, idim, inos
-      REAL(kind=dp)                                      :: e_h
+      REAL(KIND=dp)                                      :: e_h
       TYPE(cp_logger_type), POINTER                      :: logger
 
       NULLIFY (logger)
@@ -1806,7 +1806,7 @@ CONTAINS
 
       INTEGER                                            :: k, step
       LOGICAL                                            :: should_stop
-      REAL(kind=dp)                                      :: scal
+      REAL(KIND=dp)                                      :: scal
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(f_env_type), POINTER                          :: f_env
 
@@ -1910,9 +1910,9 @@ CONTAINS
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=default_string_length)               :: comment
+      CHARACTER(LEN=default_string_length)               :: comment
       INTEGER                                            :: unit_nr
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: DATA
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: DATA
       TYPE(section_vals_type), POINTER                   :: print_key
 
       NULLIFY (pint_env%logger, print_key)
@@ -1979,15 +1979,15 @@ CONTAINS
       TYPE(helium_solvent_p_type), DIMENSION(:), &
          OPTIONAL, POINTER                               :: helium_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pint_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pint_step'
 
       INTEGER                                            :: handle, i, ia, ib, idim, ierr, inos, &
                                                             iresp, j, k, nbeads, nparticle, &
                                                             nparticle_kind
-      REAL(kind=dp)                                      :: dt_temp, dti, dti2, dti22, e_h, factor, &
+      REAL(KIND=dp)                                      :: dt_temp, dti, dti2, dti22, e_h, factor, &
                                                             rn, tdti, time_start, time_stop, tol
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: pos, vel
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: tmp
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: tmp
       TYPE(atomic_kind_list_type), POINTER               :: atomic_kinds
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
@@ -2765,16 +2765,16 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pint_calc_f(pint_env, x, f, e)
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: x
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL, TARGET                                :: f
-      REAL(kind=dp), DIMENSION(:), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), &
          OPTIONAL, TARGET                                :: e
 
       INTEGER                                            :: ib, idim
-      REAL(kind=dp), DIMENSION(:), POINTER               :: my_e
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: my_f, my_x
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: my_e
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: my_f, my_x
 
       my_x => pint_env%x
       IF (PRESENT(x)) my_x => x
@@ -2809,13 +2809,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pint_calc_e_kin_beads_u(pint_env, uv, e_k)
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in), &
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, TARGET                                :: uv
-      REAL(kind=dp), INTENT(out), OPTIONAL               :: e_k
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: e_k
 
       INTEGER                                            :: ib, idim
-      REAL(kind=dp)                                      :: res
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: my_uv
+      REAL(KIND=dp)                                      :: res
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: my_uv
 
       res = -1.0_dp
       my_uv => pint_env%uv
@@ -2841,10 +2841,10 @@ CONTAINS
 ! **************************************************************************************************
    ELEMENTAL SUBROUTINE pint_calc_e_vir(pint_env, e_vir)
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
-      REAL(kind=dp), INTENT(out), OPTIONAL               :: e_vir
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: e_vir
 
       INTEGER                                            :: ib, idim
-      REAL(kind=dp)                                      :: res, xcentroid
+      REAL(KIND=dp)                                      :: res, xcentroid
 
       res = -1.0_dp
       res = 0._dp
@@ -2875,7 +2875,7 @@ CONTAINS
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
 
       INTEGER                                            :: ib, idim, inos
-      REAL(kind=dp)                                      :: ekin, epot
+      REAL(KIND=dp)                                      :: ekin, epot
 
       ekin = 0._dp
       DO idim = 1, pint_env%ndim

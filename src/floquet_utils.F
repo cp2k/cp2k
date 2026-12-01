@@ -46,7 +46,7 @@ MODULE floquet_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'floquet_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'floquet_utils'
 
    ! Number of full Floquet-Hamiltonian copies (each n_f_size^2 complex(dp), 16 bytes per
    ! element) that the subgroup must be able to hold, distributed across its ranks.

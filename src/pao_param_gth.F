@@ -58,7 +58,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_init_gth'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_init_gth'
 
       INTEGER                                            :: acol, arow, handle, iatom, idx, ikind, &
                                                             iterm, jatom, maxl, n, natoms
@@ -157,7 +157,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: nterms
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_gth_preconditioner'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_gth_preconditioner'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, ioffset, &
                                                             j, jatom, joffset, m, n, natoms
@@ -256,7 +256,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: gradient
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: penalty
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_AB_gth'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_AB_gth'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -295,7 +295,7 @@ CONTAINS
       TYPE(dbcsr_type), OPTIONAL                         :: matrix_M1, matrix_G
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: penalty
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_U_gth'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_U_gth'
 
       INTEGER                                            :: acol, arow, handle, iatom, idx, iterm, &
                                                             n, natoms

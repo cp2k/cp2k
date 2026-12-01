@@ -23,11 +23,11 @@
 ! **************************************************************************************************
 MODULE pw_types
 
-   USE cp_log_handling, ONLY: cp_to_string
-   USE kinds, ONLY: dp
-   USE pw_grid_types, ONLY: pw_grid_type
-   USE pw_grids, ONLY: pw_grid_release, &
-                       pw_grid_retain
+   USE cp_log_handling,                 ONLY: cp_to_string
+   USE kinds,                           ONLY: dp
+   USE pw_grid_types,                   ONLY: pw_grid_type
+   USE pw_grids,                        ONLY: pw_grid_release,&
+                                              pw_grid_retain
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -59,7 +59,7 @@ MODULE pw_types
       #:endfor
    #:endfor
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_types'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
 CONTAINS
@@ -74,8 +74,8 @@ CONTAINS
 !> \note
 !>      see doc/ReferenceCounting.html
 ! **************************************************************************************************
-         SUBROUTINE pw_release_${kind}$_${space}$ (pw)
-            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)                       :: pw
+         SUBROUTINE pw_release_${kind}$_${space}$(pw)
+            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)   :: pw
 
             IF (ASSOCIATED(pw%array)) DEALLOCATE (pw%array)
             CALL pw_grid_release(pw%pw_grid)
@@ -90,12 +90,12 @@ CONTAINS
 !>      11.2003 created [fawzi]
 !> \author fawzi
 ! **************************************************************************************************
-         SUBROUTINE pw_create_${kind}$_${space}$ (pw, pw_grid, array_ptr)
-            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)                         :: pw
+         SUBROUTINE pw_create_${kind}$_${space}$(pw, pw_grid, array_ptr)
+            CLASS(pw_${kind}$_${space}$_type), INTENT(INOUT)   :: pw
             TYPE(pw_grid_type), INTENT(IN), POINTER            :: pw_grid
-            ${type}$, CONTIGUOUS, INTENT(IN), OPTIONAL, POINTER                   :: array_ptr
+            ${type}$, CONTIGUOUS, INTENT(IN), OPTIONAL, POINTER :: array_ptr
 
-            CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_create_${kind}$'
+            CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_create_${kind}$'
 
             INTEGER                                            :: handle
 

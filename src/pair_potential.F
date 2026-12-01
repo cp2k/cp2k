@@ -57,7 +57,7 @@ MODULE pair_potential
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pair_potential'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pair_potential'
    REAL(KIND=dp), PARAMETER, PRIVATE    :: MIN_HICUT_VALUE = 1.0E-15_dp, &
                                            DEFAULT_HICUT_VALUE = 1.0E3_dp
    INTEGER, PARAMETER, PRIVATE          :: MAX_POINTS = 2000000
@@ -79,7 +79,7 @@ CONTAINS
       TYPE(pair_potential_pp_type), POINTER              :: potparm
       INTEGER, INTENT(IN)                                :: ntype
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'init_genpot'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_genpot'
 
       INTEGER                                            :: handle, i, j, k, ngp
       TYPE(pair_potential_single_type), POINTER          :: pot
@@ -145,7 +145,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: do_zbl, shift_cutoff
       CHARACTER(LEN=*), INTENT(IN)                       :: nonbonded_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'spline_nonbond_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'spline_nonbond_control'
 
       INTEGER                                            :: handle, i, ip, j, k, n, ncount, &
                                                             npoints_spline, ntype
@@ -560,7 +560,7 @@ CONTAINS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       LOGICAL, INTENT(IN)                                :: do_zbl, shift_cutoff
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_nonbond_storage'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_nonbond_storage'
 
       INTEGER                                            :: handle, i, idim, iend, istart, j, k, &
                                                             locij, n, ndim, nk, ntype, nunique, &
@@ -973,7 +973,7 @@ CONTAINS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       LOGICAL, INTENT(IN)                                :: shift_cutoff, do_zbl
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'set_potparm_index'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'set_potparm_index'
 
       INTEGER                                            :: handle, i, min_val, nvalues, tmpij(2), &
                                                             value, zi, zj

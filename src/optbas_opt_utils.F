@@ -60,7 +60,7 @@ MODULE optbas_opt_utils
 
    PUBLIC :: evaluate_optvals, fit_mo_coeffs, optbas_build_neighborlist
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'optbas_opt_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'optbas_opt_utils'
 
 CONTAINS
 
@@ -84,7 +84,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: S_inv_orb
       REAL(KIND=dp)                                      :: fval, energy, S_cond_number
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'evaluate_optvals'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'evaluate_optvals'
 
       INTEGER                                            :: handle, ispin, iunit, naux, nmo, norb, &
                                                             nspins
@@ -155,7 +155,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: saux, sauxorb
       TYPE(mo_set_type), DIMENSION(:), INTENT(IN)        :: mos, mosaux
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fit_mo_coeffs'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fit_mo_coeffs'
       REAL(KIND=dp), PARAMETER                           :: threshold = 1.E-12_dp
 
       INTEGER                                            :: handle, ispin, naux, ndep, nmo, norb, &

@@ -72,11 +72,16 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw
       LOGICAL, INTENT(IN)                                :: sequential
 
-      INTEGER, PARAMETER                                 :: max_iterations = 250, max_backtrack = 25
-      REAL(KIND=dp), PARAMETER                            :: spring = 0.02_dp, tolerance = 1.0E-4_dp
+      INTEGER, PARAMETER                                 :: max_iterations = 250, &
+                                                            max_backtrack = 25
+      REAL(KIND=dp), PARAMETER                           :: spring = 0.02_dp, &
+                                                            tolerance = 1.0E-4_dp
       INTEGER                                            :: a, backtrack, b, image, it, k, ni, ns
-      REAL(KIND=dp)                                      :: alpha, e, e_trial, min_distance, min_initial, norm, slope
-      REAL(KIND=dp), ALLOCATABLE                         :: anchor_distances(:, :), gradient(:, :), trial(:, :), trial_g(:, :)
+      REAL(KIND=dp)                                      :: alpha, e, e_trial, min_distance, &
+                                                            min_initial, norm, slope
+      REAL(KIND=dp), ALLOCATABLE                         :: anchor_distances(:, :), &
+                                                            gradient(:, :), trial(:, :), &
+                                                            trial_g(:, :)
 
       ns = SIZE(path, 1)
       ni = SIZE(path, 2)
@@ -136,11 +141,11 @@ CONTAINS
 !> \param shortest smallest unregularized pair distance in any generated image
 ! **************************************************************************************************
       SUBROUTINE evaluate(coords, energy, grad, shortest)
-      REAL(KIND=dp), INTENT(IN)                          :: coords(:, :)
-      REAL(KIND=dp), INTENT(OUT)                         :: energy, grad(:, :), shortest
+         REAL(KIND=dp), INTENT(IN)                          :: coords(:, :)
+         REAL(KIND=dp), INTENT(OUT)                         :: energy, grad(:, :), shortest
 
-      INTEGER                                            :: i
-      REAL(KIND=dp)                                      :: fraction
+         INTEGER                                            :: i
+         REAL(KIND=dp)                                      :: fraction
 
          energy = 0.5_dp*spring*SUM((coords(:, 2:ni) - coords(:, 1:ni - 1))**2)
          grad = 0.0_dp
@@ -161,11 +166,11 @@ CONTAINS
 !> \param shortest unregularized minimum pair distance accumulator
 ! **************************************************************************************************
       SUBROUTINE evaluate_image(xyz, fraction, energy, grad, shortest)
-      REAL(KIND=dp), INTENT(IN)                          :: xyz(:), fraction
-      REAL(KIND=dp), INTENT(INOUT)                       :: energy, grad(:), shortest
+         REAL(KIND=dp), INTENT(IN)                          :: xyz(:), fraction
+         REAL(KIND=dp), INTENT(INOUT)                       :: energy, grad(:), shortest
 
-      INTEGER                                            :: ia, ib, pair
-      REAL(KIND=dp)                                      :: d, dg(3), dx(3), r, r2, weight
+         INTEGER                                            :: ia, ib, pair
+         REAL(KIND=dp)                                      :: d, dg(3), dx(3), r, r2, weight
 
          pair = 0
          DO ia = 1, ns - 3, 3
@@ -192,10 +197,10 @@ CONTAINS
 !> \param xyz image coordinates in Angstrom
 ! **************************************************************************************************
       SUBROUTINE perturb_short_contacts(xyz)
-      REAL(KIND=dp), INTENT(INOUT)                       :: xyz(:)
+         REAL(KIND=dp), INTENT(INOUT)                       :: xyz(:)
 
-      INTEGER                                            :: dim_min, ia, ib, pair
-      REAL(KIND=dp)                                      :: delta(3), direction(3), other(3), r
+         INTEGER                                            :: dim_min, ia, ib, pair
+         REAL(KIND=dp)                                      :: delta(3), direction(3), other(3), r
 
          pair = 0
          DO ia = 1, ns - 3, 3
@@ -231,11 +236,12 @@ CONTAINS
 !> \brief Grow an S-IDPP segment inward and relax it with uniform springs once full.
 ! **************************************************************************************************
       SUBROUTINE grow_segment()
-      INTEGER                                            :: front, i, left, m, right
-      LOGICAL                                            :: converged, hit_limit, incomplete
-      REAL(KIND=dp)                                      :: gap, shortest, spacing, step, tangent(ns)
-      REAL(KIND=dp), ALLOCATABLE                         :: band(:, :), energies(:), fractions(:), &
-                                                            springs(:)
+         INTEGER                                            :: front, i, left, m, right
+         LOGICAL                                            :: converged, hit_limit, incomplete
+         REAL(KIND=dp)                                      :: gap, shortest, spacing, step, &
+                                                               tangent(ns)
+         REAL(KIND=dp), ALLOCATABLE                         :: band(:, :), energies(:), &
+                                                               fractions(:), springs(:)
 
          ALLOCATE (band(ns, ni), energies(ni), fractions(ni), springs(ni - 1))
          IF (ni == 3) THEN
@@ -311,23 +317,26 @@ CONTAINS
 !> \param converged whether the stage reached its force criterion
 ! **************************************************************************************************
       SUBROUTINE relax_band(band, fractions, springs, left, incomplete, energies, front, shortest, converged)
-      REAL(KIND=dp), INTENT(INOUT)                       :: band(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: fractions(:), springs(:)
-      INTEGER, INTENT(IN)                                :: left
-      LOGICAL, INTENT(IN)                                :: incomplete
-      REAL(KIND=dp), INTENT(OUT)                         :: energies(:)
-      INTEGER, INTENT(OUT)                               :: front
-      REAL(KIND=dp), INTENT(OUT)                         :: shortest
-      LOGICAL, INTENT(OUT)                               :: converged
+         REAL(KIND=dp), INTENT(INOUT)                       :: band(:, :)
+         REAL(KIND=dp), INTENT(IN)                          :: fractions(:), springs(:)
+         INTEGER, INTENT(IN)                                :: left
+         LOGICAL, INTENT(IN)                                :: incomplete
+         REAL(KIND=dp), INTENT(OUT)                         :: energies(:)
+         INTEGER, INTENT(OUT)                               :: front
+         REAL(KIND=dp), INTENT(OUT)                         :: shortest
+         LOGICAL, INTENT(OUT)                               :: converged
 
-      INTEGER, PARAMETER                                 :: max_steps = 1200
-      REAL(KIND=dp), PARAMETER                           :: max_step = 0.04_dp, max_tol = 0.01_dp, &
-                                                            rms_tol = 0.005_dp, timestep = 0.10_dp
+         INTEGER, PARAMETER                                 :: max_steps = 1200
+         REAL(KIND=dp), PARAMETER                           :: max_step = 0.04_dp, &
+                                                               max_tol = 0.01_dp, &
+                                                               rms_tol = 0.005_dp, &
+                                                               timestep = 0.10_dp
 
-      INTEGER                                            :: i, it, m
-      REAL(KIND=dp)                                      :: backward, forward, min_image, power, &
-                                                            scale, tangent(ns)
-      REAL(KIND=dp), ALLOCATABLE                         :: force(:, :), residual(:), velocity(:, :)
+         INTEGER                                            :: i, it, m
+         REAL(KIND=dp)                                      :: backward, forward, min_image, power, &
+                                                               scale, tangent(ns)
+         REAL(KIND=dp), ALLOCATABLE                         :: force(:, :), residual(:), &
+                                                               velocity(:, :)
 
          m = SIZE(band, 2)
          ALLOCATE (force(ns, m), residual(m), velocity(ns, m))
@@ -381,12 +390,12 @@ CONTAINS
 !> \param weighted always use both sides for seeding new images
 ! **************************************************************************************************
       SUBROUTINE band_tangent(band, energies, tangent, weighted)
-      REAL(KIND=dp), INTENT(IN)                          :: band(:, :), energies(3)
-      REAL(KIND=dp), INTENT(OUT)                         :: tangent(:)
-      LOGICAL, INTENT(IN)                                :: weighted
+         REAL(KIND=dp), INTENT(IN)                          :: band(:, :), energies(3)
+         REAL(KIND=dp), INTENT(OUT)                         :: tangent(:)
+         LOGICAL, INTENT(IN)                                :: weighted
 
-      REAL(KIND=dp)                                      :: backward(ns), forward(ns), norm, wback, &
-                                                            wfwd
+         REAL(KIND=dp)                                      :: backward(ns), forward(ns), norm, &
+                                                               wback, wfwd
 
          backward = band(:, 2) - band(:, 1)
          forward = band(:, 3) - band(:, 2)
@@ -422,8 +431,8 @@ CONTAINS
 !> \return nearest-image pair displacement
 ! **************************************************************************************************
       FUNCTION pair_delta(dx) RESULT(dr)
-      REAL(KIND=dp), INTENT(IN)                          :: dx(3)
-      REAL(KIND=dp)                                      :: dr(3)
+         REAL(KIND=dp), INTENT(IN)                          :: dx(3)
+         REAL(KIND=dp)                                      :: dr(3)
 
          dr = dx
          IF (ANY(cell%perd /= 0)) dr = pbc(dx*bohr, cell)/bohr

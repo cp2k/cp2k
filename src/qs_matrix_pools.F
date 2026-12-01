@@ -32,7 +32,7 @@ MODULE qs_matrix_pools
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_matrix_pools'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_matrix_pools'
 
    PUBLIC :: qs_matrix_pools_type
    PUBLIC :: mpools_release, mpools_get, &
@@ -192,7 +192,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: nmosub
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mpools_rebuild_fm_pools'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mpools_rebuild_fm_pools'
 
       INTEGER                                            :: handle, ispin, max_nmo, min_nmo, nao, &
                                                             ncg, nmo, nrg, nspins

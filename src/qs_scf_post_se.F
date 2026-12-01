@@ -73,7 +73,7 @@ MODULE qs_scf_post_se
    PRIVATE
 
    ! Global parameters
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_se'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_scf_post_se'
    PUBLIC :: scf_post_calculation_se
 
 CONTAINS
@@ -96,7 +96,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'scf_post_calculation_se'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'scf_post_calculation_se'
 
       INTEGER                                            :: handle, output_unit
       LOGICAL                                            :: explicit, my_localized_wfn
@@ -605,7 +605,7 @@ CONTAINS
    SUBROUTINE write_available_results(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'write_available_results'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'write_available_results'
 
       INTEGER                                            :: after, handle, ispin, iw, output_unit
       LOGICAL                                            :: omit_headers, requested_pdos

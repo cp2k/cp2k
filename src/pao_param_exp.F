@@ -34,7 +34,7 @@ MODULE pao_param_exp
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_exp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_exp'
 
    PUBLIC :: pao_param_init_exp, pao_param_finalize_exp, pao_calc_AB_exp
    PUBLIC :: pao_param_count_exp, pao_param_initguess_exp
@@ -50,7 +50,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_init_exp'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_init_exp'
 
       INTEGER                                            :: acol, arow, handle, iatom, N
       LOGICAL                                            :: found
@@ -175,7 +175,7 @@ CONTAINS
       TYPE(ls_scf_env_type), TARGET                      :: ls_scf_env
       LOGICAL, INTENT(IN)                                :: gradient
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_AB_exp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_AB_exp'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -212,7 +212,7 @@ CONTAINS
       TYPE(dbcsr_type)                                   :: matrix_U
       TYPE(dbcsr_type), OPTIONAL                         :: matrix_M, matrix_G
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_U_exp'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_U_exp'
 
       COMPLEX(dp)                                        :: denom
       COMPLEX(dp), DIMENSION(:), POINTER                 :: evals

@@ -12,21 +12,21 @@
 !> \author Martin Brehm
 ! **************************************************************************************************
 MODULE maxwell_solver_interface
-   USE cp_control_types, ONLY: maxwell_control_type
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_get_default_io_unit, &
-                              cp_logger_type
-   USE kinds, ONLY: dp
-   USE pw_types, ONLY: pw_r3d_rs_type
-   USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-
+   USE ISO_C_BINDING,                   ONLY: C_DOUBLE,&
+                                              C_INT
+   USE cp_control_types,                ONLY: maxwell_control_type
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_get_default_io_unit,&
+                                              cp_logger_type
+   USE kinds,                           ONLY: dp
+   USE pw_types,                        ONLY: pw_r3d_rs_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'maxwell_solver_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'maxwell_solver_interface'
 
 ! *** Public subroutines ***
    PUBLIC :: maxwell_solver
@@ -37,23 +37,23 @@ MODULE maxwell_solver_interface
 
       INTEGER(C_INT) FUNCTION libcp2kmw_setgrid(rx, ry, rz, ax, ay, az, bx, by, bz, cx, cy, cz) BIND(C, NAME='libcp2kmw_setgrid')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-         IMPLICIT NONE
-         INTEGER(C_INT) :: rx, ry, rz
-         REAL(C_DOUBLE) :: ax, ay, az, bx, by, bz, cx, cy, cz
+         INTEGER(C_INT)                                     :: rx, ry, rz
+         REAL(C_DOUBLE)                                     :: ax, ay, az, bx, by, bz, cx, cy, cz
+
       END FUNCTION libcp2kmw_setgrid
 
       INTEGER(C_INT) FUNCTION libcp2kmw_step(step, t) BIND(C, NAME='libcp2kmw_step')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-         IMPLICIT NONE
-         INTEGER(C_INT) :: step
-         REAL(C_DOUBLE) :: t
+         INTEGER(C_INT)                                     :: step
+         REAL(C_DOUBLE)                                     :: t
+
       END FUNCTION libcp2kmw_step
 
       INTEGER(C_INT) FUNCTION libcp2kmw_getzrow(buf, px, py, zmin, zmax) BIND(C, NAME='libcp2kmw_getzrow')
          USE ISO_C_BINDING, ONLY: C_INT, C_DOUBLE
-         IMPLICIT NONE
-         REAL(C_DOUBLE) :: buf(*)
-         INTEGER(C_INT) :: px, py, zmin, zmax
+         REAL(C_DOUBLE)                                     :: buf(*)
+         INTEGER(C_INT)                                     :: px, py, zmin, zmax
+
       END FUNCTION libcp2kmw_getzrow
 
    END INTERFACE
@@ -74,14 +74,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE maxwell_solver(maxwell_control, v_ee, sim_step, sim_time, scaling_factor)
       TYPE(maxwell_control_type), INTENT(IN)             :: maxwell_control
-      TYPE(pw_r3d_rs_type), POINTER                           :: v_ee
+      TYPE(pw_r3d_rs_type), POINTER                      :: v_ee
       INTEGER, INTENT(IN)                                :: sim_step
       REAL(KIND=dp), INTENT(IN)                          :: sim_time
       REAL(KIND=dp), INTENT(IN)                          :: scaling_factor
 
 #if defined(__LIBMAXWELL)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'maxwell_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'maxwell_solver'
 
       INTEGER                                            :: handle, iounit, res, my_rank, num_pe, &
                                                             gid, master, tag, i, j, ip

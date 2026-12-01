@@ -71,11 +71,10 @@ MODULE qs_localization_methods
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
-   PUBLIC :: initialize_weights, crazy_rotations, &
-             direct_mini, rotate_orbitals, approx_l1_norm_sd, jacobi_rotations, scdm_qrfact, zij_matrix, &
-             jacobi_cg_edf_ls, cardoso_souloumiac
+   PUBLIC :: initialize_weights, crazy_rotations, direct_mini, rotate_orbitals, approx_l1_norm_sd, &
+             jacobi_rotations, scdm_qrfact, zij_matrix, jacobi_cg_edf_ls, cardoso_souloumiac
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_localization_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_localization_methods'
 
    PRIVATE
 
@@ -103,7 +102,7 @@ CONTAINS
       LOGICAL, INTENT(INOUT)                             :: converged
       INTEGER, INTENT(INOUT)                             :: sweeps
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'approx_l1_norm_sd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'approx_l1_norm_sd'
       INTEGER, PARAMETER                                 :: taylor_order = 100
       REAL(KIND=dp), PARAMETER                           :: alpha = 0.1_dp, f2_eps = 0.01_dp
 
@@ -323,7 +322,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: out_each
       INTEGER                                            :: restricted
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'jacobi_rotations_serial'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'jacobi_rotations_serial'
 
       COMPLEX(KIND=dp), POINTER                          :: mii(:), mij(:), mjj(:)
       INTEGER                                            :: dim2, handle, idim, istate, jstate, &
@@ -442,7 +441,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN), OPTIONAL            :: c_zij_out(:)
       TYPE(cp_fm_type), INTENT(OUT), OPTIONAL, POINTER   :: grad_final
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'jacobi_rotations_serial_1'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'jacobi_rotations_serial_1'
 
       COMPLEX(KIND=dp)                                   :: mzii
       COMPLEX(KIND=dp), POINTER                          :: mii(:), mij(:), mjj(:)
@@ -588,7 +587,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: nmo
       TYPE(cp_fm_type), INTENT(IN), OPTIONAL             :: vectors_2, mos_guess
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'jacobi_cg_edf_ls'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'jacobi_cg_edf_ls'
       COMPLEX(KIND=dp), PARAMETER                        :: cone = (1.0_dp, 0.0_dp), &
                                                             czero = (0.0_dp, 0.0_dp)
       REAL(KIND=dp), PARAMETER                           :: gold_sec = 0.3819_dp
@@ -1355,7 +1354,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: tolerance
       TYPE(cp_fm_type), INTENT(OUT), OPTIONAL            :: grad
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'check_tolerance'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_tolerance'
 
       INTEGER                                            :: handle
       TYPE(cp_fm_type)                                   :: force
@@ -1596,9 +1595,9 @@ CONTAINS
       LOGICAL                                            :: crazy_use_diag
       REAL(KIND=dp), INTENT(IN)                          :: eps_localization
       INTEGER                                            :: iterations
-      LOGICAL, INTENT(out), OPTIONAL                     :: converged
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: converged
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'crazy_rotations'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'crazy_rotations'
       COMPLEX(KIND=dp), PARAMETER                        :: cone = (1.0_dp, 0.0_dp), &
                                                             czero = (0.0_dp, 0.0_dp)
 
@@ -1792,7 +1791,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: eps_localization
       INTEGER                                            :: iterations
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'direct_mini'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'direct_mini'
       COMPLEX(KIND=dp), PARAMETER                        :: cone = (1.0_dp, 0.0_dp), &
                                                             czero = (0.0_dp, 0.0_dp)
       REAL(KIND=dp), PARAMETER                           :: gold_sec = 0.3819_dp
@@ -2195,7 +2194,7 @@ CONTAINS
       REAL(dp)                                           :: target_time, start_time
       INTEGER                                            :: restricted
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'jacobi_rot_para'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'jacobi_rot_para'
 
       INTEGER                                            :: dim2, handle, i, idim, ii, ilow1, ip, j, &
                                                             nblock, nblock_max, ns_me, nstate, &
@@ -2346,7 +2345,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: rmat
       REAL(dp), INTENT(OUT), OPTIONAL                    :: tol_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'jacobi_rot_para_1'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'jacobi_rot_para_1'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: czij_array
       INTEGER                                            :: dim2, handle, i, idim, ii, ilow1, ip, j, &
@@ -2990,7 +2989,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: op_sm_set
       TYPE(cp_fm_type), DIMENSION(:, :), INTENT(IN)      :: zij_fm_set
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'zij_matrix'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'zij_matrix'
 
       INTEGER                                            :: handle, i, j, nao, nmoloc
       TYPE(cp_fm_type)                                   :: opvec
@@ -3025,7 +3024,7 @@ CONTAINS
 
       TYPE(cp_fm_type), INTENT(IN)                       :: vectors
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'scdm_qrfact'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'scdm_qrfact'
 
       INTEGER                                            :: handle, ncolT, nrowT
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tau
@@ -3103,7 +3102,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: out_each
       TYPE(cp_cfm_type), POINTER                         :: vectors
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cardoso_souloumiac'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cardoso_souloumiac'
 
       COMPLEX(KIND=dp)                                   :: s
       COMPLEX(KIND=dp), ALLOCATABLE                      :: mii(:), mij(:), mji(:), mjj(:)
@@ -3207,8 +3206,8 @@ CONTAINS
    SUBROUTINE get_cardoso_angles(mii, mij, mji, mjj, c, s, tmp_fm_struct)
 
       COMPLEX(KIND=dp), DIMENSION(:)                     :: mii, mij, mji, mjj
-      REAL(KIND=dp), INTENT(out)                         :: c
-      COMPLEX(KIND=dp), INTENT(out)                      :: s
+      REAL(KIND=dp), INTENT(OUT)                         :: c
+      COMPLEX(KIND=dp), INTENT(OUT)                      :: s
       TYPE(cp_fm_struct_type), POINTER                   :: tmp_fm_struct
 
       INTEGER                                            :: dim_m, i, i_max

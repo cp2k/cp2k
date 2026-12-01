@@ -27,7 +27,7 @@ MODULE qs_nonscf_utils
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_nonscf_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_nonscf_utils'
 
    PUBLIC :: qs_nonscf_print_summary
 

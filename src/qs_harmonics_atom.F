@@ -27,7 +27,7 @@ MODULE qs_harmonics_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_harmonics_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_harmonics_atom'
 
    TYPE harmonics_atom_type
       INTEGER                                :: max_s_harm = -1, llmax = -1, &
@@ -161,7 +161,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: na, llmax, maxs, max_s_harm, ll
       REAL(dp), DIMENSION(:), INTENT(IN)                 :: wa, azi, pol
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'create_harmonics_atom'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_harmonics_atom'
 
       INTEGER                                            :: handle, i, ia, ic, is, is1, is2, iso, &
                                                             iso1, iso2, l, l1, l2, lmax_grid, lx, &
@@ -402,7 +402,7 @@ CONTAINS
       TYPE(gto_basis_set_type), POINTER                  :: orb_basis
       INTEGER, INTENT(IN)                                :: llmax, max_s_harm
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'get_maxl_CG'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_maxl_CG'
 
       INTEGER                                            :: damax_iso_not0, dmax_iso_not0, handle, &
                                                             is1, is2, itmp, max_iso_not0, nset

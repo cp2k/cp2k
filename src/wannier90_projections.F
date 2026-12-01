@@ -20,7 +20,7 @@ MODULE wannier90_projections
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'wannier90_projections'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'wannier90_projections'
    PUBLIC :: wannier90_select_projections, wannier90_projection_rank, wannier90_hybrid_candidates, &
              wannier90_window_mask
 
@@ -288,7 +288,8 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: rank_defect
       REAL(KIND=dp)                                      :: min_svalue
 
-      COMPLEX(KIND=dp)                                   :: query(1), unused_u(1, 1), unused_v(1, 1)
+      COMPLEX(KIND=dp)                                   :: query(1), unused_u(1, 1), &
+                                                            unused_v(1, 1)
       COMPLEX(KIND=dp), ALLOCATABLE                      :: matrix(:, :), work(:)
       INTEGER                                            :: ik, info, lwork, nb, nw
       REAL(KIND=dp), ALLOCATABLE                         :: rwork(:), svalues(:)

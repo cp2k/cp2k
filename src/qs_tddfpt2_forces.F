@@ -136,7 +136,7 @@ MODULE qs_tddfpt2_forces
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_forces'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_tddfpt2_forces'
 
    PUBLIC :: tddfpt_forces_main
 

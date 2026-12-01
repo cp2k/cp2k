@@ -60,7 +60,7 @@ MODULE qs_local_properties
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_local_properties'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_local_properties'
 
    PUBLIC :: qs_local_energy, qs_local_stress
 

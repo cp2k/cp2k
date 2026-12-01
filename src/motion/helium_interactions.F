@@ -51,7 +51,7 @@ MODULE helium_interactions
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_interactions'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_interactions'
 
    PUBLIC :: helium_calc_energy
    PUBLIC :: helium_total_link_action
@@ -520,12 +520,12 @@ CONTAINS
       TYPE(pint_env_type), INTENT(IN)                    :: pint_env
       TYPE(helium_solvent_p_type), DIMENSION(:), POINTER :: helium_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'helium_intpot_scan'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'helium_intpot_scan'
 
       INTEGER                                            :: handle, ic, ix, iy, iz, k, nbin
       LOGICAL                                            :: wrapped
       REAL(KIND=dp)                                      :: delr, my_en, ox, oy, oz
-      REAL(kind=dp), DIMENSION(3)                        :: pbc1, pbc2, pos
+      REAL(KIND=dp), DIMENSION(3)                        :: pbc1, pbc2, pos
 
       CALL timeset(routineN, handle)
 
@@ -824,10 +824,10 @@ CONTAINS
 ! **************************************************************************************************
    ELEMENTAL FUNCTION helium_vij(r) RESULT(vij)
 
-      REAL(kind=dp), INTENT(IN)                          :: r
-      REAL(kind=dp)                                      :: vij
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      REAL(KIND=dp)                                      :: vij
 
-      REAL(kind=dp)                                      :: f, x, x2
+      REAL(KIND=dp)                                      :: f, x, x2
 
       x = angstrom*r/2.9673_dp
       IF (x < 1.241314_dp) THEN
@@ -852,10 +852,10 @@ CONTAINS
 ! **************************************************************************************************
    ELEMENTAL FUNCTION helium_d_vij(r) RESULT(dvij)
 
-      REAL(kind=dp), INTENT(IN)                          :: r
-      REAL(kind=dp)                                      :: dvij
+      REAL(KIND=dp), INTENT(IN)                          :: r
+      REAL(KIND=dp)                                      :: dvij
 
-      REAL(kind=dp)                                      :: f, fp, x, x2, y
+      REAL(KIND=dp)                                      :: f, fp, x, x2, y
 
       x = angstrom*r/2.9673_dp
       x = r/2.9673_dp

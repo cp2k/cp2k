@@ -23,7 +23,7 @@ MODULE cp_cfm_dlaf_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_cfm_dlaf_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_cfm_dlaf_api'
 
    PUBLIC :: cp_cfm_pzpotrf_dlaf, cp_cfm_pzpotri_dlaf
    PUBLIC :: cp_cfm_diag_dlaf, cp_cfm_diag_gen_dlaf
@@ -49,7 +49,7 @@ CONTAINS
       INTEGER, DIMENSION(9)                              :: desca
       INTEGER, TARGET                                    :: info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_pzpotrf_dlaf'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_pzpotrf_dlaf'
 
       INTEGER                                            :: handle
 
@@ -88,7 +88,7 @@ CONTAINS
       INTEGER, DIMENSION(9)                              :: desca
       INTEGER, TARGET                                    :: info
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_pzpotri_dlaf'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_pzpotri_dlaf'
 
       INTEGER                                            :: handle
 
@@ -192,9 +192,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_diag_dlaf_base(matrix, eigenvectors, eigenvalues)
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, eigenvectors
-      REAL(kind=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: dlaf_name = 'pzheevd_dlaf', routineN = 'cp_cfm_diag_dlaf_base'
+      CHARACTER(LEN=*), PARAMETER :: dlaf_name = 'pzheevd_dlaf', routineN = 'cp_cfm_diag_dlaf_base'
       CHARACTER, PARAMETER                               :: uplo = 'L'
 
       CHARACTER(LEN=100)                                 :: message
@@ -263,9 +263,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE cp_cfm_diag_gen_dlaf_base(amatrix, bmatrix, eigenvectors, eigenvalues)
       TYPE(cp_cfm_type), INTENT(IN)                      :: amatrix, bmatrix, eigenvectors
-      REAL(kind=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), TARGET   :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: dlaf_name = 'pzhegvd_dlaf', &
+      CHARACTER(LEN=*), PARAMETER :: dlaf_name = 'pzhegvd_dlaf', &
          routineN = 'cp_cfm_diag_gen_dlaf_base'
       CHARACTER, PARAMETER                               :: uplo = 'L'
 

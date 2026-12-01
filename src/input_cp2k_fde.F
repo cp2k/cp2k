@@ -17,7 +17,7 @@ MODULE input_cp2k_fde
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_fde'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_cp2k_fde'
 
    PUBLIC :: create_fde_section
 

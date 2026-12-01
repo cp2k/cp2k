@@ -38,7 +38,7 @@ MODULE csvr_system_dynamics
              csvr_barostat, &
              csvr_shells
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'csvr_system_dynamics'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'csvr_system_dynamics'
 
 CONTAINS
 
@@ -56,7 +56,7 @@ CONTAINS
          INTENT(INOUT)                                   :: npt
       TYPE(mp_comm_type), INTENT(IN)                     :: group
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'csvr_barostat'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'csvr_barostat'
 
       INTEGER                                            :: handle
       TYPE(map_info_type), POINTER                       :: map_info
@@ -114,7 +114,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: vel(:, :), shell_vel(:, :), &
                                                             core_vel(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'csvr_particles'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'csvr_particles'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: my_shell_adiabatic
@@ -174,7 +174,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(INOUT), OPTIONAL             :: vel(:, :), shell_vel(:, :), &
                                                             core_vel(:, :)
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'csvr_shells'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'csvr_shells'
 
       INTEGER                                            :: handle
       TYPE(map_info_type), POINTER                       :: map_info

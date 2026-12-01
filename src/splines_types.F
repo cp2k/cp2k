@@ -19,7 +19,7 @@ MODULE splines_types
    IMPLICIT NONE
 
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'splines_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'splines_types'
 
    PUBLIC :: spline_env_release, spline_environment_type
    PUBLIC :: spline_env_create, spline_data_p_type
@@ -188,7 +188,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: ntype
       INTEGER, INTENT(IN), OPTIONAL                      :: ntab_in
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'spline_env_create'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'spline_env_create'
 
       INTEGER                                            :: handle, i, isize, j, ntab
 

@@ -29,7 +29,7 @@ MODULE debug_os_integrals
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'debug_os_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'debug_os_integrals'
 
    PUBLIC :: overlap_ab_test, overlap_abc_test, overlap_aabb_test
 

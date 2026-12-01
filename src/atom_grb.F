@@ -60,7 +60,7 @@ MODULE atom_grb
    PRIVATE
    PUBLIC  :: atom_grb_construction
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_grb'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_grb'
 
 CONTAINS
 
@@ -81,9 +81,9 @@ CONTAINS
 
       REAL(KIND=dp), PARAMETER                           :: error_threshold = 1.0E-12_dp
 
-      CHARACTER(len=default_string_length)               :: abas, basname
-      CHARACTER(len=default_string_length), DIMENSION(1) :: basline
-      CHARACTER(len=default_string_length), DIMENSION(3) :: headline
+      CHARACTER(LEN=default_string_length)               :: abas, basname
+      CHARACTER(LEN=default_string_length), DIMENSION(1) :: basline
+      CHARACTER(LEN=default_string_length), DIMENSION(3) :: headline
       INTEGER                                            :: i, ider, is, iunit, j, k, l, lhomo, ll, &
                                                             lval, m, maxl, mb, method, mo, n, &
                                                             nder, ngp, nhomo, nr, num_gto, &
@@ -724,7 +724,7 @@ CONTAINS
 !>    * 11.2016 created [Juerg Hutter]
 ! **************************************************************************************************
    SUBROUTINE grb_print_basis(header, nprim, nbas, al, gcc, iunit)
-      CHARACTER(len=*), DIMENSION(:), INTENT(IN), &
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN), &
          OPTIONAL                                        :: header
       INTEGER, INTENT(IN), OPTIONAL                      :: nprim
       INTEGER, DIMENSION(0:), INTENT(IN), OPTIONAL       :: nbas
@@ -790,11 +790,11 @@ CONTAINS
 !>    * 11.2016 created [Juerg Hutter]
 ! **************************************************************************************************
    SUBROUTINE basis_label(label, np, nb)
-      CHARACTER(len=*), INTENT(out)                      :: label
-      INTEGER, DIMENSION(0:), INTENT(in)                 :: np, nb
+      CHARACTER(LEN=*), INTENT(OUT)                      :: label
+      INTEGER, DIMENSION(0:), INTENT(IN)                 :: np, nb
 
       INTEGER                                            :: i, l, lmax
-      CHARACTER(len=1), DIMENSION(0:7), PARAMETER :: lq = ["s", "p", "d", "f", "g", "h", "i", "k"]
+      CHARACTER(LEN=1), DIMENSION(0:7), PARAMETER :: lq = ["s", "p", "d", "f", "g", "h", "i", "k"]
 
       label = ""
       lmax = MIN(UBOUND(np, 1), UBOUND(nb, 1), 7)

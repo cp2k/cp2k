@@ -116,7 +116,7 @@ MODULE qs_core_matrices
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_core_matrices'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_core_matrices'
 
    PUBLIC :: core_matrices, kinetic_energy_matrix
 

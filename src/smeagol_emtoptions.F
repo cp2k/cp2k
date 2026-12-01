@@ -105,7 +105,7 @@ MODULE smeagol_emtoptions
       IMPLICIT NONE
       PRIVATE
 
-      CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_emtoptions'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_emtoptions'
 
       PUBLIC :: reademtr, ReadOptionsNEGF_DFT, emtrans_options, emtrans_deallocate_global_arrays
 
@@ -113,10 +113,10 @@ MODULE smeagol_emtoptions
 
       SUBROUTINE reademtr(smeagol_control, natoms, gamma_negf)
          TYPE(smeagol_control_type), POINTER                :: smeagol_control
-         INTEGER, INTENT(in)                                :: natoms
-         LOGICAL, INTENT(in)                                :: gamma_negf
+         INTEGER, INTENT(IN)                                :: natoms
+         LOGICAL, INTENT(IN)                                :: gamma_negf
 
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'reademtr'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'reademtr'
 
          INTEGER                                            :: handle
 
@@ -164,12 +164,12 @@ MODULE smeagol_emtoptions
       SUBROUTINE ReadOptionsNEGF_DFT(smeagol_control, ucell, torqueflag, torquelin)
          TYPE(smeagol_control_type), POINTER                :: smeagol_control
          TYPE(cell_type), POINTER                           :: ucell
-         LOGICAL, INTENT(in)                                :: torqueflag, torquelin
+         LOGICAL, INTENT(IN)                                :: torqueflag, torquelin
 
          CHARACTER(LEN=*), PARAMETER :: routineN = 'ReadOptionsNEGF_DFT'
 
          INTEGER                                            :: handle
-         REAL(kind=dp), DIMENSION(3)                        :: coord_real, coord_scaled
+         REAL(KIND=dp), DIMENSION(3)                        :: coord_real, coord_scaled
 
          CALL timeset(routineN, handle)
 
@@ -243,15 +243,15 @@ MODULE smeagol_emtoptions
 
       SUBROUTINE emtrans_options(smeagol_control, matrix_s, para_env, iter, istep, inicoor, iv, delta, nk)
          TYPE(smeagol_control_type), POINTER                :: smeagol_control
-         TYPE(dbcsr_type), INTENT(in), POINTER              :: matrix_s
+         TYPE(dbcsr_type), INTENT(IN), POINTER              :: matrix_s
          TYPE(mp_para_env_type), POINTER                    :: para_env
-         INTEGER, INTENT(in)                                :: iter, istep, inicoor, iv
-         REAL(kind=dp), INTENT(in)                          :: delta
-         INTEGER, INTENT(in)                                :: nk
+         INTEGER, INTENT(IN)                                :: iter, istep, inicoor, iv
+         REAL(KIND=dp), INTENT(IN)                          :: delta
+         INTEGER, INTENT(IN)                                :: nk
 
-         CHARACTER(LEN=*), PARAMETER :: routineN = 'emtrans_options'
+         CHARACTER(LEN=*), PARAMETER                        :: routineN = 'emtrans_options'
 
-         CHARACTER(len=default_string_length)               :: actual_val_str, expected_val_str
+         CHARACTER(LEN=default_string_length)               :: actual_val_str, expected_val_str
          INTEGER                                            :: GetRhoSingleLeadDefault, handle, i, iatom, n1, nblkcols_total, &
                                                                NParallelK, NParallelKbuf
          INTEGER, DIMENSION(:), POINTER                     :: col_blk_offset, col_blk_size
@@ -353,7 +353,7 @@ MODULE smeagol_emtoptions
 
             ! NParallelK
             NParallelK = smeagol_control%aux%NParallelK
-            IF (MOD(para_env%num_pe, NParallelK) /= 0) then
+            IF (MOD(para_env%num_pe, NParallelK) /= 0) THEN
                CALL cp_warn(__LOCATION__, &
                             "EM.ParallelOverKNum must be a divisor of the total number of "// &
                             "MPI processes used in a run; resetting the value of NParallelK.")

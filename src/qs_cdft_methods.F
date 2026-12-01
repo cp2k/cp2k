@@ -80,7 +80,7 @@ MODULE qs_cdft_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_cdft_methods'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
 ! *** Public subroutines ***
@@ -102,7 +102,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL                                            :: calc_pot, calculate_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'becke_constraint'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'becke_constraint'
 
       INTEGER                                            :: handle
       TYPE(cdft_control_type), POINTER                   :: cdft_control
@@ -138,7 +138,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, OPTIONAL                                  :: just_gradients
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'becke_constraint_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'becke_constraint_low'
       REAL(KIND=dp), PARAMETER :: eps_sum_cell_f_all = 1.0E-06_dp
 
       INTEGER                                            :: handle, i, iatom, igroup, ind(3), ip, j, &
@@ -148,14 +148,14 @@ CONTAINS
       LOGICAL                                            :: in_memory, my_just_gradients
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: is_constraint, skip_me
       LOGICAL, ALLOCATABLE, DIMENSION(:, :)              :: atom_in_group
-      REAL(kind=dp)                                      :: dist1, dist2, dmyexp, dvol, eps_cavity, &
+      REAL(KIND=dp)                                      :: dist1, dist2, dmyexp, dvol, eps_cavity, &
                                                             my1, my1_homo, myexp, sum_cell_f_all, &
                                                             th, tmp_const
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: cell_functions, ds_dR_i, ds_dR_j, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: cell_functions, ds_dR_i, ds_dR_j, &
                                                             sum_cell_f_group
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_sum_Pm_dR, dP_i_dRi
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
-      REAL(kind=dp), DIMENSION(3)                        :: cell_v, dist_vec, dmy_dR_i, dmy_dR_j, &
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: d_sum_Pm_dR, dP_i_dRi
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: dP_i_dRj
+      REAL(KIND=dp), DIMENSION(3)                        :: cell_v, dist_vec, dmy_dR_i, dmy_dR_j, &
                                                             dr, dr1_r2, dr_i_dR, dr_ij_dR, &
                                                             dr_j_dR, grid_p, r, r1, shift
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoffs
@@ -589,7 +589,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL                                            :: calc_pot, calculate_forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'hirshfeld_constraint'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hirshfeld_constraint'
 
       INTEGER                                            :: handle
       TYPE(cdft_control_type), POINTER                   :: cdft_control
@@ -623,7 +623,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, OPTIONAL                                  :: just_gradients
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'hirshfeld_constraint_low'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'hirshfeld_constraint_low'
 
       INTEGER :: atom_a, atoms_memory, atoms_memory_num, handle, i, iatom, iex, igroup, ikind, &
          ithread, j, k, natom, npme, nthread, num_atoms, num_species, numexp, subpatch_pattern
@@ -633,10 +633,10 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, cores
       LOGICAL                                            :: my_just_gradients
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: compute_charge, is_constraint
-      REAL(kind=dp)                                      :: alpha, coef, eps_rho_rspace, exp_eval, &
+      REAL(KIND=dp)                                      :: alpha, coef, eps_rho_rspace, exp_eval, &
                                                             prefactor, radius
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: coefficients
-      REAL(kind=dp), DIMENSION(3)                        :: dr_rs, r2, r_pbc, ra
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: coefficients
+      REAL(KIND=dp), DIMENSION(3)                        :: dr_rs, r2, r_pbc, ra
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: pab
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cdft_control_type), POINTER                   :: cdft_control
@@ -1143,13 +1143,13 @@ CONTAINS
    SUBROUTINE cdft_constraint_integrate(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cdft_constraint_integrate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cdft_constraint_integrate'
 
       INTEGER                                            :: handle, i, iatom, igroup, ivar, iw, nvar
       LOGICAL                                            :: is_becke
-      REAL(kind=dp)                                      :: dvol, eps_cavity, sign
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: dE, strength, target_val
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: electronic_charge
+      REAL(KIND=dp)                                      :: dvol, eps_cavity, sign
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: dE, strength, target_val
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: electronic_charge
       TYPE(becke_constraint_type), POINTER               :: becke_control
       TYPE(cdft_control_type), POINTER                   :: cdft_control
       TYPE(cdft_group_type), DIMENSION(:), POINTER       :: group
@@ -1269,15 +1269,15 @@ CONTAINS
    SUBROUTINE cdft_constraint_force(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cdft_constraint_force'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cdft_constraint_force'
 
       INTEGER                                            :: handle, i, iatom, igroup, ikind, ispin, &
                                                             j, k, natom, nvar
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, kind_of
       INTEGER, DIMENSION(2, 3)                           :: bo
       INTEGER, DIMENSION(3)                              :: lb, ub
-      REAL(kind=dp)                                      :: dvol, eps_cavity, sign
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: strength
+      REAL(KIND=dp)                                      :: dvol, eps_cavity, sign
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: strength
       REAL(KIND=dp), DIMENSION(:), POINTER               :: cutoffs
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(becke_constraint_type), POINTER               :: becke_control
@@ -1530,12 +1530,12 @@ CONTAINS
    SUBROUTINE prepare_fragment_constraint(qs_env)
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'prepare_fragment_constraint'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'prepare_fragment_constraint'
 
       INTEGER                                            :: handle, i, iatom, igroup, natom, &
                                                             nelectron_total, nfrag_spins
       LOGICAL                                            :: is_becke, needs_spin_density
-      REAL(kind=dp)                                      :: dvol, multiplier(2), nelectron_frag
+      REAL(KIND=dp)                                      :: dvol, multiplier(2), nelectron_frag
       TYPE(becke_constraint_type), POINTER               :: becke_control
       TYPE(cdft_control_type), POINTER                   :: cdft_control
       TYPE(cdft_group_type), DIMENSION(:), POINTER       :: group
@@ -1684,12 +1684,12 @@ CONTAINS
 !> \param spin_density whether a total spin-density title is expected
 ! **************************************************************************************************
       SUBROUTINE verify_gapw_fragment_cube(filename, spin_density)
-      CHARACTER(LEN=*), INTENT(IN)                       :: filename
-      LOGICAL, INTENT(IN)                                :: spin_density
+         CHARACTER(LEN=*), INTENT(IN)                       :: filename
+         LOGICAL, INTENT(IN)                                :: spin_density
 
-      CHARACTER(LEN=256)                                 :: title
-      INTEGER                                            :: input_unit, io_status
-      LOGICAL                                            :: usable_cube
+         CHARACTER(LEN=256)                                 :: title
+         INTEGER                                            :: input_unit, io_status
+         LOGICAL                                            :: usable_cube
 
          usable_cube = .FALSE.
          IF (para_env%is_source()) THEN

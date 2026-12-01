@@ -173,7 +173,7 @@ CONTAINS
       DO i = 1, imax
          #:for j in range(1, spherical[angular]+1)
             #:set summands = [f'{source}({k}+(i-1)*{ncart})*{tmat}({k},{j})' for k, m in terms[angular] if j == m]
-            ${target}$ (i + imax*${j-1}$) = &
+            ${target}$(i + imax*${j-1}$) = &
                ${' + &\n               '.join(summands) or '0.0_dp'}$
          #:endfor
       END DO
@@ -228,12 +228,13 @@ CONTAINS
                                      weight_a, weight_b, weight_c, weight_d, nsgfa, nsgfb, nsgfc, &
                                      primitives, buffer1, buffer2)
 
-            INTEGER, INTENT(IN) :: ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod
+            INTEGER, INTENT(IN)                                :: ncoa, ncob, ncoc, ncod, nsoa, &
+                                                                  nsob, nsoc, nsod
             #:else
-            SUBROUTINE contract_${name}$ (work, nl_a, nl_b, nl_c, nl_d, &
-                                          angular_a, angular_b, angular_c, angular_d, &
-                                          weight_a, weight_b, weight_c, weight_d, nsgfa, nsgfb, nsgfc, &
-                                          primitives, buffer1, buffer2)
+            SUBROUTINE contract_${name}$(work, nl_a, nl_b, nl_c, nl_d, &
+                                         angular_a, angular_b, angular_c, angular_d, &
+                                         weight_a, weight_b, weight_c, weight_d, nsgfa, nsgfb, nsgfc, &
+                                         primitives, buffer1, buffer2)
 
                #:endif
                REAL(dp), DIMENSION(${ '*'.join(nc) }$), INTENT(IN) :: work
@@ -287,10 +288,10 @@ CONTAINS
                         CASE DEFAULT
                            DO j = 1, ${ns[stage]}$
                               DO i = 1, imax
-                                 ${target}$ (i + imax*(j - 1)) = 0.0_dp
+                                 ${target}$(i + imax*(j - 1)) = 0.0_dp
                                  DO k = 1, kmax
-                                    ${target}$ (i + imax*(j - 1)) = ${target}$ (i + imax*(j - 1)) + &
-                                                                    ${source}$ (k + (i - 1)*kmax)*angular_${axis}$ (k, j)
+                                    ${target}$(i + imax*(j - 1)) = ${target}$(i + imax*(j - 1)) + &
+                                                                   ${source}$(k + (i - 1)*kmax)*angular_${axis}$(k, j)
                                  END DO
                               END DO
                            END DO
@@ -320,7 +321,7 @@ CONTAINS
                                     DO ma = 1, ${ns[0]}$
                                        i = i + 1
                                        primitives(oa + ma, ob + mb, oc + mc, od + md) = &
-                                          primitives(oa + ma, ob + mb, oc + mc, od + md) + weight*${source}$ (i)
+                                          primitives(oa + ma, ob + mb, oc + mc, od + md) + weight*${source}$(i)
                                     END DO
                                  END DO
                               END DO
@@ -378,15 +379,18 @@ CONTAINS
                INTEGER, INTENT(IN)         :: ncoa, ncob, ncoc, ncod, nsoa, nsob, nsoc, nsod, &
                                               n_a, n_b, n_c, n_d, nl_a, nl_b, nl_c, nl_d
                REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod), INTENT(IN) :: work
-               REAL(dp), DIMENSION(ncoa, nsoa), INTENT(IN)   :: angular_a
-               REAL(dp), DIMENSION(ncob, nsob), INTENT(IN)   :: angular_b
-               REAL(dp), DIMENSION(ncoc, nsoc), INTENT(IN)   :: angular_c
-               REAL(dp), DIMENSION(ncod, nsod), INTENT(IN)   :: angular_d
+               REAL(dp), DIMENSION(ncoa, nsoa), INTENT(IN)        :: angular_a
+               REAL(dp), DIMENSION(ncob, nsob), INTENT(IN)        :: angular_b
+               REAL(dp), DIMENSION(ncoc, nsoc), INTENT(IN)        :: angular_c
+               REAL(dp), DIMENSION(ncod, nsod), INTENT(IN)        :: angular_d
 
-               INTEGER, INTENT(IN) :: nsgfa, nsgfb, nsgfc
+               INTEGER, INTENT(IN)                                :: nsgfa, nsgfb, nsgfc
                REAL(dp), INTENT(INOUT) :: primitives(nsgfa, nsgfb, nsgfc, *)
-               REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod)  :: buffer1, buffer2
-               REAL(dp), INTENT(IN) :: weight_a(nl_a), weight_b(nl_b), weight_c(nl_c), weight_d(nl_d)
+               REAL(dp), DIMENSION(ncoa*ncob*ncoc*ncod)           :: buffer1, buffer2
+               REAL(dp), INTENT(IN)                               :: weight_a(nl_a), &
+                                                                     weight_b(nl_b), &
+                                                                     weight_c(nl_c), &
+                                                                     weight_d(nl_d)
 
 #if !defined(__LIBINT)
                MARK_USED(ncoa)
@@ -436,8 +440,8 @@ CONTAINS
                                        CASE (${d}$)
                                        #:set max_contr = max(a, b, c, d)
 #if __MAX_CONTR >= ${max_contr}$
-                                       CALL contract_${''.join(shells[l] for l in (a, b, c, d))}$ (work, &
-                                                                                                   nl_a, nl_b, nl_c, nl_d, &
+                                       CALL contract_${''.join(shells[l] for l in (a, b, c, d))}$(work, &
+                                                                                                  nl_a, nl_b, nl_c, nl_d, &
                                                                                        angular_a, angular_b, angular_c, angular_d, &
                                                                                            weight_a, weight_b, weight_c, weight_d, &
                                                                                   nsgfa, nsgfb, nsgfc, primitives, buffer1, buffer2)

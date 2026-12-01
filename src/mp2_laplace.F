@@ -21,7 +21,7 @@ MODULE mp2_laplace
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mp2_laplace'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mp2_laplace'
 
    PUBLIC :: calc_fm_mat_S_laplace, SOS_MP2_postprocessing
 

@@ -44,7 +44,7 @@ MODULE qs_external_density
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_external_density'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_external_density'
 
    PUBLIC :: external_read_density, read_cube_density, read_scf_guess_density
 
@@ -110,7 +110,7 @@ CONTAINS
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'external_read_density'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'external_read_density'
 
       CHARACTER(LEN=default_string_length)               :: filename
       INTEGER                                            :: handle
@@ -152,15 +152,15 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: total_density_sign
       CHARACTER(LEN=*), INTENT(IN)                       :: source_label
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'read_cube_density'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_cube_density'
 
       INTEGER                                            :: extunit, handle, i, igrid_level, j, nat, &
                                                             ndum, output_unit
       INTEGER, DIMENSION(3)                              :: lbounds, lbounds_local, npoints, &
                                                             ubounds, ubounds_local
       LOGICAL                                            :: grid_mismatch
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: buffer
-      REAL(kind=dp), DIMENSION(3)                        :: cube_origin, voxel
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: buffer
+      REAL(KIND=dp), DIMENSION(3)                        :: cube_origin, voxel
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tot_rho_r
       TYPE(cube_reader_type)                             :: reader
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info

@@ -12,41 +12,39 @@
 !> \author fawzi
 ! **************************************************************************************************
 MODULE xc_rho_set_types
-   USE cp_array_utils, ONLY: cp_3d_r_cp_type
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_get_default_io_unit, &
-                              cp_logger_type
-   USE cp_output_handling, ONLY: high_print_level
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: twopi
-   USE pw_grid_types, ONLY: pw_grid_type
-   USE pw_methods, ONLY: pw_axpy, &
-                         pw_copy, &
-                         pw_transfer, &
-                         pw_zero
-   USE pw_pool_types, ONLY: &
-      pw_pool_type
-   USE pw_spline_utils, ONLY: pw_nn_smear_r, &
-                              pw_spline_scale_deriv
-   USE pw_types, ONLY: &
-      pw_c1d_gs_type, &
-      pw_r3d_rs_type
-   USE xc_input_constants, ONLY: xc_deriv_pw, &
-                                 xc_deriv_spline2, &
-                                 xc_deriv_spline3, &
-                                 xc_rho_no_smooth
-   USE xc_rho_cflags_types, ONLY: xc_rho_cflags_equal, &
-                                  xc_rho_cflags_setall, &
-                                  xc_rho_cflags_type
-   USE xc_util, ONLY: xc_pw_gradient, &
-                      xc_pw_laplace, &
-                      xc_pw_smooth
+   USE cp_array_utils,                  ONLY: cp_3d_r_cp_type
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_get_default_io_unit,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: high_print_level
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: twopi
+   USE pw_grid_types,                   ONLY: pw_grid_type
+   USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
+                                              pw_transfer,&
+                                              pw_zero
+   USE pw_pool_types,                   ONLY: pw_pool_type
+   USE pw_spline_utils,                 ONLY: pw_nn_smear_r,&
+                                              pw_spline_scale_deriv
+   USE pw_types,                        ONLY: pw_c1d_gs_type,&
+                                              pw_r3d_rs_type
+   USE xc_input_constants,              ONLY: xc_deriv_pw,&
+                                              xc_deriv_spline2,&
+                                              xc_deriv_spline3,&
+                                              xc_rho_no_smooth
+   USE xc_rho_cflags_types,             ONLY: xc_rho_cflags_equal,&
+                                              xc_rho_cflags_setall,&
+                                              xc_rho_cflags_type
+   USE xc_util,                         ONLY: xc_pw_gradient,&
+                                              xc_pw_laplace,&
+                                              xc_pw_smooth
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_rho_set_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_rho_set_types'
 
    PUBLIC :: xc_rho_set_type
    PUBLIC :: xc_rho_set_create, xc_rho_set_release, &
@@ -87,22 +85,22 @@ MODULE xc_rho_set_types
 ! **************************************************************************************************
    TYPE xc_rho_set_type
       INTEGER, DIMENSION(2, 3) :: local_bounds = -1
-      REAL(kind=dp) :: rho_cutoff = EPSILON(0.0_dp), drho_cutoff = EPSILON(0.0_dp), tau_cutoff = EPSILON(0.0_dp)
+      REAL(KIND=dp) :: rho_cutoff = EPSILON(0.0_dp), drho_cutoff = EPSILON(0.0_dp), tau_cutoff = EPSILON(0.0_dp)
       TYPE(xc_rho_cflags_type) :: owns = xc_rho_cflags_type(), has = xc_rho_cflags_type()
       ! for spin restricted systems
       REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: rho => NULL()
       TYPE(cp_3d_r_cp_type), DIMENSION(3)         :: drho = cp_3d_r_cp_type()
       REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: norm_drho => NULL()
       REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: rho_1_3 => NULL()
-      REAL(kind=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: tau => NULL()
+      REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: tau => NULL()
       ! for UNrestricted systems
       REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: rhoa => NULL(), rhob => NULL()
       TYPE(cp_3d_r_cp_type), DIMENSION(3)         :: drhoa = cp_3d_r_cp_type(), &
                                                      drhob = cp_3d_r_cp_type()
       REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: norm_drhoa => NULL(), norm_drhob => NULL()
-      REAL(kind=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: rhoa_1_3 => NULL(), rhob_1_3 => NULL()
-      REAL(kind=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: tau_a => NULL(), tau_b => NULL()
-      REAL(kind=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: laplace_rho => NULL(), laplace_rhoa => NULL(), &
+      REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: rhoa_1_3 => NULL(), rhob_1_3 => NULL()
+      REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: tau_a => NULL(), tau_b => NULL()
+      REAL(KIND=dp), DIMENSION(:, :, :), CONTIGUOUS, POINTER :: laplace_rho => NULL(), laplace_rhoa => NULL(), &
                                                                 laplace_rhob => NULL()
       INTEGER, DIMENSION(:, :), ALLOCATABLE      :: grid_points_without_gradient
    END TYPE xc_rho_set_type
@@ -120,8 +118,8 @@ CONTAINS
    SUBROUTINE xc_rho_set_create(rho_set, local_bounds, rho_cutoff, drho_cutoff, &
                                 tau_cutoff)
       TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho_set
-      INTEGER, DIMENSION(2, 3), INTENT(in)               :: local_bounds
-      REAL(kind=dp), INTENT(in), OPTIONAL                :: rho_cutoff, drho_cutoff, tau_cutoff
+      INTEGER, DIMENSION(2, 3), INTENT(IN)               :: local_bounds
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: rho_cutoff, drho_cutoff, tau_cutoff
 
       IF (PRESENT(rho_cutoff)) rho_set%rho_cutoff = rho_cutoff
       IF (PRESENT(drho_cutoff)) rho_set%drho_cutoff = drho_cutoff
@@ -291,17 +289,17 @@ CONTAINS
                              rhob_1_3, laplace_rho, laplace_rhoa, laplace_rhob, drhoa, drhob, rho_cutoff, &
                              drho_cutoff, tau_cutoff, tau, tau_a, tau_b, local_bounds)
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
-      LOGICAL, INTENT(in), OPTIONAL                      :: can_return_null
+      LOGICAL, INTENT(IN), OPTIONAL                      :: can_return_null
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: rho
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL       :: drho
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL      :: drho
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: norm_drho, rhoa, rhob, norm_drhoa, &
                                                             norm_drhob, rho_1_3, rhoa_1_3, &
                                                             rhob_1_3, laplace_rho, laplace_rhoa, &
                                                             laplace_rhob
-      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL       :: drhoa, drhob
-      REAL(kind=dp), INTENT(out), OPTIONAL               :: rho_cutoff, drho_cutoff, tau_cutoff
+      TYPE(cp_3d_r_cp_type), DIMENSION(3), OPTIONAL      :: drhoa, drhob
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: rho_cutoff, drho_cutoff, tau_cutoff
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
          POINTER                                         :: tau, tau_a, tau_b
       INTEGER, DIMENSION(2, 3), INTENT(OUT), OPTIONAL    :: local_bounds
@@ -468,7 +466,7 @@ CONTAINS
                                                                          laplace_rhob, tau, tau_a, tau_b
             TYPE(pw_grid_type), POINTER, INTENT(IN)            :: pw_grid
             TYPE(pw_pool_type), POINTER, INTENT(IN)            :: pw_pool
-            LOGICAL, INTENT(OUT) :: owns_data
+            LOGICAL, INTENT(OUT)                               :: owns_data
 
             INTEGER                                            :: i
 
@@ -479,11 +477,13 @@ CONTAINS
          END SUBROUTINE xc_rho_set_recover_pw
 
          SUBROUTINE xc_rho_set_recover_pw_low(rho_pw, rho, pw_grid, pw_pool, rhoa, rhob)
-            TYPE(pw_r3d_rs_type), INTENT(OUT) :: rho_pw
-            REAL(KIND=dp), DIMENSION(:, :, :), POINTER, CONTIGUOUS :: rho
-            TYPE(pw_grid_type), POINTER, INTENT(IN) :: pw_grid
-            TYPE(pw_pool_type), POINTER, INTENT(IN) :: pw_pool
-            REAL(KIND=dp), DIMENSION(:, :, :), POINTER, OPTIONAL :: rhoa, rhob
+            TYPE(pw_r3d_rs_type), INTENT(OUT)                  :: rho_pw
+            REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :, :), &
+               POINTER                                         :: rho
+            TYPE(pw_grid_type), INTENT(IN), POINTER            :: pw_grid
+            TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
+            REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL, &
+               POINTER                                         :: rhoa, rhob
 
             IF (ASSOCIATED(rho)) THEN
                CALL rho_pw%create(pw_grid=pw_grid, array_ptr=rho)
@@ -614,11 +614,13 @@ CONTAINS
                                       xc_deriv_method_id, xc_rho_smooth_id, pw_pool, spinflip, &
                                       ground_state_rho_set)
             TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho_set
-            TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)            :: rho_r
-            TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER               :: rho_g
-            TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER, INTENT(IN)   :: tau
-            TYPE(xc_rho_cflags_type), INTENT(in)               :: needs
-            INTEGER, INTENT(IN)                                :: xc_deriv_method_id, xc_rho_smooth_id
+            TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: rho_r
+            TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+            TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN), &
+               POINTER                                         :: tau
+            TYPE(xc_rho_cflags_type), INTENT(IN)               :: needs
+            INTEGER, INTENT(IN)                                :: xc_deriv_method_id, &
+                                                                  xc_rho_smooth_id
             TYPE(pw_pool_type), POINTER                        :: pw_pool
             LOGICAL, OPTIONAL                                  :: spinflip
             TYPE(xc_rho_set_type), INTENT(IN), OPTIONAL        :: ground_state_rho_set
@@ -626,13 +628,12 @@ CONTAINS
             REAL(KIND=dp), PARAMETER                           :: f13 = (1.0_dp/3.0_dp)
 
             INTEGER                                            :: i, idir, ispin, j, k, nspins
-            LOGICAL                                            :: gradient_f, my_rho_g_local, &
-                                                                  needs_laplace, needs_rho_g, do_sf
-            REAL(kind=dp)                                      :: rho_cutoff
-            TYPE(pw_r3d_rs_type), DIMENSION(2)                      :: laplace_rho_r
-            TYPE(pw_r3d_rs_type), DIMENSION(3, 2)                   :: drho_r
-            TYPE(pw_c1d_gs_type)                                      :: my_rho_g, tmp_g
-            TYPE(pw_r3d_rs_type), DIMENSION(2)                        :: my_rho_r
+            LOGICAL                                            :: do_sf, gradient_f, my_rho_g_local, &
+                                                                  needs_laplace, needs_rho_g
+            REAL(KIND=dp)                                      :: rho_cutoff
+            TYPE(pw_c1d_gs_type)                               :: my_rho_g, tmp_g
+            TYPE(pw_r3d_rs_type), DIMENSION(2)                 :: laplace_rho_r, my_rho_r
+            TYPE(pw_r3d_rs_type), DIMENSION(3, 2)              :: drho_r
 
             do_sf = .FALSE.
             IF (PRESENT(spinflip)) do_sf = spinflip
@@ -1031,12 +1032,13 @@ CONTAINS
          SUBROUTINE zero_gradient_where_density_vanishes_at_nucleus(rho_set, rho_r, drho_r, pw_pool, ground_state_rho_set)
             TYPE(xc_rho_set_type), INTENT(INOUT)               :: rho_set
             TYPE(pw_r3d_rs_type), DIMENSION(:), INTENT(IN)     :: rho_r
-            TYPE(pw_r3d_rs_type), DIMENSION(:, :), INTENT(INOUT) :: drho_r
+            TYPE(pw_r3d_rs_type), DIMENSION(:, :), &
+               INTENT(INOUT)                                   :: drho_r
             TYPE(pw_pool_type), POINTER                        :: pw_pool
             TYPE(xc_rho_set_type), INTENT(IN), OPTIONAL        :: ground_state_rho_set
 
-            REAL(KIND=dp), PARAMETER                           :: minimum_neighbour_density = 1.0E-3_dp, &
-                                                                  maximum_fraction_of_neighbour_density = 1.0E-2_dp
+            REAL(KIND=dp), PARAMETER :: maximum_fraction_of_neighbour_density = 1.0E-2_dp, &
+               minimum_neighbour_density = 1.0E-3_dp
 
             INTEGER                                            :: i, idir, ig, ip, ispin, j, k, &
                                                                   number_of_points, pass, unit_nr

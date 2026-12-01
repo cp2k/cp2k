@@ -109,7 +109,7 @@ MODULE preconditioner
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'preconditioner'
    REAL(KIND=dp), PARAMETER, PRIVATE    :: fermi_low_rank_gap_factor = 4.0_dp, &
                                            fermi_low_rank_degeneracy_tolerance = 1.0E-8_dp, &
                                            fermi_low_rank_min_window = 1.0_dp
@@ -723,7 +723,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: convert_precond_to_dbcsr
       INTEGER, INTENT(IN), OPTIONAL                      :: chol_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_preconditioner'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_preconditioner'
 
       INTEGER                                            :: handle, k, max_rank, my_solver_type, &
                                                             nao, nhomo, output_unit
@@ -976,7 +976,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: energy_gap
       INTEGER, INTENT(IN)                                :: solver_type
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_preconditioner_complex_full_all'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_preconditioner_complex_full_all'
 
       INTEGER                                            :: handle
       TYPE(cp_cfm_type)                                  :: matrix_c, matrix_h, matrix_s
@@ -1029,7 +1029,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: solver_type
       LOGICAL, INTENT(OUT)                               :: handled
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'make_preconditioner_complex_full_all_batch'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_preconditioner_complex_full_all_batch'
 
       INTEGER                                            :: first, handle, i, j, k, n, nbatch, &
                                                             nchannels, nworkers

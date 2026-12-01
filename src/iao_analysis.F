@@ -123,7 +123,7 @@ MODULE iao_analysis
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'iao_analysis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'iao_analysis'
 
    PUBLIC ::  iao_wfn_analysis, iao_charges, iao_calculate_dmat, print_center_spread
 
@@ -154,7 +154,7 @@ CONTAINS
       TYPE(mo_set_type), DIMENSION(:), OPTIONAL, POINTER :: mos
       REAL(KIND=dp), DIMENSION(:, :, :), OPTIONAL        :: bond_centers
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'iao_wfn_analysis'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'iao_wfn_analysis'
 
       CHARACTER(LEN=2)                                   :: element_symbol
       CHARACTER(LEN=default_string_length)               :: bname
@@ -736,7 +736,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(INOUT)                    :: p_o_r, p_r_o
       REAL(KIND=dp), INTENT(IN)                          :: eps_svd
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'iao_projectors'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'iao_projectors'
 
       INTEGER                                            :: handle, norb, nref
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -790,7 +790,7 @@ CONTAINS
       TYPE(dbcsr_type), INTENT(INOUT)                    :: smat
       TYPE(cp_fm_type), INTENT(INOUT)                    :: p_o_r, p_r_o, cvec, avec
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'intrinsic_ao_calc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'intrinsic_ao_calc'
 
       INTEGER                                            :: handle, nao, norb, nref
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct
@@ -869,7 +869,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: occupation
       LOGICAL, INTENT(IN)                                :: uniform_occupation
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'iao_calculate_dmat_diag'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'iao_calculate_dmat_diag'
 
       INTEGER                                            :: handle, ncol
       REAL(KIND=dp)                                      :: alpha
@@ -913,7 +913,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weight
       TYPE(cp_fm_type), INTENT(IN)                       :: occmat
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'iao_calculate_dmat_full'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'iao_calculate_dmat_full'
 
       INTEGER                                            :: handle, ic, jc, ncol
       REAL(KIND=dp)                                      :: alpha
@@ -958,7 +958,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:)                        :: charges
 
       INTEGER                                            :: i, iblock_col, iblock_row
-      REAL(kind=dp)                                      :: trace
+      REAL(KIND=dp)                                      :: trace
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(mp_comm_type)                                 :: group
@@ -1210,7 +1210,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: c_loc_orb
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: moments
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'center_spread_loc'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'center_spread_loc'
       INTEGER, DIMENSION(6), PARAMETER                   :: list = [1, 2, 3, 4, 7, 9]
 
       INTEGER                                            :: handle, i, iop, iorb, ispin, nao, norb, &
@@ -1297,7 +1297,7 @@ CONTAINS
       TYPE(cp_fm_type), DIMENSION(:), INTENT(IN)         :: c_loc_orb
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: moments
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'center_spread_berry'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'center_spread_berry'
 
       COMPLEX(KIND=dp)                                   :: z
       INTEGER                                            :: dim_op, handle, i, idir, ispin, istate, &
@@ -1415,7 +1415,7 @@ CONTAINS
       TYPE(cp_2d_r_p_type), DIMENSION(:, :)              :: oce_atom
       INTEGER, INTENT(IN)                                :: unit_nr
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'iao_oce_expansion'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'iao_oce_expansion'
 
       INTEGER                                            :: handle, i, i1, i2, iao, iatom, ikind, &
                                                             iset, ishell, ispin, l, m, maxl, n, &
@@ -1570,7 +1570,7 @@ CONTAINS
       TYPE(cp_2d_r_p_type), DIMENSION(:)                 :: smat_kind
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_list
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'oce_overlap_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'oce_overlap_matrix'
 
       INTEGER                                            :: handle, ikind, iset, jset, ldsab, m1, &
                                                             m2, n1, n2, ncoa, ncob, nkind, nseta, &

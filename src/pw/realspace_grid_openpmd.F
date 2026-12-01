@@ -51,7 +51,7 @@ MODULE realspace_grid_openpmd
    PUBLIC :: pw_to_openpmd
 
 #ifdef __OPENPMD
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'realspace_grid_openpmd'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'realspace_grid_openpmd'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
    TYPE cp_openpmd_write_buffer_1d
@@ -125,10 +125,10 @@ CONTAINS
       TYPE(cp_openpmd_per_call_value_type)               :: openpmd_data
       LOGICAL                                            :: do_write_data
 
-      CHARACTER(len=1), DIMENSION(3), PARAMETER          :: dims = ["x", "y", "z"]
+      CHARACTER(LEN=1), DIMENSION(3), PARAMETER          :: dims = ["x", "y", "z"]
 
-      CHARACTER(len=3)                                   :: atom_type_as_string
-      CHARACTER(len=default_string_length)               :: species_name
+      CHARACTER(LEN=3)                                   :: atom_type_as_string
+      CHARACTER(LEN=default_string_length)               :: species_name
       INTEGER                                            :: i, j, k
       INTEGER, DIMENSION(1)                              :: global_extent, global_offset, &
                                                             local_extent
@@ -299,7 +299,7 @@ CONTAINS
       INTEGER, DIMENSION(:), OPTIONAL, POINTER           :: stride
       LOGICAL, INTENT(IN), OPTIONAL                      :: zero_tails, silent, mpi_io
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_to_openpmd'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_to_openpmd'
 
       CHARACTER(LEN=default_string_length)               :: my_title
       INTEGER                                            :: count1, count2, count3, handle, i, I1, &

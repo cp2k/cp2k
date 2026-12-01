@@ -26,7 +26,7 @@ MODULE task_list_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'task_list_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'task_list_types'
 
    TYPE task_type
       INTEGER                                       :: destination = 0
@@ -117,9 +117,9 @@ CONTAINS
 !> \author Ole Schuett
 ! **************************************************************************************************
    SUBROUTINE reallocate_tasks(tasks, new_size)
-      TYPE(task_type), DIMENSION(:), INTENT(inout), &
+      TYPE(task_type), DIMENSION(:), INTENT(INOUT), &
          POINTER                                         :: tasks
-      INTEGER, INTENT(in)                                :: new_size
+      INTEGER, INTENT(IN)                                :: new_size
 
       TYPE(task_type), DIMENSION(:), POINTER             :: old_tasks
 

@@ -26,7 +26,7 @@ MODULE ai_contraction_sphi
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ai_contraction_sphi'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ai_contraction_sphi'
 
    PUBLIC :: ab_contract, abc_contract, abcd_contract, abc_contract_xsmm
 
@@ -238,22 +238,22 @@ CONTAINS
    SUBROUTINE abc_contract_xsmm(abcint, sabc, sphi_a, sphi_b, sphi_c, ncoa, ncob, ncoc, &
                                 nsgfa, nsgfb, nsgfc, cpp_buffer, ccp_buffer, prefac, pstfac)
 
-      REAL(KIND=dp), DIMENSION(:, :, :)           :: abcint
-      REAL(KIND=dp), DIMENSION(*), INTENT(IN), TARGET :: sabc
+      REAL(KIND=dp), DIMENSION(:, :, :)                  :: abcint
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN), TARGET    :: sabc
       REAL(KIND=dp), DIMENSION(:, :), CONTIGUOUS, INTENT(IN), TARGET :: sphi_a, sphi_b, sphi_c
-      INTEGER, INTENT(IN)                         :: ncoa, ncob, ncoc, nsgfa, nsgfb, nsgfc
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE, TARGET :: cpp_buffer, ccp_buffer
-      REAL(KIND=dp), INTENT(IN), OPTIONAL         :: prefac, pstfac
+      INTEGER, INTENT(IN)                                :: ncoa, ncob, ncoc, nsgfa, nsgfb, nsgfc
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE, TARGET   :: cpp_buffer, ccp_buffer
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: prefac, pstfac
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'abc_contract_xsmm'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'abc_contract_xsmm'
 
-      REAL(KIND=dp)                                           :: alpha, beta
-      INTEGER(KIND=int_8)                                     :: cpp_size, ccp_size
-      INTEGER                                                 :: handle, i
-      LOGICAL                                                 :: ab_first
+      REAL(KIND=dp)                                      :: alpha, beta
+      INTEGER(KIND=int_8)                                :: cpp_size, ccp_size
+      INTEGER                                            :: handle, i
+      LOGICAL                                            :: ab_first
 #if defined(__LIBXS)
-      TYPE(libxs_gemm_config_t) :: cfg1, cfg2
-      INTEGER :: rc1, rc2
+      TYPE(libxs_gemm_config_t)                          :: cfg1, cfg2
+      INTEGER                                            :: rc1, rc2
 #endif
 
       CALL timeset(routineN, handle)

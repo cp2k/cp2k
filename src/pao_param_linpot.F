@@ -61,7 +61,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_init_linpot'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_init_linpot'
 
       INTEGER                                            :: acol, arow, handle, iatom, ikind, N, &
                                                             natoms, nterms
@@ -140,7 +140,7 @@ CONTAINS
    SUBROUTINE pao_param_linpot_regularizer(pao)
       TYPE(pao_env_type), POINTER                        :: pao
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_linpot_regularizer'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_linpot_regularizer'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, j, k, &
                                                             nterms
@@ -215,7 +215,7 @@ CONTAINS
    SUBROUTINE pao_param_linpot_preconditioner(pao)
       TYPE(pao_env_type), POINTER                        :: pao
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_linpot_preconditioner'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_linpot_preconditioner'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, j, k, &
                                                             nterms
@@ -361,7 +361,7 @@ CONTAINS
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: penalty
       REAL(dp), DIMENSION(:, :), INTENT(INOUT), OPTIONAL :: forces
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_calc_AB_linpot'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_calc_AB_linpot'
 
       INTEGER                                            :: handle
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_s
@@ -404,7 +404,7 @@ CONTAINS
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: penalty
       REAL(dp), DIMENSION(:, :), INTENT(INOUT), OPTIONAL :: forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_U_linpot'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_U_linpot'
       REAL(KIND=dp), PARAMETER                           :: eps_block_V_sym = 1.0E-12_dp
 
       INTEGER                                            :: acol, arow, handle, iatom, kterm, n, &
@@ -603,7 +603,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_initguess_linpot'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_initguess_linpot'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, j, k, n, &
                                                             nterms

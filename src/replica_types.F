@@ -45,7 +45,7 @@ MODULE replica_types
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
    LOGICAL, SAVE, PRIVATE :: module_initialized = .FALSE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'replica_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'replica_types'
 
    PUBLIC :: replica_env_type
    PUBLIC :: rep_env_release
@@ -99,7 +99,7 @@ MODULE replica_types
                                                            nrep = -1, ndim = -1, nparticle = -1, &
                                                            my_rep_group = -1, force_dim = -1, &
                                                            n_wf_history = -1
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: r => NULL(), v => NULL(), f => NULL()
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: r => NULL(), v => NULL(), f => NULL()
       LOGICAL                                           :: sync_v = .FALSE., keep_wf_history = .FALSE.
       CHARACTER(LEN=default_path_length)                :: original_project_name = ""
       TYPE(qs_wf_history_p_type), DIMENSION(:), POINTER :: wf_history => NULL()
@@ -139,7 +139,7 @@ CONTAINS
    SUBROUTINE rep_env_release(rep_env)
       TYPE(replica_env_type), POINTER                    :: rep_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rep_env_release'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rep_env_release'
 
       INTEGER                                            :: handle, i, ierr
 
@@ -199,8 +199,8 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE rep_env_destroy_low(rep_env_id, ierr)
-      INTEGER, INTENT(in)                                :: rep_env_id
-      INTEGER, INTENT(out)                               :: ierr
+      INTEGER, INTENT(IN)                                :: rep_env_id
+      INTEGER, INTENT(OUT)                               :: ierr
 
       INTEGER                                            :: stat
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -229,9 +229,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE rep_env_sync(rep_env, vals)
       TYPE(replica_env_type), POINTER                    :: rep_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(inout)      :: vals
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: vals
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rep_env_sync'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rep_env_sync'
 
       INTEGER                                            :: handle, irep
 
@@ -259,7 +259,7 @@ CONTAINS
       TYPE(replica_env_type), POINTER                    :: rep_env
       TYPE(cp_result_p_type), DIMENSION(:), POINTER      :: results
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'rep_env_sync_results'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'rep_env_sync_results'
 
       INTEGER                                            :: handle, irep, nrep, source
 
@@ -283,7 +283,7 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    FUNCTION rep_envs_get_rep_env(id_nr, ierr) RESULT(res)
-      INTEGER, INTENT(in)                                :: id_nr
+      INTEGER, INTENT(IN)                                :: id_nr
       INTEGER, INTENT(OUT)                               :: ierr
       TYPE(replica_env_type), POINTER                    :: res
 

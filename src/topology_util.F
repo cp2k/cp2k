@@ -44,7 +44,7 @@ MODULE topology_util
 
    IMPLICIT NONE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'topology_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_util'
 
    TYPE array1_list_type
       INTEGER, POINTER, DIMENSION(:) :: array1 => NULL()
@@ -86,11 +86,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE topology_reorder_atoms(topology, qmmm, qmmm_env_mm, subsys_section, force_env_section)
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
-      LOGICAL, INTENT(in), OPTIONAL                      :: qmmm
+      LOGICAL, INTENT(IN), OPTIONAL                      :: qmmm
       TYPE(qmmm_env_mm_type), OPTIONAL, POINTER          :: qmmm_env_mm
       TYPE(section_vals_type), POINTER                   :: subsys_section, force_env_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_reorder_atoms'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_reorder_atoms'
 
       CHARACTER(LEN=default_string_length)               :: mol_id
       CHARACTER(LEN=default_string_length), POINTER      :: molname(:), telement(:), &
@@ -918,7 +918,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_set_atm_mass'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_set_atm_mass'
 
       CHARACTER(LEN=2)                                   :: upper_sym_1
       CHARACTER(LEN=default_string_length)               :: atmname_upper
@@ -1007,7 +1007,7 @@ CONTAINS
       TYPE(topology_parameters_type), INTENT(INOUT)      :: topology
       TYPE(section_vals_type), POINTER                   :: subsys_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'topology_molecules_check'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'topology_molecules_check'
 
       INTEGER                                            :: counter, first, first_loc, handle, i, &
                                                             iatom, iw, k, loc_counter, mol_num, &
@@ -1152,12 +1152,12 @@ CONTAINS
 !> \author Teodoro Laino
 ! **************************************************************************************************
    SUBROUTINE check_subsys_element(element_in, atom_name_in, element_out, subsys_section, use_mm_map_first)
-      CHARACTER(len=*), INTENT(IN)                       :: element_in, atom_name_in
-      CHARACTER(len=default_string_length), INTENT(OUT)  :: element_out
+      CHARACTER(LEN=*), INTENT(IN)                       :: element_in, atom_name_in
+      CHARACTER(LEN=default_string_length), INTENT(OUT)  :: element_out
       TYPE(section_vals_type), POINTER                   :: subsys_section
       LOGICAL                                            :: use_mm_map_first
 
-      CHARACTER(len=default_string_length)               :: atom_name, element_symbol, keyword
+      CHARACTER(LEN=default_string_length)               :: atom_name, element_symbol, keyword
       INTEGER                                            :: i, i_rep, n_rep
       LOGICAL                                            :: defined_kind_section, found, in_ptable
       TYPE(section_vals_type), POINTER                   :: kind_section

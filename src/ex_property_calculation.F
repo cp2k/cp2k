@@ -67,7 +67,7 @@ MODULE ex_property_calculation
 
    ! Global parameters
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ex_property_calculation'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ex_property_calculation'
 
    PUBLIC :: ex_properties
 

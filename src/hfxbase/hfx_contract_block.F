@@ -13,12 +13,12 @@
 !> \author Joost VandeVondele
 ! **************************************************************************************************
 MODULE hfx_contract_block
-   USE kinds, ONLY: dp
+   USE kinds,                           ONLY: dp
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_contract_block'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_contract_block'
    PUBLIC :: contract_block
 CONTAINS
 
@@ -30,7 +30,7 @@ CONTAINS
    #:def call_block(fixed=())
       #:set name = 'block_' + ('_'.join(map(str, fixed)) if fixed else 'default')
       #:set runtime_dims = ['m' + axis + '_max' for axis in 'abcd'[len(fixed):]]
-      CALL ${name}$ (${', '.join(runtime_dims + block_args)}$)
+      CALL ${name}$(${', '.join(runtime_dims + block_args)}$)
    #:enddef
 
    #! The same loop body generates the default kernel and every specialization.
@@ -48,7 +48,7 @@ CONTAINS
 !> \param ${arg}$ ...
       #:endfor
 ! **************************************************************************************************
-      SUBROUTINE ${name}$ (${', '.join(runtime_dims + block_args)}$)
+      SUBROUTINE ${name}$(${', '.join(runtime_dims + block_args)}$)
       #:if runtime_dims
          INTEGER :: ${', '.join(runtime_dims)}$
       #:endif
@@ -69,18 +69,18 @@ CONTAINS
             DO mb = 1, ${b}$
                ks_bd = 0.0_dp
                ks_bc = 0.0_dp
-               p_bd = pbd((md - 1)*${b}$+mb)
-               p_bc = pbc((mc - 1)*${b}$+mb)
+               p_bd = pbd((md - 1)*${b}$ + mb)
+               p_bc = pbc((mc - 1)*${b}$ + mb)
                DO ma = 1, ${a}$
                   p_index = p_index + 1
                   tmp = scale*prim(p_index)
-                  ks_bc = ks_bc + tmp*pad((md - 1)*${a}$+ma)
-                  ks_bd = ks_bd + tmp*pac((mc - 1)*${a}$+ma)
-                  kad((md - 1)*${a}$+ma) = kad((md - 1)*${a}$+ma) - tmp*p_bc
-                  kac((mc - 1)*${a}$+ma) = kac((mc - 1)*${a}$+ma) - tmp*p_bd
+                  ks_bc = ks_bc + tmp*pad((md - 1)*${a}$ + ma)
+                  ks_bd = ks_bd + tmp*pac((mc - 1)*${a}$ + ma)
+                  kad((md - 1)*${a}$ + ma) = kad((md - 1)*${a}$ + ma) - tmp*p_bc
+                  kac((mc - 1)*${a}$ + ma) = kac((mc - 1)*${a}$ + ma) - tmp*p_bd
                END DO
-               kbd((md - 1)*${b}$+mb) = kbd((md - 1)*${b}$+mb) - ks_bd
-               kbc((mc - 1)*${b}$+mb) = kbc((mc - 1)*${b}$+mb) - ks_bc
+               kbd((md - 1)*${b}$ + mb) = kbd((md - 1)*${b}$ + mb) - ks_bd
+               kbc((mc - 1)*${b}$ + mb) = kbc((mc - 1)*${b}$ + mb) - ks_bc
             END DO
          END DO
       END DO
@@ -105,7 +105,7 @@ CONTAINS
 !> \param scale ...
 ! **************************************************************************************************
       SUBROUTINE contract_block(ma_max, mb_max, mc_max, md_max, kbd, kbc, kad, kac, pbd, pbc, pad, pac, prim, scale)
-         INTEGER                                  :: ma_max, mb_max, mc_max, md_max
+         INTEGER                                            :: ma_max, mb_max, mc_max, md_max
          REAL(KIND=dp) :: kbd(mb_max*md_max), kbc(mb_max*mc_max), &
                           kad(ma_max*md_max), kac(ma_max*mc_max), pbd(mb_max*md_max), &
                           pbc(mb_max*mc_max), pad(ma_max*md_max), pac(ma_max*mc_max), &

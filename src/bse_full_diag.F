@@ -66,7 +66,7 @@ MODULE bse_full_diag
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'bse_full_diag'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'bse_full_diag'
 
    PUBLIC :: create_A, diagonalize_A, create_B, create_A_and_B, create_hermitian_form_of_ABBA, &
              diagonalize_C, postprocess_bse, create_hermitian_form_rpa

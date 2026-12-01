@@ -46,7 +46,7 @@ MODULE ri_rs_grid_optimization
 
    PUBLIC :: optimize_ri_rs_grid
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_optimization'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_grid_optimization'
 
    ! Share of the available memory (in GB of 1.0E9 bytes) for the cluster integrals.
    REAL(KIND=dp), PARAMETER :: integral_memory_share = 0.8_dp, bytes_per_GB = 1.0E9_dp
@@ -66,7 +66,7 @@ CONTAINS
    SUBROUTINE optimize_ri_rs_grid(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'optimize_ri_rs_grid'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'optimize_ri_rs_grid'
 
       INTEGER                                            :: handle
       TYPE(local_cluster_3c_integrals_type), ALLOCATABLE :: cluster_3c_int(:)

@@ -63,7 +63,7 @@ MODULE gw_tensor_small_cell_full_kp
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_small_cell_full_kp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_small_cell_full_kp'
 
    PUBLIC :: gw_calc_tensor_small_cell_full_kp
 

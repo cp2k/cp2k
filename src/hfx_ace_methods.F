@@ -92,7 +92,7 @@ MODULE hfx_ace_methods
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ace_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'hfx_ace_methods'
 
    ! -----------------------------------------------------------------------
    ! Module-level state: persists across SCF steps within one run.

@@ -42,13 +42,13 @@ MODULE arnoldi_types
    END TYPE arnoldi_control_type
 
    TYPE arnoldi_data_type
-      REAL(kind=dp), POINTER, DIMENSION(:)         :: f_vec => NULL() ! the local parts of the residual vector
-      REAL(kind=dp), POINTER, DIMENSION(:, :)      :: Hessenberg => NULL() ! the Hessenberg matrix
-      REAL(kind=dp), POINTER, DIMENSION(:, :)      :: local_history => NULL() ! the complete set of orthonormal vectors (local part)
+      REAL(KIND=dp), POINTER, DIMENSION(:)         :: f_vec => NULL() ! the local parts of the residual vector
+      REAL(KIND=dp), POINTER, DIMENSION(:, :)      :: Hessenberg => NULL() ! the Hessenberg matrix
+      REAL(KIND=dp), POINTER, DIMENSION(:, :)      :: local_history => NULL() ! the complete set of orthonormal vectors (local part)
       COMPLEX(dp), POINTER, DIMENSION(:)           :: evals => NULL() ! the real part of the eigenvalues (if complex both)
       COMPLEX(dp), POINTER, DIMENSION(:, :)        :: revec => NULL() ! the right eigenvectors
-      REAL(kind=dp)                                :: rho_scale = 0.0_dp ! scling factor for general eig arnoldi
-      REAL(kind=dp), POINTER, DIMENSION(:)         :: x_vec => NULL() ! eigenvector for genreal eig arnoldi
+      REAL(KIND=dp)                                :: rho_scale = 0.0_dp ! scling factor for general eig arnoldi
+      REAL(KIND=dp), POINTER, DIMENSION(:)         :: x_vec => NULL() ! eigenvector for genreal eig arnoldi
    END TYPE arnoldi_data_type
 
    TYPE arnoldi_env_type
@@ -65,7 +65,7 @@ MODULE arnoldi_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'arnoldi_types'
 
    PUBLIC :: arnoldi_env_type, m_x_v_vectors_type, get_data, get_sel_ind, &
              get_control, arnoldi_control_type, &

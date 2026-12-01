@@ -26,7 +26,7 @@ MODULE pint_gle
 
    PUBLIC :: pint_gle_step, pint_gle_init, pint_calc_gle_energy
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_gle'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_gle'
 
 CONTAINS
 ! **************************************************************************************************
@@ -77,7 +77,7 @@ CONTAINS
    SUBROUTINE pint_gle_step(pint_env)
       TYPE(pint_env_type), INTENT(INOUT)                 :: pint_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pint_gle_step'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pint_gle_step'
 
       INTEGER                                            :: handle, iadd, ib, ideg, idim, imap, &
                                                             ndim, num

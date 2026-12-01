@@ -23,7 +23,7 @@ MODULE negf_subgroup_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_subgroup_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_subgroup_types'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
    PUBLIC :: negf_subgroup_env_type, negf_sub_env_create, negf_sub_env_release
@@ -66,11 +66,11 @@ CONTAINS
 !>    * 06.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE negf_sub_env_create(sub_env, negf_control, blacs_env_global, blacs_grid_layout, blacs_repeatable)
-      TYPE(negf_subgroup_env_type), INTENT(out)          :: sub_env
+      TYPE(negf_subgroup_env_type), INTENT(OUT)          :: sub_env
       TYPE(negf_control_type), POINTER                   :: negf_control
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env_global
-      INTEGER, INTENT(in)                                :: blacs_grid_layout
-      LOGICAL, INTENT(in)                                :: blacs_repeatable
+      INTEGER, INTENT(IN)                                :: blacs_grid_layout
+      LOGICAL, INTENT(IN)                                :: blacs_repeatable
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_sub_env_create'
 
@@ -126,7 +126,7 @@ CONTAINS
 !>    * 06.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    SUBROUTINE negf_sub_env_release(sub_env)
-      TYPE(negf_subgroup_env_type), INTENT(inout)        :: sub_env
+      TYPE(negf_subgroup_env_type), INTENT(INOUT)        :: sub_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_sub_env_release'
 

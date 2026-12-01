@@ -45,7 +45,7 @@ MODULE wignernj_interface
 
    PUBLIC :: real_gaunt, complex_gaunt
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'wignernj_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'wignernj_interface'
 
    INTERFACE
 ! **************************************************************************************************

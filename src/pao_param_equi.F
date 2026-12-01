@@ -35,7 +35,7 @@ MODULE pao_param_equi
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_equi'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pao_param_equi'
 
    PUBLIC :: pao_param_init_equi, pao_param_finalize_equi, pao_calc_AB_equi
    PUBLIC :: pao_param_count_equi, pao_param_initguess_equi
@@ -98,7 +98,7 @@ CONTAINS
       TYPE(pao_env_type), POINTER                        :: pao
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pao_param_initguess_equi'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pao_param_initguess_equi'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, m, n
       INTEGER, DIMENSION(:), POINTER                     :: blk_sizes_pao, blk_sizes_pri
@@ -175,7 +175,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: gradient
       REAL(dp), INTENT(INOUT), OPTIONAL                  :: penalty
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pao_calc_AB_equi'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pao_calc_AB_equi'
 
       INTEGER                                            :: acol, arow, handle, i, iatom, j, k, m, n
       LOGICAL                                            :: found

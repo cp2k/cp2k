@@ -191,6 +191,10 @@ FYPP_CALL_RE = re.compile(SOL_STR + r"#:CALL\s+", RE_FLAGS)
 FYPP_ENDCALL_RE = re.compile(SOL_STR + r"#:ENDCALL", RE_FLAGS)
 
 FYPP_MUTE_RE = re.compile(SOL_STR + r"#:MUTE", RE_FLAGS)
+# inline fypp code: evaluations ${...}$ and @{...}@, control blocks #{...}#
+FYPP_INLINE_RE = re.compile(r"\$\{.*?\}\$|@\{.*?\}@|#\{.*?\}#")
+FYPP_INLINE_PLACEHOLDER = "fyppinlinecode"
+FYPP_INLINE_CONTROL_RE = re.compile(r"#\{.*?\}#")
 FYPP_ENDMUTE_RE = re.compile(SOL_STR + r"#:ENDMUTE", RE_FLAGS)
 
 PRIVATE_RE = re.compile(SOL_STR + r"PRIVATE\s*::", RE_FLAGS)
@@ -1066,11 +1070,19 @@ def format_single_fline(f_line, whitespace, whitespace_dict, linebreak_pos,
     line = f_line
     line_orig = line
 
-    if auto_format:
+    # inline fypp control blocks (#{if}#...#{else}#...#{endif}#) select between
+    # alternative pieces of text, whose whitespace cannot be formatted as one line
+    if auto_format and not FYPP_INLINE_CONTROL_RE.search(line):
+        # inline fypp code is Python, not Fortran: hide it while formatting
+        fypp_inline_code = FYPP_INLINE_RE.findall(line)
+        line = FYPP_INLINE_RE.sub(FYPP_INLINE_PLACEHOLDER, line)
 
         line = rm_extra_whitespace(line, format_decl)
         line = add_whitespace_charwise(line, spacey, scope_parser, format_decl, filename, line_nr)
         line = add_whitespace_context(line, spacey)
+
+        for code in fypp_inline_code:
+            line = line.replace(FYPP_INLINE_PLACEHOLDER, code, 1)
 
     lines_out = split_reformatted_line(
         line_orig, linebreak_pos, ampersand_sep, line, filename, line_nr)

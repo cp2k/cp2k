@@ -49,7 +49,7 @@ MODULE qs_energy
 
 ! *** Global parameters ***
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_energy'
 
    PUBLIC :: qs_energies
 
@@ -72,7 +72,7 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN), OPTIONAL                      :: consistent_energies, calc_forces
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'qs_energies'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_energies'
 
       INTEGER                                            :: handle
       LOGICAL                                            :: do_consistent_energies, &

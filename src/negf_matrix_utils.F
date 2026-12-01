@@ -45,10 +45,10 @@ MODULE negf_matrix_utils
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_matrix_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_matrix_utils'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .TRUE.
 
-   PUBLIC :: number_of_atomic_orbitals, negf_copy_fm_submat_to_dbcsr, negf_copy_sym_dbcsr_to_fm_submat
+PUBLIC :: number_of_atomic_orbitals, negf_copy_fm_submat_to_dbcsr, negf_copy_sym_dbcsr_to_fm_submat
    PUBLIC :: negf_copy_contact_matrix, negf_reference_contact_matrix
    PUBLIC :: invert_cell_to_index, get_index_by_cell
 
@@ -64,7 +64,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION number_of_atomic_orbitals(subsys, atom_list) RESULT(nao)
       TYPE(qs_subsys_type), POINTER                      :: subsys
-      INTEGER, DIMENSION(:), INTENT(in), OPTIONAL        :: atom_list
+      INTEGER, DIMENSION(:), INTENT(IN), OPTIONAL        :: atom_list
       INTEGER                                            :: nao
 
       INTEGER                                            :: iatom, natoms
@@ -104,7 +104,7 @@ CONTAINS
    SUBROUTINE negf_copy_fm_submat_to_dbcsr(fm, matrix, atomlist_row, atomlist_col, subsys)
       TYPE(cp_fm_type), INTENT(IN)                       :: fm
       TYPE(dbcsr_type), POINTER                          :: matrix
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atomlist_row, atomlist_col
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atomlist_row, atomlist_col
       TYPE(qs_subsys_type), POINTER                      :: subsys
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_copy_fm_submat_to_dbcsr'
@@ -113,8 +113,8 @@ CONTAINS
          natoms_col, natoms_row, ncols, nparticles, nrows
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nsgfs
       LOGICAL                                            :: found
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: fm_block
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: sm_block
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: fm_block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sm_block
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
@@ -191,20 +191,19 @@ CONTAINS
                                                mpi_comm_global, do_upper_diag, do_lower)
       TYPE(dbcsr_type), POINTER                          :: matrix
       TYPE(cp_fm_type), INTENT(IN)                       :: fm
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atomlist_row, atomlist_col
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atomlist_row, atomlist_col
       TYPE(qs_subsys_type), POINTER                      :: subsys
-
-      CLASS(mp_comm_type), INTENT(in)                    :: mpi_comm_global
-      LOGICAL, INTENT(in)                                :: do_upper_diag, do_lower
+      CLASS(mp_comm_type), INTENT(IN)                    :: mpi_comm_global
+      LOGICAL, INTENT(IN)                                :: do_upper_diag, do_lower
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_copy_sym_dbcsr_to_fm_submat'
 
       INTEGER :: handle, iatom_col, iatom_row, icol, irow, natoms_col, natoms_row, ncols_fm, &
-                 nparticles, nrows_fm, offset_sgf_col, offset_sgf_row
+         nparticles, nrows_fm, offset_sgf_col, offset_sgf_row
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nsgfs
       LOGICAL                                            :: found
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:, :)        :: r2d
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: sm_block
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: r2d
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sm_block
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
@@ -303,22 +302,22 @@ CONTAINS
    SUBROUTINE negf_copy_contact_matrix(fm_cell0, fm_cell1, direction_axis, matrix_kp, &
                                        atom_list0, atom_list1, subsys, mpi_comm_global, kpoints)
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_cell0, fm_cell1
-      INTEGER, INTENT(in)                                :: direction_axis
-      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(in), &
+      INTEGER, INTENT(IN)                                :: direction_axis
+      TYPE(dbcsr_p_type), DIMENSION(:), INTENT(IN), &
          POINTER                                         :: matrix_kp
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atom_list0, atom_list1
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_list0, atom_list1
       TYPE(qs_subsys_type), POINTER                      :: subsys
-
-      CLASS(mp_comm_type), INTENT(in)                    :: mpi_comm_global
+      CLASS(mp_comm_type), INTENT(IN)                    :: mpi_comm_global
       TYPE(kpoint_type), POINTER                         :: kpoints
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_copy_contact_matrix'
 
-      INTEGER                                            :: direction_axis_abs, handle, rep, ncell, ic
-      TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: matrix_cells_raw
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_nosym
+      INTEGER                                            :: direction_axis_abs, handle, ic, ncell, &
+                                                            rep
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: i_to_c
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: c_to_i
+      TYPE(dbcsr_p_type), ALLOCATABLE, DIMENSION(:)      :: matrix_cells_raw
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_nosym
 
       CALL timeset(routineN, handle)
 
@@ -393,8 +392,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE negf_reference_contact_matrix(matrix_contact, matrix_device, atom_list, atom_map, para_env)
       TYPE(dbcsr_type), POINTER                          :: matrix_contact, matrix_device
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atom_list
-      TYPE(negf_atom_map_type), DIMENSION(:), INTENT(in) :: atom_map
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atom_list
+      TYPE(negf_atom_map_type), DIMENSION(:), INTENT(IN) :: atom_map
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'negf_reference_contact_matrix'
@@ -405,7 +404,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: recv_nelems, send_nelems
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: rank_contact, rank_device
       LOGICAL                                            :: found, transp
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: rblock
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: rblock
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: recv_handlers, send_handlers
       TYPE(negf_allocatable_rvector), ALLOCATABLE, &
          DIMENSION(:)                                    :: recv_packed_blocks, send_packed_blocks
@@ -644,8 +643,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE invert_cell_to_index(cell_to_index, nimages, index_to_cell)
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      INTEGER, INTENT(in)                                :: nimages
-      INTEGER, DIMENSION(3, nimages), INTENT(out)        :: index_to_cell
+      INTEGER, INTENT(IN)                                :: nimages
+      INTEGER, DIMENSION(3, nimages), INTENT(OUT)        :: index_to_cell
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'invert_cell_to_index'
 
@@ -685,7 +684,7 @@ CONTAINS
 !>   * 10.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
    PURE FUNCTION get_index_by_cell(cell, cell_to_index) RESULT(image)
-      INTEGER, DIMENSION(3), INTENT(in)                  :: cell
+      INTEGER, DIMENSION(3), INTENT(IN)                  :: cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       INTEGER                                            :: image
 
@@ -721,7 +720,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: index_to_cell
       TYPE(kpoint_type), INTENT(IN), POINTER             :: kpoints
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'desymmetrize_matrix'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'desymmetrize_matrix'
 
       INTEGER                                            :: handle, iatom, ic, icn, icol, irow, &
                                                             jatom, ncell, nomirror, nx, ny, nz

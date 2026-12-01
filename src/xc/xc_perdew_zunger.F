@@ -51,7 +51,7 @@ MODULE xc_perdew_zunger
    REAL(KIND=dp) :: eps_rho
 
    PUBLIC :: pz_info, pz_lda_eval, pz_lsd_eval
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'xc_perdew_zunger'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc_perdew_zunger'
 
 CONTAINS
 
@@ -67,13 +67,13 @@ CONTAINS
 !>      18-MAR-2002, TCH, working version
 ! **************************************************************************************************
    SUBROUTINE pz_info(method, lsd, reference, shortform, needs, max_deriv)
-      INTEGER, INTENT(in)                                :: method
-      LOGICAL, INTENT(in)                                :: lsd
+      INTEGER, INTENT(IN)                                :: method
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
-      CHARACTER(len=4)                                   :: p_string
+      CHARACTER(LEN=4)                                   :: p_string
 
       SELECT CASE (method)
       CASE DEFAULT
@@ -133,13 +133,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pz_lda_eval(method, rho_set, deriv_set, order, pz_params)
 
-      INTEGER, INTENT(in)                                :: method
+      INTEGER, INTENT(IN)                                :: method
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
-      INTEGER, INTENT(in)                                :: order
+      INTEGER, INTENT(IN)                                :: order
       TYPE(section_vals_type), POINTER                   :: pz_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pz_lda_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pz_lda_eval'
 
       INTEGER                                            :: npoints, timer_handle
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -208,9 +208,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pz_lda_calc(rho, e_0, e_rho, e_rho_rho, e_rho_rho_rho, npoints, order, sc)
       !FM low level calc routine
-      REAL(KIND=dp), DIMENSION(*), INTENT(in)            :: rho
-      REAL(KIND=dp), DIMENSION(*), INTENT(inout)         :: e_0, e_rho, e_rho_rho, e_rho_rho_rho
-      INTEGER, INTENT(in)                                :: npoints, order
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: rho
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, e_rho, e_rho_rho, e_rho_rho_rho
+      INTEGER, INTENT(IN)                                :: npoints, order
       REAL(KIND=dp)                                      :: sc
 
       INTEGER                                            :: k
@@ -258,13 +258,13 @@ CONTAINS
 !>      01.2007 added scaling [Manuel Guidon]
 ! **************************************************************************************************
    SUBROUTINE pz_lsd_eval(method, rho_set, deriv_set, order, pz_params)
-      INTEGER, INTENT(in)                                :: method
+      INTEGER, INTENT(IN)                                :: method
       TYPE(xc_rho_set_type), INTENT(IN)                  :: rho_set
       TYPE(xc_derivative_set_type), INTENT(IN)           :: deriv_set
       INTEGER, INTENT(IN), OPTIONAL                      :: order
       TYPE(section_vals_type), POINTER                   :: pz_params
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pz_lsd_eval'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pz_lsd_eval'
 
       INTEGER                                            :: npoints, timer_handle
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -356,10 +356,10 @@ CONTAINS
    SUBROUTINE pz_lsd_calc(a, b, e_0, ea, eaa, eab, ebb, eaaa, eaab, eabb, &
                           ebbb, npoints, order, sc)
       !FM low-level computation routine
-      REAL(KIND=dp), DIMENSION(*), INTENT(in)            :: a, b
-      REAL(KIND=dp), DIMENSION(*), INTENT(inout)         :: e_0, ea, eaa, eab, ebb, eaaa, eaab, &
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: a, b
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: e_0, ea, eaa, eab, ebb, eaaa, eaab, &
                                                             eabb, ebbb
-      INTEGER, INTENT(in)                                :: npoints, order
+      INTEGER, INTENT(IN)                                :: npoints, order
       REAL(KIND=dp), INTENT(IN)                          :: sc
 
       INTEGER                                            :: k, order_

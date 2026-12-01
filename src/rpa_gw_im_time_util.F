@@ -72,9 +72,10 @@ MODULE rpa_gw_im_time_util
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_im_time_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rpa_gw_im_time_util'
 
-   PUBLIC :: get_tensor_3c_overl_int_gw, compute_weight_re_im, get_atom_index_from_basis_function_index
+   PUBLIC :: get_tensor_3c_overl_int_gw, compute_weight_re_im, &
+             get_atom_index_from_basis_function_index
    PUBLIC :: build_ao_propagator
 
    INTERFACE build_ao_propagator

@@ -30,7 +30,7 @@ MODULE molsym
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'molsym'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'molsym'
 
    INTEGER, PARAMETER :: maxcn = 20, &
                          maxsec = maxcn + 1, &
@@ -188,7 +188,7 @@ CONTAINS
    SUBROUTINE addsec(n, a, sym)
       INTEGER, INTENT(IN)                                :: n
       REAL(dp), DIMENSION(3), INTENT(IN)                 :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
 
       INTEGER                                            :: isec
       REAL(dp)                                           :: length_of_a, scapro
@@ -225,7 +225,7 @@ CONTAINS
    SUBROUTINE addses(n, a, sym)
       INTEGER, INTENT(IN)                                :: n
       REAL(dp), DIMENSION(3), INTENT(IN)                 :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
 
       INTEGER                                            :: ises
       REAL(dp)                                           :: length_of_a, scapro
@@ -260,7 +260,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE addsig(a, sym)
       REAL(dp), DIMENSION(3), INTENT(IN)                 :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
 
       INTEGER                                            :: isig
       REAL(dp)                                           :: length_of_a, scapro
@@ -290,7 +290,7 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE atomsym(sym)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
 
 ! Set point group symbol
 
@@ -313,8 +313,8 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE axsym(coord, sym)
-      REAL(Kind=dp), DIMENSION(:, :), INTENT(inout)      :: coord
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
 
       INTEGER                                            :: iatom, isig, jatom, m, n, natoms, nx, &
                                                             ny, nz
@@ -444,8 +444,8 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE build_symequ_list(sym, coord)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(Kind=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
 
       INTEGER                                            :: i, iatom, icn, iequatom, incr, isec, &
                                                             ises, isig, isn, jatom, jcn, jsn, &
@@ -556,8 +556,8 @@ CONTAINS
    FUNCTION caxis(n, a, sym, coord)
       INTEGER, INTENT(IN)                                :: n
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(Kind=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       LOGICAL                                            :: caxis
 
       INTEGER                                            :: iatom, natoms
@@ -597,8 +597,8 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE cubsym(sym, coord, failed)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       LOGICAL, INTENT(INOUT)                             :: failed
 
       INTEGER                                            :: i, iatom, iax, ic3, isec, jatom, jc3, &
@@ -805,8 +805,8 @@ CONTAINS
    FUNCTION equatom(atoma, a, sym, coord)
       INTEGER, INTENT(IN)                                :: atoma
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       INTEGER                                            :: equatom
 
       INTEGER                                            :: iatom, natoms
@@ -833,7 +833,7 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE get_point_group_order(sym)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
 
       INTEGER                                            :: icn, incr, isec, ises, isn, jcn, jsn
 
@@ -875,7 +875,7 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE get_point_group_symbol(sym)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
 
       CHARACTER(LEN=4)                                   :: degree
 
@@ -937,7 +937,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION get_symmetry_number(sym) RESULT(sym_num)
-      TYPE(molsym_type), INTENT(in)                      :: sym
+      TYPE(molsym_type), INTENT(IN)                      :: sym
       INTEGER                                            :: sym_num
 
       IF (sym%linear) THEN
@@ -978,7 +978,7 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE init_symmetry(sym, atype, weight)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atype
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weight
 
@@ -1053,7 +1053,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION in_symequ_list(atoma, sym)
       INTEGER, INTENT(IN)                                :: atoma
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
       LOGICAL                                            :: in_symequ_list
 
       INTEGER                                            :: iatom
@@ -1078,8 +1078,8 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE lowsym(sym, coord)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
 
       REAL(KIND=dp)                                      :: phi
       REAL(KIND=dp), DIMENSION(3)                        :: d
@@ -1114,7 +1114,7 @@ CONTAINS
    SUBROUTINE molecular_symmetry(sym, eps_geo, coord, atype, weight)
       TYPE(molsym_type), POINTER                         :: sym
       REAL(KIND=dp), INTENT(IN)                          :: eps_geo
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       INTEGER, DIMENSION(:), INTENT(IN)                  :: atype
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weight
 
@@ -1161,8 +1161,8 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE moleculesym(sym, coord)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
 
       INTEGER                                            :: icn, isec, isn
       LOGICAL                                            :: failed
@@ -1278,8 +1278,8 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION naxis(a, coord, sym)
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
-      TYPE(molsym_type), INTENT(inout)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
       INTEGER                                            :: naxis
 
       INTEGER                                            :: iatom, natoms
@@ -1352,8 +1352,8 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION nsigma(a, sym, coord)
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       INTEGER                                            :: nsigma
 
       INTEGER                                            :: iatom, natoms
@@ -1425,12 +1425,12 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE print_symmetry(sym, coord, atype, element, z, weight, iw, plevel)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(in)         :: coord
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atype
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: element
-      INTEGER, DIMENSION(:), INTENT(in)                  :: z
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: weight
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: coord
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atype
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: element
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: z
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weight
       INTEGER, INTENT(IN)                                :: iw, plevel
 
       REAL(KIND=dp), PARAMETER                           :: formatmaxval = 1.0E5_dp
@@ -1574,8 +1574,8 @@ CONTAINS
    SUBROUTINE rotate_molecule(phi, a, sym, coord)
       REAL(KIND=dp), INTENT(IN)                          :: phi
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
 
       INTEGER                                            :: i
       REAL(KIND=dp)                                      :: length_of_a
@@ -1625,8 +1625,8 @@ CONTAINS
    FUNCTION saxis(n, a, sym, coord)
       INTEGER, INTENT(IN)                                :: n
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       LOGICAL                                            :: saxis
 
       INTEGER                                            :: iatom, natoms
@@ -1672,8 +1672,8 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION sigma(a, sym, coord)
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: a
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       LOGICAL                                            :: sigma
 
       INTEGER                                            :: iatom, natoms
@@ -1709,8 +1709,8 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE tensor(sym, coord)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
 
       INTEGER                                            :: natoms
       REAL(KIND=dp)                                      :: tt
@@ -1764,8 +1764,8 @@ CONTAINS
 !> \author jgh
 ! **************************************************************************************************
    SUBROUTINE tracar(sym, coord, idx)
-      TYPE(molsym_type), INTENT(inout)                   :: sym
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(inout)      :: coord
+      TYPE(molsym_type), INTENT(INOUT)                   :: sym
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT)      :: coord
       INTEGER, DIMENSION(3), INTENT(IN)                  :: idx
 
       INTEGER                                            :: iatom, natom
@@ -1809,11 +1809,11 @@ CONTAINS
 !> \author  JGH
 ! **************************************************************************************************
    SUBROUTINE write_coordinates(coord, atype, element, z, weight, iw)
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(in)         :: coord
-      INTEGER, DIMENSION(:), INTENT(in)                  :: atype
-      CHARACTER(LEN=*), DIMENSION(:), INTENT(in)         :: element
-      INTEGER, DIMENSION(:), INTENT(in)                  :: z
-      REAL(KIND=dp), DIMENSION(:), INTENT(in)            :: weight
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: coord
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: atype
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: element
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: z
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: weight
       INTEGER, INTENT(IN)                                :: iw
 
       INTEGER                                            :: iatom, natom

@@ -50,7 +50,7 @@ MODULE tip_scan_methods
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'tip_scan_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'tip_scan_methods'
 
    PUBLIC :: tip_scanning
 

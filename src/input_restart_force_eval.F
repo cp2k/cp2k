@@ -65,7 +65,7 @@ MODULE input_restart_force_eval
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'input_restart_force_eval'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'input_restart_force_eval'
 
    PUBLIC :: update_force_eval, update_subsys
 

@@ -13,28 +13,29 @@
 ! **************************************************************************************************
 
 MODULE smeagol_control_types
-   USE cp_units, ONLY: cp_unit_from_cp2k
-   USE input_constants, ONLY: smeagol_bulklead_leftright, &
-                              smeagol_gridmethod_traditional, &
-                              smeagol_integraltype_gauss_legendre, &
-                              smeagol_runtype_bulktransport, &
-                              smeagol_runtype_emtransport
-   USE input_section_types, ONLY: section_vals_get, &
-                                  section_vals_get_subs_vals, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE kinds, ONLY: default_string_length, &
-                    dp
-   USE physcon, ONLY: kelvin
-   USE string_utilities, ONLY: integer_to_string
-   USE util, ONLY: sort
+   USE cp_units,                        ONLY: cp_unit_from_cp2k
+   USE input_constants,                 ONLY: smeagol_bulklead_leftright,&
+                                              smeagol_gridmethod_traditional,&
+                                              smeagol_integraltype_gauss_legendre,&
+                                              smeagol_runtype_bulktransport,&
+                                              smeagol_runtype_emtransport
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
+   USE physcon,                         ONLY: kelvin
+   USE string_utilities,                ONLY: integer_to_string
+   USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
+
    #:include 'input_cp2k_smeagol.fypp'
 
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_control_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_control_types'
 
    PUBLIC :: smeagol_control_type
    PUBLIC :: smeagol_control_create, smeagol_control_release, read_smeagol_control
@@ -55,7 +56,7 @@ MODULE smeagol_control_types
       LOGICAL                                            :: emforces = .FALSE.
 
       !> scale factor to convert from CP2K (Hartree) to SMEAGOL (Rydberg) default energy unit
-      REAL(kind=dp)                                      :: to_smeagol_energy_units = 2.0_dp
+      REAL(KIND=dp)                                      :: to_smeagol_energy_units = 2.0_dp
 
       !> number of cell images along i and j cell vectors
       INTEGER, DIMENSION(2)                              :: n_cell_images = [1, 1]
@@ -64,7 +65,7 @@ MODULE smeagol_control_types
       INTEGER                                            :: lead_label = smeagol_bulklead_leftright
 
       !> The length of the SMEAGOL project name is limited by 20 characters (hardcoded in SMEAGOL)
-      CHARACTER(len=20)                                  :: project_name = "PROJECT_NAME"
+      CHARACTER(LEN=20)                                  :: project_name = "PROJECT_NAME"
 
       TYPE(smeagol_aux_control_type), POINTER            :: aux => NULL()
 
@@ -86,13 +87,13 @@ MODULE smeagol_control_types
       INTEGER                                            :: md_first_step = 0
 
       !> BS.SubSystemsDelta(1:BS.Subsystems)
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: deltabss_bs
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: deltabss_bs
       !> BS.SubSystemsBoundaries(1:BS.Subsystems, 1:2)
       INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: nebss_bs
       !>
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atomlist_bs
 
-      REAL(kind=dp)                                      :: temperature = 300.0_dp/kelvin
+      REAL(KIND=dp)                                      :: temperature = 300.0_dp/kelvin
 
       ! reademtr()
       #:for name1, keyword1, val1 in reademtr_local_llist
@@ -124,27 +125,27 @@ MODULE smeagol_control_types
       #:endfor
 
       #:for name1, keyword1, val1 in reademtr_local_rlist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1 in reademtr_negfmod_rlist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1, unit1 in reademtr_local_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1, unit1 in reademtr_local_explicit_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1, unit1 in reademtr_negfmod_rydberg_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1, unit1 in reademtr_negfmod_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       ! ReadOptionsNEGF_DFT()
@@ -161,15 +162,15 @@ MODULE smeagol_control_types
       #:endfor
 
       #:for name1, keyword1, val1 in readoptsnegf_negfmod_rlist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1, unit1 in readoptsnegf_negfmod_explicit_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1, unit1 in readoptsnegf_bfield_rydberg_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       ! emtrans_options()
@@ -213,23 +214,23 @@ MODULE smeagol_control_types
       #:endfor
 
       #:for name1, keyword1, val1 in emtoptions_negfmod_rlist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1 in emtoptions_negfmod_explicit_rlist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       #:for name1, keyword1, val1, unit1 in emtoptions_negfmod_rydberg_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
 
       ! interface options
       #:for name1, keyword1, val1, unit1 in smeagol_interface_local_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
       #:for name1, keyword1, val1, unit1 in smeagol_interface_local_explicit_plist
-         REAL(kind=dp)                                      :: ${name1}$ = ${val1}$
+         REAL(KIND=dp)                                      :: ${name1}$ = ${val1}$
       #:endfor
       #:for name1, keyword1, val1, unit1 in smeagol_interface_local_explicit_plist
          LOGICAL                                            :: isexplicit_${name1}$ = .FALSE.
@@ -245,7 +246,7 @@ CONTAINS
    SUBROUTINE smeagol_control_create(smeagol_control)
       TYPE(smeagol_control_type), POINTER                :: smeagol_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'smeagol_control_create'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'smeagol_control_create'
 
       INTEGER                                            :: handle
 
@@ -269,7 +270,7 @@ CONTAINS
    SUBROUTINE smeagol_control_release(smeagol_control)
       TYPE(smeagol_control_type), POINTER                :: smeagol_control
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'smeagol_control_release'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'smeagol_control_release'
 
       INTEGER                                            :: handle
 
@@ -298,9 +299,9 @@ CONTAINS
       TYPE(smeagol_control_type), POINTER                :: smeagol_control
       TYPE(section_vals_type), POINTER                   :: smeagol_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_smeagol_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_smeagol_control'
 
-      CHARACTER(len=default_string_length)               :: project_name
+      CHARACTER(LEN=default_string_length)               :: project_name
       INTEGER                                            :: handle
       INTEGER, DIMENSION(:), POINTER                     :: n_cell_images_ptr
 
@@ -353,14 +354,14 @@ CONTAINS
       TYPE(smeagol_aux_control_type), POINTER            :: smeagol_control
       TYPE(section_vals_type), POINTER                   :: smeagol_section
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'read_smeagol_aux_control'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'read_smeagol_aux_control'
 
-      CHARACTER(len=default_string_length)               :: nvals_str
+      CHARACTER(LEN=default_string_length)               :: nvals_str
       INTEGER                                            :: handle, i, n, nrep, n_unique
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ivec, indices
       INTEGER, DIMENSION(:), POINTER                     :: iptr
       LOGICAL                                            :: is_explicit, do_abort
-      REAL(kind=dp), DIMENSION(:), POINTER               :: rptr
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: rptr
       TYPE(section_vals_type), POINTER                   :: subsection
 
       CALL timeset(routineN, handle)

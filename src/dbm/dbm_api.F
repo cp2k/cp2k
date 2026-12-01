@@ -70,7 +70,7 @@ MODULE dbm_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'dbm_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'dbm_api'
 
    PUBLIC :: dbm_distribution_obj
    PUBLIC :: dbm_distribution_new
@@ -167,11 +167,11 @@ CONTAINS
             BIND(C, name="dbm_get_block_p")
             IMPORT :: C_PTR, C_INT
             TYPE(C_PTR), VALUE                        :: matrix
-            INTEGER(kind=C_INT), VALUE                :: row
-            INTEGER(kind=C_INT), VALUE                :: col
+            INTEGER(KIND=C_INT), VALUE                :: row
+            INTEGER(KIND=C_INT), VALUE                :: col
             TYPE(C_PTR)                               :: block
-            INTEGER(kind=C_INT)                       :: row_size
-            INTEGER(kind=C_INT)                       :: col_size
+            INTEGER(KIND=C_INT)                       :: row_size
+            INTEGER(KIND=C_INT)                       :: col_size
          END SUBROUTINE dbm_get_block_p_c
       END INTERFACE
 
@@ -265,7 +265,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbm_create_from_template(matrix, name, template)
       TYPE(dbm_type), INTENT(INOUT)                      :: matrix
-      CHARACTER(len=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
       TYPE(dbm_type), INTENT(IN)                         :: template
 
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_block_sizes, row_block_sizes
@@ -293,7 +293,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbm_create(matrix, name, dist, row_block_sizes, col_block_sizes)
       TYPE(dbm_type), INTENT(INOUT)                      :: matrix
-      CHARACTER(len=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: name
       TYPE(dbm_distribution_obj), INTENT(IN)             :: dist
       INTEGER, CONTIGUOUS, DIMENSION(:), INTENT(IN), &
          POINTER                                         :: row_block_sizes, col_block_sizes
@@ -304,11 +304,11 @@ CONTAINS
             IMPORT :: C_PTR, C_CHAR, C_INT
             TYPE(C_PTR)                               :: matrix
             TYPE(C_PTR), VALUE                        :: dist
-            CHARACTER(kind=C_CHAR), DIMENSION(*)      :: name
-            INTEGER(kind=C_INT), VALUE                :: nrows
-            INTEGER(kind=C_INT), VALUE                :: ncols
-            INTEGER(kind=C_INT), DIMENSION(*)         :: row_sizes
-            INTEGER(kind=C_INT), DIMENSION(*)         :: col_sizes
+            CHARACTER(KIND=C_CHAR), DIMENSION(*)      :: name
+            INTEGER(KIND=C_INT), VALUE                :: nrows
+            INTEGER(KIND=C_INT), VALUE                :: ncols
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: row_sizes
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: col_sizes
          END SUBROUTINE dbm_create_c
       END INTERFACE
 
@@ -460,11 +460,11 @@ CONTAINS
             BIND(C, name="dbm_get_block_p")
             IMPORT :: C_PTR, C_INT
             TYPE(C_PTR), VALUE                        :: matrix
-            INTEGER(kind=C_INT), VALUE                :: row
-            INTEGER(kind=C_INT), VALUE                :: col
+            INTEGER(KIND=C_INT), VALUE                :: row
+            INTEGER(KIND=C_INT), VALUE                :: col
             TYPE(C_PTR)                               :: block
-            INTEGER(kind=C_INT)                       :: row_size
-            INTEGER(kind=C_INT)                       :: col_size
+            INTEGER(KIND=C_INT)                       :: row_size
+            INTEGER(KIND=C_INT)                       :: col_size
          END SUBROUTINE dbm_get_block_p_c
       END INTERFACE
 
@@ -501,10 +501,10 @@ CONTAINS
             BIND(C, name="dbm_put_block")
             IMPORT :: C_PTR, C_INT, C_BOOL, C_DOUBLE
             TYPE(C_PTR), VALUE                        :: matrix
-            INTEGER(kind=C_INT), VALUE                :: row
-            INTEGER(kind=C_INT), VALUE                :: col
-            LOGICAL(kind=C_BOOL), VALUE               :: summation
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: block
+            INTEGER(KIND=C_INT), VALUE                :: row
+            INTEGER(KIND=C_INT), VALUE                :: col
+            LOGICAL(KIND=C_BOOL), VALUE               :: summation
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: block
          END SUBROUTINE dbm_put_block_c
       END INTERFACE
 
@@ -565,7 +565,7 @@ CONTAINS
             BIND(C, name="dbm_filter")
             IMPORT :: C_PTR, C_DOUBLE
             TYPE(C_PTR), VALUE                        :: matrix
-            REAL(kind=C_DOUBLE), VALUE                :: eps
+            REAL(KIND=C_DOUBLE), VALUE                :: eps
          END SUBROUTINE dbm_filter_c
       END INTERFACE
 
@@ -594,15 +594,15 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'dbm_reserve_blocks'
 
       INTEGER                                            :: handle
-      INTEGER(kind=C_INT), DIMENSION(SIZE(rows))         :: cols_c, rows_c
+      INTEGER(KIND=C_INT), DIMENSION(SIZE(rows))         :: cols_c, rows_c
       INTERFACE
          SUBROUTINE dbm_reserve_blocks_c(matrix, nblocks, rows, cols) &
             BIND(C, name="dbm_reserve_blocks")
             IMPORT :: C_PTR, C_INT
             TYPE(C_PTR), VALUE                        :: matrix
-            INTEGER(kind=C_INT), VALUE                :: nblocks
-            INTEGER(kind=C_INT), DIMENSION(*)         :: rows
-            INTEGER(kind=C_INT), DIMENSION(*)         :: cols
+            INTEGER(KIND=C_INT), VALUE                :: nblocks
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: rows
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: cols
          END SUBROUTINE dbm_reserve_blocks_c
       END INTERFACE
 
@@ -687,7 +687,7 @@ CONTAINS
             BIND(C, name="dbm_scale")
             IMPORT :: C_PTR, C_DOUBLE
             TYPE(C_PTR), VALUE                              :: matrix
-            REAL(kind=C_DOUBLE), VALUE                      :: alpha
+            REAL(KIND=C_DOUBLE), VALUE                      :: alpha
          END SUBROUTINE dbm_scale_c
       END INTERFACE
 
@@ -782,12 +782,12 @@ CONTAINS
                            alpha, matrix_a, matrix_b, beta, matrix_c, &
                            retain_sparsity, filter_eps, flop)
       LOGICAL, INTENT(IN)                                :: transa, transb
-      REAL(kind=dp), INTENT(IN)                          :: alpha
+      REAL(KIND=dp), INTENT(IN)                          :: alpha
       TYPE(dbm_type), INTENT(IN)                         :: matrix_a, matrix_b
-      REAL(kind=dp), INTENT(IN)                          :: beta
+      REAL(KIND=dp), INTENT(IN)                          :: beta
       TYPE(dbm_type), INTENT(INOUT)                      :: matrix_c
       LOGICAL, INTENT(IN), OPTIONAL                      :: retain_sparsity
-      REAL(kind=dp), INTENT(IN), OPTIONAL                :: filter_eps
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: filter_eps
       INTEGER(int_8), INTENT(OUT), OPTIONAL              :: flop
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_multiply'
@@ -796,7 +796,7 @@ CONTAINS
       INTEGER                                            :: handle
       INTEGER(int_8)                                     :: flop_dbcsr, my_flop
       LOGICAL                                            :: my_retain_sparsity
-      REAL(kind=dp)                                      :: my_filter_eps
+      REAL(KIND=dp)                                      :: my_filter_eps
       INTERFACE
          SUBROUTINE dbm_multiply_c(transa, transb, alpha, &
                                    matrix_a, matrix_b, &
@@ -804,16 +804,16 @@ CONTAINS
                                    retain_sparsity, filter_eps, flop) &
             BIND(C, name="dbm_multiply")
             IMPORT :: C_PTR, C_DOUBLE, C_BOOL, C_INT64_T
-            LOGICAL(kind=C_BOOL), VALUE                      :: transa
-            LOGICAL(kind=C_BOOL), VALUE                      :: transb
-            REAL(kind=C_DOUBLE), VALUE                       :: alpha
+            LOGICAL(KIND=C_BOOL), VALUE                      :: transa
+            LOGICAL(KIND=C_BOOL), VALUE                      :: transb
+            REAL(KIND=C_DOUBLE), VALUE                       :: alpha
             TYPE(C_PTR), VALUE                               :: matrix_a
             TYPE(C_PTR), VALUE                               :: matrix_b
-            REAL(kind=C_DOUBLE), VALUE                       :: beta
+            REAL(KIND=C_DOUBLE), VALUE                       :: beta
             TYPE(C_PTR), VALUE                               :: matrix_c
-            LOGICAL(kind=C_BOOL), VALUE                      :: retain_sparsity
-            REAL(kind=C_DOUBLE), VALUE                       :: filter_eps
-            INTEGER(kind=C_INT64_T)                          :: flop
+            LOGICAL(KIND=C_BOOL), VALUE                      :: retain_sparsity
+            REAL(KIND=C_DOUBLE), VALUE                       :: filter_eps
+            INTEGER(KIND=C_INT64_T)                          :: flop
          END SUBROUTINE dbm_multiply_c
       END INTERFACE
 
@@ -915,7 +915,7 @@ CONTAINS
             BIND(C, name="dbm_iterator_num_blocks")
             IMPORT :: C_PTR, C_INT
             TYPE(C_PTR), VALUE                        :: iterator
-            INTEGER(kind=C_INT)                       :: dbm_iterator_num_blocks_c
+            INTEGER(KIND=C_INT)                       :: dbm_iterator_num_blocks_c
          END FUNCTION dbm_iterator_num_blocks_c
       END INTERFACE
 
@@ -968,11 +968,11 @@ CONTAINS
             BIND(C, name="dbm_iterator_next_block")
             IMPORT :: C_PTR, C_INT
             TYPE(C_PTR), VALUE                        :: iterator
-            INTEGER(kind=C_INT)                       :: row
-            INTEGER(kind=C_INT)                       :: col
+            INTEGER(KIND=C_INT)                       :: row
+            INTEGER(KIND=C_INT)                       :: col
             TYPE(C_PTR)                               :: block
-            INTEGER(kind=C_INT)                       :: row_size
-            INTEGER(kind=C_INT)                       :: col_size
+            INTEGER(KIND=C_INT)                       :: row_size
+            INTEGER(KIND=C_INT)                       :: col_size
          END SUBROUTINE dbm_iterator_next_block_c
       END INTERFACE
 
@@ -1069,7 +1069,7 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION dbm_get_name(matrix) RESULT(res)
       TYPE(dbm_type), INTENT(IN)                         :: matrix
-      CHARACTER(len=default_string_length)               :: res
+      CHARACTER(LEN=default_string_length)               :: res
 
       CHARACTER(LEN=1, KIND=C_CHAR), DIMENSION(:), &
          POINTER                                         :: name_f
@@ -1353,8 +1353,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE dbm_distribution_new(dist, mp_comm, row_dist_block, col_dist_block)
       TYPE(dbm_distribution_obj), INTENT(OUT)            :: dist
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: mp_comm
+      CLASS(mp_comm_type), INTENT(IN)                    :: mp_comm
       INTEGER, CONTIGUOUS, DIMENSION(:), INTENT(IN), &
          POINTER                                         :: row_dist_block, col_dist_block
 
@@ -1363,11 +1362,11 @@ CONTAINS
             BIND(C, name="dbm_distribution_new")
             IMPORT :: C_PTR, C_CHAR, C_INT
             TYPE(C_PTR)                               :: dist
-            INTEGER(kind=C_INT), VALUE                :: fortran_comm
-            INTEGER(kind=C_INT), VALUE                :: nrows
-            INTEGER(kind=C_INT), VALUE                :: ncols
-            INTEGER(kind=C_INT), DIMENSION(*)         :: row_dist
-            INTEGER(kind=C_INT), DIMENSION(*)         :: col_dist
+            INTEGER(KIND=C_INT), VALUE                :: fortran_comm
+            INTEGER(KIND=C_INT), VALUE                :: nrows
+            INTEGER(KIND=C_INT), VALUE                :: ncols
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: row_dist
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: col_dist
          END SUBROUTINE dbm_distribution_new_c
       END INTERFACE
 

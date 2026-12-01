@@ -49,7 +49,7 @@ MODULE helium_nnp
    PRIVATE
 
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'helium_nnp'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'helium_nnp'
 
    PUBLIC :: helium_init_nnp, &
              helium_nnp_print
@@ -69,8 +69,8 @@ CONTAINS
       TYPE(nnp_type), POINTER                            :: nnp
       TYPE(section_vals_type), POINTER                   :: input
 
-      CHARACTER(len=default_path_length)                 :: msg_str
-      CHARACTER(len=default_string_length)               :: elem
+      CHARACTER(LEN=default_path_length)                 :: msg_str
+      CHARACTER(LEN=default_string_length)               :: elem
       INTEGER                                            :: i, ig, is, j
       INTEGER, DIMENSION(3)                              :: periodicity
       LOGICAL                                            :: found
@@ -221,7 +221,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN)                                :: file_is_new
 
-      CHARACTER(len=default_path_length)                 :: fmt_string
+      CHARACTER(LEN=default_path_length)                 :: fmt_string
       INTEGER                                            :: i
       REAL(KIND=dp)                                      :: std
 
@@ -291,7 +291,7 @@ CONTAINS
       TYPE(nnp_type), INTENT(INOUT)                      :: nnp
       INTEGER, INTENT(IN)                                :: unit_nr, ind_he
 
-      CHARACTER(len=default_path_length)                 :: fmt_string
+      CHARACTER(LEN=default_path_length)                 :: fmt_string
       INTEGER                                            :: i
       REAL(KIND=dp)                                      :: mass, unit_conv
       REAL(KIND=dp), DIMENSION(3)                        :: com

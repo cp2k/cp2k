@@ -30,7 +30,7 @@ MODULE qs_block_davidson_types
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_block_davidson_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_block_davidson_types'
 
    PUBLIC :: block_davidson_allocate, block_davidson_deallocate, block_davidson_release, &
              block_davidson_env_create, davidson_type
@@ -116,7 +116,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: mo_coeff
       INTEGER, INTENT(IN)                                :: nao, nmo
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'block_davidson_allocate'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'block_davidson_allocate'
 
       INTEGER                                            :: handle, nmox2
       TYPE(cp_fm_struct_type), POINTER                   :: fm_struct_tmp

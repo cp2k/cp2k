@@ -16,7 +16,7 @@ MODULE negf_alloc_types
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'negf_alloc_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'negf_alloc_types'
 
    PUBLIC :: negf_allocatable_ivector, negf_allocatable_rvector
 
@@ -33,7 +33,7 @@ MODULE negf_alloc_types
 ! **************************************************************************************************
    TYPE negf_allocatable_rvector
       !> allocatable 1-D real vector
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: vector
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: vector
    END TYPE negf_allocatable_rvector
 
 END MODULE negf_alloc_types

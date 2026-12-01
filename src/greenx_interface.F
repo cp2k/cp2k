@@ -37,9 +37,10 @@ MODULE greenx_interface
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'greenx_interface'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'greenx_interface'
 
-   PUBLIC :: greenx_get_minimax_grid, greenx_refine_pade, greenx_output_polarizability, greenx_refine_ft
+   PUBLIC :: greenx_get_minimax_grid, greenx_refine_pade, greenx_output_polarizability, &
+             greenx_refine_ft
 
 CONTAINS
 
@@ -65,14 +66,14 @@ CONTAINS
                                       cosine_frequency_to_time, sine_time_to_frequency, ierr)
 
       INTEGER, INTENT(IN)                                :: unit_nr, num_integ_points
-      REAL(KIND=dp), INTENT(IN)                           :: emin, emax, regularization_minimax
+      REAL(KIND=dp), INTENT(IN)                          :: emin, emax, regularization_minimax
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), INTENT(OUT) :: imaginary_time, &
                                                                time_weights_at_zero_frequency, &
                                                                frequency, frequency_weights
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: cosine_time_to_frequency, &
                                                                   cosine_frequency_to_time, &
                                                                   sine_time_to_frequency
-      INTEGER, INTENT(OUT)                                :: ierr
+      INTEGER, INTENT(OUT)                               :: ierr
 
 #if defined (__GREENX)
       INTEGER                                            :: gi
@@ -149,19 +150,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE greenx_refine_pade(e_min, e_max, x_eval, number_of_simulation_steps, number_of_pade_points, &
                                  logger, ft_section, bse_unit, omega_series, ft_full_series)
-      REAL(KIND=dp), INTENT(IN) :: e_min, e_max
-      COMPLEX(KIND=dp), DIMENSION(:), POINTER :: x_eval
-      INTEGER, INTENT(IN) :: number_of_simulation_steps, number_of_pade_points
+      REAL(KIND=dp), INTENT(IN)                          :: e_min, e_max
+      COMPLEX(KIND=dp), DIMENSION(:), POINTER            :: x_eval
+      INTEGER, INTENT(IN)                                :: number_of_simulation_steps, &
+                                                            number_of_pade_points
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(section_vals_type), POINTER                          :: ft_section
-      INTEGER, INTENT(IN) :: bse_unit
+      TYPE(section_vals_type), POINTER                   :: ft_section
+      INTEGER, INTENT(IN)                                :: bse_unit
       REAL(KIND=dp), DIMENSION(number_of_simulation_steps + 2), INTENT(INOUT) :: omega_series
       REAL(KIND=dp), DIMENSION(6, number_of_simulation_steps + 2), INTENT(INOUT) :: ft_full_series
 #if defined (__GREENX)
-      INTEGER                                             :: i, ft_unit
-      COMPLEX(kind=dp), DIMENSION(:), ALLOCATABLE         :: omega_complex, &
+      INTEGER                                            :: i, ft_unit
+      COMPLEX(KIND=dp), DIMENSION(:), ALLOCATABLE         :: omega_complex, &
                                                              moments_ft_complex
-      COMPLEX(kind=dp), DIMENSION(:, :), ALLOCATABLE      :: moments_eval_complex
+      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE     :: moments_eval_complex
 
       ! Report Padé refinement
       IF (bse_unit > 0) WRITE (bse_unit, '(A10,A27,E23.8E3,E20.8E3)') &
@@ -169,7 +171,7 @@ CONTAINS
       ALLOCATE (omega_complex(number_of_simulation_steps + 2))
       ALLOCATE (moments_ft_complex(number_of_simulation_steps + 2))
       ALLOCATE (moments_eval_complex(3, number_of_pade_points))
-      omega_complex(:) = CMPLX(omega_series(:), 0.0, kind=dp)
+      omega_complex(:) = CMPLX(omega_series(:), 0.0, KIND=dp)
       DO i = 1, 3
          moments_ft_complex(:) = CMPLX(ft_full_series(2*i - 1, :), &
                                        ft_full_series(2*i, :), &
@@ -220,11 +222,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE greenx_output_polarizability(logger, pol_section, bse_unit, pol_elements, x_eval, polarizability_refined)
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(section_vals_type), POINTER                          :: pol_section
-      INTEGER, INTENT(IN) :: bse_unit
-      INTEGER, DIMENSION(:, :), POINTER                         :: pol_elements
-      COMPLEX(KIND=dp), DIMENSION(:), POINTER :: x_eval
-      COMPLEX(kind=dp), DIMENSION(:, :), INTENT(IN)     :: polarizability_refined
+      TYPE(section_vals_type), POINTER                   :: pol_section
+      INTEGER, INTENT(IN)                                :: bse_unit
+      INTEGER, DIMENSION(:, :), POINTER                  :: pol_elements
+      COMPLEX(KIND=dp), DIMENSION(:), POINTER            :: x_eval
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: polarizability_refined
 #if defined(__GREENX)
       INTEGER                                            :: pol_unit, &
                                                             i, k, n_elems
@@ -259,10 +261,10 @@ CONTAINS
                WRITE (pol_unit, '(A21)', advance="no") " POLARIZABILITY_PADE|"
             ELSE
                ! omega in a.u.
-               WRITE (pol_unit, '(E20.8E3)', advance="no") REAL(x_eval(i), kind=dp)
+               WRITE (pol_unit, '(E20.8E3)', advance="no") REAL(x_eval(i), KIND=dp)
             END IF
             ! Common values
-            WRITE (pol_unit, '(E20.8E3)', advance="no") REAL(x_eval(i), kind=dp)*evolt
+            WRITE (pol_unit, '(E20.8E3)', advance="no") REAL(x_eval(i), KIND=dp)*evolt
             DO k = 1, n_elems - 1
                WRITE (pol_unit, '(E20.8E3,E20.8E3)', advance="no") &
                   REAL(polarizability_refined(k, i)), AIMAG(polarizability_refined(k, i))
@@ -293,15 +295,15 @@ CONTAINS
 !> \param n_pade_opt ...
 ! **************************************************************************************************
    SUBROUTINE greenx_refine_ft(fit_e_min, fit_e_max, x_fit, y_fit, x_eval, y_eval, n_pade_opt)
-      REAL(kind=dp)                                      :: fit_e_min, &
+      REAL(KIND=dp)                                      :: fit_e_min, &
                                                             fit_e_max
-      COMPLEX(kind=dp), DIMENSION(:)                     :: x_fit, &
+      COMPLEX(KIND=dp), DIMENSION(:)                     :: x_fit, &
                                                             y_fit, &
                                                             x_eval, &
                                                             y_eval
       INTEGER, OPTIONAL                                  :: n_pade_opt
 #if defined (__GREENX)
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'greenx_refine_ft'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'greenx_refine_ft'
 
       INTEGER                                            :: fit_start, &
                                                             fit_end, &
@@ -344,7 +346,7 @@ CONTAINS
       ! the Thiele recurrence would then divide by zero. Skip, returning zeros.
       IF (n_pade < 1) THEN
          CPWARN("FT deck too short for Padé; raise STEPS or disable &FT.")
-         y_eval(1:n_eval) = CMPLX(0.0, 0.0, kind=dp)
+         y_eval(1:n_eval) = CMPLX(0.0, 0.0, KIND=dp)
          CALL timestop(handle)
          RETURN
       END IF
@@ -361,7 +363,7 @@ CONTAINS
       IF (unit_nr > 0) THEN
          WRITE (UNIT=unit_nr, FMT="(T3,A,T45,I6,I8,2F11.4)") &
             "GREENX FT_PADE| n_pade, n_fit, window [eV]", n_pade, n_fit, &
-            REAL(x_fit(fit_start), kind=dp)*evolt, REAL(x_fit(fit_end), kind=dp)*evolt
+            REAL(x_fit(fit_start), KIND=dp)*evolt, REAL(x_fit(fit_end), KIND=dp)*evolt
       END IF
 
       ! TODO : Symmetry mode settable?

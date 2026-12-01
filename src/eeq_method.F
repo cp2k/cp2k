@@ -95,7 +95,7 @@ MODULE eeq_method
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eeq_method'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eeq_method'
 
    INTEGER, PARAMETER                                    :: maxElem = 86
 
@@ -208,7 +208,7 @@ CONTAINS
       LOGICAL, DIMENSION(:), INTENT(IN), OPTIONAL        :: exclude
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cn_max
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eeq_charges'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eeq_charges'
 
       INTEGER                                            :: handle, iatom, ikind, iunit, jkind, &
                                                             natom, nkind, za, zb
@@ -396,7 +396,7 @@ CONTAINS
       LOGICAL, DIMENSION(:), INTENT(IN), OPTIONAL        :: exclude
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cn_max
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eeq_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eeq_forces'
 
       INTEGER                                            :: handle, i, ia, iatom, ikind, iunit, &
                                                             jatom, jkind, katom, natom, nkind, za, &
@@ -851,7 +851,7 @@ CONTAINS
       INTEGER, INTENT(IN), OPTIONAL                      :: iounit
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'eeq_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eeq_solver'
 
       INTEGER                                            :: handle, ierror, iunit, natom, nkind, ns
       LOGICAL                                            :: do_direct, do_displ, do_ewald, &
@@ -992,7 +992,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(IN)                          :: qtot
       REAL(KIND=dp), INTENT(OUT)                         :: ftime
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'mi_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'mi_solver'
 
       INTEGER                                            :: handle, ia, iac, iar, ic, ikind, ir, &
                                                             jkind, natom, ncloc, ncvloc, nkind, &
@@ -1134,7 +1134,7 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: ierror
       INTEGER, OPTIONAL                                  :: iounit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pbc_sparse_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pbc_sparse_solver'
 
       INTEGER                                            :: handle, i, iter, iunit, max_iter, natom
       REAL(KIND=dp)                                      :: alpha_cg, beta_cg, denom, eps_solver, &
@@ -1609,7 +1609,7 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: ierror
       INTEGER, OPTIONAL                                  :: iounit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pbc_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pbc_solver'
 
       INTEGER :: ewald_type, handle, i, iac, iar, ic, ikind, info, ir, iunit, iv, ix, iy, iz, &
          jkind, max_diis, mdiis, natom, ncloc, ndiis, nkind, now, nrloc, ns, sdiis
@@ -1858,7 +1858,7 @@ CONTAINS
       TYPE(ewald_pw_type), POINTER                       :: ewald_pw
       INTEGER, INTENT(IN), OPTIONAL                      :: iounit
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'fpbc_solver'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'fpbc_solver'
 
       INTEGER                                            :: ewald_type, handle, ia, iac, iar, ic, &
                                                             ikind, ir, iunit, ix, iy, iz, jkind, &

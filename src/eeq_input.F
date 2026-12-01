@@ -35,7 +35,7 @@ MODULE eeq_input
       INTEGER                                :: sparse_threshold = 256
    END TYPE eeq_solver_type
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'eeq_input'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'eeq_input'
 
    PUBLIC :: eeq_solver_type
    PUBLIC :: read_eeq_param

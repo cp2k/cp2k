@@ -32,7 +32,7 @@ MODULE pint_normalmode
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pint_normalmode'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pint_normalmode'
 
    PUBLIC :: normalmode_env_create
    PUBLIC :: normalmode_release
@@ -56,13 +56,13 @@ CONTAINS
    SUBROUTINE normalmode_env_create(normalmode_env, normalmode_section, p, kT, propagator)
       TYPE(normalmode_env_type), INTENT(OUT)             :: normalmode_env
       TYPE(section_vals_type), POINTER                   :: normalmode_section
-      INTEGER, INTENT(in)                                :: p
-      REAL(kind=dp), INTENT(in)                          :: kT
-      INTEGER, INTENT(in)                                :: propagator
+      INTEGER, INTENT(IN)                                :: p
+      REAL(KIND=dp), INTENT(IN)                          :: kT
+      INTEGER, INTENT(IN)                                :: propagator
 
       INTEGER                                            :: i, j, k, li
       LOGICAL                                            :: explicit_gamma, explicit_modefactor
-      REAL(kind=dp)                                      :: gamma_parameter, invsqrtp, pip, sqrt2p, &
+      REAL(KIND=dp)                                      :: gamma_parameter, invsqrtp, pip, sqrt2p, &
                                                             twopip
 
       ALLOCATE (normalmode_env%x2u(p, p))
@@ -210,10 +210,10 @@ CONTAINS
                                           Q)
 
       TYPE(normalmode_env_type), INTENT(IN)              :: normalmode_env
-      REAL(kind=dp), DIMENSION(:), INTENT(in)            :: mass
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out), &
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mass
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL                                        :: mass_beads, mass_fict
-      REAL(kind=dp), DIMENSION(:), INTENT(out), OPTIONAL :: Q
+      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: Q
 
       INTEGER                                            :: iat, ib
 
@@ -251,8 +251,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE normalmode_x2u(normalmode_env, ux, x)
       TYPE(normalmode_env_type), INTENT(INOUT)           :: normalmode_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out)        :: ux
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in)         :: x
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: ux
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: x
 
       CALL DGEMM('N', 'N', normalmode_env%p, SIZE(x, 2), normalmode_env%p, 1.0_dp, &
                  normalmode_env%x2u(1, 1), SIZE(normalmode_env%x2u, 1), x(1, 1), SIZE(x, 1), &
@@ -269,8 +269,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE normalmode_u2x(normalmode_env, ux, x)
       TYPE(normalmode_env_type), INTENT(INOUT)           :: normalmode_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in)         :: ux
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out)        :: x
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: ux
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: x
 
       CALL DGEMM('N', 'N', normalmode_env%p, SIZE(ux, 2), normalmode_env%p, 1.0_dp, &
                  normalmode_env%u2x(1, 1), SIZE(normalmode_env%u2x, 1), ux(1, 1), SIZE(ux, 1), &
@@ -286,8 +286,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE normalmode_f2uf(normalmode_env, uf, f)
       TYPE(normalmode_env_type), INTENT(INOUT)           :: normalmode_env
-      REAL(kind=dp), DIMENSION(:, :), INTENT(out)        :: uf
-      REAL(kind=dp), DIMENSION(:, :), INTENT(in)         :: f
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: uf
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: f
 
       CALL DGEMM('T', 'N', normalmode_env%p, SIZE(f, 2), normalmode_env%p, 1.0_dp, &
                  normalmode_env%u2x(1, 1), SIZE(normalmode_env%u2x, 1), f(1, 1), SIZE(f, 1), &
@@ -305,11 +305,11 @@ CONTAINS
 ! **************************************************************************************************
    PURE SUBROUTINE normalmode_calc_uf_h(normalmode_env, mass_beads, ux, uf_h, e_h)
       TYPE(normalmode_env_type), INTENT(IN)              :: normalmode_env
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: mass_beads, ux, uf_h
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mass_beads, ux, uf_h
       REAL(KIND=dp), INTENT(OUT)                         :: e_h
 
       INTEGER                                            :: ibead, idim
-      REAL(kind=dp)                                      :: f
+      REAL(KIND=dp)                                      :: f
 
       e_h = 0.0_dp
       DO idim = 1, SIZE(mass_beads, 2)

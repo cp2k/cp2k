@@ -26,7 +26,7 @@ MODULE pw_copy_all
 
    PUBLIC :: pw_copy_match
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_copy_all'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_copy_all'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
 
 ! **************************************************************************************************

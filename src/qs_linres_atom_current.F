@@ -82,7 +82,7 @@ MODULE qs_linres_atom_current
    PUBLIC :: calculate_jrho_atom_rad, calculate_jrho_atom, calculate_jrho_atom_coeff
 
    ! *** Global parameters (only in this module)
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_atom_current'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_linres_atom_current'
 
 CONTAINS
 
@@ -628,7 +628,7 @@ CONTAINS
       TYPE(current_env_type)                             :: current_env
       INTEGER, INTENT(IN)                                :: idir
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'calculate_jrho_atom_rad'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_jrho_atom_rad'
 
       INTEGER :: damax_iso_not0, damax_iso_not0_local, handle, i1, i2, iat, iatom, icg, ikind, &
          ipgf1, ipgf2, ir, iset1, iset2, iso, iso1, iso1_first, iso1_last, iso2, iso2_first, &
@@ -1186,22 +1186,22 @@ CONTAINS
                                       harmonics, do_igaim, ratom, natm_gauge, &
                                       iB, idir, ispin)
       !
-      TYPE(jrho_atom_type), POINTER            :: jrho1_atom
-      REAL(dp), DIMENSION(:, :), POINTER       :: jrho_h, jrho_s
-      TYPE(grid_atom_type), POINTER            :: grid_atom
-      TYPE(harmonics_atom_type), POINTER       :: harmonics
-      LOGICAL, INTENT(IN)                      :: do_igaim
-      INTEGER, INTENT(IN)                      :: iB, idir, ispin, natm_gauge
-      REAL(dp), INTENT(IN) :: ratom(:, :)
+      TYPE(jrho_atom_type), POINTER                      :: jrho1_atom
+      REAL(dp), DIMENSION(:, :), POINTER                 :: jrho_h, jrho_s
+      TYPE(grid_atom_type), POINTER                      :: grid_atom
+      TYPE(harmonics_atom_type), POINTER                 :: harmonics
+      LOGICAL, INTENT(IN)                                :: do_igaim
+      INTEGER, INTENT(IN)                                :: iB, idir, ispin, natm_gauge
+      REAL(dp), INTENT(IN)                               :: ratom(:, :)
 
       INTEGER                                  :: ia, idir2, iiB, iiiB, ir, &
                                                   iso, max_max_iso_not0, na, nr
-      REAL(dp)                                 :: rad_part, scale
+      REAL(dp)                                           :: rad_part, scale
       REAL(dp), DIMENSION(:, :), POINTER :: a, Fr_a_h, Fr_a_h_ii, Fr_a_h_iii, &
                                             Fr_a_s, Fr_a_s_ii, Fr_a_s_iii, Fr_b_h, Fr_b_h_ii, Fr_b_h_iii, Fr_b_s, &
                                             Fr_b_s_ii, Fr_b_s_iii, Fr_h, Fr_s, slm
-      REAL(dp), DIMENSION(:), POINTER :: r
-      REAL(dp), DIMENSION(:, :, :), ALLOCATABLE :: g
+      REAL(dp), DIMENSION(:), POINTER                    :: r
+      REAL(dp), DIMENSION(:, :, :), ALLOCATABLE          :: g
 !
 !
       NULLIFY (Fr_h, Fr_s, Fr_a_h, Fr_a_s, Fr_a_h_ii, Fr_a_s_ii, Fr_a_h_iii, Fr_a_s_iii, &
@@ -1342,10 +1342,10 @@ CONTAINS
 !> \brief ...
 ! **************************************************************************************************
       SUBROUTINE get_gauge()
-      INTEGER                                            :: iatom, ixyz, jatom
-      REAL(dp)                                           :: ab, pa, pb, point(3), pra(3), prb(3), &
-                                                            res, tmp
-      REAL(dp), ALLOCATABLE, DIMENSION(:)                :: buf
+         INTEGER                                            :: iatom, ixyz, jatom
+         REAL(dp)                                           :: ab, pa, pb, point(3), pra(3), prb(3), &
+                                                               res, tmp
+         REAL(dp), ALLOCATABLE, DIMENSION(:)                :: buf
 
          ALLOCATE (buf(natm_gauge))
          DO ir = 1, nr

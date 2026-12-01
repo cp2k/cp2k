@@ -39,7 +39,7 @@ MODULE semi_empirical_int_gks
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_gks'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'semi_empirical_int_gks'
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
 
    PUBLIC :: corecore_gks, rotnuc_gks, drotnuc_gks, rotint_gks, drotint_gks
@@ -63,7 +63,7 @@ CONTAINS
 
       INTEGER                                            :: i, mu, nu
       REAL(KIND=dp), DIMENSION(3)                        :: rab
-      REAL(kind=dp), DIMENSION(45, 45)                   :: Coul
+      REAL(KIND=dp), DIMENSION(45, 45)                   :: Coul
 
       rab = -rij
 
@@ -111,7 +111,7 @@ CONTAINS
 
       INTEGER                                            :: i, ind1, ind2, lam, mu, nu, sig
       REAL(KIND=dp), DIMENSION(3)                        :: rab
-      REAL(kind=dp), DIMENSION(45, 45)                   :: Coul
+      REAL(KIND=dp), DIMENSION(45, 45)                   :: Coul
 
       rab = -rij
 
@@ -160,7 +160,7 @@ CONTAINS
 
       INTEGER                                            :: i, mu, nu
       REAL(KIND=dp), DIMENSION(3)                        :: rab
-      REAL(kind=dp), DIMENSION(3, 45, 45)                :: dCoul
+      REAL(KIND=dp), DIMENSION(3, 45, 45)                :: dCoul
 
       rab = -rij
 
@@ -208,7 +208,7 @@ CONTAINS
 
       INTEGER                                            :: i, ind1, ind2, lam, mu, nu, sig
       REAL(KIND=dp), DIMENSION(3)                        :: rab
-      REAL(kind=dp), DIMENSION(3, 45, 45)                :: dCoul
+      REAL(KIND=dp), DIMENSION(3, 45, 45)                :: dCoul
 
       rab = -rij
 
@@ -247,21 +247,21 @@ CONTAINS
 !> \param se_int_control ...
 ! **************************************************************************************************
    SUBROUTINE makeCoul(RAB, sepi, sepj, Coul, se_int_control)
-      REAL(kind=dp), DIMENSION(3)                        :: RAB
+      REAL(KIND=dp), DIMENSION(3)                        :: RAB
       TYPE(semi_empirical_type), POINTER                 :: sepi, sepj
-      REAL(kind=dp), DIMENSION(45, 45), INTENT(OUT)      :: Coul
+      REAL(KIND=dp), DIMENSION(45, 45), INTENT(OUT)      :: Coul
       TYPE(se_int_control_type), INTENT(IN)              :: se_int_control
 
       INTEGER                                            :: iA, iB, imA, imB, jA, jB, k1, k2, k3, k4
       LOGICAL                                            :: shortrange
-      REAL(kind=dp)                                      :: a2, ACOULA, ACOULB, d1, d1f(3), d2, &
+      REAL(KIND=dp)                                      :: a2, ACOULA, ACOULB, d1, d1f(3), d2, &
                                                             d2f(3, 3), d3, d3f(3, 3, 3), d4, &
                                                             d4f(3, 3, 3, 3), f, rr, w, w0, w1, w2, &
                                                             w3, w4, w5
-      REAL(kind=dp), DIMENSION(3)                        :: v
-      REAL(kind=dp), DIMENSION(3, 3, 45)                 :: M2A, M2B
-      REAL(kind=dp), DIMENSION(3, 45)                    :: M1A, M1B
-      REAL(kind=dp), DIMENSION(45)                       :: M0A, M0B
+      REAL(KIND=dp), DIMENSION(3)                        :: v
+      REAL(KIND=dp), DIMENSION(3, 3, 45)                 :: M2A, M2B
+      REAL(KIND=dp), DIMENSION(3, 45)                    :: M1A, M1B
+      REAL(KIND=dp), DIMENSION(45)                       :: M0A, M0B
 
       shortrange = se_int_control%shortrange
       CALL get_se_slater_multipole(sepi, M0A, M1A, M2A, ACOULA)
@@ -352,19 +352,19 @@ CONTAINS
 !> \param se_int_control ...
 ! **************************************************************************************************
    SUBROUTINE makedCoul(RAB, sepi, sepj, dCoul, se_int_control)
-      REAL(kind=dp), DIMENSION(3)                        :: RAB
+      REAL(KIND=dp), DIMENSION(3)                        :: RAB
       TYPE(semi_empirical_type), POINTER                 :: sepi, sepj
-      REAL(kind=dp), DIMENSION(3, 45, 45), INTENT(OUT)   :: dCoul
+      REAL(KIND=dp), DIMENSION(3, 45, 45), INTENT(OUT)   :: dCoul
       TYPE(se_int_control_type), INTENT(IN)              :: se_int_control
 
       INTEGER                                            :: iA, iB, imA, imB, jA, jB, k1, k2, k3, k4
       LOGICAL                                            :: shortrange
-      REAL(kind=dp) :: a2, ACOULA, ACOULB, d1, d1f(3), d2, d2f(3, 3), d3, d3f(3, 3, 3), d4, &
+      REAL(KIND=dp) :: a2, ACOULA, ACOULB, d1, d1f(3), d2, d2f(3, 3), d3, d3f(3, 3, 3), d4, &
          d4f(3, 3, 3, 3), d5, d5f(3, 3, 3, 3, 3), f, rr, tmp, w, w0, w1, w2, w3, w4, w5, w6
-      REAL(kind=dp), DIMENSION(3)                        :: v, wv
-      REAL(kind=dp), DIMENSION(3, 3, 45)                 :: M2A, M2B
-      REAL(kind=dp), DIMENSION(3, 45)                    :: M1A, M1B
-      REAL(kind=dp), DIMENSION(45)                       :: M0A, M0B
+      REAL(KIND=dp), DIMENSION(3)                        :: v, wv
+      REAL(KIND=dp), DIMENSION(3, 3, 45)                 :: M2A, M2B
+      REAL(KIND=dp), DIMENSION(3, 45)                    :: M1A, M1B
+      REAL(KIND=dp), DIMENSION(45)                       :: M0A, M0B
 
       shortrange = se_int_control%shortrange
       CALL get_se_slater_multipole(sepi, M0A, M1A, M2A, ACOULA)
@@ -483,8 +483,8 @@ CONTAINS
 
       LOGICAL                                            :: l_denuc, l_enuc
       REAL(dp)                                           :: alpi, alpj, dscale, rij, scale, zz
-      REAL(kind=dp), DIMENSION(3, 45, 45)                :: dCoul, dCoulE
-      REAL(kind=dp), DIMENSION(45, 45)                   :: Coul, CoulE
+      REAL(KIND=dp), DIMENSION(3, 45, 45)                :: dCoul, dCoulE
+      REAL(KIND=dp), DIMENSION(45, 45)                   :: Coul, CoulE
       TYPE(se_int_control_type)                          :: se_int_control_off
 
       rij = DOT_PRODUCT(rijv, rijv)
@@ -784,9 +784,9 @@ CONTAINS
          d4, d4f(3, 3, 3, 3), d5, d5f(3, 3, 3, 3, 3), f, ff, kr, kr2, r1, r11, r2, r3, r5, r7, r9, &
          rr, ss, tmp, w, w0, w1, w2, w3, w4, w5, w6
       REAL(KIND=dp), DIMENSION(3)                        :: kk, v, wv
-      REAL(kind=dp), DIMENSION(3, 3, 45)                 :: M2A, M2B
-      REAL(kind=dp), DIMENSION(3, 45)                    :: M1A, M1B
-      REAL(kind=dp), DIMENSION(45)                       :: M0A, M0B
+      REAL(KIND=dp), DIMENSION(3, 3, 45)                 :: M2A, M2B
+      REAL(KIND=dp), DIMENSION(3, 45)                    :: M1A, M1B
+      REAL(KIND=dp), DIMENSION(45)                       :: M0A, M0B
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: rho0
       TYPE(dg_rho0_type), POINTER                        :: dg_rho0
       TYPE(dg_type), POINTER                             :: dg
@@ -1274,9 +1274,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_se_slater_multipole(sepi, M0, M1, M2, ACOUL)
       TYPE(semi_empirical_type), POINTER                 :: sepi
-      REAL(kind=dp), DIMENSION(45), INTENT(OUT)          :: M0
-      REAL(kind=dp), DIMENSION(3, 45), INTENT(OUT)       :: M1
-      REAL(kind=dp), DIMENSION(3, 3, 45), INTENT(OUT)    :: M2
+      REAL(KIND=dp), DIMENSION(45), INTENT(OUT)          :: M0
+      REAL(KIND=dp), DIMENSION(3, 45), INTENT(OUT)       :: M1
+      REAL(KIND=dp), DIMENSION(3, 3, 45), INTENT(OUT)    :: M2
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: ACOUL
 
       INTEGER                                            :: i, j, jint, size_1c_int

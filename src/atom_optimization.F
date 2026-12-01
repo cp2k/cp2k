@@ -17,7 +17,7 @@ MODULE atom_optimization
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'atom_optimization'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'atom_optimization'
 
    TYPE hmat_type
       REAL(dp)                                  :: energy = 0.0_dp

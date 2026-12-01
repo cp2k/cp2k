@@ -76,7 +76,7 @@ MODULE metadynamics
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'metadynamics'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'metadynamics'
 
    PUBLIC :: metadyn_forces, metadyn_integrator
    PUBLIC :: metadyn_velocities_colvar, metadyn_write_colvar
@@ -131,23 +131,23 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE metadyn_initialise_plumed(force_env, simpar, itimes)
 
-      TYPE(force_env_type), POINTER            :: force_env
-      TYPE(simpar_type), POINTER               :: simpar
-      INTEGER, INTENT(IN)                      :: itimes
+      TYPE(force_env_type), POINTER                      :: force_env
+      TYPE(simpar_type), POINTER                         :: simpar
+      INTEGER, INTENT(IN)                                :: itimes
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_initialise_plumed'
 
-      INTEGER                                  :: handle
+      INTEGER                                            :: handle
 
 #if defined (__PLUMED2)
-      INTEGER                                  :: natom_plumed
-      REAL(KIND=dp)                            :: timestep_plumed
-      TYPE(cell_type), POINTER                 :: cell
-      TYPE(cp_subsys_type), POINTER            :: subsys
+      INTEGER                                            :: natom_plumed
+      REAL(KIND=dp)                                      :: timestep_plumed
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_subsys_type), POINTER                      :: subsys
 #endif
 
 #if defined (__PLUMED2)
-      INTEGER :: plumedavailable
+      INTEGER                                            :: plumedavailable
 #endif
 
       CALL timeset(routineN, handle)
@@ -233,27 +233,27 @@ CONTAINS
 !> \author Teodoro Laino
 ! **************************************************************************************************
    SUBROUTINE metadyn_integrator(force_env, itimes, vel, rand)
-      TYPE(force_env_type), POINTER            :: force_env
-      INTEGER, INTENT(IN)                      :: itimes
+      TYPE(force_env_type), POINTER                      :: force_env
+      INTEGER, INTENT(IN)                                :: itimes
       REAL(KIND=dp), DIMENSION(:, :), &
          INTENT(INOUT), OPTIONAL                :: vel
       REAL(KIND=dp), DIMENSION(:), OPTIONAL, &
          POINTER                                :: rand
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'metadyn_integrator'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_integrator'
 
-      INTEGER                                  :: handle, plumed_itimes
+      INTEGER                                            :: handle, plumed_itimes
 #if defined (__PLUMED2)
-      INTEGER                                  :: i_part, natom_plumed
-      TYPE(virial_type), POINTER               :: virial
-      TYPE(cell_type), POINTER                 :: cell
-      TYPE(cp_subsys_type), POINTER            :: subsys
+      INTEGER                                            :: i_part, natom_plumed
+      TYPE(virial_type), POINTER                         :: virial
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_subsys_type), POINTER                      :: subsys
 #endif
 #if defined (__PLUMED2)
-      TYPE(meta_env_type), POINTER             :: meta_env
-      REAL(KIND=dp), ALLOCATABLE, TARGET, DIMENSION(:) :: mass_plumed
-      REAL(KIND=dp), TARGET, DIMENSION(3, 3)    :: plu_vir, celltbt
-      REAL(KIND=dp), TARGET                    :: stpcfg
+      TYPE(meta_env_type), POINTER                       :: meta_env
+      REAL(KIND=dp), ALLOCATABLE, TARGET, DIMENSION(:)   :: mass_plumed
+      REAL(KIND=dp), TARGET, DIMENSION(3, 3)             :: plu_vir, celltbt
+      REAL(KIND=dp), TARGET                              :: stpcfg
       REAL(KIND=dp), ALLOCATABLE, TARGET, &
          DIMENSION(:)                           :: pos_plumed_x, pos_plumed_y, pos_plumed_z
       REAL(KIND=dp), ALLOCATABLE, TARGET, &
@@ -388,11 +388,11 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
          OPTIONAL                                        :: vel
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'metadyn_forces'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'metadyn_forces'
 
       INTEGER                                            :: handle, i, i_c, icolvar, ii, iwall
       LOGICAL                                            :: explicit
-      REAL(kind=dp)                                      :: check_val, diff_ss, dt, ekin_w, fac_t, &
+      REAL(KIND=dp)                                      :: check_val, diff_ss, dt, ekin_w, fac_t, &
                                                             fft, norm, rval, scal, scalf, &
                                                             ss0_test, tol_ekin
       TYPE(colvar_p_type), DIMENSION(:), POINTER         :: colvar_p
@@ -650,10 +650,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL                                        :: rand
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'metadyn_velocities_colvar'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_velocities_colvar'
 
       INTEGER                                            :: handle, i_c
-      REAL(kind=dp)                                      :: diff_ss, dt, fft, sigma
+      REAL(KIND=dp)                                      :: diff_ss, dt, fft, sigma
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(meta_env_type), POINTER                       :: meta_env
       TYPE(metavar_type), POINTER                        :: cv
@@ -705,10 +705,10 @@ CONTAINS
    SUBROUTINE metadyn_position_colvar(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'metadyn_position_colvar'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_position_colvar'
 
       INTEGER                                            :: handle, i_c
-      REAL(kind=dp)                                      :: dt
+      REAL(KIND=dp)                                      :: dt
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(meta_env_type), POINTER                       :: meta_env
       TYPE(metavar_type), POINTER                        :: cv
@@ -747,7 +747,7 @@ CONTAINS
    SUBROUTINE metadyn_write_colvar(force_env)
       TYPE(force_env_type), POINTER                      :: force_env
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'metadyn_write_colvar'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'metadyn_write_colvar'
 
       INTEGER                                            :: handle, i, i_c, iw
       REAL(KIND=dp)                                      :: diff_ss, temp
@@ -845,7 +845,7 @@ CONTAINS
    SUBROUTINE hills(meta_env)
       TYPE(meta_env_type), POINTER                       :: meta_env
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'hills'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'hills'
 
       INTEGER                                            :: handle, i, i_hills, ih, intermeta_steps, &
                                                             iter_nr, iw, n_colvar, n_hills_start, &

@@ -15,7 +15,7 @@ MODULE topology_wilson
 
    IMPLICIT NONE
    PRIVATE
-   PUBLIC :: wilson_step, wilson_spectrum, z2_from_wcc, wcc_distance, surface_resolved, chern_from_wcc
+PUBLIC :: wilson_step, wilson_spectrum, z2_from_wcc, wcc_distance, surface_resolved, chern_from_wcc
    REAL(KIND=dp), PARAMETER :: two_pi = 6.283185307179586476925286766559_dp
    ! Reduced-coordinate tolerance for an ambiguous largest-gap crossing.
    REAL(KIND=dp), PARAMETER :: crossing_tol = 1.e-12_dp

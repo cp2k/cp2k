@@ -39,7 +39,7 @@ MODULE pw_spline_utils
    PRIVATE
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'pw_spline_utils'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'pw_spline_utils'
 
    INTEGER, PARAMETER, PUBLIC               :: no_precond = 0, &
                                                precond_spl3_aint = 1, &
@@ -106,8 +106,8 @@ MODULE pw_spline_utils
 ! **************************************************************************************************
    TYPE pw_spline_precond_type
       INTEGER :: kind = no_precond
-      REAL(kind=dp), DIMENSION(4) :: coeffs = 0.0_dp
-      REAL(kind=dp), DIMENSION(3) :: coeffs_1d = 0.0_dp
+      REAL(KIND=dp), DIMENSION(4) :: coeffs = 0.0_dp
+      REAL(KIND=dp), DIMENSION(3) :: coeffs_1d = 0.0_dp
       LOGICAL :: sharpen = .FALSE., normalize = .FALSE., pbc = .FALSE., transpose = .FALSE.
       TYPE(pw_pool_type), POINTER :: pool => NULL()
    END TYPE pw_spline_precond_type
@@ -128,7 +128,7 @@ CONTAINS
    SUBROUTINE pw_spline2_interpolate_values_g(spline_g)
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: spline_g
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_spline2_interpolate_values_g'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_spline2_interpolate_values_g'
 
       INTEGER                                            :: handle, i, ii, j, k
       INTEGER, DIMENSION(2, 3)                           :: gbo
@@ -199,7 +199,7 @@ CONTAINS
    SUBROUTINE pw_spline3_interpolate_values_g(spline_g)
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: spline_g
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_spline3_interpolate_values_g'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_spline3_interpolate_values_g'
 
       INTEGER                                            :: handle, i, ii, j, k
       INTEGER, DIMENSION(2, 3)                           :: gbo
@@ -273,10 +273,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_spline_scale_deriv(deriv_vals_r, transpose, scale)
       TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(IN)     :: deriv_vals_r
-      LOGICAL, INTENT(in), OPTIONAL                      :: transpose
-      REAL(KIND=dp), INTENT(in), OPTIONAL                :: scale
+      LOGICAL, INTENT(IN), OPTIONAL                      :: transpose
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: scale
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_spline_scale_deriv'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_spline_scale_deriv'
 
       INTEGER                                            :: handle, i, idir, j, k
       INTEGER, DIMENSION(2, 3)                           :: bo
@@ -284,7 +284,7 @@ CONTAINS
       LOGICAL                                            :: diag, my_transpose
       REAL(KIND=dp)                                      :: dVal1, dVal2, dVal3, my_scale, scalef
       REAL(KIND=dp), DIMENSION(3, 3)                     :: dh_inv, h_grid
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: ddata, ddata2, ddata3
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: ddata, ddata2, ddata3
 
       CALL timeset(routineN, handle)
 
@@ -364,9 +364,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_spline3_deriv_g(spline_g, idir)
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: spline_g
-      INTEGER, INTENT(in)                                :: idir
+      INTEGER, INTENT(IN)                                :: idir
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_spline3_deriv_g'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_spline3_deriv_g'
       REAL(KIND=dp), PARAMETER                           :: inv9 = 1.0_dp/9.0_dp
 
       INTEGER                                            :: handle, i, ii, j, k
@@ -499,9 +499,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_spline2_deriv_g(spline_g, idir)
       TYPE(pw_c1d_gs_type), INTENT(IN)                   :: spline_g
-      INTEGER, INTENT(in)                                :: idir
+      INTEGER, INTENT(IN)                                :: idir
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'pw_spline2_deriv_g'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'pw_spline2_deriv_g'
       REAL(KIND=dp), PARAMETER                           :: inv16 = 1.0_dp/16.0_dp
 
       INTEGER                                            :: handle, i, ii, j, k
@@ -635,14 +635,14 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_compose_stripe(weights, in_val, in_val_first, in_val_last, &
                                 out_val, n_el)
-      REAL(kind=dp), DIMENSION(0:2), INTENT(in)          :: weights
-      REAL(kind=dp), DIMENSION(*), INTENT(in)            :: in_val
-      REAL(kind=dp), INTENT(in)                          :: in_val_first, in_val_last
-      REAL(kind=dp), DIMENSION(*), INTENT(inout)         :: out_val
+      REAL(KIND=dp), DIMENSION(0:2), INTENT(IN)          :: weights
+      REAL(KIND=dp), DIMENSION(*), INTENT(IN)            :: in_val
+      REAL(KIND=dp), INTENT(IN)                          :: in_val_first, in_val_last
+      REAL(KIND=dp), DIMENSION(*), INTENT(INOUT)         :: out_val
       INTEGER                                            :: n_el
 
       INTEGER                                            :: i
-      REAL(kind=dp)                                      :: v0, v1, v2
+      REAL(KIND=dp)                                      :: v0, v1, v2
 
 !1:n_el), &
 !1:n_el), &
@@ -737,20 +737,20 @@ CONTAINS
 !> \author fawzi
 ! **************************************************************************************************
    SUBROUTINE pw_nn_compose_r_work(weights, in_val, out_val, pw_in, bo)
-      REAL(kind=dp), DIMENSION(0:2, 0:2, 0:2)            :: weights
-      INTEGER, DIMENSION(2, 3)                           :: bo
+      REAL(KIND=dp), DIMENSION(0:2, 0:2, 0:2)            :: weights
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_in
-      REAL(kind=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(inout)  :: out_val
-      REAL(kind=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
-         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(in)     :: in_val
+      INTEGER, DIMENSION(2, 3)                           :: bo
+      REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(INOUT)  :: out_val
+      REAL(KIND=dp), DIMENSION(bo(1, 1):bo(2, 1), bo(1, &
+         2):bo(2, 2), bo(1, 3):bo(2, 3)), INTENT(IN)     :: in_val
 
       INTEGER                                            :: i, j, jw, k, kw, myj, myk
       INTEGER, DIMENSION(2, 3)                           :: gbo
       INTEGER, DIMENSION(3)                              :: s
       LOGICAL                                            :: has_boundary, yderiv, zderiv
-      REAL(kind=dp)                                      :: in_val_f, in_val_l
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: l_boundary, tmp, u_boundary
+      REAL(KIND=dp)                                      :: in_val_f, in_val_l
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: l_boundary, tmp, u_boundary
 
       zderiv = ALL(weights(:, :, 1) == 0.0_dp)
       yderiv = ALL(weights(:, 1, :) == 0.0_dp)
@@ -820,10 +820,10 @@ CONTAINS
 !>      has specialized versions for derivative operator (with central values==0)
 ! **************************************************************************************************
    SUBROUTINE pw_nn_compose_r(weights, pw_in, pw_out)
-      REAL(kind=dp), DIMENSION(0:2, 0:2, 0:2)            :: weights
+      REAL(KIND=dp), DIMENSION(0:2, 0:2, 0:2)            :: weights
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_in, pw_out
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'pw_nn_compose_r'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_nn_compose_r'
 
       INTEGER                                            :: handle
 
@@ -854,10 +854,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_nn_smear_r(pw_in, pw_out, coeffs)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_in, pw_out
-      REAL(KIND=dp), DIMENSION(4), INTENT(in)            :: coeffs
+      REAL(KIND=dp), DIMENSION(4), INTENT(IN)            :: coeffs
 
       INTEGER                                            :: i, j, k
-      REAL(kind=dp), DIMENSION(-1:1, -1:1, -1:1)         :: weights
+      REAL(KIND=dp), DIMENSION(-1:1, -1:1, -1:1)         :: weights
 
       DO k = -1, 1
          DO j = -1, 1
@@ -897,11 +897,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_nn_deriv_r(pw_in, pw_out, coeffs, idir)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_in, pw_out
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: coeffs
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: coeffs
       INTEGER                                            :: idir
 
       INTEGER                                            :: i, idirVal, j, k
-      REAL(kind=dp), DIMENSION(-1:1, -1:1, -1:1)         :: weights
+      REAL(KIND=dp), DIMENSION(-1:1, -1:1, -1:1)         :: weights
 
       DO k = -1, 1
          DO j = -1, 1
@@ -975,13 +975,13 @@ CONTAINS
    SUBROUTINE add_coarse2fine(coarse_coeffs_pw, fine_values_pw, &
                               weights_1d, w_border0, w_border1, pbc, safe_computation)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: coarse_coeffs_pw, fine_values_pw
-      REAL(kind=dp), DIMENSION(4), INTENT(in)            :: weights_1d
-      REAL(kind=dp), INTENT(in)                          :: w_border0
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: w_border1
-      LOGICAL, INTENT(in)                                :: pbc
-      LOGICAL, INTENT(in), OPTIONAL                      :: safe_computation
+      REAL(KIND=dp), DIMENSION(4), INTENT(IN)            :: weights_1d
+      REAL(KIND=dp), INTENT(IN)                          :: w_border0
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: w_border1
+      LOGICAL, INTENT(IN)                                :: pbc
+      LOGICAL, INTENT(IN), OPTIONAL                      :: safe_computation
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'add_coarse2fine'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_coarse2fine'
 
       INTEGER :: coarse_slice_size, f_shift(3), fi, fi_lb, fi_ub, fj, fk, handle, handle2, i, ii, &
          ij, ik, ip, j, k, my_lb, my_ub, n_procs, p, p_lb, p_old, p_ub, rcv_tot_size, rest_b, &
@@ -993,11 +993,11 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: pos_of_x
       LOGICAL                                            :: has_i_lbound, has_i_ubound, is_split, &
                                                             safe_calc
-      REAL(kind=dp)                                      :: v0, v1, v2, v3, wi, wj, wk
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: rcv_buf, send_buf
-      REAL(kind=dp), DIMENSION(3)                        :: w_0, ww0
-      REAL(kind=dp), DIMENSION(4)                        :: w_1, ww1
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: coarse_coeffs, fine_values
+      REAL(KIND=dp)                                      :: v0, v1, v2, v3, wi, wj, wk
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: rcv_buf, send_buf
+      REAL(KIND=dp), DIMENSION(3)                        :: w_0, ww0
+      REAL(KIND=dp), DIMENSION(4)                        :: w_1, ww1
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: coarse_coeffs, fine_values
 
       CALL timeset(routineN, handle)
 !    CALL timeset(routineN//"_pre",handle2)
@@ -1768,13 +1768,13 @@ CONTAINS
    SUBROUTINE add_fine2coarse(fine_values_pw, coarse_coeffs_pw, &
                               weights_1d, w_border0, w_border1, pbc, safe_computation)
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: fine_values_pw, coarse_coeffs_pw
-      REAL(kind=dp), DIMENSION(4), INTENT(in)            :: weights_1d
-      REAL(kind=dp), INTENT(in)                          :: w_border0
-      REAL(kind=dp), DIMENSION(3), INTENT(in)            :: w_border1
-      LOGICAL, INTENT(in)                                :: pbc
-      LOGICAL, INTENT(in), OPTIONAL                      :: safe_computation
+      REAL(KIND=dp), DIMENSION(4), INTENT(IN)            :: weights_1d
+      REAL(KIND=dp), INTENT(IN)                          :: w_border0
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: w_border1
+      LOGICAL, INTENT(IN)                                :: pbc
+      LOGICAL, INTENT(IN), OPTIONAL                      :: safe_computation
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'add_fine2coarse'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_fine2coarse'
 
       INTEGER :: coarse_slice_size, f_shift(3), fi, fj, fk, handle, handle2, i, ii, ij, ik, ip, j, &
          k, n_procs, p, p_old, rcv_tot_size, rest_b, s(3), send_tot_size, ss, x, x_att
@@ -1786,12 +1786,12 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: pos_of_x
       LOGICAL                                            :: has_i_lbound, has_i_ubound, is_split, &
                                                             local_data, safe_calc
-      REAL(kind=dp)                                      :: vv0, vv1, vv2, vv3, vv4, vv5, vv6, vv7, &
+      REAL(KIND=dp)                                      :: vv0, vv1, vv2, vv3, vv4, vv5, vv6, vv7, &
                                                             wi, wj, wk
-      REAL(kind=dp), ALLOCATABLE, DIMENSION(:)           :: rcv_buf, send_buf
-      REAL(kind=dp), DIMENSION(3)                        :: w_0, ww0
-      REAL(kind=dp), DIMENSION(4)                        :: w_1, ww1
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: coarse_coeffs, fine_values
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: rcv_buf, send_buf
+      REAL(KIND=dp), DIMENSION(3)                        :: w_0, ww0
+      REAL(KIND=dp), DIMENSION(4)                        :: w_1, ww1
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: coarse_coeffs, fine_values
 
       CALL timeset(routineN, handle)
 
@@ -2476,9 +2476,9 @@ CONTAINS
    SUBROUTINE pw_spline_precond_create(preconditioner, precond_kind, &
                                        pool, pbc, transpose)
       TYPE(pw_spline_precond_type), INTENT(OUT)          :: preconditioner
-      INTEGER, INTENT(in)                                :: precond_kind
+      INTEGER, INTENT(IN)                                :: precond_kind
       TYPE(pw_pool_type), INTENT(IN), POINTER            :: pool
-      LOGICAL, INTENT(in)                                :: pbc, transpose
+      LOGICAL, INTENT(IN)                                :: pbc, transpose
 
       preconditioner%kind = no_precond
       preconditioner%pool => pool
@@ -2499,11 +2499,11 @@ CONTAINS
    SUBROUTINE pw_spline_precond_set_kind(preconditioner, precond_kind, pbc, &
                                          transpose)
       TYPE(pw_spline_precond_type), INTENT(INOUT)        :: preconditioner
-      INTEGER, INTENT(in)                                :: precond_kind
-      LOGICAL, INTENT(in), OPTIONAL                      :: pbc, transpose
+      INTEGER, INTENT(IN)                                :: precond_kind
+      LOGICAL, INTENT(IN), OPTIONAL                      :: pbc, transpose
 
       LOGICAL                                            :: do_3d_coeff
-      REAL(kind=dp)                                      :: s
+      REAL(KIND=dp)                                      :: s
 
       IF (PRESENT(transpose)) preconditioner%transpose = transpose
       do_3d_coeff = .FALSE.
@@ -2661,15 +2661,15 @@ CONTAINS
       END INTERFACE
       TYPE(pw_spline_precond_type), INTENT(IN)           :: preconditioner
       TYPE(pw_pool_type), POINTER                        :: pool
-      REAL(kind=dp), INTENT(in)                          :: eps_r, eps_x
-      INTEGER, INTENT(in)                                :: max_iter
-      INTEGER, INTENT(in), OPTIONAL                      :: sumtype
+      REAL(KIND=dp), INTENT(IN)                          :: eps_r, eps_x
+      INTEGER, INTENT(IN)                                :: max_iter
+      INTEGER, INTENT(IN), OPTIONAL                      :: sumtype
       LOGICAL                                            :: res
 
       INTEGER                                            :: i, iiter, iter, j, k
       INTEGER, DIMENSION(2, 3)                           :: bo
       LOGICAL                                            :: last
-      REAL(kind=dp)                                      :: alpha, beta, eps_r_att, eps_x_att, r_z, &
+      REAL(KIND=dp)                                      :: alpha, beta, eps_r_att, eps_x_att, r_z, &
                                                             r_z_new
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(pw_r3d_rs_type)                               :: Ap, p, r, z
@@ -2758,9 +2758,9 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE pw_nn_compose_r_no_pbc(weights_1d, pw_in, pw_out, &
                                      sharpen, normalize, transpose, smooth_boundary)
-      REAL(kind=dp), DIMENSION(-1:1)                     :: weights_1d
+      REAL(KIND=dp), DIMENSION(-1:1)                     :: weights_1d
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw_in, pw_out
-      LOGICAL, INTENT(in), OPTIONAL                      :: sharpen, normalize, transpose, &
+      LOGICAL, INTENT(IN), OPTIONAL                      :: sharpen, normalize, transpose, &
                                                             smooth_boundary
 
       INTEGER                                            :: first_index, i, j, jw, k, kw, &
@@ -2770,10 +2770,10 @@ CONTAINS
       LOGICAL                                            :: has_l_boundary, has_u_boundary, &
                                                             is_split, my_normalize, my_sharpen, &
                                                             my_smooth_boundary, my_transpose
-      REAL(kind=dp)                                      :: in_val_f, in_val_l, in_val_tmp, w_j, w_k
-      REAL(kind=dp), DIMENSION(-1:1)                     :: w
-      REAL(kind=dp), DIMENSION(:, :), POINTER            :: l_boundary, tmp, u_boundary
-      REAL(kind=dp), DIMENSION(:, :, :), POINTER         :: in_val, out_val
+      REAL(KIND=dp)                                      :: in_val_f, in_val_l, in_val_tmp, w_j, w_k
+      REAL(KIND=dp), DIMENSION(-1:1)                     :: w
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: l_boundary, tmp, u_boundary
+      REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: in_val, out_val
 
       bo = pw_in%pw_grid%bounds_local
       gbo = pw_in%pw_grid%bounds
@@ -3151,7 +3151,7 @@ CONTAINS
 !>      Requires the Spline coefficients to be computed with PBC
 ! **************************************************************************************************
    FUNCTION Eval_Interp_Spl3_pbc(vec, pw) RESULT(val)
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: vec
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: vec
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw
       REAL(KIND=dp)                                      :: val
 
@@ -3173,9 +3173,9 @@ CONTAINS
       dr2 = pw%pw_grid%dr(2)
       dr3 = pw%pw_grid%dr(3)
 
-      xd1 = (vec(1)/dr1) - REAL(ivec(1), kind=dp)
-      xd2 = (vec(2)/dr2) - REAL(ivec(2), kind=dp)
-      xd3 = (vec(3)/dr3) - REAL(ivec(3), kind=dp)
+      xd1 = (vec(1)/dr1) - REAL(ivec(1), KIND=dp)
+      xd2 = (vec(2)/dr2) - REAL(ivec(2), KIND=dp)
+      xd3 = (vec(3)/dr3) - REAL(ivec(3), KIND=dp)
       grid => pw%array(:, :, :)
       bo = pw%pw_grid%bounds
       bo_l = pw%pw_grid%bounds_local
@@ -3300,7 +3300,7 @@ CONTAINS
 !>      Requires the Spline coefficients to be computed with PBC
 ! **************************************************************************************************
    FUNCTION Eval_d_Interp_Spl3_pbc(vec, pw) RESULT(val)
-      REAL(KIND=dp), DIMENSION(3), INTENT(in)            :: vec
+      REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: vec
       TYPE(pw_r3d_rs_type), INTENT(IN)                   :: pw
       REAL(KIND=dp)                                      :: val(3)
 
@@ -3326,9 +3326,9 @@ CONTAINS
       dr1i = 1.0_dp/dr1
       dr2i = 1.0_dp/dr2
       dr3i = 1.0_dp/dr3
-      xd1 = (vec(1)/dr1) - REAL(ivec(1), kind=dp)
-      xd2 = (vec(2)/dr2) - REAL(ivec(2), kind=dp)
-      xd3 = (vec(3)/dr3) - REAL(ivec(3), kind=dp)
+      xd1 = (vec(1)/dr1) - REAL(ivec(1), KIND=dp)
+      xd2 = (vec(2)/dr2) - REAL(ivec(2), KIND=dp)
+      xd3 = (vec(3)/dr3) - REAL(ivec(3), KIND=dp)
       grid => pw%array(:, :, :)
       bo = pw%pw_grid%bounds
       bo_l = pw%pw_grid%bounds_local

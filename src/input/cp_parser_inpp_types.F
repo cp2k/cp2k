@@ -16,7 +16,7 @@
 ! **************************************************************************************************
 MODULE cp_parser_inpp_types
 
-   USE kinds, ONLY: default_path_length
+   USE kinds,                           ONLY: default_path_length
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -29,20 +29,20 @@ MODULE cp_parser_inpp_types
       ! include file stack data
       INTEGER, POINTER, DIMENSION(:)       :: io_stack_channel => NULL(), &
                                               io_stack_lineno => NULL()
-      CHARACTER(len=default_path_length), &
+      CHARACTER(LEN=default_path_length), &
          POINTER, DIMENSION(:)             :: io_stack_filename => NULL()
       ! for '@SET VAR value' and '${VAR}'
       ! table size
       INTEGER                              :: num_variables = 0
       ! table entries
-      CHARACTER(len=default_path_length), &
+      CHARACTER(LEN=default_path_length), &
          POINTER, DIMENSION(:)       :: variable_name => NULL()
-      CHARACTER(len=default_path_length), &
+      CHARACTER(LEN=default_path_length), &
          POINTER, DIMENSION(:)       :: variable_value => NULL()
    END TYPE inpp_type
 
    PUBLIC :: inpp_type, create_inpp_type, release_inpp_type
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_inpp_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'cp_parser_inpp_types'
 
 CONTAINS
 
@@ -55,7 +55,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE create_inpp_type(inpp, initial_variables)
       TYPE(inpp_type), POINTER                           :: inpp
-      CHARACTER(len=default_path_length), &
+      CHARACTER(LEN=default_path_length), &
          DIMENSION(:, :), POINTER                        :: initial_variables
 
       CPASSERT(.NOT. ASSOCIATED(inpp))

@@ -55,7 +55,7 @@ MODULE generic_os_integrals
 
 ! **************************************************************************************************
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'generic_os_integrals'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'generic_os_integrals'
 
    PUBLIC :: int_operators_r12_ab_os, int_overlap_ab_os, int_ra2m_ab_os, int_overlap_aba_os, &
              int_overlap_abb_os, int_overlap_aabb_os

@@ -61,7 +61,7 @@ MODULE molecular_moments
    ! *** Public ***
    PUBLIC :: calculate_molecular_moments
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'molecular_moments'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'molecular_moments'
 
 CONTAINS
 

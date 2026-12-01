@@ -61,7 +61,7 @@ MODULE submatrix_dissection
    IMPLICIT NONE
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'submatrix_dissection'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'submatrix_dissection'
 
    TYPE, PUBLIC :: submatrix_dissection_type
       TYPE(dbcsr_type)                                :: dbcsr_mat
@@ -98,11 +98,12 @@ CONTAINS
 !> \param last - last column of submatrix that is relevant
 ! **************************************************************************************************
    SUBROUTINE submatrix_get_relevant_sm_columns(this, sm_id, first, last)
-      CLASS(submatrix_dissection_type), INTENT(IN)     :: this
-      INTEGER, INTENT(IN)                              :: sm_id
-      INTEGER, INTENT(OUT)                             :: first, last
-      INTEGER                                          :: i, j, blkid
-      TYPE(set_type)                                   :: nonzero_rows
+      CLASS(submatrix_dissection_type), INTENT(IN)       :: this
+      INTEGER, INTENT(IN)                                :: sm_id
+      INTEGER, INTENT(OUT)                               :: first, last
+
+      INTEGER                                            :: blkid, i, j
+      TYPE(set_type)                                     :: nonzero_rows
 
       ! TODO: Should we buffer the list of non-zero rows for each submatrix instead of recalculating it each time?
       DO i = (sm_id - 1)*this%cols_per_sm + 1, sm_id*this%cols_per_sm     ! all colums that determine submatrix sm_id
@@ -141,34 +142,32 @@ CONTAINS
 !>       2020.05 add time measurements [Michael Lass]
 ! **************************************************************************************************
    SUBROUTINE submatrix_dissection_init(this, matrix_p) ! Should be PURE but the iterator routines are not
-      CLASS(submatrix_dissection_type), INTENT(INOUT)  :: this
-      TYPE(dbcsr_type), INTENT(IN)                     :: matrix_p
-
-      INTEGER                                          :: cur_row, cur_col, i, j, k, l, m, l_limit_left, l_limit_right, &
-                                                          bufsize, bufsize_next, my_i, nblks_local
-      INTEGER, DIMENSION(:), ALLOCATABLE               :: blocks_per_rank, coo_dsplcmnts, num_blockids_send, num_blockids_recv
-      TYPE(dbcsr_iterator_type)                        :: iter
-      TYPE(set_type)                                   :: nonzero_rows
-      REAL(KIND=dp)                                    :: flops_total, flops_per_rank, flops_per_sm, flops_threshold, &
-                                                          flops_current, flops_remaining
-
-      ! Indexing for the following arrays starts with 0 to match rank ids
-      TYPE(set_type), DIMENSION(:), ALLOCATABLE        :: blocks_from_rank
-      TYPE(buffer_type), DIMENSION(:), ALLOCATABLE     :: sendbufs
-      TYPE(intBuffer_type), DIMENSION(:), ALLOCATABLE  :: blocks_for_rank
-
-      ! Additional structures for threaded parts
-      INTEGER                                          :: numthreads, mytid
-      ! Indexing starts at 0 to match thread ids
-      TYPE(setarray_type), DIMENSION(:), ALLOCATABLE   :: nonzero_rows_t
-      TYPE(setarray_type), DIMENSION(:), ALLOCATABLE   :: result_blocks_from_rank_t, result_blocks_for_rank_t, &
-                                                          blocks_from_rank_t
-
-      LOGICAL                                          :: valid
-      REAL(KIND=dp), DIMENSION(:, :), POINTER           :: blockp
+      CLASS(submatrix_dissection_type), INTENT(INOUT)    :: this
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix_p
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'submatrix_dissection_init'
-      INTEGER :: handle
+
+      INTEGER :: bufsize, bufsize_next, cur_col, cur_row, handle, i, j, k, l, l_limit_left, &
+         l_limit_right, m, my_i, mytid, nblks_local, numthreads
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blocks_per_rank, coo_dsplcmnts, &
+                                                            num_blockids_recv, num_blockids_send
+      LOGICAL                                            :: valid
+      REAL(KIND=dp)                                      :: flops_current, flops_per_rank, &
+                                                            flops_per_sm, flops_remaining, &
+                                                            flops_threshold, flops_total
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: blockp
+      TYPE(buffer_type), ALLOCATABLE, DIMENSION(:)       :: sendbufs
+      TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(intBuffer_type), ALLOCATABLE, DIMENSION(:)    :: blocks_for_rank
+      TYPE(set_type)                                     :: nonzero_rows
+      TYPE(set_type), ALLOCATABLE, DIMENSION(:)          :: blocks_from_rank
+      TYPE(setarray_type), ALLOCATABLE, DIMENSION(:)     :: blocks_from_rank_t, nonzero_rows_t, &
+                                                            result_blocks_for_rank_t, &
+                                                            result_blocks_from_rank_t
+
+! Indexing for the following arrays starts with 0 to match rank ids
+! Additional structures for threaded parts
+! Indexing starts at 0 to match thread ids
 
       CALL timeset(routineN, handle)
       CALL cite_reference(Lass2018)
@@ -539,8 +538,9 @@ CONTAINS
 !> \param this - object of class submatrix_dissection_type
 ! **************************************************************************************************
    PURE SUBROUTINE submatrix_dissection_final(this)
-      CLASS(submatrix_dissection_type), INTENT(INOUT) :: this
-      INTEGER                                         :: i
+      CLASS(submatrix_dissection_type), INTENT(INOUT)    :: this
+
+      INTEGER                                            :: i
 
       this%initialized = .FALSE.
 
@@ -593,13 +593,15 @@ CONTAINS
 !> \param sm - generated submatrix
 ! **************************************************************************************************
    SUBROUTINE submatrix_generate_sm(this, sm_id, sm)
-      CLASS(submatrix_dissection_type), INTENT(IN)             :: this
-      INTEGER, INTENT(IN)                                      :: sm_id
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE, INTENT(OUT) :: sm
+      CLASS(submatrix_dissection_type), INTENT(IN)       :: this
+      INTEGER, INTENT(IN)                                :: sm_id
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: sm
 
-      INTEGER                                                  :: sm_dim, i, j, k, offset_x1, offset_x2, offset_y1, &
-                                                                  offset_y2, k_limit_left, k_limit_right
-      TYPE(set_type)                                           :: nonzero_rows
+      INTEGER                                            :: i, j, k, k_limit_left, k_limit_right, &
+                                                            offset_x1, offset_x2, offset_y1, &
+                                                            offset_y2, sm_dim
+      TYPE(set_type)                                     :: nonzero_rows
 
       IF (.NOT. this%initialized) THEN
          CPABORT("Submatrix dissection not initialized")
@@ -660,10 +662,11 @@ CONTAINS
 !> \param sm_ids - list of submatrix ids handled by that rank
 ! **************************************************************************************************
    SUBROUTINE submatrix_get_sm_ids_for_rank(this, rank, sm_ids)
-      CLASS(submatrix_dissection_type), INTENT(IN)    :: this
-      INTEGER, INTENT(IN)                             :: rank
-      INTEGER, DIMENSION(:), ALLOCATABLE, INTENT(OUT) :: sm_ids
-      INTEGER                                         :: count, i
+      CLASS(submatrix_dissection_type), INTENT(IN)       :: this
+      INTEGER, INTENT(IN)                                :: rank
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: sm_ids
+
+      INTEGER                                            :: count, i
 
       IF (.NOT. this%initialized) THEN
          CPABORT("Submatrix dissection not initialized")
@@ -693,14 +696,15 @@ CONTAINS
 !> \param sm - result-submatrix
 ! **************************************************************************************************
    SUBROUTINE submatrix_cpy_resultcol(this, sm_id, sm)
-      CLASS(submatrix_dissection_type), INTENT(INOUT)         :: this
-      INTEGER, INTENT(in)                                     :: sm_id
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE, INTENT(IN) :: sm
+      CLASS(submatrix_dissection_type), INTENT(INOUT)    :: this
+      INTEGER, INTENT(IN)                                :: sm_id
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(IN)                                      :: sm
 
-      TYPE(set_type)                                          :: nonzero_rows
-      INTEGER                                                 :: i, j, k, m, sm_col_offset, offset_x1, offset_x2, offset_y1, &
-                                                                 offset_y2, bufsize, bufsize_next, k_limit_left, k_limit_right
-      INTEGER, DIMENSION(:), ALLOCATABLE                      :: buf_offset_idxs
+      INTEGER :: bufsize, bufsize_next, i, j, k, k_limit_left, k_limit_right, m, offset_x1, &
+         offset_x2, offset_y1, offset_y2, sm_col_offset
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: buf_offset_idxs
+      TYPE(set_type)                                     :: nonzero_rows
 
       IF (.NOT. this%initialized) THEN
          CPABORT("Submatrix dissection is not initizalized")
@@ -789,16 +793,16 @@ CONTAINS
 !>       2020.05 add time measurements [Michael Lass]
 ! **************************************************************************************************
    SUBROUTINE submatrix_communicate_results(this, resultmat)
-      CLASS(submatrix_dissection_type), INTENT(INOUT)                 :: this
-      TYPE(dbcsr_type), INTENT(INOUT)                                 :: resultmat
-
-      INTEGER                                                         :: i, j, k, cur_row, cur_col, cur_sm, cur_buf, last_buf, &
-                                                                         bufsize, bufsize_next, row_size, col_size
-      REAL(kind=dp), DIMENSION(:), POINTER                            :: vector
-      TYPE(buffer_type), DIMENSION(:), ALLOCATABLE                    :: result_recvbufs
+      CLASS(submatrix_dissection_type), INTENT(INOUT)    :: this
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: resultmat
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'submatrix_communicate_results'
-      INTEGER :: handle
+
+      INTEGER                                            :: bufsize, bufsize_next, col_size, &
+                                                            cur_buf, cur_col, cur_row, cur_sm, &
+                                                            handle, i, j, k, last_buf, row_size
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: vector
+      TYPE(buffer_type), ALLOCATABLE, DIMENSION(:)       :: result_recvbufs
 
       CALL timeset(routineN, handle)
 
@@ -866,8 +870,8 @@ CONTAINS
 ! **************************************************************************************************
    RECURSIVE PURE SUBROUTINE qsort_two(arr_a, arr_b, left, right)
 
-      INTEGER, DIMENSION(:), INTENT(inout)               :: arr_a, arr_b
-      INTEGER, INTENT(in)                                :: left, right
+      INTEGER, DIMENSION(:), INTENT(INOUT)               :: arr_a, arr_b
+      INTEGER, INTENT(IN)                                :: left, right
 
       INTEGER                                            :: i, j, pivot_a, pivot_b, tmp
 

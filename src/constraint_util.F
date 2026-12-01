@@ -43,7 +43,7 @@ MODULE constraint_util
              restore_temporary_set, &
              update_temporary_set
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'constraint_util'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'constraint_util'
 
 CONTAINS
 
@@ -202,8 +202,7 @@ CONTAINS
       TYPE(molecule_kind_type), POINTER                  :: molecule_kind_set(:)
       TYPE(particle_type), POINTER                       :: particle_set(:)
       TYPE(virial_type), INTENT(INOUT)                   :: virial
-
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
 
       INTEGER                                            :: first_atom, i, ikind, imol, ng3x3, &
                                                             ng4x6, nkind, nmol_per_kind
@@ -526,7 +525,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE get_roll_matrix(char, r_shake, v_shake, vector_r, vector_v, u)
 
-      CHARACTER(len=*), INTENT(IN)                       :: char
+      CHARACTER(LEN=*), INTENT(IN)                       :: char
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
          OPTIONAL                                        :: r_shake, v_shake
       REAL(KIND=dp), DIMENSION(:), INTENT(IN), OPTIONAL  :: vector_r, vector_v
@@ -634,7 +633,7 @@ CONTAINS
 !>      Teodoro Laino [tlaino] 2007
 ! **************************************************************************************************
    SUBROUTINE update_temporary_set(group, pos, vel)
-      CLASS(mp_comm_type), INTENT(IN)                     :: group
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
       REAL(KIND=dp), DIMENSION(:, :), INTENT(INOUT), &
          OPTIONAL                                        :: pos, vel
 

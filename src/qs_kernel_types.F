@@ -29,7 +29,7 @@ MODULE qs_kernel_types
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_kernel_types'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_kernel_types'
 
    LOGICAL, PARAMETER, PRIVATE          :: debug_this_module = .FALSE.
    ! number of first derivative components (3: d/dx, d/dy, d/dz)
@@ -57,7 +57,7 @@ MODULE qs_kernel_types
       TYPE(section_vals_type), POINTER                   :: xc_section => Null()
       !> scaling coefficients in the linear combination:
       !> K = alpha * K_{\alpha,\alpha} + beta * K_{\alpha,\beta}
-      REAL(kind=dp)                                      :: alpha = -1.0_dp, beta = -1.0_dp
+      REAL(KIND=dp)                                      :: alpha = -1.0_dp, beta = -1.0_dp
       !> flags for finite differences/analytic XC kernels
       LOGICAL                                            :: deriv2_analytic = .FALSE.
       LOGICAL                                            :: deriv3_analytic = .FALSE.

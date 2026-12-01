@@ -56,7 +56,7 @@ MODULE kpoint_coulomb_2c
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_coulomb_2c'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'kpoint_coulomb_2c'
 
    PUBLIC :: build_2c_coulomb_matrix_kp, build_2c_coulomb_matrix_kp_dense, &
              add_ewald_reciprocal, add_ewald_reciprocal_fm, add_ewald_reciprocal_2d_fm
@@ -1515,9 +1515,9 @@ CONTAINS
 !> \param n number of wave vectors G_i in the batch (columns 1..n of p_batch and prefactor)
 ! **************************************************************************************************
       SUBROUTINE ewald_flush_batch(n)
-      INTEGER, INTENT(IN)                                :: n
+         INTEGER, INTENT(IN)                                :: n
 
-      INTEGER                                            :: i, j
+         INTEGER                                            :: i, j
 
 !$OMP PARALLEL DO DEFAULT(NONE) SHARED(n, p_batch, particles, qs_kinds, cell, basis_type, bf_start, &
 !$OMP                                  bf_end, fourier, atom_needed) PRIVATE(i)
@@ -1711,11 +1711,11 @@ CONTAINS
 !> \param b right vector (full length, only local columns read)
 ! **************************************************************************************************
       SUBROUTINE add_term(i_term, scale, a, b)
-      INTEGER, INTENT(IN)                                :: i_term
-      REAL(KIND=dp), INTENT(IN)                          :: scale
-      COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: a, b
+         INTEGER, INTENT(IN)                                :: i_term
+         REAL(KIND=dp), INTENT(IN)                          :: scale
+         COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: a, b
 
-      INTEGER                                            :: j
+         INTEGER                                            :: j
 
          DO j = 1, nrow_local
             rows_ri(j, 2*i_term - 1) = scale*REAL(a(row_indices(j)), dp)

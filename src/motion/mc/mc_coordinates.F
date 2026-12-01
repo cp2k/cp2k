@@ -45,7 +45,7 @@ MODULE mc_coordinates
              rotate_molecule, &
              cluster_search
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'mc_coordinates'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'mc_coordinates'
 
 CONTAINS
 
@@ -75,7 +75,7 @@ CONTAINS
          OPTIONAL                                        :: cell_length
       INTEGER, INTENT(IN), OPTIONAL                      :: molecule_number
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'check_for_overlap'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_for_overlap'
 
       INTEGER                                            :: handle, imol, iunit, jmol, jstart, &
                                                             junit, nend, nstart, nunit, nunits_i, &
@@ -193,7 +193,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(1:3), INTENT(OUT)         :: center_of_mass
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mass
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'get_center_of_mass'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_center_of_mass'
 
       INTEGER                                            :: handle, i, iatom
       REAL(KIND=dp)                                      :: total_mass
@@ -241,7 +241,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: nunits
       REAL(KIND=dp), DIMENSION(1:3), INTENT(IN)          :: box_length
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'mc_coordinate_fold'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'mc_coordinate_fold'
 
       INTEGER                                            :: end_atom, handle, iatom, imolecule, &
                                                             jatom, molecule_type, natoms, &
@@ -350,7 +350,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: move_type
       INTEGER, INTENT(IN), OPTIONAL                      :: target_atom
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'generate_cbmc_swap_config'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'generate_cbmc_swap_config'
 
       INTEGER                                            :: atom_number, choosen, end_atom, handle, &
                                                             i, iatom, imolecule, imove, &
@@ -632,7 +632,7 @@ CONTAINS
          INTENT(INOUT)                                   :: r
       TYPE(rng_stream_type), INTENT(INOUT)               :: rng_stream
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'rotate_molecule'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'rotate_molecule'
 
       INTEGER                                            :: handle, iunit
       REAL(KIND=dp)                                      :: cosdg, dgamma, rand, rx, rxnew, ry, &
@@ -1019,7 +1019,7 @@ CONTAINS
       INTEGER, DIMENSION(:), INTENT(IN)                  :: nchains, nunits, mol_type
       INTEGER, INTENT(INOUT)                             :: total_clus
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cluster_search'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cluster_search'
 
       INTEGER                                            :: counter, handle, imol, iunit, jmol, &
                                                             junit, nend, nstart, nunit, nunits_i, &
