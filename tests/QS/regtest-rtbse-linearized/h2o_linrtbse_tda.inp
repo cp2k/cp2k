@@ -73,8 +73,8 @@
       &END DIAGONALIZATION
       &MIXING
         ALPHA 0.4
-        METHOD BROYDEN_MIXING
-        NBROYDEN 4
+        METHOD PULAY_MIXING
+        NPULAY 8
       &END MIXING
     &END SCF
     &XC
