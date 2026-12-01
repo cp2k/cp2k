@@ -802,7 +802,7 @@ CONTAINS
 !> PROPERTIES%BANDSTRUCTURE%GW prints it. The frontier is taken by quasiparticle energy, as the RT-BSE
 !> takes the gap: the occupied level of largest and the virtual level of smallest eigenval_GW. A spin
 !> without occupied or virtual levels is skipped. Without Nevanlinna continuation no level is
-!> assessed, and a line says so; a Pade continuation and the static COHSEX set no marks.
+!> assessed, and a hint says so; a Pade continuation and the static COHSEX set no marks.
 !> \param bs_env bandstructure environment with the GW energies and their marks
 !> \param first_mo first level counted, absolute
 !> \param last_mo last level counted, absolute
@@ -824,15 +824,17 @@ CONTAINS
       LOGICAL                                            :: homo_marked, lumo_marked
 
       ! Steps:
-      !   1. Without Nevanlinna continuation, say that no level is assessed
+      !   1. Without Nevanlinna continuation, hint that no level is assessed
       !   2. Count the marked levels and name the marked frontier of each spin
       !   3. Print the count and warn for each spin with a marked frontier
 
-      ! 1. Without Nevanlinna continuation, say that no level is assessed
+      ! 1. Without Nevanlinna continuation, hint that no level is assessed
       ! only the Nevanlinna branch of analyt_conti_and_print sets the marks
       IF (.NOT. bs_env%gw_marks_assessed) THEN
-         IF (unit_nr > 0) WRITE (unit_nr, '(T2,A)') &
-            tag//' GW marks * and m not assessed: only a Nevanlinna continuation sets them'
+         CALL cp_hint(__LOCATION__, &
+                      "The GW energies that "//consumer//" builds on are not assessed for reliability: only "// &
+                      "PROPERTIES%BANDSTRUCTURE%GW%ANALYTIC_CONTINUATION NEVANLINNA marks unreliable or "// &
+                      "multi-solution levels (* or m in its table)")
          RETURN
       END IF
 
