@@ -74,7 +74,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_cp2k_input'
 
       INTEGER                                            :: force_eval_method, handle, iforce_eval, &
-                                                            nforce_eval, run_type
+                                                            nforce_eval, run_type, shortcut
       LOGICAL                                            :: apply_ext_potential, do_center, &
                                                             explicit, explicit_embed, explicit_mix
       TYPE(section_vals_type), POINTER                   :: section, section1, section2, section3, &
@@ -127,6 +127,12 @@ CONTAINS
          CALL xc_functionals_expand(section2, section1)
          section1 => section_vals_get_subs_vals(section, "XAS_TDP%KERNEL")
          section2 => section_vals_get_subs_vals(section, "XAS_TDP%KERNEL%XC_FUNCTIONAL")
+         ! No hybrid functional shortcuts allowed for XAS_TDP kernel definitions
+         ! This collieds with the independent HFX definition in the kernel section
+         CALL section_vals_val_get(section2, "_SECTION_PARAMETERS_", i_val=shortcut)
+         IF (shortcut == xc_funct_pbe0 .OR. shortcut == xc_funct_b3lyp) THEN
+            CPABORT("No kernel shortcuts for hybrid functionals allowed in XAS_TDP")
+         END IF
          CALL xc_functionals_expand(section2, section1)
          section1 => section_vals_get_subs_vals(sections, "PROPERTIES%RIXS%XAS_TDP%KERNEL")
          section2 => section_vals_get_subs_vals(sections, "PROPERTIES%RIXS%XAS_TDP%KERNEL%XC_FUNCTIONAL")
