@@ -1137,15 +1137,17 @@ CONTAINS
          DO i_set = 1, n_sets
             READ (unit_nr, IOSTAT=ios) marker%step(i_set), marker%c_stamp(i_set), &
                marker%file_size(:, :, i_set), marker%n_runs(i_set)
+            IF (ios /= 0) EXIT
             ! a run count outside 1 to max_runs is a damaged record, whose runs cannot be read
-            IF (ios == 0 .AND. (marker%n_runs(i_set) < 1 .OR. marker%n_runs(i_set) > max_runs)) ios = 1
-            IF (ios == 0) READ (unit_nr, IOSTAT=ios) marker%runs(1:marker%n_runs(i_set), i_set)
+            IF (marker%n_runs(i_set) < 1 .OR. marker%n_runs(i_set) > max_runs) EXIT
+            READ (unit_nr, IOSTAT=ios) marker%runs(1:marker%n_runs(i_set), i_set)
             IF (ios /= 0) EXIT
          END DO
          ! 3. Valid when every record was read and holds steps, stamps and sizes as written
-         ! the writer stores steps and stamps from 1 on and the sizes of files it closed; a size of -1,
-         ! INQUIRE's for a missing file, would pass the size test of a file that is missing
-         IF (ios == 0) THEN
+         ! the loop runs through, to i_set = n_sets + 1, only when no record stopped it; the writer stores
+         ! steps and stamps from 1 on and the sizes of files it closed, while a size of -1, INQUIRE's for
+         ! a missing file, would pass the size test of a file that is missing
+         IF (i_set > n_sets) THEN
             valid = ALL(marker%step >= 1) .AND. ALL(marker%c_stamp >= 1) .AND. ALL(marker%file_size >= 0)
          ELSE
             valid = .FALSE.
