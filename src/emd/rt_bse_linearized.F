@@ -104,6 +104,9 @@ MODULE rt_bse_linearized
                                               release_rtbse_env,&
                                               rtbse_env_type
    USE rt_propagation_output,           ONLY: print_ft
+
+!$ USE OMP_LIB, ONLY: omp_get_max_threads
+
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -125,9 +128,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_linearized_bse'
 
-      INTEGER                                            :: handle, i, j, restart_set
+      INTEGER                                            :: handle, i, j, restart_set, trace_records
       LOGICAL                                            :: restart_found
-      REAL(KIND=dp)                                      :: t_phys, t_start, timestep_walltime, &
+      REAL(KIND=dp)                                      :: run_start, t_phys, t_start, &
+                                                            timestep_walltime, &
                                                             timestep_walltime_start
       REAL(KIND=dp), DIMENSION(2)                        :: enum_re
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_lab
@@ -138,6 +142,8 @@ CONTAINS
       ! Per-spin (alpha/beta) electron numbers; only 1:n_spin entries are used.
 
       CALL timeset(routineN, handle)
+      ! the start of this run's setup time in the restart sets' history
+      run_start = m_walltime()
 
       ! Steps:
       !   1. Check the restart files, run the SCF and create rtbse_env
@@ -154,7 +160,7 @@ CONTAINS
       CALL cite_reference(Graml2026b)
 
       ! the restart files are checked against the input before the SCF and GW
-      CALL check_restart_files_before_scf(force_env, restart_found, restart_set)
+      CALL check_restart_files_before_scf(force_env, restart_found, restart_set, trace_records)
 
       CALL cp_warn(__LOCATION__, &
                    "Linearized RT-BSE is under active development. Make sure you understand "// &
@@ -174,7 +180,7 @@ CONTAINS
       ! Restart phase 1a: read sim_start + the original run's dt (from the trace header) BEFORE
       ! AUTO_TIMESTEP, so the continuation inherits that dt instead of a window-dependent one.
       IF (restart_found) THEN
-         CALL read_restart_info(rtbse_env)
+         CALL read_restart_info(rtbse_env, trace_records)
          ! after a fallback, the marker drops the broken newer sets before this run writes
          CALL trim_restart_marker(rtbse_env)
       END IF
@@ -260,6 +266,13 @@ CONTAINS
       END IF
 
       ! 7. Propagate: an RK4 step, then the output and restart files of that step
+      ! this run's row in the history of each restart set it writes: steps, ranks, threads, setup time
+      rtbse_env%restart_loop_start = m_walltime()
+      rtbse_env%restart_run%first_step = rtbse_env%sim_start
+      rtbse_env%restart_run%n_ranks = logger%para_env%num_pe
+      rtbse_env%restart_run%n_threads = 1
+!$    rtbse_env%restart_run%n_threads = omp_get_max_threads()
+      rtbse_env%restart_run%setup_time = rtbse_env%restart_loop_start - run_start
       ! ********************** Start the time loop **********************
       ! NOTE : Time-loop starts at index sim_start = 0, unless restarted or configured otherwise
       DO i = rtbse_env%sim_start, rtbse_env%sim_nsteps - 1

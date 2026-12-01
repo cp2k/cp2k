@@ -726,9 +726,10 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'output_restart_linearized'
 
       CHARACTER(LEN=default_path_length)                 :: base
-      INTEGER                                            :: handle, i_part, i_spin, n_backup, n_kept
+      INTEGER                                            :: handle, i_part, i_spin, max_runs, &
+                                                            n_backup, n_hist, n_kept
       LOGICAL                                            :: first_write, ionode
-      REAL(KIND=dp)                                      :: t_prop, t_write, write_start
+      REAL(KIND=dp)                                      :: call_start, stamp, t_prop, t_write
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(rtbse_restart_marker_type)                    :: marker
 
@@ -738,18 +739,21 @@ CONTAINS
       !   1. At a step the restart key skips, the trace record only
       !   2. Once per run: C_active, stamped with the step of the run's first restart set
       !   3. Per spin: the real and imaginary parts of the active-MO ρ, stamped with this step
-      !   4. The trace record, then the marker naming the new set and the kept older ones: the commit
+      !   4. The trace record, then the marker naming the new set with its runs and the kept older sets:
+      !      the commit
       !   5. The files of the previous marker's sets that the new marker does not name
       !   6. Once per run: warn when the write took a noticeable share of the propagation
 
       ! 1. At a step the restart key skips, the trace record only
       logger => cp_get_default_logger()
+      ! every call counts into this run's write time
+      call_start = m_walltime()
       IF (.NOT. BTEST(cp_print_key_should_output(logger%iter_info, rtbse_env%restart_section), cp_p_file)) THEN
          CALL write_restart_trace(rtbse_env)
+         rtbse_env%restart_run%write_time = rtbse_env%restart_run%write_time + m_walltime() - call_start
          CALL timestop(handle)
          RETURN
       END IF
-      write_start = m_walltime()
       ! the source rank writes, renames and deletes, as cp_print_key_unit_nr opens on it alone
       ionode = logger%para_env%is_source()
       base = restart_base_name(logger, rtbse_env%restart_section)
@@ -778,6 +782,9 @@ CONTAINS
       ! 4. The trace record, then the marker naming the new set and the kept older ones: the commit
       ! the trace first, so the committed step always has its record
       CALL write_restart_trace(rtbse_env)
+      ! the set's row of this run counts its RE, IM and C writes and the trace record; the marker write
+      ! and the deletes enter the next set's row
+      stamp = m_walltime()
       CALL section_vals_val_get(rtbse_env%restart_section, "BACKUP_COPIES", i_val=n_backup)
       ! the BACKUP_COPIES newest sets of the previous marker stay, newest first; below 0 reads as 0
       n_kept = MIN(MAX(n_backup, 0), rtbse_env%restart_marker%n_sets)
@@ -788,11 +795,26 @@ CONTAINS
       marker%step(1) = rtbse_env%sim_step
       marker%c_stamp(1) = rtbse_env%restart_c_stamp
       marker%file_size(:, :, 1) = 0_int_8
+      ! the new set's runs: those behind the set continued from, then this run's row as of the stamp
+      n_hist = 0
+      IF (ALLOCATED(rtbse_env%restart_history)) n_hist = SIZE(rtbse_env%restart_history)
+      max_runs = n_hist + 1
+      IF (n_kept > 0) max_runs = MAX(max_runs, SIZE(rtbse_env%restart_marker%runs, 1))
+      ALLOCATE (marker%n_runs(1 + n_kept), marker%runs(max_runs, 1 + n_kept))
+      marker%n_runs(1) = n_hist + 1
+      IF (n_hist > 0) marker%runs(1:n_hist, 1) = rtbse_env%restart_history
+      marker%runs(n_hist + 1, 1) = rtbse_env%restart_run
+      marker%runs(n_hist + 1, 1)%last_step = rtbse_env%sim_step
+      marker%runs(n_hist + 1, 1)%write_time = rtbse_env%restart_run%write_time + stamp - call_start
+      marker%runs(n_hist + 1, 1)%propagation_time = stamp - rtbse_env%restart_loop_start - &
+                                                    marker%runs(n_hist + 1, 1)%write_time
       ! a fresh run has no previous marker: rtbse_env%restart_marker names no set, its arrays unallocated
       IF (n_kept > 0) THEN
          marker%step(2:) = rtbse_env%restart_marker%step(1:n_kept)
          marker%c_stamp(2:) = rtbse_env%restart_marker%c_stamp(1:n_kept)
          marker%file_size(:, :, 2:) = rtbse_env%restart_marker%file_size(:, :, 1:n_kept)
+         marker%n_runs(2:) = rtbse_env%restart_marker%n_runs(1:n_kept)
+         marker%runs(1:SIZE(rtbse_env%restart_marker%runs, 1), 2:) = rtbse_env%restart_marker%runs(:, 1:n_kept)
       END IF
       IF (ionode) THEN
          ! the sizes as written, against which a continuation tests each file; C's from the write that
@@ -818,7 +840,7 @@ CONTAINS
       rtbse_env%restart_marker = marker
 
       ! 6. Once per run: warn when the write took a noticeable share of the propagation
-      t_write = m_walltime() - write_start
+      t_write = m_walltime() - call_start
       t_prop = rtbse_env%restart_prop_walltime
       ! the source rank, which wrote, decides on every rank
       CALL logger%para_env%bcast(t_write, logger%para_env%source)
@@ -835,6 +857,7 @@ CONTAINS
          rtbse_env%restart_io_warned = .TRUE.
       END IF
       rtbse_env%restart_prop_walltime = 0.0_dp
+      rtbse_env%restart_run%write_time = rtbse_env%restart_run%write_time + m_walltime() - call_start
 
       CALL timestop(handle)
    END SUBROUTINE output_restart_linearized
@@ -1028,9 +1051,11 @@ CONTAINS
       END IF
       CALL open_file(TRIM(base)//".info.tmp", file_status="REPLACE", file_form="UNFORMATTED", &
                      file_action="WRITE", unit_number=unit_nr)
-      WRITE (unit_nr) restart_marker_version, marker%n_sets, marker%n_spin
+      WRITE (unit_nr) restart_marker_version, marker%n_sets, marker%n_spin, SIZE(marker%runs, 1)
       DO i_set = 1, marker%n_sets
-         WRITE (unit_nr) marker%step(i_set), marker%c_stamp(i_set), marker%file_size(:, :, i_set)
+         WRITE (unit_nr) marker%step(i_set), marker%c_stamp(i_set), marker%file_size(:, :, i_set), &
+            marker%n_runs(i_set)
+         WRITE (unit_nr) marker%runs(1:marker%n_runs(i_set), i_set)
       END DO
       CALL close_file(unit_nr)
       CALL m_mov(TRIM(base)//".info.tmp", TRIM(base)//".info")
@@ -1070,13 +1095,13 @@ CONTAINS
       TYPE(rtbse_restart_marker_type), INTENT(INOUT)     :: marker
       INTEGER, INTENT(OUT)                               :: marker_stat
 
-      INTEGER                                            :: i_set, ios, n_sets, n_spin, &
+      INTEGER                                            :: i_set, ios, max_runs, n_sets, n_spin, &
                                                             one_integer_step, unit_nr, version
       LOGICAL                                            :: valid
 
       CALL open_file(file_name, file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
                      unit_number=unit_nr)
-      READ (unit_nr, IOSTAT=ios) version, n_sets, n_spin
+      READ (unit_nr, IOSTAT=ios) version, n_sets, n_spin, max_runs
       IF (ios /= 0) THEN
          ! an older binary and the full RT-BSE write one integer, the step
          REWIND (unit_nr)
@@ -1087,14 +1112,19 @@ CONTAINS
          ELSE
             marker_stat = marker_unreadable
          END IF
-      ELSE IF (version /= restart_marker_version .OR. n_sets < 1 .OR. n_spin < 1 .OR. n_spin > 2) THEN
-         ! a marker names at least the committed set, of one or two spins
+      ELSE IF (version /= restart_marker_version .OR. n_sets < 1 .OR. n_spin < 1 .OR. n_spin > 2 .OR. &
+               max_runs < 1) THEN
+         ! a marker names at least the committed set, of one or two spins, written by at least one run
          marker_stat = marker_unreadable
       ELSE
-         ALLOCATE (marker%step(n_sets), marker%c_stamp(n_sets), marker%file_size(3, n_spin, n_sets))
+         ALLOCATE (marker%step(n_sets), marker%c_stamp(n_sets), marker%file_size(3, n_spin, n_sets), &
+                   marker%n_runs(n_sets), marker%runs(max_runs, n_sets))
          DO i_set = 1, n_sets
             READ (unit_nr, IOSTAT=ios) marker%step(i_set), marker%c_stamp(i_set), &
-               marker%file_size(:, :, i_set)
+               marker%file_size(:, :, i_set), marker%n_runs(i_set)
+            ! a run count outside 1 to max_runs is a damaged record, whose runs cannot be read
+            IF (ios == 0 .AND. (marker%n_runs(i_set) < 1 .OR. marker%n_runs(i_set) > max_runs)) ios = 1
+            IF (ios == 0) READ (unit_nr, IOSTAT=ios) marker%runs(1:marker%n_runs(i_set), i_set)
             IF (ios /= 0) EXIT
          END DO
          ! the writer stores steps and stamps from 1 on and the sizes of files it closed; a size of -1,
@@ -1109,7 +1139,7 @@ CONTAINS
             marker%n_spin = n_spin
             marker_stat = marker_read
          ELSE
-            DEALLOCATE (marker%step, marker%c_stamp, marker%file_size)
+            DEALLOCATE (marker%step, marker%c_stamp, marker%file_size, marker%n_runs, marker%runs)
             marker_stat = marker_unreadable
          END IF
       END IF
@@ -1252,12 +1282,13 @@ CONTAINS
 !> \param force_env the force environment, for the input and the DFT control
 !> \param restart_found true when INITIAL_WFN is RT_RESTART and a committed restart set exists
 !> \param restart_set the set to continue from, an index into the marker's sets; 0 without one
+!> \param trace_records the records of the trace, one per completed step and t = 0; 0 without a set
 !> \author Maximilian Graml
 ! **************************************************************************************************
-   SUBROUTINE check_restart_files_before_scf(force_env, restart_found, restart_set)
+   SUBROUTINE check_restart_files_before_scf(force_env, restart_found, restart_set, trace_records)
       TYPE(force_env_type), POINTER                      :: force_env
       LOGICAL, INTENT(OUT)                               :: restart_found
-      INTEGER, INTENT(OUT)                               :: restart_set
+      INTEGER, INTENT(OUT)                               :: restart_set, trace_records
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_restart_files_before_scf'
 
@@ -1295,6 +1326,7 @@ CONTAINS
       base = restart_base_name(logger, restart_section)
       restart_found = .FALSE.
       restart_set = 0
+      trace_records = 0
       IF (dft_control%rtp_control%initial_wfn /= use_rt_restart) THEN
          ! the tmp counts as a marker too: a continuation adopts it when it reads whole
          IF (.NOT. file_exists(TRIM(base)//".info") .AND. file_exists(TRIM(base)//".info.tmp")) THEN
@@ -1416,6 +1448,7 @@ CONTAINS
       END DO
       DEALLOCATE (moments_record)
       CALL close_file(trace_unit)
+      trace_records = n_records
       CALL choose_restart_set(base, marker, n_records, restart_set, fail_name)
       ! one choice for all ranks: the source rank's, which writes the trim
       CALL logger%para_env%bcast(restart_set, logger%para_env%source)
@@ -1546,16 +1579,20 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Early phase of the restart read, before initialize_timestep: the marker and the starting step
 !>        of the set check_restart_files_before_scf chose, the original run's dt from the RESTART.trace
-!>        header (which AUTO_TIMESTEP inherits), and an SCF_GUESS hygiene check
+!>        header (which AUTO_TIMESTEP inherits), the runs behind the set with their wall times, and an
+!>        SCF_GUESS hygiene check
 !> \param rtbse_env RT-BSE environment
+!> \param trace_records the records the trace held before the SCF, one per completed step and t = 0
 ! **************************************************************************************************
-   SUBROUTINE read_restart_info(rtbse_env)
+   SUBROUTINE read_restart_info(rtbse_env, trace_records)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, INTENT(IN)                                :: trace_records
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'read_restart_info'
 
       CHARACTER(LEN=default_path_length)                 :: base
-      INTEGER                                            :: handle, ios, marker_stat, trace_unit
+      INTEGER                                            :: handle, ios, marker_stat, n_runs, &
+                                                            trace_unit
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(restart_trace_header_type)                    :: hdr
       TYPE(scf_control_type), POINTER                    :: scf_control
@@ -1577,6 +1614,11 @@ CONTAINS
       rtbse_env%sim_start = rtbse_env%restart_marker%step(rtbse_env%restart_set)
       IF (rtbse_env%unit_nr > 0) WRITE (rtbse_env%unit_nr, '(A31,I25,A24)') " RTBSE| Starting from timestep ", &
          rtbse_env%sim_start, ", delta kick NOT applied"
+      ! the runs behind the chosen set, to which every set this run writes adds this run's row
+      n_runs = rtbse_env%restart_marker%n_runs(rtbse_env%restart_set)
+      ALLOCATE (rtbse_env%restart_history(n_runs))
+      rtbse_env%restart_history(:) = rtbse_env%restart_marker%runs(1:n_runs, rtbse_env%restart_set)
+      CALL print_restart_history(rtbse_env, trace_records)
 
       ! the original run's dt, which AUTO_TIMESTEP inherits rather than recompute a window-dependent dt
       CALL open_file(restart_trace_name(base), file_status="OLD", file_form="UNFORMATTED", file_action="READ", &
@@ -1596,6 +1638,54 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE read_restart_info
+! **************************************************************************************************
+!> \brief Prints the wall times of the runs behind the restart set continued from, one row per run with
+!>        its core-hours, ranks × threads × (setup + propagation + writes), and the steps that ran after
+!>        the set, which this run repeats
+!> \param rtbse_env RT-BSE environment, its restart_history set
+!> \param trace_records the records the trace held before the SCF, one per completed step and t = 0
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE print_restart_history(rtbse_env, trace_records)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      INTEGER, INTENT(IN)                                :: trace_records
+
+      CHARACTER(LEN=12)                                  :: steps_text
+      CHARACTER(LEN=16)                                  :: cores_text
+      INTEGER                                            :: i_run, n_cores
+      REAL(KIND=dp)                                      :: core_hours, total_core_hours
+      REAL(KIND=dp), DIMENSION(3)                        :: run_time, total_time
+
+      IF (rtbse_env%unit_nr <= 0) RETURN
+      WRITE (rtbse_env%unit_nr, '(A,I0)') " RTBSE| Restart: wall time [s] of the runs behind the restart set of step ", &
+         rtbse_env%sim_start
+      WRITE (rtbse_env%unit_nr, '(A7,A6,A12,A16,A9,A12,A9,A9)') " RTBSE|", "run", "steps", "ranks x threads", &
+         "setup", "propagation", "writes", "core-h"
+      total_time(:) = 0.0_dp
+      total_core_hours = 0.0_dp
+      DO i_run = 1, SIZE(rtbse_env%restart_history)
+         run_time(:) = [rtbse_env%restart_history(i_run)%setup_time, &
+                        rtbse_env%restart_history(i_run)%propagation_time, &
+                        rtbse_env%restart_history(i_run)%write_time]
+         n_cores = rtbse_env%restart_history(i_run)%n_ranks*rtbse_env%restart_history(i_run)%n_threads
+         core_hours = SUM(run_time)*REAL(n_cores, dp)/3600.0_dp
+         total_time(:) = total_time(:) + run_time(:)
+         total_core_hours = total_core_hours + core_hours
+         ! right-aligned under their headers
+         steps_text = TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%first_step)))//"-"// &
+                      TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%last_step)))
+         cores_text = TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%n_ranks)))//" x "// &
+                      TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%n_threads)))
+         WRITE (rtbse_env%unit_nr, '(A7,I6,A12,A16,F9.1,F12.1,F9.1,F9.1)') " RTBSE|", i_run, ADJUSTR(steps_text), &
+            ADJUSTR(cores_text), run_time, core_hours
+      END DO
+      WRITE (rtbse_env%unit_nr, '(A7,A6,T42,F9.1,F12.1,F9.1,F9.1)') " RTBSE|", "total", total_time, total_core_hours
+      ! a trace record per completed step: records beyond the set's step + 1 are steps run after it
+      IF (trace_records > rtbse_env%sim_start + 1) THEN
+         WRITE (rtbse_env%unit_nr, '(A,I0,A,I0,A)') " RTBSE| Steps ", rtbse_env%sim_start + 1, "-", trace_records - 1, &
+            " ran after this set and are repeated; not counted"
+      END IF
+   END SUBROUTINE print_restart_history
 ! **************************************************************************************************
 !> \brief After a fallback, commits the marker without the newer sets before this run writes, so that a
 !>        set of this run never stands under a marker naming another set of the same step
@@ -1623,10 +1713,13 @@ CONTAINS
       n_sets = rtbse_env%restart_marker%n_sets - rtbse_env%restart_set + 1
       trimmed%n_spin = rtbse_env%restart_marker%n_spin
       trimmed%n_sets = n_sets
-      ALLOCATE (trimmed%step(n_sets), trimmed%c_stamp(n_sets), trimmed%file_size(3, trimmed%n_spin, n_sets))
+      ALLOCATE (trimmed%step(n_sets), trimmed%c_stamp(n_sets), trimmed%file_size(3, trimmed%n_spin, n_sets), &
+                trimmed%n_runs(n_sets), trimmed%runs(SIZE(rtbse_env%restart_marker%runs, 1), n_sets))
       trimmed%step(:) = rtbse_env%restart_marker%step(rtbse_env%restart_set:)
       trimmed%c_stamp(:) = rtbse_env%restart_marker%c_stamp(rtbse_env%restart_set:)
       trimmed%file_size(:, :, :) = rtbse_env%restart_marker%file_size(:, :, rtbse_env%restart_set:)
+      trimmed%n_runs(:) = rtbse_env%restart_marker%n_runs(rtbse_env%restart_set:)
+      trimmed%runs(:, :) = rtbse_env%restart_marker%runs(:, rtbse_env%restart_set:)
       ! every rank has read the previous marker in read_restart_info before the source rank replaces it
       CALL logger%para_env%sync()
       ! the newer sets' files stay: a size misread once must not delete a whole set

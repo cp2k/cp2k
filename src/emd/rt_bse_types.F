@@ -86,6 +86,23 @@ MODULE rt_bse_types
              reference_eigenvalues
 
 ! **************************************************************************************************
+!> \brief One run's share of the work behind a linearized RT-BSE restart set: its steps, its MPI ranks
+!>        and OpenMP threads, and its wall times
+! **************************************************************************************************
+   TYPE rtbse_restart_run_type
+      ! the step the run started from, the step of the set as of its commit, ranks and threads
+      INTEGER                                                   :: first_step = 0, &
+                                                                   last_step = 0, &
+                                                                   n_ranks = 0, &
+                                                                   n_threads = 0
+      ! wall times [s]: the linearized driver up to its time loop, the time loop without the restart
+      ! writes, and the restart writes
+      REAL(KIND=dp)                                             :: setup_time = 0.0_dp, &
+                                                                   propagation_time = 0.0_dp, &
+                                                                   write_time = 0.0_dp
+   END TYPE rtbse_restart_run_type
+
+! **************************************************************************************************
 !> \brief The marker <base>.info of the linearized RT-BSE restart: the committed restart set and
 !>        the older sets kept, newest first
 ! **************************************************************************************************
@@ -98,6 +115,9 @@ MODULE rt_bse_types
                                                                    c_stamp
       ! per set and spin: the byte sizes of the RE, IM and C files, index (part, spin, set)
       INTEGER(KIND=int_8), DIMENSION(:, :, :), ALLOCATABLE      :: file_size
+      ! per set: the runs that wrote it, oldest first, runs(1:n_runs(set), set)
+      INTEGER, DIMENSION(:), ALLOCATABLE                        :: n_runs
+      TYPE(rtbse_restart_run_type), DIMENSION(:, :), ALLOCATABLE :: runs
    END TYPE rtbse_restart_marker_type
 
 ! **************************************************************************************************
@@ -247,6 +267,11 @@ MODULE rt_bse_types
       INTEGER(KIND=int_8), DIMENSION(2)                         :: restart_c_size = 0_int_8
       ! the restart sets the committed marker names
       TYPE(rtbse_restart_marker_type)                           :: restart_marker
+      ! the runs behind the set continued from, this run's row with its write time so far, and the start
+      ! of its time loop [s], from which each new set's history is built
+      TYPE(rtbse_restart_run_type), DIMENSION(:), ALLOCATABLE   :: restart_history
+      TYPE(rtbse_restart_run_type)                              :: restart_run
+      REAL(KIND=dp)                                             :: restart_loop_start = 0.0_dp
       ! the propagation wall time since the last restart write [s], and whether its warning was printed
       REAL(KIND=dp)                                             :: restart_prop_walltime = 0.0_dp
       LOGICAL                                                   :: restart_io_warned = .FALSE.
