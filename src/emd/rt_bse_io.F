@@ -557,7 +557,7 @@ CONTAINS
    END SUBROUTINE output_moments
 
 ! **************************************************************************************************
-!> \brief Sets the shift a linearized RT-BSE continuation adds to its moments, so that they keep the first
+!> \brief Sets, and prints per spin, the shift a linearized RT-BSE continuation adds to its moments, so that they keep the first
 !>        run's ground-state dipole: shift_ji = Re μ_ji(t = 0) - μ^0_ji, μ^0_ji = -g sum_mn D^i_j,mn Re ρ^0_j,mn,
 !>        j the spin, i the direction, g = spin_degeneracy, D^i_j = moments(i, j) the PRINT%MOMENTS dipole matrix
 !> \param rtbse_env Entry point - rtbse environment, with the trace read and rho still this run's ρ^0
@@ -584,6 +584,13 @@ CONTAINS
                                                     moment_rho0*rtbse_env%spin_degeneracy
          END DO
       END DO
+      ! printed so that a changed PRINT%MOMENTS reference point or geometry, which the shift absorbs, shows
+      IF (rtbse_env%unit_nr > 0) THEN
+         WRITE (rtbse_env%unit_nr, '(A,T52,A,T66,A,T80,A)') " RTBSE| Restart dipole shift [a.u.]", "x", "y", "z"
+         DO j = 1, rtbse_env%n_spin
+            WRITE (rtbse_env%unit_nr, '(A,I1,T39,3ES14.4)') " RTBSE|   spin ", j, rtbse_env%restart_moments_shift(j, :)
+         END DO
+      END IF
       CALL timestop(handle)
    END SUBROUTINE initialize_restart_moments_shift
 ! **************************************************************************************************
