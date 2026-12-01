@@ -408,8 +408,10 @@ CONTAINS
           screening == rtp_bse_screening_screened) THEN
          CALL cp_abort(__LOCATION__, &
                        "Linearized RT-BSE needs the screened interaction W(omega=0) from the GW of "// &
-                       "PROPERTIES%BANDSTRUCTURE%GW, which the static COHSEX of "// &
-                       "PROPERTIES%BANDSTRUCTURE%GW%COHSEX does not keep: remove the COHSEX section")
+                       "PROPERTIES%BANDSTRUCTURE%GW under DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING "// &
+                       "SCREENED, the default of the header BSE, and the static COHSEX of "// &
+                       "PROPERTIES%BANDSTRUCTURE%GW%COHSEX keeps it only with PROPERTIES%BANDSTRUCTURE%GW%RI_RS: "// &
+                       "set RI_RS, set another KERNEL%SCREENING, or remove the COHSEX section")
       END IF
 
       CALL timestop(handle)

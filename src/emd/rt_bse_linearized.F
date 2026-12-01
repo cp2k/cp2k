@@ -1080,7 +1080,8 @@ CONTAINS
             CALL cp_abort(__LOCATION__, &
                           "Linearized RT-BSE needs, for its screened-exchange kernel, the screened "// &
                           "interaction W(omega=0), which the GW variant selected in "// &
-                          "PROPERTIES%BANDSTRUCTURE%GW did not build")
+                          "PROPERTIES%BANDSTRUCTURE%GW did not build: run a GW that keeps it, or set "// &
+                          "DFT%REAL_TIME_PROPAGATION%RTBSE%KERNEL%SCREENING to BARE, ALPHA or NONE")
          END IF
       END IF
 
