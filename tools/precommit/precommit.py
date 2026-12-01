@@ -186,8 +186,10 @@ def main() -> None:
             f"[{progressbar:60s}] {num_done} / {len(file_list)} files processed\r"
         )
         sys.stdout.flush()
-        if num_done == len(file_list) or len(failed_files) >= 10:
-            executor.shutdown(wait=False)
+        # Fail early when only checking; modifications are better made all at once.
+        give_up = not args.allow_modifications and len(failed_files) >= 10
+        if num_done == len(file_list) or give_up:
+            executor.shutdown(wait=False, cancel_futures=True)  # skip pending files
             break
         sleep(args.progressbar_wait)
 
@@ -204,7 +206,7 @@ def main() -> None:
         counts_by_type: Counter[str] = Counter()
         counts_by_type["CP2K-data"] = 1
         for fn, f in futures.items():
-            if f.done() and not f.exception():
+            if f.done() and not f.cancelled() and not f.exception():
                 filetype = f.result()
                 counts_by_type[filetype] += 1
         div = 500
@@ -239,12 +241,14 @@ def main() -> None:
 
 # ======================================================================================
 def print_box(fn: str, message: str) -> None:
-    print("+" + "-" * 160 + "+")
-    print(f"| {fn:^158s} |")
-    print("+" + "-" * 160 + "+")
+    # No right border: long lines wrap at the terminal's width and remain intact.
+    rule = "+" + "-" * (min(160, shutil.get_terminal_size().columns) - 1)
+    print(rule)
+    print(f"| {fn}")
+    print(rule)
     for line in message.strip().split("\n"):
-        print(f"| {line:<158s} |")
-    print("+" + "-" * 160 + "+\n\n")
+        print(f"| {line}".rstrip())
+    print(rule + "\n\n")
 
 
 # ======================================================================================
