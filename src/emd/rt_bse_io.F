@@ -1679,7 +1679,7 @@ CONTAINS
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       INTEGER, INTENT(IN)                                :: n_records
 
-      CHARACTER(LEN=12)                                  :: steps_text
+      CHARACTER(LEN=14)                                  :: steps_text
       CHARACTER(LEN=16)                                  :: cores_text
       INTEGER                                            :: i_run, n_cores
       REAL(KIND=dp)                                      :: core_hours, total_core_hours
@@ -1688,7 +1688,9 @@ CONTAINS
       IF (rtbse_env%unit_nr <= 0) RETURN
       WRITE (rtbse_env%unit_nr, '(A,I0)') " RTBSE| Restart: wall time [s] of the runs behind the restart set of step ", &
          rtbse_env%sim_start
-      WRITE (rtbse_env%unit_nr, '(A7,A6,A12,A16,A9,A12,A9,A9)') " RTBSE|", "run", "steps", "ranks x threads", &
+      ! steps to 13 characters, "100000-100020"; at least two blanks between labels, except before
+      ! "ranks x threads", and 80 columns
+      WRITE (rtbse_env%unit_nr, '(A7,A4,A14,A16,A8,A13,A9,A9)') " RTBSE|", "run", "steps", "ranks x threads", &
          "setup", "propagation", "writes", "core-h"
       total_time(:) = 0.0_dp
       total_core_hours = 0.0_dp
@@ -1705,12 +1707,15 @@ CONTAINS
                       TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%last_step)))
          cores_text = TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%n_ranks)))//" x "// &
                       TRIM(ADJUSTL(cp_to_string(rtbse_env%restart_history(i_run)%n_threads)))
-         WRITE (rtbse_env%unit_nr, '(A7,I6,A12,A16,F9.1,F12.1,F9.1,F9.1)') " RTBSE|", i_run, ADJUSTR(steps_text), &
+         WRITE (rtbse_env%unit_nr, '(A7,I4,A14,A16,F8.1,F13.1,F9.1,F9.1)') " RTBSE|", i_run, ADJUSTR(steps_text), &
             ADJUSTR(cores_text), run_time, core_hours
       END DO
-      WRITE (rtbse_env%unit_nr, '(A7,A6,T42,F9.1,F12.1,F9.1,F9.1)') " RTBSE|", "total", total_time, total_core_hours
+      WRITE (rtbse_env%unit_nr, '(A7,A6,T42,F8.1,F13.1,F9.1,F9.1)') " RTBSE|", "total", total_time, total_core_hours
       ! a trace record per completed step: records beyond the set's step + 1 are steps run after it
-      IF (n_records > rtbse_env%sim_start + 1) THEN
+      IF (n_records == rtbse_env%sim_start + 2) THEN
+         WRITE (rtbse_env%unit_nr, '(A,I0,A)') " RTBSE| Step ", rtbse_env%sim_start + 1, &
+            " ran after this set and is repeated; not counted"
+      ELSE IF (n_records > rtbse_env%sim_start + 2) THEN
          WRITE (rtbse_env%unit_nr, '(A,I0,A,I0,A)') " RTBSE| Steps ", rtbse_env%sim_start + 1, "-", n_records - 1, &
             " ran after this set and are repeated; not counted"
       END IF
