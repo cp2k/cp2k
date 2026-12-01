@@ -16,7 +16,8 @@ MODULE qs_vxc_atom_utils
                                               gth_potential_type,&
                                               sgp_potential_type
    USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: fac
+   USE mathconstants,                   ONLY: fac,&
+                                              pi
    USE orbital_pointers,                ONLY: indso,&
                                               nsoset
    USE paw_basis_types,                 ONLY: get_paw_basis_info
@@ -44,7 +45,8 @@ MODULE qs_vxc_atom_utils
       REAL(dp), ALLOCATABLE, DIMENSION(:, :, :)          :: grad
    END TYPE tau_basis_cache_type
 
-   PUBLIC :: evaluate_nlcc_primitive_fields, gapw_atom_grid_support_radius, &
+   PUBLIC :: evaluate_nlcc_primitive_fields, damping_of_grid_point_close_to_atom, &
+             gapw_atom_grid_support_radius, &
              create_tau_basis_cache, release_tau_basis_cache, &
              calc_rho_angular, calc_tau_atom, calc_rho_nlcc, &
              gaVxcgb_noGC, gaVxcgb_GC, dgaVtaudgb
@@ -141,6 +143,45 @@ CONTAINS
          hessian(idir, idir) = hessian(idir, idir) + 2.0_dp*rho_x
       END DO
    END SUBROUTINE evaluate_nlcc_primitive_fields
+
+! **************************************************************************************************
+!> \brief Damping of the weight that a grid point of one atom has in the non-local sums of Skala
+!>        when the point is close to the nucleus of another atom. At a nucleus ∇ρ = 0, so the Skala
+!>        feature ln(|∇ρ|² + 10⁻⁵) has a logarithmic singularity there. A grid point of another atom
+!>        at distance d from this nucleus adds a term ∝ ln d to the energy and ∝ 1/d to forces and
+!>        stress.
+!>        damping = t³ (10 - 15 t + 6 t²) with t = d/(c r_w) for t < 1, damping = 1 for t ≥ 1.
+!>        r_w = (3 w/(4π))^(1/3) is the radius of the sphere with volume w, where w is the
+!>        quadrature weight of the grid point. The damped volume vanishes with finer atom grids.
+!>        The coefficients 10, 15, 6 are not free: this is the only quintic with damping ∝ t³ for
+!>        t → 0 (removes ln d and 1/d) and with damping = 1 and vanishing first and second
+!>        derivative at t = 1. The only free parameter is c = damping_radius_factor = 1.5, chosen
+!>        from tests on zincblende BN: energy and stress are smooth in the lattice constant for
+!>        c = 1.0, 1.5 and 2.0, and a larger c shifts the total energy more on coarse atom grids.
+!> \param distance d, distance between the grid point and the nucleus of the other atom
+!> \param quadrature_weight w, radial times angular quadrature weight of the grid point
+!> \param damping factor for the weight of the grid point in the non-local sums
+!> \param damping_derivative derivative of the damping with respect to d
+! **************************************************************************************************
+   PURE SUBROUTINE damping_of_grid_point_close_to_atom(distance, quadrature_weight, damping, &
+                                                       damping_derivative)
+      REAL(dp), INTENT(IN)                               :: distance, quadrature_weight
+      REAL(dp), INTENT(OUT)                              :: damping, damping_derivative
+
+      REAL(dp), PARAMETER                                :: damping_radius_factor = 1.5_dp
+
+      REAL(dp)                                           :: damping_radius, t
+
+      damping_radius = damping_radius_factor*(0.75_dp*quadrature_weight/pi)**(1.0_dp/3.0_dp)
+      IF (distance >= damping_radius) THEN
+         damping = 1.0_dp
+         damping_derivative = 0.0_dp
+      ELSE
+         t = distance/damping_radius
+         damping = t**3*(10.0_dp - 15.0_dp*t + 6.0_dp*t**2)
+         damping_derivative = 30.0_dp*t**2*(1.0_dp - t)**2/damping_radius
+      END IF
+   END SUBROUTINE damping_of_grid_point_close_to_atom
 
 ! **************************************************************************************************
 !> \brief Compact support radius of one hard-minus-soft atom-grid field.

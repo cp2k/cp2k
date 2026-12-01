@@ -4,7 +4,7 @@
   {matcher = "SKALA_GPW_feature_spin_moment", tol = 1e-12, ref = 0.0},
   {matcher = "SKALA_GPW_feature_weight_sum", tol = 1e-8, ref = 1004.67180773}
 ]
-"H2_NATIVE_SKALA_GAPW_AE_STRESS.inp"           = [{matcher = "E_total", tol = 5e-8, ref = -0.98903457419386}]
+"H2_NATIVE_SKALA_GAPW_AE_STRESS.inp"           = [{matcher = "E_total", tol = 5e-8, ref = -0.98939054970165}]
 "H2_NATIVE_SKALA_GPW_PBC_FORCE_DEBUG.inp"      = [{matcher = "DEBUG_force_sum", tol = 5e-3, ref = 0.0}]
 "H2_NATIVE_SKALA_GPW_SMOOTH.inp"               = [
   {matcher = "E_total", tol = 1e-8, ref = -0.965707761091413},
@@ -21,5 +21,5 @@
 "H2P_NATIVE_SKALA_GPW_UKS_PBC_FORCE_DEBUG.inp" = [{matcher = "DEBUG_force_sum", tol = 1e-3, ref = 0.0}]
 "HF_NATIVE_SKALA_GAPW_PAW_NLCC_STRESS.inp"     = [
   {matcher = "E_total", tol = 5e-4, ref = -23.72450827765146},
-  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 9.225217857549124}
+  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 9.225212160552955}
 ]
