@@ -1345,7 +1345,8 @@ CONTAINS
                        "version and the DFT%REAL_TIME_PROPAGATION%RTBSE%LINEARIZED_BSE_PROPAGATION setting that "// &
                        "wrote it, or "//TRIM(restart_start_again(base)))
       END IF
-      start_fresh = marker_stat == marker_none .AND. .NOT. file_exists(trace_name)
+      ! without a marker nothing was committed: a trace tmp then is a fresh run's first trace write, killed
+      start_fresh = marker_stat == marker_none .AND. .NOT. file_exists(TRIM(base)//".trace")
       ! the one return before the broadcast of the chosen set: every rank goes the source rank's way
       CALL logger%para_env%bcast(start_fresh, logger%para_env%source)
       IF (start_fresh) THEN
