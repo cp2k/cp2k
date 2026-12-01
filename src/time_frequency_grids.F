@@ -165,12 +165,14 @@ CONTAINS
 !> \param used_external_backend Whether the external backend supplied the grid.
 !> \param rcond If present and > 0, relative SVD cutoff of the fitted transform weights, used
 !>        instead of the regularization.
+!> \param fit_energy_max If present, upper end of the fitting interval of the weights τ -> ω; the
+!>        time and frequency points stay those of [energy_min, energy_max]
 ! **************************************************************************************************
    SUBROUTINE build_minimax_time_frequency_grid(num_points, energy_min, energy_max, regularization, &
                                                 num_points_per_magnitude, grid, build_frequency, build_time, &
                                                 build_transforms, build_sine, time_scaling, time_weight_scaling, &
                                                 max_fit_error, print_warning, unit_nr, prefer_external_backend, &
-                                                used_external_backend, rcond)
+                                                used_external_backend, rcond, fit_energy_max)
 
       INTEGER, INTENT(IN)                                :: num_points
       REAL(KIND=dp), INTENT(IN)                          :: energy_min, energy_max, regularization
@@ -184,12 +186,12 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: unit_nr
       LOGICAL, INTENT(IN)                                :: prefer_external_backend
       LOGICAL, INTENT(OUT), OPTIONAL                     :: used_external_backend
-      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: rcond
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: rcond, fit_energy_max
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_minimax_time_frequency_grid'
 
       INTEGER                                            :: external_ierr, handle, ierr
-      REAL(KIND=dp)                                      :: e_range, max_error
+      REAL(KIND=dp)                                      :: e_range, max_error, t_to_w_max
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: points_and_weights
 
       CALL timeset(routineN, handle)
@@ -219,6 +221,10 @@ CONTAINS
       CPASSERT(.NOT. build_transforms .OR. (build_frequency .AND. build_time))
       CPASSERT(.NOT. build_sine .OR. build_transforms)
       max_error = 0.0_dp
+
+      t_to_w_max = energy_max
+      IF (PRESENT(fit_energy_max)) t_to_w_max = fit_energy_max
+      CPASSERT(t_to_w_max >= energy_max)
 
       e_range = energy_max/energy_min
       ALLOCATE (points_and_weights(2*num_points))
@@ -252,7 +258,7 @@ CONTAINS
          IF (build_transforms) THEN
             ALLOCATE (grid%cosine_time_to_frequency(num_points, num_points))
             CALL fit_l_sq_weights(cosine_time_to_frequency, num_points, grid%imaginary_time, &
-                                  grid%cosine_time_to_frequency, grid%frequency, energy_min, energy_max, &
+                                  grid%cosine_time_to_frequency, grid%frequency, energy_min, t_to_w_max, &
                                   max_error, num_points_per_magnitude, regularization, rcond)
 
             ALLOCATE (grid%cosine_frequency_to_time(num_points, num_points))
@@ -263,7 +269,7 @@ CONTAINS
             IF (build_sine) THEN
                ALLOCATE (grid%sine_time_to_frequency(num_points, num_points))
                CALL fit_l_sq_weights(sine_time_to_frequency, num_points, grid%imaginary_time, &
-                                     grid%sine_time_to_frequency, grid%frequency, energy_min, energy_max, &
+                                     grid%sine_time_to_frequency, grid%frequency, energy_min, t_to_w_max, &
                                      max_error, num_points_per_magnitude, regularization, rcond)
             END IF
          END IF

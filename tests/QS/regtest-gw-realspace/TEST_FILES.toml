@@ -1,6 +1,6 @@
 "01_RIRS_G0W0_PBE_H2O.inp" = [
   {matcher = "RIRS_Grid", tol = 1e-03, ref = 608},
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.129},
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.139},
   {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.282},
   {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.412}
 ]
@@ -17,19 +17,19 @@
 ]
 
 "04_RIRS_G0W0_GPW_PBE_H2O.inp" = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.377},
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.368},
   {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 16.501},
   {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 22.878}
 ]
 
 "05_RIRS_RESTART_G0W0_PBE_H2O.inp" = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.068},
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.078},
   {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.007},
   {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.075}
 ]
 
 "06_RIRS_G0W0_PBE_H2O_CUTOFFS.inp" = [
-  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -5.869},
+  {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -5.889},
   {matcher = "E_molecule_G0W0_LUMO", tol = 1e-03, ref = 17.335},
   {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.204}
 ]

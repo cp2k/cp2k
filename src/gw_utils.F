@@ -981,12 +981,15 @@ CONTAINS
       ! solution of largest weight Z
       IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
          bs_env%nevanlinna%rcond_weights = 1.0E-10_dp
+         bs_env%nevanlinna%sigma_fit_scale = 2.0_dp
          bs_env%nevanlinna%window_min_points = 6
          bs_env%nevanlinna%window_freq_min = 10.0_dp/evolt
          bs_env%nevanlinna%window_freq_max = 100.0_dp/evolt
          bs_env%nevanlinna%window_spread = 0.05_dp/evolt
          bs_env%nevanlinna%qp_newton_max_step = 1.0_dp/evolt
          bs_env%nevanlinna%qp_maxz_radius = 1.5_dp/evolt
+         bs_env%nevanlinna%qp_wide_below = 8.0_dp/evolt
+         bs_env%nevanlinna%qp_wide_above = 5.0_dp/evolt
       END IF
 
       ! Tie rule of the RI-RS grid selection: lexicographic in the atom-relative coordinates for
@@ -3810,8 +3813,9 @@ CONTAINS
                                              prefer_external_backend=.FALSE.)
 
       ! Σ^c(iτ) -> Σ^c(iω) has its own weights: for NEVANLINNA, a truncated SVD keeps the samples
-      ! of Σ^c(iω) causal; χ and W keep the regularized weights and do not depend on the
-      ! analytic continuation
+      ! of Σ^c(iω) causal, and the fit reaches up to sigma_fit_scale*E_max, as the poles of Σ^c at
+      ! ϵ_a + Ω_s lie beyond the largest KS transition; χ and W keep the regularized weights on
+      ! [E_min, E_max] and do not depend on the analytic continuation
       IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
          CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min, E_max, bs_env%regularization_minimax, &
                                                 bs_env%num_points_per_magnitude, bs_env%time_frequency_grid_sigma, &
@@ -3819,7 +3823,8 @@ CONTAINS
                                                 build_sine=.TRUE., time_scaling=2.0_dp, time_weight_scaling=1.0_dp, &
                                                 max_fit_error=max_error_sigma, print_warning=.FALSE., unit_nr=0, &
                                                 prefer_external_backend=.FALSE., &
-                                                rcond=bs_env%nevanlinna%rcond_weights)
+                                                rcond=bs_env%nevanlinna%rcond_weights, &
+                                                fit_energy_max=bs_env%nevanlinna%sigma_fit_scale*E_max)
       ELSE
          bs_env%time_frequency_grid_sigma = bs_env%time_frequency_grid
       END IF
@@ -3869,6 +3874,10 @@ CONTAINS
          END IF
          WRITE (u, '(T2,A,F53.2)') 'Max. SCF eigval diff. (eV)', E_max*evolt
          WRITE (u, '(T2,A,F55.2)') 'E-Range for minimax grid', E_range
+         IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
+            WRITE (u, '(T2,A,F37.2)') 'Max. energy of the fit Σ(iτ) -> Σ(iω) (eV)', &
+               bs_env%nevanlinna%sigma_fit_scale*E_max*evolt
+         END IF
          WRITE (u, '(T2,A,I27)') 'Number of Padé parameters for analytic continuation:', &
             bs_env%nparam_pade
          WRITE (u, '(T2,A)') ''
@@ -4074,7 +4083,9 @@ CONTAINS
                                    num_fit_points_pade=bs_env%num_freq_points_pade, &
                                    qp_start_eigenval=.TRUE., &
                                    qp_newton_max_step=bs_env%nevanlinna%qp_newton_max_step, &
-                                   qp_maxz_radius=bs_env%nevanlinna%qp_maxz_radius, qp_multi=multi_i)
+                                   qp_maxz_radius=bs_env%nevanlinna%qp_maxz_radius, qp_multi=multi_i, &
+                                   qp_wide_below=bs_env%nevanlinna%qp_wide_below, &
+                                   qp_wide_above=bs_env%nevanlinna%qp_wide_above)
             IF (multi_i) multi_count(i_mo) = 1
             IF (ac_used /= gw_ac_nevanlinna) n_ac_pade = n_ac_pade + 1
             pick_min = MIN(pick_min, ac_pick)
@@ -4215,8 +4226,8 @@ CONTAINS
             " * not reliable: the fit windows disagree, or an unstable or multi-solution level "// &
             "lies between this level and the HOMO (occupied) or the LUMO (virtual)"
          IF (ANY(multi)) WRITE (iunit, "(A)") &
-            " m multi-solution level: a second quasiparticle solution carries more than a quarter "// &
-            "of the weight"
+            " m multi-solution level: a second quasiparticle solution within 1.5 eV carries more than "// &
+            "a quarter of the weight, or a solution of larger weight lies further away"
 
          CALL close_file(iunit)
 
@@ -4407,7 +4418,9 @@ CONTAINS
                                    0.0_dp, .TRUE., .FALSE., 1, e_fermi_ext=bs_env%e_fermi(ispin), &
                                    ac_method=gw_ac_nevanlinna, qp_start_eigenval=.TRUE., &
                                    qp_newton_max_step=bs_env%nevanlinna%qp_newton_max_step, &
-                                   qp_maxz_radius=bs_env%nevanlinna%qp_maxz_radius, qp_multi=multi_i, window_fit=fits(i_win))
+                                   qp_maxz_radius=bs_env%nevanlinna%qp_maxz_radius, qp_multi=multi_i, window_fit=fits(i_win), &
+                                   qp_wide_below=bs_env%nevanlinna%qp_wide_below, &
+                                   qp_wide_above=bs_env%nevanlinna%qp_wide_above)
             IF (multi_i) multi_count(i_mo) = multi_count(i_mo) + 1
          END DO
       END DO
