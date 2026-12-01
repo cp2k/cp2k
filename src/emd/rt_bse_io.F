@@ -1564,7 +1564,8 @@ CONTAINS
       ! check_restart_files_before_scf read the marker and chose restart_set before the SCF
       base = restart_base_name(logger, rtbse_env%restart_section)
       CALL read_restart_marker(base, rtbse_env%restart_marker, marker_stat)
-      ! only a marker changed since then fails here
+      ! a marker that no longer reads, or names no such set, fails here; a second run writing this base can
+      ! change the files further without failing it
       IF (marker_stat /= marker_read .OR. rtbse_env%restart_set < 1 .OR. &
           rtbse_env%restart_set > rtbse_env%restart_marker%n_sets) THEN
          CALL cp_abort(__LOCATION__, &
@@ -1778,8 +1779,8 @@ CONTAINS
    END SUBROUTINE check_restart_eps_consistency
 ! **************************************************************************************************
 !> \brief Late phase of the restart read: overwrites rho from the lab-frame restart matrices and
-!>        sets restart_extracted. The matrices are MO-active
-!>        (cp_fm_read_unformatted aborts on a size mismatch, guarding a changed active window).
+!>        sets restart_extracted. The matrices are MO-active; read_restart_trace refused a changed
+!>        active window before, since cp_fm_read_unformatted reads without a size check.
 !> \param rtbse_env RT-BSE environment
 ! **************************************************************************************************
    SUBROUTINE read_restart_density(rtbse_env)

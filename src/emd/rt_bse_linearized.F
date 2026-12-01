@@ -2359,7 +2359,7 @@ CONTAINS
             CALL cp_warn(__LOCATION__, &
                          "Restart basis bridge: representability loss above 1e-10 - active windows differ slightly.")
          END IF
-         ! 1e-6 floor: benign SCF reconvergence gives ~1e-9 occ/virt gauge noise (the bridge maps it
+         ! 1e-6 floor: benign SCF reconvergence gives 1e-8 to 2e-7 occ/virt gauge noise (the bridge maps it
          ! correctly either way); only a genuine occupation-structure change reaches this threshold.
          IF (dev_ov >= 1.0e-6_dp) THEN
             CALL cp_warn(__LOCATION__, &
