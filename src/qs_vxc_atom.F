@@ -799,6 +799,7 @@ CONTAINS
             IF (comp_geometry_valid) THEN
                composite_grid_coords(:, :) = skala_state%native_atom%native_comp_coords
                composite_base_grid_weights(:) = skala_state%native_atom%native_comp_base_w
+               composite_atomic_grid_weights(:) = skala_state%native_atom%native_comp_base_w
                composite_grid_weights(:) = skala_state%native_atom%native_comp_grid_w
             ELSE
                IF (ALLOCATED(skala_state%native_atom%native_comp_coords)) THEN
@@ -824,7 +825,8 @@ CONTAINS
 !$OMP         composite_partition_target_image, ir, ia, composite_row, composite_point, &
 !$OMP         partition_weight) &
 !$OMP SHARED(cell, composite_atom_coords, composite_atom_end, composite_atom_kind, &
-!$OMP        composite_atom_start, composite_base_grid_weights, composite_grid_coords, &
+!$OMP        composite_atom_start, composite_atomic_grid_weights, composite_base_grid_weights, &
+!$OMP        composite_grid_coords, &
 !$OMP        composite_grid_weights, composite_image_periodicity, composite_local_atoms, &
 !$OMP        composite_local_natom, composite_partition_layout, my_kind_set, particle_set)
                DO composite_local_atom = 1, composite_local_natom
@@ -847,6 +849,8 @@ CONTAINS
                            composite_partition_target_image, partition_weight)
                         composite_grid_coords(:, composite_row) = composite_point
                         composite_base_grid_weights(composite_row) = grid_atom%weight(ia, ir)
+                        composite_atomic_grid_weights(composite_row) = &
+                           composite_base_grid_weights(composite_row)
                         composite_grid_weights(composite_row) = &
                            composite_base_grid_weights(composite_row)*partition_weight
                      END DO
@@ -905,8 +909,6 @@ CONTAINS
          NULLIFY (vxc_h, vxc_s, vxg_h, vxg_s)
          NULLIFY (tau_h, tau_s)
          NULLIFY (vtau_h, vtau_s)
-
-         composite_atomic_grid_weights = composite_base_grid_weights
 
          ! Here starts the loop over all the atoms
 
