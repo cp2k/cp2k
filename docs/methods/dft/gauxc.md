@@ -63,19 +63,19 @@ and `ATOM_PARTITION`/`LAYOUT` plus the CP2K grid cutoffs for `SKALA_NATIVE`.
 
 ## Performance recommendations
 
-Benchmarks of the periodic-water SKALA/GauXC inputs on an A40 node show a clear split between the two
-paths:
+Benchmarks of the periodic-water SKALA/GauXC inputs on an A40 node show a clear split between the
+two paths:
 
 - **GauXC**: run it with **one MPI rank and one GPU**, and use **OpenMP threads** (not additional
   MPI ranks) to occupy the remaining CPU cores. The molecular-quadrature path does not currently
   parallelize across MPI ranks; its runtime is dominated by the GauXC backend and is essentially
   independent of the rank count. Additional ranks do not reduce the wall time and only add
   communication and memory overhead, so keep one rank per GPU.
-- **Native SKALA (`SKALA_NATIVE`)**: run it on the **CPU**. GPU acceleration is modest for energy and
-  force evaluations on small and medium systems (close to the optimized CPU path), and when several
-  MPI ranks share the GPUs the native path becomes slower than on the CPU. For large systems the GPU
-  may nevertheless help and is worth benchmarking. Prefer more OpenMP threads over MPI ranks; 2 MPI
-  ranks with 8 OpenMP threads per rank is a good default.
+- **Native SKALA (`SKALA_NATIVE`)**: run it on the **CPU**. GPU acceleration is modest for energy
+  and force evaluations on small and medium systems (close to the optimized CPU path), and when
+  several MPI ranks share the GPUs the native path becomes slower than on the CPU. For large systems
+  the GPU may nevertheless help and is worth benchmarking. Prefer more OpenMP threads over MPI
+  ranks; 2 MPI ranks with 8 OpenMP threads per rank is a good default.
 - Multi-rank GPU execution of the native response/Hessian is not reliable; such calculations should
   use few MPI ranks with many OpenMP threads, or stay on the CPU.
 

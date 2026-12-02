@@ -1558,21 +1558,15 @@ CONTAINS
       TYPE(skala_gpw_layout_cache_type), INTENT(INOUT)   :: cache
       INTEGER, DIMENSION(:), INTENT(IN)                  :: local_to_global, local_atoms, &
                                                             atom_chunk_owner
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
 
-      INTEGER                                            :: chunk_row, dest, feature_begin, feature_end, &
-                                                            feature_pos, local_feature, local_row, meta_pos, &
-                                                            nflat_local, nproc, nrecv, nsend, pe, point_pos, &
-                                                            route_index, row, row_position
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: chunk_cursor, chunk_route_counts, &
-                                                            feature_cursor, feature_recv_counts, &
-                                                            feature_recv_displs, feature_send_counts, &
-                                                            feature_send_displs, meta_recv_counts, &
-                                                            meta_recv_displs, meta_send_counts, &
-                                                            meta_send_displs, recv_meta, route_cursor, &
-                                                            route_feature_dest, route_last_row, &
-                                                            route_last_position, send_meta
+      INTEGER :: chunk_row, dest, feature_begin, feature_end, feature_pos, local_feature, &
+         local_row, meta_pos, nflat_local, nproc, nrecv, nsend, pe, point_pos, route_index, row, &
+         row_position
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: chunk_cursor, chunk_route_counts, feature_cursor, &
+         feature_recv_counts, feature_recv_displs, feature_send_counts, feature_send_displs, &
+         meta_recv_counts, meta_recv_displs, meta_send_counts, meta_send_displs, recv_meta, &
+         route_cursor, route_feature_dest, route_last_position, route_last_row, send_meta
 
       nflat_local = SIZE(cache%local_feature_offsets) - 1
       nproc = SIZE(cache%route_point_send_counts)
@@ -1763,14 +1757,13 @@ CONTAINS
    SUBROUTINE route_atom_chunk_dynamics(features, local_dynamic, group, collapse_spin_dynamics, skala_state)
       TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: local_dynamic
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(IN)                                :: collapse_spin_dynamics
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: chunk_row, dyn_base, local_row, &
-                                                            ndynamic_route_per_point, nrecv, nsend, &
-                                                            point_pos, src_base
+                                                            ndynamic_route_per_point, nrecv, &
+                                                            nsend, point_pos, src_base
       INTEGER, DIMENSION(:), POINTER                     :: recv_counts, recv_displs, send_counts, &
                                                             send_displs
       REAL(KIND=dp), DIMENSION(:), POINTER               :: recv_dynamic, send_dynamic

@@ -31,7 +31,7 @@ MODULE skala_torch_api
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'skala_torch_api'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'skala_torch_api'
 
    PUBLIC :: skala_torch_model_type, skala_torch_model_load, skala_torch_model_release
    PUBLIC :: skala_torch_model_get_exc, skala_torch_model_get_exc_device
@@ -53,7 +53,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE skala_torch_model_load(model, filename, fp64, higher_derivatives)
       TYPE(skala_torch_model_type), INTENT(INOUT)        :: model
-      CHARACTER(len=*), INTENT(IN)                       :: filename
+      CHARACTER(LEN=*), INTENT(IN)                       :: filename
       LOGICAL, INTENT(IN), OPTIONAL                      :: fp64, higher_derivatives
 
       CHARACTER(:), ALLOCATABLE                          :: features_json, protocol_string
@@ -71,7 +71,7 @@ CONTAINS
       END IF
 
       BLOCK
-         CHARACTER(len=default_string_length), ALLOCATABLE :: features(:)
+         CHARACTER(LEN=default_string_length), ALLOCATABLE :: features(:)
          CALL parse_feature_list(features_json, features)
          CALL skala_validate_feature_list(features)
          DEALLOCATE (features)
@@ -223,8 +223,8 @@ CONTAINS
 !> \param features ...
 ! **************************************************************************************************
    SUBROUTINE parse_feature_list(features_json, features)
-      CHARACTER(len=*), INTENT(IN)                       :: features_json
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=*), INTENT(IN)                       :: features_json
+      CHARACTER(LEN=default_string_length), &
          ALLOCATABLE, DIMENSION(:), INTENT(OUT)          :: features
 
       INTEGER                                            :: end_pos, feature_count, i, pos, quote1, &

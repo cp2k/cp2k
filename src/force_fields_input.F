@@ -2521,7 +2521,7 @@ CONTAINS
       END IF
 
       CALL torch_model_prefetch_metadata(nequip%pot_file_name, &
-                                         [CHARACTER(len=64) :: "num_types", "r_max", "type_names", &
+                                         [CHARACTER(LEN=64) :: "num_types", "r_max", "type_names", &
                                           "per_edge_type_cutoff", "model_dtype", "allow_tf32"])
 
       num_types_str = torch_model_read_metadata(nequip%pot_file_name, "num_types")

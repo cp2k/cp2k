@@ -53,7 +53,7 @@ CONTAINS
    SUBROUTINE find_single_functional_subsection(xc_section, section_name, functional_section, &
                                                 n_subsections)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      CHARACTER(len=*), INTENT(IN)                       :: section_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: section_name
       TYPE(section_vals_type), POINTER                   :: functional_section
       INTEGER, INTENT(OUT), OPTIONAL                     :: n_subsections
 
@@ -160,7 +160,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_gauxc_model
 
-      CHARACTER(len=default_path_length)                 :: model_name, xc_name
+      CHARACTER(LEN=default_path_length)                 :: model_name, xc_name
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
       uses_gauxc_model = .FALSE.
@@ -187,7 +187,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_skala_model
 
-      CHARACTER(len=default_path_length)                 :: model_name
+      CHARACTER(LEN=default_path_length)                 :: model_name
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
       uses_skala_model = .FALSE.
@@ -214,10 +214,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION model_is_skala(model_name) RESULT(is_skala)
-      CHARACTER(len=*), INTENT(IN)                       :: model_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: model_name
       LOGICAL                                            :: is_skala
 
-      CHARACTER(len=default_path_length)                 :: model_key
+      CHARACTER(LEN=default_path_length)                 :: model_key
 
       model_key = ADJUSTL(model_name)
       CALL uppercase(model_key)
@@ -231,10 +231,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION model_key_is_none(model_name, xc_name) RESULT(none_selected)
-      CHARACTER(len=*), INTENT(IN)                       :: model_name, xc_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: model_name, xc_name
       LOGICAL                                            :: none_selected
 
-      CHARACTER(len=default_path_length)                 :: model_key, xc_key
+      CHARACTER(LEN=default_path_length)                 :: model_key, xc_key
 
       model_key = ADJUSTL(model_name)
       xc_key = ADJUSTL(xc_name)
@@ -254,7 +254,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: functional
       LOGICAL                                            :: gauxc_model_none_selected
 
-      CHARACTER(len=default_path_length)                 :: model_name, xc_fun_name
+      CHARACTER(LEN=default_path_length)                 :: model_name, xc_fun_name
 
       CALL section_vals_val_get(functional, "MODEL", c_val=model_name)
       CALL section_vals_val_get(functional, "FUNCTIONAL", c_val=xc_fun_name)
@@ -279,11 +279,11 @@ CONTAINS
                                              skala_state)
       INTEGER, INTENT(IN)                                :: gpu_mode
       LOGICAL, INTENT(IN)                                :: backend_has_gpu
-      CHARACTER(len=*), INTENT(IN)                       :: backend_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: backend_name
       TYPE(skala_execution_target_type), INTENT(OUT)     :: exec_target
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
-      CHARACTER(len=256)                                 :: msg
+      CHARACTER(LEN=256)                                 :: msg
 
       exec_target%use_cuda = .FALSE.
       exec_target%device = -1
@@ -328,10 +328,10 @@ CONTAINS
 !> \param exec_target execution target to update
 ! **************************************************************************************************
    SUBROUTINE select_cuda_target(backend_name, exec_target)
-      CHARACTER(len=*), INTENT(IN)                       :: backend_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: backend_name
       TYPE(skala_execution_target_type), INTENT(INOUT)   :: exec_target
 
-      CHARACTER(len=256)                                 :: msg
+      CHARACTER(LEN=256)                                 :: msg
       INTEGER                                            :: device_count
 
       IF (.NOT. torch_cuda_is_available()) THEN
@@ -368,11 +368,11 @@ CONTAINS
 !> \param model_path ...
 ! **************************************************************************************************
    SUBROUTINE resolve_skala_model_path(model_name, use_cuda, model_path)
-      CHARACTER(len=*), INTENT(IN)                       :: model_name
+      CHARACTER(LEN=*), INTENT(IN)                       :: model_name
       LOGICAL, INTENT(IN)                                :: use_cuda
-      CHARACTER(len=*), INTENT(OUT)                      :: model_path
+      CHARACTER(LEN=*), INTENT(OUT)                      :: model_path
 
-      CHARACTER(len=default_path_length)                 :: model_key
+      CHARACTER(LEN=default_path_length)                 :: model_key
       INTEGER                                            :: env_status
 
       model_key = ADJUSTL(model_name)

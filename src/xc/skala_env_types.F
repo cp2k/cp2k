@@ -323,8 +323,8 @@ MODULE skala_env_types
       TYPE(skala_gpw_scratch_type)               :: scratch
       TYPE(skala_gpw_feature_type)               :: features
       TYPE(skala_torch_model_type)               :: model
-      CHARACTER(len=default_path_length)         :: model_path = ""
-      CHARACTER(len=default_path_length)         :: model_stamp = ""
+      CHARACTER(LEN=default_path_length)         :: model_path = ""
+      CHARACTER(LEN=default_path_length)         :: model_stamp = ""
       LOGICAL                                    :: model_loaded = .FALSE.
       LOGICAL                                    :: model_fp64 = .FALSE.
       LOGICAL                                    :: model_higher_derivatives = .FALSE.

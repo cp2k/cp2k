@@ -84,8 +84,9 @@ MODULE qs_vxc_atom
                                               qs_rho_type
    USE qs_vxc_atom_utils,               ONLY: &
         calc_rho_angular, calc_rho_nlcc, calc_tau_atom, calc_weight_function, &
-        create_tau_basis_cache, dgaVtaudgb, evaluate_nlcc_primitive_fields, gaVxcgb_GC, &
-        gaVxcgb_noGC, gapw_atom_grid_support_radius, release_tau_basis_cache, tau_basis_cache_type
+        create_tau_basis_cache, damping_of_grid_point_close_to_atom, dgaVtaudgb, &
+        evaluate_nlcc_primitive_fields, gaVxcgb_GC, gaVxcgb_noGC, gapw_atom_grid_support_radius, &
+        release_tau_basis_cache, tau_basis_cache_type
    USE skala_gpw_features,              ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
                                               skala_periodic_partition_type
@@ -132,7 +133,7 @@ MODULE qs_vxc_atom
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc_atom'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_vxc_atom'
 
    !> Cached pseudopotential pointers for one atom, used to evaluate NLCC fields
    !> without a per-grid-point get_qs_kind lookup.
@@ -357,19 +358,20 @@ CONTAINS
          composite_cross_cutoff_max, composite_cross_density_max, composite_cross_grad_max, &
          composite_cross_kin_max, composite_density_max, composite_density_min, &
          composite_grad_max, composite_kin_max, composite_kin_min, composite_tau_integral, &
-         cross_cutoff, density_cut, exc_h, exc_s, feature_vxc_analytic, feature_vxc_fd, &
-         feature_vxc_minus, feature_vxc_plus, feature_vxc_step, gradient_cut, &
-         local_partition_weight, my_adiabatic_rescale_factor, nlcc_density, nlcc_spin_factor, &
-         one_center_density_field_contraction
-      REAL(dp) :: one_center_density_matrix_contraction, one_center_field_contraction, &
-         one_center_gradient_field_contraction, one_center_gradient_matrix_contraction, &
-         one_center_matrix_contraction, one_center_rho_grad_field_contraction, &
-         one_center_rho_grad_matrix_contraction, one_center_tau_field_contraction, &
-         one_center_tau_matrix_contraction, one_center_tensor_contraction, partition_weight, &
-         smooth_grid_contraction, smooth_input_contraction, target_partition_adjoint, tau_cut, zeff
+         cross_cutoff, cross_distance, damping, damping_derivative, density_cut, exc_h, exc_s, &
+         feature_vxc_analytic, feature_vxc_fd, feature_vxc_minus, feature_vxc_plus, &
+         feature_vxc_step, gradient_cut, local_partition_weight, my_adiabatic_rescale_factor, &
+         nlcc_density, nlcc_spin_factor
+      REAL(dp) :: one_center_density_field_contraction, one_center_density_matrix_contraction, &
+         one_center_field_contraction, one_center_gradient_field_contraction, &
+         one_center_gradient_matrix_contraction, one_center_matrix_contraction, &
+         one_center_rho_grad_field_contraction, one_center_rho_grad_matrix_contraction, &
+         one_center_tau_field_contraction, one_center_tau_matrix_contraction, &
+         one_center_tensor_contraction, partition_weight, smooth_grid_contraction, &
+         smooth_input_contraction, target_partition_adjoint, tau_cut, zeff
       REAL(dp), ALLOCATABLE, DIMENSION(:) :: adjoint_reduce_buf, &
-         composite_atomic_grid_weight_grad, composite_base_grid_weights, &
-         composite_grid_weight_grad, composite_grid_weights, fw
+         composite_atomic_grid_weight_grad, composite_atomic_grid_weights, &
+         composite_base_grid_weights, composite_grid_weight_grad, composite_grid_weights, fw
       REAL(dp), ALLOCATABLE, DIMENSION(:, :) :: adjoint_compact, adjoint_local_flat, &
          composite_atom_coord_grad, composite_atom_coords, composite_cross_density, &
          composite_cross_force, composite_cross_force_local, composite_cross_kin, &
@@ -397,8 +399,8 @@ CONTAINS
          composite_smooth_kin_value, cross_density, cross_density_adjoint, cross_kin, &
          cross_kin_adjoint
       REAL(dp), DIMENSION(3) :: composite_point, cross_displacement, cross_spatial_derivative, &
-         fractional, image_translation, nlcc_gradient, nlcc_spatial_derivative, &
-         skala_atom_force_h, skala_atom_force_s, spatial_derivative
+         damping_spatial_derivative, fractional, image_translation, nlcc_gradient, &
+         nlcc_spatial_derivative, skala_atom_force_h, skala_atom_force_s, spatial_derivative
       REAL(dp), DIMENSION(3, 10)                         :: composite_grad_batch
       REAL(dp), DIMENSION(3, 2) :: composite_smooth_gradient_adjoint_value, &
          composite_smooth_gradient_value, cross_density_spatial, cross_grad, cross_grad_adjoint, &
@@ -720,7 +722,8 @@ CONTAINS
                       composite_grid_atom(composite_nflat), &
                       composite_grid_coords(3, composite_nflat), &
                       composite_grid_weights(composite_nflat), &
-                      composite_base_grid_weights(composite_nflat))
+                      composite_base_grid_weights(composite_nflat), &
+                      composite_atomic_grid_weights(composite_nflat))
             IF (atom_composite_diagnostic) THEN
                ALLOCATE (composite_smooth_density_cache(composite_nflat, 2), &
                          composite_smooth_gradient_cache(composite_nflat, 3, 2), &
@@ -741,6 +744,7 @@ CONTAINS
             composite_grid_coords = 0.0_dp
             composite_grid_weights = 0.0_dp
             composite_base_grid_weights = 0.0_dp
+            composite_atomic_grid_weights = 0.0_dp
 
             CALL qs_rho_get(rho_struct, rho_r=smooth_rho_r, rho_g=smooth_rho_g, &
                             tau_r=smooth_tau_r, rho_g_valid=rho_g_valid, &
@@ -901,6 +905,8 @@ CONTAINS
          NULLIFY (vxc_h, vxc_s, vxg_h, vxg_s)
          NULLIFY (tau_h, tau_s)
          NULLIFY (vtau_h, vtau_s)
+
+         composite_atomic_grid_weights = composite_base_grid_weights
 
          ! Here starts the loop over all the atoms
 
@@ -1401,9 +1407,11 @@ CONTAINS
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
 !$OMP PRIVATE(image_lower, image_upper, composite_row, cross_density, cross_density_spatial, &
 !$OMP         cross_displacement, cross_grad, cross_grad_spatial, cross_kin, &
-!$OMP         cross_kin_spatial, fractional, idir, image_i1, image_i2, image_i3, jdir, &
+!$OMP         cross_kin_spatial, cross_distance, damping, damping_derivative, fractional, idir, &
+!$OMP         image_i1, image_i2, image_i3, jdir, &
 !$OMP         image_shift, image_translation, target_atom) &
-!$OMP SHARED(cell, composite_cross_density, composite_cross_grad, composite_cross_kin, &
+!$OMP SHARED(cell, composite_atomic_grid_weights, composite_base_grid_weights, &
+!$OMP        composite_cross_density, composite_cross_grad, composite_cross_kin, &
 !$OMP        composite_grid_atom, composite_grid_coords, composite_nflat, cross_cutoff, &
 !$OMP        drho_h, drho_s, grid_atom, harmonics, image_shell, lsd, nspins, &
 !$OMP        particle_set, rho_h, rho_s, source_atom, tau_h, tau_s, &
@@ -1431,7 +1439,13 @@ CONTAINS
                                  cross_displacement = composite_grid_coords(:, composite_row) - &
                                                       particle_set(source_atom)%r - &
                                                       image_translation
-                                 IF (SQRT(SUM(cross_displacement**2)) > cross_cutoff) CYCLE
+                                 cross_distance = SQRT(SUM(cross_displacement**2))
+                                 CALL damping_of_grid_point_close_to_atom( &
+                                    cross_distance, composite_base_grid_weights(composite_row), &
+                                    damping, damping_derivative)
+                                 composite_atomic_grid_weights(composite_row) = &
+                                    composite_atomic_grid_weights(composite_row)*damping
+                                 IF (cross_distance > cross_cutoff) CYCLE
                                  CALL interpolate_gapw_atom_grid_fields( &
                                     grid_atom, harmonics, cross_displacement, cross_cutoff, nspins, &
                                     rho_h, rho_s, drho_h, drho_s, tau_h, tau_s, &
@@ -1512,7 +1526,7 @@ CONTAINS
             IF (atom_composite_reference .AND. my_calculate_forces) THEN
                CALL skala_gapw_atom_composite_energy( &
                   my_xc_section, para_env, composite_density, composite_grad, composite_kin, &
-                  composite_grid_coords, composite_grid_weights, composite_base_grid_weights, &
+                  composite_grid_coords, composite_grid_weights, composite_atomic_grid_weights, &
                   composite_local_grid_sizes, composite_local_atom_coords, atom_composite_exc, &
                   composite_density_grad, composite_grad_grad, composite_kin_grad, &
                   composite_grid_coord_grad, composite_grid_weight_grad, &
@@ -1822,10 +1836,12 @@ CONTAINS
 !$OMP PRIVATE(image_lower, image_upper, composite_cross_force_local, composite_cross_image_virial_local, &
 !$OMP         composite_row, cross_density, cross_density_adjoint, cross_density_spatial, &
 !$OMP         cross_displacement, cross_grad, cross_grad_adjoint, cross_grad_spatial, &
-!$OMP         cross_kin, cross_kin_adjoint, cross_kin_spatial, cross_spatial_derivative, &
+!$OMP         cross_distance, cross_kin, cross_kin_adjoint, cross_kin_spatial, cross_spatial_derivative, &
+!$OMP         damping, damping_derivative, damping_spatial_derivative, &
 !$OMP         fractional, idir, image_i1, image_i2, image_i3, image_shift, image_translation, &
 !$OMP         ispin, jdir, target_atom) &
-!$OMP SHARED(cell, composite_cross_force, composite_cross_image_virial, &
+!$OMP SHARED(cell, composite_atomic_grid_weight_grad, composite_atomic_grid_weights, composite_base_grid_weights, &
+!$OMP        composite_cross_force, composite_cross_image_virial, &
 !$OMP        composite_density_grad, composite_grad_grad, composite_grid_atom, &
 !$OMP        composite_grid_coords, composite_kin_grad, composite_nflat, cross_cutoff, &
 !$OMP        drho_h, drho_s, grid_atom, harmonics, image_shell, lsd, nspins, &
@@ -1894,7 +1910,28 @@ CONTAINS
                                     cross_displacement = &
                                        composite_grid_coords(:, composite_row) - &
                                        particle_set(source_atom)%r - image_translation
-                                    IF (SQRT(SUM(cross_displacement**2)) > cross_cutoff) CYCLE
+                                    cross_distance = SQRT(SUM(cross_displacement**2))
+                                    CALL damping_of_grid_point_close_to_atom( &
+                                       cross_distance, composite_base_grid_weights(composite_row), &
+                                       damping, damping_derivative)
+                                    IF (damping_derivative > 0.0_dp) THEN
+                                       damping_spatial_derivative = &
+                                          composite_atomic_grid_weight_grad(composite_row)* &
+                                          composite_atomic_grid_weights(composite_row)/damping* &
+                                          damping_derivative*cross_displacement/cross_distance
+                                       composite_cross_force_local(:, target_atom) = &
+                                          composite_cross_force_local(:, target_atom) + &
+                                          damping_spatial_derivative
+                                       composite_cross_force_local(:, source_atom) = &
+                                          composite_cross_force_local(:, source_atom) - &
+                                          damping_spatial_derivative
+                                       DO idir = 1, 3
+                                          composite_cross_image_virial_local(idir, :) = &
+                                             composite_cross_image_virial_local(idir, :) + &
+                                             damping_spatial_derivative(idir)*image_translation
+                                       END DO
+                                    END IF
+                                    IF (cross_distance > cross_cutoff) CYCLE
                                     CALL interpolate_gapw_atom_grid_fields( &
                                        grid_atom, harmonics, cross_displacement, cross_cutoff, &
                                        nspins, rho_h, rho_s, drho_h, drho_s, tau_h, tau_s, &
@@ -2075,7 +2112,7 @@ CONTAINS
             ELSE
                CALL skala_gapw_atom_composite_energy( &
                   my_xc_section, para_env, composite_density, composite_grad, composite_kin, &
-                  composite_grid_coords, composite_grid_weights, composite_base_grid_weights, &
+                  composite_grid_coords, composite_grid_weights, composite_atomic_grid_weights, &
                   composite_local_grid_sizes, composite_local_atom_coords, atom_composite_exc, &
                   composite_density_grad, composite_grad_grad, composite_kin_grad, &
                   static_geometry_valid=comp_geometry_valid, skala_state=skala_state)
@@ -2655,7 +2692,7 @@ CONTAINS
                   END SELECT
                   CALL skala_gapw_atom_composite_energy( &
                      my_xc_section, para_env, composite_density, composite_grad, composite_kin, &
-                     composite_grid_coords, composite_grid_weights, composite_base_grid_weights, &
+                     composite_grid_coords, composite_grid_weights, composite_atomic_grid_weights, &
                      composite_local_grid_sizes, composite_local_atom_coords, feature_vxc_plus, &
                      static_geometry_valid=comp_geometry_valid, skala_state=skala_state)
                   SELECT CASE (icomponent)
@@ -2678,7 +2715,7 @@ CONTAINS
                   END SELECT
                   CALL skala_gapw_atom_composite_energy( &
                      my_xc_section, para_env, composite_density, composite_grad, composite_kin, &
-                     composite_grid_coords, composite_grid_weights, composite_base_grid_weights, &
+                     composite_grid_coords, composite_grid_weights, composite_atomic_grid_weights, &
                      composite_local_grid_sizes, composite_local_atom_coords, feature_vxc_minus, &
                      static_geometry_valid=comp_geometry_valid, skala_state=skala_state)
                   SELECT CASE (icomponent)
@@ -2791,7 +2828,7 @@ CONTAINS
                         composite_density, composite_grad, composite_kin, &
                         composite_density_grad, composite_grad_grad, composite_kin_grad, &
                         composite_grid_coords, composite_grid_weights, &
-                        composite_base_grid_weights)
+                        composite_base_grid_weights, composite_atomic_grid_weights)
             IF (ALLOCATED(composite_nlcc_potentials)) THEN
                DEALLOCATE (composite_nlcc_potentials)
             END IF
@@ -2854,7 +2891,8 @@ CONTAINS
       INTEGER, DIMENSION(2)                              :: atom_bounds
       INTEGER, DIMENSION(:), POINTER                     :: atom_list
       LOGICAL                                            :: lsd, paw_atom
-      REAL(KIND=dp)                                      :: delta_density, point_factor, spin_factor
+      REAL(KIND=dp)                                      :: delta_density, point_factor, &
+                                                            spin_factor
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: atomic_weights, group_weights
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: explicit_derivative, &
                                                             group_point_derivative
@@ -3041,9 +3079,9 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
       FUNCTION cdft_spin_factor(constraint_type, channel, lsd) RESULT(factor)
-      INTEGER, INTENT(IN)                                :: constraint_type, channel
-      LOGICAL, INTENT(IN)                                :: lsd
-      REAL(KIND=dp)                                      :: factor
+         INTEGER, INTENT(IN)                                :: constraint_type, channel
+         LOGICAL, INTENT(IN)                                :: lsd
+         REAL(KIND=dp)                                      :: factor
 
          SELECT CASE (constraint_type)
          CASE (cdft_charge_constraint)
@@ -3224,15 +3262,15 @@ CONTAINS
    SUBROUTINE native_grid_build_needed(grid, cell, group, wrap, nrows, points, atom_coords, skala_state)
       TYPE(pw_grid_type), INTENT(IN), POINTER            :: grid
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
       LOGICAL, INTENT(IN)                                :: wrap
       INTEGER, INTENT(IN)                                :: nrows
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: points, atom_coords
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: b, capacity, i, ip, j, k, lindex, &
-                                                            npe, npts(3), nneed, nbwords, owner, pos, row
+                                                            nbwords, nneed, npe, npts(3), owner, &
+                                                            pos, row
       INTEGER(int_8)                                     :: bit, lin, lin0, mask, nbucket8, ngrid8, &
                                                             nx8, ny8, rel8(3), word
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: cand, grown, present
@@ -3546,9 +3584,8 @@ CONTAINS
 !> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE native_grid_exchange_fetch(group, skala_state)
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
-
       CLASS(mp_comm_type), INTENT(IN)                    :: group
+      TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
       INTEGER                                            :: f, idx, k, nfg, npe, pos
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rcnt, rdisp, scnt, sdisp
@@ -3594,13 +3631,12 @@ CONTAINS
 !> \param skala_state ...
 ! **************************************************************************************************
    SUBROUTINE native_grid_exchange_scatter(group, adj, local_adj, skala_state)
+      CLASS(mp_comm_type), INTENT(IN)                    :: group
+      REAL(dp), CONTIGUOUS, DIMENSION(:, :), INTENT(IN)  :: adj
+      REAL(dp), DIMENSION(:, :), INTENT(OUT)             :: local_adj
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
 
-      CLASS(mp_comm_type), INTENT(IN)                    :: group
-      REAL(dp), DIMENSION(:, :), INTENT(IN), CONTIGUOUS  :: adj
-      REAL(dp), DIMENSION(:, :), INTENT(OUT)             :: local_adj
-
-      INTEGER                                            :: f, idx, k, li, nfg, npe, nneed, pos
+      INTEGER                                            :: f, idx, k, li, nfg, nneed, npe, pos
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: rcnt, rdisp, scnt, sdisp
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: recv, send_flat
 
@@ -4111,9 +4147,9 @@ CONTAINS
                                                             monomial, radius, solid_derivative, t, &
                                                             x1, x2
       REAL(dp), DIMENSION(3)                             :: direction
-      REAL(dp), DIMENSION(harmonics%max_s_harm)          :: angular_values
       REAL(dp), DIMENSION(4)                             :: curvature_left, curvature_right, &
                                                             slope_left, slope_right
+      REAL(dp), DIMENSION(harmonics%max_s_harm)          :: angular_values
       REAL(dp), DIMENSION(3, harmonics%max_s_harm)       :: angular_value_derivatives
 
       CPASSERT(ASSOCIATED(grid_atom))
@@ -4304,8 +4340,8 @@ CONTAINS
       LOGICAL                                            :: active, need_spatial
       REAL(dp)                                           :: derivative_weight, weight
       REAL(dp), DIMENSION(3)                             :: direction
-      REAL(dp), DIMENSION(grid_atom%ng_sphere)           :: angular_weights
       REAL(dp), DIMENSION(4)                             :: radial_derivative_weights, radial_weights
+      REAL(dp), DIMENSION(grid_atom%ng_sphere)           :: angular_weights
       REAL(dp), DIMENSION(3, grid_atom%ng_sphere)        :: angular_derivative_weights
 
       density = 0.0_dp

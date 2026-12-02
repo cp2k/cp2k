@@ -644,7 +644,7 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION get_gauxc_functional(xc_section) RESULT(gauxc_functional_section)
-      TYPE(section_vals_type), INTENT(in), POINTER       :: xc_section
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       TYPE(section_vals_type), POINTER                   :: gauxc_functional_section
 
       INTEGER                                            :: n_subsections
@@ -877,7 +877,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: density_scalar
       INTEGER, INTENT(IN)                                :: nspins
-      CHARACTER(len=*), INTENT(IN) :: model_name, xc_fun_name, grid_type, radial_quadrature, &
+      CHARACTER(LEN=*), INTENT(IN) :: model_name, xc_fun_name, grid_type, radial_quadrature, &
          pruning_scheme, lb_exec_space, int_exec_space, lwd_kernel
       INTEGER, INTENT(IN)                                :: batch_size
       REAL(KIND=dp), INTENT(IN)                          :: device_runtime_fill_fraction
@@ -1000,7 +1000,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: density_scalar
       INTEGER, INTENT(IN)                                :: nspins
-      CHARACTER(len=*), INTENT(IN) :: model_name, xc_fun_name, grid_type, radial_quadrature, &
+      CHARACTER(LEN=*), INTENT(IN) :: model_name, xc_fun_name, grid_type, radial_quadrature, &
          pruning_scheme, lb_exec_space, int_exec_space, lwd_kernel
       INTEGER, INTENT(IN)                                :: batch_size
       REAL(KIND=dp), INTENT(IN)                          :: device_runtime_fill_fraction, dx
@@ -1010,7 +1010,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL                                        :: density_zeta
 
-      CHARACTER(len=default_string_length)               :: int_key, lb_key
+      CHARACTER(LEN=default_string_length)               :: int_key, lb_key
       INTEGER                                            :: iatom, idir, work_index
       LOGICAL                                            :: distribute_fd, has_work, int_device, &
                                                             lb_device, mixed_spaces, &
@@ -1166,7 +1166,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: density_scalar
       INTEGER, INTENT(IN)                                :: nspins
-      CHARACTER(len=*), INTENT(IN) :: model_name, xc_fun_name, grid_type, radial_quadrature, &
+      CHARACTER(LEN=*), INTENT(IN) :: model_name, xc_fun_name, grid_type, radial_quadrature, &
          pruning_scheme, lb_exec_space, int_exec_space, lwd_kernel
       INTEGER, INTENT(IN)                                :: batch_size
       REAL(KIND=dp), INTENT(IN)                          :: device_runtime_fill_fraction, dx
@@ -1255,7 +1255,7 @@ CONTAINS
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(mp_para_env_type), POINTER                    :: para_env
 
-      CHARACTER(len=1), DIMENSION(3), PARAMETER          :: label = ["x", "y", "z"]
+      CHARACTER(LEN=1), DIMENSION(3), PARAMETER          :: label = ["x", "y", "z"]
 
       INTEGER                                            :: i, iatom, iw, j
       REAL(KIND=dp), DIMENSION(3)                        :: center, displacement, grad, grad_sum
@@ -1313,13 +1313,13 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE skala_info(functional, lsd, reference, shortform, needs, max_deriv)
       TYPE(section_vals_type), POINTER                   :: functional
-      LOGICAL, INTENT(in)                                :: lsd
+      LOGICAL, INTENT(IN)                                :: lsd
       CHARACTER(LEN=*), INTENT(OUT), OPTIONAL            :: reference, shortform
-      TYPE(xc_rho_cflags_type), INTENT(inout), OPTIONAL  :: needs
-      INTEGER, INTENT(out), OPTIONAL                     :: max_deriv
+      TYPE(xc_rho_cflags_type), INTENT(INOUT), OPTIONAL  :: needs
+      INTEGER, INTENT(OUT), OPTIONAL                     :: max_deriv
 
-      CHARACTER(len=default_path_length)                 :: model_name
-      CHARACTER(len=default_string_length)               :: xc_fun_name
+      CHARACTER(LEN=default_path_length)                 :: model_name
+      CHARACTER(LEN=default_string_length)               :: xc_fun_name
       LOGICAL                                            :: model_is_none
 
       IF (functional%section%name == "SKALA_NATIVE") THEN
@@ -1386,8 +1386,8 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE apply_gauxc(qs_env, xc_section, calculate_forces, &
                           rho_ao_external, exc_external, matrix_vxc_external)
-      TYPE(qs_environment_type), INTENT(in), POINTER     :: qs_env
-      TYPE(section_vals_type), INTENT(in), POINTER       :: xc_section
+      TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL, INTENT(IN)                                :: calculate_forces
       TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN), &
          OPTIONAL, POINTER                               :: rho_ao_external
@@ -1395,12 +1395,12 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL, POINTER                               :: matrix_vxc_external
 
-      CHARACTER(len=*), PARAMETER :: nonlocal_vdw_abort_message = &
+      CHARACTER(LEN=*), PARAMETER :: nonlocal_vdw_abort_message = &
          "GauXC does not support non-local VDW_POTENTIAL corrections. "// &
          "Use an additive PAIR_POTENTIAL dispersion correction or disable GauXC."
 
-      CHARACTER(len=default_path_length)                 :: model_name, output_path, resolved_model
-      CHARACTER(len=default_string_length) :: gradient_runtime, gradient_runtime_key, grid_key, &
+      CHARACTER(LEN=default_path_length)                 :: model_name, output_path, resolved_model
+      CHARACTER(LEN=default_string_length) :: gradient_runtime, gradient_runtime_key, grid_key, &
          int_exec_space_key, lb_exec_space_key, lwd_kernel_key, pruning_key, skala_runtime, &
          skala_runtime_key
       INTEGER                                            :: assembly_handle, density_handle, &

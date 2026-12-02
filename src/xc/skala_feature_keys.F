@@ -20,13 +20,13 @@ MODULE skala_feature_keys
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'skala_feature_keys'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'skala_feature_keys'
 
    INTEGER, PARAMETER :: skala_n_features = 9
    INTEGER, PARAMETER :: skala_n_dynamic_per_point = 10
    INTEGER, PARAMETER :: skala_n_collapsed_dynamic_per_point = 5
 
-   CHARACTER(len=*), PARAMETER :: &
+   CHARACTER(LEN=*), PARAMETER :: &
       skala_key_grid_coords = "grid_coords", &
       skala_key_grid_weights = "grid_weights", &
       skala_key_atomic_grid_weights = "atomic_grid_weights", &
@@ -37,8 +37,8 @@ MODULE skala_feature_keys
       skala_key_kin = "kin", &
       skala_key_coarse_0_atomic_coords = "coarse_0_atomic_coords"
 
-   CHARACTER(len=default_string_length), PARAMETER :: skala_feature_names(skala_n_features) = [ &
-                                                      CHARACTER(len=default_string_length) :: &
+   CHARACTER(LEN=default_string_length), PARAMETER :: skala_feature_names(skala_n_features) = [ &
+                                                      CHARACTER(LEN=default_string_length) :: &
                                                       skala_key_density, skala_key_kin, skala_key_grad, skala_key_grid_coords, &
                                                skala_key_grid_weights, skala_key_atomic_grid_weights, skala_key_atomic_grid_sizes, &
                                                       skala_key_coarse_0_atomic_coords, skala_key_atomic_grid_size_bound_shape]
@@ -56,7 +56,7 @@ CONTAINS
 !> \param features parsed "features" metadata of the TorchScript model
 ! **************************************************************************************************
    SUBROUTINE skala_validate_feature_list(features)
-      CHARACTER(len=*), DIMENSION(:), INTENT(IN)         :: features
+      CHARACTER(LEN=*), DIMENSION(:), INTENT(IN)         :: features
 
       INTEGER                                            :: i
 

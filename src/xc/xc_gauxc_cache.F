@@ -349,10 +349,10 @@ CONTAINS
 !> \param cache ...
 ! **************************************************************************************************
    SUBROUTINE gauxc_cache_release(cache)
-      TYPE(cp_gauxc_cache_type), INTENT(INOUT)              :: cache
+      TYPE(cp_gauxc_cache_type), INTENT(INOUT)           :: cache
 
 #ifdef __GAUXC
-      TYPE(cp_gauxc_status_type)                            :: status
+      TYPE(cp_gauxc_status_type)                         :: status
 
       IF (cache%is_init) THEN
          IF (cache%has_gradient_grid()) THEN

@@ -215,7 +215,7 @@ MODULE xc_gauxc_interface
       REAL(c_double), DIMENSION(:, :), ALLOCATABLE :: scratch_rks, scratch_zeta_zero
    END TYPE cp_gauxc_xc_gradient_type
 
-   CHARACTER(len=*), PARAMETER :: no_gauxc_message = "Compile CP2K with GauXC to use this functionality!"
+   CHARACTER(LEN=*), PARAMETER :: no_gauxc_message = "Compile CP2K with GauXC to use this functionality!"
 
    PUBLIC :: &
       cp_gauxc_basisset_type, &
@@ -252,10 +252,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION gauxc_model_active(model) RESULT(active)
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: model
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: model
       LOGICAL                                            :: active
 #ifdef __GAUXC
-      CHARACTER(len=:), ALLOCATABLE                      :: key
+      CHARACTER(LEN=:), ALLOCATABLE                      :: key
 #endif
 
       active = .FALSE.
@@ -278,7 +278,7 @@ CONTAINS
       TYPE(cp_gauxc_status_type), INTENT(IN)             :: status
 
 #ifdef __GAUXC
-      CHARACTER(len=32)                                  :: stderr_env
+      CHARACTER(LEN=32)                                  :: stderr_env
       INTEGER                                            :: env_status, ierr, iw
       LOGICAL                                            :: print_to_stderr
 
@@ -313,7 +313,7 @@ CONTAINS
       TYPE(cp_gauxc_status_type), INTENT(IN)             :: status
 
 #ifdef __GAUXC
-      CHARACTER(kind=c_char, len=:), ALLOCATABLE         :: message
+      CHARACTER(KIND=c_char, LEN=:), ALLOCATABLE         :: message
 
       WRITE (UNIT=unit, FMT='(a,1x,i0)') "GauXC returned with status code", status%status%code
       message = gauxc_status_message(status%status)
@@ -438,7 +438,7 @@ CONTAINS
       INTEGER                                            :: iatom, ikind, iprim, iset, ishell, lval, &
                                                             ncgf_shell, nkind, npgf, nset, &
                                                             nsgf_shell, nshell_total, shell_index, natoms
-      CHARACTER(len=256)                                 :: error_msg
+      CHARACTER(LEN=256)                                 :: error_msg
       REAL(c_double), DIMENSION(3)                       :: shell_origin
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
       TYPE(gauxc_shell_type), ALLOCATABLE, DIMENSION(:)  :: shells
@@ -544,7 +544,7 @@ CONTAINS
                                           device_runtime_fill_fraction, status)
       TYPE(cp_gauxc_runtime_type), INTENT(OUT)           :: runtime
       INTEGER, INTENT(IN)                                :: mpi_comm
-      CHARACTER(len=*), INTENT(IN)                       :: lb_exec_space, int_exec_space
+      CHARACTER(LEN=*), INTENT(IN)                       :: lb_exec_space, int_exec_space
       REAL(c_double), INTENT(IN)                         :: device_runtime_fill_fraction
       TYPE(cp_gauxc_status_type), INTENT(OUT)            :: status
 
@@ -647,15 +647,15 @@ CONTAINS
       runtime) RESULT(res)
 
       TYPE(cp_gauxc_molecule_type), INTENT(IN)           :: molecule
-      TYPE(cp_gauxc_basisset_type), INTENT(in)           :: basis
-      CHARACTER(len=*)               :: grid_type, lb_exec_space, &
+      TYPE(cp_gauxc_basisset_type), INTENT(IN)           :: basis
+      CHARACTER(LEN=*)               :: grid_type, lb_exec_space, &
                                         pruning_scheme, radial_quadrature
       INTEGER                                            :: batch_size
       REAL(c_double), INTENT(IN)                         :: device_runtime_fill_fraction
       TYPE(cp_gauxc_status_type), INTENT(OUT)            :: status
       INTEGER, INTENT(IN), OPTIONAL                      :: mpi_comm
       LOGICAL, INTENT(IN), OPTIONAL                      :: force_new_runtime
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: int_exec_space
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: int_exec_space
       TYPE(cp_gauxc_runtime_type), INTENT(IN), OPTIONAL  :: runtime
       TYPE(cp_gauxc_grid_type)                           :: res
 
@@ -848,7 +848,7 @@ CONTAINS
       nspins, &
       status) RESULT(res)
 
-      CHARACTER(len=*), INTENT(IN)                       :: xc_functional_name, int_exec_space, &
+      CHARACTER(LEN=*), INTENT(IN)                       :: xc_functional_name, int_exec_space, &
                                                             lwd_kernel
       TYPE(cp_gauxc_grid_type), INTENT(IN)               :: grid
       INTEGER, INTENT(IN)                                :: nspins
@@ -942,7 +942,7 @@ CONTAINS
          OPTIONAL                                        :: density_zeta
       INTEGER, INTENT(IN)                                :: nspins
       TYPE(cp_gauxc_status_type), INTENT(OUT)            :: status
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: model
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: model
       LOGICAL, INTENT(IN), OPTIONAL                      :: energy_only
 
 #ifdef __GAUXC
@@ -1116,7 +1116,7 @@ CONTAINS
          OPTIONAL                                        :: density_zeta
       INTEGER, INTENT(IN)                                :: nspins, natom
       TYPE(cp_gauxc_status_type), INTENT(OUT)            :: status
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: model
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: model
 
 #ifdef __GAUXC
       LOGICAL                                            :: use_gauxc_model
@@ -1312,7 +1312,7 @@ CONTAINS
 !> \param status the gauxc status to check
 ! **************************************************************************************************
    SUBROUTINE gauxc_check_status(status)
-      TYPE(cp_gauxc_status_type), INTENT(IN)                :: status
+      TYPE(cp_gauxc_status_type), INTENT(IN)             :: status
 
 #ifdef __GAUXC
       IF (status%status%code /= 0) THEN
@@ -1339,8 +1339,8 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    SUBROUTINE resolve_runtime_spaces(lb_exec_space, int_exec_space, use_device, lb_local)
-      CHARACTER(len=*), INTENT(IN)                       :: lb_exec_space
-      CHARACTER(len=*), INTENT(IN), OPTIONAL             :: int_exec_space
+      CHARACTER(LEN=*), INTENT(IN)                       :: lb_exec_space
+      CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: int_exec_space
       LOGICAL, INTENT(OUT)                               :: use_device
       INTEGER(c_int), INTENT(OUT), OPTIONAL              :: lb_local
 
@@ -1361,10 +1361,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION read_execution_space(spec) RESULT(val)
-      CHARACTER(len=*), INTENT(IN)                       :: spec
+      CHARACTER(LEN=*), INTENT(IN)                       :: spec
       INTEGER(c_int)                                     :: val
 
-      CHARACTER(len=LEN(spec))                           :: spec_upper
+      CHARACTER(LEN=LEN(spec))                           :: spec_upper
 
       spec_upper = spec
       CALL uppercase(spec_upper)
@@ -1386,10 +1386,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION read_atomic_grid_size(spec) RESULT(val)
-      CHARACTER(len=*), INTENT(IN)                       :: spec
+      CHARACTER(LEN=*), INTENT(IN)                       :: spec
       INTEGER(c_int)                                     :: val
 
-      CHARACTER(len=LEN(spec))                           :: spec_upper
+      CHARACTER(LEN=LEN(spec))                           :: spec_upper
 
       spec_upper = spec
       CALL uppercase(spec_upper)
@@ -1417,10 +1417,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION read_radial_quad(spec) RESULT(val)
-      CHARACTER(len=*), INTENT(IN)                       :: spec
+      CHARACTER(LEN=*), INTENT(IN)                       :: spec
       INTEGER(c_int)                                     :: val
 
-      CHARACTER(len=LEN(spec))                           :: spec_upper
+      CHARACTER(LEN=LEN(spec))                           :: spec_upper
 
       spec_upper = spec
       CALL uppercase(spec_upper)
@@ -1446,10 +1446,10 @@ CONTAINS
 !> \return ...
 ! **************************************************************************************************
    FUNCTION read_pruning_scheme(spec) RESULT(val)
-      CHARACTER(len=*), INTENT(IN)                       :: spec
+      CHARACTER(LEN=*), INTENT(IN)                       :: spec
       INTEGER(c_int)                                     :: val
 
-      CHARACTER(len=LEN(spec))                           :: spec_upper
+      CHARACTER(LEN=LEN(spec))                           :: spec_upper
 
       spec_upper = spec
       CALL uppercase(spec_upper)
@@ -1479,11 +1479,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE gauxc_write_molecule_hdf5(molecule, output_path, filename, dataset, status)
       TYPE(cp_gauxc_molecule_type), INTENT(IN)           :: molecule
-      CHARACTER(len=*), INTENT(IN)                       :: output_path, filename, dataset
+      CHARACTER(LEN=*), INTENT(IN)                       :: output_path, filename, dataset
       TYPE(cp_gauxc_status_type), INTENT(INOUT)          :: status
 
 #if defined(__GAUXC) && defined(GAUXC_HAS_HDF5)
-      CHARACTER(len=default_path_length)                 :: full_path
+      CHARACTER(LEN=default_path_length)                 :: full_path
 
       full_path = TRIM(output_path)//"/"//TRIM(filename)
       CALL gauxc_write_hdf5_record(status%status, molecule%molecule, full_path, dataset)
@@ -1507,11 +1507,11 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE gauxc_write_basisset_hdf5(basis, output_path, filename, dataset, status)
       TYPE(cp_gauxc_basisset_type), INTENT(IN)           :: basis
-      CHARACTER(len=*), INTENT(IN)                       :: output_path, filename, dataset
+      CHARACTER(LEN=*), INTENT(IN)                       :: output_path, filename, dataset
       TYPE(cp_gauxc_status_type), INTENT(INOUT)          :: status
 
 #if defined(__GAUXC) && defined(GAUXC_HAS_HDF5)
-      CHARACTER(len=default_path_length)                 :: full_path
+      CHARACTER(LEN=default_path_length)                 :: full_path
 
       full_path = TRIM(output_path)//"/"//TRIM(filename)
       CALL gauxc_write_hdf5_record(status%status, basis%basis, full_path, dataset)

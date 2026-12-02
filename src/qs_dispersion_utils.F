@@ -114,10 +114,10 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE xc_functional_skala_reference(xc_section, xc_functional_name, found)
       TYPE(section_vals_type), POINTER                   :: xc_section
-      CHARACTER(len=*), INTENT(OUT)                      :: xc_functional_name
+      CHARACTER(LEN=*), INTENT(OUT)                      :: xc_functional_name
       LOGICAL, INTENT(OUT)                               :: found
 
-      CHARACTER(len=default_string_length)               :: function_name, model_name
+      CHARACTER(LEN=default_string_length)               :: function_name, model_name
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
       found = .FALSE.

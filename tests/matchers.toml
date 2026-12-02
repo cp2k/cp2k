@@ -1714,3 +1714,230 @@ pattern = 'raw_map_delta='
 column  = 6
 
 # EOF
+
+[Ssdimer_completed]
+class   = 'TextMatcher'
+present = true
+text    = 'GEOMETRY OPTIMIZATION COMPLETED'
+
+[Geometry_optimization_converged]
+class   = 'TextMatcher'
+present = true
+text    = 'GEOMETRY OPTIMIZATION COMPLETED'
+
+[NEB_optimization_converged]
+class   = 'TextMatcher'
+present = true
+text    = 'BAND TASK COMPLETED'
+
+[QS_cartesian_mo_output]
+class   = 'TextMatcher'
+present = true
+text    = 'CARTESIAN EIGENVECTORS'
+
+[QS_MO_OCCUPATION_STATS]
+class   = 'TextMatcher'
+present = true
+text    = 'MO| Total occupied (ALPHA):'
+
+[OT_lbfgs_skipped_update]
+class   = 'TextMatcher'
+present = true
+text    = 'OT LSKIP'
+
+[OT_lbfgs_update]
+class   = 'TextMatcher'
+present = true
+text    = 'OT LBFGS'
+
+[OT_diis_update]
+class   = 'TextMatcher'
+present = true
+text    = 'OT DIIS'
+
+[OT_mermin_response_update]
+class   = 'TextMatcher'
+present = true
+text    = 'OT CG-R'
+
+[OT_mermin_exact_hxc]
+class   = 'TextMatcher'
+present = true
+text    = 'apply_hxc_kernel_kp'
+
+[OT_mermin_lbfgs_response_update]
+class   = 'TextMatcher'
+present = true
+text    = 'OT L-R'
+
+[OT_kpoint_ref_refresh]
+class   = 'TextMatcher'
+present = true
+text    = 'K-point OT: rebuilding physical virtual subspace'
+
+[OT_added_mos_auto_grow]
+class   = 'TextMatcher'
+present = true
+text    = 'K-point ADDED_MOS AUTO: growing virtual-space buffer'
+
+[OT_lattice_fft_selected]
+class   = 'TextMatcher'
+present = true
+text    = 'selected: T'
+
+[OT_lattice_fft_fallback]
+class   = 'TextMatcher'
+present = true
+text    = 'selected: F'
+
+[OT_lattice_local_correction]
+class   = 'TextMatcher'
+present = true
+text    = 'Balanced local correction cells:'
+
+[Kubo_internal_diag]
+class   = 'TextMatcher'
+present = true
+text    = 'internal diagonalization'
+
+[Kubo_reused_mos]
+class   = 'TextMatcher'
+present = true
+text    = 'CP2K canonical MOs'
+
+[Kubo_reference]
+class   = 'TextMatcher'
+present = true
+text    = 'https://doi.org/10.1016/j.aop.2020.168290'
+
+[SKALA_native_cuda_device]
+class   = 'TextMatcher'
+present = true
+text    = 'SKALA_GPW| Native grid Torch CUDA device 0 of'
+
+# Fail the GauXC device regtests when the device runtime is not used.
+
+[GAUXC_device_execution]
+class   = 'TextMatcher'
+present = true
+text    = 'GAUXC| Execution spaces: LB DEVICE, INT DEVICE, runtime DEVICE'
+
+# Covers INT_EXECUTION_SPACE DEVICE with the default LB_EXECUTION_SPACE HOST:
+# the device integrator needs a device runtime even though the load balancer
+# stays on the host.
+
+[GAUXC_integrator_device]
+class   = 'TextMatcher'
+present = true
+text    = 'GAUXC| Execution spaces: LB HOST, INT DEVICE, runtime DEVICE'
+
+[WANNIER90_FULL_MESH_DIAG]
+class   = 'TextMatcher'
+present = true
+text    = 'WANNIER90| Falling back to full-mesh diagonalization for the Wannier90 files.'
+
+[TOPOLOGY_SURFACE_CONVERGED]
+class   = 'TextMatcher'
+present = true
+text    = 'TOPOLOGY| Wilson surface sampling converged.'
+
+[TOPOLOGY_Z2_TRIVIAL]
+class   = 'TextMatcher'
+present = true
+text    = 'TOPOLOGY| Converged Z2 invariant: 0'
+
+[TOPOLOGY_CHERN_TRIVIAL]
+class   = 'TextMatcher'
+present = true
+text    = 'TOPOLOGY| Converged first Chern number: 0'
+
+[TQC_ATOMIC_SIGNATURE]
+class   = 'TextMatcher'
+present = true
+text    = 'TQC| Nonnegative atomic signature: T'
+
+[WANNIER90_DEGENERATE_GUARD]
+class   = 'TextMatcher'
+present = true
+text    = 'degenerate atom/AO W90 reuse guarded'
+
+[WANNIER90_DEGENERATE_SUBSPACE_ALIGN]
+class   = 'TextMatcher'
+present = true
+text    = 'degenerate SCF MO subspace(s)'
+
+[WANNIER90_USE_BLOCH_PHASES]
+class   = 'TextMatcher'
+present = true
+text    = 'WANNIER90| Wrote identity projections for Bloch-phase complete band subspaces.'
+
+[WANNIER90_BLOCH_PHASE_GAUGE]
+class   = 'TextMatcher'
+present = true
+text    = 'WANNIER90| Applied Bloch phase gauge to reused overlaps'
+
+[WANNIER90_REUSE_VALIDATION]
+class   = 'TextMatcher'
+present = true
+text    = 'WANNIER90| Reused MO validation: subspace deviation'
+
+[GAUXC_analytical_gradient]
+class   = 'TextMatcher'
+present = true
+text    = 'GAUXC| Molecular XC gradient method: ANALYTICAL'
+
+[GAUXC_numerical_gradient]
+class   = 'TextMatcher'
+present = true
+text    = 'GAUXC| Molecular XC gradient method: FD'
+
+[GAUXC_self_gradient]
+class   = 'TextMatcher'
+present = true
+text    = 'GAUXC| Molecular XC gradient runtime: SELF'
+
+[XTB_reference_cli_failed]
+class   = 'TextMatcher'
+present = true
+text    = 'tblite reference CLI check failed to run.'
+
+[NO_TEXT]
+class   = 'TextMatcher'
+present = false
+
+[AS_NMIXING_deprecated]
+class   = 'TextMatcher'
+present = true
+text    = 'NMIXING has no effect'
+
+[ROKS_FCIDUMP_spin_warning]
+class   = 'TextMatcher'
+present = true
+text    = 'ROKS FCIDUMP spin blocks'
+
+[MTLR_REFERENCE_MOS]
+class   = 'TextMatcher'
+present = true
+text    = ' MTLR| Perturbation initial guess:                               REFERENCE MOs'
+
+[WFN_RESTART_READ]
+class   = 'TextMatcher'
+present = true
+text    = 'WFN_RESTART| Restart file'
+
+# NNP MD matchers. M_INIT_ENERGY passes first=true because ENERGY|Total
+# FORCE_EVAL is printed once per MD step, and the default (last-line)
+# strategy would return step N rather than the step-0 initial value.
+# M_CONS_QTY reads the final-step MD|Conserved quantity.
+
+[REFTRAJ_force_file]
+class   = 'TextMatcher'
+present = true
+text    = 'ATOMIC FORCES'
+
+# STRUCTURE_DATA uses the same torsion sign convention as the TORSION COLVAR.
+
+[LOCALIZER_UNRESOLVED]
+class   = 'TextMatcher'
+present = true
+text    = 'SPECTRAL_LOCALIZER| UNRESOLVED:'
