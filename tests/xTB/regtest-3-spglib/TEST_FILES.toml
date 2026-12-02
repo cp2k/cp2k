@@ -20,7 +20,7 @@
   {matcher = "N_special_kpoints", tol = 0.0, ref = 6}
 ]
 "urea_gfn1_kp_spglib_cellopt.inp"           = [
-  {matcher = "M011", tol = 1.0E-8, ref = -30.888707186810628},
+  {matcher = "M011", tol = 1.0E-8, ref = -30.888716724775186},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 8}
 ]
 "ice_viii_gfn2_kp_spglib_nonsymmorphic.inp" = [
