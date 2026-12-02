@@ -85,6 +85,8 @@
         &END PRINT
         &RI_RS T
           &GRID_OPTIMIZATION
+            ! Restrict to 20 iterations to avoid tiny numerical fluctuations of the grid.
+            MAX_ITER 20
             RS_AO_RATIO 8
           &END GRID_OPTIMIZATION
         &END RI_RS
