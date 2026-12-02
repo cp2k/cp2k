@@ -23,6 +23,7 @@ select GPU or host execution.
 ## Contents
 
 - [Choosing between GAUXC and native SKALA](#choosing-between-gauxc-and-native-skala)
+- [Standard input examples](#standard-input-examples)
 - [Performance recommendations](#performance-recommendations)
 - [Models and environment variables](#models-and-environment-variables)
 - [GPU and execution spaces](#gpu-and-execution-spaces)
@@ -60,6 +61,70 @@ stress tensor; its `PERIODIC_REFERENCE` mode only enables isolated-cell referenc
 Both paths evaluate the same SKALA model but with different numerical representations. Accuracy and
 cost should still be checked for the target system: converge `GRID`/`PRUNING_SCHEME` for `GAUXC`,
 and `ATOM_PARTITION`/`LAYOUT` plus the CP2K grid cutoffs for `SKALA_NATIVE`.
+
+## Standard input examples
+
+Copy one of the following sections as a starting point. Both use the built-in Skala model selected
+with `MODEL SKALA`; set `SKALA_MODEL` (host) and/or `SKALA_CUDA_MODEL` (GPU) as described under
+[Models and environment variables](#models-and-environment-variables).
+
+### Standard GauXC section
+
+For an isolated system evaluated with GauXC's molecular quadrature:
+
+```text
+&XC
+  &XC_FUNCTIONAL
+    &GAUXC
+      MODEL SKALA
+      GRID SUPERFINE
+      PRUNING_SCHEME UNPRUNED
+      USE_GPU AUTO
+    &END GAUXC
+  &END XC_FUNCTIONAL
+&END XC
+```
+
+- `MODEL SKALA` is the built-in Skala model; use `MODEL path/to/model.fun` for a custom model, or
+  omit `MODEL` and set `FUNCTIONAL PBE` for a conventional GauXC functional.
+- `GRID SUPERFINE` and `PRUNING_SCHEME UNPRUNED` are the recommended Skala settings; they are the
+  Skala defaults but shown here explicitly, since coarse grids must be converged for production.
+- `USE_GPU AUTO` uses the GPU when available; use `USE_GPU HOST` for CPU-only runs.
+- The molecular path is intended for isolated cells; for a periodic input used as an isolated-cell
+  reference, add `PERIODIC_REFERENCE T` (see
+  [Periodic reference calculations](#periodic-reference-calculations)).
+- Run GauXC with one MPI rank and one GPU; extra MPI ranks do not speed it up (see
+  [Performance recommendations](#performance-recommendations)).
+
+### Standard native SKALA section
+
+For a GPW/GAPW calculation on CP2K's real-space grids:
+
+```text
+&XC
+  &XC_FUNCTIONAL
+    &SKALA_NATIVE
+      MODEL SKALA
+      USE_GPU HOST
+      ATOM_PARTITION SMOOTH
+      LAYOUT ATOM_COMPOSITE
+      ATOM_CHUNKS T
+    &END SKALA_NATIVE
+  &END XC_FUNCTIONAL
+&END XC
+```
+
+- `SKALA_NATIVE` must be the only XC functional.
+- `MODEL SKALA` resolves `SKALA_MODEL` on the host path, or `SKALA_CUDA_MODEL` when GPU execution is
+  selected; an explicit `.fun` path overrides both.
+- `USE_GPU HOST` selects CPU execution, which is the recommended default for energy/force work (see
+  [Performance recommendations](#performance-recommendations)).
+- `ATOM_PARTITION SMOOTH` is required for forces and stress; `LAYOUT ATOM_COMPOSITE` is the default.
+- For pseudopotential GAPW, add `PSEUDOPOTENTIAL_GAPW_REPRESENTATION PAW_ONE_CENTER` to reconstruct
+  the one-center primitive fields before the model evaluation (otherwise `DIRECT_VALENCE` is used);
+  see [GAPW density representations](#gapw-density-representations).
+- `DIAGNOSTICS T` (optional) prints the electron count, spin moment, and summed feature weights for
+  validation.
 
 ## Performance recommendations
 
