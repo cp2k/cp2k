@@ -1536,12 +1536,13 @@ CONTAINS
       INTEGER, DIMENSION(3)                              :: cell_index, cell_max, cell_min, n_max
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: active_cell
       REAL(KIND=dp) :: alpha_ao, alpha_ri, avail_mem_per_proc_GB, cell_dist, cell_radius_3c, dij, &
-         dik, djk, eps, exp_min_ao, frobenius_norm, mem_3c_GB, mem_occ_per_proc_GB, radius_ao, &
-         radius_ao_product, radius_RI
+         dik, distance_to_cell, djk, eps, exp_min_ao, frobenius_norm, mem_3c_GB, &
+         mem_occ_per_proc_GB, radius_ao, radius_ao_product, radius_RI
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radius_ao_kind, radius_RI_kind
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: positions
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: int_3c
-      REAL(KIND=dp), DIMENSION(3)                        :: rij, rik, rjk, vec_cell_j, vec_cell_k
+      REAL(KIND=dp), DIMENSION(3)                        :: image_scaled, rij, rik, rjk, vec_cell_j, &
+                                                            vec_cell_k
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -1625,16 +1626,31 @@ CONTAINS
       IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
          ! A cell R occurs in a geometrically allowed (jR kS | i0) block iff
          ! some jR is within range of i0: choosing kS = jR satisfies the other two bounds.
+         ! RI-RS also folds every grid point on its own into the cell (fractional coordinates in
+         ! [-1/2, 1/2] along the periodic directions), so a cell R is also needed when an AO image jR
+         ! reaches the cell. Distance of jR to the cell: largest excess of a fractional coordinate
+         ! beyond 1/2 times the perpendicular width of the cell (a lower bound of the true distance).
          ALLOCATE (positions(3, bs_env%n_atom), active_cell(nimages_3c_max))
          DO i = 1, bs_env%n_atom
             positions(:, i) = pbc(particle_set(i)%r, cell)
          END DO
          !$OMP PARALLEL DO DEFAULT(NONE) SHARED(active_cell, nimages_3c_max, index_to_cell_3c_max, &
-         !$OMP    cell, positions, bs_env, kind_of, radius_ao_kind, radius_RI_kind) PRIVATE(vec_cell_j, atom_j, atom_i, rij)
+         !$OMP    cell, positions, bs_env, kind_of, radius_ao_kind, radius_RI_kind) &
+         !$OMP PRIVATE(vec_cell_j, atom_j, atom_i, rij, image_scaled, distance_to_cell, i)
          DO img = 1, nimages_3c_max
             CALL scaled_to_real(vec_cell_j, REAL(index_to_cell_3c_max(:, img), dp), cell)
             active_cell(img) = .FALSE.
             ao_atoms: DO atom_j = 1, bs_env%n_atom
+               image_scaled = MATMUL(cell%h_inv, positions(:, atom_j) + vec_cell_j)
+               distance_to_cell = 0.0_dp
+               DO i = 1, 3
+                  IF (bs_env%periodic(i) == 0) CYCLE
+                  distance_to_cell = MAX(distance_to_cell, (ABS(image_scaled(i)) - 0.5_dp)/NORM2(cell%h_inv(i, :)))
+               END DO
+               IF (distance_to_cell <= MAX(radius_ao_kind(kind_of(atom_j)), bs_env%ri_rs%cutoff_radius_ri_ao)) THEN
+                  active_cell(img) = .TRUE.
+                  EXIT ao_atoms
+               END IF
                DO atom_i = 1, bs_env%n_atom
                   rij = positions(:, atom_j) - positions(:, atom_i) + vec_cell_j
                   IF (NORM2(rij) > radius_ao_kind(kind_of(atom_j)) + radius_RI_kind(kind_of(atom_i)) &
