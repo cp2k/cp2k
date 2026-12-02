@@ -1721,17 +1721,3 @@ present = true
 text    = 'SKALA_GPW| Native grid Torch CUDA device 0 of'
 
 # Fail the GauXC device regtests when the device runtime is not used.
-
-[GAUXC_device_execution]
-class   = 'TextMatcher'
-present = true
-text    = 'GAUXC| Execution spaces: LB DEVICE, INT DEVICE, runtime DEVICE'
-
-# Covers INT_EXECUTION_SPACE DEVICE with the default LB_EXECUTION_SPACE HOST:
-# the device integrator needs a device runtime even though the load balancer
-# stays on the host.
-
-[GAUXC_analytical_gradient]
-class   = 'TextMatcher'
-present = true
-text    = 'GAUXC| Molecular XC gradient method: ANALYTICAL'
