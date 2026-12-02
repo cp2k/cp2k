@@ -33,7 +33,8 @@ MODULE kpoint_io
                                               cp_print_key_unit_nr
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: default_path_length,&
-                                              default_string_length
+                                              default_string_length,&
+                                              dp
    USE kpoint_types,                    ONLY: get_kpoint_info,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_type
@@ -44,6 +45,7 @@ MODULE kpoint_io
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
    USE qs_mo_io,                        ONLY: wfn_restart_file_name
+   USE qs_mo_types,                     ONLY: mo_set_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
 #include "./base/base_uses.f90"
 
@@ -92,6 +94,7 @@ CONTAINS
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       TYPE(cp_fm_type), POINTER                          :: fmat
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
 
       CALL timeset(routineN, handle)
       logger => cp_get_default_logger()
@@ -134,6 +137,9 @@ CONTAINS
                      CALL cp_fm_write_unformatted(fmat, ires)
                   END DO
                END DO
+               ! -TS and Fermi level of each spin of the stored density, for the energy of a restart
+               mos => kpoints%kp_env(1)%kpoint_env%mos
+               IF (ires > 0) WRITE (ires) (mos(ispin)%kTS, mos(ispin)%mu, ispin=1, nspin)
 
                CALL cp_print_key_finished_output(ires, logger, dft_section, TRIM(keys(ikey)))
 
@@ -380,13 +386,14 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: natom, rst_unit
       LOGICAL, INTENT(OUT)                               :: natom_mismatch
 
-      INTEGER                                            :: ic, image, ispin, nao, nao_read, &
-                                                            natom_read, ni, nimages, nset_max, &
-                                                            nshell_max, nspin, nspin_read, &
-                                                            version_read
+      INTEGER                                            :: ic, ikp, image, ios, ispin, nao, &
+                                                            nao_read, natom_read, ni, nimages, &
+                                                            nset_max, nshell_max, nspin, &
+                                                            nspin_read, version_read
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: natom_match
+      REAL(KIND=dp), DIMENSION(2, SIZE(denmat, 1))       :: kts_mu
 
       CPASSERT(ASSOCIATED(denmat))
       CALL dbcsr_get_info(denmat(1, 1)%matrix, nfullrows_total=nao)
@@ -459,6 +466,21 @@ CONTAINS
                END IF
             END DO
             IF (ispin == nspin_read) EXIT
+         END DO
+
+         ! -TS and Fermi level of each spin of the stored density; restart files written before
+         ! they were stored end here and leave them zero
+         kts_mu = 0.0_dp
+         IF (para_env%is_source()) THEN
+            READ (rst_unit, IOSTAT=ios) kts_mu
+            IF (ios /= 0) kts_mu = 0.0_dp
+         END IF
+         CALL para_env%bcast(kts_mu)
+         DO ikp = 1, SIZE(kpoints%kp_env)
+            DO ispin = 1, nspin
+               kpoints%kp_env(ikp)%kpoint_env%mos(ispin)%kTS = kts_mu(1, ispin)
+               kpoints%kp_env(ikp)%kpoint_env%mos(ispin)%mu = kts_mu(2, ispin)
+            END DO
          END DO
 
       END IF
