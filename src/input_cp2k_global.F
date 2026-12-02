@@ -492,8 +492,11 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="WALLTIME", &
                           variants=["WALLTI"], &
-                          description="Maximum execution time for this run. Time in seconds or in HH:MM:SS.", &
-                          usage="WALLTIME {real} or {HH:MM:SS}", default_lc_val="")
+                          description="Maximum execution time for this run. Time in seconds, in HH:MM:SS, "// &
+                          "or SLURM for the time left until the end of the Slurm job, read from the "// &
+                          "environment variable SLURM_JOB_END_TIME. The linearized "// &
+                          "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE) uses SLURM by default.", &
+                          usage="WALLTIME {real}, {HH:MM:SS} or SLURM", default_lc_val="")
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

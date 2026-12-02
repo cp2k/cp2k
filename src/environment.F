@@ -74,7 +74,7 @@ MODULE environment
    USE input_constants,                 ONLY: &
         callgraph_all, callgraph_none, do_cosma, do_cp2k, do_dgemm_blas, do_dgemm_spla, do_eip, &
         do_farming, do_fist, do_qs, do_scalapack, do_sirius, do_test, energy_run, mol_dyn_run, &
-        none_run
+        none_run, real_time_propagation, rtp_method_bse
    USE input_cp2k_global,               ONLY: create_global_section
    USE input_enumeration_types,         ONLY: enum_i2c,&
                                               enumeration_type
@@ -93,7 +93,8 @@ MODULE environment
    USE local_gemm_api,                  ONLY: local_gemm_set_library
    USE machine,                         ONLY: &
         flush_should_flush, m_cpuid, m_cpuid_name, m_cpuid_static, m_cpuid_vlen, m_cpuinfo, &
-        m_energy, m_getexe, m_memory_details, m_omp_get_stacksize, m_omp_trace_issues, m_procrun
+        m_energy, m_getexe, m_memory_details, m_omp_get_stacksize, m_omp_trace_issues, m_procrun, &
+        m_slurm_time_left
    USE message_passing,                 ONLY: mp_collect_timings,&
                                               mp_para_env_type
    USE mp_perf_env,                     ONLY: add_mp_perf_env,&
@@ -113,7 +114,8 @@ MODULE environment
                                               print_cited_references
    USE string_utilities,                ONLY: ascii_to_string,&
                                               integer_to_string,&
-                                              string_to_ascii
+                                              string_to_ascii,&
+                                              uppercase
    USE timings,                         ONLY: add_timer_env,&
                                               global_timings_level,&
                                               rm_timer_env,&
@@ -567,23 +569,22 @@ CONTAINS
          DIMENSION(:), POINTER                           :: trace_routines
       INTEGER :: cpuid, cpuid_static, i_cholesky, i_dgemm, i_diag, i_fft, i_grid_backend, &
          iforce_eval, method_name_id, n_rep_val, nforce_eval, node_count, num_threads, &
-         output_unit, print_level, trace_max, unit_nr
+         output_unit, print_level, rtp_method, trace_max, unit_nr
       INTEGER(KIND=int_8) :: Buffers, Buffers_avr, Buffers_max, Buffers_min, Cached, Cached_avr, &
          Cached_max, Cached_min, MemFree, MemFree_avr, MemFree_max, MemFree_min, MemLikelyFree, &
          MemLikelyFree_avr, MemLikelyFree_max, MemLikelyFree_min, MemTotal, MemTotal_avr, &
          MemTotal_max, MemTotal_min, Slab, Slab_avr, Slab_max, Slab_min, SReclaimable, &
          SReclaimable_avr, SReclaimable_max, SReclaimable_min
       INTEGER, DIMENSION(:), POINTER                     :: i_force_eval
-      LOGICAL                                            :: ata, direct_explicit, do_echo_all_hosts, &
-                                                            explicit, flag, report_maxloc, trace, &
-                                                            trace_master
+      LOGICAL :: ata, direct_explicit, do_echo_all_hosts, explicit, flag, linearized_rtbse, &
+         report_maxloc, trace, trace_master, walltime_from_slurm
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(enumeration_type), POINTER                    :: enum1, enum2
       TYPE(keyword_type), POINTER                        :: keyword
       TYPE(section_type), POINTER                        :: section
       TYPE(section_vals_type), POINTER                   :: dft_section, force_env_sections, &
                                                             global_section, qmmm_section, &
-                                                            subsys_section
+                                                            rtp_section, subsys_section
 
       NULLIFY (dft_section, global_section, i_force_eval)
 
@@ -622,6 +623,19 @@ CONTAINS
       CALL section_vals_val_get(global_section, "RUN_TYPE", i_val=globenv%run_type_id)
       CALL cp2k_get_walltime(section=global_section, keyword_name="WALLTIME", &
                              walltime=globenv%cp2k_target_time)
+      ! a linearized RT-BSE run without a WALLTIME takes WALLTIME SLURM, with no warning outside a Slurm job;
+      ! the condition read_rtp_section resolves to rtp_method_bse_linearized
+      CALL section_vals_val_get(global_section, "WALLTIME", explicit=explicit)
+      walltime_from_slurm = .FALSE.
+      IF (.NOT. explicit .AND. globenv%run_type_id == real_time_propagation) THEN
+         rtp_section => section_vals_get_subs_vals(root_section, "FORCE_EVAL%DFT%REAL_TIME_PROPAGATION")
+         CALL section_vals_val_get(rtp_section, "RTBSE%_SECTION_PARAMETERS_", i_val=rtp_method)
+         CALL section_vals_val_get(rtp_section, "RTBSE%LINEARIZED_BSE_PROPAGATION", l_val=linearized_rtbse)
+         IF (rtp_method == rtp_method_bse .AND. linearized_rtbse) THEN
+            globenv%cp2k_target_time = m_slurm_time_left()
+            walltime_from_slurm = globenv%cp2k_target_time > 0.0_dp
+         END IF
+      END IF
       CALL section_vals_val_get(global_section, "TRACE", l_val=trace)
       CALL section_vals_val_get(global_section, "TRACE_MASTER", l_val=trace_MASTER)
       CALL section_vals_val_get(global_section, "TRACE_MAX", i_val=trace_max)
@@ -876,6 +890,11 @@ CONTAINS
             ADJUSTR(globenv%cholesky_library(:40)), &
             start_section_label//"| DGEMM library", &
             ADJUSTR(globenv%default_dgemm_library(:40))
+
+         IF (walltime_from_slurm) THEN
+            WRITE (UNIT=output_unit, FMT="(T2,A,T71,F10.1)") &
+               start_section_label//"| WALLTIME from the end of the Slurm job [s]", globenv%cp2k_target_time
+         END IF
 
          IF (globenv%diag_library == "ELPA") THEN
             WRITE (UNIT=output_unit, FMT="(T2,A,T71,I10)") &
@@ -1314,7 +1333,7 @@ CONTAINS
 
    END SUBROUTINE fm_diag_rules_setup
 ! **************************************************************************************************
-!> \brief reads the Walltime also in format HH:MM:SS
+!> \brief reads the Walltime in seconds, in format HH:MM:SS, or as SLURM, the time left in the Slurm job
 !> \param section ...
 !> \param keyword_name ...
 !> \param walltime ...
@@ -1328,14 +1347,26 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: walltime
 
       CHARACTER(LEN=1)                                   :: c1, c2
-      CHARACTER(LEN=100)                                 :: txt
+      CHARACTER(LEN=100)                                 :: txt, txt_upper
       INTEGER                                            :: hours, ierr, minutes, n, seconds
 
       CALL section_vals_val_get(section, keyword_name, c_val=txt)
       n = LEN_TRIM(txt)
+      txt_upper = txt
+      CALL uppercase(txt_upper)
 
       IF (n == 0) THEN
          walltime = -1.0_dp
+      ELSE IF (txt_upper == "SLURM") THEN
+         ! counted from this read, which follows CP2K's start by the input's parsing, so the stop comes that much early
+         walltime = m_slurm_time_left()
+         IF (walltime <= 0.0_dp) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "GLOBAL%WALLTIME SLURM: the environment variable SLURM_JOB_END_TIME is not set, "// &
+                         "not an integer or already past, or the clock gives no time zone, so the run "// &
+                         "goes on without a time limit")
+            walltime = -1.0_dp
+         END IF
       ELSE IF (INDEX(txt, ":") == 0) THEN
          READ (txt(1:n), FMT=*, IOSTAT=ierr) walltime
          IF (ierr /= 0) CPABORT('Could not parse WALLTIME: "'//txt(1:n)//'"')
