@@ -3285,13 +3285,12 @@ CONTAINS
 
       npts = grid%npts
       BLOCK
-         INTEGER :: lim(2)
-         lim = get_limit(npts(1), grid%para%group%num_pe_cart(1), grid%para%group%mepos_cart(1))
-         lim = lim + grid%bounds(1, 1) - 1
-         CPASSERT(lim(1) == grid%bounds_local(1, 1) .AND. lim(2) == grid%bounds_local(2, 1))
-         lim = get_limit(npts(2), grid%para%group%num_pe_cart(2), grid%para%group%mepos_cart(2))
-         lim = lim + grid%bounds(1, 2) - 1
-         CPASSERT(lim(1) == grid%bounds_local(1, 2) .AND. lim(2) == grid%bounds_local(2, 2))
+         INTEGER :: mepos
+         mepos = grid%para%group%mepos
+         CPASSERT(grid%para%bo(1, 1, mepos, 1) + grid%bounds(1, 1) - 1 == grid%bounds_local(1, 1))
+         CPASSERT(grid%para%bo(2, 1, mepos, 1) + grid%bounds(1, 1) - 1 == grid%bounds_local(2, 1))
+         CPASSERT(grid%para%bo(1, 2, mepos, 1) + grid%bounds(1, 2) - 1 == grid%bounds_local(1, 2))
+         CPASSERT(grid%para%bo(2, 2, mepos, 1) + grid%bounds(1, 2) - 1 == grid%bounds_local(2, 2))
          CPASSERT(grid%bounds_local(1, 3) == grid%bounds(1, 3))
          CPASSERT(grid%bounds_local(2, 3) == grid%bounds(2, 3))
       END BLOCK

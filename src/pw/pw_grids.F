@@ -1163,6 +1163,19 @@ CONTAINS
          pw_grid%para%pos_of_x = 0
       END IF
 
+      ! Compact real-space axis -> cartesian-part lookups (layout 1 = xyZ).
+      ! pw_grid_map_global_point uses these to locate a point's owner in O(1).
+      IF (ALLOCATED(pw_grid%para%part_of_x)) DEALLOCATE (pw_grid%para%part_of_x)
+      IF (ALLOCATED(pw_grid%para%part_of_y)) DEALLOCATE (pw_grid%para%part_of_y)
+      ALLOCATE (pw_grid%para%part_of_x(pw_grid%npts(1)), pw_grid%para%part_of_y(pw_grid%npts(2)))
+      pw_grid%para%part_of_x = 0
+      pw_grid%para%part_of_y = 0
+      DO ip = 0, SIZE(pw_grid%para%bo, 3) - 1
+         CALL pw_grid%para%group%coords(ip, coor)
+         pw_grid%para%part_of_x(pw_grid%para%bo(1, 1, ip, 1):pw_grid%para%bo(2, 1, ip, 1)) = coor(1)
+         pw_grid%para%part_of_y(pw_grid%para%bo(1, 2, ip, 1):pw_grid%para%bo(2, 2, ip, 1)) = coor(2)
+      END DO
+
       CALL timestop(handle)
 
    END SUBROUTINE pw_grid_distribute
@@ -2267,6 +2280,12 @@ CONTAINS
             IF (ALLOCATED(pw_grid%para%pos_of_x)) THEN
                DEALLOCATE (pw_grid%para%pos_of_x)
             END IF
+            IF (ALLOCATED(pw_grid%para%part_of_x)) THEN
+               DEALLOCATE (pw_grid%para%part_of_x)
+            END IF
+            IF (ALLOCATED(pw_grid%para%part_of_y)) THEN
+               DEALLOCATE (pw_grid%para%part_of_y)
+            END IF
 
             IF (ASSOCIATED(pw_grid)) THEN
                DEALLOCATE (pw_grid)
@@ -2290,50 +2309,30 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: i, j, k
       INTEGER, INTENT(OUT)                               :: owner, local_index
 
-      INTEGER                                            :: nlocal_x, nlocal_y, nx, ny
-      INTEGER, DIMENSION(2)                              :: cart_pos, limits_x, limits_y
+      INTEGER                                            :: ic, jc, kc, nlocal_x, nlocal_y, xlo, ylo
+      INTEGER, DIMENSION(2)                              :: cart_pos
 
-      nx = pw_grid%npts(1)
-      ny = pw_grid%npts(2)
-      cart_pos(1) = pw_grid_owner_index(i - pw_grid%bounds(1, 1) + 1, nx, &
-                                        pw_grid%para%group%num_pe_cart(1))
-      cart_pos(2) = pw_grid_owner_index(j - pw_grid%bounds(1, 2) + 1, ny, &
-                                        pw_grid%para%group%num_pe_cart(2))
+      CPASSERT(ALLOCATED(pw_grid%para%bo))
+      CPASSERT(ALLOCATED(pw_grid%para%part_of_x))
+      CPASSERT(ALLOCATED(pw_grid%para%part_of_y))
+
+      ! Compact 1..npts indexing, matching pw_grid%para%bo and the axis lookups.
+      ic = i - pw_grid%bounds(1, 1) + 1
+      jc = j - pw_grid%bounds(1, 2) + 1
+      kc = k - pw_grid%bounds(1, 3) + 1
+      CPASSERT(ic >= 1 .AND. ic <= SIZE(pw_grid%para%part_of_x))
+      CPASSERT(jc >= 1 .AND. jc <= SIZE(pw_grid%para%part_of_y))
+
+      cart_pos = [pw_grid%para%part_of_x(ic), pw_grid%para%part_of_y(jc)]
       CALL pw_grid%para%group%rank_cart(cart_pos, owner)
-      limits_x = get_limit(nx, pw_grid%para%group%num_pe_cart(1), cart_pos(1))
-      limits_y = get_limit(ny, pw_grid%para%group%num_pe_cart(2), cart_pos(2))
-      limits_x = limits_x + pw_grid%bounds(1, 1) - 1
-      limits_y = limits_y + pw_grid%bounds(1, 2) - 1
-      nlocal_x = limits_x(2) - limits_x(1) + 1
-      nlocal_y = limits_y(2) - limits_y(1) + 1
-      local_index = 1 + (i - limits_x(1)) + nlocal_x*( &
-                    (j - limits_y(1)) + nlocal_y*(k - pw_grid%bounds(1, 3)))
+
+      xlo = pw_grid%para%bo(1, 1, owner, 1)
+      ylo = pw_grid%para%bo(1, 2, owner, 1)
+      nlocal_x = pw_grid%para%bo(2, 1, owner, 1) - xlo + 1
+      nlocal_y = pw_grid%para%bo(2, 2, owner, 1) - ylo + 1
+      ! Layout 1 (xyZ) keeps z undistributed, so bo(1,3,owner,1) is always 1.
+      local_index = 1 + (ic - xlo) + nlocal_x*((jc - ylo) + nlocal_y*(kc - 1))
 
    END SUBROUTINE pw_grid_map_global_point
-
-! **************************************************************************************************
-!> \brief Return the cartesian part owning a compact one-based grid index.
-!> \param index ...
-!> \param npts ...
-!> \param nparts ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION pw_grid_owner_index(index, npts, nparts) RESULT(owner)
-      INTEGER, INTENT(IN)                                :: index, npts, nparts
-      INTEGER                                            :: owner
-
-      INTEGER                                            :: ipart
-      INTEGER, DIMENSION(2)                              :: limits
-
-      DO ipart = 0, nparts - 1
-         limits = get_limit(npts, nparts, ipart)
-         IF (index >= limits(1) .AND. index <= limits(2)) THEN
-            owner = ipart
-            RETURN
-         END IF
-      END DO
-      CPABORT("pw_grid_map_global_point: grid index outside distributed bounds")
-
-   END FUNCTION pw_grid_owner_index
 
 END MODULE pw_grids

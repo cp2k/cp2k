@@ -211,23 +211,74 @@ CONTAINS
 !> \brief Verify the global-to-local PW grid point mapping is a bijection onto local grid points.
 ! **************************************************************************************************
    SUBROUTINE check_grid_mapping()
-      INTEGER                                            :: count, i, i_loc, j, j_loc, k, k_loc, &
-                                                            local_index, nlocal, nx, nxy, ny, &
-                                                            owner, rank, rem
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: seen
-      INTEGER, DIMENSION(2, 3)                           :: bo
+      INTEGER                                            :: i, mypcol, myprow, npcols, nprows
+      INTEGER, DIMENSION(2, 3)                           :: custom_bounds
       REAL(dp)                                           :: cell(3, 3)
       TYPE(mp_comm_type)                                 :: comm
-      TYPE(pw_grid_type), POINTER                        :: grid
+      TYPE(pw_grid_type), POINTER                        :: grid, grid_custom
 
       CALL comm%set_handle(mp_comm_world%get_handle())
       cell = 0.0_dp
       DO i = 1, 3
          cell(i, i) = 6.0_dp
       END DO
+
       NULLIFY (grid)
       CALL pw_grid_create(grid, comm, cell, grid_span=FULLSPACE, npts=[6, 7, 5], odd=.TRUE., &
                           fft_usage=.FALSE.)
+      CALL check_mapping(grid)
+
+      ! Repeat with an explicit, non-get_limit product distribution to exercise
+      ! bounds_local layouts that the default get_limit split would not produce.
+      nprows = grid%para%group%num_pe_cart(1)
+      npcols = grid%para%group%num_pe_cart(2)
+      myprow = grid%para%group%mepos_cart(1)
+      mypcol = grid%para%group%mepos_cart(2)
+      custom_bounds = grid%bounds
+      custom_bounds(:, 1) = custom_limit(grid%npts(1), nprows, myprow) + grid%bounds(1, 1) - 1
+      custom_bounds(:, 2) = custom_limit(grid%npts(2), npcols, mypcol) + grid%bounds(1, 2) - 1
+
+      NULLIFY (grid_custom)
+      CALL pw_grid_create(grid_custom, comm, cell, grid_span=FULLSPACE, npts=[6, 7, 5], odd=.TRUE., &
+                          fft_usage=.FALSE., bounds_local=custom_bounds)
+      CALL check_mapping(grid_custom)
+
+      CALL pw_grid_release(grid)
+      CALL pw_grid_release(grid_custom)
+   END SUBROUTINE check_grid_mapping
+
+! **************************************************************************************************
+!> \brief Partition 1..n into nparts contiguous ranges, giving the extra points to
+!>        the last parts (different from get_limit) to build a non-default bounds_local.
+!> \param n ...
+!> \param nparts ...
+!> \param part ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION custom_limit(n, nparts, part) RESULT(lim)
+      INTEGER, INTENT(IN)                                :: n, nparts, part
+      INTEGER, DIMENSION(2)                              :: lim
+
+      INTEGER                                            :: base, extra
+
+      base = n/nparts
+      extra = MOD(n, nparts)
+      lim(1) = part*base + MAX(0, part - (nparts - extra)) + 1
+      lim(2) = (part + 1)*base + MAX(0, part + 1 - (nparts - extra))
+   END FUNCTION custom_limit
+
+! **************************************************************************************************
+!> \brief Verify pw_grid_map_global_point is a bijection onto the local grid points of grid.
+!> \param grid ...
+! **************************************************************************************************
+   SUBROUTINE check_mapping(grid)
+      TYPE(pw_grid_type), POINTER                        :: grid
+
+      INTEGER                                            :: count, i, i_loc, j, j_loc, k, k_loc, &
+                                                            local_index, nlocal, nx, nxy, ny, &
+                                                            owner, rank, rem
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: seen
+      INTEGER, DIMENSION(2, 3)                           :: bo
 
       rank = para_env%mepos
       bo = grid%bounds_local
@@ -263,9 +314,7 @@ CONTAINS
       IF (count /= nlocal) ERROR STOP 'pw_grid_map_global_point: wrong local point count'
       IF (ANY(seen /= 1)) ERROR STOP 'pw_grid_map_global_point: local index is not a bijection'
       DEALLOCATE (seen)
-
-      CALL pw_grid_release(grid)
-   END SUBROUTINE check_grid_mapping
+   END SUBROUTINE check_mapping
 
 ! **************************************************************************************************
 !> \brief Check PW multiplicity and volume normalization, and auxiliary-density Poisson routes.

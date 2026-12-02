@@ -54,6 +54,8 @@ MODULE pw_grid_types
       TYPE(mp_cart_type) :: group = mp_cart_type() ! real space group (2-dim cart)
       INTEGER, DIMENSION(:, :, :, :), ALLOCATABLE :: bo ! list of axis distribution
       INTEGER, DIMENSION(:), ALLOCATABLE :: pos_of_x ! what my_pos holds a given x plane
+      ! Compact real-space axis -> cartesian-part lookups (layout xyZ of bo)
+      INTEGER, DIMENSION(:), ALLOCATABLE :: part_of_x, part_of_y
       ! should go: hard-codes to plane distributed
    END TYPE pw_para_type
 
