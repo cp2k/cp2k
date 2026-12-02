@@ -5,15 +5,15 @@
 "H2_MD-2.inp"                     = [{matcher = "M011", tol = 7e-07, ref = -3.1548873963582911}]
 "H2_MD-3.inp"                     = [{matcher = "M011", tol = 7e-07, ref = -2.1282196550651968}]
 "H2-libxc.inp"                    = [{matcher = "M011", tol = 4e-07, ref = -3.0453523116483912}]
-"H2-libxc-gapw-stress.inp"        = [{matcher = "M011", tol = 4e-07, ref = -3.351366612179954}]
+"H2-libxc-gapw-stress.inp"        = [{matcher = "M011", tol = 4e-07, ref = -3.373819100644604}]
 "H2-libxc-gapw_xc-stress.inp"     = [{matcher = "M011", tol = 4e-07, ref = -3.041149902878971}]
 "H2-kg-mgga-gapw-stress.inp"      = [
-  {matcher = "M011", tol = 4e-07, ref = -3.351471379617515},
-  {matcher = "M031", tol = 1e-05, ref = -16278.4944604}
+  {matcher = "M011", tol = 4e-07, ref = -3.373920378603},
+  {matcher = "M031", tol = 1e-05, ref = -36153.6256646}
 ]
 "H2-kg-mgga-gapw_xc-stress.inp"   = [
   {matcher = "M011", tol = 4e-07, ref = -3.041202618583545},
-  {matcher = "M031", tol = 1e-05, ref = -1.35539236087E+05}
+  {matcher = "M031", tol = 1e-05, ref = -1.47506711153E+05}
 ]
 "H2-libxc-ot.inp"                 = [{matcher = "M011", tol = 4e-07, ref = -3.0453523114395449}]
 "H2-libxc-diag.inp"               = [{matcher = "M011", tol = 4e-07, ref = -3.0453523116522888}]

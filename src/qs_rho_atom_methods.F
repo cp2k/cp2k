@@ -564,10 +564,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_rho_atom_coeff'
 
-      INTEGER :: bo(2), handle, i, iac, iatom, ibc, ikind, img, inb, ispin, jatom, jkind, kac, &
-         kac_hi, kac_lo, katom, kbc, kkind, len_PC1, max_gau, max_nb, max_nclist, max_nsgf, mepos, &
-         n_cont_a, n_cont_b, n_nb, nat_kind, natom, nimages, nkind, nl_size, nsoctot, nspins, &
-         num_pe, slot, w_alloc, w_total
+      INTEGER :: handle, i, iac, iatom, ibc, ikind, img, inb, ispin, jatom, jkind, kac, kac_hi, &
+         kac_lo, katom, kbc, kkind, len_PC1, max_gau, max_nb, max_nclist, max_nsgf, n_cont_a, &
+         n_cont_b, n_nb, nat_kind, natom, nimages, nkind, nl_size, nsoctot, nspins, slot, w_alloc, &
+         w_total
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ia_ptr, ia_work, nsatbas_kind, &
                                                             slot_order, w_offset
       INTEGER, DIMENSION(3)                              :: cell_b
@@ -632,17 +632,6 @@ CONTAINS
             DO ispin = 1, nspins
                rho_atom_set(iatom)%cpc_h(ispin)%r_coef = 0.0_dp
                rho_atom_set(iatom)%cpc_s(ispin)%r_coef = 0.0_dp
-            END DO ! ispin
-         END DO ! i
-
-         num_pe = para_env%num_pe
-         mepos = para_env%mepos
-         bo = get_limit(nat_kind, num_pe, mepos)
-         DO i = bo(1), bo(2)
-            iatom = a_list(i)
-            DO ispin = 1, nspins
-               rho_atom_set(iatom)%ga_Vlocal_gb_h(ispin)%r_coef = 0.0_dp
-               rho_atom_set(iatom)%ga_Vlocal_gb_s(ispin)%r_coef = 0.0_dp
             END DO ! ispin
          END DO ! i
       END DO ! ikind
