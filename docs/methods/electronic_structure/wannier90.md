@@ -283,8 +283,8 @@ The `.wilson` file contains the loop index, minimum link singular value, and sor
 centres (WCC) in `[0,1)`. Printed Berry phases are in radians. Refinements overwrite the seed output
 with the final mesh; the log retains diagnostics from all levels.
 
-The regular CP2K test runner includes `topology_unittest`, which checks a nontrivial BHZ model,
-analytic Wilson phases and winding, and inversion signatures. Short inputs in
+The regular CP2K test runner includes `qs_wf_topology_unittest`, which checks a nontrivial BHZ
+model, analytic Wilson phases and winding, and inversion signatures. Short inputs in
 `tests/QS/regtest-topology` exercise these features through the DFT interface. Material predictions
 require separate basis, SCF and mesh convergence.
 
@@ -325,9 +325,9 @@ must be justified before interpreting an indirect gap.
 
 ### Gaussian state snapshots for phason analysis
 
-The native [`topology_phasons` postprocessor](phason-topology.md) evaluates physical cross-geometry
-links, mixed-parameter C1 and four-parameter C2 from these snapshots, without Z2Pack or Python.
-External consumers may use the same file interface.
+The native [`qs_wf_topology_phasons` postprocessor](phason-topology.md) evaluates physical
+cross-geometry links, mixed-parameter C1 and four-parameter C2 from these snapshots, without Z2Pack
+or Python. External consumers may use the same file interface.
 
 For explicit `NNKP` or `WILSON` points, `STATE_EXPORT T` writes `SEED_NAME.topology`. The versioned
 text output can be large and is disabled by default. It provides physical AO states and basis

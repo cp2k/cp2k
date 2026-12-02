@@ -9,10 +9,10 @@
 !> \brief Gauge-covariant C1/C2 plaquette kernels, independent of the state representation.
 !> \note C2 is the second Chern character pairing, not generally the second Chern class.
 ! **************************************************************************************************
-MODULE topology_curvature
+MODULE qs_wf_topology_curvature
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE kinds,                           ONLY: dp
-   USE topology_wilson,                 ONLY: wilson_step
+   USE qs_wf_topology_wilson,           ONLY: wilson_step
 
    IMPLICIT NONE
    PRIVATE
@@ -145,4 +145,4 @@ CONTAINS
       select_none = .FALSE.
       IF (.NOT. ieee_is_finite(REAL(z, dp))) select_none = .FALSE.
    END FUNCTION select_none
-END MODULE topology_curvature
+END MODULE qs_wf_topology_curvature

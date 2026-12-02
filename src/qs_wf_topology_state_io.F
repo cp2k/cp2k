@@ -9,7 +9,7 @@
 !> \brief Versioned Gaussian-basis snapshots for cross-geometry topology overlaps.
 !>        Atomic units, full contraction coefficients, CP2K periodic atom images.
 ! **************************************************************************************************
-MODULE topology_state_io
+MODULE qs_wf_topology_state_io
    USE atomic_kind_types,               ONLY: get_atomic_kind
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
@@ -24,11 +24,11 @@ MODULE topology_state_io
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-#include "../base/base_uses.f90"
+#include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_state_io'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_topology_state_io'
    PUBLIC :: topology_state_begin, topology_state_point
 CONTAINS
 
@@ -123,4 +123,4 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE topology_state_point
-END MODULE topology_state_io
+END MODULE qs_wf_topology_state_io

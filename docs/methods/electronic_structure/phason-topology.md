@@ -1,10 +1,10 @@
 # Native topology across sliding geometries
 
-The `topology_phasons` executable evaluates physical cross-geometry overlaps and first/second Chern
-pairings directly from CP2K `STATE_EXPORT` snapshots. It uses CP2K's Gaussian `cossin` integrals and
-native LAPACK kernels. Neither Python, Z2Pack nor Wannier90 is a runtime dependency. Build with the
-CMake target `topology_phasons`; the executable suffix follows the CP2K build, for example
-`topology_phasons.psmp`.
+The `qs_wf_topology_phasons` executable evaluates physical cross-geometry overlaps and first/second
+Chern pairings directly from CP2K `STATE_EXPORT` snapshots. It uses CP2K's Gaussian `cossin`
+integrals and native LAPACK kernels. Neither Python, Z2Pack nor Wannier90 is a runtime dependency.
+Build with the CMake target `qs_wf_topology_phasons`; the executable suffix follows the CP2K build,
+for example `qs_wf_topology_phasons.psmp`.
 
 The SCF calculations and the topology analysis are separate. Generate converged electronic states at
 the prescribed geometries, export the requested post-SCF k-points, then analyze these files.
@@ -24,14 +24,14 @@ selected bands, spin convention, cell and atom count must remain consistent alon
 1. Write a mesh manifest as specified below and run, using one process:
 
    ```sh
-   OMP_NUM_THREADS=4 topology_phasons.psmp mesh coarse.mesh > coarse.log
+   OMP_NUM_THREADS=4 qs_wf_topology_phasons.psmp mesh coarse.mesh > coarse.log
    ```
 
 1. Repeat with every axis refined by an integer factor of at least two. To check a pair of meshes
    against an absolute invariant tolerance:
 
    ```sh
-   OMP_NUM_THREADS=4 topology_phasons.psmp converge coarse.mesh fine.mesh 0.01
+   OMP_NUM_THREADS=4 qs_wf_topology_phasons.psmp converge coarse.mesh fine.mesh 0.01
    ```
 
    This requires compatible dimensions, ranks, reciprocal periods and initial physical subspaces,
@@ -105,16 +105,16 @@ on a finite mesh. Unresolved phases, singular links and nonunitary plaquettes ar
 
 ## Reference links and individual overlaps
 
-For independent model checks, `topology_phasons.psmp links model.links` reads:
+For independent model checks, `qs_wf_topology_phasons.psmp links model.links` reads:
 `CP2K_TOPOLOGY_LINKS 1`, dimension/rank, mesh intervals, the same four tolerances, then complex raw
 matrices (real/imaginary pairs) in vertex, direction, column-major-matrix order. Vertices have no
 repeated endpoints and the first mesh coordinate varies fastest. Physical sewing must already be
 included in these supplied links. `converge-links coarse.links fine.links tolerance` compares two
 such model meshes. This mode cannot validate a model's basis or geometry.
 
-`topology_phasons.psmp overlap left.topology 1 right.topology 1 0 0 0` prints a single physical
-overlap. The final three integers shift the right reciprocal coordinate. Frame normalization and
-sampled isolation are checked first.
+`qs_wf_topology_phasons.psmp overlap left.topology 1 right.topology 1 0 0 0` prints a single
+physical overlap. The final three integers shift the right reciprocal coordinate. Frame
+normalization and sampled isolation are checked first.
 
 ## Memory, parallelism and validation
 
@@ -127,7 +127,7 @@ parsing can still be expensive for large occupied spaces. Use one process, not `
 auxiliary program does not distribute its file traversal over MPI ranks. No persistent link cache is
 trusted or reused.
 
-`topology_unittest` checks the analytic overlap of moving normalized Gaussians, the adjoint
+`qs_wf_topology_unittest` checks the analytic overlap of moving normalized Gaussians, the adjoint
 relation, and C1/C2 contributions from small analytic plaquettes. Material predictions require
 system-specific basis, SCF, mesh and size convergence.
 

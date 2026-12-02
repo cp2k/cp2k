@@ -5,22 +5,22 @@
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 
-PROGRAM topology_unittest
+PROGRAM qs_wf_topology_unittest
    USE iso_fortran_env,                 ONLY: output_unit
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: pi
    USE orbital_pointers,                ONLY: deallocate_orbital_pointers,&
                                               init_orbital_pointers
-   USE topology_curvature,              ONLY: curvature_density,&
+   USE qs_wf_topology_curvature,        ONLY: curvature_density,&
                                               link_plaquette
-   USE topology_snapshot,               ONLY: check_snapshot,&
+   USE qs_wf_topology_snapshot,         ONLY: check_snapshot,&
                                               snapshot_overlap,&
                                               snapshot_type
-   USE topology_symmetry,               ONLY: character_multiplicities,&
+   USE qs_wf_topology_symmetry,         ONLY: character_multiplicities,&
                                               inversion_representation
-   USE topology_tqc,                    ONLY: inversion_ebr_signature,&
+   USE qs_wf_topology_tqc,              ONLY: inversion_ebr_signature,&
                                               inversion_indicators
-   USE topology_wilson,                 ONLY: chern_from_wcc,&
+   USE qs_wf_topology_wilson,           ONLY: chern_from_wcc,&
                                               wcc_distance,&
                                               wilson_spectrum,&
                                               wilson_step,&
@@ -286,4 +286,4 @@ CONTAINS
       CALL deallocate_orbital_pointers()
    END SUBROUTINE check_snapshot_overlap
 
-END PROGRAM topology_unittest
+END PROGRAM qs_wf_topology_unittest

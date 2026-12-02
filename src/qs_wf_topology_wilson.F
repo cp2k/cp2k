@@ -9,7 +9,7 @@
 !> \brief Local Wilson-loop linear algebra, independent of the electronic-structure representation.
 !>        WCC are arg(eigenvalue)/(2*pi), as in Z2Pack. The occupied subspace must be isolated.
 ! **************************************************************************************************
-MODULE topology_wilson
+MODULE qs_wf_topology_wilson
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE kinds,                           ONLY: dp
 
@@ -330,4 +330,4 @@ CONTAINS
          values(j + 1) = value
       END DO
    END SUBROUTINE sort_wcc
-END MODULE topology_wilson
+END MODULE qs_wf_topology_wilson

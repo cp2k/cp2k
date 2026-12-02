@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Inversion action on CP2K Gaussian Bloch coefficients, including lattice phases.
 ! **************************************************************************************************
-MODULE topology_inversion
+MODULE qs_wf_topology_inversion
    USE atomic_kind_types,               ONLY: get_atomic_kind
    USE basis_set_types,                 ONLY: gto_basis_set_type
    USE cell_types,                      ONLY: cell_type,&
@@ -105,4 +105,4 @@ CONTAINS
       IF (ANY(mapping == 0)) RETURN
       status = 0
    END SUBROUTINE gaussian_inversion_action
-END MODULE topology_inversion
+END MODULE qs_wf_topology_inversion

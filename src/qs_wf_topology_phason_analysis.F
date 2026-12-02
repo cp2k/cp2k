@@ -8,25 +8,25 @@
 ! **************************************************************************************************
 !> \brief Native streaming mesh analysis with physical endpoint sewing.
 ! **************************************************************************************************
-MODULE topology_phason_analysis
+MODULE qs_wf_topology_phason_analysis
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE iso_fortran_env,                 ONLY: int64
    USE kinds,                           ONLY: default_path_length,&
                                               dp
-   USE topology_curvature,              ONLY: curvature_density,&
+   USE qs_wf_topology_curvature,        ONLY: curvature_density,&
                                               link_plaquette,&
                                               polar_link
-   USE topology_snapshot,               ONLY: check_snapshot,&
+   USE qs_wf_topology_snapshot,         ONLY: check_snapshot,&
                                               check_snapshot_seam,&
                                               read_snapshot,&
                                               snapshot_overlap,&
                                               snapshot_type
-#include "../base/base_uses.f90"
+#include "./base/base_uses.f90"
 
    IMPLICIT NONE
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_phason_analysis'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_topology_phason_analysis'
    PRIVATE
    TYPE :: phason_result_type
       INTEGER :: dimension = 0, rank = 0, SHAPE(4) = 0, nat = 0, point = 0
@@ -447,4 +447,4 @@ CONTAINS
       END IF
       WRITE (io_unit, '(A)') 'REFINEMENT_CHECK_PASSED: numerical check, not a certificate of a bulk gap.'
    END SUBROUTINE compare_refinements
-END MODULE topology_phason_analysis
+END MODULE qs_wf_topology_phason_analysis
