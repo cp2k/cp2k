@@ -55,6 +55,8 @@
         &END AUTO_RI
         &RI_RS
           &GRID_OPTIMIZATION
+            ! Restrict to 20 iterations to avoid tiny numerical fluctuations of the grid.
+            MAX_ITER 20
             ! Resolve the RI-RS fit before comparing AUTO_RI quasiparticle energies.
             RS_AO_RATIO 6
           &END GRID_OPTIMIZATION
