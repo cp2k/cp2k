@@ -1294,6 +1294,11 @@ CONTAINS
                nkp_grid(i_dim) = 1
                nkp_grid_extra(i_dim) = 1
             CASE (1)
+               ! N = 1 puts k = 0, where V(k) diverges, into the mesh, with a negative
+               ! extrapolation weight
+               IF (bs_env%nkp_grid_chi_eps_W_input(i_dim) == 1) THEN
+                  CPABORT("KPOINTS_W needs N >= 2 along periodic directions, or the default -1 -1 -1.")
+               END IF
                nkp_grid(i_dim) = bs_env%nkp_grid_chi_eps_W_input(i_dim)
                nkp_grid_extra(i_dim) = nkp_grid(i_dim)*2
             CASE DEFAULT
