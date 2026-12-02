@@ -1427,7 +1427,8 @@ CONTAINS
          ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
          CALL project_auxiliary_q_to_fft_pairs(n_grid, bs_env%n_RI, gwkp_env%Z_lP_q, coulomb_q, 1, bs_env%para_env, &
                                                fft_stencil_work, G_grid_k)
-         CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native)
+         CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native, &
+                                             pair_displacement=fft_stencil_work%displacement)
          CALL k_to_grid_pairs(G_grid_k, fft_stencil_work, values_R=V_grid_R)
          CALL add_gamma_corr_pairs(bs_env, full_cells, head_cell_factor, &
                                    gwkp_env%Z_lP_zero(:, 1, 1), fft_stencil_work%first_pair, V_grid_R)
@@ -1674,7 +1675,8 @@ CONTAINS
             i_time_local = (i_t - gwkp_env%my_group - 1)/gwkp_env%ngroups + 1
             CALL project_auxiliary_q_to_fft_pairs(n_grid, bs_env%n_RI, gwkp_env%Z_lP_q, gwkp_env%W_PQ_tau, i_time_local, &
                                                   gwkp_env%group_env, fft_stencil_work, G_grid_k)
-            CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native)
+            CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native, &
+                                                pair_displacement=fft_stencil_work%displacement)
             CALL k_to_grid_pairs(G_grid_k, fft_stencil_work, values_R=W_grid_R)
             CALL add_gamma_corr_pairs(bs_env, full_cells, gwkp_env%gamma_correction%head_cell_tau(:, i_t), &
                                       gwkp_env%Z_lP_zero(:, 1, 1), fft_stencil_work%first_pair, W_grid_R, &
