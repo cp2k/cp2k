@@ -134,6 +134,8 @@ MODULE qs_ks_methods
                                               mo_set_type
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_rho0_ggrid,                   ONLY: integrate_vhg0_rspace
+   USE qs_rho_atom_types,               ONLY: rho_atom_type,&
+                                              zero_rho_atom_integrals
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE qs_sccs,                         ONLY: sccs,&
@@ -275,6 +277,7 @@ CONTAINS
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(qs_ks_env_type), POINTER                      :: ks_env
       TYPE(qs_rho_type), POINTER                         :: rho, rho1, rho_struct, rho_xc
+      TYPE(rho_atom_type), DIMENSION(:), POINTER         :: rho_atom_set
       TYPE(section_vals_type), POINTER :: ace_section, adiabatic_rescaling_section, gauxc_section, &
          hfx_sections, input, native_section, scf_section, xc_section
       TYPE(virial_type), POINTER                         :: virial
@@ -430,6 +433,11 @@ CONTAINS
       ! ***  Prepare densities for gapw ***
       IF (gapw .OR. gapw_xc) THEN
          CALL prepare_gapw_den(qs_env, do_rho0=(.NOT. gapw_xc))
+         ! calculate_vxc_atom and integrate_vhg0_rspace add to the one-centre integrals of rho_atom_set; zero them
+         ! here and not only in the density update, so that a second KS build for the same density does not count
+         ! them twice
+         CALL get_qs_env(qs_env, rho_atom_set=rho_atom_set)
+         CALL zero_rho_atom_integrals(rho_atom_set)
       END IF
 
       ! Calculate the Hartree potential

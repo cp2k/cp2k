@@ -26,12 +26,12 @@
 ]
 # same field forces with all-electron GAPW
 "H2O-emd-lg-forces-gapw.inp" = [
-  {matcher = "M002", tol = 1e-10, ref = -75.8525402578},
-  {matcher = "QS_atom_2_force_y", tol = 1e-6, ref = -1.15173316E-02}
+  {matcher = "M002", tol = 1e-10, ref = -75.8525402149},
+  {matcher = "QS_atom_2_force_y", tol = 1e-6, ref = -1.15221168E-02}
 ]
 "H2O-emd-vg-forces-gapw.inp" = [
-  {matcher = "M002", tol = 1e-10, ref = -75.8462154010},
-  {matcher = "QS_atom_2_force_y", tol = 1e-6, ref = -3.87083229E-03}
+  {matcher = "M002", tol = 1e-10, ref = -75.8462153545},
+  {matcher = "QS_atom_2_force_y", tol = 1e-6, ref = -3.87561094E-03}
 ]
 # fast proton hitting water, no field: velocity-dependent C-matrix force term
 "H2O-emd-proton-cterm.inp"   = [
