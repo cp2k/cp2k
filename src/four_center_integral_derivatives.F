@@ -16,7 +16,8 @@ MODULE four_center_integral_derivatives
                                               eri4_image_group_type
    USE kinds,                           ONLY: dp
    USE libint_wrapper,                  ONLY: eri_primitive_data_type
-   USE orbital_pointers,                ONLY: indco,&
+   USE orbital_pointers,                ONLY: coset,&
+                                              indco,&
                                               nco,&
                                               ncoset,&
                                               nso
@@ -36,6 +37,14 @@ MODULE four_center_integral_derivatives
    INTEGER, PARAMETER :: max_monomials = (max_order + 2)*(max_order + 3)*(max_order + 4)/6
    INTEGER, PARAMETER :: max_radial_moments = (max_order + 1)*max_monomials
 
+!> \brief Ordinary pair columns, including any extra columns needed for angular lowering.
+   TYPE :: eri4_lowered_pair_type
+      INTEGER :: ncolumns = 0
+      INTEGER, ALLOCATABLE :: powers(:, :, :) ! axis, center, column
+      INTEGER, ALLOCATABLE :: source(:, :, :) ! center lowered, derivative axis, column
+      INTEGER, ALLOCATABLE :: nrows(:), row_index(:, :)
+   END TYPE eri4_lowered_pair_type
+
 !> \brief Reusable polynomial, basis transform and gather data for one angular range.
    TYPE :: eri4_hermite_workspace_type
       PRIVATE
@@ -53,6 +62,7 @@ MODULE four_center_integral_derivatives
       REAL(dp), ALLOCATABLE :: ket_sign(:)
       INTEGER :: block_start(0:hermite_max_am, 0:hermite_max_am, 0:hermite_max_am, 0:hermite_max_am) = 0
       INTEGER, ALLOCATABLE :: cartesian_index(:)
+      TYPE(eri4_lowered_pair_type) :: lowered_bra, lowered_ket
       REAL(dp), ALLOCATABLE :: bra(:, :, :), ket(:, :, :), auxiliary(:, :), intermediate(:)
       REAL(dp), ALLOCATABLE :: force(:, :), projection(:, :)
    END TYPE eri4_hermite_workspace_type
@@ -334,7 +344,7 @@ CONTAINS
 
       INTEGER :: a, aa, axis, b, bb, c, cc, d, dc, degree, dims(4), dst, h, i, j, k, l, ld, &
          lookup(0:max_order + 1, 0:max_order + 1, 0:max_order + 1), m, max_degree, min_degree, nc, &
-         nh, nslot, nt, nterms, pair_cols, pair_degree, start(4), stride(4), t(3), u(3), x, y, z
+         nh, nslot, nt, nterms, pair_cols, pair_degree, pair_derivative, start(4), stride(4), t(3), u(3), x, y, z
       REAL(dp) :: coefficient(0:max_order + 1, 0:(max_order + 1)/2)
 
       l = SUM(upper) + derivative_order
@@ -422,14 +432,21 @@ CONTAINS
             work%term_offset(h + 1) = nterms + 1
          END DO
       END DO
-      IF (image_moments) THEN
-         DO j = 1, work%nherm
+      IF (image_moments .OR. direct_force) THEN
+         nt = work%nherm
+         IF (.NOT. image_moments) THEN
+            nh = MAX(SUM(upper(1:2)), SUM(upper(3:4)))
+            nt = (nh + 1)*(nh + 2)*(nh + 3)/6
+         END IF
+         DO j = 1, nt
             DO axis = 1, 3
                t = work%powers(:, j)
                t(axis) = t(axis) + 1
                work%upper_index(axis, j) = lookup(t(1), t(2), t(3))
-               t(axis) = MAX(0, t(axis) - 2)
-               work%lower_index(axis, j) = lookup(t(1), t(2), t(3))
+               IF (image_moments) THEN
+                  t(axis) = MAX(0, t(axis) - 2)
+                  work%lower_index(axis, j) = lookup(t(1), t(2), t(3))
+               END IF
             END DO
          END DO
       END IF
@@ -440,15 +457,21 @@ CONTAINS
       pair_degree = MAX(a, b)
       ld = (pair_degree + 1)*(pair_degree + 2)*(pair_degree + 3)/6
       pair_cols = MAX(PRODUCT(dims(1:2)), PRODUCT(dims(3:4)))
+      pair_derivative = MERGE(0, derivative_order, direct_force)
+      IF (direct_force) THEN
+         CALL prepare_lowered_pair(lower(1:2), upper(1:2), lookup, work%lowered_bra)
+         CALL prepare_lowered_pair(lower(3:4), upper(3:4), lookup, work%lowered_ket)
+         pair_cols = MAX(pair_cols, work%lowered_bra%ncolumns, work%lowered_ket%ncolumns)
+      END IF
       IF (ALLOCATED(work%bra)) THEN
-         IF (SIZE(work%bra, 1) < ld .OR. SIZE(work%bra, 2) < pair_cols .OR. UBOUND(work%bra, 3) < 3*derivative_order) THEN
+         IF (SIZE(work%bra, 1) < ld .OR. SIZE(work%bra, 2) < pair_cols .OR. UBOUND(work%bra, 3) < 3*pair_derivative) THEN
             ld = MAX(ld, SIZE(work%bra, 1))
             pair_cols = MAX(pair_cols, SIZE(work%bra, 2))
             DEALLOCATE (work%bra, work%ket, work%auxiliary, work%intermediate, work%pair_index, work%ket_sign, work%projection)
          END IF
       END IF
       IF (.NOT. ALLOCATED(work%bra)) THEN
-         ALLOCATE (work%bra(ld, pair_cols, 0:3*derivative_order), work%ket(ld, pair_cols, 0:6*derivative_order), &
+         ALLOCATE (work%bra(ld, pair_cols, 0:3*pair_derivative), work%ket(ld, pair_cols, 0:6*pair_derivative), &
                    work%auxiliary(ld, ld), work%intermediate(ld*pair_cols), work%pair_index(ld, ld), &
                    work%ket_sign(ld), work%projection(ld, pair_cols))
       END IF
@@ -593,6 +616,46 @@ CONTAINS
    END SUBROUTINE add_hermite_eris
 
 ! **************************************************************************************************
+!> \brief Compute the one-dimensional coefficients along each axis.
+!> \param upper maximum powers needed on each center
+!> \param exponent_fraction fractions of the pair exponent contributed by each center
+!> \param u inverse sum of Gaussian exponents
+!> \param displacement signed center separation
+!> \param coeff ordinary Hermite coefficients
+! **************************************************************************************************
+   SUBROUTINE pair_axis_coefficients(upper, exponent_fraction, u, displacement, coeff)
+      INTEGER, INTENT(IN)                                :: upper(2)
+      REAL(dp), INTENT(IN)                               :: exponent_fraction(2), u, displacement(3)
+      REAL(dp), INTENT(OUT) :: coeff(-1:SUM(upper) + 1, -1:upper(1), -1:upper(2), 3)
+
+      INTEGER                                            :: a, b, j, t
+      REAL(dp)                                           :: prefac
+
+      coeff = 0.0_dp
+      ! The Gaussian attenuation is already included in the radial seeds.
+      coeff(0, 0, 0, :) = 1.0_dp
+      DO j = 1, 3
+         DO b = 0, upper(2)
+            DO a = 0, upper(1)
+               IF (a > 0) THEN
+                  prefac = -exponent_fraction(2)*displacement(j)
+                  DO t = 0, a + b
+                     coeff(t, a, b, j) = 0.5_dp*u*coeff(t - 1, a - 1, b, j) + &
+                                         prefac*coeff(t, a - 1, b, j) + (t + 1)*coeff(t + 1, a - 1, b, j)
+                  END DO
+               ELSE IF (b > 0) THEN
+                  prefac = exponent_fraction(1)*displacement(j)
+                  DO t = 0, b
+                     coeff(t, a, b, j) = 0.5_dp*u*coeff(t - 1, a, b - 1, j) + &
+                                         prefac*coeff(t, a, b - 1, j) + (t + 1)*coeff(t + 1, a, b - 1, j)
+                  END DO
+               END IF
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE pair_axis_coefficients
+
+! **************************************************************************************************
 !> \brief Construct Hermite expansions of the pair and its Gaussian-center derivatives.
 !> \param powers Hermite multi-indices
 !> \param lower minimum angular momentum at each center
@@ -609,10 +672,10 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: derivative_order
       REAL(dp), CONTIGUOUS, INTENT(OUT)                  :: expansion(:, :, 0:)
 
-      INTEGER                                            :: a, b, h, i, j, jcart, kcart, last(2), n, &
-                                                            pair, start(2), t, top(2), x, y
+      INTEGER                                            :: h, i, j, jcart, kcart, last(2), n, pair, &
+                                                            start(2), t, top(2), x, y
       REAL(dp) :: aa, bb, coeff(-1:SUM(upper) + 1 + 2*derivative_order, -1:upper(1) + &
-         derivative_order, -1:upper(2) + derivative_order, 3), factors(3), prefac, product, u
+         derivative_order, -1:upper(2) + derivative_order, 3), factors(3), product, u
 
       top = upper
       start = ncoset(lower - 1) + 1
@@ -620,28 +683,7 @@ CONTAINS
       aa = exponents(1)
       bb = exponents(2)
       u = 1.0_dp/(aa + bb)
-      coeff = 0.0_dp
-      ! The Gaussian attenuation is already included in the radial seeds.
-      coeff(0, 0, 0, :) = 1.0_dp
-      DO j = 1, 3
-         DO b = 0, top(2) + derivative_order
-            DO a = 0, top(1) + derivative_order
-               IF (a > 0) THEN
-                  prefac = -bb*u*displacement(j)
-                  DO t = 0, a + b
-                     coeff(t, a, b, j) = 0.5_dp*u*coeff(t - 1, a - 1, b, j) + &
-                                         prefac*coeff(t, a - 1, b, j) + (t + 1)*coeff(t + 1, a - 1, b, j)
-                  END DO
-               ELSE IF (b > 0) THEN
-                  prefac = aa*u*displacement(j)
-                  DO t = 0, b
-                     coeff(t, a, b, j) = 0.5_dp*u*coeff(t - 1, a, b - 1, j) + &
-                                         prefac*coeff(t, a, b - 1, j) + (t + 1)*coeff(t + 1, a, b - 1, j)
-                  END DO
-               END IF
-            END DO
-         END DO
-      END DO
+      CALL pair_axis_coefficients(upper + derivative_order, exponents*u, u, displacement, coeff)
 
       n = SUM(top) + derivative_order
       h = (n + 1)*(n + 2)*(n + 3)/6
@@ -669,6 +711,186 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE pair_expansions
+
+! **************************************************************************************************
+!> \brief Map angular derivatives to ordinary pair columns and record their Hermite support.
+!> \param lower minimum angular momentum at each center
+!> \param upper maximum angular momentum at each center
+!> \param lookup Hermite row index for each Cartesian multi-index
+!> \param pair ordinary columns followed by any extra lowered columns
+! **************************************************************************************************
+   SUBROUTINE prepare_lowered_pair(lower, upper, lookup, pair)
+      INTEGER, INTENT(IN)                                :: lower(2), upper(2), lookup(0:, 0:, 0:)
+      TYPE(eri4_lowered_pair_type), INTENT(OUT)          :: pair
+
+      INTEGER :: axis, capacity, column, degree, i, ia, ib, ix, iy, iz, last(2), limits(3), &
+                 lowered(3), rows, start(2)
+      INTEGER :: columns(ncoset(upper(1)), ncoset(upper(2)))
+
+      start = ncoset(lower - 1) + 1
+      last = ncoset(upper)
+      capacity = PRODUCT(last)
+      ALLOCATE (pair%powers(3, 2, capacity), pair%source(2, 3, capacity))
+      columns = 0
+      pair%source = 0
+
+      ! Keep the original Cartesian pair order for the density and the DGEMMs.
+      DO ib = start(2), last(2)
+         DO ia = start(1), last(1)
+            column = append_column(ia, ib)
+         END DO
+      END DO
+      DO ib = start(2), last(2)
+         DO ia = start(1), last(1)
+            i = columns(ia, ib)
+            DO axis = 1, 3
+               IF (indco(axis, ia) > 0) THEN
+                  lowered = indco(:, ia)
+                  lowered(axis) = lowered(axis) - 1
+                  column = append_column(coset(lowered(1), lowered(2), lowered(3)), ib)
+                  pair%source(1, axis, column) = i
+               END IF
+               IF (indco(axis, ib) > 0) THEN
+                  lowered = indco(:, ib)
+                  lowered(axis) = lowered(axis) - 1
+                  column = append_column(ia, coset(lowered(1), lowered(2), lowered(3)))
+                  pair%source(2, axis, column) = i
+               END IF
+            END DO
+         END DO
+      END DO
+
+      degree = SUM(upper)
+      rows = (degree + 1)*(degree + 2)*(degree + 3)/6
+      ALLOCATE (pair%nrows(pair%ncolumns), pair%row_index(rows, pair%ncolumns))
+      DO column = 1, pair%ncolumns
+         limits = SUM(pair%powers(:, :, column), DIM=2)
+         i = 0
+         DO iz = 0, limits(3)
+            DO iy = 0, limits(2)
+               DO ix = 0, limits(1)
+                  i = i + 1
+                  pair%row_index(i, column) = lookup(ix, iy, iz)
+               END DO
+            END DO
+         END DO
+         pair%nrows(column) = i
+      END DO
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Look up an ordinary column or append a column required by lowering.
+!> \param a Cartesian index of the first center
+!> \param b Cartesian index of the second center
+!> \return column index in the pair expansion
+! **************************************************************************************************
+      FUNCTION append_column(a, b) RESULT(column)
+         INTEGER, INTENT(IN)                                :: a, b
+         INTEGER                                            :: column
+
+         column = columns(a, b)
+         IF (column == 0) THEN
+            pair%ncolumns = pair%ncolumns + 1
+            column = pair%ncolumns
+            columns(a, b) = column
+            pair%powers(:, 1, column) = indco(:, a)
+            pair%powers(:, 2, column) = indco(:, b)
+         END IF
+      END FUNCTION append_column
+   END SUBROUTINE prepare_lowered_pair
+
+! **************************************************************************************************
+!> \brief Expand the ordinary pair columns used by the direct force projections.
+!> \param pair column powers and Hermite row indices
+!> \param upper maximum angular momentum at each center
+!> \param exponents the pair's two Gaussian exponents
+!> \param displacement displacement from the second center to the first
+!> \param expansion ordinary expansion including any extra lowered columns
+! **************************************************************************************************
+   SUBROUTINE expand_lowered_pair(pair, upper, exponents, displacement, expansion)
+      TYPE(eri4_lowered_pair_type), INTENT(IN)           :: pair
+      INTEGER, INTENT(IN)                               :: upper(2)
+      REAL(dp), INTENT(IN)                              :: exponents(2), displacement(3)
+      REAL(dp), CONTIGUOUS, INTENT(OUT)                 :: expansion(:, :)
+
+      INTEGER                                            :: a(3), b(3), column, degree, h, i, ix, iy, iz, row
+      REAL(dp) :: coeff(-1:SUM(upper) + 1, -1:upper(1), -1:upper(2), 3), u, yz, z
+
+      degree = SUM(upper)
+      IF (degree == 0) THEN
+         expansion(1, 1) = 1.0_dp
+         RETURN
+      END IF
+      u = 1.0_dp/SUM(exponents)
+      CALL pair_axis_coefficients(upper, exponents*u, u, displacement, coeff)
+      h = (degree + 1)*(degree + 2)*(degree + 3)/6
+      expansion(:h, :pair%ncolumns) = 0.0_dp
+      DO column = 1, pair%ncolumns
+         a = pair%powers(:, 1, column)
+         b = pair%powers(:, 2, column)
+         i = 0
+         DO iz = 0, a(3) + b(3)
+            z = coeff(iz, a(3), b(3), 3)
+            DO iy = 0, a(2) + b(2)
+               yz = coeff(iy, a(2), b(2), 2)*z
+               DO ix = 0, a(1) + b(1)
+                  i = i + 1
+                  row = pair%row_index(i, column)
+                  expansion(row, column) = coeff(ix, a(1), b(1), 1)*yz
+               END DO
+            END DO
+         END DO
+      END DO
+   END SUBROUTINE expand_lowered_pair
+
+! **************************************************************************************************
+!> \brief Contract the fixed-product-center derivatives using ordinary lowered columns.
+!> \param pair mapping from each lowered column to its unlowered sources
+!> \param fraction fractions of the pair exponent contributed by each center
+!> \param expansion ordinary pair expansion
+!> \param projection density-weighted Hermite projection in unlowered column order
+!> \param derivative derivative with respect to the internal pair displacement
+! **************************************************************************************************
+   SUBROUTINE contract_lowered_pair(pair, fraction, expansion, projection, derivative)
+      TYPE(eri4_lowered_pair_type), INTENT(IN)           :: pair
+      REAL(dp), INTENT(IN)                               :: fraction(2)
+      REAL(dp), CONTIGUOUS, INTENT(IN)                   :: expansion(:, :), projection(:, :)
+      REAL(dp), INTENT(OUT)                              :: derivative(3)
+
+      INTEGER                                            :: a, b, column, i, k, nrows, row, source
+      REAL(dp)                                           :: dot, wa, wb
+
+      derivative = 0.0_dp
+      DO k = 1, 3
+         DO column = 1, pair%ncolumns
+            a = pair%source(1, k, column)
+            b = pair%source(2, k, column)
+            IF (a == 0 .AND. b == 0) CYCLE
+
+            ! At fixed product center, lowering A and B gives opposite signs.
+            wa = -FRACTION(2)*(pair%powers(k, 1, column) + 1)
+            wb = FRACTION(1)*(pair%powers(k, 2, column) + 1)
+            nrows = pair%nrows(column)
+            dot = 0.0_dp
+            IF (a > 0 .AND. b > 0) THEN
+!$OMP SIMD REDUCTION(+:dot)
+               DO i = 1, nrows
+                  row = pair%row_index(i, column)
+                  dot = dot + expansion(row, column)*(wa*projection(row, a) + wb*projection(row, b))
+               END DO
+            ELSE
+               source = MAX(a, b)
+!$OMP SIMD REDUCTION(+:dot)
+               DO i = 1, nrows
+                  row = pair%row_index(i, column)
+                  dot = dot + expansion(row, column)*projection(row, source)
+               END DO
+               dot = dot*MERGE(wa, wb, a > 0)
+            END IF
+            derivative(k) = derivative(k) + dot
+         END DO
+      END DO
+   END SUBROUTINE contract_lowered_pair
 
 ! **************************************************************************************************
 !> \brief Accumulate all Cartesian angular blocks of one displacement group.
@@ -728,8 +950,17 @@ CONTAINS
          CALL real_to_scaled(relative(:, 2), -abcd(:, 2), cell)
       END IF
 
-      CALL pair_expansions(work%powers, work%lower(1:2), work%upper(1:2), records(1)%exponents(1:2), abcd(:, 1), 1, work%bra)
-      CALL pair_expansions(work%powers, work%lower(3:4), work%upper(3:4), records(1)%exponents(3:4), abcd(:, 2), 1, work%ket)
+      IF (direct_force) THEN
+         CALL expand_lowered_pair(work%lowered_bra, work%upper(1:2), records(1)%exponents(1:2), &
+                                  abcd(:, 1), work%bra(:, :, 0))
+         CALL expand_lowered_pair(work%lowered_ket, work%upper(3:4), records(1)%exponents(3:4), &
+                                  abcd(:, 2), work%ket(:, :, 0))
+      ELSE
+         CALL pair_expansions(work%powers, work%lower(1:2), work%upper(1:2), records(1)%exponents(1:2), &
+                              abcd(:, 1), 1, work%bra)
+         CALL pair_expansions(work%powers, work%lower(3:4), work%upper(3:4), records(1)%exponents(3:4), &
+                              abcd(:, 2), 1, work%ket)
+      END IF
       a = SUM(work%upper(1:2))
       b = SUM(work%upper(3:4))
       ha = (a + 1)*(a + 2)*(a + 3)/6
@@ -741,16 +972,10 @@ CONTAINS
       nb = dims(3)*dims(4)
 
       ld = SIZE(work%bra, 1)
-      ! Both projections use the ordinary block and one derivative extension.
-      DO j = 1, dhb
-         DO i = 1, MERGE(dha, ha, j <= hb)
-            work%auxiliary(i, j) = work%ket_sign(j)*zero(work%pair_index(i, j))
-         END DO
-      END DO
-
       IF (direct_force) THEN
          IF (.NOT. density%weights_ready) CALL form_hermite_weights(density, dims)
-         CALL contract_hermite_forces(work, density%weight, ha, hb, dha, dhb, na, nb, force)
+         CALL contract_hermite_forces(work, density%weight, ha, hb, dha, dhb, na, nb, a, b, records(1), abcd, zero, &
+                                      work%virial .AND. .NOT. singleton, projected, force)
          ! Bound all four centers, including B reconstructed by translation invariance.
          bound = MAX(MAXVAL(ABS(force)), MAXVAL(ABS(SUM(force, DIM=2))))*(1.0_dp + 1.0E-12_dp)
          IF (bound <= density%force_remaining) THEN
@@ -763,6 +988,13 @@ CONTAINS
          IF (.NOT. work%virial) RETURN
          IF (singleton) ket_force = force(:, 2) + force(:, 3)
       ELSE
+         ! Both projections use the ordinary block and one derivative extension.
+         DO j = 1, dhb
+            DO i = 1, MERGE(dha, ha, j <= hb)
+               work%auxiliary(i, j) = work%ket_sign(j)*zero(work%pair_index(i, j))
+            END DO
+         END DO
+
          CALL DGEMM('N', 'N', dha, nb, hb, 1.0_dp, work%auxiliary, ld, work%ket(1, 1, 0), &
                     ld, 0.0_dp, work%intermediate, dha)
          DO k = 1, 3
@@ -833,20 +1065,9 @@ CONTAINS
          IF (.NOT. direct_force) THEN
             CALL DGEMM('N', 'N', ha, nb, na, 1.0_dp, work%bra(1, 1, 0), ld, &
                        density%weight, na, 0.0_dp, work%intermediate, ha)
+            CALL project_hermite_virial(work, ha, hb, nb, projected)
          END IF
-         CALL DGEMM('N', 'T', ha, hb, nb, 1.0_dp, work%intermediate, ha, work%ket(1, 1, 0), &
-                    ld, 0.0_dp, work%auxiliary, ld)
-
-         ! All entries with the same total Hermite index use the same translated moment.
-         ! Raising the ket index flips its parity.
          p = work%order*(work%order + 1)*(work%order + 2)/6
-         projected(:p) = 0.0_dp
-         DO j = 1, hb
-            DO i = 1, ha
-               t = work%pair_index(i, j)
-               projected(t) = projected(t) - work%ket_sign(j)*work%auxiliary(i, j)
-            END DO
-         END DO
          DO k = 1, 3
             DO j = 1, p
                image_virial(k, :) = image_virial(k, :) + projected(j)*moments(:, work%upper_index(k, j))
@@ -864,7 +1085,7 @@ CONTAINS
    END SUBROUTINE add_hermite_derivatives
 
 ! **************************************************************************************************
-!> \brief Apply the exchange density before expanding the center derivatives.
+!> \brief Contract internal relative-coordinate derivatives and the pair translation.
 !> \param work pair expansions and image-summed radial auxiliary matrix
 !> \param weight Cartesian exchange density for this primitive quartet
 !> \param ha ordinary bra Hermite dimension
@@ -873,37 +1094,134 @@ CONTAINS
 !> \param dhb first-derivative ket Hermite dimension
 !> \param na Cartesian bra pair dimension
 !> \param nb Cartesian ket pair dimension
+!> \param a maximum bra polynomial degree
+!> \param b maximum ket polynomial degree
+!> \param record first member of the displacement group
+!> \param displacement internal pair displacements
+!> \param zero radial auxiliaries including one derivative order
+!> \param image_moments use the shared two-sided projection for the image moments
+!> \param projected negative signed contraction grouped by the total Hermite index
 !> \param force density-weighted derivatives on centers A, C and D
 ! **************************************************************************************************
-   SUBROUTINE contract_hermite_forces(work, weight, ha, hb, dha, dhb, na, nb, force)
+   SUBROUTINE contract_hermite_forces(work, weight, ha, hb, dha, dhb, na, nb, a, b, &
+                                      record, displacement, zero, image_moments, projected, force)
       TYPE(eri4_hermite_workspace_type), INTENT(INOUT)   :: work
       REAL(dp), INTENT(IN)                               :: weight(*)
-      INTEGER, INTENT(IN)                                :: ha, hb, dha, dhb, na, nb
-      REAL(dp), INTENT(OUT)                              :: force(3, 3)
+      INTEGER, INTENT(IN)                                :: ha, hb, dha, dhb, na, nb, a, b
+      TYPE(eri_primitive_data_type), INTENT(IN)          :: record
+      REAL(dp), INTENT(IN)                               :: displacement(3, 2), zero(max_hermites)
+      LOGICAL, INTENT(IN)                                :: image_moments
+      REAL(dp), INTENT(OUT)                              :: projected(max_hermites), force(3, 3)
 
-      INTEGER                                            :: k, ld
+      INTEGER                                            :: i, j, k, ld, low_a, low_b, p, r, rows_a, &
+                                                            rows_b
+      LOGICAL                                            :: shift_bra
+      REAL(dp)                                           :: energy, exponent_fraction(4), &
+                                                            internal(3, 2), translation(3)
 
       ld = SIZE(work%bra, 1)
+      low_a = a*(a + 1)*(a + 2)/6
+      low_b = b*(b + 1)*(b + 2)/6
+      rows_a = low_a
+      rows_b = low_b
+      ! Extend the less expensive projection when the image moments do not already give the translation.
+      shift_bra = (dha - low_a)*hb*na <= (dhb - low_b)*ha*nb
+      IF (.NOT. image_moments) THEN
+         IF (shift_bra) THEN
+            rows_a = dha
+         ELSE
+            rows_b = dhb
+         END IF
+      END IF
 
-      ! Move W to the ket expansion, then contract the bra derivative against R C W^T.
-      CALL DGEMM('N', 'T', hb, na, nb, 1.0_dp, work%ket(1, 1, 0), ld, &
-                 weight, na, 0.0_dp, work%intermediate, hb)
-      CALL DGEMM('N', 'N', dha, na, hb, 1.0_dp, work%auxiliary, ld, &
-                 work%intermediate, hb, 0.0_dp, work%projection, ld)
-      DO k = 1, 3
-         force(k, 1) = SUM(work%bra(:dha, :na, k)*work%projection(:dha, :na))
+      DO j = 1, MAX(hb, rows_b)
+         r = MERGE(rows_a, 0, j <= hb)
+         IF (j <= rows_b) r = MAX(r, ha)
+         DO i = 1, r
+            work%auxiliary(i, j) = work%ket_sign(j)*zero(work%pair_index(i, j))
+         END DO
       END DO
 
-      ! Move W to the bra expansion and keep B W available for the virial.
-      CALL DGEMM('N', 'N', ha, nb, na, 1.0_dp, work%bra(1, 1, 0), ld, &
-                 weight, na, 0.0_dp, work%intermediate, ha)
-      CALL DGEMM('T', 'N', dhb, nb, ha, 1.0_dp, work%auxiliary, ld, &
-                 work%intermediate, ha, 0.0_dp, work%projection, ld)
-      DO k = 1, 3
-         force(k, 2) = SUM(work%ket(:dhb, :nb, k)*work%projection(:dhb, :nb))
-         force(k, 3) = SUM(work%ket(:dhb, :nb, k + 3)*work%projection(:dhb, :nb))
-      END DO
+      exponent_fraction = record%exponents*[record%ZetaInv, record%ZetaInv, record%EtaInv, record%EtaInv]
+      internal = 0.0_dp
+      IF (rows_a > 0) THEN
+         CALL DGEMM('N', 'T', hb, na, nb, 1.0_dp, work%ket(1, 1, 0), ld, &
+                    weight, na, 0.0_dp, work%intermediate, hb)
+         CALL DGEMM('N', 'N', rows_a, na, hb, 1.0_dp, work%auxiliary, ld, &
+                    work%intermediate, hb, 0.0_dp, work%projection, ld)
+         CALL contract_lowered_pair(work%lowered_bra, exponent_fraction(1:2), work%bra(:, :, 0), &
+                                    work%projection, internal(:, 1))
+         IF (rows_a == dha) THEN
+            energy = SUM(work%bra(:ha, :na, 0)*work%projection(:ha, :na))
+            DO k = 1, 3
+               translation(k) = SUM(work%bra(:ha, :na, 0)*work%projection(work%upper_index(k, :ha), :na))
+            END DO
+         END IF
+      END IF
+
+      IF (rows_b > 0 .OR. image_moments) THEN
+         CALL DGEMM('N', 'N', ha, nb, na, 1.0_dp, work%bra(1, 1, 0), ld, &
+                    weight, na, 0.0_dp, work%intermediate, ha)
+      END IF
+      IF (rows_b > 0) THEN
+         CALL DGEMM('T', 'N', rows_b, nb, ha, 1.0_dp, work%auxiliary, ld, &
+                    work%intermediate, ha, 0.0_dp, work%projection, ld)
+         CALL contract_lowered_pair(work%lowered_ket, exponent_fraction(3:4), work%ket(:, :, 0), &
+                                    work%projection, internal(:, 2))
+         IF (rows_b == dhb) THEN
+            energy = SUM(work%ket(:hb, :nb, 0)*work%projection(:hb, :nb))
+            DO k = 1, 3
+               translation(k) = -SUM(work%ket(:hb, :nb, 0)*work%projection(work%upper_index(k, :hb), :nb))
+            END DO
+         END IF
+      END IF
+
+      IF (image_moments) THEN
+         ! The stress already needs the same index-shift weights as the product-center translation.
+         CALL project_hermite_virial(work, ha, hb, nb, projected)
+         p = work%order*(work%order + 1)*(work%order + 2)/6
+         energy = -DOT_PRODUCT(projected(:p), zero(:p))
+         DO k = 1, 3
+            translation(k) = -DOT_PRODUCT(projected(:p), zero(work%upper_index(k, :p)))
+         END DO
+      END IF
+
+      ! The angular derivatives hold P and Q fixed. Add Gaussian attenuation and translate each pair.
+      internal(:, 1) = internal(:, 1) - (2.0_dp*record%exponents(1)*exponent_fraction(2)*energy)*displacement(:, 1)
+      internal(:, 2) = internal(:, 2) - (2.0_dp*record%exponents(3)*exponent_fraction(4)*energy)*displacement(:, 2)
+      force(:, 1) = internal(:, 1) + exponent_fraction(1)*translation
+      force(:, 2) = internal(:, 2) - exponent_fraction(3)*translation
+      force(:, 3) = -internal(:, 2) - exponent_fraction(4)*translation
    END SUBROUTINE contract_hermite_forces
+
+! **************************************************************************************************
+!> \brief Project the density into signed sums over the total Hermite index.
+!> \param work workspace with the intermediate bra density projection
+!> \param ha ordinary bra Hermite dimension
+!> \param hb ordinary ket Hermite dimension
+!> \param nb Cartesian ket pair dimension
+!> \param projected negative signed contraction grouped by the total Hermite index
+! **************************************************************************************************
+   SUBROUTINE project_hermite_virial(work, ha, hb, nb, projected)
+      TYPE(eri4_hermite_workspace_type), INTENT(INOUT)   :: work
+      INTEGER, INTENT(IN)                                :: ha, hb, nb
+      REAL(dp), INTENT(OUT)                              :: projected(max_hermites)
+
+      INTEGER                                            :: i, j, ld, p, t
+
+      ld = SIZE(work%bra, 1)
+      CALL DGEMM('N', 'T', ha, hb, nb, 1.0_dp, work%intermediate, ha, work%ket(1, 1, 0), &
+                 ld, 0.0_dp, work%auxiliary, ld)
+      ! Raising the ket index flips its parity.
+      p = work%order*(work%order + 1)*(work%order + 2)/6
+      projected(:p) = 0.0_dp
+      DO j = 1, hb
+         DO i = 1, ha
+            t = work%pair_index(i, j)
+            projected(t) = projected(t) - work%ket_sign(j)*work%auxiliary(i, j)
+         END DO
+      END DO
+   END SUBROUTINE project_hermite_virial
 
 ! **************************************************************************************************
 !> \brief Gather one angular block of image-summed integrals and its screening maximum.
