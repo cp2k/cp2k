@@ -38,9 +38,11 @@ MODULE qs_upf_inverse_kpoints
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: qs_upf_inverse_kpoints_type, qs_upf_inverse_kpoints_prepare, qs_upf_inverse_kpoints_release
+   PUBLIC :: qs_upf_inverse_kpoints_type, qs_upf_inverse_kpoints_prepare, &
+             qs_upf_inverse_kpoints_release
    PUBLIC :: qs_upf_inverse_kpoints_density, qs_upf_inverse_kpoints_collocate
-   PUBLIC :: qs_upf_inverse_kpoints_integrate, qs_upf_inverse_kpoints_metric, qs_upf_inverse_kpoints_distribute
+   PUBLIC :: qs_upf_inverse_kpoints_integrate, qs_upf_inverse_kpoints_metric, &
+             qs_upf_inverse_kpoints_distribute
    PUBLIC :: qs_upf_inverse_kpoints_release_operators
 
 CONTAINS
