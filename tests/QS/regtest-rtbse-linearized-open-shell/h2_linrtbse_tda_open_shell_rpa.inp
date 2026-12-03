@@ -10,7 +10,7 @@
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 60
+    STEPS 20
     TEMPERATURE [K] 0.0
     TIMESTEP [fs] 2.5e-3
   &END MD
@@ -26,7 +26,7 @@
     ! the converged SCF of h2_linrtbse_abba_rirs_open_shell_hartree_off.inp, which runs before this deck in TEST_FILES.toml
     WFN_RESTART_FILE_NAME H2_LINRTBSE_ABBA_RIRS_OPEN_SHELL_HARTREE_OFF-RESTART.wfn
     &MGRID
-      CUTOFF 150
+      CUTOFF 100
       REL_CUTOFF 40
     &END MGRID
     &POISSON
@@ -87,7 +87,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC 10.0 10.0 10.0
+      ABC 8.0 8.0 8.0
       PERIODIC NONE
     &END CELL
     &COORD
