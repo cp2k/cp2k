@@ -53,6 +53,7 @@ BENCHMARKS=(
   "QS_reference/w64PBE.inp"
   "QS_reference/w64SCAN.inp"
   "QS_reference/w64GAPW-SVP.inp"
+  "QS_reference/skala_native_gapw.inp"
   "QS_kp/ZnO.inp"
   "QS_single_node/H2O-hyb.inp"
   "QS_single_node/GW_PBE_4benzene.inp"
@@ -90,7 +91,8 @@ elif [[ "${PROFILE}" == "toolchain_cuda_"* ]]; then
   echo ''
 
   for INPUT in "${BENCHMARKS[@]}"; do
-    if [[ "$INPUT" == "QS_single_node/H2O-hyb.inp" ]]; then
+    if [[ "$INPUT" == "QS_single_node/H2O-hyb.inp" ]] ||
+      [[ "$INPUT" == "QS_reference/skala_native_gapw.inp" ]]; then
       continue # Has no gpu acceleration, yet.
     fi
     INPUT_BASENAME=$(basename "${INPUT}")
