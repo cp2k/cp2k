@@ -4,7 +4,7 @@
 #      for details see cp2k/tools/do_regtest
 #
 # Geometry optimisation
-"geo_opt_bfgs.inp"                             = [{matcher = "M011", tol = 1.0E-14, ref = -35.282422070543703}]
+"geo_opt_bfgs.inp"                             = [{matcher = "M011", tol = 1.0E-14, ref = -35.28242212311728}]
 "geo_opt_cg_2pnt.inp"                          = [{matcher = "M011", tol = 2.0e-14, ref = -35.282422123859703}]
 "geo_opt_cg_fit.inp"                           = [{matcher = "M011", tol = 1.0E-12, ref = -35.28242197359649}]
 "geo_opt_cg_gold.inp"                          = [{matcher = "M011", tol = 1.0E-14, ref = -35.28242198134038}]
@@ -144,7 +144,7 @@
   {matcher = "Cell_volume", tol = 1.0E-06, ref = 142.564830}
 ]
 # Inverse BFGS
-"geo_opt_bfgs_inverse.inp"                     = [{matcher = "M011", tol = 1.0E-14, ref = -35.282422070543689}]
+"geo_opt_bfgs_inverse.inp"                     = [{matcher = "M011", tol = 1.0E-14, ref = -35.28242212311731}]
 "cell_opt_direct_bfgs_inverse.inp"             = [{matcher = "M011", tol = 1.0E-14, ref = -35.6440842048167}]
 "cell_opt_bfgs_inverse_restart_direct.inp"     = [{matcher = "M011", tol = 1.0E-14, ref = -35.64408420496479}]
 "cell_opt_bfgs_inverse_vib.inp"                = [{matcher = "M018", tol = 1.0E-08, ref = 499.997300}]

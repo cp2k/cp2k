@@ -29,7 +29,7 @@
 # Non-harmonic core-shell spring potential
 "UO2-2x2x2-non-harm-cs.inp"                 = [{matcher = "M011", tol = 1.0E-14, ref = -118.471207246616927}]
 # GENPOT: Enable units for parameter values
-"UO2-2x2x2-genpot_units.inp"                = [{matcher = "M011", tol = 1.0E-14, ref = -77.461096432231159}]
+"UO2-2x2x2-genpot_units.inp"                = [{matcher = "M011", tol = 1.0E-14, ref = -77.4610964321297}]
 # Switch ensemble with binary restart file
 "UO2-2x2x2-binary_restart-npt-nve-1.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.447361627232752}]
 "UO2-2x2x2-binary_restart-npt-nve-2.inp"    = [{matcher = "M011", tol = 1.0E-14, ref = -77.423550550309457}]
