@@ -1,0 +1,66 @@
+&GLOBAL
+  PROJECT si_layer_cell_opt
+  RUN_TYPE CELL_OPT
+&END GLOBAL
+
+&MOTION
+  &CELL_OPT
+    MAX_ITER 200
+    OPTIMIZER BFGS
+    &BFGS
+      METHOD DIRECT
+      USE_MODEL_HESSIAN T
+    &END BFGS
+  &END CELL_OPT
+&END MOTION
+
+&FORCE_EVAL
+  METHOD FIST
+  STRESS_TENSOR ANALYTICAL
+  &MM
+    &FORCEFIELD
+      &NONBONDED
+        &TERSOFF
+          A 1.8308E3
+          ALPHA 0.00
+          ATOMS Si Si
+          B 4.7118E2
+          BETA 1.0999E-6
+          BIGD 0.15
+          BIGR 2.85
+          C 1.0039E5
+          D 1.6218E1
+          H -5.9826E-1
+          LAMBDA1 2.4799
+          LAMBDA2 1.7322
+          LAMBDA3 1.7322
+          N 7.8734E-1
+          RCUT 10.0
+        &END TERSOFF
+      &END NONBONDED
+      &SPLINE
+        EPS_SPLINE 1.0E-8
+      &END SPLINE
+    &END FORCEFIELD
+    &POISSON
+      &EWALD
+        EWALD_TYPE none
+      &END EWALD
+    &END POISSON
+  &END MM
+  &SUBSYS
+    &CELL
+      A 3.8700000000 0.0 0.0
+      B -1.9350000000 3.3515183126 0.0
+      C 0.0 0.0 4.0
+      PERIODIC XY
+    &END CELL
+    &COORD
+      Si     0.000000000000     0.000000000000     1.000000000000
+      Si     0.000000000000     2.234345541764     1.000000000000
+    &END COORD
+    &TOPOLOGY
+      CONNECTIVITY OFF
+    &END TOPOLOGY
+  &END SUBSYS
+&END FORCE_EVAL

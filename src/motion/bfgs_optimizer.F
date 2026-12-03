@@ -18,8 +18,11 @@ MODULE bfgs_optimizer
                                               get_atomic_kind_set
    USE bibliography,                    ONLY: Lindh1995,&
                                               cite_reference
-   USE cell_manifold_utils,             ONLY: cell_manifold_pack_hmat
-   USE cell_opt_types,                  ONLY: cell_opt_env_type
+   USE cell_manifold_utils,             ONLY: cell_manifold_chart_pullback_grad,&
+                                              cell_manifold_pack_hmat,&
+                                              cell_manifold_status_label,&
+                                              info_ok,&
+                                              n_slot
    USE cell_types,                      ONLY: cell_type,&
                                               pbc
    USE constraint_fxd,                  ONLY: fix_atom_control
@@ -275,8 +278,9 @@ CONTAINS
             CALL cp_fm_set_all(hess_mat, alpha=zero, beta=one)
          END IF
       ELSE
+         ! read_bfgs_hessian replaces the start Hessian if RESTART_HESSIAN is set
          CALL build_initial_hess(hess_mat, hess_tmp, eigvec_mat, eigval, gopt_env, &
-                                 use_mod_hes, .FALSE.)
+                                 use_mod_hes .AND. .NOT. hesrest, .FALSE.)
       END IF
 
       IF (inverse .AND. ALLOCATED(eigval)) THEN
@@ -1775,37 +1779,58 @@ CONTAINS
       TYPE(gopt_f_type), POINTER                         :: gopt_env
       TYPE(cp_fm_type), INTENT(IN)                       :: hess_mat
 
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'construct_initial_hess_atoms_and_cell'
       REAL(KIND=dp), PARAMETER                           :: min_spring = 1.0E-5_dp
 
-      INTEGER                                            :: i, ia, iatom, ib, ibend, iglobal, j, &
-                                                            jatom, jglobal, n1, n2, n3, n_bend, &
-                                                            n_bond, n_coord, natom, ncol_local, &
-                                                            ndf, nrow_local, z
+      INTEGER :: handle, i, ia, iatom, ib, ibend, iglobal, info, j, jatom, jglobal, n1, n2, n3, &
+         n_bend, n_bond, n_coord, natom, ncol_local, ndf, ndof_cell, nrow_local, z
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: at_row, col_local, partner, row_local
       INTEGER, DIMENSION(3)                              :: n_image
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: fixed_coord
+      LOGICAL, DIMENSION(3)                              :: rigid_translation
       REAL(KIND=dp)                                      :: alpha, cos_ab, d2, kspring, r0, rc2, &
                                                             sin_ab
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: blen, dq_dx, rho
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bdir, fixed, frac_bond
       REAL(KIND=dp), CONTIGUOUS, DIMENSION(:, :), &
          POINTER                                         :: local_hess
-      REAL(KIND=dp), DIMENSION(3)                        :: axis, d, frac, frac_ij
+      REAL(KIND=dp), DIMENSION(3)                        :: axis, chain, d, frac, frac_ij
       REAL(KIND=dp), DIMENSION(3, 2)                     :: dangle_dbond_a, dangle_dbond_b, perp
       REAL(KIND=dp), DIMENSION(3, 3)                     :: dbond_dx_t
+      REAL(KIND=dp), DIMENSION(n_slot)                   :: cell_component, cell_now
+      REAL(KIND=dp), DIMENSION(n_slot, n_slot)           :: dcell_du
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_subsys_type), POINTER                      :: subsys
       TYPE(particle_list_type), POINTER                  :: particles
+
+      CALL timeset(routineN, handle)
 
       CALL cite_reference(Lindh1995)
       CALL force_env_get(gopt_env%force_env, subsys=subsys, cell=cell)
       CALL cp_subsys_get(subsys, particles=particles)
       natom = particles%n_els
       n_coord = 3*natom
-      ndf = n_coord + gopt_env%cell_env%manifold%ndof
+      ndof_cell = gopt_env%cell_env%manifold%ndof
+      ndf = n_coord + ndof_cell
       ! transposed derivative of a bond vector with respect to the atom positions (given in the cell h_ref)
       dbond_dx_t(:, :) = MATMUL(TRANSPOSE(inv_3x3(gopt_env%h_ref)), TRANSPOSE(cell%hmat))
+
+      ! derivative of the cell components AX, BX, BY, CX, CY, CZ with respect to the cell variables u at
+      ! the current cell; with KEEP_VOLUME or KEEP_ANGLES it changes from cell to cell
+      cell_now(:) = cell_manifold_pack_hmat(gopt_env%cell_env%opt_cell%hmat)
+      dcell_du(:, :) = 0.0_dp
+      DO i = 1, n_slot
+         cell_component(:) = 0.0_dp
+         cell_component(i) = 1.0_dp
+         CALL cell_manifold_chart_pullback_grad(gopt_env%cell_env%manifold, cell_now, cell_component, &
+                                                dcell_du(i, 1:ndof_cell), info)
+         IF (info /= info_ok) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "CELL_OPT: cannot compute the model Hessian of the constrained cell ("// &
+                          TRIM(cell_manifold_status_label(info))//").")
+         END IF
+      END DO
 
       ! period of every atom in the Lindh table (1: H-He, 2: Li-Ne, 3: all heavier elements)
       ALLOCATE (at_row(natom))
@@ -1818,8 +1843,9 @@ CONTAINS
 
       ! periodic images within the longest bond of the Lindh table; lindh_stretch_factor*rho = min_spring at d**2 = rc2
       rc2 = MAXVAL(lindh_r0**2 + LOG(lindh_stretch_factor/min_spring)/lindh_alpha)
+      n_image(:) = 0
       DO i = 1, 3
-         n_image(i) = CEILING(SQRT(rc2)*NORM2(cell%h_inv(i, :)))
+         IF (cell%perd(i) == 1) n_image(i) = CEILING(SQRT(rc2)*NORM2(cell%h_inv(i, :)))
       END DO
       ! upper bound of the number of bonds of one atom
       n_bond = natom*PRODUCT(2*n_image + 1)
@@ -1848,7 +1874,8 @@ CONTAINS
             r0 = lindh_r0(at_row(iatom), at_row(jatom))
             rc2 = r0**2 + LOG(lindh_stretch_factor/min_spring)/alpha
             frac_ij = MATMUL(cell%h_inv, particles%els(jatom)%r - particles%els(iatom)%r)
-            frac_ij = frac_ij - ANINT(frac_ij)
+            ! nearest image along the periodic directions only
+            WHERE (cell%perd == 1) frac_ij = frac_ij - ANINT(frac_ij)
             DO n3 = -n_image(3), n_image(3)
                DO n2 = -n_image(2), n_image(2)
                   DO n1 = -n_image(1), n_image(1)
@@ -1872,7 +1899,8 @@ CONTAINS
          DO ia = 1, n_bond
             kspring = 0.5_dp*lindh_stretch_factor*rho(ia)
             CALL add_bond_vector_gradient(dq_dx, bdir(:, ia), iatom, partner(ia), frac_bond(:, ia), &
-                                          dbond_dx_t, gopt_env%cell_env, n_coord)
+                                          dbond_dx_t, gopt_env%cell_env%opt_to_input, &
+                                          dcell_du(:, 1:ndof_cell), n_coord)
             CALL add_spring_to_hessian(local_hess, row_local, col_local, kspring, dq_dx, &
                                        [iatom, partner(ia)], n_coord)
          END DO
@@ -1889,21 +1917,28 @@ CONTAINS
                   dangle_dbond_a(:, 1) = (cos_ab*bdir(:, ia) - bdir(:, ib))/(blen(ia)*sin_ab)
                   dangle_dbond_b(:, 1) = (cos_ab*bdir(:, ib) - bdir(:, ia))/(blen(ib)*sin_ab)
                ELSE
-                  ! nearly linear angle: bending in two perpendicular planes through bond ia
+                  ! nearly linear angle: bending in two perpendicular planes through the chain direction,
+                  ! which is the same line for both orders of the bonds ia and ib
                   n_bend = 2
+                  chain(:) = bdir(:, ia) + SIGN(1.0_dp, cos_ab)*bdir(:, ib)
+                  chain(:) = chain/NORM2(chain)
                   axis(:) = 0.0_dp
-                  axis(MINLOC(ABS(bdir(:, ia)), 1)) = 1.0_dp
-                  perp(:, 1) = axis - DOT_PRODUCT(axis, bdir(:, ia))*bdir(:, ia)
+                  axis(MINLOC(ABS(chain), 1)) = 1.0_dp
+                  perp(:, 1) = axis - DOT_PRODUCT(axis, chain)*chain
                   perp(:, 1) = perp(:, 1)/NORM2(perp(:, 1))
-                  perp(:, 2) = vector_product(bdir(:, ia), perp(:, 1))
+                  perp(:, 2) = vector_product(chain, perp(:, 1))
                   dangle_dbond_a(:, :) = perp/blen(ia)
                   dangle_dbond_b(:, :) = -SIGN(1.0_dp, cos_ab)*perp/blen(ib)
                END IF
                DO ibend = 1, n_bend
                   CALL add_bond_vector_gradient(dq_dx, dangle_dbond_a(:, ibend), iatom, partner(ia), &
-                                                frac_bond(:, ia), dbond_dx_t, gopt_env%cell_env, n_coord)
+                                                frac_bond(:, ia), dbond_dx_t, &
+                                                gopt_env%cell_env%opt_to_input, &
+                                                dcell_du(:, 1:ndof_cell), n_coord)
                   CALL add_bond_vector_gradient(dq_dx, dangle_dbond_b(:, ibend), iatom, partner(ib), &
-                                                frac_bond(:, ib), dbond_dx_t, gopt_env%cell_env, n_coord)
+                                                frac_bond(:, ib), dbond_dx_t, &
+                                                gopt_env%cell_env%opt_to_input, &
+                                                dcell_du(:, 1:ndof_cell), n_coord)
                   CALL add_spring_to_hessian(local_hess, row_local, col_local, kspring, dq_dx, &
                                              [iatom, partner(ia), partner(ib)], n_coord)
                END DO
@@ -1919,14 +1954,18 @@ CONTAINS
       END DO
       fixed_coord(:) = .FALSE.
       fixed_coord(1:n_coord) = RESHAPE(fixed < 0.5_dp, [n_coord])
+      rigid_translation(:) = ALL(fixed > 0.5_dp, DIM=2)
 
       DO j = 1, ncol_local
          jglobal = col_indices(j)
          DO i = 1, nrow_local
             iglobal = row_indices(i)
-            ! unit curvature for the three rigid translations of all atoms
+            ! unit curvature for the rigid translations of all atoms; a direction with a fixed atom
+            ! coordinate has no rigid translation
             IF (iglobal <= n_coord .AND. jglobal <= n_coord .AND. MOD(iglobal - jglobal, 3) == 0) THEN
-               local_hess(i, j) = local_hess(i, j) + 1.0_dp/REAL(natom, dp)
+               IF (rigid_translation(MOD(iglobal - 1, 3) + 1)) THEN
+                  local_hess(i, j) = local_hess(i, j) + 1.0_dp/REAL(natom, dp)
+               END IF
             END IF
             ! unit curvature for the fixed atom coordinates
             IF (fixed_coord(iglobal) .OR. fixed_coord(jglobal)) THEN
@@ -1935,6 +1974,8 @@ CONTAINS
             END IF
          END DO
       END DO
+
+      CALL timestop(handle)
 
    END SUBROUTINE construct_initial_hess_atoms_and_cell
 
@@ -1947,31 +1988,30 @@ CONTAINS
 !> \param jatom Atom the bond ends at
 !> \param frac_bond Fractional bond vector s_j - s_i + R
 !> \param dbond_dx_t Transposed derivative of the bond vector with respect to the atom positions
-!> \param cell_env Cell variables of CELL_OPT
+!> \param opt_to_input Rotation from the frame of the cell components AX, BX, BY, CX, CY, CZ to the input frame
+!> \param dcell_du Derivative of the cell components with respect to the cell variables at the current cell
 !> \param n_coord Number of atom coordinates (3 per atom); the cell variables follow
 ! **************************************************************************************************
-   SUBROUTINE add_bond_vector_gradient(dq_dx, dq_dbond, iatom, jatom, frac_bond, dbond_dx_t, cell_env, n_coord)
+   SUBROUTINE add_bond_vector_gradient(dq_dx, dq_dbond, iatom, jatom, frac_bond, dbond_dx_t, opt_to_input, &
+                                       dcell_du, n_coord)
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: dq_dx
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: dq_dbond
       INTEGER, INTENT(IN)                                :: iatom, jatom
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: frac_bond
-      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: dbond_dx_t
-      TYPE(cell_opt_env_type), INTENT(IN)                :: cell_env
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(IN)         :: dbond_dx_t, opt_to_input
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: dcell_du
       INTEGER, INTENT(IN)                                :: n_coord
 
-      INTEGER                                            :: i
       REAL(KIND=dp), DIMENSION(3)                        :: dq_dbond_opt, dq_dr
-      REAL(KIND=dp), DIMENSION(6)                        :: dq_dcell
+      REAL(KIND=dp), DIMENSION(n_slot)                   :: dq_dcell
 
       dq_dr = MATMUL(dbond_dx_t, dq_dbond)
       dq_dx(3*iatom - 2:3*iatom) = dq_dx(3*iatom - 2:3*iatom) - dq_dr
       dq_dx(3*jatom - 2:3*jatom) = dq_dx(3*jatom - 2:3*jatom) + dq_dr
       ! derivative with respect to the cell components AX, BX, BY, CX, CY, CZ
-      dq_dbond_opt = MATMUL(TRANSPOSE(cell_env%opt_to_input), dq_dbond)
+      dq_dbond_opt = MATMUL(TRANSPOSE(opt_to_input), dq_dbond)
       dq_dcell(:) = cell_manifold_pack_hmat(SPREAD(dq_dbond_opt, 2, 3)*SPREAD(frac_bond, 1, 3))
-      DO i = 1, cell_env%manifold%ndof
-         dq_dx(n_coord + i) = dq_dx(n_coord + i) + DOT_PRODUCT(dq_dcell, cell_env%manifold%Z(:, i))
-      END DO
+      dq_dx(n_coord + 1:) = dq_dx(n_coord + 1:) + MATMUL(dq_dcell, dcell_du)
 
    END SUBROUTINE add_bond_vector_gradient
 
