@@ -769,6 +769,10 @@ CONTAINS
       stamp = ""
       length = INT(LEN(stamp), C_INT)
       CALL torch_c_file_stamp(filename=TRIM(filename)//C_NULL_CHAR, buf=stamp, length=length)
+      IF (length >= INT(LEN(stamp), C_INT)) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "Torch model file stamp was truncated to the available buffer.")
+      END IF
 #else
       stamp = ""
       MARK_USED(filename)

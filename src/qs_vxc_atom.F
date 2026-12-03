@@ -3275,7 +3275,7 @@ CONTAINS
                                                             pos, row
       INTEGER(int_8)                                     :: bit, lin, lin0, mask, nbucket8, ngrid8, &
                                                             nx8, ny8, rel8(3), word
-      INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: cand, grown, present
+      INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: cand, grown, seen
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:, :)       :: work_base
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: bucket_count, cand_local, cand_owner, &
                                                             fill
@@ -3348,8 +3348,8 @@ CONTAINS
 
       ngrid8 = INT(npts(1), int_8)*INT(npts(2), int_8)*INT(npts(3), int_8)
       nbwords = INT((ngrid8 + 63_int_8)/64_int_8)
-      ALLOCATE (PRESENT(nbwords))
-      present = 0_int_8
+      ALLOCATE (seen(nbwords))
+      seen = 0_int_8
       nneed = 0
       capacity = 1024
       ALLOCATE (cand(capacity))
@@ -3370,8 +3370,8 @@ CONTAINS
                   word = (lin - 1_int_8)/64_int_8 + 1_int_8
                   bit = MOD(lin - 1_int_8, 64_int_8)
                   mask = ISHFT(1_int_8, INT(bit))
-                  IF (IAND(PRESENT(word), mask) /= 0_int_8) CYCLE
-                  PRESENT(word) = IOR(PRESENT(word), mask)
+                  IF (IAND(seen(word), mask) /= 0_int_8) CYCLE
+                  seen(word) = IOR(seen(word), mask)
                   nneed = nneed + 1
                   IF (nneed > capacity) THEN
                      IF (capacity > HUGE(1)/2) THEN
@@ -3389,7 +3389,7 @@ CONTAINS
             END DO
          END DO
       END DO
-      DEALLOCATE (present)
+      DEALLOCATE (seen)
       skala_state%native_atom%native_need_nneed = nneed
 
       npe = group%num_pe
@@ -4506,7 +4506,6 @@ CONTAINS
       TYPE(rho_atom_type), DIMENSION(:), POINTER         :: my_rho_atom_set
       TYPE(rho_atom_type), POINTER                       :: rho_atom
       TYPE(section_vals_type), POINTER                   :: input, my_xc_section, xc_fun_section
-      TYPE(skala_gpw_state_type), POINTER                :: skala_state
       TYPE(tau_basis_cache_type)                         :: tau_basis_cache
       TYPE(xc_derivative_set_type)                       :: deriv_set
       TYPE(xc_rho_cflags_type)                           :: needs
@@ -4515,7 +4514,6 @@ CONTAINS
 ! -------------------------------------------------------------------------
 
       CALL timeset(routineN, handle)
-      skala_state => qs_env%skala
 
       NULLIFY (atom_list)
       NULLIFY (my_kind_set)

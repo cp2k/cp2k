@@ -165,9 +165,7 @@ MODULE skala_env_types
                                                             kinetic_integral = 0.0_dp, &
                                                             spin_moment = 0.0_dp
       LOGICAL                                            :: active = .FALSE., owns_coordinate_tensor = .FALSE., &
-                                                            owns_grid_coordinate_tensor = .FALSE., &
                                                             owns_layout_arrays = .FALSE., &
-                                                            owns_weight_tensors = .FALSE., &
                                                             owns_dynamic_tensors = .TRUE., &
                                                             owns_inputs = .TRUE., &
                                                             inputs_active = .FALSE., &

@@ -369,8 +369,6 @@ CONTAINS
       ELSE
          ! This rank participates in atom-chunk communication but owns no model input rows.
          features%owns_coordinate_tensor = .FALSE.
-         features%owns_grid_coordinate_tensor = .FALSE.
-         features%owns_weight_tensors = .FALSE.
          features%owns_dynamic_tensors = .FALSE.
          features%owns_inputs = .FALSE.
          features%owns_static_tensors = .FALSE.
@@ -715,7 +713,8 @@ CONTAINS
       END DO
       nonperiodic = ALL(cell%perd == 0)
       IF (my_atom_partition == skala_gpw_atom_partition_smooth .AND. nonperiodic) THEN
-         ALLOCATE (pair_distances(MAX(natom*(natom - 1)/2, 0)))
+         ALLOCATE (pair_distances(INT(MAX(INT(natom, KIND=int_8)*INT(natom - 1, KIND=int_8)/2_int_8, &
+                                          0_int_8))))
          pair_distances = 0.0_dp
          DO iatom = 1, natom - 1
             DO jatom = iatom + 1, natom
@@ -1168,6 +1167,7 @@ CONTAINS
       IF (ALLOCATED(atom_position)) DEALLOCATE (atom_position)
       IF (ALLOCATED(cursor)) DEALLOCATE (cursor)
       IF (ALLOCATED(local_source_global)) DEALLOCATE (local_source_global)
+      IF (ALLOCATED(atom_chunk_owner)) DEALLOCATE (atom_chunk_owner)
 
    END SUBROUTINE rebuild_layout_cache
 
@@ -2164,13 +2164,6 @@ CONTAINS
             CALL torch_tensor_release(features%atomic_grid_sizes_t)
             CALL torch_tensor_release(features%atomic_grid_size_bound_shape_t)
          END IF
-         IF (features%owns_grid_coordinate_tensor) THEN
-            CALL torch_tensor_release(features%grid_coords_t)
-         END IF
-         IF (features%owns_weight_tensors) THEN
-            CALL torch_tensor_release(features%grid_weights_t)
-            CALL torch_tensor_release(features%atomic_grid_weights_t)
-         END IF
          IF (features%owns_static_tensors .OR. features%owns_coordinate_tensor) THEN
             CALL torch_tensor_release(features%coarse_0_atomic_coords_t)
          END IF
@@ -2178,8 +2171,6 @@ CONTAINS
          features%inputs_active = .FALSE.
          features%active = .FALSE.
          features%owns_coordinate_tensor = .FALSE.
-         features%owns_grid_coordinate_tensor = .FALSE.
-         features%owns_weight_tensors = .FALSE.
          features%owns_dynamic_tensors = .TRUE.
          features%owns_inputs = .TRUE.
          features%owns_static_tensors = .TRUE.
@@ -2425,8 +2416,6 @@ CONTAINS
       END IF
       features%active = .FALSE.
       features%owns_coordinate_tensor = .FALSE.
-      features%owns_grid_coordinate_tensor = .FALSE.
-      features%owns_weight_tensors = .FALSE.
       features%owns_dynamic_tensors = .FALSE.
       features%owns_inputs = .TRUE.
       features%owns_static_tensors = .FALSE.
@@ -2626,8 +2615,6 @@ CONTAINS
 
       features%owns_static_tensors = .FALSE.
       features%owns_coordinate_tensor = .FALSE.
-      features%owns_grid_coordinate_tensor = .FALSE.
-      features%owns_weight_tensors = .FALSE.
       features%owns_dynamic_tensors = .FALSE.
       features%owns_inputs = .TRUE.
       IF (use_atom_chunks) THEN
@@ -2769,8 +2756,6 @@ CONTAINS
                                    features%atomic_grid_weights_t)
                features%inputs = skala_state%layout%grad_inputs
                features%owns_inputs = .FALSE.
-               features%owns_weight_tensors = .FALSE.
-               features%owns_grid_coordinate_tensor = .FALSE.
             ELSE
                CALL torch_dict_clone(skala_state%layout%static_inputs, features%inputs)
             END IF
@@ -2928,13 +2913,14 @@ CONTAINS
 ! **************************************************************************************************
    PURE FUNCTION pair_index(iatom, jatom, natom) RESULT(idx)
       INTEGER, INTENT(IN)                                :: iatom, jatom, natom
-      INTEGER                                            :: idx
+      INTEGER(KIND=int_8)                                :: idx
 
       INTEGER                                            :: i, j
 
       i = MIN(iatom, jatom)
       j = MAX(iatom, jatom)
-      idx = (i - 1)*natom - (i - 1)*i/2 + (j - i)
+      idx = INT(i - 1, KIND=int_8)*INT(natom, KIND=int_8) - &
+            INT(i - 1, KIND=int_8)*INT(i, KIND=int_8)/2_int_8 + INT(j - i, KIND=int_8)
    END FUNCTION pair_index
 
 ! **************************************************************************************************
