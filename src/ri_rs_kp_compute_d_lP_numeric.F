@@ -41,6 +41,7 @@ MODULE ri_rs_kp_compute_d_lP_numeric
                                               uniform_settings_type
    USE ri_rs_utils,                     ONLY: evaluate_ao_basis_on_points,&
                                               get_local_l_range,&
+                                              ri_rs_translation_map_type,&
                                               write_ri_rs_progress
 #include "./base/base_uses.f90"
 
@@ -103,15 +104,17 @@ CONTAINS
 !> \param d_lP_R Numerical integrals indexed by local point l, RI function P and cell R.
 !> \param qpoints ...
 !> \param charge_lq ...
+!> \param map Translation storage on the reciprocal mesh.
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_R_numeric(bs_env, grid_points, cells_R_d_lP, d_lP_R, &
-                                     qpoints, charge_lq)
+                                     qpoints, charge_lq, map)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
       REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: d_lP_R(:, :, :)
       REAL(dp), INTENT(IN)                               :: qpoints(:, :)
       COMPLEX(dp), ALLOCATABLE, INTENT(OUT)              :: charge_lq(:, :)
+      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_numeric'
 
@@ -120,14 +123,14 @@ CONTAINS
 
       CALL get_local_l_range(bs_env%ri_rs%n_grid_points, bs_env%para_env%num_pe, &
                              bs_env%para_env%mepos, first_l, last_l)
-      ALLOCATE (d_lP_R(last_l - first_l + 1, bs_env%n_RI, SIZE(cells_R_d_lP, 2)))
+      ALLOCATE (d_lP_R(last_l - first_l + 1, bs_env%n_RI, map%n_stored))
 
       CALL timeset(routineN, handle)
 
       CALL prepare_d_lP_integration_grid(bs_env, grid_points, settings)
       ALLOCATE (charge_lq(bs_env%ri_rs%n_grid_points, SIZE(qpoints, 2)))
       CALL integrate_d_lP_R(bs_env, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                            qpoints, charge_lq)
+                            qpoints, charge_lq, map)
 
       IF (.NOT. ALL(ieee_is_finite(d_lP_R))) CPABORT("Nonfinite d_lP value")
 
@@ -206,14 +209,15 @@ CONTAINS
 
       INTEGER                                            :: igroup, integration_rank, maxnp, &
                                                             n_l_groups, n_ranks, nl, nlocal_T, np
-      REAL(dp) :: available_GB, cell_bytes, contraction_bytes, local_bytes, reduction_bytes, &
-         required_bytes, result_bytes, selection_bytes, summed_rows_bytes, workspace_bytes
+      REAL(dp) :: available_GB, cell_bytes, contraction_bytes, local_bytes, receive_bytes, &
+         reduction_bytes, required_bytes, selection_bytes, summed_rows_bytes, workspace_bytes
 
       np = bs_env%n_RI
       n_ranks = bs_env%para_env%num_pe
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, available_GB)
-      result_bytes = real_bytes*REAL(last_l - first_l + 1, dp)*REAL(np, dp)*REAL(nt, dp)
-      CALL bs_env%para_env%max(result_bytes)
+      ! Distribution receives all physical translations before folding into the output.
+      receive_bytes = real_bytes*REAL(last_l - first_l + 1, dp)*REAL(np, dp)*REAL(nt, dp)
+      CALL bs_env%para_env%max(receive_bytes)
       ! Smallest divisor n_l_groups of the ranks whose largest l group fits; contiguous rank
       ! blocks hold at most n_grid/n_l_groups + n_grid/n_ranks + 1 rows.
       DO n_l_groups = 1, n_ranks
@@ -254,7 +258,7 @@ CONTAINS
          required_bytes = workspace_safety*(selection_bytes + &
                                             MAX(local_bytes + workspace_bytes, &
                                                 local_bytes + summed_rows_bytes + reduction_bytes, &
-                                                2.0_dp*summed_rows_bytes + result_bytes + reduction_bytes))
+                                                2.0_dp*summed_rows_bytes + receive_bytes + reduction_bytes))
          IF (required_bytes <= available_GB*bytes_per_GB) EXIT
       END DO
       IF (ngroups > l_comm%num_pe) THEN
@@ -272,7 +276,7 @@ CONTAINS
          WRITE (bs_env%unit_nr, '(T2,A,T61,I20)') 'd_lP independent integration groups:', integration_comm%num_pe
          WRITE (bs_env%unit_nr, '(T2,A,T66,F12.1,A)') 'd_lP partial sums per rank:', &
             cell_bytes*REAL((nt + ngroups - 1)/ngroups, dp)*1.0E-9_dp, ' GB'
-         WRITE (bs_env%unit_nr, '(T2,A,T66,F12.1,A)') 'd_lP existing output storage:', result_bytes*1.0E-9_dp, ' GB'
+         WRITE (bs_env%unit_nr, '(T2,A,T66,F12.1,A)') 'd_lP redistribution receive buffer:', receive_bytes*1.0E-9_dp, ' GB'
          WRITE (bs_env%unit_nr, '(T2,A,T66,F12.1,A)') 'd_lP additional memory budget:', required_bytes*1.0E-9_dp, ' GB'
          FLUSH (bs_env%unit_nr)
       END IF
@@ -373,18 +377,20 @@ CONTAINS
 !> \param rows Summed rows of the group's l range, indexed (l,P,local T).
 !> \param first_l First l row owned by this rank.
 !> \param d_lP_R Rows of this rank for all cells, indexed (local l,P,T).
+!> \param map Translation storage on the reciprocal mesh.
 ! **************************************************************************************************
-   SUBROUTINE distribute_d_lP_R_by_l(field_comm, rows, first_l, d_lP_R)
+   SUBROUTINE distribute_d_lP_R_by_l(field_comm, rows, first_l, d_lP_R, map)
       TYPE(mp_comm_type), INTENT(IN)                     :: field_comm
       REAL(dp), INTENT(IN)                               :: rows(:, :, :)
       INTEGER, INTENT(IN)                                :: first_l
       REAL(dp), INTENT(OUT)                              :: d_lP_R(:, :, :)
+      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_d_lP_R_by_l'
 
       INTEGER                                            :: first_group_l, handle, igroup, ip, it, &
                                                             local_it, n_group, nlocal_l, np, nt, &
-                                                            position
+                                                            position, slot
       REAL(dp), ALLOCATABLE                              :: receive_values(:), send_values(:)
       INTEGER, DIMENSION(field_comm%num_pe)              :: cell_counts, first_rows, recv_counts, &
                                                             recv_offsets, row_counts, send_counts, &
@@ -394,7 +400,8 @@ CONTAINS
 
       n_group = field_comm%num_pe
       np = SIZE(d_lP_R, 2)
-      nt = SIZE(d_lP_R, 3)
+      nt = SIZE(map%slot)
+      IF (ALLOCATED(map%cells)) d_lP_R = 0.0_dp
       nlocal_l = SIZE(d_lP_R, 1)
       CALL field_comm%allgather(first_l, first_rows)
       CALL field_comm%allgather(nlocal_l, row_counts)
@@ -404,7 +411,7 @@ CONTAINS
          cell_counts(igroup) = (nt - igroup + n_group)/n_group
       END DO
       CPASSERT(SIZE(rows, 3) == cell_counts(field_comm%mepos + 1))
-      IF (INT(SIZE(rows), int_8) > INT(HUGE(0), int_8) .OR. INT(SIZE(d_lP_R), int_8) > INT(HUGE(0), int_8)) THEN
+      IF (SIZE(rows, KIND=int_8) > INT(HUGE(0), int_8) .OR. INT(nlocal_l, int_8)*np*nt > INT(HUGE(0), int_8)) THEN
          CPABORT('d_lP redistribution exceeds the MPI count range')
       END IF
       send_counts(:) = row_counts*np*SIZE(rows, 3)
@@ -433,7 +440,16 @@ CONTAINS
          position = recv_offsets(igroup)
          DO it = igroup, nt, n_group
             DO ip = 1, np
-               d_lP_R(:, ip, it) = receive_values(position + 1:position + nlocal_l)
+               IF (ALLOCATED(map%cells)) THEN
+                  slot = ABS(map%slot(it))
+                  d_lP_R(:, ip, slot) = d_lP_R(:, ip, slot) + &
+                                        REAL(SIGN(1, map%slot(it)), dp)*receive_values(position + 1:position + nlocal_l)
+                  IF (map%separate_gamma) THEN
+                     d_lP_R(:, ip, map%n_stored) = d_lP_R(:, ip, map%n_stored) + receive_values(position + 1:position + nlocal_l)
+                  END IF
+               ELSE
+                  d_lP_R(:, ip, it) = receive_values(position + 1:position + nlocal_l)
+               END IF
                position = position + nlocal_l
             END DO
          END DO
@@ -775,9 +791,10 @@ CONTAINS
 !> \param first_l ...
 !> \param qpoints ...
 !> \param charge_lq ...
+!> \param map Translation storage on the reciprocal mesh.
 ! **************************************************************************************************
    SUBROUTINE integrate_d_lP_R(bs_env, grid_points, cells_R_d_lP, settings, d_lP_R, first_l, &
-                               qpoints, charge_lq)
+                               qpoints, charge_lq, map)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cells_R_d_lP(:, :)
@@ -786,6 +803,7 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: first_l
       REAL(dp), INTENT(IN)                               :: qpoints(:, :)
       COMPLEX(dp), INTENT(OUT)                           :: charge_lq(:, :)
+      TYPE(ri_rs_translation_map_type), INTENT(IN)       :: map
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_d_lP_R'
 
@@ -1009,7 +1027,7 @@ CONTAINS
       CALL sum_d_lP_R_over_mpi_ranks(integration_comm, local_d_lP_R, first_field_group_l, n_field_group_rows, &
                                      summed_rows)
       DEALLOCATE (local_d_lP_R, local_cells, group_points)
-      CALL distribute_d_lP_R_by_l(field_comm, summed_rows, first_l - first_group_l + 1, d_lP_R)
+      CALL distribute_d_lP_R_by_l(field_comm, summed_rows, first_l - first_group_l + 1, d_lP_R, map)
       DEALLOCATE (summed_rows)
       CALL integration_comm%free()
       CALL field_comm%free()

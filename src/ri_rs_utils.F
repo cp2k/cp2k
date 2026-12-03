@@ -35,9 +35,17 @@ MODULE ri_rs_utils
 
    PUBLIC :: evaluate_ao_basis_on_points, evaluate_ao_on_points, collect_cluster_grid_points, &
              get_rirs_cluster_atoms, min_screening_exponent, precompute_ri_rs_radii, &
-             filter_grid_to_voronoi, get_local_l_range, write_ri_rs_progress
+             filter_grid_to_voronoi, get_local_l_range, write_ri_rs_progress, &
+             make_translation_map, ri_rs_translation_map_type
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_utils'
+
+   ! Cells with the same mesh residue differ only by the sign of the half-mesh twist.
+   TYPE ri_rs_translation_map_type
+      INTEGER, ALLOCATABLE :: cells(:, :), slot(:)
+      INTEGER :: n_stored = 0
+      LOGICAL :: separate_gamma = .FALSE.
+   END TYPE ri_rs_translation_map_type
 
    ! Automatic cluster radius in units of the nearest interatomic distance.
    REAL(KIND=dp), PARAMETER :: cluster_radius_per_nearest = 1.4_dp
@@ -47,6 +55,56 @@ MODULE ri_rs_utils
    REAL(KIND=dp), PARAMETER :: shell_distance_tolerance = 1.0E-3_dp
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Map physical translations to signed mesh slots. A positive identity map retains explicit cells.
+!> \param physical Integer image translations in the original integral domain.
+!> \param map Mesh representatives, signed slots and number of output blocks.
+!> \param mesh Regular reciprocal mesh size.
+!> \param qpoints Actual reciprocal coordinates in lattice units.
+! **************************************************************************************************
+   SUBROUTINE make_translation_map(physical, map, mesh, qpoints)
+      INTEGER, INTENT(IN)                                :: physical(:, :)
+      TYPE(ri_rs_translation_map_type), INTENT(OUT)      :: map
+      INTEGER, INTENT(IN), OPTIONAL                      :: mesh(3)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: qpoints(:, :)
+
+      INTEGER                                            :: bin, half_shift(3), i, ix, iy, iz, &
+                                                            residue(3), wrap(3)
+      INTEGER(int_8)                                     :: mesh_size
+      REAL(dp)                                           :: scaled(3)
+
+      map%n_stored = SIZE(physical, 2)
+      ALLOCATE (map%slot(map%n_stored))
+      map%slot(:) = [(i, i=1, map%n_stored)]
+      IF (.NOT. PRESENT(mesh) .OR. .NOT. PRESENT(qpoints)) RETURN
+      IF (ANY(mesh < 1) .OR. SIZE(qpoints, 2) == 0) RETURN
+      mesh_size = PRODUCT(INT(mesh, int_8))
+      IF (mesh_size + 1 >= map%n_stored) RETURN
+      half_shift = MODULO(NINT(2.0_dp*mesh*qpoints(:, 1)), 2)
+      DO i = 1, SIZE(qpoints, 2)
+         scaled = mesh*qpoints(:, i) - 0.5_dp*half_shift
+         IF (ANY(ABS(scaled - ANINT(scaled)) > 128.0_dp*EPSILON(1.0_dp)*MAXVAL(mesh))) RETURN
+      END DO
+      ALLOCATE (map%cells(3, INT(mesh_size)))
+      bin = 0
+      DO iz = 0, mesh(3) - 1
+         DO iy = 0, mesh(2) - 1
+            DO ix = 0, mesh(1) - 1
+               bin = bin + 1
+               map%cells(:, bin) = [ix, iy, iz]
+            END DO
+         END DO
+      END DO
+      DO i = 1, SIZE(physical, 2)
+         residue = MODULO(physical(:, i), mesh)
+         wrap = (physical(:, i) - residue)/mesh
+         bin = 1 + residue(1) + mesh(1)*(residue(2) + mesh(2)*residue(3))
+         map%slot(i) = (1 - 2*MODULO(DOT_PRODUCT(half_shift, wrap), 2))*bin
+      END DO
+      map%separate_gamma = ANY(map%slot < 0)
+      map%n_stored = INT(mesh_size) + MERGE(1, 0, map%separate_gamma)
+   END SUBROUTINE make_translation_map
 
 ! **************************************************************************************************
 !> \brief Compute per-atom AO and RI basis radii from the most diffuse Gaussian

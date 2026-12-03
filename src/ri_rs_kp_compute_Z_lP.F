@@ -31,6 +31,8 @@ MODULE ri_rs_kp_compute_Z_lP
    USE ri_rs_kp_compute_d_lP,           ONLY: compute_d_lP_R
    USE ri_rs_utils,                     ONLY: evaluate_ao_basis_on_points,&
                                               get_local_l_range,&
+                                              make_translation_map,&
+                                              ri_rs_translation_map_type,&
                                               write_ri_rs_progress
 #include "./base/base_uses.f90"
 
@@ -70,11 +72,13 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_Z_lP_q'
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: charge_lq(:, :)
-      INTEGER                                            :: first_l, handle, last_l, n_grid
+      INTEGER                                            :: d_timer, first_l, handle, head_count, &
+                                                            head_first, last_l, n_grid, n_regular
       INTEGER, ALLOCATABLE                               :: cells_R_D_llp(:, :), cells_R_d_lP(:, :)
-      REAL(KIND=dp)                                      :: elapsed, start_time
-      REAL(KIND=dp), ALLOCATABLE                         :: D_llp_R(:, :, :), d_lP_R(:, :, :), &
-                                                            qpoints_head(:, :), qpoints_scf(:, :)
+      REAL(KIND=dp)                                      :: d_build_time, elapsed, start_time
+      REAL(KIND=dp), ALLOCATABLE                         :: D_gamma(:, :, :), D_llp_R(:, :, :), &
+                                                            d_lP_R(:, :, :), qpoints_head(:, :), &
+                                                            qpoints_scf(:, :)
 
       CALL timeset(routineN, handle)
 
@@ -86,19 +90,40 @@ CONTAINS
       CPASSERT(SIZE(grid_points, 2) == n_grid)
       CPASSERT(bs_env%nkp_scf_desymm > 0)
 
-      ! Each rank stores a rectangular (l,l') block for every translation A.
+      ! Each rank owns the same (l,l') rectangle for all retained translations.
       CALL get_local_l_range(n_grid, bs_env%para_env%num_pe, bs_env%para_env%mepos, first_l, last_l)
-      CALL build_D_llp_R(bs_env, grid_points, first_l, last_l, cells_R_D_llp, D_llp_R)
+      d_build_time = m_walltime()
+      CALL timeset('build_D_llp_R_full', d_timer)
+      CALL build_D_llp_R(bs_env, grid_points, first_l, last_l, cells_R_D_llp, D_llp_R, D_gamma)
+      d_build_time = m_walltime() - d_build_time
+      CALL bs_env%para_env%max(d_build_time)
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T69,F10.2,A)') "RI-RS D construction, Exec. time:", d_build_time, " s"
+         FLUSH (bs_env%unit_nr)
+      END IF
+      CALL timestop(d_timer)
       CALL mp_print_mem_per_rank(bs_env%para_env, bs_env%unit_nr, "After distribution of D_ll'^R:")
       ALLOCATE (qpoints_scf(3, bs_env%nkp_scf_desymm))
       qpoints_scf(:, :) = bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm)
       ALLOCATE (qpoints_head(3, 1), SOURCE=0.0_dp)
-      CALL compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq)
+      CALL compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq, qpoints_scf)
+      ! A shifted mesh may require one final block for the independent Gamma head.
+      n_regular = SIZE(cells_R_d_lP, 2)
+      head_first = 1
+      IF (SIZE(d_lP_R, 3) > n_regular) head_first = SIZE(d_lP_R, 3)
+      head_count = SIZE(d_lP_R, 3) - head_first + 1
 
-      CALL solve_for_Z_lP_q(bs_env, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R, first_l, last_l, qpoints_scf, &
+      CALL solve_for_Z_lP_q(bs_env, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R(:, :, :n_regular), first_l, last_l, qpoints_scf, &
                             q_slot, Z_lP_q, distributed=.TRUE.)
-      CALL solve_for_Z_lP_q(bs_env, cells_R_D_llp, cells_R_d_lP, D_llp_R, d_lP_R, first_l, last_l, &
-                            qpoints_head, [1], Z_lP_zero, distributed=.FALSE., charge_lq=charge_lq)
+      IF (ALLOCATED(D_gamma)) THEN
+         CALL solve_for_Z_lP_q(bs_env, RESHAPE([0, 0, 0], [3, 1]), cells_R_d_lP(:, :head_count), D_gamma, &
+                               d_lP_R(:, :, head_first:), first_l, last_l, &
+                               qpoints_head, [1], Z_lP_zero, distributed=.FALSE., charge_lq=charge_lq)
+      ELSE
+         CALL solve_for_Z_lP_q(bs_env, cells_R_D_llp, cells_R_d_lP(:, :head_count), D_llp_R, &
+                               d_lP_R(:, :, head_first:), first_l, last_l, &
+                               qpoints_head, [1], Z_lP_zero, distributed=.FALSE., charge_lq=charge_lq)
+      END IF
 
       DEALLOCATE (cells_R_d_lP, cells_R_D_llp, D_llp_R, qpoints_scf, d_lP_R)
       DEALLOCATE (qpoints_head)
@@ -196,9 +221,9 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: D_llp_q_batch(:, :, :), d_lP_q(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: D_llp_q(:, :), D_lpl_q_batch(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: receive_D(:), send_D(:)
-      INTEGER :: backend, first_l_rank, first_q, handle, i_batch, i_rank, info, iq, iq_batch, &
-         iq_store, l, last_l_rank, last_q, lp, n_active, n_grid, n_q, n_q_local, n_rank, n_RI, &
-         n_RI_solve, n_sub, next_progress
+      INTEGER :: backend, d_timer, first_l_rank, first_q, handle, i_batch, i_rank, info, iq, &
+         iq_batch, iq_store, l, last_l_rank, last_q, lp, n_active, n_grid, n_q, n_q_local, n_rank, &
+         n_RI, n_RI_solve, n_sub, next_progress
       INTEGER(KIND=int_8)                                :: n_done, n_local
       INTEGER, ALLOCATABLE                               :: displs(:), q_batch(:), &
                                                             receive_counts(:), recvcounts(:), &
@@ -266,10 +291,12 @@ CONTAINS
          ! D_ll'(q) = sum_A exp(i q.A) D_ll'^A; gather only retained q points.
          DO first_q = 1, n_active, n_sub
             last_q = MIN(first_q + n_sub - 1, n_active)
+            CALL timeset('ri_rs_D_R_to_q', d_timer)
             CALL cell_to_k_transform(D_llp_R, cells_R_D_llp, -qpoints(:, q_batch(first_q:last_q)), &
                                      bs_env%kpoints_scf_desymm%nkp_grid, &
                                      D_llp_q_batch(:, :, 1:last_q - first_q + 1), backend, &
                                      profile_fft=fft_profile_enabled, profile_label='RI-RS D_R -> D_q')
+            CALL timestop(d_timer)
             ! One all-to-all sends the transposed row blocks of every q to its owner, where they
             ! are contiguous columns of D(q); all owners of the batch receive at the same time.
             send_counts(:) = 0
@@ -315,6 +342,7 @@ CONTAINS
             d_lP_q(:, 1) = metric_head/SQRT(volume)*charge_lq(:, iq)
          END IF
 
+         ! Each nonzero representative carries weight two; its adjoint supplies the omitted -R.
          DO lp = 1, n_grid
             DO l = 1, lp
                phase = 0.5_dp*(D_llp_q(l, lp) + CONJG(D_llp_q(lp, l)))
@@ -422,31 +450,31 @@ CONTAINS
    END SUBROUTINE solve_unregularized_D_llp
 
 ! **************************************************************************************************
-!> \brief Build the AO-product D matrix D_ll'^A on its active translations A.
-!>
-!> Unlike the right-hand side d_lP^T, D_ll'^A is independent of R_cut^(lP). A translation can
-!> contribute only if it is the difference of two image cells with nonzero AO values on the
-!> reference-cell grid. Keeping a separate cell set prevents Eq. (10) screening from truncating
-!> the least-squares metric and avoids enumerating empty three-center image cells.
-!> \param bs_env ...
+!> \brief Build D on one representative of each pair of translations A and -A.
+!> The active translations are differences of AO images with nonzero values on the grid.
+!> They are independent of the d_lP cutoff. On a coarse q mesh, fold the completed blocks further.
+!> \param bs_env Band-structure environment.
 !> \param grid_points Reference-cell RI-RS points.
 !> \param first_l First grid point owned by this rank.
 !> \param last_l Last grid point owned by this rank.
-!> \param cells_R_D_llp ...
-!> \param D_llp_R Local grid rows of D for each translation.
+!> \param cells_R_D_llp Translation representatives used by the Fourier transform.
+!> \param D_llp_R Local grid rows of the weighted D blocks.
+!> \param D_gamma Unsigned sum for the Gamma solve when using mesh blocks.
 ! **************************************************************************************************
-   SUBROUTINE build_D_llp_R(bs_env, grid_points, first_l, last_l, cells_R_D_llp, D_llp_R)
+   SUBROUTINE build_D_llp_R(bs_env, grid_points, first_l, last_l, cells_R_D_llp, D_llp_R, D_gamma)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, INTENT(IN)                                :: first_l, last_l
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: cells_R_D_llp(:, :)
-      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: D_llp_R(:, :, :)
+      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: D_llp_R(:, :, :), D_gamma(:, :, :)
 
       INTEGER                                            :: cell_index(3), extent(3), i_R, &
-                                                            i_R_prime, n_active, n_D_cells
+                                                            i_R_prime, n_active, n_half, n_rows
       INTEGER, ALLOCATABLE                               :: cell_to_index(:, :, :), cells_work(:, :)
+      REAL(dp)                                           :: block_mib
       REAL(dp), ALLOCATABLE                              :: phi(:, :)
       TYPE(ao_cell_type), ALLOCATABLE                    :: active_cells(:)
+      TYPE(ri_rs_translation_map_type)                   :: map
 
       ALLOCATE (active_cells(SIZE(bs_env%index_to_cell_3c, 2)))
       ALLOCATE (phi(bs_env%ri_rs%n_grid_points, bs_env%n_ao))
@@ -466,97 +494,134 @@ CONTAINS
                MINVAL(bs_env%index_to_cell_3c(:, active_cells(:n_active)%index), DIM=2)
       ALLOCATE (cell_to_index(-extent(1):extent(1), -extent(2):extent(2), -extent(3):extent(3)), SOURCE=0)
       ALLOCATE (cells_work(3, MIN(SIZE(cell_to_index, KIND=int_8), INT(n_active, int_8)**2)))
-      n_D_cells = 0
+      n_half = 0
       DO i_R = 1, n_active
          DO i_R_prime = 1, n_active
             cell_index = bs_env%index_to_cell_3c(:, active_cells(i_R)%index) - &
                          bs_env%index_to_cell_3c(:, active_cells(i_R_prime)%index)
             IF (cell_to_index(cell_index(1), cell_index(2), cell_index(3)) /= 0) CYCLE
-            n_D_cells = n_D_cells + 1
-            cell_to_index(cell_index(1), cell_index(2), cell_index(3)) = n_D_cells
-            cells_work(:, n_D_cells) = cell_index
+            n_half = n_half + 1
+            ! Keep this orientation for all image pairs with the same difference.
+            cell_to_index(-cell_index(1), -cell_index(2), -cell_index(3)) = -n_half
+            cell_to_index(cell_index(1), cell_index(2), cell_index(3)) = n_half
+            cells_work(:, n_half) = cell_index
          END DO
       END DO
 
-      ALLOCATE (cells_R_D_llp(3, n_D_cells))
-      cells_R_D_llp(:, :) = cells_work(:, 1:n_D_cells)
+      CALL make_translation_map(cells_work(:, :n_half), map, bs_env%kpoints_scf_desymm%nkp_grid, &
+                                bs_env%kpoints_chi_eps_W%xkp(:, :bs_env%nkp_scf_desymm))
+      n_rows = last_l - first_l + 1
+      IF (ALLOCATED(map%cells)) THEN
+         CALL MOVE_ALLOC(map%cells, cells_R_D_llp)
+         ALLOCATE (D_gamma(n_rows, SIZE(grid_points, 2), 1), SOURCE=0.0_dp)
+      ELSE
+         ALLOCATE (cells_R_D_llp, SOURCE=cells_work(:, :n_half))
+      END IF
       DEALLOCATE (cells_work)
+      ALLOCATE (D_llp_R(n_rows, SIZE(grid_points, 2), SIZE(cells_R_D_llp, 2)))
       IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T72,I9)') "RI-RS D_ll'^R cells R:", n_D_cells
+         WRITE (bs_env%unit_nr, '(T2,A,T72,I9)') "RI-RS D_ll'^R cells R:", 2_int_8*n_half - 1
+         WRITE (bs_env%unit_nr, '(T2,A,T72,I9)') "RI-RS D transpose-unique translations:", n_half
+         IF (ALLOCATED(D_gamma)) WRITE (bs_env%unit_nr, '(T2,A,I0,A,I0,A)') &
+            "RI-RS D translations: ", n_half, " folded into ", SIZE(cells_R_D_llp, 2), " mesh blocks and one Gamma block"
+         block_mib = REAL(STORAGE_SIZE(0.0_dp)/8, dp)*n_rows*SIZE(grid_points, 2)/1024.0_dp**2
+         WRITE (bs_env%unit_nr, '(T2,A,F10.2,A,F10.2)') "D storage on rank 0 [MiB], explicit / folded: ", &
+            block_mib*(2_int_8*n_half - 1), " / ", block_mib*(SIZE(cells_R_D_llp, 2) + MERGE(1, 0, ALLOCATED(D_gamma)))
          FLUSH (bs_env%unit_nr)
       END IF
-      ALLOCATE (D_llp_R(last_l - first_l + 1, SIZE(grid_points, 2), n_D_cells))
-      CALL compute_D_llp(bs_env, grid_points, cell_to_index, active_cells(:n_active), D_llp_R)
-
+      CALL compute_D_llp(bs_env, grid_points, cell_to_index, active_cells(:n_active), map%slot, D_llp_R, D_gamma)
    END SUBROUTINE build_D_llp_R
 
 ! **************************************************************************************************
-!> \brief Construct D_ll'^R = [Σ_{S-S'=R,μ} ϕ_μ^S(r_L) ϕ_μ^S'(r_L')]².
-!> The progress count enumerates pairs of active cell images (S,S'), not Gaussian pairs.
-!> \param bs_env ...
+!> \brief Accumulate the AO image pairs of each retained translation, then square elementwise.
+!> \param bs_env Band-structure environment.
 !> \param grid_points Reference-cell RI-RS points.
-!> \param cell_to_index Index of each active translation in D_llp_R.
+!> \param cell_to_index Positive for the retained orientation, negative for its transpose.
 !> \param active_cells Active image cells and their local AO rows.
-!> \param D_llp_R ...
+!> \param slot Signed mesh slot of each representative, or its explicit index.
+!> \param D_llp_R Local rows of D, with weight two for nonzero translations before mesh folding.
+!> \param D_gamma Unsigned sum for the Gamma solve when using mesh blocks.
 ! **************************************************************************************************
-   SUBROUTINE compute_D_llp(bs_env, grid_points, cell_to_index, active_cells, D_llp_R)
+   SUBROUTINE compute_D_llp(bs_env, grid_points, cell_to_index, active_cells, slot, D_llp_R, D_gamma)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(dp), INTENT(IN)                               :: grid_points(:, :)
       INTEGER, ALLOCATABLE, INTENT(IN)                   :: cell_to_index(:, :, :)
       TYPE(ao_cell_type), INTENT(IN)                     :: active_cells(:)
-      REAL(KIND=dp), CONTIGUOUS, INTENT(OUT)             :: D_llp_R(:, :, :)
+      INTEGER, INTENT(IN)                                :: slot(:)
+      REAL(dp), CONTIGUOUS, INTENT(OUT), TARGET          :: D_llp_R(:, :, :)
+      REAL(dp), ALLOCATABLE, INTENT(INOUT)               :: D_gamma(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_D_llp'
+      INTEGER(int_8), PARAMETER :: work_elements = 64_int_8*1024**2/8
 
-      INTEGER                                            :: cell_A(3), handle, i_A, i_active, &
-                                                            i_active_prime, i_R, i_R_prime, &
-                                                            next_progress, nrows
-      INTEGER(KIND=int_8)                                :: n_done, n_total
-      REAL(KIND=dp)                                      :: progress_start
-      REAL(KIND=dp), ALLOCATABLE                         :: phi_full(:, :)
+      INTEGER                                            :: bin, cell_A(3), first, handle, i, i_A, &
+                                                            i_R, j, j_R, last, n_active, n_grid, &
+                                                            n_rows, next_progress, width
+      INTEGER(int_8)                                     :: n_done, n_total, tile_elements
+      REAL(dp)                                           :: progress_start, weight
+      REAL(dp), ALLOCATABLE                              :: phi(:, :)
+      REAL(dp), ALLOCATABLE, TARGET                      :: work(:, :, :)
+      REAL(dp), CONTIGUOUS, POINTER                      :: blocks(:, :, :)
 
       CALL timeset(routineN, handle)
-
+      n_rows = SIZE(D_llp_R, 1)
+      IF (n_rows == 0) THEN
+         CALL timestop(handle)
+         RETURN
+      END IF
+      n_grid = SIZE(grid_points, 2)
+      n_active = SIZE(active_cells)
+      width = n_grid
+      IF (ALLOCATED(D_gamma)) THEN
+         ! Keep the column tile within the size of the active AO images and the 64 MiB limit.
+         tile_elements = MIN(work_elements, INT(n_grid, int_8)*bs_env%n_ao*n_active)
+         width = INT(MAX(1_int_8, MIN(INT(n_grid, int_8), tile_elements/(INT(n_rows, int_8)*SIZE(slot)))))
+         D_llp_R = 0.0_dp
+      END IF
       progress_start = m_walltime()
       next_progress = 1
       n_done = 0_int_8
-      n_total = INT(SIZE(active_cells), int_8)**2
-      ! Sum the AO images for each owned (l,l') rectangle before squaring.
-      D_llp_R = 0.0_dp
-      nrows = SIZE(D_llp_R, 1)
-      IF (nrows > 0) THEN
-         ALLOCATE (phi_full(bs_env%ri_rs%n_grid_points, bs_env%n_ao))
-         DO i_active_prime = 1, SIZE(active_cells)
-            i_R_prime = active_cells(i_active_prime)%index
-            IF (nrows == SIZE(grid_points, 2)) THEN
-               phi_full(:, :) = active_cells(i_active_prime)%phi_local
+      n_total = INT(n_active, int_8)*(n_active + 1_int_8)/2*((n_grid - 1)/width + 1)
+      DO first = 1, n_grid, width
+         last = MIN(first + width - 1, n_grid)
+         IF (ALLOCATED(D_gamma)) THEN
+            ALLOCATE (work(n_rows, last - first + 1, SIZE(slot)))
+            blocks => work
+         ELSE
+            blocks => D_llp_R
+         END IF
+         blocks = 0.0_dp
+         ALLOCATE (phi(last - first + 1, bs_env%n_ao))
+         DO j = 1, n_active
+            j_R = active_cells(j)%index
+            IF (n_rows == n_grid) THEN
+               phi(:, :) = active_cells(j)%phi_local(first:last, :)
             ELSE
-               CALL evaluate_mu_rl_R(bs_env, grid_points, i_R_prime, phi_full)
+               CALL evaluate_mu_rl_R(bs_env, grid_points(:, first:last), j_R, phi)
             END IF
-            DO i_active = 1, SIZE(active_cells)
-               i_R = active_cells(i_active)%index
-               IF (n_done > 0) CALL write_ri_rs_progress(bs_env%unit_nr, "D_ll'^R Cell-image pairs", &
-                                                         n_done, n_total, next_progress, progress_start)
-               n_done = n_done + 1
-               cell_A = bs_env%index_to_cell_3c(:, i_R) - &
-                        bs_env%index_to_cell_3c(:, i_R_prime)
+            DO i = 1, n_active
+               i_R = active_cells(i)%index
+               cell_A = bs_env%index_to_cell_3c(:, i_R) - bs_env%index_to_cell_3c(:, j_R)
                i_A = cell_to_index(cell_A(1), cell_A(2), cell_A(3))
-               CALL dgemm('N', 'T', nrows, bs_env%ri_rs%n_grid_points, bs_env%n_ao, &
-                          1.0_dp, active_cells(i_active)%phi_local, MAX(1, nrows), phi_full, &
-                          MAX(1, bs_env%ri_rs%n_grid_points), 1.0_dp, D_llp_R(:, :, i_A), &
-                          MAX(1, nrows))
+               IF (i_A < 0) CYCLE
+               CALL dgemm('N', 'T', n_rows, SIZE(phi, 1), bs_env%n_ao, 1.0_dp, active_cells(i)%phi_local, n_rows, &
+                          phi, SIZE(phi, 1), 1.0_dp, blocks(:, :, i_A), n_rows)
+               n_done = n_done + 1
+               CALL write_ri_rs_progress(bs_env%unit_nr, "D_ll'^R Cell-image pairs", n_done, n_total, next_progress, progress_start)
             END DO
          END DO
-         CALL write_ri_rs_progress(bs_env%unit_nr, "D_ll'^R Cell-image pairs", &
-                                   n_done, n_total, next_progress, progress_start)
-         DEALLOCATE (phi_full)
-      END IF
-      DO i_A = 1, SIZE(D_llp_R, 3)
-         D_llp_R(:, :, i_A) = D_llp_R(:, :, i_A)*D_llp_R(:, :, i_A)
+         DEALLOCATE (phi)
+         DO i_A = 1, SIZE(slot)
+            weight = MERGE(1.0_dp, 2.0_dp, i_A == cell_to_index(0, 0, 0))
+            blocks(:, :, i_A) = weight*(blocks(:, :, i_A)**2)
+            IF (.NOT. ALLOCATED(D_gamma)) CYCLE
+            bin = ABS(slot(i_A))
+            D_llp_R(:, first:last, bin) = D_llp_R(:, first:last, bin) + REAL(SIGN(1, slot(i_A)), dp)*blocks(:, :, i_A)
+            D_gamma(:, first:last, 1) = D_gamma(:, first:last, 1) + blocks(:, :, i_A)
+         END DO
+         IF (ALLOCATED(work)) DEALLOCATE (work)
       END DO
-
       CALL timestop(handle)
-
    END SUBROUTINE compute_D_llp
 
 ! **************************************************************************************************
@@ -589,9 +654,9 @@ CONTAINS
 
       COMPLEX(dp), ALLOCATABLE                           :: result_q(:, :, :)
       COMPLEX(dp), ALLOCATABLE, ASYNCHRONOUS             :: receive_q(:), send_q(:, :, :)
-      INTEGER :: backend, first_l, first_q, handle, i_dest, i_l, i_P, i_q, i_rank, i_slot, last_l, &
-         last_q, local_first_l, local_last_l, n_active_q, n_l, n_P, n_ranks, n_recv, n_sub, &
-         position, q_column, q_offset
+      INTEGER :: backend, d_timer, first_l, first_q, handle, i_dest, i_l, i_P, i_q, i_rank, &
+         i_slot, last_l, last_q, local_first_l, local_last_l, n_active_q, n_l, n_P, n_ranks, &
+         n_recv, n_sub, position, q_column, q_offset
       INTEGER, ALLOCATABLE                               :: q_dest(:), q_indices(:)
       LOGICAL                                            :: receiving, sending(2)
       TYPE(mp_request_type)                              :: send_requests(2)
@@ -646,10 +711,12 @@ CONTAINS
          ALLOCATE (result_q(SIZE(d_lP_R, 1), n_P, n_sub))
          DO first_q = 1, n_active_q, n_sub
             last_q = MIN(first_q + n_sub - 1, n_active_q)
+            CALL timeset('ri_rs_d_lP_R_to_q', d_timer)
             CALL cell_to_k_transform(d_lP_R, cells_R_d_lP, qpoints(:, q_indices(first_q:last_q)), &
                                      bs_env%kpoints_scf_desymm%nkp_grid, &
                                      result_q(:, :, 1:last_q - first_q + 1), backend, &
                                      profile_fft=fft_profile_enabled, profile_label='RI-RS d_lP_R -> d_lP_q')
+            CALL timestop(d_timer)
             DO q_column = first_q, last_q
                i_dest = q_dest(q_column)
                i_slot = MODULO(i_dest, 2) + 1
