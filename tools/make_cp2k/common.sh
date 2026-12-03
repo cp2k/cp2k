@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 #
-# Helper functions shared by make_cp2k.sh and the step scripts in tools/make_cp2k
+# Helper functions and settings shared by make_cp2k.sh and the step scripts in tools/make_cp2k
 #
-# This file only defines functions and is sourced by each script.
+# This file defines functions and exports common environment variables and is sourced by each script.
 # The scripts exchange their settings only via configuration files with
 # KEY=value lines (values quoted with printf %q) and unset KEY lines for unset
 # variables, which are written by write_config and read by load_config:
@@ -10,6 +10,10 @@
 #   options.conf : Resolved settings of make_cp2k.sh (step 1), also printed by --print_config
 #   deps.conf    : Settings provided by the CP2K dependency build with build_deps.sh (step 2)
 #   build.conf   : Settings provided by the CP2K build with build_cp2k.sh (step 3)
+
+# Disable python bytecode generation to suppress __pycache__ folder creation,
+# e.g. in the folder tools/spack with the local Spack package recipes
+export PYTHONDONTWRITEBYTECODE=1
 
 # Run a command that downloads data with up to 3 attempts and a backoff
 # of 60 s and 120 s to bridge transient network issues
