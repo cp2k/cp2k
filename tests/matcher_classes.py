@@ -291,6 +291,7 @@ class GWOrbitalSelfEnergyMatcher(Matcher):
 
 # ======================================================================================
 MATCHER_CLASSES: Dict[str, Callable[..., Matcher]] = {
+    "CubeValuesMatcher": CubeValuesMatcher,
     "GenericMatcher": GenericMatcher,
     "TextMatcher": TextMatcher,
     "TraceResponseMatcher": TraceResponseMatcher,

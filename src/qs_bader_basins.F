@@ -50,13 +50,16 @@ CONTAINS
       INTEGER, INTENT(OUT)                               :: n_other
       REAL(KIND=dp), OPTIONAL, INTENT(IN)                :: atom_grid(:, :)
       INTEGER, OPTIONAL, INTENT(OUT)                     :: n_extra
-      REAL(KIND=dp), OPTIONAL, INTENT(OUT)                :: extra(2)
-      INTEGER, OPTIONAL, INTENT(OUT)                      :: labels(:)
+      REAL(KIND=dp), OPTIONAL, INTENT(OUT)               :: extra(2)
+      INTEGER, OPTIONAL, INTENT(OUT)                     :: labels(:)
 
-      INTEGER :: head, tail, active, i, j, k, member, root, atom, natom, ng
-      INTEGER :: neighbor(6), other_neighbors(6)
-      INTEGER, ALLOCATABLE                              :: degree(:), order(:), attractor(:), next_member(:), component(:)
-      REAL(KIND=dp)                                      :: voxel, weight(6), other_weights(6), wsum, best, factor(3)
+      INTEGER                                            :: head, tail, active, i, j, k, member, &
+                                                            root, atom, natom, ng
+      INTEGER                                            :: neighbor(6), other_neighbors(6)
+      INTEGER, ALLOCATABLE                               :: degree(:), order(:), attractor(:), &
+                                                            next_member(:), component(:)
+      REAL(KIND=dp)                                      :: voxel, weight(6), other_weights(6), &
+                                                            wsum, best, factor(3)
       REAL(KIND=dp), ALLOCATABLE                         :: flow(:, :)
 
       ng = SIZE(rho)
@@ -228,10 +231,10 @@ CONTAINS
 !> \return component representative
 ! **************************************************************************************************
       FUNCTION find_root(point) RESULT(rep)
-      INTEGER, INTENT(IN)                                :: point
-      INTEGER                                            :: rep
+         INTEGER, INTENT(IN)                                :: point
+         INTEGER                                            :: rep
 
-      INTEGER                                            :: node, parent
+         INTEGER                                            :: node, parent
 
          rep = point
          DO WHILE (component(rep) > 0)
@@ -251,9 +254,9 @@ CONTAINS
 !> \param second second active grid point
 ! **************************************************************************************************
       SUBROUTINE join_components(first, second)
-      INTEGER, INTENT(IN)                                :: first, second
+         INTEGER, INTENT(IN)                                :: first, second
 
-      INTEGER                                            :: left, right
+         INTEGER                                            :: left, right
 
          left = find_root(first)
          right = find_root(second)
@@ -272,10 +275,11 @@ CONTAINS
 !> \param point representative of the basin maximum
 ! **************************************************************************************************
       SUBROUTINE add_to_nearest(point)
-      INTEGER, INTENT(IN)                                :: point
+         INTEGER, INTENT(IN)                                :: point
 
-      INTEGER                                            :: a, coordinate(3), d, node, ties
-      REAL(KIND=dp)                                      :: delta(3), distance2(natom), nearest, tol
+         INTEGER                                            :: a, coordinate(3), d, node, ties
+         REAL(KIND=dp)                                      :: delta(3), distance2(natom), nearest, &
+                                                               tol
 
          distance2 = HUGE(1.0_dp)
          node = point
@@ -309,11 +313,11 @@ CONTAINS
 !> \param weights positive flux weights, up to a common voxel-volume factor
 ! **************************************************************************************************
       SUBROUTINE uphill(point, next, weights)
-      INTEGER, INTENT(IN)                                :: point
-      INTEGER, INTENT(OUT)                               :: next(6)
-      REAL(KIND=dp), INTENT(OUT)                         :: weights(6)
+         INTEGER, INTENT(IN)                                :: point
+         INTEGER, INTENT(OUT)                               :: next(6)
+         REAL(KIND=dp), INTENT(OUT)                         :: weights(6)
 
-      INTEGER                                            :: j
+         INTEGER                                            :: j
 
          CALL face_neighbors(point, next)
          weights = 0.0_dp
@@ -328,10 +332,10 @@ CONTAINS
 !> \param next neighbours, ordered by axis and negative/positive direction
 ! **************************************************************************************************
       SUBROUTINE face_neighbors(point, next)
-      INTEGER, INTENT(IN)                                :: point
-      INTEGER, INTENT(OUT)                               :: next(6)
+         INTEGER, INTENT(IN)                                :: point
+         INTEGER, INTENT(OUT)                               :: next(6)
 
-      INTEGER                                            :: along, coord(3), d, dir, idx, stride
+         INTEGER                                            :: along, coord(3), d, dir, idx, stride
 
          coord = grid_coordinate(point)
          stride = 1
@@ -354,8 +358,8 @@ CONTAINS
 !> \return Cartesian grid indices
 ! **************************************************************************************************
       FUNCTION grid_coordinate(point) RESULT(coord)
-      INTEGER, INTENT(IN)                                :: point
-      INTEGER                                            :: coord(3)
+         INTEGER, INTENT(IN)                                :: point
+         INTEGER                                            :: coord(3)
 
          coord(1) = MODULO(point - 1, n(1))
          coord(2) = MODULO((point - 1)/n(1), n(2))
