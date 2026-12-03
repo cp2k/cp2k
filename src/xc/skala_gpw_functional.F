@@ -457,16 +457,6 @@ CONTAINS
                        "Native SKALA GPW stress/virial requires feature gradients.")
       END IF
 
-      IF (.NOT. my_just_energy) THEN
-         IF (compute_virial) THEN
-            skala_state%stress_mode_entered = .TRUE.
-         ELSE IF (skala_state%stress_mode_entered) THEN
-            CALL cp_abort(__LOCATION__, &
-                          "SKALA: a stress/virial evaluation was performed earlier in this "// &
-                          "run, but a non-stress evaluation was requested. Mixing stress and "// &
-                          "non-stress modes within one run is not supported.")
-         END IF
-      END IF
       IF (.NOT. ASSOCIATED(rho_g)) THEN
          CALL cp_abort(__LOCATION__, &
                        "Native SKALA GPW requires the reciprocal-space density to form density gradients.")
@@ -4327,7 +4317,6 @@ CONTAINS
       CALL release_atom_ws(st)
       st%model_context%valid = .FALSE.
       NULLIFY (st%model_context%xc_section)
-      st%stress_mode_entered = .FALSE.
       IF (ASSOCIATED(st%grad_scratch%density_grad)) THEN
          DEALLOCATE (st%grad_scratch%density_grad, st%grad_scratch%grad_grad, st%grad_scratch%kin_grad)
       END IF

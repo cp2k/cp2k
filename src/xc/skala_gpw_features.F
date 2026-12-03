@@ -2970,7 +2970,11 @@ CONTAINS
       END IF
 
       DO iatom = 1, natom
-         IF (included(iatom)) weights(iatom) = weights(iatom)/included_sum
+         IF (included(iatom)) THEN
+            weights(iatom) = weights(iatom)/included_sum
+         ELSE
+            weights(iatom) = 0.0_dp
+         END IF
       END DO
 
    END SUBROUTINE smooth_partition_weights

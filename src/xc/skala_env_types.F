@@ -339,7 +339,6 @@ MODULE skala_env_types
       INTEGER                                    :: atom_static_natom = -1
       TYPE(skala_atom_ws_type)                   :: atom_ws
       TYPE(skala_model_context_type)             :: model_context
-      LOGICAL                                    :: stress_mode_entered = .FALSE.
       TYPE(atom_chunk_layout_cache_type)         :: chunk_layout
       TYPE(skala_grad_scratch_type)              :: grad_scratch
       TYPE(skala_weight_grad_cache_type)         :: weight_grad
