@@ -16,13 +16,11 @@ MODULE hfx_communication
                                               get_atomic_kind_set
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
-                                              dbcsr_iterator_blocks_left,&
-                                              dbcsr_iterator_next_block,&
-                                              dbcsr_iterator_start,&
-                                              dbcsr_iterator_stop,&
-                                              dbcsr_iterator_type,&
+                                              dbcsr_get_matrix_type,&
+                                              dbcsr_get_stored_coordinates,&
                                               dbcsr_p_type,&
-                                              dbcsr_type
+                                              dbcsr_type,&
+                                              dbcsr_type_antisymmetric
    USE hfx_types,                       ONLY: hfx_2D_map,&
                                               hfx_basis_type,&
                                               hfx_type
@@ -56,6 +54,7 @@ CONTAINS
 !> \param rho Distributed density
 !> \param number_of_p_entries Maximal buffer size
 !> \param block_offset ...
+!> \param map_atoms_to_cpus ...
 !> \param kind_of ...
 !> \param basis_parameter ...
 !> \param get_max_vals_spin ...
@@ -71,7 +70,7 @@ CONTAINS
 !>        with messages [Joost]
 ! **************************************************************************************************
    SUBROUTINE get_full_density(para_env, full_density, rho, number_of_p_entries, &
-                               block_offset, kind_of, basis_parameter, &
+                               block_offset, map_atoms_to_cpus, kind_of, basis_parameter, &
                                get_max_vals_spin, rho_beta, antisymmetric)
 
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -79,20 +78,20 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: rho
       INTEGER, INTENT(IN)                                :: number_of_p_entries
       INTEGER, DIMENSION(:), POINTER                     :: block_offset
+      TYPE(hfx_2D_map), DIMENSION(:), POINTER            :: map_atoms_to_cpus
       INTEGER                                            :: kind_of(*)
       TYPE(hfx_basis_type), DIMENSION(:), POINTER        :: basis_parameter
       LOGICAL, INTENT(IN)                                :: get_max_vals_spin
       TYPE(dbcsr_type), OPTIONAL, POINTER                :: rho_beta
       LOGICAL, INTENT(IN)                                :: antisymmetric
 
-      INTEGER :: block_size, data_from, dest, i, iatom, icpu, ikind, iset, jatom, jkind, jset, &
-         mepos, ncpu, nseta, nsetb, pa, pa1, pb, pb1, source, source_cpu
-      INTEGER, DIMENSION(:), POINTER                     :: nsgfa, nsgfb
-      LOGICAL                                            :: found
+      INTEGER :: block_size, data_from, dest, i, iatom, icpu, ikind, ilist, iset, jatom, jkind, &
+         jset, mepos, ncpu, nseta, nsetb, pa, pa1, pb, pb1, source, source_cpu
+      INTEGER, DIMENSION(:), POINTER                     :: iatom_list, jatom_list, nsgfa, nsgfb
+      LOGICAL                                            :: found, transposed
       REAL(dp)                                           :: symmfac
       REAL(dp), DIMENSION(:), POINTER                    :: recbuffer, sendbuffer, swapbuffer
       REAL(dp), DIMENSION(:, :), POINTER                 :: sparse_block, sparse_block_beta
-      TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(mp_request_type), DIMENSION(2)                :: req
 
       full_density = 0.0_dp
@@ -101,30 +100,55 @@ CONTAINS
       sendbuffer = 0.0_dp
       recbuffer = 0.0_dp
 
+      mepos = para_env%mepos
+      iatom_list => map_atoms_to_cpus(mepos + 1)%iatom_list
+      jatom_list => map_atoms_to_cpus(mepos + 1)%jatom_list
+
       i = 1
-      CALL dbcsr_iterator_start(iter, rho, shared=.FALSE.)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, iatom, jatom, sparse_block)
-         ! the resulting vector will be only the upper triangle.
-         ! in case of antisymmetry take care to change signs if a lower block gets copied
-         symmfac = 1.0_dp
-         IF (antisymmetric .AND. iatom > jatom) symmfac = -1.0_dp
+      DO ilist = 1, SIZE(iatom_list)
+         iatom = iatom_list(ilist)
+         jatom = jatom_list(ilist)
          ikind = kind_of(iatom)
          nseta = basis_parameter(ikind)%nset
          nsgfa => basis_parameter(ikind)%nsgf
          jkind = kind_of(jatom)
          nsetb = basis_parameter(jkind)%nset
          nsgfb => basis_parameter(jkind)%nsgf
+         CALL dbcsr_get_block_p(rho, row=iatom, col=jatom, block=sparse_block, found=found)
+         transposed = .FALSE.
+         symmfac = 1.0_dp
+         IF (.NOT. found .AND. iatom /= jatom) THEN
+            CALL dbcsr_get_block_p(rho, row=jatom, col=iatom, block=sparse_block, found=found)
+            IF (found) THEN
+               transposed = .TRUE.
+               ! the resulting vector will be only the upper triangle.
+               ! in case of antisymmetry take care to change signs if a lower block gets copied
+               IF (antisymmetric) symmfac = -1.0_dp
+            END IF
+         END IF
+         IF (.NOT. found) THEN
+            i = i + basis_parameter(ikind)%nsgf_total*basis_parameter(jkind)%nsgf_total
+            CYCLE
+         END IF
          IF (get_max_vals_spin) THEN
-            CALL dbcsr_get_block_p(rho_beta, &
-                                   row=iatom, col=jatom, BLOCK=sparse_block_beta, found=found)
+            IF (transposed) THEN
+               CALL dbcsr_get_block_p(rho_beta, &
+                                      row=jatom, col=iatom, BLOCK=sparse_block_beta, found=found)
+            ELSE
+               CALL dbcsr_get_block_p(rho_beta, &
+                                      row=iatom, col=jatom, BLOCK=sparse_block_beta, found=found)
+            END IF
             pa = 0
             DO iset = 1, nseta
                pb = 0
                DO jset = 1, nsetb
                   DO pa1 = pa + 1, pa + nsgfa(iset)
                      DO pb1 = pb + 1, pb + nsgfb(jset)
-                        sendbuffer(i) = MAX(ABS(sparse_block(pa1, pb1)), ABS(sparse_block_beta(pa1, pb1)))
+                        IF (transposed) THEN
+                           sendbuffer(i) = MAX(ABS(sparse_block(pb1, pa1)), ABS(sparse_block_beta(pb1, pa1)))
+                        ELSE
+                           sendbuffer(i) = MAX(ABS(sparse_block(pa1, pb1)), ABS(sparse_block_beta(pa1, pb1)))
+                        END IF
                         i = i + 1
                      END DO
                   END DO
@@ -139,7 +163,11 @@ CONTAINS
                DO jset = 1, nsetb
                   DO pa1 = pa + 1, pa + nsgfa(iset)
                      DO pb1 = pb + 1, pb + nsgfb(jset)
-                        sendbuffer(i) = sparse_block(pa1, pb1)*symmfac
+                        IF (transposed) THEN
+                           sendbuffer(i) = sparse_block(pb1, pa1)*symmfac
+                        ELSE
+                           sendbuffer(i) = sparse_block(pa1, pb1)*symmfac
+                        END IF
                         i = i + 1
                      END DO
                   END DO
@@ -149,12 +177,10 @@ CONTAINS
             END DO
          END IF
       END DO
-      CALL dbcsr_iterator_stop(iter)
 
       ! sync before/after a ring of isendrecv
       CALL para_env%sync()
       ncpu = para_env%num_pe
-      mepos = para_env%mepos
       dest = MODULO(mepos + 1, ncpu)
       source = MODULO(mepos - 1, ncpu)
       DO icpu = 0, ncpu - 1
@@ -187,6 +213,7 @@ CONTAINS
 !> \param ks_matrix Distributed Kohn-Sham matrix
 !> \param number_of_p_entries Maximal buffer size
 !> \param block_offset ...
+!> \param map_atoms_to_cpus ...
 !> \param kind_of ...
 !> \param basis_parameter ...
 !> \param off_diag_fac ...
@@ -198,7 +225,7 @@ CONTAINS
 !>      - Communication with left/right node only
 ! **************************************************************************************************
    SUBROUTINE distribute_ks_matrix(para_env, full_ks, ks_matrix, number_of_p_entries, &
-                                   block_offset, kind_of, basis_parameter, &
+                                   block_offset, map_atoms_to_cpus, kind_of, basis_parameter, &
                                    off_diag_fac, diag_fac)
 
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -206,22 +233,24 @@ CONTAINS
       TYPE(dbcsr_type), POINTER                          :: ks_matrix
       INTEGER, INTENT(IN)                                :: number_of_p_entries
       INTEGER, DIMENSION(:), POINTER                     :: block_offset
+      TYPE(hfx_2D_map), DIMENSION(:), POINTER            :: map_atoms_to_cpus
       INTEGER                                            :: kind_of(*)
       TYPE(hfx_basis_type), DIMENSION(:), POINTER        :: basis_parameter
       REAL(dp), INTENT(IN), OPTIONAL                     :: off_diag_fac, diag_fac
 
-      INTEGER :: block_size, data_to, dest, dest_cpu, i, iatom, icpu, ikind, iset, jatom, jkind, &
-         jset, mepos, ncpu, nseta, nsetb, pa, pa1, pb, pb1, source
-      INTEGER, DIMENSION(:), POINTER                     :: nsgfa, nsgfb
-      REAL(dp)                                           :: my_fac, myd_fac
+      INTEGER :: block_size, data_to, dest, dest_cpu, i, iatom, icpu, ikind, ilist, iset, jatom, &
+         jkind, jset, mepos, ncpu, nseta, nsetb, pa, pa1, pb, pb1, source
+      INTEGER, DIMENSION(:), POINTER                     :: iatom_list, jatom_list, nsgfa, nsgfb
+      LOGICAL                                            :: found, is_anti_symmetric, transposed
+      REAL(dp)                                           :: my_fac, myd_fac, symmfac
       REAL(dp), DIMENSION(:), POINTER                    :: recbuffer, sendbuffer, swapbuffer
       REAL(dp), DIMENSION(:, :), POINTER                 :: sparse_block
-      TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(mp_request_type), DIMENSION(2)                :: req
 
       my_fac = 1.0_dp; myd_fac = 1.0_dp
       IF (PRESENT(off_diag_fac)) my_fac = off_diag_fac
       IF (PRESENT(diag_fac)) myd_fac = diag_fac
+      is_anti_symmetric = (dbcsr_get_matrix_type(ks_matrix) == dbcsr_type_antisymmetric)
 
       ALLOCATE (sendbuffer(number_of_p_entries))
       sendbuffer = 0.0_dp
@@ -253,17 +282,33 @@ CONTAINS
       ! sync before/after a ring of isendrecv
       CALL para_env%sync()
 
-      i = 1
-      CALL dbcsr_iterator_start(iter, ks_matrix, shared=.FALSE.)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, iatom, jatom, sparse_block)
+      iatom_list => map_atoms_to_cpus(mepos + 1)%iatom_list
+      jatom_list => map_atoms_to_cpus(mepos + 1)%jatom_list
 
+      i = 1
+      DO ilist = 1, SIZE(iatom_list)
+         iatom = iatom_list(ilist)
+         jatom = jatom_list(ilist)
          ikind = kind_of(iatom)
          nseta = basis_parameter(ikind)%nset
          nsgfa => basis_parameter(ikind)%nsgf
          jkind = kind_of(jatom)
          nsetb = basis_parameter(jkind)%nset
          nsgfb => basis_parameter(jkind)%nsgf
+         CALL dbcsr_get_block_p(ks_matrix, row=iatom, col=jatom, block=sparse_block, found=found)
+         transposed = .FALSE.
+         symmfac = 1.0_dp
+         IF (.NOT. found .AND. iatom /= jatom) THEN
+            CALL dbcsr_get_block_p(ks_matrix, row=jatom, col=iatom, block=sparse_block, found=found)
+            IF (found) THEN
+               transposed = .TRUE.
+               IF (is_anti_symmetric) symmfac = -1.0_dp
+            END IF
+         END IF
+         IF (.NOT. found) THEN
+            i = i + basis_parameter(ikind)%nsgf_total*basis_parameter(jkind)%nsgf_total
+            CYCLE
+         END IF
          pa = 0
          DO iset = 1, nseta
             pb = 0
@@ -272,6 +317,8 @@ CONTAINS
                   DO pb1 = pb + 1, pb + nsgfb(jset)
                      IF (iatom == jatom .AND. pa1 == pb1) THEN
                         sparse_block(pa1, pb1) = sendbuffer(i)*myd_fac + sparse_block(pa1, pb1)
+                     ELSE IF (transposed) THEN
+                        sparse_block(pb1, pa1) = sendbuffer(i)*my_fac*symmfac + sparse_block(pb1, pa1)
                      ELSE
                         sparse_block(pa1, pb1) = sendbuffer(i)*my_fac + sparse_block(pa1, pb1)
                      END IF
@@ -283,7 +330,6 @@ CONTAINS
             pa = pa + nsgfa(iset)
          END DO
       END DO
-      CALL dbcsr_iterator_stop(iter)
 
       DEALLOCATE (sendbuffer, recbuffer)
 
@@ -352,7 +398,7 @@ CONTAINS
       END IF
       DO img = 1, nimages
          CALL distribute_ks_matrix(para_env, full_ks(:, img), ks_matrix(1, img)%matrix, actual_x_data%number_of_p_entries, &
-                                   actual_x_data%block_offset, kind_of, basis_parameter, &
+                                   actual_x_data%block_offset, actual_x_data%map_atoms_to_cpus, kind_of, basis_parameter, &
                                    off_diag_fac=0.5_dp)
       END DO
       DEALLOCATE (actual_x_data%full_ks_alpha)
@@ -364,7 +410,7 @@ CONTAINS
          END IF
          DO img = 1, nimages
             CALL distribute_ks_matrix(para_env, full_ks(:, img), ks_matrix(2, img)%matrix, actual_x_data%number_of_p_entries, &
-                                      actual_x_data%block_offset, kind_of, basis_parameter, &
+                                      actual_x_data%block_offset, actual_x_data%map_atoms_to_cpus, kind_of, basis_parameter, &
                                       off_diag_fac=0.5_dp)
          END DO
          DEALLOCATE (actual_x_data%full_ks_beta)
@@ -439,78 +485,31 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'get_atomic_block_maps'
 
-      INTEGER :: handle, iatom, ibuf, icpu, ikind, ilist, iset, itask, jatom, jkind, jset, natom, &
-         ncpu, nseta, nsetb, number_of_p_blocks, offset, tmp(2)
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: buffer_in, buffer_out, counter, rcount, &
-                                                            rdispl
+      INTEGER                                            :: handle, iatom, icpu, ikind, ilist, iset, &
+                                                            jatom, jkind, jset, natom, ncpu, &
+                                                            nseta, nsetb, offset, proc
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: counter
       INTEGER, DIMENSION(:), POINTER                     :: iatom_list, jatom_list, nsgfa, nsgfb
+      LOGICAL                                            :: found
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: sparse_block
-      TYPE(dbcsr_iterator_type)                          :: iter
 
       CALL timeset(routineN, handle)
 
+      natom = SIZE(is_assoc_atomic_block, 1)
       is_assoc_atomic_block = 0
-      number_of_p_entries = 0
-      number_of_p_blocks = 0
 
-      !
-      ! count number_of_p_blocks and number_of_p_entries
-      !
-      CALL dbcsr_iterator_start(iter, matrix, shared=.FALSE.)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, iatom, jatom, sparse_block)
-         ikind = kind_of(iatom)
-         jkind = kind_of(jatom)
-         number_of_p_blocks = number_of_p_blocks + 1
-         number_of_p_entries = number_of_p_entries + &
-                               basis_parameter(ikind)%nsgf_total*basis_parameter(jkind)%nsgf_total
+      DO iatom = 1, natom
+         DO jatom = 1, natom
+            CALL dbcsr_get_stored_coordinates(matrix, iatom, jatom, proc)
+            IF (proc /= para_env%mepos) CYCLE
+            CALL dbcsr_get_block_p(matrix, row=iatom, col=jatom, block=sparse_block, found=found)
+            IF (.NOT. found) CYCLE
+            ! is_assoc_atomic_block is a map for atom pairs to a processor (assumes symmetry, i,j on the same as j,i)
+            is_assoc_atomic_block(iatom, jatom) = para_env%mepos + 1
+            is_assoc_atomic_block(jatom, iatom) = para_env%mepos + 1
+         END DO
       END DO
-      CALL dbcsr_iterator_stop(iter)
-
-      tmp = [number_of_p_entries, number_of_p_blocks]
-      CALL para_env%max(tmp)
-      number_of_p_entries = tmp(1)
-      number_of_p_blocks = tmp(2)
-      !
-      ! send this info around, so we can construct is_assoc_atomic_block
-      ! pack all data in buffers and use allgatherv
-      !
-      ALLOCATE (buffer_in(3*number_of_p_blocks))
-      ALLOCATE (buffer_out(3*number_of_p_blocks*para_env%num_pe))
-      ALLOCATE (rcount(para_env%num_pe), rdispl(para_env%num_pe))
-
-      buffer_in = 0
-      ibuf = 0
-
-      CALL dbcsr_iterator_start(iter, matrix, shared=.FALSE.)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, iatom, jatom, sparse_block)
-
-         buffer_in(ibuf + 1) = iatom
-         buffer_in(ibuf + 2) = jatom
-         buffer_in(ibuf + 3) = para_env%mepos + 1
-         ibuf = ibuf + 3
-      END DO
-      CALL dbcsr_iterator_stop(iter)
-
-      rcount = SIZE(buffer_in)
-      rdispl(1) = 0
-      DO icpu = 2, para_env%num_pe
-         rdispl(icpu) = rdispl(icpu - 1) + rcount(icpu - 1)
-      END DO
-      CALL para_env%allgatherv(buffer_in, buffer_out, rcount, rdispl)
-
-      DO ibuf = 0, number_of_p_blocks*para_env%num_pe*3 - 3, 3
-         itask = buffer_out(ibuf + 3)
-         ! buffer_out can be 0 if buffer_in contained less elements than the max number of atom pairs
-         ! is_assoc_atomic_block is a map for atom pairs to a processor (assumes symmetry, i,j on the ame as j,i)
-         IF (itask /= 0) THEN
-            iatom = buffer_out(ibuf + 1)
-            jatom = buffer_out(ibuf + 2)
-            is_assoc_atomic_block(iatom, jatom) = itask
-            is_assoc_atomic_block(jatom, iatom) = itask
-         END IF
-      END DO
+      CALL para_env%max(is_assoc_atomic_block)
 
       IF (ASSOCIATED(map_atoms_to_cpus)) THEN
          DO icpu = 1, para_env%num_pe
@@ -520,7 +519,6 @@ CONTAINS
          DEALLOCATE (map_atoms_to_cpus)
       END IF
 
-      natom = SIZE(is_assoc_atomic_block, 1)
       ALLOCATE (map_atoms_to_cpus(para_env%num_pe))
       ALLOCATE (counter(para_env%num_pe))
       counter = 0
@@ -568,6 +566,7 @@ CONTAINS
          END DO
       END DO
       block_offset(ncpu + 1) = offset
+      number_of_p_entries = MAXVAL(block_offset(2:ncpu + 1) - block_offset(1:ncpu))
       set_offset = 0
       DO ikind = 1, nkind
          nseta = basis_parameter(ikind)%nset

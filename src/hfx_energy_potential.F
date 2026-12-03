@@ -735,7 +735,7 @@ CONTAINS
          CALL timeset(routineN//"_getP", handle_getP)
          DO img = 1, nkimages
             CALL get_full_density(para_env, full_density_alpha(:, img), rho_ao(ispin, img)%matrix, shm_number_of_p_entries, &
-                                  shm_master_x_data%block_offset, &
+                                  shm_master_x_data%block_offset, shm_master_x_data%map_atoms_to_cpus, &
                                   kind_of, basis_parameter, get_max_vals_spin=.FALSE., antisymmetric=is_anti_symmetric)
          END DO
 
@@ -743,7 +743,7 @@ CONTAINS
             ALLOCATE (full_density_beta(shm_block_offset(ncpu + 1), nkimages))
             DO img = 1, nkimages
                CALL get_full_density(para_env, full_density_beta(:, img), rho_ao(2, img)%matrix, shm_number_of_p_entries, &
-                                     shm_master_x_data%block_offset, &
+                                     shm_master_x_data%block_offset, shm_master_x_data%map_atoms_to_cpus, &
                                      kind_of, basis_parameter, get_max_vals_spin=.FALSE., antisymmetric=is_anti_symmetric)
             END DO
          END IF
@@ -772,7 +772,7 @@ CONTAINS
             CALL timeset(routineN//"_getP", handle_getP)
             DO img = 1, nkimages
                CALL get_full_density(para_env, full_density_alpha(:, img), rho_ao(1, img)%matrix, shm_number_of_p_entries, &
-                                     shm_master_x_data%block_offset, &
+                                     shm_master_x_data%block_offset, shm_master_x_data%map_atoms_to_cpus, &
                                      kind_of, basis_parameter, get_max_vals_spin=.TRUE., &
                                      rho_beta=rho_ao(2, img)%matrix, antisymmetric=is_anti_symmetric)
             END DO
@@ -798,7 +798,7 @@ CONTAINS
          ! ** Now get the density(ispin)
          DO img = 1, nkimages
             CALL get_full_density(para_env, full_density_alpha(:, img), rho_ao(ispin, img)%matrix, shm_number_of_p_entries, &
-                                  shm_master_x_data%block_offset, &
+                                  shm_master_x_data%block_offset, shm_master_x_data%map_atoms_to_cpus, &
                                   kind_of, basis_parameter, get_max_vals_spin=.FALSE., &
                                   antisymmetric=is_anti_symmetric)
          END DO
@@ -2017,7 +2017,7 @@ CONTAINS
          CALL timeset(routineN//"_dist_KS", handle_dist_ks)
          DO img = 1, nkimages
             CALL distribute_ks_matrix(para_env, full_ks_alpha(:, img), ks_matrix(ispin, img)%matrix, shm_number_of_p_entries, &
-                                      shm_block_offset, kind_of, basis_parameter, &
+                                      shm_block_offset, shm_master_x_data%map_atoms_to_cpus, kind_of, basis_parameter, &
                                       off_diag_fac=0.5_dp, diag_fac=afac)
          END DO
 
@@ -2027,7 +2027,7 @@ CONTAINS
             IF (my_nspins == 2) THEN
                DO img = 1, nkimages
                   CALL distribute_ks_matrix(para_env, full_ks_beta(:, img), ks_matrix(2, img)%matrix, shm_number_of_p_entries, &
-                                            shm_block_offset, kind_of, basis_parameter, &
+                                            shm_block_offset, shm_master_x_data%map_atoms_to_cpus, kind_of, basis_parameter, &
                                             off_diag_fac=0.5_dp, diag_fac=afac)
                END DO
                NULLIFY (full_ks_beta)
