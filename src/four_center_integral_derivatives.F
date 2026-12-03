@@ -30,7 +30,8 @@ MODULE four_center_integral_derivatives
              prepare_hermite_density, select_hermite_density, ssss_density_weight, &
              prepare_hermite_eris, extract_hermite_eris
 
-   INTEGER, PARAMETER, PUBLIC :: hermite_max_am = 3
+   #:set hermite_max_am = 3
+   INTEGER, PARAMETER, PUBLIC :: hermite_max_am = ${hermite_max_am}$
    ! A first center derivative raises the total order by one, and a coordinate moment raises it again.
    INTEGER, PARAMETER :: max_order = 4*hermite_max_am + 1
    INTEGER, PARAMETER :: max_hermites = (max_order + 1)*(max_order + 2)*(max_order + 3)/6
@@ -49,6 +50,7 @@ MODULE four_center_integral_derivatives
    TYPE :: eri4_hermite_workspace_type
       PRIVATE
       INTEGER :: lower(4) = -1, upper(4) = -1, order = 0, nherm = 0, nshift = 0, nradial = 0
+      LOGICAL :: bra_first = .FALSE.
       LOGICAL :: virial = .FALSE., image_moments = .FALSE., direct_force = .FALSE.
       INTEGER :: powers(3, max_monomials) = 0
       INTEGER :: parent(max_monomials) = 0, axis(max_monomials) = 0
@@ -342,9 +344,10 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: lower(4), upper(4), derivative_order
       LOGICAL, INTENT(IN)                                :: virial, image_moments, direct_force
 
-      INTEGER :: a, aa, axis, b, bb, c, cc, d, dc, degree, dims(4), dst, h, i, j, k, l, ld, &
-         lookup(0:max_order + 1, 0:max_order + 1, 0:max_order + 1), m, max_degree, min_degree, nc, &
-         nh, nslot, nt, nterms, pair_cols, pair_degree, pair_derivative, start(4), stride(4), t(3), u(3), x, y, z
+      INTEGER :: a, aa, axis, b, bb, c, cc, cost_a, cost_b, d, dc, degree, dims(4), dst, h, ha, &
+         hb, i, index, j, k, l, ld, lookup(0:max_order + 1, 0:max_order + 1, 0:max_order + 1), m, &
+         max_degree, min_degree, na, nb, nc, nh, nslot, nt, nterms, pair_cols, pair_degree, &
+         pair_derivative, start(4), stride(4), t(3), u(3), x, y, z
       REAL(dp) :: coefficient(0:max_order + 1, 0:(max_order + 1)/2)
 
       l = SUM(upper) + derivative_order
@@ -454,6 +457,18 @@ CONTAINS
       a = SUM(upper(1:2)) + derivative_order
       b = SUM(upper(3:4)) + derivative_order
       dims = ncoset(upper) - ncoset(lower - 1)
+      work%bra_first = .FALSE.
+      IF (derivative_order == 0) THEN
+         ha = (a + 1)*(a + 2)*(a + 3)/6
+         hb = (b + 1)*(b + 2)*(b + 3)/6
+         na = PRODUCT(dims(1:2))
+         nb = PRODUCT(dims(3:4))
+         cost_a = hermite_projection_cost(lower(1:2), upper(1:2))
+         cost_b = hermite_projection_cost(lower(3:4), upper(3:4))
+         ! Count the operations in E_A^T*(R*E_B) and (E_A^T*R)*E_B.
+         work%bra_first = hb*cost_a + na*cost_b < ha*cost_b + nb*cost_a
+      END IF
+
       pair_degree = MAX(a, b)
       ld = (pair_degree + 1)*(pair_degree + 2)*(pair_degree + 3)/6
       pair_cols = MAX(PRODUCT(dims(1:2)), PRODUCT(dims(3:4)))
@@ -524,6 +539,16 @@ CONTAINS
             END DO
          END DO
       END DO
+
+      ! Bra-first group sums are stored as (ket Cartesian, bra Cartesian).
+      IF (work%bra_first) THEN
+         na = PRODUCT(dims(1:2))
+         nb = PRODUCT(dims(3:4))
+         DO i = 1, nc
+            index = work%cartesian_index(i) - 1
+            work%cartesian_index(i) = 1 + index/na + MOD(index, na)*nb
+         END DO
+      END IF
    END SUBROUTINE prepare_hermite_workspace
 
 ! **************************************************************************************************
@@ -595,24 +620,32 @@ CONTAINS
                                                             radial(max_radial_moments)
 
       CALL sum_hermite_radial_auxiliaries(work, records, radial, auxiliaries)
-      CALL pair_expansions(work%powers, work%lower(1:2), work%upper(1:2), records(1)%exponents(1:2), &
-                           abcd(:, 1), 0, work%bra(:, :, :0))
-      CALL pair_expansions(work%powers, work%lower(3:4), work%upper(3:4), records(1)%exponents(3:4), &
-                           abcd(:, 2), 0, work%ket(:, :, :0))
       a = SUM(work%upper(1:2))
       b = SUM(work%upper(3:4))
       ha = (a + 1)*(a + 2)*(a + 3)/6
       hb = (b + 1)*(b + 2)*(b + 3)/6
-      ld = SIZE(work%bra, 1)
-      DO j = 1, hb
+      ld = SIZE(work%auxiliary, 1)
+      IF (work%bra_first) THEN
          DO i = 1, ha
-            work%auxiliary(i, j) = work%ket_sign(j)*auxiliaries(work%pair_index(i, j))
+            DO j = 1, hb
+               work%auxiliary(j, i) = work%ket_sign(j)*auxiliaries(work%pair_index(i, j))
+            END DO
          END DO
-      END DO
-      CALL DGEMM('N', 'N', ha, nb, hb, 1.0_dp, work%auxiliary, ld, work%ket(1, 1, 0), &
-                 ld, 0.0_dp, work%intermediate, ha)
-      CALL DGEMM('T', 'N', na, nb, ha, 1.0_dp, work%bra(1, 1, 0), ld, work%intermediate, &
-                 ha, 1.0_dp, integrals(1, 1), na)
+         CALL project_hermite_first(work%lower(1:2), work%upper(1:2), records(1)%exponents(1:2), abcd(:, 1), &
+                                    hb, ld, hb, work%auxiliary, work%intermediate)
+         CALL project_hermite_second(work%lower(3:4), work%upper(3:4), records(1)%exponents(3:4), abcd(:, 2), &
+                                     na, hb, nb, work%intermediate, integrals)
+      ELSE
+         DO j = 1, hb
+            DO i = 1, ha
+               work%auxiliary(i, j) = work%ket_sign(j)*auxiliaries(work%pair_index(i, j))
+            END DO
+         END DO
+         CALL project_hermite_first(work%lower(3:4), work%upper(3:4), records(1)%exponents(3:4), abcd(:, 2), &
+                                    ha, ld, ha, work%auxiliary, work%intermediate)
+         CALL project_hermite_second(work%lower(1:2), work%upper(1:2), records(1)%exponents(1:2), abcd(:, 1), &
+                                     nb, ha, na, work%intermediate, integrals)
+      END IF
    END SUBROUTINE add_hermite_eris
 
 ! **************************************************************************************************
@@ -654,6 +687,260 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE pair_axis_coefficients
+
+   #! Pure shells and generalized shell sets sharing exponents from s through their upper angular momentum.
+   #:set shell_am = range(hermite_max_am + 1)
+   #:set energy_pair_ranges = sorted({(a,a,b,b) for a in shell_am for b in shell_am} | {(0,a,0,b) for a in shell_am[1:] for b in shell_am[1:]})
+   #:set shape_base = hermite_max_am+1
+   #:set shape_index = lambda shape: sum(l*shape_base**i for i,l in enumerate(shape))
+   #:set shape_name = lambda shape: ''.join(str(l) for l in shape)
+   #:set cartesian_powers = lambda lo,hi: [(x,y,l-x-y) for l in range(lo,hi+1) for x in range(l,-1,-1) for y in range(l-x,-1,-1)]
+
+   #! Keep both axial dots and translated angular factors in topological order.
+   #:def hermite_node(key, nodes, node_id)
+      #:if key not in node_id
+         #:set _ = nodes.append(key)
+         #:set _ = node_id.setdefault(key, len(nodes))
+      #:endif
+      ${node_id[key]}$
+   #:enddef
+
+   #:def hermite_axis_dot(axis, a, b, t, rows, nodes, node_id)
+      #:if axis == 3
+         ${-rows[t]}$
+      #:else
+         #:set inputs = tuple(int(hermite_axis_dot(axis+1,a,b,t+(i,),rows,nodes,node_id)) for i in range(a[axis]+b[axis]+1))
+         #:if len(inputs) == 1
+            ${inputs[0]}$
+         #:else
+            ${hermite_node((axis,a[axis],b[axis],inputs),nodes,node_id)}$
+         #:endif
+      #:endif
+   #:enddef
+
+   #! (x-B) = (x-A) + (A-B). Leave the Gaussian exponents on their original centers.
+   #:def hermite_translate(a, b, move_b, rows, nodes, node_id, memo)
+      #:if (a,b) not in memo
+         #:if not any(b)
+            #:set zero = (0,0,0)
+            #:set value = int(hermite_axis_dot(0,a if move_b else zero,zero if move_b else a,(),rows,nodes,node_id))
+         #:else
+            #:set axis = next(i for i,n in enumerate(b) if n)
+            #:set raised = tuple(n+(i==axis) for i,n in enumerate(a))
+            #:set lowered = tuple(n-(i==axis) for i,n in enumerate(b))
+            #:set inputs = tuple(int(hermite_translate(p,lowered,move_b,rows,nodes,node_id,memo)) for p in (raised,a))
+            #:set value = int(hermite_node((axis+3,1 if move_b else -1,0,inputs),nodes,node_id))
+         #:endif
+         #:set _ = memo.setdefault((a,b),value)
+      #:endif
+      ${memo[a,b]}$
+   #:enddef
+
+   #:set hrr_plans = {}
+   #:for shape in energy_pair_ranges
+      #:set lo_a, hi_a, lo_b, hi_b = shape
+      #:set degree = hi_a+hi_b
+      #:set rows = {t:i for i,t in enumerate(cartesian_powers(0,degree),1)}
+      #:set columns = [(a,b) for b in cartesian_powers(lo_b,hi_b) for a in cartesian_powers(lo_a,hi_a)]
+      #:set best = None
+      #:for move_b in (True,False)
+         #:set nodes = []
+         #:set node_id = {}
+         #:set memo = {}
+         #:set outputs = [int(hermite_translate(a if move_b else b,b if move_b else a,move_b,rows,nodes,node_id,memo)) for a,b in columns]
+         #:set cost = sum(2 if axis>=3 else 2*len(terms)-1 for axis,_,_,terms in nodes)
+         #:if best is None or cost < best[0]
+            #:set best = cost, (degree,0) if move_b else (0,degree), nodes, outputs
+         #:endif
+      #:endfor
+      #:set _ = hrr_plans.setdefault(shape,best)
+   #:endfor
+
+   #! The packed dot is cheaper when the HRR graph is too small to share many terms.
+   #:set packed_projection_cost = lambda shape: sum(2*(a[0]+b[0]+1)*(a[1]+b[1]+1)*(a[2]+b[2]+1)-1 for b in cartesian_powers(shape[2],shape[3]) for a in cartesian_powers(shape[0],shape[1]))
+
+! **************************************************************************************************
+!> \brief Count the floating-point operations in one generated Hermite projection.
+!> \param lower minimum angular momentum at each center
+!> \param upper maximum angular momentum at each center
+!> \return number of floating-point operations per input vector
+! **************************************************************************************************
+   PURE FUNCTION hermite_projection_cost(lower, upper) RESULT(cost)
+      INTEGER, INTENT(IN)                                :: lower(2), upper(2)
+      INTEGER                                            :: cost
+
+      SELECT CASE (lower(1) + ${shape_base}$*upper(1) + ${shape_base**2}$*lower(2) + ${shape_base**3}$*upper(2))
+         #:for shape in energy_pair_ranges
+            CASE (${shape_index(shape)}$)
+            cost = ${min(hrr_plans[shape][0],packed_projection_cost(shape))}$
+         #:endfor
+      CASE DEFAULT
+         cost = 0
+      END SELECT
+   END FUNCTION hermite_projection_cost
+
+   #:for stage in ('first','second')
+! **************************************************************************************************
+!> \brief Apply the sparse ${stage}$ Hermite expansion for an energy shell pair.
+!> \param lower minimum angular momentum on each center
+!> \param upper maximum angular momentum on each center
+!> \param exponents Gaussian exponents on the two centers
+!> \param displacement signed separation of the two centers
+!> \param nvec number of vectors to transform
+!> \param ld_in leading dimension of the input matrix
+!> \param ld_out leading dimension of the output matrix
+!> \param input matrix to project
+!> \param output projected matrix
+! **************************************************************************************************
+      SUBROUTINE project_hermite_${stage}$(lower, upper, exponents, displacement, nvec, ld_in, ld_out, input, output)
+         INTEGER, INTENT(IN)                                :: lower(2), upper(2), nvec, ld_in, &
+                                                               ld_out
+         REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3), &
+                                                               input(ld_in, *)
+         #:if stage == 'first'
+            REAL(dp), INTENT(OUT)                              :: output(ld_out, *)
+         #:else
+            REAL(dp), INTENT(INOUT)                            :: output(ld_out, *)
+         #:endif
+
+         SELECT CASE (lower(1) + ${shape_base}$*upper(1) + ${shape_base**2}$*lower(2) + ${shape_base**3}$*upper(2))
+            #:for shape in energy_pair_ranges
+               CASE (${shape_index(shape)}$)
+               CALL project_${stage}$_${shape_name(shape)}$(exponents, displacement, nvec, ld_in, ld_out, input, output)
+            #:endfor
+         CASE DEFAULT
+            CPABORT("Unsupported angular range for Hermite energy")
+         END SELECT
+      END SUBROUTINE project_hermite_${stage}$
+   #:endfor
+
+   #! Cartesian and Hermite indices use the same order as orbital_pointers and prepare_hermite_workspace.
+   #:for shape in energy_pair_ranges
+      #:set name = shape_name(shape)
+      #:set packed = hrr_plans[shape][0] > packed_projection_cost(shape)
+      #:set lo_a, hi_a, lo_b, hi_b = shape
+      #:set powers = cartesian_powers(0,hi_a+hi_b)
+      #:set columns = [(a,b) for b in cartesian_powers(lo_b,hi_b) for a in cartesian_powers(lo_a,hi_a)]
+      #! E(t,a,b) is structurally zero when any component of t exceeds a+b.
+      #:set rows = [[(i,t) for i,t in enumerate(powers,1) if all(x<=y+z for x,y,z in zip(t,a,b))] for a,b in columns]
+      #:set counts = [len(column) for column in rows]
+      #:set offsets = [1+sum(counts[:i]) for i in range(len(counts))]
+      #:set npacked = sum(counts)
+      #:if packed
+! **************************************************************************************************
+!> \brief Pack only the structurally nonzero Hermite coefficients of a shell pair.
+!> \param exponents Gaussian exponents on the two centers
+!> \param displacement signed separation of the two centers
+!> \param packed packed expansion coefficients in Cartesian pair order
+! **************************************************************************************************
+         SUBROUTINE pack_hermite_pair_${name}$(exponents, displacement, packed)
+            REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3)
+            REAL(dp), INTENT(OUT)                              :: packed(${npacked}$)
+
+            REAL(dp) :: coeff(-1:${hi_a+hi_b+1}$, -1:${hi_a}$, -1:${hi_b}$, 3), u
+
+            u = 1.0_dp/SUM(exponents)
+            CALL pair_axis_coefficients([${hi_a}$, ${hi_b}$], exponents*u, u, displacement, coeff)
+            #:for pair, column, offset in zip(columns,rows,offsets)
+               #:set a, b = pair
+               #:for j, term in enumerate(column,offset)
+                  #:set t = term[1]
+                  #:set factors = [f'coeff({x}, {y}, {z}, {axis})' for axis,(x,y,z) in enumerate(zip(t,a,b),1) if y+z>0]
+                  packed(${j}$) = ${'*'.join(factors) or '1.0_dp'}$
+               #:endfor
+            #:endfor
+         END SUBROUTINE pack_hermite_pair_${name}$
+      #:endif
+
+      #:for stage in ('first','second')
+! **************************************************************************************************
+!> \brief Project one pair with shared axial dots and horizontal recurrence.
+!> \param exponents Gaussian exponents on the two centers
+!> \param displacement signed separation of the two centers
+!> \param nvec number of vectors to transform
+!> \param ld_in leading dimension of the input matrix
+!> \param ld_out leading dimension of the output matrix
+!> \param input matrix to project
+!> \param output projected matrix
+! **************************************************************************************************
+         SUBROUTINE project_${stage}$_${name}$(exponents, displacement, nvec, ld_in, ld_out, input, output)
+            INTEGER, INTENT(IN)                                :: nvec, ld_in, ld_out
+            REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3), &
+                                                                  input(ld_in, *)
+            #:if stage == 'first'
+               REAL(dp), INTENT(OUT)                              :: output(ld_out, *)
+            #:else
+               REAL(dp), INTENT(INOUT)                            :: output(ld_out, *)
+            #:endif
+
+            #:if packed
+               INTEGER                                            :: lane
+               REAL(dp)                                           :: packed(${npacked}$)
+
+               CALL pack_hermite_pair_${name}$(exponents, displacement, packed)
+               #:if stage == 'first'
+                  #:for col, entry in enumerate(zip(rows,offsets),1)
+                     #:set column, offset = entry
+!$OMP SIMD
+                     DO lane = 1, nvec
+                        output(lane, ${col}$) = &
+                           ${' + &\n            '.join(f'packed({j})*input(lane, {i})' for j,(i,_) in enumerate(column,offset))}$
+                     END DO
+                  #:endfor
+               #:else
+                  DO lane = 1, nvec
+                     #:for col, entry in enumerate(zip(rows,offsets),1)
+                        #:set column, offset = entry
+                        output(${col}$, lane) = output(${col}$, lane) + ( &
+                             ${' + &\n            '.join(f'packed({j})*input({i}, lane)' for j,(i,_) in enumerate(column,offset))}$)
+                     #:endfor
+                  END DO
+               #:endif
+            #:else
+               #:set cost, top, nodes, outputs = hrr_plans[shape]
+               #:set a, b = top
+               #:set used = {value for _,_,_,inputs in nodes for value in inputs}
+               #:set targets = {value:i for i,value in enumerate(outputs,1) if value>0 and value not in used and outputs.count(value)==1}
+               #:set slots = {value:i for i,value in enumerate((j for j in range(1,len(nodes)+1) if j not in targets),1)}
+               #:set ref = lambda i: f'tmp({slots[i]})' if i>0 else (f'input(lane, {-i})' if stage=='first' else f'input({-i}, lane)')
+               #:set out = lambda i: f'output(lane, {i})' if stage=='first' else f'output({i}, lane)'
+               INTEGER                                            :: lane
+               REAL(dp)                                           :: coeff(-1:${a+b+1}$, -1:${a}$, -1:${b}$, 3), u
+               #:if slots
+                  REAL(dp)                                           :: tmp(${len(slots)}$)
+               #:endif
+
+               u = 1.0_dp/SUM(exponents)
+               CALL pair_axis_coefficients([${a}$, ${b}$], exponents*u, u, displacement, coeff)
+               #:if stage == 'first'
+!$OMP SIMD${' PRIVATE(tmp)' if slots else ''}$
+               #:endif
+               DO lane = 1, nvec
+                  #:for i, node in enumerate(nodes,1)
+                     #:set axis, pa, pb, terms = node
+                     #:set lhs = out(targets[i]) if i in targets else ref(i)
+                     #:if axis >= 3
+                        #:set op = '+' if pa>0 else '-'
+                        #:set rhs = f'{ref(terms[0])} {op} displacement({axis-2})*{ref(terms[1])}'
+                     #:else
+                        #:set rhs = ' + &\n            '.join(f'coeff({j}, {pa}, {pb}, {axis+1})*{ref(t)}' for j,t in enumerate(terms))
+                     #:endif
+                     #:if i in targets and stage == 'second'
+                        #:set rhs = f'{lhs} + ({rhs})'
+                     #:endif
+                     ${lhs}$ = ${rhs}$
+                  #:endfor
+                  #:for i,value in enumerate(outputs,1)
+                     #:if value not in targets
+                        #:set lhs = out(i)
+                        ${lhs}$ = ${lhs+' + ' if stage=='second' else ''}$${ref(value)}$
+                     #:endif
+                  #:endfor
+               END DO
+            #:endif
+         END SUBROUTINE project_${stage}$_${name}$
+      #:endfor
+   #:endfor
 
 ! **************************************************************************************************
 !> \brief Construct Hermite expansions of the pair and its Gaussian-center derivatives.
