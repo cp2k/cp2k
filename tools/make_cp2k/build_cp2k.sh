@@ -43,9 +43,10 @@ print_usage() {
   echo " -b, --build_dir DIR       : CMake build folder (default: ${CP2K_ROOT_DIR}/build)"
   echo " -i, --install_prefix DIR  : CMake installation prefix (default: ${CP2K_ROOT_DIR}/install)"
   echo " -j, --jobs N              : Number of parallel build jobs (default: $(nproc))"
-  echo " -fw, --fail_on_warnings   : Fail if the CMake configuration step issues any warning"
+  echo " -fow, --fail_on_warnings  : Fail if the CMake configuration step issues any warning"
   echo " -ni, --no_install         : Skip the installation step and only link the data folder to"
   echo "                             <install_prefix>/share/cp2k/data (binaries remain in <build_dir>/bin)"
+  echo " -nwd, --no_werror_dev     : Do not treat CMake developer warnings as errors (default: -Werror=dev)"
   echo " -q, --quiet               : Write the build output only to <build_dir>/ninja.log, print the end"
   echo "                             of the log and copy it to /workspace/artifacts if the build fails,"
   echo "                             and report failures with Summary: and Status: lines (for the CP2K CI)"
@@ -68,6 +69,7 @@ INSTALL_DIR=""
 JOBS=""
 FAIL_ON_WARNINGS="no"
 NO_INSTALL="no"
+WERROR_DEV="yes"
 QUIET="no"
 VERBOSE_BUILD="no"
 FLAGS_FOUND="no"
@@ -91,10 +93,11 @@ while (($# > 0)); do
       FLAGS_FOUND="yes"
       shift 2
       ;;
-    -fw | --fail_on_warnings | -ni | --no_install | -q | --quiet | -v | --verbose)
+    -fow | --fail_on_warnings | -ni | --no_install | -nwd | --no_werror_dev | -q | --quiet | -v | --verbose)
       case "${1}" in
-        -fw | --fail_on_warnings) FAIL_ON_WARNINGS="yes" ;;
+        -fow | --fail_on_warnings) FAIL_ON_WARNINGS="yes" ;;
         -ni | --no_install) NO_INSTALL="yes" ;;
+        -nwd | --no_werror_dev) WERROR_DEV="no" ;;
         -q | --quiet) QUIET="yes" ;;
         -v | --verbose) VERBOSE_BUILD="yes" ;;
       esac
@@ -173,6 +176,11 @@ else
   if [[ -n "${CMAKE_PRESET_FLAG}" ]]; then
     CMAKE_ARGV=(--preset "${CMAKE_PRESET_FLAG}" "${CMAKE_ARGV[@]}")
   fi
+  if [[ "${WERROR_DEV}" == "yes" ]]; then
+    set_cmake_werror_flags
+  else
+    CMAKE_WERROR_FLAGS=()
+  fi
   # The variable names used by the build and installation steps below
   CP2K_ROOT="${CP2K_ROOT_DIR}"
   CMAKE_BUILD_PATH="${BUILD_DIR:-${CP2K_ROOT_DIR}/build}"
@@ -198,7 +206,8 @@ if ((${#CONFIG_FILES[@]} == 0)); then
   cmake -S "${CP2K_ROOT}" -B "${CMAKE_BUILD_PATH}" --fresh \
     -GNinja \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
-    "${CMAKE_ARGV[@]}" |&
+    "${CMAKE_ARGV[@]}" \
+    "${CMAKE_WERROR_FLAGS[@]}" |&
     tee "${CMAKE_BUILD_PATH}/cmake.log"
   EXIT_CODE=${PIPESTATUS[0]}
   if ((EXIT_CODE != 0)); then
