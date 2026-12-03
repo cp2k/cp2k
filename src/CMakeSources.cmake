@@ -1335,6 +1335,7 @@ list(
   pwdft/pwdft_environment.F
   pwdft/pwdft_environment_types.F
   pwdft/sirius_interface.F
+  pwdft/skala_sirius.F
   pw/dg_rho0_types.F
   pw/dgs.F
   pw/dg_types.F
@@ -1576,6 +1577,7 @@ list(
   xc_adiabatic_methods.F
   xc_adiabatic_utils.F
   xc/cp_linked_list_xc_deriv.F
+  xc/skala/skala_atom_grid.F
   xc/skala/skala_env_types.F
   xc/skala/skala_feature_keys.F
   xc/skala/skala_gpw_features.F
