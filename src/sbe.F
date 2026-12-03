@@ -115,7 +115,10 @@ CONTAINS
       REAL(kind=dp)                                      :: buffer, max_buffer
       COMPLEX(kind=dp), DIMENSION(3)                     :: total_current
       TYPE(cp_logger_type), POINTER                      :: logger
-      LOGICAL                                            :: do_current_output
+      LOGICAL                                            :: do_current_output, &
+                                                            do_band_occs, &
+                                                            do_kp_occs, &
+                                                            do_info
       ! Variables for bandstructure
       ! TODO : Maybe separate actual run and pre-run preparation
       REAL(kind=dp), DIMENSION(:,:,:), ALLOCATABLE       :: local_eigvals
@@ -212,8 +215,13 @@ CONTAINS
          sbe_env%time_trace(i_step - sbe_env%sim_start + 1) = sbe_env%sim_time
 
          ! Determine various outputs -- if not needed, do not calculate expensive matrices
+         !                              or run mpi summations
          do_current_output = (cp_print_key_should_output(logger%iter_info, &
             sbe_env%current_section) /= 0)
+         do_info = (cp_print_key_should_output(logger%iter_info, sbe_env%run_info_section) /= 0)
+         do_band_occs = do_info .OR. & ! Info prints difference in total el. number, so needs band occs.
+            (cp_print_key_should_output(logger%iter_info, sbe_env%occ_section) /= 0)
+         do_kp_occs = (cp_print_key_should_output(logger%iter_info, sbe_env%occ_kp_section) /= 0)
          ! Update the field to current value
          ! Vector potential holds value from last iteration
          IF (sbe_env%dft_control%apply_efield_field) THEN
@@ -246,10 +254,12 @@ CONTAINS
                CALL update_kp_matrices(sbe_env, ikp=i, ispin_opt=j)
                CALL diagonalize_ham_zero(sbe_env, ispin_opt=j)
                ! Log max idempotency violation in this k-point cycle
-               buffer = nonidempot_metric(sbe_env%densmat(j,:,:,i_local), sbe_env%overlap_kp, sbe_env%densmat_work)
-               ! ! DEBUG : Hermiticity violation printing
-               ! buffer = nonherm_metric(sbe_env%ham_zero_kp(j,:,:))
-               IF (buffer > max_buffer) max_buffer = buffer
+               IF (do_info) THEN
+                  buffer = nonidempot_metric(sbe_env%densmat(j,:,:,i_local), sbe_env%overlap_kp, sbe_env%densmat_work)
+                  ! ! DEBUG : Hermiticity violation printing
+                  ! buffer = nonherm_metric(sbe_env%ham_zero_kp(j,:,:))
+                  IF (buffer > max_buffer) max_buffer = buffer
+               END IF
                CALL propagate_density(sbe_env, sbe_env%densmat(j,:,:,i_local), &
                                       sbe_env%densmat_next(j,:,:,i_local), j, i, info)
             END DO
@@ -259,41 +269,48 @@ CONTAINS
 
             ! K-point observables
 
-            ! TODO : Only do when needed
-            DO j=1, sbe_env%n_spin
-               ! Determine the k-resolved occupations and save them
-               CALL gemm_square(sbe_env%eigvectors(j,:,:), "C", sbe_env%overlap_kp, "N", &
-                  sbe_env%densmat_work(1,:,:))
-               CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%densmat_next(j,:,:,i_local), "N", &
-                  sbe_env%densmat_work(2,:,:))
-               CALL gemm_square(sbe_env%densmat_work(2,:,:), "N", sbe_env%overlap_kp, "N", &
-                  sbe_env%densmat_work(1,:,:))
-               CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%eigvectors(j,:,:), "N", &
-                  sbe_env%densmat_work(2,:,:))
-               ! TODO : Different number of bands?
-               IF (ikp_in_dist(sbe_env%kset_dist, i, sbe_env%mepos)) THEN
-                  ! TODO : Avoid explicit pointer arithmetic in distributions, export to functions over distributions
-                  i_local = i - sbe_env%kset_dist(1, sbe_env%mepos) + 1
-                  DO k=1, sbe_env%n_ao
-                     sbe_env%band_occupations(i_local, j, k) = sbe_env%densmat_work(2,k,k)
-                  END DO
-               END IF
-            END DO
+            IF ((do_kp_occs .AND. ikp_in_dist(sbe_env%kset_dist, i, sbe_env%mepos)) .OR. & ! kset grid needs densmat^MO
+               ((do_band_occs .OR. do_current_output) .AND. &
+                  ikp_in_dist(sbe_env%integrand_dist, i, sbe_env%mepos))) THEN ! mgrid needs densmat^MO
 
-            ! Export integrated observables
-            IF (ikp_in_dist(sbe_env%integrand_dist, i, sbe_env%mepos)) THEN
-               ! TODO : Avoid explicit pointer arithmetic in distributions, export to functions over distributions
-               i_local = i - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
-               CALL add_occ_numbers_kp(sbe_env, sbe_env%occ_numbers, sbe_env%densmat_next(:,:,:,i_local), i)
-               ! TODO : add current
-               IF (do_current_output) THEN
-                  DO j=1,sbe_env%n_spin
-                     ! TODO : Spin resolved current
-                     ! TODO : could just pass both spins of densmat_next?
-                     CALL add_current_kp(sbe_env, sbe_env%densmat_next(j,:,:,i_local), j, total_current(:), i)
-                  END DO
+               ! for kset, the spin iteration is outside
+               DO j=1, sbe_env%n_spin
+                  ! Determine the k-resolved occupations and save them
+                  CALL gemm_square(sbe_env%eigvectors(j,:,:), "C", sbe_env%overlap_kp, "N", &
+                     sbe_env%densmat_work(1,:,:))
+                  CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%densmat_next(j,:,:,i_local), "N", &
+                     sbe_env%densmat_work(2,:,:))
+                  CALL gemm_square(sbe_env%densmat_work(2,:,:), "N", sbe_env%overlap_kp, "N", &
+                     sbe_env%densmat_work(1,:,:))
+                  CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%eigvectors(j,:,:), "N", &
+                     sbe_env%densmat_work(2,:,:))
+                  ! TODO : Different number of bands?
+                  IF (ikp_in_dist(sbe_env%kset_dist, i, sbe_env%mepos)) THEN
+                     ! TODO : Avoid explicit pointer arithmetic in distributions, export to functions over distributions
+                     i_local = i - sbe_env%kset_dist(1, sbe_env%mepos) + 1
+                     DO k=1, sbe_env%n_ao
+                        sbe_env%band_occupations(i_local, j, k) = sbe_env%densmat_work(2,k,k)
+                     END DO
+                  END IF
+               END DO
+
+               ! For integrand grid, the spin iteration is inside add_occ_numbers_kp
+               ! Export integrated observables
+               IF (ikp_in_dist(sbe_env%integrand_dist, i, sbe_env%mepos)) THEN
+                  i_local = i - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
+                  IF (do_band_occs) THEN
+                     CALL add_occ_numbers_kp(sbe_env, sbe_env%occ_numbers, sbe_env%densmat_next(:,:,:,i_local), i)
+                  END IF
+                  IF (do_current_output) THEN
+                     DO j=1,sbe_env%n_spin
+                        ! TODO : Spin resolved current
+                        ! TODO : could just pass both spins of densmat_next?
+                        CALL add_current_kp(sbe_env, sbe_env%densmat_next(j,:,:,i_local), j, total_current(:), i)
+                     END DO
+                  END IF
                END IF
             END IF
+
          END DO
          ! Info can report e.g. self-consistency failures
          IF (info > 0) THEN
@@ -301,31 +318,27 @@ CONTAINS
          END IF
 
          ! Sum over the occupation numbers across all ranks
-         ! TODO : Could be redone via gather, might be faster. Also check when necessary?
-         !        (definitely when printing occupations or run_info)
+         ! TODO : Could be redone via gather, might be faster.
          IF (sbe_env%integrand_nkp > 0) THEN
-            CALL sbe_env%kpoints%para_env%sum(sbe_env%occ_numbers)
+            IF (do_band_occs) CALL sbe_env%kpoints%para_env%sum(sbe_env%occ_numbers)
             IF (do_current_output) CALL sbe_env%kpoints%para_env%sum(total_current)
          END IF
 
-         ! Polarisation current calculation in AO
-         ! Done before iteration to match conditions for setting of do_current_output
-         ! Therefore, time is increased
-         IF (do_current_output) THEN
-            CALL output_current(total_current, sbe_env%sim_time+sbe_env%sim_dt, sbe_env%current_section, &
-               do_headers = (i_step == sbe_env%sim_start_orig))
-         END IF
+         ! Time-resolved outputs
+         ! Done before iteration to match conditions for setting of do_current_output etc.
 
-         ! Increment iterations
-         CALL cp_iterate(logger%iter_info, iter_nr=i_step, last=(i_step == sbe_env%sim_nsteps))
-
-         ! Outputs
+         ! Run info - outputs initial time/timestep
+         CALL output_run_info(sbe_env, max_buffer)
 
          ! We are now at the next time
          sbe_env%sim_time = REAL(i_step+1, kind=dp) * sbe_env%sim_dt
 
-         ! Run info
-         CALL output_run_info(sbe_env, max_buffer)
+         ! Polarisation current calculation in AO
+         ! Therefore, time is increased
+         IF (do_current_output) THEN
+            CALL output_current(total_current, sbe_env%sim_time, sbe_env%current_section, &
+               do_headers = (i_step == sbe_env%sim_start_orig))
+         END IF
 
          ! Output occupations/vacancies into files
          ! Only output when there is some data, i.e. there is some integrand distribution
@@ -339,6 +352,9 @@ CONTAINS
             headers_opt = (i_step == sbe_env%sim_start_orig))
          CALL output_occupations_kp_file(sbe_env, sbe_env%band_occupations, sbe_env%gathered_occupations, &
             headers_opt = (i_step == sbe_env%sim_start_orig), vacancy_opt=.TRUE.)
+
+         ! Increment iterations
+         CALL cp_iterate(logger%iter_info, iter_nr=i_step, last=(i_step == sbe_env%sim_nsteps))
 
          ! Set the current density matrix for the next step
          sbe_env%densmat(:,:,:,:) = sbe_env%densmat_next(:,:,:,:)
