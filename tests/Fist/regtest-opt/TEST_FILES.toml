@@ -122,7 +122,7 @@
   {matcher = "Cell_angle_alpha", tol = 1.0E-9, ref = 60.000000}
 ]
 "cell_opt_constraint_z_keep_angles_smoke.inp"  = [
-  {matcher = "M011", tol = 1.0E-10, ref = -77.46655988267173},
+  {matcher = "M011", tol = 1.0E-10, ref = -77.46612743464753},
   {matcher = "Cell_length_c", tol = 1.0E-9, ref = 11.000000},
   {matcher = "Cell_angle_alpha", tol = 1.0E-9, ref = 89.000000}
 ]

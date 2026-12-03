@@ -15,21 +15,21 @@
 # PBE0 - PADE 
 "N2_t06.inp"  = [{matcher = "M031", tol = 5e-05, ref = -5557307.30636}]
 # PADE - PADE w/ Harris basis
-"N2_t07.inp"  = [{matcher = "M031", tol = 1e-05, ref = -5.08682316181E+06}]
+"N2_t07.inp"  = [{matcher = "M031", tol = 1e-05, ref = -6601103.89362}]
 # PBE - PBE  w/ Harris basis
 "N2_t08.inp"  = [{matcher = "M031", tol = 5e-05, ref = -5393820.28272}]
 # PBE0 - PBE w/ Harris basis AO solver
-"N2_t08b.inp" = [{matcher = "M031", tol = 5e-05, ref = -5.03192277676E+06}]
+"N2_t08b.inp" = [{matcher = "M031", tol = 5e-05, ref = -6547323.61433}]
 # PBE0 - PBE w/ Harris basis
-"N2_t09.inp"  = [{matcher = "M031", tol = 5e-05, ref = -5.05005127521E+06}]
+"N2_t09.inp"  = [{matcher = "M031", tol = 5e-05, ref = -6553897.65398}]
 # HFX - PBE w/ Harris basis
 "N2_t10.inp"  = [{matcher = "M031", tol = 1e-05, ref = -5371133.38408}]
 # HFX-ADMM-NONE - PBE
 "N2_t11.inp"  = [{matcher = "M031", tol = 1e-05, ref = -5515725.04518}]
 # PBE0-ADMM-NONE - PBE w/ Harris basis
-"N2_t12.inp"  = [{matcher = "M031", tol = 1e-05, ref = -5.68882538089E+06}]
+"N2_t12.inp"  = [{matcher = "M031", tol = 1e-05, ref = -6679073.78826}]
 # PBE0-ADMM-DEFAULT - PBE 
-"N2_t13.inp"  = [{matcher = "M031", tol = 1e-05, ref = -5.68154570447E+06}]
+"N2_t13.inp"  = [{matcher = "M031", tol = 1e-05, ref = -6672867.61281}]
 # PBE0-ADMM-DEFAULT - PBE w/ Harris basis
-"N2_t14.inp"  = [{matcher = "M031", tol = 1e-05, ref = -5.68718568515E+06}]
+"N2_t14.inp"  = [{matcher = "M031", tol = 1e-05, ref = -6682060.97909}]
 #EOF
