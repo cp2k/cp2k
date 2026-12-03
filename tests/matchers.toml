@@ -1713,4 +1713,51 @@ class   = 'GenericMatcher'
 pattern = 'raw_map_delta='
 column  = 6
 
+[Cube_values]
+class = 'CubeValuesMatcher'
+
+[Bader_atom_1_electrons]
+class   = 'GenericMatcher'
+pattern = '^\s*BADER\|\s+1\s+(\S+)'
+column  = 1
+regex   = true
+
+[Bader_atom_2_electrons]
+class   = 'GenericMatcher'
+pattern = '^\s*BADER\|\s+2\s+(\S+)'
+column  = 1
+regex   = true
+
+[Bader_atom_3_electrons]
+class   = 'GenericMatcher'
+pattern = '^\s*BADER\|\s+3\s+(\S+)'
+column  = 1
+regex   = true
+
+[Bader_atom_5_electrons]
+class   = 'GenericMatcher'
+pattern = '^\s*BADER\|\s+5\s+(\S+)'
+column  = 1
+regex   = true
+
+[Bader_integrated_electrons]
+class   = 'GenericMatcher'
+pattern = 'BADER| Integrated electrons'
+column  = 4
+
+[Bader_nominal_electrons]
+class   = 'GenericMatcher'
+pattern = 'BADER| Nominal electrons'
+column  = 4
+
+[Bader_density_minus_nominal]
+class   = 'GenericMatcher'
+pattern = 'BADER| Density minus nominal electrons'
+column  = 6
+
+[Bader_electron_balance]
+class   = 'GenericMatcher'
+pattern = 'BADER| Electron balance error'
+column  = 5
+
 # EOF
