@@ -31,7 +31,7 @@ MODULE gce_methods
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gce_methods'
 
-   PUBLIC :: planar_averaged_v_hartree_3d, planar_counter_charge
+   PUBLIC :: planar_averaged_v_hartree_3d, planar_counter_charge, planar_average_profile
 
 CONTAINS
 
@@ -90,7 +90,7 @@ CONTAINS
 
       INTEGER                                            :: a, b, c, handle, x, y, z
       REAL(KIND=dp)                                      :: my_ref_esp, ngrids_in_plane
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: profile, profile_local
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: profile
 
       CALL timeset(routineN, handle)
 
@@ -131,53 +131,79 @@ CONTAINS
       END IF
 
       IF (dft_control%do_paep) THEN
+         CALL planar_average_profile(v_rspace, dft_control%paep_control%surf_normal, para_env, profile)
+         DEALLOCATE (profile)
+      END IF
 
-         CALL get_planar_axes(dft_control%paep_control%surf_normal, a, b, c)
+      CALL timestop(handle)
 
-         z = v_rspace%pw_grid%npts(a)*v_rspace%pw_grid%npts(b)
-         ngrids_in_plane = REAL(z, dp)
+   END SUBROUTINE planar_averaged_v_hartree_3d
 
-         ALLOCATE (profile(v_rspace%pw_grid%bounds(1, c):v_rspace%pw_grid%bounds(2, c)))
-         profile(:) = 0.0_dp
+! **************************************************************************************************
+!> \brief calculate the planar averaged profile of a real space potential along the surface normal
+!> \param v_rspace potential on the real space grid (same scaling as the caller holds it)
+!> \param surf_normal 1, 2 or 3: the axis normal to the surface
+!> \param para_env ...
+!> \param profile planar averaged values, indexed by the grid index along the surface normal
+!> \author Usef Ahmed
+! **************************************************************************************************
+   SUBROUTINE planar_average_profile(v_rspace, surf_normal, para_env, profile)
+
+      TYPE(pw_r3d_rs_type), INTENT(IN)                   :: v_rspace
+      INTEGER, INTENT(IN)                                :: surf_normal
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), &
+         INTENT(OUT)                                     :: profile
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'planar_average_profile'
+
+      INTEGER                                            :: a, b, c, handle, x, y, z
+      REAL(KIND=dp)                                      :: ngrids_in_plane
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: profile_local
+
+      CALL timeset(routineN, handle)
+
+      CALL get_planar_axes(surf_normal, a, b, c)
+
+      ngrids_in_plane = REAL(v_rspace%pw_grid%npts(a)*v_rspace%pw_grid%npts(b), dp)
+
+      ALLOCATE (profile(v_rspace%pw_grid%bounds(1, c):v_rspace%pw_grid%bounds(2, c)))
+      profile(:) = 0.0_dp
 
 !$OMP    PARALLEL    DEFAULT(NONE) &
 !$OMP                PRIVATE(x,y,z,profile_local) &
 !$OMP                SHARED(v_rspace,A,b,c) &
 !$OMP                SHARED(profile)
 
-         ALLOCATE (profile_local(v_rspace%pw_grid%bounds(1, c):v_rspace%pw_grid%bounds(2, c)))
-         profile_local(:) = 0.0_dp
+      ALLOCATE (profile_local(v_rspace%pw_grid%bounds(1, c):v_rspace%pw_grid%bounds(2, c)))
+      profile_local(:) = 0.0_dp
 
 !$OMP DO
-         DO z = v_rspace%pw_grid%bounds_local(1, c), v_rspace%pw_grid%bounds_local(2, c)
-            DO y = v_rspace%pw_grid%bounds_local(1, b), v_rspace%pw_grid%bounds_local(2, b)
-               DO x = v_rspace%pw_grid%bounds_local(1, a), v_rspace%pw_grid%bounds_local(2, a)
-                  IF (c == 3) profile_local(z) = profile_local(z) + v_rspace%array(x, y, z)
-                  IF (c == 2) profile_local(z) = profile_local(z) + v_rspace%array(y, z, x)
-                  IF (c == 1) profile_local(z) = profile_local(z) + v_rspace%array(z, x, y)
-               END DO
+      DO z = v_rspace%pw_grid%bounds_local(1, c), v_rspace%pw_grid%bounds_local(2, c)
+         DO y = v_rspace%pw_grid%bounds_local(1, b), v_rspace%pw_grid%bounds_local(2, b)
+            DO x = v_rspace%pw_grid%bounds_local(1, a), v_rspace%pw_grid%bounds_local(2, a)
+               IF (c == 3) profile_local(z) = profile_local(z) + v_rspace%array(x, y, z)
+               IF (c == 2) profile_local(z) = profile_local(z) + v_rspace%array(y, z, x)
+               IF (c == 1) profile_local(z) = profile_local(z) + v_rspace%array(z, x, y)
             END DO
          END DO
+      END DO
 !$OMP END DO
 
 !$OMP CRITICAL
-         profile(:) = profile(:) + profile_local(:)
+      profile(:) = profile(:) + profile_local(:)
 !$OMP END CRITICAL
 
-         DEALLOCATE (profile_local)
+      DEALLOCATE (profile_local)
 
 !$OMP    END PARALLEL
 
-         CALL para_env%sum(profile(:))
-         profile(:) = profile(:)/ngrids_in_plane
-
-         DEALLOCATE (profile)
-
-      END IF
+      CALL para_env%sum(profile(:))
+      profile(:) = profile(:)/ngrids_in_plane
 
       CALL timestop(handle)
 
-   END SUBROUTINE planar_averaged_v_hartree_3d
+   END SUBROUTINE planar_average_profile
 
 ! **************************************************************************************************
 !> \brief add the planar counter charge density to the total charge density
