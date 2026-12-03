@@ -432,8 +432,12 @@ add_library(cp2k::cp2k ALIAS cp2k)
 if(CP2K_USE_LIBXS)
   message(STATUS "Adding libxs_jit.F from dependency libxs for compilation")
   get_target_property(_libxs_incdirs libxs::libxs INTERFACE_INCLUDE_DIRECTORIES)
-  find_path(CP2K_LIBXS_JIT_DIR "libxs_jit.F" HINTS ${_libxs_incdirs} REQUIRED)
-  target_sources(cp2k PRIVATE "${CP2K_LIBXS_JIT_DIR}/libxs_jit.F")
+  find_path(
+    _libxs_jit_dir "libxs_jit.F"
+    HINTS ${_libxs_incdirs}
+    PATH_SUFFIXES libxs NO_CACHE REQUIRED)
+  target_sources(cp2k PRIVATE "${_libxs_jit_dir}/libxs_jit.F")
+  unset(_libxs_jit_dir)
   unset(_libxs_incdirs)
 endif()
 
