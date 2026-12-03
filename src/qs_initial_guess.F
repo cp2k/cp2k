@@ -68,7 +68,8 @@ MODULE qs_initial_guess
    USE qs_density_matrices,             ONLY: calculate_density_matrix
    USE qs_dftb_utils,                   ONLY: get_dftb_atom_param
    USE qs_eht_guess,                    ONLY: calculate_eht_guess
-   USE qs_energy_types,                 ONLY: qs_energy_type
+   USE qs_energy_types,                 ONLY: qs_energy_type,&
+                                              sum_kTS_and_efermi_over_spins
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
@@ -522,13 +523,7 @@ CONTAINS
             mos => mo_array
          END IF
          CALL get_qs_env(qs_env, energy=energy)
-         energy%kTS = 0.0_dp
-         energy%efermi = 0.0_dp
-         DO ispin = 1, SIZE(mos)
-            energy%kTS = energy%kTS + mos(ispin)%kTS
-            energy%efermi = energy%efermi + mos(ispin)%mu
-         END DO
-         energy%efermi = energy%efermi/REAL(SIZE(mos), KIND=dp)
+         CALL sum_kTS_and_efermi_over_spins(energy, mos)
       END IF
 
       IF (density_guess == random_guess) THEN

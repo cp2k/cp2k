@@ -416,14 +416,13 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: natom, rst_unit
       LOGICAL, INTENT(OUT)                               :: natom_mismatch
 
-      INTEGER                                            :: ic, ikp, image, ios, ispin, nao, &
-                                                            nao_read, natom_read, ni, nimages, &
-                                                            nset_max, nshell_max, nspin, &
-                                                            nspin_read, version_read
+      INTEGER :: ic, ikp, image, ios, ispin, kplocal, nao, nao_read, natom_read, ni, nimages, &
+         nset_max, nshell_max, nspin, nspin_read, version_read
+      INTEGER, DIMENSION(2)                              :: kp_range
       INTEGER, DIMENSION(3)                              :: cell
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       LOGICAL                                            :: natom_match
-      REAL(KIND=dp), DIMENSION(2, SIZE(denmat, 1))       :: kts_mu
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kts_mu
 
       CPASSERT(ASSOCIATED(denmat))
       CALL dbcsr_get_info(denmat(1, 1)%matrix, nfullrows_total=nao)
@@ -511,18 +510,22 @@ CONTAINS
 
          ! -TS and Fermi level of each spin of the stored density; restart files written before
          ! they were stored end here and leave them zero
-         kts_mu = 0.0_dp
+         ALLOCATE (kts_mu(2, nspin))
+         kts_mu(:, :) = 0.0_dp
          IF (para_env%is_source()) THEN
             READ (rst_unit, IOSTAT=ios) kts_mu
-            IF (ios /= 0) kts_mu = 0.0_dp
+            IF (ios /= 0) kts_mu(:, :) = 0.0_dp
          END IF
          CALL para_env%bcast(kts_mu)
-         DO ikp = 1, SIZE(kpoints%kp_env)
+         CALL get_kpoint_info(kpoint=kpoints, kp_range=kp_range)
+         kplocal = kp_range(2) - kp_range(1) + 1
+         DO ikp = 1, kplocal
             DO ispin = 1, nspin
                kpoints%kp_env(ikp)%kpoint_env%mos(ispin)%kTS = kts_mu(1, ispin)
                kpoints%kp_env(ikp)%kpoint_env%mos(ispin)%mu = kts_mu(2, ispin)
             END DO
          END DO
+         DEALLOCATE (kts_mu)
 
       END IF
 
