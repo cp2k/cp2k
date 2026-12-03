@@ -46,7 +46,7 @@ MODULE sbe
                                              release_sbe_env, &
                                              ikp_in_dist, &
                                              get_moments_rs_dbcsr
-   USE sbe_methods,                    ONLY: init_densmat, &
+   USE sbe_methods,                    ONLY: init_densmat_at_kp, &
                                              nonherm_metric, &
                                              nonidempot_metric, &
                                              get_damping_term, &
@@ -107,13 +107,12 @@ CONTAINS
                                                             i_step, &
                                                             i, &
                                                             i_local, &
-                                                            i_kset_local, &
                                                             j, k, &
                                                             info, &
                                                             handle
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp, moments_rs_img
       TYPE(sbe_env_type), POINTER                        :: sbe_env
-      REAL(kind=dp)                                      :: lambda, buffer, max_buffer
+      REAL(kind=dp)                                      :: buffer, max_buffer
       COMPLEX(kind=dp), DIMENSION(3)                     :: total_current
       TYPE(cp_logger_type), POINTER                      :: logger
       LOGICAL                                            :: do_current_output
@@ -140,67 +139,35 @@ CONTAINS
               (1024.0_dp * 1024.0_dp * 1024.0_dp), "GiB"
 
       ! Read restart file if it exists, run scf otherwise
+      ! Calculates and distributes the equilibrium Hamiltonian
       CALL read_restart_or_run_scf(sbe_env, qs_env)
-      ! Check whether the restart file exists
-      ! CALL read_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs, info)
-      ! IF (sbe_env%unit_nr > 0) PRINT *, "SBE| Restart info", info
-      ! IF (info > 0) THEN
-      !    ! Report
-      !    SELECT CASE (info)
-      !       CASE (1)
-      !          ! File not found
-      !          IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
-      !             " SBE| Restart Hamiltonian file not found - running SCF calculation"
-      !       CASE (2)
-      !          ! Mismatched restart file - need to abort to not overwrite different file
-      !          CPABORT("SBE : Restart Hamiltonian file mismatched.")
-      !       CASE DEFAULT
-      !          ! Other unknown error, rerun SCF
-      !          IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
-      !             " SBE| Restart Hamiltonian file error - running SCF calculation"
-      !    END SELECT
-      !    ! Run the actual SCF calculation
-      !    ! TODO : Warn/handle other SCF types, which are handled within qs_energies
-      !    CALL scf(qs_env)
-      !    ! Subtracts the SCF iterations from the total propagation time
-      !    CALL timeset(routineN, handle)
-      !    ! Extract the ks-matrix and distribute it
-      !    CALL get_qs_env(qs_env, matrix_ks_kp=matrix_h_kp, kpoints=kpoints)
-      !    CALL replicate_rs_matrices(matrix_h_kp, kpoints, sbe_env%ham_zero_rs, sbe_env%kpoints%cell_to_index)
-      !    ! Save it for later, if required
-      !    CALL output_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs)
-      ! ELSE
-      !    CALL timeset(routineN, handle)
-      !    IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") " SBE| Skipping SCF calculation - RS Hamiltonian read from file"
-      ! END IF
 
       ! Distribute the S matrix
+      ! Needed here, as bandstructure already uses S^{-1}
       CALL get_qs_env(qs_env, matrix_s_kp=matrix_s_kp, kpoints=kpoints)
       CALL replicate_rs_matrices(matrix_s_kp, kpoints, sbe_env%overlap_rs, sbe_env%kpoints%cell_to_index, 1)
 
-      ! Check the Hermiticity of the real-space Hamiltonian
-      ! NOTE : Hamiltonian is not Hermitian mirror-image-wise -- Hermitian conjugate of image
-      ! is identical only to the mirror image, not the image itself
-      ! TODO : Could this be used for refinement instead of per-update Hermitian refinement?
-      ! buffer = 0.0_dp
-      ! max_buffer = 0.0_dp
-      ! DO j=1,sbe_env%n_spin
-      !    DO i=1, sbe_env%n_images
-      !       buffer = nonherm_metric(CMPLX(sbe_env%ham_zero_rs(j,:,:,i), 0.0, kind=dp))
-      !       IF (buffer > max_buffer) max_buffer = buffer
-      !    END DO
-      ! END DO
-      ! IF (sbe_env%unit_nr > 0) THEN
-      !    PRINT *, "SBE | Non-hermitian metric", max_buffer
-      ! END IF
+      ! Prepare and print the equilibrium bandstructure
+      ! Is relevant for cases, where the excited state k-path differs from equilibrium one
+      CALL prepare_bandstructure(sbe_env%n_spin, sbe_env%n_ao, &
+         sbe_env%kset_dist, sbe_env%kset_nkp, sbe_env%kpoints, &
+         local_eigvals, global_eigvals)
+
+      CALL calculate_local_bandstructure(sbe_env, local_eigvals)
+
+      ! Print initial bandstructure
+      ! local_eigvals and global_eigvals are deallocated there, based on where they were allocated before
+      CALL print_bandstructure(sbe_env%bandstructure_section, &
+         sbe_env%kpoints, sbe_env%kset_dist, sbe_env%kset_xkp, &
+         local_eigvals, global_eigvals)
 
       ! Calculate and distribute the dipole matrices
-      ! TODO : Check dependence on reference point, also in RTBSE
       NULLIFY (moments_rs_img)
       ALLOCATE (moments_rs_img(3, sbe_env%n_images))
       CALL get_moments_rs_dbcsr(qs_env, moments_rs_img, sbe_env%sab_all)
       CALL replicate_rs_matrices(moments_rs_img, sbe_env%kpoints, &
                                  sbe_env%moments_rs, sbe_env%kpoints%cell_to_index)
+      ! Free the moment dbcsr matrices
       DO i=1,3
          DO j=1, sbe_env%n_images
             CALL dbcsr_release_p(moments_rs_img(i, j)%matrix)
@@ -209,73 +176,25 @@ CONTAINS
       DEALLOCATE (moments_rs_img)
 
       ! Initialization of the density matrix
-      ! Also determines and prints the bandstructure
-      CALL prepare_bandstructure(sbe_env%n_spin, sbe_env%n_ao, sbe_env%kset_dist, sbe_env%kset_nkp, &
-         sbe_env%kpoints, local_eigvals, global_eigvals)
-      ! Needs KS orbitals - need to get kpoint overlap and ham_zero
-      info = 0
+      ! Needs KS orbitals at full kp_dist -- need to get kpoint overlap and ham_zero
       DO i = sbe_env%kpoints%kp_dist(1, sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
          ! Explicitly set the fields to zero
          ! TODO : Delta kick application by constant vector only?
          sbe_env%field(:) = 0.0_dp
          sbe_env%vector_potential(:) = 0.0_dp
          CALL update_kp_matrices(sbe_env, ikp=i)
-         ! DEBUG : Print out dipole matrices
          i_local = i - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
          CALL rs_to_kp(sbe_env%overlap_rs(1,:,:,:), sbe_env%overlap_kp(:,:), &
                        sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:,i))
          DO j = 1, sbe_env%n_spin
             CALL rs_to_kp(sbe_env%ham_zero_rs(j,:,:,:), sbe_env%ham_zero_kp(j,:,:), &
                           sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:,i))
-            ! ! DEBUG : Elementary LUMO-HOMO excitation
             CALL diagonalize_ham_zero(sbe_env, ispin_opt=j)
-            ! Need to get eigenvectors
-            ! ! DEBUG : Print out the bandstructure
-            ! IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A19)") " SBE| Bandstructure"
-            ! PRINT "(A23,I6,A3,E16.8E2,A3,E16.8E2,A3,E16.8E2)", " SBE| Bandstructure ikp", i, &
-            !    " kx", sbe_env%kpoints%xkp(1,i), " ky", sbe_env%kpoints%xkp(2,i), " kz", sbe_env%kpoints%xkp(3,i)
-            ! DO k=1,sbe_env%n_ao
-            !    PRINT "(A23,I6,A4,I6,A7,E20.8E3)", &
-            !       " SBE| Bandstructure ikp", i, " nmo", k, " energy", REAL(sbe_env%eigvals(k), kind=dp)
-            ! END DO
-            ! Eigenvectors are in densmat_work(2,:,:)
-            ! Save the eigenvectors
-            ! lambda = 0.2
-            ! ! Occupations in MO
-            ! ! CHECK : all relevant occupations set?
-            ! sbe_env%densmat_work(1,1,1) = CMPLX(COS(lambda) * COS(lambda), 0.0, kind=dp)
-            ! sbe_env%densmat_work(1,2,2) = CMPLX(SIN(lambda) * SIN(lambda), 0.0, kind=dp)
-            ! sbe_env%densmat_work(1,1,2) = CMPLX(0.0, -SIN(lambda) * COS(lambda), kind=dp)
-            ! sbe_env%densmat_work(1,2,1) = CMPLX(0.0, SIN(lambda) * COS(lambda), kind=dp)
-            ! ! Multiply from right
-            ! CALL gemm_square(sbe_env%densmat_work(2,:,:), "N", sbe_env%densmat_work(1,:,:), "N", sbe_env%densmat_work(3,:,:))
-            ! ! Multiply from the left
-            ! CALL gemm_square(sbe_env%densmat_work(3,:,:), "N", sbe_env%densmat_work(2,:,:), "C", sbe_env%densmat(j,:,:,i_local))
-            ! PRINT *, "kpoint", i, "spin", j, "density AO", sbe_env%densmat(j, :, :, i_local)
-
-            ! Log the eigenvalues
-            IF (ikp_in_dist(sbe_env%kset_dist, i, sbe_env%mepos)) THEN
-               i_kset_local = i - sbe_env%kset_dist(1, sbe_env%mepos) + 1
-               local_eigvals(i_kset_local, :, j) = sbe_env%eigvals(j,:)
-            END IF
             ! Initialize the density
-            MARK_USED(lambda)
-            CALL init_densmat(sbe_env%densmat(j,:,:,i_local), j, &
+            CALL init_densmat_at_kp(sbe_env%densmat(j,:,:,i_local), j, &
                               qs_env, sbe_env)
          END DO
       END DO
-
-      ! Print initial bandstructure
-      CALL print_bandstructure(sbe_env%bandstructure_section, &
-         sbe_env%kpoints, sbe_env%kset_dist, sbe_env%kset_xkp, &
-         local_eigvals, global_eigvals)
-
-      ! Delta pulse application
-      ! In velocity gauge, simply change the vector potential to non-equilibrium value
-      IF (sbe_env%apply_delta_pulse) THEN
-         sbe_env%vector_potential(:) = sbe_env%delta_pulse_scale * &
-            REAL(sbe_env%delta_pulse_direction(:), kind=dp)
-      END IF
 
       ! RT-schemes typically use "MD" as the iteration level
       logger => cp_get_default_logger()
@@ -788,4 +707,34 @@ CONTAINS
          IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") " SBE| Skipping SCF calculation - RS Hamiltonian read from file"
       END IF
    END SUBROUTINE read_restart_or_run_scf
+! **************************************************************************************************
+!> \brief Calculates the eigenvalues on the local part of the kset grid
+!> \param sbe_env SBE environment
+!> \param local_eigvals Correctly (according to sbe_env%kset_dist) allocated array for band energies
+! **************************************************************************************************
+   SUBROUTINE calculate_local_bandstructure(sbe_env, local_eigvals)
+      TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
+      REAL(kind=dp), DIMENSION(:,:,:)                    :: local_eigvals
+      INTEGER                                            :: ikp, ikp_local, ispin
+
+      ! Iterate over local part of kset_dist, for which bandstructure is calculated
+      DO ikp = sbe_env%kset_dist(1, sbe_env%mepos), sbe_env%kset_dist(2, sbe_env%mepos)
+         ! Explicitly set the fields to zero
+         ! TODO : Delta kick application by constant vector only?
+         sbe_env%field(:) = 0.0_dp
+         sbe_env%vector_potential(:) = 0.0_dp
+         CALL update_kp_matrices(sbe_env, ikp=ikp)
+         ikp_local = ikp - sbe_env%kset_dist(1, sbe_env%mepos) + 1
+         CALL rs_to_kp(sbe_env%overlap_rs(1,:,:,:), sbe_env%overlap_kp(:,:), &
+                       sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:,ikp))
+         DO ispin = 1, sbe_env%n_spin
+            CALL rs_to_kp(sbe_env%ham_zero_rs(ispin,:,:,:), sbe_env%ham_zero_kp(ispin,:,:), &
+                          sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:,ikp))
+            CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
+
+            ! Log the eigenvalues
+            local_eigvals(ikp_local, :, ispin) = sbe_env%eigvals(ispin,:)
+         END DO
+      END DO
+   END SUBROUTINE calculate_local_bandstructure
 END MODULE sbe

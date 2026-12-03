@@ -31,7 +31,7 @@ MODULE sbe_methods
 
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sbe_methods'
 
-   PUBLIC :: init_densmat, &
+   PUBLIC :: init_densmat_at_kp, &
              nonherm_metric, &
              nonidempot_metric, &
              get_damping_term, &
@@ -46,7 +46,7 @@ CONTAINS
 ! TODO : For GPU parallelism, probably need to write a kernel instead of a subroutine and
 !        handle the kpoint indices on same level as the matrix indices
 ! **************************************************************************************************
-!> \brief Populates the density matrix
+!> \brief Populates the density matrix, at the current kpoint
 !> \param densmat Densitry matrix to be populated (specific spin and kpoint)
 !> \param ispin Spin index of the given density matrix (needed to retrieve relevant occupation)
 !> \param ham Kp hamiltonian
@@ -56,7 +56,7 @@ CONTAINS
 !> \author Stepan Marek
 !> \date 12.2025
 ! **************************************************************************************************
-   SUBROUTINE init_densmat(densmat, ispin, qs_env, sbe_env)
+   SUBROUTINE init_densmat_at_kp(densmat, ispin, qs_env, sbe_env)
       COMPLEX(kind=dp), DIMENSION(:,:), INTENT(OUT)         :: densmat
       INTEGER, INTENT(IN)                                   :: ispin
       TYPE(qs_environment_type), POINTER, INTENT(IN)        :: qs_env
@@ -70,51 +70,24 @@ CONTAINS
       CALL get_qs_env(qs_env, mos=mos)
 
       ! Determine occupations based on aufbau -- no need to have mos evaluated
+      ! TODO : Maybe just save the occupations together with the Ham. Restart?
       currel = 0.0_dp
-      ! TODO : Get rid of sbe_env dependence by providing workspaces?
-      ! Diagonalize the hamiltonian with overlap to get the MOs
       n_ao = sbe_env%n_ao
       ALLOCATE (occupations(n_ao), source=0.0_dp)
       DO i=1,n_ao
          currel = currel + mos(ispin)%maxocc
          IF (currel > mos(ispin)%nelectron) EXIT
-         ! TODO: this only works for even number of electrons
+         ! Here, currel is still smaller than nelectron for the given spin
          occupations(i) = mos(ispin)%maxocc
       END DO
-      ! TODO : Sanity checks, use this in case of SCF
-      ! TODO : Maybe just save the occupations together with the Ham. Restart?
-      ! Get the occupations from MOS
-      ! CALL get_mo_set(mos(ispin), occupation_numbers=occupations)
-      ! Copy input matrices
-      ! ham_copy is now overwritten with eigenvectors
+
       ! Density mat (in contravariant representation) is given as C * P_occ * C^H
-      ! Save copy of eigenvectors
-      sbe_env%densmat_work(1,:,:) = sbe_env%eigvectors(ispin,:,:)
-      ! Scale C by P_occ (P_occ * C)
+      ! Scale C by P_occ (C * P_occ)
       DO i=1,n_ao
-         ! ! DEBUG : Non-equilibrium density - transitions 1<->2
-         ! IF (i == 1 .OR. i == 2) THEN
-         !    sbe_env%densmat_work(2, :, i) = 0.5_dp * sbe_env%densmat_work(1,:,i) &
-         !                                    + 0.5_dp * sbe_env%densmat_work(1,:,3-i)
-         ! ELSE
-         !    IF (i > SIZE(occupations)) THEN
-         !       sbe_env%densmat_work(2,:,i) = 0.0_dp
-         !    ELSE
-         !       ! Set up according to occupations
-         !       ! Scales occupations so that the density is still idempotent even in closed shell case
-         !       sbe_env%densmat_work(2,:,i) = sbe_env%densmat_work(1,:,i) * &
-         !          REAL(occupations(i), kind=dp) / REAL(sbe_env%n_spin, kind=dp)
-         !    END IF
-         ! END IF
-         IF (i > SIZE(occupations)) THEN
-            sbe_env%densmat_work(1,:,i) = 0.0_dp
-         ELSE
-            ! Set up according to occupations
-            ! Scales occupations so that the density is still idempotent even in closed shell case
-            ! TODO : Can n_spin be different than 1 or 2?
-            sbe_env%densmat_work(1,:,i) = sbe_env%eigvectors(ispin,:,i) * &
-               REAL(occupations(i), kind=dp) / REAL(3-sbe_env%n_spin, kind=dp)
-         END IF
+         ! Keep elements of densmat between 0 and 1, even for 2 spin channels
+         ! TODO : Can n_spin be different than 1 or 2?
+         sbe_env%densmat_work(1,:,i) = sbe_env%eigvectors(ispin,:,i) * &
+            REAL(occupations(i), kind=dp) / REAL(3-sbe_env%n_spin, kind=dp)
       END DO
       ! Multiply to get the densmat
       CALL gemm_square(sbe_env%densmat_work(1,:,:), 'N', &
@@ -122,7 +95,28 @@ CONTAINS
 
       DEALLOCATE (occupations)
 
-   END SUBROUTINE init_densmat
+   END SUBROUTINE init_densmat_at_kp
+! **************************************************************************************************
+!> \brief Applies elementary excitation to density matrix in MO basis
+!> \note Currently not used, but very useful for debugging
+!> \param densmat_mo Equilibrium density matrix in MO basis on [in], excited density matrix on [out]
+!> \param m Occupied orbital mixed in the excitation
+!> \param a Unoccupied orbital mixed in the excitation
+!> \param lambda Amount of mixing by the excitation (0 -- no excitation, pi/2 -- full excitation)
+!> \author Stepan Marek
+!> \date 12.2026
+! **************************************************************************************************
+   SUBROUTINE excite_densmat_elementary(densmat_mo, m, a, lambda)
+      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(INOUT)       :: densmat_mo
+      INTEGER, INTENT(IN)                                   :: m, a
+      REAL(kind=dp), INTENT(IN)                             :: lambda
+      ! Assumes that m is occupied, a is unoccupied, overwrites the matrix in place
+      densmat_mo(m,m) = CMPLX(COS(lambda)*COS(lambda), 0.0, kind=dp)
+      densmat_mo(a,a) = CMPLX(SIN(lambda)*SIN(lambda), 0.0, kind=dp)
+      ! Off-diagonals are imaginary
+      densmat_mo(m,a) = CMPLX(0.0, -SIN(lambda)*COS(lambda), kind=dp)
+      densmat_mo(a,m) = CMPLX(0.0,  SIN(lambda)*COS(lambda), kind=dp)
+   END SUBROUTINE excite_densmat_elementary
 ! **************************************************************************************************
 !> \brief Pretty prints a complex matrix
 !> \param mat Matrix to be pretty printed
