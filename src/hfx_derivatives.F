@@ -478,7 +478,7 @@ CONTAINS
       !! Get the full density from all the processors
       CALL timeset(routineN//"_getP", handle_getP)
       CALL get_full_density(para_env, full_density_alpha(:, 1), rho_ao(1, 1)%matrix, shm_number_of_p_entries, &
-                            shm_block_offset, &
+                            shm_block_offset, actual_x_data%map_atoms_to_cpus, &
                             kind_of, basis_parameter, get_max_vals_spin=.FALSE., &
                             antisymmetric=is_anti_symmetric)
       ! for now only closed shell case
@@ -486,7 +486,7 @@ CONTAINS
          NULLIFY (full_density_resp)
          ALLOCATE (full_density_resp(shm_block_offset(ncpu + 1)))
          CALL get_full_density(para_env, full_density_resp, rho_ao_resp(1)%matrix, shm_number_of_p_entries, &
-                               shm_block_offset, &
+                               shm_block_offset, actual_x_data%map_atoms_to_cpus, &
                                kind_of, basis_parameter, get_max_vals_spin=.FALSE., &
                                antisymmetric=is_anti_symmetric)
       END IF
@@ -494,7 +494,7 @@ CONTAINS
       IF (my_nspins == 2) THEN
          ALLOCATE (full_density_beta(shm_block_offset(ncpu + 1), 1))
          CALL get_full_density(para_env, full_density_beta(:, 1), rho_ao(2, 1)%matrix, shm_number_of_p_entries, &
-                               shm_block_offset, &
+                               shm_block_offset, actual_x_data%map_atoms_to_cpus, &
                                kind_of, basis_parameter, get_max_vals_spin=.FALSE., &
                                antisymmetric=is_anti_symmetric)
          ! With resp density
@@ -502,7 +502,7 @@ CONTAINS
             NULLIFY (full_density_resp_beta)
             ALLOCATE (full_density_resp_beta(shm_block_offset(ncpu + 1)))
             CALL get_full_density(para_env, full_density_resp_beta, rho_ao_resp(2)%matrix, shm_number_of_p_entries, &
-                                  shm_block_offset, &
+                                  shm_block_offset, actual_x_data%map_atoms_to_cpus, &
                                   kind_of, basis_parameter, get_max_vals_spin=.FALSE., &
                                   antisymmetric=is_anti_symmetric)
          END IF

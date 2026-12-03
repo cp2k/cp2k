@@ -841,17 +841,17 @@ CONTAINS
 !> \brief ...
 !> \param iterator ...
 !> \param matrix ...
-!> \param shared ...
 !> \param dynamic ...
 !> \param dynamic_byrows ...
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_iterator_start(iterator, matrix, shared, dynamic, dynamic_byrows)
+   SUBROUTINE dbcsr_iterator_start(iterator, matrix, dynamic, dynamic_byrows)
       TYPE(dbcsr_iterator_type), INTENT(OUT)             :: iterator
       TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-      LOGICAL, INTENT(IN), OPTIONAL                      :: shared, dynamic, dynamic_byrows
+      LOGICAL, INTENT(IN), OPTIONAL                      :: dynamic, dynamic_byrows
 
       IF (USE_DBCSR_BACKEND) THEN
-         CALL dbcsr_iterator_start_prv(iterator%dbcsr, matrix%dbcsr, shared, dynamic, dynamic_byrows)
+         CALL dbcsr_iterator_start_prv(iterator%dbcsr, matrix%dbcsr, &
+                                       dynamic=dynamic, dynamic_byrows=dynamic_byrows)
       ELSE
          CPABORT("Not yet implemented for DBM.")
       END IF
@@ -862,18 +862,18 @@ CONTAINS
 !>        When invoking this routine, the caller promises not to modify the returned blocks.
 !> \param iterator ...
 !> \param matrix ...
-!> \param shared ...
 !> \param dynamic ...
 !> \param dynamic_byrows ...
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_iterator_readonly_start(iterator, matrix, shared, dynamic, dynamic_byrows)
+   SUBROUTINE dbcsr_iterator_readonly_start(iterator, matrix, dynamic, dynamic_byrows)
       TYPE(dbcsr_iterator_type), INTENT(OUT)             :: iterator
       TYPE(dbcsr_type), INTENT(IN)                       :: matrix
-      LOGICAL, INTENT(IN), OPTIONAL                      :: shared, dynamic, dynamic_byrows
+      LOGICAL, INTENT(IN), OPTIONAL                      :: dynamic, dynamic_byrows
 
       IF (USE_DBCSR_BACKEND) THEN
-         CALL dbcsr_iterator_start_prv(iterator%dbcsr, matrix%dbcsr, shared, dynamic, &
-                                       dynamic_byrows, read_only=.TRUE.)
+         CALL dbcsr_iterator_start_prv(iterator%dbcsr, matrix%dbcsr, &
+                                       dynamic=dynamic, dynamic_byrows=dynamic_byrows, &
+                                       read_only=.TRUE.)
       ELSE
          CPABORT("Not yet implemented for DBM.")
       END IF

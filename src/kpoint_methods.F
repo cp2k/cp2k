@@ -2831,7 +2831,7 @@ CONTAINS
          RETURN
       END IF
       CALL cp_fm_get_info(fm, local_data=full)
-      CALL dbcsr_iterator_start(iterator, matrix, shared=.FALSE.)
+      CALL dbcsr_iterator_start(iterator, matrix)
       DO WHILE (dbcsr_iterator_blocks_left(iterator))
          CALL dbcsr_iterator_next_block(iterator, block=block, row_offset=row_offset, &
                                         col_offset=col_offset)
