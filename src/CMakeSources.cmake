@@ -1078,7 +1078,6 @@ list(
   common/list_routinereport.F
   common/list_routinestat.F
   common/list_timerenv.F
-  common/compensated_arithmetic.F
   common/mathconstants.F
   common/mathlib.F
   common/memory_utilities.F

@@ -10,13 +10,13 @@
 !>        Evaluates AE minus compensated-PS densities, including the corresponding frozen cores.
 ! **************************************************************************************************
 MODULE paw_xc
-   USE compensated_arithmetic,          ONLY: twofold_add,&
+   USE input_section_types,             ONLY: section_vals_type
+   USE kahan_sum,                       ONLY: twofold_add,&
                                               twofold_divide,&
                                               twofold_multiply,&
                                               twofold_product,&
                                               twofold_real_type,&
                                               twofold_value
-   USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp
    USE lebedev,                         ONLY: get_number_of_lebedev_grid,&
                                               lebedev_grid
@@ -48,7 +48,7 @@ MODULE paw_xc
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'paw_xc'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'paw_xc'
 
    PUBLIC :: paw_xc_type, paw_xc_init, paw_xc_evaluate
 
