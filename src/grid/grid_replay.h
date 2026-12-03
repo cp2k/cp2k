@@ -12,6 +12,9 @@
 
 /*******************************************************************************
  * \brief Reads a .task file, collocates/integrates it, and compares results.
+ *        A task list (GLOBAL%GRID%DUMP_TASK_LISTS) is replayed as recorded,
+ *        i.e., the recorded call with the configured backend (collocate is
+ *        true and batch is false).
  *
  * \param filename          Name of the task file.
  * \param cycles            Number of times the task should be collocated.
@@ -19,7 +22,8 @@
  * \param batch             When false grid_ref_collocate_pgf_product is called.
  *                          When true grid_collocate_task_list is called.
  * \param cycles_per_block  Number of cycles per matrix block decontraction.
- * \param tolerance         Tolerance for comparing floating point results.
+ * \param tolerance         Tolerance for comparing floating point results,
+ *                          per cycle (results of a .task file accumulate).
  * \returns                 Returns true iff the test passed.
  *
  * \author Ole Schuett
