@@ -725,7 +725,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'do_general_diag_kp'
 
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:)        :: coeffs
-      REAL(dp), POINTER :: effective_u(:, :), adiis_u(:, :)
+      REAL(dp), POINTER                                  :: effective_u(:, :), adiis_u(:, :)
       INTEGER :: backend, cdiis_ncall, handle, ib, ikp, ispin, kplocal, kpmax, &
                  nb, nkp, nspin, omp_threads, nworkers
       INTEGER, DIMENSION(2)                              :: kp_range

@@ -400,13 +400,13 @@ CONTAINS
                                                   n_rows, n_cols, &
                                                   nblk, neig, io_unit, &
                                                   success, debug_value
-      LOGICAL                                  :: use_qr, check_eigenvalues, one_stage
-      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE :: eval, eval_noqr
-      TYPE(cp_blacs_env_type), POINTER         :: context
-      TYPE(cp_fm_type)                         :: matrix_noqr, eigenvectors_noqr
-      TYPE(cp_logger_type), POINTER            :: logger
-      REAL(KIND=dp), PARAMETER                 :: th = 1.0E-14_dp
-      INTEGER, DIMENSION(:), POINTER           :: ncol_locals
+      LOGICAL                                            :: use_qr, check_eigenvalues, one_stage
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: eval, eval_noqr
+      TYPE(cp_blacs_env_type), POINTER                   :: context
+      TYPE(cp_fm_type)                                   :: matrix_noqr, eigenvectors_noqr
+      TYPE(cp_logger_type), POINTER                      :: logger
+      REAL(KIND=dp), PARAMETER                           :: th = 1.0E-14_dp
+      INTEGER, DIMENSION(:), POINTER                     :: ncol_locals
 #if defined(__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: halt
 #endif

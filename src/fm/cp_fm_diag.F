@@ -632,7 +632,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'check_generalized_diag'
 
-      REAL(KIND=dp)                                      :: eps, eps_abort, eps_warning, gold, test
+      REAL(KIND=dp)                                      :: eps, eps_abort, eps_warning, gold, &
+                                                            test
       INTEGER                                            :: handle, i, j, ncol, nrow, output_unit
 #if defined(__parallel)
       TYPE(cp_blacs_env_type), POINTER                   :: context
@@ -1803,7 +1804,7 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: amatrix, bmatrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER                        :: routineN = 'cp_fm_geeig_local'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'cp_fm_geeig_local'
 
       INTEGER                                            :: handle, info, lwork, n, nev
       LOGICAL                                            :: use_gvd

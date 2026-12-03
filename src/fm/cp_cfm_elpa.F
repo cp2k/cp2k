@@ -446,11 +446,11 @@ CONTAINS
 
       INTEGER                                            :: handle
 
-      CLASS(elpa_t), POINTER                   :: elpa_obj
-      CHARACTER(len=default_string_length)     :: kernel_name
-      CHARACTER(len=2*default_string_length)   :: message
-      LOGICAL                                  :: one_stage
-      TYPE(mp_comm_type) :: group
+      CLASS(elpa_t), POINTER                             :: elpa_obj
+      CHARACTER(LEN=default_string_length)               :: kernel_name
+      CHARACTER(LEN=2*default_string_length)             :: message
+      LOGICAL                                            :: one_stage
+      TYPE(mp_comm_type)                                 :: group
       INTEGER                                  :: fallback_kernel, &
                                                   mypcol, myprow, n, &
                                                   n_rows, n_cols, &

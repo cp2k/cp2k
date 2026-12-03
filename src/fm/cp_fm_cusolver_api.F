@@ -10,15 +10,15 @@
 !> \author Ole Schuett
 ! **************************************************************************************************
 MODULE cp_fm_cusolver_api
-   USE ISO_C_BINDING, ONLY: C_DOUBLE, &
-                            C_INT, &
-                            C_LOC, &
-                            C_NULL_PTR, &
-                            C_PTR
-   USE cp_cfm_types, ONLY: cp_cfm_type
-   USE cp_fm_struct, ONLY: cp_fm_struct_type
-   USE cp_fm_types, ONLY: cp_fm_type
-   USE kinds, ONLY: dp
+   USE ISO_C_BINDING,                   ONLY: C_DOUBLE,&
+                                              C_INT,&
+                                              C_LOC,&
+                                              C_NULL_PTR,&
+                                              C_PTR
+   USE cp_cfm_types,                    ONLY: cp_cfm_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_type
+   USE kinds,                           ONLY: dp
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -74,7 +74,7 @@ CONTAINS
       TYPE(cp_cfm_type), INTENT(IN)                      :: matrix, eigenvectors
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-      CHARACTER(len=*), PARAMETER :: routineN = 'cp_cfm_diag_cusolver'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_cfm_diag_cusolver'
 
       INTEGER                                            :: handle
 
@@ -111,15 +111,15 @@ CONTAINS
             BIND(C, name="cp_fm_cusolver_solve")
             IMPORT :: C_INT, C_DOUBLE, C_PTR
             TYPE(C_PTR), INTENT(INOUT)                 :: cusolver_context
-            INTEGER(kind=C_INT), VALUE                :: fortran_comm
-            INTEGER(kind=C_INT), DIMENSION(*)         :: matrix_desc
-            INTEGER(kind=C_INT), VALUE                :: nprow
-            INTEGER(kind=C_INT), VALUE                :: npcol
-            INTEGER(kind=C_INT), VALUE                :: myprow
-            INTEGER(kind=C_INT), VALUE                :: mypcol
+            INTEGER(KIND=C_INT), VALUE                :: fortran_comm
+            INTEGER(KIND=C_INT), DIMENSION(*)         :: matrix_desc
+            INTEGER(KIND=C_INT), VALUE                :: nprow
+            INTEGER(KIND=C_INT), VALUE                :: npcol
+            INTEGER(KIND=C_INT), VALUE                :: myprow
+            INTEGER(KIND=C_INT), VALUE                :: mypcol
             TYPE(C_PTR), VALUE                        :: matrix, overlap, eigenvectors
-            INTEGER(kind=C_INT), VALUE                :: ldb, ldz, neig, is_complex
-            REAL(kind=C_DOUBLE), DIMENSION(*)         :: eigenvalues
+            INTEGER(KIND=C_INT), VALUE                :: ldb, ldz, neig, is_complex
+            REAL(KIND=C_DOUBLE), DIMENSION(*)         :: eigenvalues
          END SUBROUTINE cp_fm_diag_cusolver_c
       END INTERFACE
 
@@ -152,15 +152,15 @@ CONTAINS
 !> \param eigenvalues requested prefix of the spectrum
 ! **************************************************************************************************
       SUBROUTINE cp_${fm}$_general_cusolver(aMatrix, bMatrix, eigenvectors, eigenvalues)
-         TYPE(cp_${fm}$_type), INTENT(IN) :: aMatrix, bMatrix, eigenvectors
-         REAL(KIND=dp), DIMENSION(:), INTENT(OUT) :: eigenvalues
+         TYPE(cp_${fm}$_type), INTENT(IN)                   :: aMatrix, bMatrix, eigenvectors
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
 
-         CHARACTER(len=*), PARAMETER :: routineN = 'cp_${fm}$_general_cusolver'
-         INTEGER :: handle, ldb
-         TYPE(C_PTR) :: b
+         CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_${fm}$_general_cusolver'
+         INTEGER                                            :: handle, ldb
+         TYPE(C_PTR)                                        :: b
 #if defined(__CUSOLVERMP)
-         ${scalar}$ (KIND=dp), ALLOCATABLE, TARGET, DIMENSION(:, :) :: lower
-         INTEGER :: n
+         ${scalar}$(KIND=dp), ALLOCATABLE, TARGET, DIMENSION(:, :) :: lower
+         INTEGER                                            :: n
 #endif
 
          CALL timeset(routineN, handle)
@@ -191,7 +191,7 @@ CONTAINS
       CONTAINS
 
          SUBROUTINE lower_triangle(matrix)
-            TYPE(cp_${fm}$_type), INTENT(IN) :: matrix
+            TYPE(cp_${fm}$_type), INTENT(IN)                   :: matrix
 
             ASSOCIATE (src => matrix%matrix_struct%descriptor, dst => aMatrix%matrix_struct%descriptor)
                #:if complex_flag

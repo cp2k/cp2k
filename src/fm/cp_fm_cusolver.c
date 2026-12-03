@@ -452,6 +452,26 @@ int cp_fm_cusolver_uses_dense(int n, int nprow, int npcol) {
   return nprow == 1 && npcol == 1 && n <= 16384;
 }
 
+/* The distributed HEGVD solver reads the lower triangle. Skip the upper-right
+ * rectangle, respecting the independent host and device leading dimensions. */
+static void copy_hegvd_input(cuDoubleComplex *dst, size_t dst_ld,
+                             const cuDoubleComplex *src, size_t src_ld,
+                             size_t rows, size_t cols, size_t top_rows,
+                             size_t left_cols, cudaStream_t stream) {
+  if (left_cols > 0) {
+    CUDA_CHECK(cudaMemcpy2DAsync(dst, dst_ld * sizeof(*dst), src,
+                                 src_ld * sizeof(*src), rows * sizeof(*src),
+                                 left_cols, cudaMemcpyHostToDevice, stream));
+  }
+  if (cols > left_cols && rows > top_rows) {
+    CUDA_CHECK(cudaMemcpy2DAsync(
+        dst + left_cols * dst_ld + top_rows, dst_ld * sizeof(*dst),
+        src + left_cols * src_ld + top_rows, src_ld * sizeof(*src),
+        (rows - top_rows) * sizeof(*src), cols - left_cols,
+        cudaMemcpyHostToDevice, stream));
+  }
+}
+
 /*******************************************************************************
  * \brief Solve a standard or type-1 generalized FP64 eigenproblem. Matrices
  * share a block distribution; output on the host may have a different stride.
@@ -501,7 +521,14 @@ void cp_fm_cusolver_solve(void **context, int fortran_comm, const int desc[9],
   double *w_dev = (double *)(storage + nmats * pitch);
   int *info_dev = (int *)(w_dev + n);
 
-  if (bytes && rows > 0) {
+  if (bytes && rows > 0 && is_complex && generalized && !local) {
+    const int top_rows = cusolverMpNUMROC(n / 2, mb, myprow, rsrc, nprow);
+    const int left_cols = cusolverMpNUMROC(n / 2, nb, mypcol, csrc, npcol);
+    copy_hegvd_input(a_dev, lda, a, lda, rows, cols, top_rows, left_cols,
+                     ctx->stream);
+    copy_hegvd_input(b_dev, lda, b, ldb, rows, cols, top_rows, left_cols,
+                     ctx->stream);
+  } else if (bytes && rows > 0) {
     CUDA_CHECK(
         cudaMemcpyAsync(a_dev, a, bytes, cudaMemcpyHostToDevice, ctx->stream));
     if (generalized) {
