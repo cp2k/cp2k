@@ -12,6 +12,9 @@
 ! **************************************************************************************************
 MODULE gw_ri_rs_small_cell_full_kp_lattice
    USE basis_set_types,                 ONLY: gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc,&
+                                              real_to_scaled
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_cfm_types,                    ONLY: cp_cfm_get_info,&
                                               cp_cfm_type
@@ -82,6 +85,7 @@ MODULE gw_ri_rs_small_cell_full_kp_lattice
              owned_mo_coefficients, &
              real_bytes, &
              ri_2c_lattice_to_kp, &
+             ri_function_bloch_phases, &
              ri_metric_head_zero
 
    ! Bytes per stored real and complex number.
@@ -708,6 +712,52 @@ CONTAINS
       CPASSERT(first == SIZE(charge))
 
    END SUBROUTINE gamma_auxiliary_charges
+
+! **************************************************************************************************
+!> \brief Bloch phases exp(i q.τ_A(P)) of the atom A(P) of every RI function P at the given q points.
+!> τ_A is the atom position folded into the cell as in the neighbour lists, so that a coefficient vector c_P
+!> multiplied by the phase describes the function Σ_P c_P Σ_R exp(i q.(R + τ_A(P))) φ_P(r - R - τ_A(P)), which does
+!> not change when an atom is moved by a lattice vector, in the convention I_PQ(q) = Σ_R exp(i q.R) I_PQ(R) of
+!> ri_2c_lattice_to_kp.
+!> \param qs_env ...
+!> \param bs_env RI functions per atom: those of AUTO_RI if enabled, of the RI basis otherwise
+!> \param qpoints q in reciprocal fractional coordinates, indexed (direction, q)
+!> \param bloch_phases exp(i q.τ_A(P)), indexed (P, q)
+! **************************************************************************************************
+   SUBROUTINE ri_function_bloch_phases(qs_env, bs_env, qpoints, bloch_phases)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: qpoints(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: bloch_phases(:, :)
+
+      INTEGER                                            :: i_RI, iatom, iq
+      INTEGER, ALLOCATABLE                               :: sizes(:)
+      REAL(KIND=dp)                                      :: fractional(3)
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(particle_type), POINTER                       :: particles(:)
+      TYPE(qs_kind_type), POINTER                        :: qs_kinds(:)
+
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particles, qs_kind_set=qs_kinds)
+      ALLOCATE (sizes(bs_env%n_atom))
+      IF (bs_env%auto_ri%enabled) THEN
+         sizes(:) = bs_env%auto_ri%sizes_opt_RI
+      ELSE
+         CALL get_particle_set(particles, qs_kinds, nsgf=sizes, basis=bs_env%basis_set_RI)
+      END IF
+      CPASSERT(SUM(sizes) == bs_env%n_RI)
+      ALLOCATE (bloch_phases(bs_env%n_RI, SIZE(qpoints, 2)))
+      i_RI = 0
+      DO iatom = 1, bs_env%n_atom
+         CALL real_to_scaled(fractional, pbc(particles(iatom)%r, cell), cell)
+         DO iq = 1, SIZE(qpoints, 2)
+            bloch_phases(i_RI + 1:i_RI + sizes(iatom), iq) = &
+               EXP(CMPLX(0.0_dp, twopi*DOT_PRODUCT(qpoints(:, iq), fractional), dp))
+         END DO
+         i_RI = i_RI + sizes(iatom)
+      END DO
+      DEALLOCATE (sizes)
+
+   END SUBROUTINE ri_function_bloch_phases
 
 ! **************************************************************************************************
 !> \brief Return the contiguous part of 1..n owned by one rank of a block distribution.
