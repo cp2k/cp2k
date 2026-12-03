@@ -51,6 +51,9 @@ list(
   atoms_input.F
   atom_types.F
   pseudopotentials/upf_types.F
+  pseudopotentials/paw_onecenter.F
+  pseudopotentials/paw_types.F
+  pseudopotentials/paw_xc.F
   aobasis/gaussian_basis_fields.F
   pseudopotentials/upf_core.F
   pseudopotentials/upf_inverse.F
@@ -64,6 +67,7 @@ list(
   qs_upf_inverse_gaussian.F
   qs_upf_inverse_grid.F
   qs_upf_inverse_kpoints.F
+  qs_upf_inverse_paw.F
   qs_upf_inverse_scf.F
   qs_upf_inverse_types.F
   qs_uspp_methods.F
