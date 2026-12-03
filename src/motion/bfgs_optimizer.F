@@ -1277,10 +1277,10 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: use_model, inverse
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_initial_hess'
-      REAL(KIND=dp), PARAMETER                           :: one = 1.0_dp, zero = 0.0_dp
+      REAL(KIND=dp), PARAMETER                           :: min_eig = 0.1_dp, one = 1.0_dp, &
+                                                            zero = 0.0_dp
 
       INTEGER                                            :: handle, indf, info, ndf
-      REAL(KIND=dp)                                      :: min_eig
 
       CALL timeset(routineN, handle)
 
@@ -1291,10 +1291,8 @@ CONTAINS
          CALL cp_fm_set_all(hess_mat, alpha=zero)
          IF (gopt_env%type_id == default_cell_method_id) THEN
             CALL construct_initial_hess_atoms_and_cell(gopt_env, hess_mat)
-            min_eig = 1.0E-3_dp
          ELSE
             CALL construct_initial_hess(gopt_env%force_env, hess_mat)
-            min_eig = 0.1_dp
          END IF
          CALL cp_fm_to_fm(hess_mat, hess_tmp)
          CALL choose_eigv_solver(hess_tmp, eigvec, eigval, info=info)
@@ -1770,8 +1768,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Model Hessian for CELL_OPT in the atom positions and the cell variables: Lindh springs
 !>        (Chem. Phys. Lett. 241, 423 (1995)) on bond lengths and bond angles, including bonds to
-!>        periodic images. Soft cell directions, e.g. the stacking axis of a layered crystal, start
-!>        with a small curvature.
+!>        periodic images.
 !> \param gopt_env Optimization environment of CELL_OPT
 !> \param hess_mat Hessian, zero on entry
 ! **************************************************************************************************

@@ -10,11 +10,11 @@
 # FORCE: BR89 - PADE AO solver
 "N2_br89_pade.inp"        = [{matcher = "M011", tol = 1e-12, ref = -19.795371547766177}]
 # STRESS: PADE - TPSS MO solver
-"N2_pade_tpss_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5502034.73756}]
+"N2_pade_tpss_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5.01969865527E+06}]
 # STRESS: TPSS - PADE MO solver
-"N2_tpss_pade_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5557197.41207}]
+"N2_tpss_pade_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5.02652401254E+06}]
 # STRESS: PADE - BR89 AO solver
-"N2_pade_br89_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5535557.57181}]
+"N2_pade_br89_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5033046.06711}]
 # STRESS: BR89 - PADE AO solver
-"N2_br89_pade_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5556514.45614}]
+"N2_br89_pade_stress.inp" = [{matcher = "M031", tol = 1e-05, ref = -5.02543292201E+06}]
 #EOF

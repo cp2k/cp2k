@@ -1045,7 +1045,7 @@ CONTAINS
                                  "upper triangular components during a cell optimization; please "// &
                                  "prepare input accordingly with these three components precisely 0 "// &
                                  "even for cases like the primitive rhombohedral cell of the FCC lattice.", &
-                                 just_optimizers=.TRUE., use_model_hessian=.TRUE., fire_optimizer=.TRUE.)
+                                 just_optimizers=.TRUE., use_model_hessian=.FALSE., fire_optimizer=.TRUE.)
 
       NULLIFY (keyword, print_key, subsection)
       CALL keyword_create( &
