@@ -2,9 +2,9 @@
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
 "ch2o-1.inp"                      = [{matcher = "E_total", tol = 1.0E-14, ref = -5.82072731467941}]
-"ch2o-2.inp"                      = [{matcher = "E_total", tol = 1.0E-14, ref = -5.8215906135489996}]
-"ch2o-3.inp"                      = [{matcher = "E_total", tol = 1.0E-14, ref = -5.8137341344748501}]
-"ch2o-r.inp"                      = [{matcher = "E_total", tol = 1.0E-14, ref = -5.8137341344748501}]
+"ch2o-2.inp"                      = [{matcher = "E_total", tol = 1.0E-14, ref = -5.82159060920316}]
+"ch2o-3.inp"                      = [{matcher = "E_total", tol = 1.0E-14, ref = -5.81373412948579}]
+"ch2o-r.inp"                      = [{matcher = "E_total", tol = 1.0E-14, ref = -5.81373412948579}]
 "ch2o_force.inp"                  = [{matcher = "M042", tol = 1.0E-06, ref = 0.0}]
 "ch2o_uks_force.inp"              = [{matcher = "M042", tol = 1.0E-06, ref = 0.0}]
 "dftb_nonscc_ch2o_mol_debug.inp"  = [

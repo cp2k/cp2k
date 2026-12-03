@@ -4,17 +4,17 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 #
-"h2o_f01.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -16.97072210462662}]
-"h2o_f02.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.00582465500199}]
-"h2o_f03.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.00548875425553}]
-"h2o_f04.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.10675106925745}]
-"h2o_f05.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.09136193487421}]
-"h2o_f06.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -16.55487974588554}]
-"h2o_f07.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.00806155857331}]
-"h2o_f08.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.12526295781511}]
-"h2o_f09.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.21975280565217}]
-"h2o_f10.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.02954820220558}]
-"h2o_f10b.inp"           = [{matcher = "E_total", tol = 1.0E-11, ref = -17.08503577625986}]
+"h2o_f01.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -16.97105463343237}]
+"h2o_f02.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.00567699069784}]
+"h2o_f03.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.00556860534085}]
+"h2o_f04.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.1065353936378}]
+"h2o_f05.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.09104497329441}]
+"h2o_f06.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -16.5548614534519}]
+"h2o_f07.inp"            = [{matcher = "E_total", tol = 5.0E-11, ref = -17.00799489029674}]
+"h2o_f08.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.12569494734116}]
+"h2o_f09.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.22015828293464}]
+"h2o_f10.inp"            = [{matcher = "E_total", tol = 1.0E-11, ref = -17.02955396419826}]
+"h2o_f10b.inp"           = [{matcher = "E_total", tol = 1.0E-11, ref = -17.08508013653018}]
 "h2o_tddfpt_newtonx.inp" = [{matcher = "E_total", tol = 1.0E-11, ref = -17.22207696218184}]
 "h2o_statefollow.inp"    = [{matcher = "E_total", tol = 1.0E-11, ref = -17.23201551909958}]
 #EOF

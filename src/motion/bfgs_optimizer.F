@@ -90,7 +90,7 @@ MODULE bfgs_optimizer
    ! Parameters of the Lindh 1995 model Hessian (atom rows H/C/O-N, pair
    ! columns). Screening constants for construct_initial_hess.
    REAL(KIND=dp), PARAMETER, PRIVATE :: lindh_alpha(3, 3) = &
-                                        RESHAPE([1.0_dp, 0.3494_dp, 0.3494_dp, &
+                                        RESHAPE([1.0_dp, 0.3949_dp, 0.3949_dp, &
                                                  0.3949_dp, 0.2800_dp, 0.2800_dp, &
                                                  0.3949_dp, 0.2800_dp, 0.1800_dp], [3, 3])
    REAL(KIND=dp), PARAMETER, PRIVATE :: lindh_r0(3, 3) = &

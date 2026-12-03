@@ -4,7 +4,7 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 "ch2o.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -7.84456570297067}]
-"ch2o_geo.inp"    = [{matcher = "E_total", tol = 1.0E-12, ref = -7.84652942195788}]
+"ch2o_geo.inp"    = [{matcher = "E_total", tol = 1.0E-12, ref = -7.84652940997479}]
 "ch2o_lsd.inp"    = [{matcher = "E_total", tol = 1.0E-12, ref = -7.20252358831857}]
 "ch2o_smear.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -7.19753850357781}]
 "tmol.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -41.90845660799827}]

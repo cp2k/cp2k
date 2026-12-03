@@ -5,7 +5,7 @@
 #      for details see cp2k/tools/do_regtest
 "scan_d3_s.inp" = [{matcher = "M033", tol = 1.0E-10, ref = -0.00043770835513}]
 "dftd3src1.inp" = [{matcher = "M033", tol = 1.0E-10, ref = -0.026101680626}]
-"dftd3src2.inp" = [{matcher = "M033", tol = 1.0E-10, ref = -0.01190472463099}]
+"dftd3src2.inp" = [{matcher = "M033", tol = 1.0E-10, ref = -0.01190610298088}]
 "dftd3_t1.inp"  = [{matcher = "M033", tol = 1.0E-10, ref = -0.0014768521278}]
 "dftd3_t2.inp"  = [{matcher = "M033", tol = 1.0E-10, ref = -6.284602909e-05}]
 "dftd3_t3.inp"  = [{matcher = "M033", tol = 2.0E-10, ref = -0.0002158848508}]

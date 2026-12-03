@@ -4,8 +4,8 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 # test mulliken constraints
-"H2O-field-gopt.inp"     = [{matcher = "E_total", tol = 4e-10, ref = -5.76970818878734}]
-"H2O-field-gopt-lsd.inp" = [{matcher = "E_total", tol = 4e-12, ref = -5.76970797200872}]
+"H2O-field-gopt.inp"     = [{matcher = "E_total", tol = 4e-10, ref = -5.76970815245849}]
+"H2O-field-gopt-lsd.inp" = [{matcher = "E_total", tol = 4e-12, ref = -5.7697079520618}]
 "H2O-field.inp"          = []
 "H2O-field-lsd.inp"      = [{matcher = "E_total", tol = 4e-14, ref = -5.76959233315281}]
 "HF-field.inp"           = [{matcher = "E_total", tol = 1e-12, ref = -5.7016227777426}]

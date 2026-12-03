@@ -34,9 +34,9 @@
 "Na_atom.inp"                             = [{matcher = "E_total", tol = 5e-13, ref = -154.80563563671905}]
 #
 "h2o_dist.inp"                            = [{matcher = "E_total", tol = 6e-13, ref = -17.10541211310302}]
-"H2S-gapw-gop.inp"                        = [{matcher = "E_total", tol = 5e-13, ref = -11.25667348799467}]
+"H2S-gapw-gop.inp"                        = [{matcher = "E_total", tol = 5e-13, ref = -11.25682792566731}]
 "H2S-gapw-ot.inp"                         = [{matcher = "E_total", tol = 1e-12, ref = -11.03318649928833}]
-"H2S-gapw-gop-ot.inp"                     = [{matcher = "E_total", tol = 3e-13, ref = -11.25777225805304}]
+"H2S-gapw-gop-ot.inp"                     = [{matcher = "E_total", tol = 3e-13, ref = -11.2577657246126}]
 # XRD total density output to file
 "xrd.inp"                                 = []
 # TEST GAPW meta functional (was buggy, now corrected. Edit: was wrongly corrected, now OK)
