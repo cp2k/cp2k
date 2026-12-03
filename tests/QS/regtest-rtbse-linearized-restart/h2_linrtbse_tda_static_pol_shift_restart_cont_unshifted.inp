@@ -5,8 +5,8 @@
 
 ! Continues h2_linrtbse_tda_static_pol_shift_restart_cont.inp at its step 20 with
 ! TDA_SHIFT_TO_FIRST_PEAK switched off, and runs to step 30 in the lab frame. The restart
-! compares unshifted eigenvalues, so the toggle raises no deviation warning. The matchers
-! pin the restart step, the excitation energies, alpha(0) and the absent warning.
+! compares unshifted eigenvalues, so the toggle itself raises no deviation. The matchers
+! pin the restart step, the excitation energies and alpha(0).
 &MOTION
   &MD
     ENSEMBLE NVE

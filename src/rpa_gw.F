@@ -4232,8 +4232,13 @@ CONTAINS
 !> \param qp_newton_max_step if > 0, maximal step of the Newton search (Hartree)
 !> \param qp_maxz_radius if > 0, take the solution of largest weight Z within this distance of the
 !>        Newton solution (Hartree)
-!> \param qp_multi a second solution within qp_maxz_radius carries more than a quarter of the weight
+!> \param qp_multi a second solution within qp_maxz_radius carries more than a quarter of the weight,
+!>        or a solution of larger weight exists in the window given by qp_wide_below/qp_wide_above
 !> \param window_fit precomputed Nevanlinna fit for this window when no Pick diagnostic is requested
+!> \param qp_wide_below if > 0, the window for qp_multi starts this far below the smaller of the
+!>        DFT eigenvalue and the Newton solution (Hartree)
+!> \param qp_wide_above if > 0, the window for qp_multi ends this far above the larger of the DFT
+!>        eigenvalue and the Newton solution (Hartree)
 ! **************************************************************************************************
    SUBROUTINE continuation_pade(vec_gw_energ, vec_omega_fit_gw, &
                                 z_value, m_value, vec_Sigma_c_gw, vec_Sigma_x_minus_vxc_gw, &
@@ -4245,7 +4250,8 @@ CONTAINS
                                 min_level_self_energy, max_level_self_energy, &
                                 dos_eta, dos_min, dos_max, e_fermi_ext, output_spin, output_kpoint, &
                                 ac_method, ac_used, ac_pick, num_fit_points_pade, qp_start_eigenval, &
-                                qp_newton_max_step, qp_maxz_radius, qp_multi, window_fit)
+                                qp_newton_max_step, qp_maxz_radius, qp_multi, window_fit, &
+                                qp_wide_below, qp_wide_above)
 
       ! Optional arguments for spectral function
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: vec_gw_energ
@@ -4277,6 +4283,7 @@ CONTAINS
       LOGICAL, INTENT(OUT), OPTIONAL                     :: qp_multi
       TYPE(nevanlinna_type), INTENT(IN), OPTIONAL, &
          TARGET                                          :: window_fit
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: qp_wide_below, qp_wide_above
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'continuation_pade'
 
@@ -4465,7 +4472,7 @@ CONTAINS
                CALL select_qp_maxz(vec_gw_energ(n_level_gw), multi, Eigenval_scf(n_level_gw_ref), &
                                    vec_Sigma_x_minus_vxc_gw(n_level_gw_ref), e_fermi, &
                                    nparam_pade, omega_points_pade, coeff_pade, hedin_shift, &
-                                   qp_maxz_radius, nev)
+                                   qp_maxz_radius, nev, qp_wide_below, qp_wide_above)
                IF (PRESENT(qp_multi)) qp_multi = multi
             END IF
          END IF
@@ -4879,9 +4886,12 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief among the quasiparticle solutions within a radius of the Newton solution, select the one
 !>        of largest weight Z; the solutions are bracketed on a fine energy grid and refined by
-!>        bisection
+!>        bisection. Optionally, a wider window is scanned on a coarser grid for a solution of
+!>        larger weight Z, which the Newton search did not reach; the level is then marked as
+!>        multi-solution, while the selected solution stays the one near the Newton solution.
 !> \param gw_energ on input Sigma_c at the Newton solution, on output Sigma_c at the selected one
-!> \param qp_multi a second solution within the radius carries more than a quarter of the weight
+!> \param qp_multi a second solution within the radius carries more than a quarter of the weight,
+!>        or a solution of larger weight exists in the wide window
 !> \param Eigenval_scf DFT eigenvalue
 !> \param Sigma_x_minus_vxc_gw Sigma_x - v_xc
 !> \param e_fermi Fermi level
@@ -4891,9 +4901,14 @@ CONTAINS
 !> \param hedin_shift ...
 !> \param radius search radius around the Newton solution (Hartree)
 !> \param nev Nevanlinna interpolant, used instead of the Pade approximant if it exists
+!> \param wide_below if present and > 0, the wide window starts wide_below below the smaller of
+!>        the DFT eigenvalue and the Newton solution (Hartree)
+!> \param wide_above if present and > 0, the wide window ends wide_above above the larger of the
+!>        DFT eigenvalue and the Newton solution (Hartree)
 ! **************************************************************************************************
    SUBROUTINE select_qp_maxz(gw_energ, qp_multi, Eigenval_scf, Sigma_x_minus_vxc_gw, e_fermi, &
-                             nparam_pade, omega_points_pade, coeff_pade, hedin_shift, radius, nev)
+                             nparam_pade, omega_points_pade, coeff_pade, hedin_shift, radius, nev, &
+                             wide_below, wide_above)
 
       REAL(KIND=dp), INTENT(INOUT)                       :: gw_energ
       LOGICAL, INTENT(OUT)                               :: qp_multi
@@ -4903,18 +4918,19 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:), INTENT(IN)         :: omega_points_pade, coeff_pade
       REAL(KIND=dp), INTENT(IN)                          :: hedin_shift, radius
       TYPE(nevanlinna_type), INTENT(IN)                  :: nev
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: wide_below, wide_above
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'select_qp_maxz'
       INTEGER, PARAMETER                                 :: n_bisection = 60
       REAL(KIND=dp), PARAMETER :: grid_step = 0.002_dp/evolt, max_residual = 1.0E-6_dp, &
                                   multi_ratio = 0.25_dp, sign_tol = SQRT(EPSILON(1.0_dp)), &
-                                  z_max = 1.05_dp, z_min = 0.02_dp
+                                  wide_step = 0.01_dp/evolt, z_max = 1.05_dp, z_min = 0.02_dp
 
       COMPLEX(KIND=dp)                                   :: sigma_c
-      INTEGER                                            :: handle, i, i_best, it, j, n_grid, &
-                                                            n_root
-      REAL(KIND=dp)                                      :: e_a, e_b, e_mid, e_newton, e_ref, &
-                                                            m_val, sign_a, z_val
+      INTEGER                                            :: handle, i, i_best, j, n_grid, n_root
+      LOGICAL                                            :: found
+      REAL(KIND=dp)                                      :: e_newton, e_ref, e_root, my_wide_above, &
+                                                            my_wide_below, z_root
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: grid_e, grid_f, root_e, root_z
 
       CALL timeset(routineN, handle)
@@ -4927,49 +4943,16 @@ CONTAINS
       DO i = 1, n_grid
          grid_e(i) = e_newton - radius + REAL(i - 1, KIND=dp)*grid_step
       END DO
-      IF (nev%solvable) THEN
-         CALL nevanlinna_evaluate_real_grid(nev, grid_e - e_fermi - hedin_shift, grid_f)
-         grid_f(:) = e_ref + grid_f - grid_e
-         ! At a grid point close to a zero, use the scalar residual to decide its sign.
-         DO i = 1, n_grid
-            IF (ABS(grid_f(i)) <= sign_tol*MAX(1.0_dp, ABS(grid_e(i)), ABS(e_ref))) THEN
-               grid_f(i) = qp_residual(grid_e(i))
-            END IF
-         END DO
-      ELSE
-         DO i = 1, n_grid
-            grid_f(i) = qp_residual(grid_e(i))
-         END DO
-      END IF
+      CALL residual_on_grid(grid_e, grid_f)
 
       ! bracket all sign changes of the residual e_DFT + Sigma_x - v_xc + Re Sigma_c(e) - e
       n_root = 0
       DO i = 1, n_grid - 1
-         IF (.NOT. (grid_f(i) == grid_f(i) .AND. grid_f(i + 1) == grid_f(i + 1))) CYCLE
-         sign_a = SIGN(1.0_dp, grid_f(i))
-         IF (sign_a == SIGN(1.0_dp, grid_f(i + 1))) CYCLE
-         e_a = grid_e(i)
-         e_b = grid_e(i + 1)
-         DO it = 1, n_bisection
-            e_mid = 0.5_dp*(e_a + e_b)
-            IF (e_mid == e_a .OR. e_mid == e_b) EXIT
-            IF (SIGN(1.0_dp, qp_residual(e_mid)) == sign_a) THEN
-               e_a = e_mid
-            ELSE
-               e_b = e_mid
-            END IF
-         END DO
-         e_mid = 0.5_dp*(e_a + e_b)
-         ! skip poles of Re Sigma_c, where the residual changes sign without a root
-         IF (ABS(qp_residual(e_mid)) > max_residual) CYCLE
-         CALL get_z_and_m_value_ac(nev, e_mid - e_fermi - hedin_shift, nparam_pade, &
-                                   omega_points_pade, coeff_pade, m_value=m_val)
-         IF (ABS(1.0_dp - m_val) < 1.0E-12_dp) CYCLE
-         z_val = 1.0_dp/(1.0_dp - m_val)
-         IF (z_val <= z_min .OR. z_val > z_max) CYCLE
+         CALL refine_root(grid_e(i), grid_e(i + 1), grid_f(i), grid_f(i + 1), found, e_root, z_root)
+         IF (.NOT. found) CYCLE
          n_root = n_root + 1
-         root_e(n_root) = e_mid
-         root_z(n_root) = z_val
+         root_e(n_root) = e_root
+         root_z(n_root) = z_root
       END DO
 
       IF (n_root > 0) THEN
@@ -4985,6 +4968,16 @@ CONTAINS
                EXIT
             END IF
          END DO
+
+         my_wide_below = 0.0_dp
+         my_wide_above = 0.0_dp
+         IF (PRESENT(wide_below)) my_wide_below = wide_below
+         IF (PRESENT(wide_above)) my_wide_above = wide_above
+         IF (.NOT. qp_multi .AND. (my_wide_below > 0.0_dp .OR. my_wide_above > 0.0_dp)) THEN
+            qp_multi = larger_z_in_wide_window(MIN(Eigenval_scf, e_newton) - my_wide_below, &
+                                               MAX(Eigenval_scf, e_newton) + my_wide_above, &
+                                               root_z(i_best))
+         END IF
       END IF
 
       DEALLOCATE (grid_e, grid_f, root_e, root_z)
@@ -5009,6 +5002,118 @@ CONTAINS
          res = e_ref + REAL(sig) - e
 
       END FUNCTION qp_residual
+
+! **************************************************************************************************
+!> \brief residual of the quasiparticle equation on an energy grid
+!> \param ge energies
+!> \param gf residuals
+! **************************************************************************************************
+      SUBROUTINE residual_on_grid(ge, gf)
+         REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: ge
+         REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: gf
+
+         INTEGER                                            :: k
+
+         IF (nev%solvable) THEN
+            CALL nevanlinna_evaluate_real_grid(nev, ge - e_fermi - hedin_shift, gf)
+            gf(:) = e_ref + gf - ge
+            ! At a grid point close to a zero, use the scalar residual to decide its sign.
+            DO k = 1, SIZE(ge)
+               IF (ABS(gf(k)) <= sign_tol*MAX(1.0_dp, ABS(ge(k)), ABS(e_ref))) THEN
+                  gf(k) = qp_residual(ge(k))
+               END IF
+            END DO
+         ELSE
+            DO k = 1, SIZE(ge)
+               gf(k) = qp_residual(ge(k))
+            END DO
+         END IF
+
+      END SUBROUTINE residual_on_grid
+
+! **************************************************************************************************
+!> \brief refine a sign change of the residual between two grid points by bisection
+!> \param e_lo lower grid point
+!> \param e_hi upper grid point
+!> \param f_lo residual at e_lo
+!> \param f_hi residual at e_hi
+!> \param found a solution with z_min < Z <= z_max lies between the grid points
+!> \param e_sol the solution
+!> \param z_sol its weight Z
+! **************************************************************************************************
+      SUBROUTINE refine_root(e_lo, e_hi, f_lo, f_hi, found, e_sol, z_sol)
+         REAL(KIND=dp), INTENT(IN)                          :: e_lo, e_hi, f_lo, f_hi
+         LOGICAL, INTENT(OUT)                               :: found
+         REAL(KIND=dp), INTENT(OUT)                         :: e_sol, z_sol
+
+         INTEGER                                            :: it
+         REAL(KIND=dp)                                      :: e_a, e_b, e_mid, m_val, sign_a
+
+         found = .FALSE.
+         e_sol = 0.0_dp
+         z_sol = 0.0_dp
+         IF (.NOT. (f_lo == f_lo .AND. f_hi == f_hi)) RETURN
+         sign_a = SIGN(1.0_dp, f_lo)
+         IF (sign_a == SIGN(1.0_dp, f_hi)) RETURN
+         e_a = e_lo
+         e_b = e_hi
+         DO it = 1, n_bisection
+            e_mid = 0.5_dp*(e_a + e_b)
+            IF (e_mid == e_a .OR. e_mid == e_b) EXIT
+            IF (SIGN(1.0_dp, qp_residual(e_mid)) == sign_a) THEN
+               e_a = e_mid
+            ELSE
+               e_b = e_mid
+            END IF
+         END DO
+         e_mid = 0.5_dp*(e_a + e_b)
+         ! skip poles of Re Sigma_c, where the residual changes sign without a root
+         IF (ABS(qp_residual(e_mid)) > max_residual) RETURN
+         CALL get_z_and_m_value_ac(nev, e_mid - e_fermi - hedin_shift, nparam_pade, &
+                                   omega_points_pade, coeff_pade, m_value=m_val)
+         IF (ABS(1.0_dp - m_val) < 1.0E-12_dp) RETURN
+         z_sol = 1.0_dp/(1.0_dp - m_val)
+         IF (z_sol <= z_min .OR. z_sol > z_max) RETURN
+         e_sol = e_mid
+         found = .TRUE.
+
+      END SUBROUTINE refine_root
+
+! **************************************************************************************************
+!> \brief whether a solution of larger weight than z_best exists in [e_lo, e_hi] outside the
+!>        radius around the Newton solution
+!> \param e_lo lower end of the wide window
+!> \param e_hi upper end of the wide window
+!> \param z_best weight Z of the selected solution
+!> \return a solution of larger weight exists
+! **************************************************************************************************
+      FUNCTION larger_z_in_wide_window(e_lo, e_hi, z_best) RESULT(larger)
+         REAL(KIND=dp), INTENT(IN)                          :: e_lo, e_hi, z_best
+         LOGICAL                                            :: larger
+
+         INTEGER                                            :: k, n_wide
+         LOGICAL                                            :: found_w
+         REAL(KIND=dp)                                      :: e_w, z_w
+         REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: wide_e, wide_f
+
+         larger = .FALSE.
+         n_wide = INT((e_hi - e_lo)/wide_step) + 2
+         ALLOCATE (wide_e(n_wide), wide_f(n_wide))
+         DO k = 1, n_wide
+            wide_e(k) = e_lo + REAL(k - 1, KIND=dp)*wide_step
+         END DO
+         CALL residual_on_grid(wide_e, wide_f)
+         DO k = 1, n_wide - 1
+            IF (ABS(0.5_dp*(wide_e(k) + wide_e(k + 1)) - e_newton) < radius) CYCLE
+            CALL refine_root(wide_e(k), wide_e(k + 1), wide_f(k), wide_f(k + 1), found_w, e_w, z_w)
+            IF (found_w .AND. z_w > z_best) THEN
+               larger = .TRUE.
+               EXIT
+            END IF
+         END DO
+         DEALLOCATE (wide_e, wide_f)
+
+      END FUNCTION larger_z_in_wide_window
 
    END SUBROUTINE select_qp_maxz
 
