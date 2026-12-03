@@ -2249,6 +2249,7 @@ CONTAINS
 
       nsubchunks = 0
       IF (.NOT. skala_state%layout%active) RETURN
+      IF (skala_state%layout%chunk_feature_count <= 0) RETURN
       IF (skala_state%layout%chunk_natom <= 0) RETURN
       IF (max_rows <= 0) THEN
          nsubchunks = 1
@@ -2860,19 +2861,12 @@ CONTAINS
       CPASSERT(SIZE(partition_atom_coords, 2) == natom)
       CPASSERT(SIZE(distances) == natom)
 
-      IF (PRESENT(pair_distances)) THEN
-         DO iatom = 1, natom
-            rij = grid_point - atom_coords(:, iatom)
-            distances(iatom) = SQRT(SUM(rij**2))
-         END DO
-      ELSE
-         DO iatom = 1, natom
-            partition_atom_coords(:, iatom) = &
-               nearest_atom_image_coordinate(atom_coords(:, iatom), grid_point, cell)
-            rij = grid_point - partition_atom_coords(:, iatom)
-            distances(iatom) = SQRT(SUM(rij**2))
-         END DO
-      END IF
+      DO iatom = 1, natom
+         partition_atom_coords(:, iatom) = &
+            nearest_atom_image_coordinate(atom_coords(:, iatom), grid_point, cell)
+         rij = grid_point - partition_atom_coords(:, iatom)
+         distances(iatom) = SQRT(SUM(rij**2))
+      END DO
 
       weights = 1.0_dp
       DO iatom = 1, natom - 1

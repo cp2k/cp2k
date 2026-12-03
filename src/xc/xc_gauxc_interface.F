@@ -695,6 +695,13 @@ CONTAINS
       END IF
       res%owns_rt = .FALSE.
       res%uses_device_runtime = .FALSE.
+      ! Start from null handles so a failed creation can be safely released.
+      res%grid = gauxc_molgrid_type()
+      res%lb = gauxc_load_balancer_type()
+      res%lbf = gauxc_load_balancer_factory_type()
+      res%mw = gauxc_molecular_weights_type()
+      res%mwf = gauxc_molecular_weights_factory_type()
+      res%rt = gauxc_runtime_environment_type()
 
       IF (use_device_runtime) THEN
 #ifdef GAUXC_HAS_DEVICE
@@ -858,6 +865,12 @@ CONTAINS
 #ifdef __GAUXC
       INTEGER(c_int)                                     :: int_exec_space_local
       LOGICAL(c_bool)                                    :: polarized
+
+      ! Start from null handles so an early error return leaves a state that
+      ! gauxc_destroy_integrator can safely release.
+      res%func = gauxc_functional_type()
+      res%integrator = gauxc_integrator_type()
+      res%uses_device_runtime = .FALSE.
 
       polarized = (nspins == 2)
       res%func = gauxc_functional_from_string( &

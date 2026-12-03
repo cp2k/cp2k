@@ -2439,6 +2439,7 @@ CONTAINS
       IF (ASSOCIATED(skala_state%weight_grad%gradient)) THEN
          IF (SIZE(skala_state%weight_grad%gradient) /= SIZE(gradient)) THEN
             DEALLOCATE (skala_state%weight_grad%gradient)
+            NULLIFY (skala_state%weight_grad%gradient)
          END IF
       END IF
       IF (.NOT. ASSOCIATED(skala_state%weight_grad%gradient)) THEN
@@ -3087,11 +3088,14 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "SKALA_NATIVE%ATOM_CHUNK_MAX_ROWS must be -1, zero, or positive.")
       END IF
+      ! The automatic chunk size is a collective decision and must be taken by
+      ! every rank; only the rank-local layout below may depend on this rank's
+      ! chunk_feature_count.
+      IF (max_rows == -1 .AND. reference%uses_atom_chunks) THEN
+         max_rows = auto_atom_chunk_max_rows(reference, rho1_r(1)%pw_grid%para%group)
+      END IF
       nsubchunks = 0
       IF (reference%chunk_feature_count > 0) THEN
-         IF (max_rows == -1) THEN
-            max_rows = auto_atom_chunk_max_rows(reference, rho1_r(1)%pw_grid%para%group)
-         END IF
          CALL skala_gpw_atom_subchunk_layout(max_rows, sub_atom_begin, sub_atom_count, &
                                              sub_row_begin, sub_row_count, skala_state=skala_state)
          nsubchunks = SIZE(sub_atom_begin)
