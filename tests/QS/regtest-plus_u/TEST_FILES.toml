@@ -19,7 +19,10 @@
 "H2O-rks-u_ramping_reset.inp"      = [{matcher = "M024", tol = 1e-06, ref = 0.0401997554993}]
 "H2O-uks-u_ramping_reset.inp"      = [{matcher = "M024", tol = 3e-07, ref = 0.04020024607812}]
 # Tensorial forces
-"H2O-uks-otcg-tensorial_force.inp" = [{matcher = "M072", tol = 1e-06, ref = 3.204718764528E-04}]
+"H2O-uks-otcg-tensorial_force.inp" = [
+  {matcher = "M072", tol = 1e-06, ref = 3.204718764528E-04},
+  {matcher = "Atomic_force_1_z", tol = 1e-4, ref = 6.16857718E-03}
+]
 # Lowdin forces
 "H2O-rks-diag-lowdin_force.inp"    = []
 #EOF
