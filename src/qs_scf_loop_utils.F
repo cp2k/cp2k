@@ -85,7 +85,8 @@ MODULE qs_scf_loop_utils
                                               no_mixing_nr,&
                                               pulay_mixing_nr
    USE qs_diis,                         ONLY: qs_diis_b_clear_kp
-   USE qs_energy_types,                 ONLY: qs_energy_type
+   USE qs_energy_types,                 ONLY: qs_energy_type,&
+                                              sum_kTS_and_efermi_over_spins
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_fb_env_methods,               ONLY: fb_env_do_diag
@@ -284,7 +285,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_new_mos'
 
-      INTEGER                                            :: handle, ispin
+      INTEGER                                            :: handle
       LOGICAL                                            :: disable_diis, has_unit_metric, &
                                                             skip_diag_sub
       REAL(KIND=dp)                                      :: saved_eps_diis
@@ -441,14 +442,8 @@ CONTAINS
       END SELECT
       IF (disable_diis) scf_control%eps_diis = saved_eps_diis
 
-      energy%kTS = 0.0_dp
-      energy%efermi = 0.0_dp
       CALL get_qs_env(qs_env, mos=mos)
-      DO ispin = 1, SIZE(mos)
-         energy%kTS = energy%kTS + mos(ispin)%kTS
-         energy%efermi = energy%efermi + mos(ispin)%mu
-      END DO
-      energy%efermi = energy%efermi/REAL(SIZE(mos), KIND=dp)
+      CALL sum_kTS_and_efermi_over_spins(energy, mos)
 
       CALL timestop(handle)
 
@@ -487,8 +482,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'qs_scf_new_mos_kp'
 
-      INTEGER                                            :: accepted_searches, handle, ispin, &
-                                                            refresh_count
+      INTEGER                                            :: accepted_searches, handle, refresh_count
       LOGICAL :: allow_exit_refresh, allow_refresh, base_state, disable_diis, has_unit_metric, &
          my_added_mos_auto_grow, native_diis_check, ot_energy_only, refresh
       REAL(dp)                                           :: diis_error, native_delta, residual, &
@@ -725,14 +719,8 @@ CONTAINS
       IF (disable_diis) scf_control%eps_diis = saved_eps_diis
 
       CALL get_qs_env(qs_env=qs_env, energy=energy)
-      energy%kTS = 0.0_dp
-      energy%efermi = 0.0_dp
       mos => kpoints%kp_env(1)%kpoint_env%mos
-      DO ispin = 1, SIZE(mos)
-         energy%kTS = energy%kTS + mos(ispin)%kTS
-         energy%efermi = energy%efermi + mos(ispin)%mu
-      END DO
-      energy%efermi = energy%efermi/REAL(SIZE(mos), KIND=dp)
+      CALL sum_kTS_and_efermi_over_spins(energy, mos)
 
       CALL timestop(handle)
 

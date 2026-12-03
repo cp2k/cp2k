@@ -64,7 +64,8 @@ MODULE xas_tp_scf
                                               new_pulay_mixing_nr,&
                                               no_mixing_nr,&
                                               pulay_mixing_nr
-   USE qs_energy_types,                 ONLY: qs_energy_type
+   USE qs_energy_types,                 ONLY: qs_energy_type,&
+                                              sum_kTS_and_efermi_over_spins
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_gspace_mixing,                ONLY: gspace_mixing
@@ -264,13 +265,7 @@ CONTAINS
                CALL calculate_density_matrix(mos(ispin), &
                                              scf_env%p_mix_new(ispin, 1)%matrix)
             END DO
-            energy%kTS = 0.0_dp
-            energy%efermi = 0.0_dp
-            DO ispin = 1, nspin
-               energy%kTS = energy%kTS + mos(ispin)%kTS
-               energy%efermi = energy%efermi + mos(ispin)%mu
-            END DO
-            energy%efermi = energy%efermi/REAL(nspin, KIND=dp)
+            CALL sum_kTS_and_efermi_over_spins(energy, mos)
 
          END SELECT
 

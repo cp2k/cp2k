@@ -39,7 +39,8 @@ MODULE qs_kpoint_state
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE qs_energy_types,                 ONLY: qs_energy_type
+   USE qs_energy_types,                 ONLY: qs_energy_type,&
+                                              sum_kTS_and_efermi_over_spins
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_ks_types,                     ONLY: qs_ks_did_change
@@ -248,7 +249,6 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: separate_spin_occupations, &
                                                             fixed_occupations
 
-      INTEGER                                            :: ispin
       LOGICAL                                            :: fixed, separate_spins
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp, rho_ao_kp
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -287,15 +287,9 @@ CONTAINS
       CALL qs_rho_update_rho(rho, qs_env=qs_env)
       CALL qs_ks_did_change(qs_env%ks_env, rho_changed=.TRUE.)
 
-      energy%kTS = 0.0_dp
-      energy%efermi = 0.0_dp
       mos => kpoints%kp_env(1)%kpoint_env%mos
       CPASSERT(ASSOCIATED(mos))
-      DO ispin = 1, SIZE(mos)
-         energy%kTS = energy%kTS + mos(ispin)%kTS
-         energy%efermi = energy%efermi + mos(ispin)%mu
-      END DO
-      energy%efermi = energy%efermi/REAL(SIZE(mos), KIND=dp)
+      CALL sum_kTS_and_efermi_over_spins(energy, mos)
 
    END SUBROUTINE qs_kpoint_state_commit
 

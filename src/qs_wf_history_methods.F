@@ -101,7 +101,8 @@ MODULE qs_wf_history_methods
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
    USE qs_density_matrices,             ONLY: calculate_density_matrix
-   USE qs_energy_types,                 ONLY: qs_energy_type
+   USE qs_energy_types,                 ONLY: qs_energy_type,&
+                                              sum_kTS_and_efermi_over_spins
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type,&
                                               set_qs_env
@@ -741,18 +742,10 @@ CONTAINS
       IF (.NOT. do_kpoints .AND. wf_history%store_wf .AND. wf_history%snapshot_count > 0) THEN
          t1_state => wfi_get_snapshot(wf_history, wf_index=1)
          IF (ALLOCATED(t1_state%mo_state)) THEN
-            IF (ASSOCIATED(energy)) THEN
-               energy%kTS = 0.0_dp
-               energy%efermi = 0.0_dp
-            END IF
             DO ispin = 1, SIZE(mos)
                CALL wfs_restore_mo_state(t1_state%mo_state(ispin), mos(ispin))
-               IF (ASSOCIATED(energy)) THEN
-                  energy%kTS = energy%kTS + mos(ispin)%kTS
-                  energy%efermi = energy%efermi + mos(ispin)%mu
-               END IF
             END DO
-            IF (ASSOCIATED(energy)) energy%efermi = energy%efermi/REAL(SIZE(mos), KIND=dp)
+            IF (ASSOCIATED(energy)) CALL sum_kTS_and_efermi_over_spins(energy, mos)
          END IF
       END IF
 
