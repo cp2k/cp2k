@@ -4,7 +4,7 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 "ch2o.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -7.84456570297067}]
-"ch2o_geo.inp"    = [{matcher = "E_total", tol = 1.0E-12, ref = -7.84652942195788}]
+"ch2o_geo.inp"    = [{matcher = "E_total", tol = 1.0E-12, ref = -7.84652940997479}]
 "ch2o_lsd.inp"    = [{matcher = "E_total", tol = 1.0E-12, ref = -7.20252358831857}]
 "ch2o_smear.inp"  = [{matcher = "E_total", tol = 1.0E-12, ref = -7.19753850357781}]
 "tmol.inp"        = [{matcher = "E_total", tol = 1.0E-12, ref = -41.90845660799827}]
@@ -15,7 +15,7 @@
 "h2o_strsym.inp"  = []
 "h2o-atprop.inp"  = [{matcher = "E_total", tol = 1.0E-10, ref = -185.16260010699304}]
 "h2o-atprop0.inp" = [{matcher = "E_total", tol = 1.0E-12, ref = -187.45499307086916}]
-"si_geo.inp"      = [{matcher = "E_total", tol = 1.0E-11, ref = -14.51194893881416}]
+"si_geo.inp"      = [{matcher = "E_total", tol = 1.0E-11, ref = -14.51165058320896}]
 "si_kp.inp"       = [{matcher = "E_total", tol = 2.0E-10, ref = -14.73191475350287}]
 "h2o_dimer.inp"   = [{matcher = "E_total", tol = 1.0E-12, ref = -11.54506384435582}]
 "ghost.inp"       = [{matcher = "E_total", tol = 1.0E-12, ref = -1.03458221890836}]

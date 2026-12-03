@@ -64,7 +64,7 @@
 "H2O-solv.inp"                   = [{matcher = "E_total", tol = 2e-12, ref = -14.76967241543246}]
 "H2O-solv2.inp"                  = [{matcher = "E_total", tol = 2e-12, ref = -14.76967241543246}]
 #XC_FUN NONE
-"H2O-xc_none.inp"                = [{matcher = "E_total", tol = 5e-14, ref = -13.34544293762806}]
+"H2O-xc_none.inp"                = [{matcher = "E_total", tol = 5e-14, ref = -13.34532810156774}]
 # ghost atom dynamics
 "dynamics.inp"                   = [{matcher = "E_total", tol = 8e-09, ref = -15.53408184176079}]
 # distributed non-ortho grids

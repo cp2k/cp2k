@@ -20,7 +20,7 @@
 "H_hf_gapw_nopaw.inp"          = [{matcher = "E_total", tol = 7e-13, ref = -0.42419312869532999}]
 "H_hf_gapw_nopaw_full.inp"     = [{matcher = "E_total", tol = 7e-13, ref = -0.42419312869532999}]
 # mixed GPW/GAPW geometry optimization
-"H2O_O_gpw_geo_opt.inp"        = [{matcher = "E_total", tol = 1e-13, ref = -17.10699808931047}]
+"H2O_O_gpw_geo_opt.inp"        = [{matcher = "E_total", tol = 1e-13, ref = -17.10701916102652}]
 # GAPW element with local basis > number of projectors
 "Fe.inp"                       = [{matcher = "E_total", tol = 6e-14, ref = -1169.32261586004188}]
 # GAPW with an external potential

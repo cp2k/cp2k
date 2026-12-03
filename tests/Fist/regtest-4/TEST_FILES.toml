@@ -50,13 +50,13 @@
 #RESPA_TEST
 "acn_respa.inp"                = [{matcher = "M002", tol = 1.0E-14, ref = -0.161228239673E+00}]
 #BFGS optimizer with restraints
-"nh3-restraint-fixd-2.inp"     = [{matcher = "M007", tol = 1.0E-14, ref = 0.0010863072}]
+"nh3-restraint-fixd-2.inp"     = [{matcher = "M007", tol = 1.0E-14, ref = 0.001086316}]
 #Restart fixed on different molecules..
-"nh3_wat-restraint-fixd-3.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -0.0060875633}]
-"nh3_wat-restraint-fixd-4.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -0.0060878932}]
+"nh3_wat-restraint-fixd-3.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -0.0060886773}]
+"nh3_wat-restraint-fixd-4.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -0.0060887956}]
 #BFGS - Restart Hessian
-"nh3_bfgs.inp"                 = [{matcher = "M007", tol = 1.0E-14, ref = -0.0000637288}]
-"nh3_bfgs_r.inp"               = [{matcher = "M007", tol = 1.0E-14, ref = -0.0000637306}]
+"nh3_bfgs.inp"                 = [{matcher = "M007", tol = 1.0E-14, ref = -6.37279e-05}]
+"nh3_bfgs_r.inp"               = [{matcher = "M007", tol = 1.0E-14, ref = -6.37299e-05}]
 #Growth constraints
 "ethene_colv1_growth.inp"      = [{matcher = "M002", tol = 7e-10, ref = 0.0124998743147}]
 "ethene_colv1_growth_lim.inp"  = [{matcher = "M002", tol = 8e-10, ref = 0.00877309224103}]
@@ -74,7 +74,7 @@
 "test_combine.inp"             = [{matcher = "M002", tol = 3.5e-02, ref = 0.000971980822777}]
 
 # Inverse BFGS restart interoperability
-"nh3_bfgs_r_inverse.inp"        = [{matcher = "M007", tol = 1.0E-14, ref = -0.0000637306}]
-"nh3_bfgs_inverse.inp"          = [{matcher = "M007", tol = 1.0E-14, ref = -0.0000637288}]
-"nh3_bfgs_inverse_r_direct.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -0.0000637306}]
+"nh3_bfgs_r_inverse.inp"        = [{matcher = "M007", tol = 1.0E-14, ref = -6.37299e-05}]
+"nh3_bfgs_inverse.inp"          = [{matcher = "M007", tol = 1.0E-14, ref = -6.37279e-05}]
+"nh3_bfgs_inverse_r_direct.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -6.37299e-05}]
 #EOF

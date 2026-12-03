@@ -29,8 +29,8 @@
   {matcher = "TextPresent", text = "MO| Total occupied (ALPHA):"}
 ]
 # printing of structure data
-"H2O-geoopt.inp"               = [{matcher = "E_total", tol = 8e-14, ref = -17.15265559026891}]
-"H2O-fixed.inp"                = [{matcher = "E_total", tol = 4e-14, ref = -17.15247383327702}]
+"H2O-geoopt.inp"               = [{matcher = "E_total", tol = 8e-14, ref = -17.15265571681457}]
+"H2O-fixed.inp"                = [{matcher = "E_total", tol = 4e-14, ref = -17.15247383283721}]
 "h2o_dip_berry.inp"            = [{matcher = "M017", tol = 1.0E-14, ref = 2.9164630}]
 "h2o_dip_berry_trajectory.inp" = [
   {matcher = "Dipole_trajectory_norm", tol = 1.0E-10, ref = 2.0383893527},

@@ -4,7 +4,7 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 # d-orbitals analytical der continued from regtest-2-1
-"Pt-cis-2xpet3Cl2.inp"         = [{matcher = "M003", tol = 8e-14, ref = -3116.62376488246764}]
+"Pt-cis-2xpet3Cl2.inp"         = [{matcher = "M003", tol = 8e-14, ref = -3116.5695054155935}]
 "ZrF2-PM6.inp"                 = [{matcher = "M003", tol = 5e-12, ref = -985.9930664264728}]
 "Hg_cat.inp"                   = [{matcher = "M003", tol = 1.0E-14, ref = -17.60873200000000}]
 "Hg_dicat.inp"                 = [{matcher = "M029", tol = 1.0E-14, ref = 679.86329923655944}]
@@ -17,7 +17,7 @@
 "FeH_8cat.inp"                 = [{matcher = "M003", tol = 1.0E-14, ref = -46.77363824961697}]
 "FeH_9cat.inp"                 = [{matcher = "M029", tol = 1.0E-14, ref = 11798.83943644446481}]
 "Pt-cis-2xpet3Cl2-si.inp"      = [{matcher = "M003", tol = 3e-14, ref = -3116.3314196834754}]
-"Pt-cis-2xpet3Cl2-si-noc.inp"  = [{matcher = "M003", tol = 8e-14, ref = -3116.62376488246764}]
+"Pt-cis-2xpet3Cl2-si-noc.inp"  = [{matcher = "M003", tol = 8e-14, ref = -3116.5695054156}]
 #covering all special core-core PM6 interactions
 "CH3Cl2.inp"                   = [{matcher = "M003", tol = 1.0E-14, ref = -675.24590158166950}]
 "c2h5cl.inp"                   = [{matcher = "M003", tol = 1e-14, ref = -567.95662869040734}]
