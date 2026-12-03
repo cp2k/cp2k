@@ -48,6 +48,9 @@
 /src/grid/gpu                @mtaillefumier
 /src/grid/dgemm              @mtaillefumier
 
+# Skala
+/src/xc/skala_*              @DCM-Uni-Paderborn
+
 # SIRIUS
 /src/sirius_interface.F      @mtaillefumier @RMeli
 /src/*pwdft*                 @mtaillefumier @RMeli

@@ -112,6 +112,8 @@ async def main() -> None:
         sys.exit(1)
     else:
         flags = flags_line.group(1).split()
+    if Path(os.environ.get("SKALA_MODEL", "")).is_file():
+        flags.append("skala_cpu_model")
 
     print("\n----------------------------- Settings ---------------------------------")
     print(f"MPI ranks:      {cfg.mpiranks}")

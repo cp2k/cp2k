@@ -45,6 +45,7 @@ xTB/regtest-gfn0-m1                                         libdftd4
 QS/regtest-admm-gapw                                        libint
 QS/regtest-mtlr
 SIRIUS/regtest-1                                            sirius
+SIRIUS/regtest-skala                                        sirius_point_xc skala_cpu_model
 SE/regtest
 QS/regtest-embed                                            libint
 QS/regtest-tddfpt-force                                     libint
