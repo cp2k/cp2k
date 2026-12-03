@@ -162,10 +162,8 @@ CONTAINS
 
       INTEGER                                            :: handle, ikind, img, iw, nder, nders, &
                                                             nimages, nkind
-      LOGICAL                                            :: dft_plus_u_atom, h_is_complex, norml1, &
-                                                            norml2, ofdft, &
-                                                            tensorial_plus_u_forces, use_arnoldi, &
-                                                            use_virial
+      LOGICAL :: dft_plus_u_atom, do_kpoints, h_is_complex, norml1, norml2, ofdft, &
+         tensorial_plus_u_forces, use_arnoldi, use_virial
       REAL(KIND=dp)                                      :: eps_filter, eps_fit
       REAL(KIND=dp), DIMENSION(2)                        :: condnum
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -199,7 +197,7 @@ CONTAINS
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control)
 
       NULLIFY (qs_kind_set)
-      CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set)
+      CALL get_qs_env(qs_env=qs_env, qs_kind_set=qs_kind_set, do_kpoints=do_kpoints)
 
       ! is this a orbital-free method calculation
       ofdft = dft_control%qs_control%ofgpw
@@ -238,7 +236,7 @@ CONTAINS
       END IF
 
       tensorial_plus_u_forces = .FALSE.
-      IF (dft_control%plus_u_method_id == plus_u_tensorial) THEN
+      IF (.NOT. do_kpoints .AND. dft_control%plus_u_method_id == plus_u_tensorial) THEN
          IF (ASSOCIATED(qs_kind_set)) THEN
             DO ikind = 1, SIZE(qs_kind_set)
                CALL get_qs_kind(qs_kind_set(ikind), &

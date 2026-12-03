@@ -90,7 +90,7 @@ MODULE qs_scf
    USE cp_result_methods,               ONLY: get_results,&
                                               test_for_result
    USE cp_result_types,                 ONLY: cp_result_type
-   USE dft_plus_u,                      ONLY: lowdin_kp_apply
+   USE dft_plus_u,                      ONLY: plus_u_kp_apply
    USE ec_env_types,                    ONLY: energy_correction_type
    USE input_constants,                 ONLY: &
         broyden_type_1, broyden_type_1_explicit, broyden_type_1_explicit_ls, broyden_type_1_ls, &
@@ -100,8 +100,8 @@ MODULE qs_scf
         ot_precond_full_kinetic, ot_precond_full_single, ot_precond_full_single_inverse, &
         ot_precond_none, ot_precond_s_inverse, outer_scf_becke_constraint, &
         outer_scf_hirshfeld_constraint, outer_scf_optimizer_broyden, &
-        outer_scf_optimizer_newton_ls, plus_u_lowdin, sic_eo, smear_fermi_dirac, smear_gaussian, &
-        smear_mp, smear_mv, tblite_scc_mixer_tblite
+        outer_scf_optimizer_newton_ls, plus_u_lowdin, plus_u_tensorial, sic_eo, smear_fermi_dirac, &
+        smear_gaussian, smear_mp, smear_mv, tblite_scc_mixer_tblite
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type
    USE kinds,                           ONLY: default_path_length,&
@@ -665,9 +665,9 @@ CONTAINS
             IF (scf_control%diagonalization%update_method == diag_update_method_adiis) THEN
                NULLIFY (subspace_density, subspace_fock)
                IF (do_kpoints) THEN
-                  IF (ALLOCATED(kpoints%lowdin_q)) THEN
-                     subspace_density => kpoints%lowdin_q
-                     subspace_fock => kpoints%lowdin_v
+                  IF (ALLOCATED(kpoints%hubbard_q)) THEN
+                     subspace_density => kpoints%hubbard_q
+                     subspace_fock => kpoints%hubbard_v
                   END IF
                END IF
                ! ADIIS is a Fock-space SCF method and never uses density mixing.  A small
@@ -907,7 +907,7 @@ CONTAINS
                IF (scf_env%mixing_method > 1) THEN
                   CALL get_qs_env(qs_env, rho_atom_set=rho_atom)
                   CALL mixing_init(scf_env%mixing_method, rho, scf_env%mixing_store, para_env, &
-                                   rho_atom=rho_atom, auxiliary=kpoints%lowdin_q)
+                                   rho_atom=rho_atom, auxiliary=kpoints%hubbard_q)
                END IF
                CALL init_scf_loop(scf_env, qs_env, scf_section, kp_ot_entry_reuse)
                energy_only = .FALSE.
@@ -1464,7 +1464,7 @@ CONTAINS
             DO ikind = 1, SIZE(qs_kind_set)
                CALL get_qs_kind(qs_kind_set(ikind), u_ramping=u_ramping)
                IF (u_ramping > 0.0_dp .AND. &
-                   (.NOT. do_kpoints .OR. dft_control%plus_u_method_id /= plus_u_lowdin)) THEN
+                   (.NOT. do_kpoints .OR. ALL(dft_control%plus_u_method_id /= [plus_u_lowdin, plus_u_tensorial]))) THEN
                   CPABORT("ADIIS is not yet compatible with DFT+U U_RAMPING")
                END IF
             END DO
@@ -2323,7 +2323,7 @@ CONTAINS
          END DO
       END DO
 
-      IF (prec_type == ot_precond_full_all .AND. .NOT. ALLOCATED(kpoints%lowdin_v)) THEN
+      IF (prec_type == ot_precond_full_all .AND. .NOT. ALLOCATED(kpoints%hubbard_v)) THEN
          first_channel = qs_ot_channel_index(1, kpoints%kp_range(1), nspin_ot)
          nlocal = SIZE(kpoints%kp_env)*nspin_ot
          ALLOCATE (local_c(2, nlocal), local_h(2, nlocal), local_s(2, nlocal))
@@ -2400,7 +2400,7 @@ CONTAINS
                 prec_type == ot_precond_full_single_inverse) THEN
                ks_spin = MIN(ispin, SIZE(kp%ot_hmat, 2))
                CPASSERT(SIZE(kp%ot_hmat, 1) >= 2)
-               IF (ALLOCATED(kpoints%lowdin_v)) THEN
+               IF (ALLOCATED(kpoints%hubbard_v)) THEN
                   BLOCK
                      TYPE(cp_cfm_type) :: h
                      TYPE(cp_fm_type) :: h_re, h_im
@@ -2409,7 +2409,7 @@ CONTAINS
                      ! This full construction is only needed when preparing the preconditioner.
                      CALL cp_cfm_create(h, kp%ot_hmat(1, ks_spin)%matrix_struct)
                      CALL cp_fm_to_cfm(kp%ot_hmat(1, ks_spin), kp%ot_hmat(2, ks_spin), h)
-                     CALL lowdin_kp_apply(kp, kpoints%lowdin_v(:, ks_spin), cmat=h)
+                     CALL plus_u_kp_apply(kp, kpoints%hubbard_v(:, ks_spin), cmat=h)
                      CALL cp_fm_create(h_re, h%matrix_struct)
                      CALL cp_fm_create(h_im, h%matrix_struct)
                      CALL cp_cfm_to_fm(h, h_re, h_im)

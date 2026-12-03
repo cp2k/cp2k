@@ -28,9 +28,8 @@ MODULE qs_matrix_w
    USE cp_fm_types,                     ONLY: cp_fm_create,&
                                               cp_fm_release,&
                                               cp_fm_type
-   USE dft_plus_u,                      ONLY: lowdin_kp_apply_mo,&
-                                              plus_u
-   USE input_constants,                 ONLY: plus_u_lowdin
+   USE dft_plus_u,                      ONLY: plus_u,&
+                                              plus_u_kp_apply_mo
    USE kinds,                           ONLY: dp
    USE kpoint_methods,                  ONLY: kpoint_density_matrices,&
                                               kpoint_density_transform,&
@@ -75,15 +74,15 @@ CONTAINS
 !>        into separate subroutine
 !> \param qs_env ...
 !> \param calc_forces ...
-!> \param include_lowdin_forces include the Lowdin overlap derivative before the W(k) transform
+!> \param include_hubbard_forces Include the Hubbard overlap derivative before the W(k) transform
 !> \par History
 !>      05.2013 created [Florian Schiffmann]
 ! **************************************************************************************************
 
-   SUBROUTINE compute_matrix_w(qs_env, calc_forces, include_lowdin_forces)
+   SUBROUTINE compute_matrix_w(qs_env, calc_forces, include_hubbard_forces)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: calc_forces
-      LOGICAL, INTENT(IN), OPTIONAL                      :: include_lowdin_forces
+      LOGICAL, INTENT(IN), OPTIONAL                      :: include_hubbard_forces
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_matrix_w'
 
@@ -122,7 +121,6 @@ CONTAINS
                                matrix_metric_kp=matrix_s_kp, &
                                sab_orb=sab_nl, &
                                mos=mos, &
-                               dft_control=dft_control, &
                                kpoints=kpoints, &
                                scf_control=scf_control)
 
@@ -137,16 +135,15 @@ CONTAINS
 
                ! energy weighted density matrices in k-space
                IF (scf_control%use_ot) THEN
-                  IF (ALLOCATED(kpoints%lowdin_v)) CALL plus_u(qs_env, matrix_h=matrix_ks_kp)
+                  IF (ALLOCATED(kpoints%hubbard_v)) CALL plus_u(qs_env, matrix_h=matrix_ks_kp)
                   CALL kpoint_ot_energy_weighted_matrices(kpoints, matrix_ks_kp, fmwork(1))
                ELSE
                   CALL kpoint_density_matrices(kpoints, energy_weighted=.TRUE.)
                END IF
                ! Property callers need the ordinary energy-weighted density. Force callers
                ! also need -dE_U/dS; transform both together, once, on the overlap support.
-               IF (PRESENT(include_lowdin_forces)) THEN
-                  IF (include_lowdin_forces .AND. dft_control%dft_plus_u .AND. &
-                      dft_control%plus_u_method_id == plus_u_lowdin) THEN
+               IF (PRESENT(include_hubbard_forces)) THEN
+                  IF (include_hubbard_forces .AND. ALLOCATED(kpoints%hubbard_v)) THEN
                      CALL plus_u(qs_env, matrix_w=matrix_w_kp)
                   END IF
                END IF
@@ -272,8 +269,8 @@ CONTAINS
                CALL cp_cfm_create(hc, kp%mos(ispin)%cmo_coeff%matrix_struct, set_zero=.TRUE.)
                CALL parallel_gemm("N", "N", nao, nmo, nao, zone, h_k, &
                                   kp%mos(ispin)%cmo_coeff, zzero, hc)
-               IF (ALLOCATED(kpoint%lowdin_v)) THEN
-                  CALL lowdin_kp_apply_mo(kp, kpoint%lowdin_v(:, ispin), &
+               IF (ALLOCATED(kpoint%hubbard_v)) THEN
+                  CALL plus_u_kp_apply_mo(kp, kpoint%hubbard_v(:, ispin), &
                                           kp%mos(ispin)%cmo_coeff, hc)
                END IF
 

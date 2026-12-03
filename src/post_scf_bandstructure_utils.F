@@ -66,8 +66,8 @@ MODULE post_scf_bandstructure_utils
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit,&
                                               cp_to_string
    USE cp_parser_methods,               ONLY: read_float_object
-   USE dft_plus_u,                      ONLY: lowdin_kp_apply,&
-                                              lowdin_kp_prepare
+   USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
+                                              plus_u_kp_prepare
    USE input_constants,                 ONLY: &
         G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_large_cell_Gamma, &
         ri_rs_non_periodic, ri_rs_small_cell_full_kp, smear_fermi_dirac, smear_gaussian, smear_mp, &
@@ -761,7 +761,7 @@ CONTAINS
       TYPE(cp_cfm_type), ALLOCATABLE                     :: cfm_ks_local(:), cfm_mos_local(:)
       TYPE(cp_fm_struct_type), POINTER                   :: struct_local
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_s
-      TYPE(kpoint_env_type), POINTER                     :: lowdin_kp
+      TYPE(kpoint_env_type), POINTER                     :: hubbard_kp
       TYPE(kpoint_operator_context_type)                 :: operators
       TYPE(kpoint_type), POINTER                         :: kpoints_bs, kpoints_scf
       TYPE(mp_para_env_type), POINTER                    :: para_env, para_env_local
@@ -774,9 +774,9 @@ CONTAINS
                       matrix_s_kp=matrix_s, &
                       kpoints=kpoints_scf)
 
-      NULLIFY (lowdin_kp)
-      IF (ALLOCATED(kpoints_scf%lowdin_v)) THEN
-         IF (ANY(kpoints_scf%lowdin_v /= 0.0_dp)) ALLOCATE (lowdin_kp)
+      NULLIFY (hubbard_kp)
+      IF (ALLOCATED(kpoints_scf%hubbard_v)) THEN
+         IF (ANY(kpoints_scf%hubbard_v /= 0.0_dp)) ALLOCATE (hubbard_kp)
       END IF
 
       CALL create_operator_kpoints(qs_env, bs_env, kpoints_bs, cfm_kp_group)
@@ -830,16 +830,16 @@ CONTAINS
             CALL cp_cfm_copy_general(cfm_kp_group, cfm_s, para_env)
             CALL cp_cfm_to_cfm(cfm_s, bs_env%cfm_s_kp(ikp))
             CALL copy_to_k_owner(cfm_s, cfm_s_local, ikp == my_ikp, para_env)
-            IF (ASSOCIATED(lowdin_kp)) THEN
-               CALL lowdin_kp_prepare(lowdin_kp, kpoints_scf%lowdin_orbitals, .FALSE., cfm_s)
+            IF (ASSOCIATED(hubbard_kp)) THEN
+               CALL plus_u_kp_prepare(hubbard_kp, kpoints_scf, .FALSE., cfm_s)
             END IF
             DO ispin = 1, bs_env%n_spin
                ! h^KS^R -> h^KS(k)
                CALL kpoint_operator_get(operators, ikp, ispin, matrix_ks, cmat=cfm_kp_group, &
                                         matrix_row=ispin, slot=kpoint_slot_ks)
                CALL cp_cfm_copy_general(cfm_kp_group, cfm_ks, para_env)
-               IF (ASSOCIATED(lowdin_kp)) THEN
-                  CALL lowdin_kp_apply(lowdin_kp, kpoints_scf%lowdin_v(:, ispin), cmat=cfm_ks)
+               IF (ASSOCIATED(hubbard_kp)) THEN
+                  CALL plus_u_kp_apply(hubbard_kp, kpoints_scf%hubbard_v(:, ispin), cmat=cfm_ks)
                END IF
                CALL cp_cfm_to_cfm(cfm_ks, bs_env%cfm_ks_kp(ikp, ispin))
                CALL copy_to_k_owner(cfm_ks, cfm_ks_local(ispin), ikp == my_ikp, para_env)
@@ -900,11 +900,11 @@ CONTAINS
       CALL kpoint_release(kpoints_bs)
       CALL cp_cfm_release(cfm_ks)
       CALL cp_cfm_release(cfm_s)
-      IF (ASSOCIATED(lowdin_kp)) THEN
-         CALL cp_cfm_release(lowdin_kp%lowdin_cb)
-         CALL cp_cfm_release(lowdin_kp%lowdin_cwork)
-         CALL lowdin_kp%lowdin_gemm%destroy()
-         DEALLOCATE (lowdin_kp)
+      IF (ASSOCIATED(hubbard_kp)) THEN
+         CALL cp_cfm_release(hubbard_kp%hubbard_cb)
+         CALL cp_cfm_release(hubbard_kp%hubbard_cwork)
+         CALL hubbard_kp%hubbard_gemm%destroy()
+         DEALLOCATE (hubbard_kp)
       END IF
 
       CALL timestop(handle)
