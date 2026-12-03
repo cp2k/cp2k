@@ -111,7 +111,7 @@ CONTAINS
                                                             j, k, &
                                                             info, &
                                                             handle
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp, matrix_h_kp, moments_rs_img
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp, moments_rs_img
       TYPE(sbe_env_type), POINTER                        :: sbe_env
       REAL(kind=dp)                                      :: lambda, buffer, max_buffer
       COMPLEX(kind=dp), DIMENSION(3)                     :: total_current
@@ -139,38 +139,40 @@ CONTAINS
               REAL(sbe_env%n_images, kind=dp) * REAL(sbe_env%n_ao, kind=dp) * REAL(sbe_env%n_ao, kind=dp) / &
               (1024.0_dp * 1024.0_dp * 1024.0_dp), "GiB"
 
+      ! Read restart file if it exists, run scf otherwise
+      CALL read_restart_or_run_scf(sbe_env, qs_env)
       ! Check whether the restart file exists
-      CALL read_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs, info)
+      ! CALL read_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs, info)
       ! IF (sbe_env%unit_nr > 0) PRINT *, "SBE| Restart info", info
-      IF (info > 0) THEN
-         ! Report
-         SELECT CASE (info)
-            CASE (1)
-               ! File not found
-               IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
-                  " SBE| Restart Hamiltonian file not found - running SCF calculation"
-            CASE (2)
-               ! Mismatched restart file - need to abort to not overwrite different file
-               CPABORT("SBE : Restart Hamiltonian file mismatched.")
-            CASE DEFAULT
-               ! Other unknown error, rerun SCF
-               IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
-                  " SBE| Restart Hamiltonian file error - running SCF calculation"
-         END SELECT
-         ! Run the actual SCF calculation
-         ! TODO : Warn/handle other SCF types, which are handled within qs_energies
-         CALL scf(qs_env)
-         ! Subtracts the SCF iterations from the total propagation time
-         CALL timeset(routineN, handle)
-         ! Extract the ks-matrix and distribute it
-         CALL get_qs_env(qs_env, matrix_ks_kp=matrix_h_kp, kpoints=kpoints)
-         CALL replicate_rs_matrices(matrix_h_kp, kpoints, sbe_env%ham_zero_rs, sbe_env%kpoints%cell_to_index)
-         ! Save it for later, if required
-         CALL output_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs)
-      ELSE
-         CALL timeset(routineN, handle)
-         IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") " SBE| Skipping SCF calculation - RS Hamiltonian read from file"
-      END IF
+      ! IF (info > 0) THEN
+      !    ! Report
+      !    SELECT CASE (info)
+      !       CASE (1)
+      !          ! File not found
+      !          IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
+      !             " SBE| Restart Hamiltonian file not found - running SCF calculation"
+      !       CASE (2)
+      !          ! Mismatched restart file - need to abort to not overwrite different file
+      !          CPABORT("SBE : Restart Hamiltonian file mismatched.")
+      !       CASE DEFAULT
+      !          ! Other unknown error, rerun SCF
+      !          IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
+      !             " SBE| Restart Hamiltonian file error - running SCF calculation"
+      !    END SELECT
+      !    ! Run the actual SCF calculation
+      !    ! TODO : Warn/handle other SCF types, which are handled within qs_energies
+      !    CALL scf(qs_env)
+      !    ! Subtracts the SCF iterations from the total propagation time
+      !    CALL timeset(routineN, handle)
+      !    ! Extract the ks-matrix and distribute it
+      !    CALL get_qs_env(qs_env, matrix_ks_kp=matrix_h_kp, kpoints=kpoints)
+      !    CALL replicate_rs_matrices(matrix_h_kp, kpoints, sbe_env%ham_zero_rs, sbe_env%kpoints%cell_to_index)
+      !    ! Save it for later, if required
+      !    CALL output_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs)
+      ! ELSE
+      !    CALL timeset(routineN, handle)
+      !    IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") " SBE| Skipping SCF calculation - RS Hamiltonian read from file"
+      ! END IF
 
       ! Distribute the S matrix
       CALL get_qs_env(qs_env, matrix_s_kp=matrix_s_kp, kpoints=kpoints)
@@ -278,6 +280,9 @@ CONTAINS
       ! RT-schemes typically use "MD" as the iteration level
       logger => cp_get_default_logger()
       CALL cp_add_iter_level(logger, "MD")
+
+      ! Start time measure
+      CALL timeset(routineN, handle)
 
       ! Start the actual simulation
       DO i_step=sbe_env%sim_start, sbe_env%sim_nsteps
@@ -742,4 +747,45 @@ CONTAINS
 
       CPABORT("EXP test")
    END SUBROUTINE test_bch
+! **************************************************************************************************
+!> \brief Either reads RS Hamiltonian from restart file or runs scf
+!> \param sbe_env SBE environment
+!> \param qs_env QS environment, for running the SCF
+! **************************************************************************************************
+   SUBROUTINE read_restart_or_run_scf(sbe_env, qs_env)
+      TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      INTEGER                                            :: info
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h_kp
+      TYPE(kpoint_type), POINTER                         :: kpoints
+
+      CALL read_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs, info)
+
+      IF (info > 0) THEN
+         ! Report
+         SELECT CASE (info)
+            CASE (1)
+               ! File not found
+               IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
+                  " SBE| Restart Hamiltonian file not found - running SCF calculation"
+            CASE (2)
+               ! Mismatched restart file - need to abort to not overwrite different file
+               CPABORT("SBE : Restart Hamiltonian file mismatched.")
+            CASE DEFAULT
+               ! Other unknown error, rerun SCF
+               IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") &
+                  " SBE| Restart Hamiltonian file error - running SCF calculation"
+         END SELECT
+         ! Run the actual SCF calculation
+         ! TODO : Warn/handle other SCF types, which are handled within qs_energies
+         CALL scf(qs_env)
+         ! Extract the ks-matrix and distribute it
+         CALL get_qs_env(qs_env, matrix_ks_kp=matrix_h_kp, kpoints=kpoints)
+         CALL replicate_rs_matrices(matrix_h_kp, kpoints, sbe_env%ham_zero_rs, sbe_env%kpoints%cell_to_index)
+         ! Save it for later, if required
+         CALL output_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs)
+      ELSE
+         IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A)") " SBE| Skipping SCF calculation - RS Hamiltonian read from file"
+      END IF
+   END SUBROUTINE read_restart_or_run_scf
 END MODULE sbe
