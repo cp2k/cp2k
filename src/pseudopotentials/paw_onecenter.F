@@ -22,7 +22,7 @@ MODULE paw_onecenter
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'paw_onecenter'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'paw_onecenter'
 
    PUBLIC :: paw_onecenter_type, paw_onecenter_init, paw_onecenter_hartree
 

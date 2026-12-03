@@ -114,6 +114,7 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: radial_only
       LOGICAL, INTENT(IN), OPTIONAL                      :: direct
 
+      CLASS(upf_partial_waves_type), POINTER             :: waves
       COMPLEX(dp), ALLOCATABLE                           :: coupling(:, :), identity(:, :), &
                                                             rotation(:, :)
       INTEGER                                            :: i, j, nb, np, p, q
@@ -123,8 +124,6 @@ CONTAINS
                                                             radial_kinetic(:, :), radial_weights(:)
       TYPE(atom_upfpot_type)                             :: hard, radial
       TYPE(upf_inverse_kinetic_type)                     :: kinetic
-
-      CLASS(upf_partial_waves_type), POINTER             :: waves
 
       nb = pot%number_of_proj
       CPASSERT(nb > 0)
@@ -354,10 +353,9 @@ CONTAINS
       TYPE(atom_upfpot_type), INTENT(IN), TARGET         :: pot
       TYPE(upf_inverse_kinetic_type), INTENT(OUT)        :: kinetic
 
+      CLASS(upf_partial_waves_type), POINTER             :: waves
       INTEGER                                            :: i
       TYPE(atom_upfpot_type)                             :: radial
-
-      CLASS(upf_partial_waves_type), POINTER             :: waves
 
       waves => inverse_reference_waves(pot)
       CALL inverse_radial_data(pot, radial)
@@ -530,9 +528,8 @@ CONTAINS
       TYPE(atom_upfpot_type), INTENT(IN), TARGET         :: pot
       TYPE(atom_upfpot_type), INTENT(OUT)                :: radial
 
-      INTEGER                                            :: i, n, nb
-
       CLASS(upf_partial_waves_type), POINTER             :: waves
+      INTEGER                                            :: i, n, nb
 
       waves => inverse_reference_waves(pot)
       n = SIZE(pot%r)
@@ -564,13 +561,13 @@ CONTAINS
 ! **************************************************************************************************
    FUNCTION inverse_reference_waves(pot) RESULT(waves)
       TYPE(atom_upfpot_type), INTENT(IN), TARGET         :: pot
-
       CLASS(upf_partial_waves_type), POINTER             :: waves
 
       CHARACTER(LEN=*), PARAMETER :: missing_uspp_waves = &
-                                     "USPP inversion and valence kinetic augmentation require "// &
-                                     "projector-indexed AE/PS pairs in PP_FULL_WFC. Supply a prepared UPF. "// &
-                                     "For LDA or GGA, USPP_METHOD DIRECT accepts the original UPF."
+         "USPP inversion and valence kinetic augmentation require "// &
+         "projector-indexed AE/PS pairs in PP_FULL_WFC. Supply a prepared UPF. "// &
+         "For LDA or GGA, USPP_METHOD DIRECT accepts the original UPF."
+
       INTEGER                                            :: n, nb
 
       IF (pot%has_so) THEN
