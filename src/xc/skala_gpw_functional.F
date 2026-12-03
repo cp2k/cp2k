@@ -62,12 +62,12 @@ MODULE skala_gpw_functional
                                               skala_torch_model_release
    USE string_utilities,                ONLY: uppercase
    USE torch_api,                       ONLY: &
-        staged_upload, torch_cuda_device_count, torch_dict_create, torch_dict_release, &
-        torch_dict_set, torch_dict_type, torch_file_stamp, torch_get_num_threads, &
-        torch_grad_pool_clear, torch_model_metadata_clear, torch_pinned_finish, &
-        torch_pinned_release, torch_pinned_reserve, torch_set_default_threads, &
-        torch_stream_synchronize, torch_tensor_accumulate, torch_tensor_backward_scalar, &
-        torch_tensor_clone, torch_tensor_data_ptr, torch_tensor_from_array, torch_tensor_grad, &
+        staged_upload, torch_dict_create, torch_dict_release, torch_dict_set, torch_dict_type, &
+        torch_file_stamp, torch_get_num_threads, torch_grad_pool_clear, &
+        torch_model_metadata_clear, torch_pinned_finish, torch_pinned_release, &
+        torch_pinned_reserve, torch_set_default_threads, torch_stream_synchronize, &
+        torch_tensor_accumulate, torch_tensor_backward_scalar, torch_tensor_clone, &
+        torch_tensor_data_ptr, torch_tensor_from_array, torch_tensor_grad, &
         torch_tensor_grad_batch, torch_tensor_grad_batch3, torch_tensor_grad_batch3_deferred, &
         torch_tensor_grad_batch_deferred, torch_tensor_hessian_vector, torch_tensor_item_double, &
         torch_tensor_narrow, torch_tensor_release, torch_tensor_set_requires_grad, &
@@ -149,19 +149,20 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE read_skala_native_controls(xc_section, atom_chunks, max_rows, atom_partition)
       TYPE(section_vals_type), POINTER                   :: xc_section
-      LOGICAL, INTENT(OUT)                               :: atom_chunks
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: atom_chunks
       INTEGER, INTENT(OUT)                               :: max_rows
       INTEGER, INTENT(OUT), OPTIONAL                     :: atom_partition
 
       INTEGER                                            :: partition
+      LOGICAL                                            :: atom_chunks_local
       TYPE(section_vals_type), POINTER                   :: native_section
 
-      atom_chunks = .TRUE.
+      atom_chunks_local = .TRUE.
       max_rows = -1
       partition = skala_gpw_atom_partition_smooth
       native_section => get_skala_native_section(xc_section)
       IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "ATOM_CHUNKS", l_val=atom_chunks)
+         CALL section_vals_val_get(native_section, "ATOM_CHUNKS", l_val=atom_chunks_local)
          CALL section_vals_val_get(native_section, "ATOM_CHUNK_MAX_ROWS", i_val=max_rows)
          CALL section_vals_val_get(native_section, "ATOM_PARTITION", i_val=partition)
       END IF
@@ -169,6 +170,7 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "SKALA_NATIVE%ATOM_CHUNK_MAX_ROWS must be -1, zero, or positive.")
       END IF
+      IF (PRESENT(atom_chunks)) atom_chunks = atom_chunks_local
       IF (PRESENT(atom_partition)) atom_partition = partition
 
    END SUBROUTINE read_skala_native_controls
@@ -3029,11 +3031,10 @@ CONTAINS
       TYPE(xc_rho_set_type)                              :: rho1_set
 
       fp64 = .TRUE.
-      partition = skala_gpw_atom_partition_smooth
+      CALL read_skala_native_controls(xc_section, max_rows=max_rows, atom_partition=partition)
       native_section => get_skala_native_section(xc_section)
       IF (ASSOCIATED(native_section)) THEN
          CALL section_vals_val_get(native_section, "MODEL_FP64", l_val=fp64)
-         CALL section_vals_val_get(native_section, "ATOM_PARTITION", i_val=partition)
       END IF
       IF (.NOT. fp64) THEN
          CALL cp_abort(__LOCATION__, "Native Skala response requires MODEL_FP64.")
@@ -3080,14 +3081,6 @@ CONTAINS
       density_grad => skala_state%scratch%response_density_grad
       grad_grad => skala_state%scratch%response_grad_grad
       kin_grad => skala_state%scratch%response_kin_grad
-      max_rows = -1
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "ATOM_CHUNK_MAX_ROWS", i_val=max_rows)
-      END IF
-      IF (max_rows < -1) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "SKALA_NATIVE%ATOM_CHUNK_MAX_ROWS must be -1, zero, or positive.")
-      END IF
       ! The automatic chunk size is a collective decision and must be taken by
       ! every rank; only the rank-local layout below may depend on this rank's
       ! chunk_feature_count.
@@ -4092,9 +4085,8 @@ CONTAINS
 
       IF (.NOT. use_cuda) RETURN
 
-      CALL select_cuda_target("SKALA", TARGET)
+      CALL select_cuda_target("SKALA", TARGET, cuda_device_count)
       selected_device = target%device
-      cuda_device_count = torch_cuda_device_count()
 
       IF (group%mepos /= 0) RETURN
       IF (selected_device == skala_state%logged_cuda_device .AND. &

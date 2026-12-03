@@ -1795,7 +1795,6 @@ CONTAINS
          cache%all_pseudopotentials = all_pseudopotentials
          cache%has_paw_pseudopotentials = has_paw_pseudopotentials
          cache%all_all_electron = all_all_electron
-         cache%kind_data_valid = .TRUE.
       END IF
       CALL gauxc_cache_init( &
          cache, &
@@ -1804,6 +1803,7 @@ CONTAINS
          particle_set, &
          qs_kind_set, &
          gauxc_status)
+      cache%kind_data_valid = .TRUE.
 
       CALL gauxc_cache_ensure_gradient(cache, params, gauxc_status)
       CALL gauxc_check_status(gauxc_status)

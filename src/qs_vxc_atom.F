@@ -3305,13 +3305,13 @@ CONTAINS
          valid = valid .AND. ALL(skala_state%native_atom%native_need_bounds_local == grid%bounds_local)
       END IF
       IF (valid) valid = native_geometry_matches(skala_state%native_atom%native_need_geometry, cell, atom_coords)
+      ALLOCATE (work_base(3, MAX(nrows, 1)))
+      work_base = 0_int_8
+      DO row = 1, nrows
+         relative = MATMUL(grid%dh_inv, points(:, row))
+         work_base(:, row) = INT(FLOOR(relative), int_8)
+      END DO
       IF (valid) THEN
-         ALLOCATE (work_base(3, MAX(nrows, 1)))
-         work_base = 0_int_8
-         DO row = 1, nrows
-            relative = MATMUL(grid%dh_inv, points(:, row))
-            work_base(:, row) = INT(FLOOR(relative), int_8)
-         END DO
          IF (ALLOCATED(skala_state%native_atom%native_need_base)) THEN
             valid = ALL(SHAPE(skala_state%native_atom%native_need_base) == SHAPE(work_base))
             IF (valid) valid = ALL(skala_state%native_atom%native_need_base == work_base)
@@ -3322,14 +3322,6 @@ CONTAINS
             DEALLOCATE (work_base)
             RETURN
          END IF
-      END IF
-      IF (.NOT. ALLOCATED(work_base)) THEN
-         ALLOCATE (work_base(3, MAX(nrows, 1)))
-         work_base = 0_int_8
-         DO row = 1, nrows
-            relative = MATMUL(grid%dh_inv, points(:, row))
-            work_base(:, row) = INT(FLOOR(relative), int_8)
-         END DO
       END IF
 
       IF (ALLOCATED(skala_state%native_atom%native_need_local)) DEALLOCATE (skala_state%native_atom%native_need_local)

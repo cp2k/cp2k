@@ -326,10 +326,12 @@ CONTAINS
 !> \brief Validate that a usable CUDA device exists and record it in the target.
 !> \param backend_name backend name for diagnostics
 !> \param exec_target execution target to update
+!> \param n_devices ...
 ! **************************************************************************************************
-   SUBROUTINE select_cuda_target(backend_name, exec_target)
+   SUBROUTINE select_cuda_target(backend_name, exec_target, n_devices)
       CHARACTER(LEN=*), INTENT(IN)                       :: backend_name
       TYPE(skala_execution_target_type), INTENT(INOUT)   :: exec_target
+      INTEGER, INTENT(OUT), OPTIONAL                     :: n_devices
 
       CHARACTER(LEN=256)                                 :: msg
       INTEGER                                            :: device_count
@@ -340,6 +342,7 @@ CONTAINS
          CPABORT(TRIM(msg))
       END IF
       device_count = torch_cuda_device_count()
+      IF (PRESENT(n_devices)) n_devices = device_count
       IF (device_count <= 0) THEN
          msg = TRIM(backend_name)//": GPU execution is the default for this CUDA "// &
                "build, but no usable CUDA device was found. Set USE_GPU HOST to run on the CPU."
