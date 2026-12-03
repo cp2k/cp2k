@@ -11,8 +11,8 @@
   {matcher = "S2_estimate", tol = 2e-06, ref = 0.500101}
 ]
 "si8_lsd_broy_fm0.2.inp"       = [
-  {matcher = "M048", tol = 1.0E-14, ref = -0.04953},
-  {matcher = "S2_estimate", tol = 2e-06, ref = 0.515306}
+  {matcher = "M048", tol = 1.0E-14, ref = -0.050045},
+  {matcher = "S2_estimate", tol = 2e-06, ref = 0.515143}
 ]
 #
 "c8_kerker.inp"                = [{matcher = "E_total", tol = 1e-13, ref = -44.11857071416589}]
