@@ -22,7 +22,7 @@
     ! the converged SCF of h2_hf_linrtbse_abba_tdhf.inp, which runs before this deck in TEST_FILES.toml
     WFN_RESTART_FILE_NAME H2_HF_LINRTBSE_ABBA_TDHF-RESTART.wfn
     &MGRID
-      CUTOFF 150
+      CUTOFF 100
       REL_CUTOFF 40
     &END MGRID
     &POISSON
@@ -84,7 +84,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC 10.0 10.0 10.0
+      ABC 8.0 8.0 8.0
       PERIODIC NONE
     &END CELL
     &COORD

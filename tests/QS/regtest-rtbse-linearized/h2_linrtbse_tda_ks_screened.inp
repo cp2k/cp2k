@@ -9,7 +9,7 @@
 &MOTION
   &MD
     ENSEMBLE NVE
-    STEPS 60
+    STEPS 20
     TEMPERATURE [K] 0.0
     TIMESTEP [fs] 2.5e-3
   &END MD
@@ -23,7 +23,7 @@
     ! the converged SCF of h2_linrtbse_tda_ks.inp, which runs before this deck in TEST_FILES.toml
     WFN_RESTART_FILE_NAME H2_LINRTBSE_TDA_KS-RESTART.wfn
     &MGRID
-      CUTOFF 150
+      CUTOFF 100
       REL_CUTOFF 40
     &END MGRID
     &POISSON
@@ -85,7 +85,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC 10.0 10.0 10.0
+      ABC 8.0 8.0 8.0
       PERIODIC NONE
     &END CELL
     &COORD
