@@ -59,6 +59,7 @@
 
 # Skala
 /src/xc/skala/               @DCM-Uni-Paderborn
+/src/pwdft/skala_sirius.F    @DCM-Uni-Paderborn
 
 # Path integrals and NNP
 /src/motion/pint_*           @hforbert

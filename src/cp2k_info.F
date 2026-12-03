@@ -247,6 +247,15 @@ CONTAINS
 #if defined(__SIRIUS)
       flags = TRIM(flags)//" sirius"
 #endif
+#if defined(__SIRIUS_POINT_XC)
+      flags = TRIM(flags)//" sirius_point_xc"
+#endif
+#if defined(__SIRIUS_XC_RESPONSE)
+      flags = TRIM(flags)//" sirius_xc_response"
+#endif
+#if defined(__SIRIUS_XC_SPINOR)
+      flags = TRIM(flags)//" sirius_xc_spinor"
+#endif
 #if defined(__SIRIUS_NLCG)
       flags = TRIM(flags)//" sirius_nlcg"
 #endif
