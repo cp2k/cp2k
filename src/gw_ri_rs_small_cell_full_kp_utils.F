@@ -42,7 +42,7 @@ MODULE gw_ri_rs_small_cell_full_kp_utils
         complex_bytes, gamma_auxiliary_charges, grid_pair_gemm_panel, grid_pair_indices, &
         grid_pair_panel_cols, grid_pair_shift, grid_pair_stencil_denominator, &
         grid_pair_stencil_weight, image_weight, owned_mo_coefficients, real_bytes, &
-        ri_2c_lattice_to_kp, ri_metric_head_zero
+        ri_2c_lattice_to_kp, ri_function_bloch_phases, ri_metric_head_zero
    USE gw_ri_rs_small_cell_full_kp_q0_corr, ONLY: add_gamma_corr_pairs,&
                                                   q_mesh_and_gamma_shell_average,&
                                                   singular_head_cell_factors
@@ -1179,10 +1179,11 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_metric_coulomb_factor'
 
-      COMPLEX(KIND=dp), ALLOCATABLE :: charge(:), charge_hat(:), M_inv(:, :), M_ref(:, :, :), &
-         M_zero(:, :), U_Pp(:, :), V_ref(:, :, :), V_sqrt(:, :), X0(:, :), X_coef(:, :)
-      INTEGER                                            :: first_local, handle, i_batch_q, ikp, &
-                                                            ilocal, n_batch_local, n_q_batch, &
+      COMPLEX(KIND=dp), ALLOCATABLE :: bloch_phases(:, :), charge(:), charge_hat(:), M_inv(:, :), &
+         M_ref(:, :, :), M_zero(:, :), U_Pp(:, :), V_ref(:, :, :), V_sqrt(:, :), X0(:, :), &
+         X_coef(:, :)
+      INTEGER                                            :: first_local, handle, i_batch_q, i_w, &
+                                                            ikp, ilocal, n_batch_local, n_q_batch, &
                                                             n_ref, n_RI, nkp, nkp_local, &
                                                             nkp_local_max
       INTEGER, ALLOCATABLE                               :: metric_cells(:, :), q_slot_batch(:)
@@ -1204,6 +1205,7 @@ CONTAINS
          ilocal = gwkp_env%q_slot(ikp)
          IF (ilocal > 0) local_q(:, ilocal) = bs_env%kpoints_chi_eps_W%xkp(:, ikp)
       END DO
+      CALL ri_function_bloch_phases(qs_env, bs_env, local_q, bloch_phases)
       ! Filled with zeros, so that the free memory read below already excludes K(q).
       ALLOCATE (gwkp_env%metric_coulomb_factor(n_RI, n_RI, nkp_local), SOURCE=z_zero)
       ALLOCATE (M_inv(n_RI, n_RI), V_sqrt(n_RI, n_RI))
@@ -1270,8 +1272,10 @@ CONTAINS
                M_inv(:, :) = M_ref(:, :, i_batch_q)
                V_sqrt(:, :) = V_ref(:, :, i_batch_q)
             END IF
-            gwkp_env%leak_e(:, ilocal) = MATMUL(M_inv, charge_hat)
-            gwkp_env%leak_x(:, :, ilocal) = MATMUL(M_inv, X_coef)
+            gwkp_env%leak_e(:, ilocal) = MATMUL(M_inv, bloch_phases(:, ilocal)*charge_hat)
+            DO i_w = 1, SIZE(X_coef, 2)
+               gwkp_env%leak_x(:, i_w, ilocal) = MATMUL(M_inv, bloch_phases(:, ilocal)*X_coef(:, i_w))
+            END DO
             CALL local_complex_power(M_inv, -1.0_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
             CALL local_complex_power(V_sqrt, 0.5_dp, 0.0_dp)
             gwkp_env%metric_coulomb_factor(:, :, ilocal) = MATMUL(M_inv, V_sqrt)
@@ -1280,7 +1284,7 @@ CONTAINS
       END DO
       CALL cp_fm_release(fm_metric)
       DEALLOCATE (metric_cells, q_slot_batch)
-      DEALLOCATE (M_inv, V_sqrt, charge_hat, X_coef)
+      DEALLOCATE (M_inv, V_sqrt, charge_hat, X_coef, bloch_phases)
       IF (ALLOCATED(U_Pp)) DEALLOCATE (U_Pp)
 
       CALL timestop(handle)
@@ -1427,7 +1431,8 @@ CONTAINS
          ALLOCATE (Sigma_grid_R, MOLD=V_grid_R)
          CALL project_auxiliary_q_to_fft_pairs(n_grid, bs_env%n_RI, gwkp_env%Z_lP_q, coulomb_q, 1, bs_env%para_env, &
                                                fft_stencil_work, G_grid_k)
-         CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native)
+         CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native, &
+                                             pair_displacement=fft_stencil_work%displacement)
          CALL k_to_grid_pairs(G_grid_k, fft_stencil_work, values_R=V_grid_R)
          CALL add_gamma_corr_pairs(bs_env, full_cells, head_cell_factor, &
                                    gwkp_env%Z_lP_zero(:, 1, 1), fft_stencil_work%first_pair, V_grid_R)
@@ -1674,7 +1679,8 @@ CONTAINS
             i_time_local = (i_t - gwkp_env%my_group - 1)/gwkp_env%ngroups + 1
             CALL project_auxiliary_q_to_fft_pairs(n_grid, bs_env%n_RI, gwkp_env%Z_lP_q, gwkp_env%W_PQ_tau, i_time_local, &
                                                   gwkp_env%group_env, fft_stencil_work, G_grid_k)
-            CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native)
+            CALL q_mesh_and_gamma_shell_average(bs_env, values_q=G_grid_k, q_order=fft_stencil_work%input_to_native, &
+                                                pair_displacement=fft_stencil_work%displacement)
             CALL k_to_grid_pairs(G_grid_k, fft_stencil_work, values_R=W_grid_R)
             CALL add_gamma_corr_pairs(bs_env, full_cells, gwkp_env%gamma_correction%head_cell_tau(:, i_t), &
                                       gwkp_env%Z_lP_zero(:, 1, 1), fft_stencil_work%first_pair, W_grid_R, &

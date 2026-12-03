@@ -464,16 +464,22 @@ CONTAINS
 !> \param shell_weights weights w_q of the shells around Γ, 0 elsewhere and on shifted meshes
 !> \param values_q values on the χ/W mesh, last index q; the value at q = 0 is replaced by the
 !>        weighted shell average
-!> \param q_order native q index of each column of values_q, if stored in a different order
+!> \param q_order native q index of each column of values_q
+!> \param pair_displacement r_l - r_l' of each row of values_q; the rows carry the phase
+!>        exp(i q·(r_l - r_l')) of the grid points folded into the cell, so the average runs over
+!>        exp(-i q·(r_l - r_l')) values_q, which is smooth in q
 ! **************************************************************************************************
-   SUBROUTINE q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights, values_q, q_order)
+   SUBROUTINE q_mesh_and_gamma_shell_average(bs_env, q_mesh, shell_weights, values_q, q_order, &
+                                             pair_displacement)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: q_mesh(:, :), shell_weights(:)
       COMPLEX(KIND=dp), INTENT(INOUT), OPTIONAL          :: values_q(:, :, :)
       INTEGER, INTENT(IN), OPTIONAL                      :: q_order(:)
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: pair_displacement(:, :)
 
-      INTEGER                                            :: i, i_q0, iq, m1, m2, m3, m_max(3), &
-                                                            n_dim, nk
+      INTEGER                                            :: col, i, i_pair, i_q0, iq, m1, m2, m3, &
+                                                            m_max(3), n_dim, nk
+      INTEGER, ALLOCATABLE                               :: shell_columns(:)
       LOGICAL, ALLOCATABLE                               :: in_shells(:), neighbour(:)
       REAL(KIND=dp) :: area, basis(3, 3), bmat(3, 3), cell_volume, d(3), dyad_gamma(6), &
          gram(6, 6), gram_inverse(6, 6), mesh_vectors(3, 3), normal(3), projector(3, 3), r2, &
@@ -556,14 +562,17 @@ CONTAINS
                 ALL(in_shells .EQV. neighbour)) EXIT
          END DO
          IF (PRESENT(values_q)) THEN
-            IF (PRESENT(q_order)) THEN
-               CPASSERT(SIZE(q_order) == nk)
-               i_q0 = FINDLOC(q_order, i_q0, DIM=1)
-               CPASSERT(i_q0 > 0)
-               values_q(:, 1, i_q0) = MATMUL(values_q(:, 1, :), weights(q_order))
-            ELSE
-               values_q(:, 1, i_q0) = MATMUL(values_q(:, 1, :), weights)
-            END IF
+            CPASSERT(PRESENT(q_order) .AND. PRESENT(pair_displacement))
+            CPASSERT(SIZE(q_order) == nk)
+            i_q0 = FINDLOC(q_order, i_q0, DIM=1)
+            CPASSERT(i_q0 > 0)
+            ALLOCATE (shell_columns(COUNT(weights(q_order) /= 0.0_dp)))
+            shell_columns(:) = PACK([(col, col=1, nk)], weights(q_order) /= 0.0_dp)
+            DO i_pair = 1, SIZE(values_q, 1)
+               values_q(i_pair, 1, i_q0) = SUM(weights(q_order(shell_columns))*values_q(i_pair, 1, shell_columns)* &
+                                               EXP(CMPLX(0.0_dp, -MATMUL(pair_displacement(:, i_pair), &
+                                                                         q(:, q_order(shell_columns))), KIND=dp)))
+            END DO
          END IF
       END IF
       IF (PRESENT(q_mesh)) CALL MOVE_ALLOC(q, q_mesh)

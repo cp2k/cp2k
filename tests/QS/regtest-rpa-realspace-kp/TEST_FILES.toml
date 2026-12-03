@@ -2,18 +2,18 @@
 # E^EXX on even meshes needs at least 4 k points per direction.
 "01_RIRS_RPA_PBE_periodic_H2.inp"              = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8356601600},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472808981},
-  {matcher = "M011", tol = 1e-5, ref = -0.940332242923778}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472953577},
+  {matcher = "M011", tol = 1e-5, ref = -0.940346770076167}
 ]
 "02_RIRS_RPA_PBE_periodic_H2_odd_k.inp"        = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8346877530},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471349247},
-  {matcher = "M011", tol = 1e-5, ref = -0.939216432669544}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471488379},
+  {matcher = "M011", tol = 1e-5, ref = -0.939231382490809}
 ]
 # All-electron GAPW with a tabulated RI-RS grid, analytic d_lP, and an AO set with l_min = 1.
 "03_RIRS_RPA_PBE_periodic_H2_all_electron.inp" = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.6503690208},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0662313417}
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0661220195}
 ]
 # AUTO_RI with a requested RI size that cuts the threefold degenerate p multiplet of He on a
 # cubic site: the whole multiplet is kept (4 instead of 3 RI functions), which changes E_c.
