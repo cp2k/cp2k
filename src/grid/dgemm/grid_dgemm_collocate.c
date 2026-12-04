@@ -401,15 +401,16 @@ void apply_spherical_cutoff_generic(
       int lower_corner[3] = {iz, iy, xmin};
       int upper_corner[3] = {iz + 1, iy + 1, xmin};
 
+      // the row includes xmax, the last point within the cutoff
       for (int x = xmin - lb_cube[2];
-           x < imin((xmax - lb_cube[2]), handler->cube.size[2]); x++) {
+           x < imin((xmax - lb_cube[2] + 1), handler->cube.size[2]); x++) {
         const int x1 = map[2][x];
 
         if (!is_point_in_interval(x1, xwindow))
           continue;
 
         compute_interval(map[2], handler->grid.full_size[2],
-                         handler->grid.size[2], xmax - lb_cube[2], x1, &x,
+                         handler->grid.size[2], xmax - lb_cube[2] + 1, x1, &x,
                          lower_corner + 2, upper_corner + 2, xwindow);
 
         if (upper_corner[2] - lower_corner[2]) {
@@ -842,8 +843,8 @@ void grid_collocate(collocation_integration *const handler,
       apply_sphere_cutoff_ortho(handler, disr_radius, cmax, lb_cube,
                                 cubecenter);
     } else {
-      apply_spherical_cutoff_generic(handler, radius, cmax, lb_cube, ub_cube,
-                                     roffset, cubecenter);
+      apply_spherical_cutoff_generic(handler, disr_radius, cmax, lb_cube,
+                                     ub_cube, roffset, cubecenter);
     }
     return;
   }

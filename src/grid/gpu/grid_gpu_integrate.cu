@@ -648,6 +648,9 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
   const double zetp = task.zetp;
   const double r2max = task.radius * task.radius;
   const bool trim = orthogonal_ && !task.apply_border_mask;
+  // where the sphere test applies, the Gaussian minus its value at the cutoff
+  const bool sphere = !orthogonal_ || (distributed__ && task.apply_border_mask);
+  const double shift = sphere ? grid_sphere_shift(zetp, task.radius) : 0.0;
 
   // 1D tables. Gaussian along x for an axis aligned cell (the x coordinates
   // are computed on the fly) and powers of y in py.
@@ -750,6 +753,10 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
           const double v = y + task.lb_cube.y + task.roffset.y;
           const double ry = v * dev_.dh_[4];
           const double r2yz = ry * ry + rz * rz; // only used when axis aligned
+          // for an axis aligned cell, the Gaussian below is the factor along x
+          const double shift_x = (axis_aligned_ && 0.0 != shift)
+                                     ? shift / exp(-zetp * r2yz)
+                                     : shift;
           const double *__restrict__ row =
               &dev_.buffers_dev.grid[(z2 * dev_.grid_local_size_.y + y2) *
                                      dev_.grid_local_size_.x];
@@ -787,7 +794,8 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
             // Calculate x_i^\alpha \exp (-x_i^2) V_{ijk}
 
             double p = __ldg(&row[x2]);
-            p *= tables_ ? ex[x] : exp(-zetp * (axis_aligned_ ? r * r : r2));
+            p *= (tables_ ? ex[x] : exp(-zetp * (axis_aligned_ ? r * r : r2))) -
+                 shift_x;
 #pragma unroll
             for (int a = 0; a <= lmax_; a++) {
               if (a <= lp) {
