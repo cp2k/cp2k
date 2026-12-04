@@ -19,10 +19,10 @@
 ! **************************************************************************************************
 MODULE cp_array_sort
 
-   USE kinds, ONLY: dp, &
-                    int_4, &
-                    int_8, &
-                    sp
+   USE kinds,                           ONLY: dp,&
+                                              int_4,&
+                                              int_8,&
+                                              sp
 #include "../base/base_uses.f90"
 
    #:include 'array_sort.fypp'

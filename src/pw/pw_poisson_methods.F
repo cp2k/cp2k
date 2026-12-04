@@ -12,52 +12,52 @@
 ! **************************************************************************************************
 MODULE pw_poisson_methods
 
-   USE cp_log_handling, ONLY: cp_to_string
-   USE dielectric_methods, ONLY: dielectric_compute
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: fourpi, &
-                            gaussi
-   USE mt_util, ONLY: MT0D, &
-                      MT1D, &
-                      MT2D, &
-                      mt2d_kernel_strain
-   USE ps_implicit_methods, ONLY: implicit_poisson_solver_mixed, &
-                                  implicit_poisson_solver_mixed_periodic, &
-                                  implicit_poisson_solver_neumann, &
-                                  implicit_poisson_solver_periodic, &
-                                  ps_implicit_create
-   USE ps_implicit_types, ONLY: MIXED_BC, &
-                                MIXED_PERIODIC_BC, &
-                                NEUMANN_BC, &
-                                PERIODIC_BC
-   USE ps_wavelet_methods, ONLY: cp2k_distribution_to_z_slices, &
-                                 ps_wavelet_create, &
-                                 ps_wavelet_solve, &
-                                 z_slices_to_cp2k_distribution
-   USE ps_wavelet_types, ONLY: WAVELET0D, &
-                               WAVELET1D, &
-                               WAVELET2D, &
-                               WAVELET3D, &
-                               ps_wavelet_type
-   USE pw_grid_types, ONLY: pw_grid_type
-   USE pw_grids, ONLY: pw_grid_compare, &
-                       pw_grid_release, &
-                       pw_grid_retain
-   USE pw_methods, ONLY: pw_copy, &
-                         pw_integral_ab, &
-                         pw_multiply_with, &
-                         pw_transfer
-   USE pw_poisson_types, ONLY: &
-      ANALYTIC0D, ANALYTIC1D, ANALYTIC2D, MULTIPOLE0D, PERIODIC3D, PS_IMPLICIT, do_ewald_spme, &
-      greens_fn_type, pw_green_create, pw_green_release, pw_poisson_analytic, &
-      pw_poisson_implicit, pw_poisson_mt, pw_poisson_multipole, pw_poisson_none, &
-      pw_poisson_parameter_type, pw_poisson_periodic, pw_poisson_type, pw_poisson_wavelet
-   USE pw_pool_types, ONLY: pw_pool_p_type, &
-                            pw_pool_type, &
-                            pw_pools_copy, &
-                            pw_pools_dealloc
-   USE pw_types, ONLY: pw_c1d_gs_type, &
-                       pw_r3d_rs_type
+   USE cp_log_handling,                 ONLY: cp_to_string
+   USE dielectric_methods,              ONLY: dielectric_compute
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: fourpi,&
+                                              gaussi
+   USE mt_util,                         ONLY: MT0D,&
+                                              MT1D,&
+                                              MT2D,&
+                                              mt2d_kernel_strain
+   USE ps_implicit_methods,             ONLY: implicit_poisson_solver_mixed,&
+                                              implicit_poisson_solver_mixed_periodic,&
+                                              implicit_poisson_solver_neumann,&
+                                              implicit_poisson_solver_periodic,&
+                                              ps_implicit_create
+   USE ps_implicit_types,               ONLY: MIXED_BC,&
+                                              MIXED_PERIODIC_BC,&
+                                              NEUMANN_BC,&
+                                              PERIODIC_BC
+   USE ps_wavelet_methods,              ONLY: cp2k_distribution_to_z_slices,&
+                                              ps_wavelet_create,&
+                                              ps_wavelet_solve,&
+                                              z_slices_to_cp2k_distribution
+   USE ps_wavelet_types,                ONLY: WAVELET0D,&
+                                              WAVELET1D,&
+                                              WAVELET2D,&
+                                              WAVELET3D,&
+                                              ps_wavelet_type
+   USE pw_grid_types,                   ONLY: pw_grid_type
+   USE pw_grids,                        ONLY: pw_grid_compare,&
+                                              pw_grid_release,&
+                                              pw_grid_retain
+   USE pw_methods,                      ONLY: pw_copy,&
+                                              pw_integral_ab,&
+                                              pw_multiply_with,&
+                                              pw_transfer
+   USE pw_poisson_types,                ONLY: &
+        ANALYTIC0D, ANALYTIC1D, ANALYTIC2D, MULTIPOLE0D, PERIODIC3D, PS_IMPLICIT, do_ewald_spme, &
+        greens_fn_type, pw_green_create, pw_green_release, pw_poisson_analytic, &
+        pw_poisson_implicit, pw_poisson_mt, pw_poisson_multipole, pw_poisson_none, &
+        pw_poisson_parameter_type, pw_poisson_periodic, pw_poisson_type, pw_poisson_wavelet
+   USE pw_pool_types,                   ONLY: pw_pool_p_type,&
+                                              pw_pool_type,&
+                                              pw_pools_copy,&
+                                              pw_pools_dealloc
+   USE pw_types,                        ONLY: pw_c1d_gs_type,&
+                                              pw_r3d_rs_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

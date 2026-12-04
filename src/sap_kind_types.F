@@ -11,30 +11,30 @@
 ! **************************************************************************************************
 MODULE sap_kind_types
 
-   USE ai_moments, ONLY: moment
-   USE ai_overlap, ONLY: overlap
-   USE basis_set_types, ONLY: gto_basis_set_p_type, &
-                              gto_basis_set_type
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE external_potential_types, ONLY: gth_potential_p_type, &
-                                       gth_potential_type, &
-                                       sgp_potential_p_type, &
-                                       sgp_potential_type
-   USE kinds, ONLY: dp
-   USE orbital_pointers, ONLY: init_orbital_pointers, &
-                               nco, &
-                               ncoset
-   USE particle_types, ONLY: particle_type
-   USE qs_kind_types, ONLY: get_qs_kind, &
-                            get_qs_kind_set, &
-                            qs_kind_type
-   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
-   USE upf_projector_integrals, ONLY: upf_projector_init, &
-                                      upf_projector_overlap, &
-                                      upf_projector_type
-   USE util, ONLY: locate, &
-                   sort
+   USE ai_moments,                      ONLY: moment
+   USE ai_overlap,                      ONLY: overlap
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE external_potential_types,        ONLY: gth_potential_p_type,&
+                                              gth_potential_type,&
+                                              sgp_potential_p_type,&
+                                              sgp_potential_type
+   USE kinds,                           ONLY: dp
+   USE orbital_pointers,                ONLY: init_orbital_pointers,&
+                                              nco,&
+                                              ncoset
+   USE particle_types,                  ONLY: particle_type
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              get_qs_kind_set,&
+                                              qs_kind_type
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE upf_projector_integrals,         ONLY: upf_projector_init,&
+                                              upf_projector_overlap,&
+                                              upf_projector_type
+   USE util,                            ONLY: locate,&
+                                              sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

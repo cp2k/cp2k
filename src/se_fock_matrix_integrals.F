@@ -17,16 +17,16 @@
 ! **************************************************************************************************
 MODULE se_fock_matrix_integrals
 
-   USE kinds, ONLY: dp
-   USE semi_empirical_int_arrays, ONLY: se_orbital_pointer
-   USE semi_empirical_integrals, ONLY: drotint, &
-                                       drotnuc, &
-                                       rotint, &
-                                       rotnuc
-   USE semi_empirical_store_int_types, ONLY: semi_empirical_si_type
-   USE semi_empirical_types, ONLY: se_int_control_type, &
-                                   se_taper_type, &
-                                   semi_empirical_type
+   USE kinds,                           ONLY: dp
+   USE semi_empirical_int_arrays,       ONLY: se_orbital_pointer
+   USE semi_empirical_integrals,        ONLY: drotint,&
+                                              drotnuc,&
+                                              rotint,&
+                                              rotnuc
+   USE semi_empirical_store_int_types,  ONLY: semi_empirical_si_type
+   USE semi_empirical_types,            ONLY: se_int_control_type,&
+                                              se_taper_type,&
+                                              semi_empirical_type
 #include "./base/base_uses.f90"
 
    #:include "ewalds_multipole_sr.fypp"

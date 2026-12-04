@@ -11,8 +11,8 @@
 !>   * 06.2017 created [Sergey Chulkov]
 ! **************************************************************************************************
 MODULE negf_integr_utils
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: pi
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: pi
 #include "./base/base_uses.f90"
 
    #:include 'negf_integr_utils.fypp'

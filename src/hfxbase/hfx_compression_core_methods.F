@@ -19,7 +19,7 @@
 ! **************************************************************************************************
 MODULE hfx_compression_core_methods
 
-   USE kinds, ONLY: int_8
+   USE kinds,                           ONLY: int_8
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

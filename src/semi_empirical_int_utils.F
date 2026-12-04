@@ -11,20 +11,20 @@
 ! **************************************************************************************************
 MODULE semi_empirical_int_utils
 
-   USE input_constants, ONLY: do_method_pchg, &
-                              do_se_IS_kdso_d
-   USE kinds, ONLY: dp
-   USE semi_empirical_int3_utils, ONLY: charg_int_3, &
-                                        dcharg_int_3, &
-                                        ijkl_low_3
-   USE semi_empirical_int_arrays, ONLY: &
-      CLMp, CLMxx, CLMxy, CLMyy, CLMz, CLMzp, CLMzz, clm_d, clm_sp, ijkl_ind, indexa, indexb, &
-      int2c_type
-   USE semi_empirical_types, ONLY: rotmat_type, &
-                                   se_int_control_type, &
-                                   se_int_screen_type, &
-                                   se_taper_type, &
-                                   semi_empirical_type
+   USE input_constants,                 ONLY: do_method_pchg,&
+                                              do_se_IS_kdso_d
+   USE kinds,                           ONLY: dp
+   USE semi_empirical_int3_utils,       ONLY: charg_int_3,&
+                                              dcharg_int_3,&
+                                              ijkl_low_3
+   USE semi_empirical_int_arrays,       ONLY: &
+        CLMp, CLMxx, CLMxy, CLMyy, CLMz, CLMzp, CLMzz, clm_d, clm_sp, ijkl_ind, indexa, indexb, &
+        int2c_type
+   USE semi_empirical_types,            ONLY: rotmat_type,&
+                                              se_int_control_type,&
+                                              se_int_screen_type,&
+                                              se_taper_type,&
+                                              semi_empirical_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

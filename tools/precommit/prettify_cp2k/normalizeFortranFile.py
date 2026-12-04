@@ -1374,10 +1374,18 @@ def resetModuleN(moduleName, lines):
 
 
 def rewriteFortranFile(
-    inFile, outFile, indent, decl_linelength, decl_offset, orig_filename=None
+    inFile,
+    outFile,
+    indent,
+    decl_linelength,
+    decl_offset,
+    orig_filename=None,
+    use_statements_only=False,
 ):
     """rewrites the use statements and declarations of inFile to outFile.
-    It sorts them and removes the repetitions."""
+    It sorts them and removes the repetitions.
+    If use_statements_only (files with fypp code), only the use statements are
+    sorted and aligned, without removing unused imports; the rest is not changed."""
     import os.path
 
     global INDENT_SIZE
@@ -1410,22 +1418,23 @@ def rewriteFortranFile(
     modulesDict = parseUse(inFile)
     routines = []
     coreLines.append(modulesDict["postLine"])
-    routine = parseRoutine(inFile, logger)
-    coreLines.extend(routine["preRoutine"])
-
-    if m:
-        resetModuleN(m.group("moduleName"), routine["preRoutine"])
-
-    routines.append(routine)
-
-    while routine["kind"]:
+    if not use_statements_only:
         routine = parseRoutine(inFile, logger)
+        coreLines.extend(routine["preRoutine"])
+
+        if m:
+            resetModuleN(m.group("moduleName"), routine["preRoutine"])
+
         routines.append(routine)
 
-    for routine in routines:
-        cleanDeclarations(routine, logger)  # in-place modification of 'routine'
-        coreLines.extend(routine["declarations"])
-        coreLines.extend(routine["strippedCore"])
+        while routine["kind"]:
+            routine = parseRoutine(inFile, logger)
+            routines.append(routine)
+
+        for routine in routines:
+            cleanDeclarations(routine, logger)  # in-place modification of 'routine'
+            coreLines.extend(routine["declarations"])
+            coreLines.extend(routine["strippedCore"])
 
     rest = "".join(coreLines)
     nonStPrep = 0
@@ -1433,6 +1442,8 @@ def rewriteFortranFile(
     for line in modulesDict["origLines"]:
         if re.search("^#", line) and not COMMON_USES_RE.match(line):
             logger.debug("noMatch " + repr(line) + "\n")  # what does it mean?
+            nonStPrep = 1
+        if re.search(r"[#$@]\{", line):
             nonStPrep = 1
 
     if nonStPrep:
@@ -1455,7 +1466,8 @@ def rewriteFortranFile(
                 )
                 raise
 
-        cleanUse(modulesDict, rest, implicitUses, logger)
+        if not use_statements_only:
+            cleanUse(modulesDict, rest, implicitUses, logger)
         normalizeModules(modulesDict["modules"])
         outFile.writelines(modulesDict["preComments"])
         writeUses(modulesDict["modules"], outFile)
@@ -1465,5 +1477,7 @@ def rewriteFortranFile(
 
     outFile.write(modulesDict["postLine"])
 
+    if use_statements_only:
+        outFile.write(inFile.read())
     for routine in routines:
         writeRoutine(routine, outFile)

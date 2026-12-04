@@ -8,13 +8,13 @@
 #:include '../common/cp_linked_list.fypp'
 
 MODULE cp_linked_list_pw
-   USE cp_array_utils, ONLY: cp_1d_c_cp_type, &
-                             cp_1d_r_cp_type, &
-                             cp_3d_c_cp_type, &
-                             cp_3d_r_cp_type
-   USE kinds, ONLY: dp
-   USE realspace_grid_types, ONLY: realspace_grid_p_type, &
-                                   realspace_grid_type
+   USE cp_array_utils,                  ONLY: cp_1d_c_cp_type,&
+                                              cp_1d_r_cp_type,&
+                                              cp_3d_c_cp_type,&
+                                              cp_3d_r_cp_type
+   USE kinds,                           ONLY: dp
+   USE realspace_grid_types,            ONLY: realspace_grid_p_type,&
+                                              realspace_grid_type
 #include "../base/base_uses.f90"
 
    #:mute

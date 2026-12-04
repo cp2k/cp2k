@@ -12,26 +12,26 @@
 !> \author Manuel Guidon
 ! **************************************************************************************************
 MODULE hfx_load_balance_methods
-   USE cell_types, ONLY: cell_type
-   USE cp_files, ONLY: close_file, &
-                       open_file
-   USE hfx_pair_list_methods, ONLY: build_atomic_pair_list, &
-                                    build_pair_list
-   USE hfx_types, ONLY: &
-      hfx_basis_type, hfx_block_range_type, hfx_distribution, hfx_load_balance_type, hfx_p_kind, &
-      hfx_screen_coeff_type, hfx_set_distr_energy, hfx_set_distr_forces, hfx_type, &
-      pair_list_type, pair_set_list_type
-   USE input_constants, ONLY: hfx_do_eval_energy, &
-                              hfx_do_eval_forces
-   USE kinds, ONLY: dp, &
-                    int_8
-   USE message_passing, ONLY: mp_para_env_type, &
-                              mp_request_type, &
-                              mp_waitall
-   USE parallel_rng_types, ONLY: UNIFORM, &
-                                 rng_stream_type
-   USE particle_types, ONLY: particle_type
-   USE util, ONLY: sort
+   USE cell_types,                      ONLY: cell_type
+   USE cp_files,                        ONLY: close_file,&
+                                              open_file
+   USE hfx_pair_list_methods,           ONLY: build_atomic_pair_list,&
+                                              build_pair_list
+   USE hfx_types,                       ONLY: &
+        hfx_basis_type, hfx_block_range_type, hfx_distribution, hfx_load_balance_type, hfx_p_kind, &
+        hfx_screen_coeff_type, hfx_set_distr_energy, hfx_set_distr_forces, hfx_type, &
+        pair_list_type, pair_set_list_type
+   USE input_constants,                 ONLY: hfx_do_eval_energy,&
+                                              hfx_do_eval_forces
+   USE kinds,                           ONLY: dp,&
+                                              int_8
+   USE message_passing,                 ONLY: mp_para_env_type,&
+                                              mp_request_type,&
+                                              mp_waitall
+   USE parallel_rng_types,              ONLY: UNIFORM,&
+                                              rng_stream_type
+   USE particle_types,                  ONLY: particle_type
+   USE util,                            ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

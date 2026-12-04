@@ -12,63 +12,63 @@
 !> \author Manuel Guidon
 ! **************************************************************************************************
 MODULE hfx_derivatives
-   USE admm_types, ONLY: admm_type
-   USE atomic_kind_types, ONLY: atomic_kind_type, &
-                                get_atomic_kind_set
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_dbcsr_api, ONLY: dbcsr_get_matrix_type, &
-                           dbcsr_p_type, &
-                           dbcsr_type_antisymmetric
-   USE cp_files, ONLY: close_file, &
-                       open_file
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_type
-   USE cp_output_handling, ONLY: cp_p_file, &
-                                 cp_print_key_finished_output, &
-                                 cp_print_key_should_output, &
-                                 cp_print_key_unit_nr
-   USE four_center_integral_methods, ONLY: forces4
-   USE hfx_communication, ONLY: get_full_density
-   USE hfx_compression_methods, ONLY: hfx_add_mult_cache_elements, &
-                                      hfx_add_single_cache_element, &
-                                      hfx_decompress_first_cache, &
-                                      hfx_flush_last_cache, &
-                                      hfx_get_mult_cache_elements, &
-                                      hfx_get_single_cache_element, &
-                                      hfx_reset_cache_and_container
-   USE hfx_load_balance_methods, ONLY: collect_load_balance_info, &
-                                       hfx_load_balance, &
-                                       hfx_update_load_balance
-   USE hfx_pair_list_methods, ONLY: build_atomic_pair_list, &
-                                    build_pair_list
-   USE hfx_screening_methods, ONLY: update_pmax_mat
-   USE hfx_types, ONLY: &
-      alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
-      hfx_cell_type, hfx_container_type, hfx_distribution, hfx_general_type, hfx_init_container, &
-      hfx_load_balance_type, hfx_memory_type, hfx_p_kind, hfx_pgf_list, hfx_potential_type, &
-      hfx_screen_coeff_type, hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, &
-      pair_list_type, pair_set_list_type
-   USE input_constants, ONLY: do_potential_mix_cl_trunc, &
-                              do_potential_truncated, &
-                              hfx_do_eval_forces
-   USE input_section_types, ONLY: section_vals_type
-   USE kinds, ONLY: dp, &
-                    int_8
-   USE machine, ONLY: m_walltime
-   USE mathconstants, ONLY: fac
-   USE message_passing, ONLY: mp_para_env_type
-   USE orbital_pointers, ONLY: nco, &
-                               ncoset, &
-                               nso
-   USE particle_types, ONLY: particle_type
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_force_types, ONLY: qs_force_type
-   USE r12_fundamentals, ONLY: r12_fundamentals_init
-   USE util, ONLY: sort
-   USE virial_types, ONLY: virial_type
+   USE admm_types,                      ONLY: admm_type
+   USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind_set
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_get_matrix_type,&
+                                              dbcsr_p_type,&
+                                              dbcsr_type_antisymmetric
+   USE cp_files,                        ONLY: close_file,&
+                                              open_file
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_finished_output,&
+                                              cp_print_key_should_output,&
+                                              cp_print_key_unit_nr
+   USE four_center_integral_methods,    ONLY: forces4
+   USE hfx_communication,               ONLY: get_full_density
+   USE hfx_compression_methods,         ONLY: hfx_add_mult_cache_elements,&
+                                              hfx_add_single_cache_element,&
+                                              hfx_decompress_first_cache,&
+                                              hfx_flush_last_cache,&
+                                              hfx_get_mult_cache_elements,&
+                                              hfx_get_single_cache_element,&
+                                              hfx_reset_cache_and_container
+   USE hfx_load_balance_methods,        ONLY: collect_load_balance_info,&
+                                              hfx_load_balance,&
+                                              hfx_update_load_balance
+   USE hfx_pair_list_methods,           ONLY: build_atomic_pair_list,&
+                                              build_pair_list
+   USE hfx_screening_methods,           ONLY: update_pmax_mat
+   USE hfx_types,                       ONLY: &
+        alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
+        hfx_cell_type, hfx_container_type, hfx_distribution, hfx_general_type, hfx_init_container, &
+        hfx_load_balance_type, hfx_memory_type, hfx_p_kind, hfx_pgf_list, hfx_potential_type, &
+        hfx_screen_coeff_type, hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, &
+        pair_list_type, pair_set_list_type
+   USE input_constants,                 ONLY: do_potential_mix_cl_trunc,&
+                                              do_potential_truncated,&
+                                              hfx_do_eval_forces
+   USE input_section_types,             ONLY: section_vals_type
+   USE kinds,                           ONLY: dp,&
+                                              int_8
+   USE machine,                         ONLY: m_walltime
+   USE mathconstants,                   ONLY: fac
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE orbital_pointers,                ONLY: nco,&
+                                              ncoset,&
+                                              nso
+   USE particle_types,                  ONLY: particle_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_force_types,                  ONLY: qs_force_type
+   USE r12_fundamentals,                ONLY: r12_fundamentals_init
+   USE util,                            ONLY: sort
+   USE virial_types,                    ONLY: virial_type
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
 

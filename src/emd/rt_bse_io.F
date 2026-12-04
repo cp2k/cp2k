@@ -11,59 +11,59 @@
 ! **************************************************************************************************
 
 MODULE rt_bse_io
-   USE cp_cfm_types, ONLY: cp_cfm_to_fm, &
-                           cp_cfm_type, &
-                           cp_fm_to_cfm
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_files, ONLY: close_file, &
-                       file_exists, &
-                       open_file
-   USE cp_fm_basic_linalg, ONLY: cp_fm_trace
-   USE cp_fm_types, ONLY: cp_fm_read_unformatted, &
-                          cp_fm_type, &
-                          cp_fm_write_formatted, &
-                          cp_fm_write_unformatted
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_type, &
-                              cp_to_string
-   USE cp_output_handling, ONLY: cp_p_file, &
-                                 cp_print_key_finished_output, &
-                                 cp_print_key_generate_filename, &
-                                 cp_print_key_should_output, &
-                                 cp_print_key_unit_nr, &
-                                 cp_printkey_is_on, &
-                                 low_print_level, &
-                                 medium_print_level
-   USE force_env_types, ONLY: force_env_type
-   USE input_constants, ONLY: do_bch, &
-                              do_exact, &
-                              evGW0, &
-                              restart_guess, &
-                              rtp_bse_ham_gw, &
-                              rtp_bse_ham_ks, &
-                              rtp_bse_screening_alpha, &
-                              use_rt_restart
-   USE input_section_types, ONLY: section_vals_get_subs_vals, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE kinds, ONLY: default_path_length, &
-                    dp, &
-                    int_8
-   USE machine, ONLY: m_mov, &
-                      m_unlink, &
-                      m_walltime
-   USE physcon, ONLY: evolt, &
-                      femtoseconds
-   USE qs_environment_types, ONLY: get_qs_env
-   USE rt_bse_types, ONLY: multiply_cfm_fm, &
-                           multiply_fm_cfm, &
-                           reference_eigenvalues, &
-                           rtbse_env_type, &
-                           rtbse_restart_marker_type
-   USE rt_propagation_output, ONLY: print_moments, &
-                                    print_rt_file, &
-                                    rt_file_comp_real
-   USE scf_control_types, ONLY: scf_control_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_to_fm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_files,                        ONLY: close_file,&
+                                              file_exists,&
+                                              open_file
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_trace
+   USE cp_fm_types,                     ONLY: cp_fm_read_unformatted,&
+                                              cp_fm_type,&
+                                              cp_fm_write_formatted,&
+                                              cp_fm_write_unformatted
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type,&
+                                              cp_to_string
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_finished_output,&
+                                              cp_print_key_generate_filename,&
+                                              cp_print_key_should_output,&
+                                              cp_print_key_unit_nr,&
+                                              cp_printkey_is_on,&
+                                              low_print_level,&
+                                              medium_print_level
+   USE force_env_types,                 ONLY: force_env_type
+   USE input_constants,                 ONLY: do_bch,&
+                                              do_exact,&
+                                              evGW0,&
+                                              restart_guess,&
+                                              rtp_bse_ham_gw,&
+                                              rtp_bse_ham_ks,&
+                                              rtp_bse_screening_alpha,&
+                                              use_rt_restart
+   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE kinds,                           ONLY: default_path_length,&
+                                              dp,&
+                                              int_8
+   USE machine,                         ONLY: m_mov,&
+                                              m_unlink,&
+                                              m_walltime
+   USE physcon,                         ONLY: evolt,&
+                                              femtoseconds
+   USE qs_environment_types,            ONLY: get_qs_env
+   USE rt_bse_types,                    ONLY: multiply_cfm_fm,&
+                                              multiply_fm_cfm,&
+                                              reference_eigenvalues,&
+                                              rtbse_env_type,&
+                                              rtbse_restart_marker_type
+   USE rt_propagation_output,           ONLY: print_moments,&
+                                              print_rt_file,&
+                                              rt_file_comp_real
+   USE scf_control_types,               ONLY: scf_control_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

@@ -12,81 +12,81 @@
 ! **************************************************************************************************
 
 MODULE rt_bse
-   USE bibliography, ONLY: Marek2025, &
-                           cite_reference
-   USE cp_cfm_basic_linalg, ONLY: cp_cfm_column_scale, &
-                                  cp_cfm_norm, &
-                                  cp_cfm_scale, &
-                                  cp_cfm_scale_and_add, &
-                                  cp_cfm_trace, &
-                                  cp_cfm_transpose
-   USE cp_cfm_diag, ONLY: cp_cfm_geeig
-   USE cp_cfm_types, ONLY: cp_cfm_create, &
-                           cp_cfm_get_info, &
-                           cp_cfm_release, &
-                           cp_cfm_to_cfm, &
-                           cp_cfm_to_fm, &
-                           cp_cfm_type, &
-                           cp_fm_to_cfm
-   USE cp_dbcsr_api, ONLY: &
-      dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_get_block_p, dbcsr_get_info, &
-      dbcsr_get_num_blocks, dbcsr_iterator_next_block, dbcsr_iterator_start, &
-      dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_release, &
-      dbcsr_reserve_blocks, dbcsr_set, dbcsr_type
-   USE cp_dbcsr_operations, ONLY: copy_dbcsr_to_fm, &
-                                  copy_fm_to_dbcsr, &
-                                  cp_dbcsr_sm_fm_multiply
-   USE cp_fm_basic_linalg, ONLY: cp_fm_column_scale, &
-                                 cp_fm_invert, &
-                                 cp_fm_scale, &
-                                 cp_fm_scale_and_add, &
-                                 cp_fm_transpose
-   USE cp_fm_types, ONLY: cp_fm_create, &
-                          cp_fm_release, &
-                          cp_fm_set_all, &
-                          cp_fm_to_fm, &
-                          cp_fm_type
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_type
-   USE cp_output_handling, ONLY: cp_add_iter_level, &
-                                 cp_iterate, &
-                                 cp_rm_iter_level
-   USE dbt_api, ONLY: dbt_clear, &
-                      dbt_contract, &
-                      dbt_copy_matrix_to_tensor, &
-                      dbt_copy_tensor_to_matrix, &
-                      dbt_type
-   USE efield_utils, ONLY: make_field
-   USE force_env_methods, ONLY: force_env_calc_energy_force
-   USE force_env_types, ONLY: force_env_type
-   USE input_constants, ONLY: do_bch, &
-                              do_exact, &
-                              rtp_bse_ham_gw, &
-                              use_mom_ref_zero, &
-                              use_rt_restart
-   USE integral_library_types, ONLY: coulomb_operator_type
-   USE kinds, ONLY: dp
-   USE message_passing, ONLY: mp_para_env_type
-   USE moments_utils, ONLY: get_reference_point
-   USE parallel_gemm_api, ONLY: parallel_gemm
-   USE post_scf_bandstructure_types, ONLY: post_scf_bandstructure_type
-   USE qs_environment_types, ONLY: get_qs_env
-   USE qs_moments, ONLY: build_local_moment_matrix
-   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type, &
-                                     release_neighbor_list_sets
-   USE qs_tensors, ONLY: build_2c_integrals, &
-                         build_2c_neighbor_lists
-   USE rt_bse_io, ONLY: &
-      output_field, output_moments, output_mos_contravariant, output_restart, print_etrs_info, &
-      print_etrs_info_header, print_rtbse_header_info, print_timestep_info, read_field, &
-      read_restart
-   USE rt_bse_ri_rs, ONLY: compute_sigma_ri_rs_complex
-   USE rt_bse_types, ONLY: create_rtbse_env, &
-                           multiply_fm_cfm, &
-                           release_rtbse_env, &
-                           rtbse_env_type
-   USE rt_propagation_output, ONLY: print_ft
-   USE rt_propagation_utils, ONLY: read_moments
+   USE bibliography,                    ONLY: Marek2025,&
+                                              cite_reference
+   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_column_scale,&
+                                              cp_cfm_norm,&
+                                              cp_cfm_scale,&
+                                              cp_cfm_scale_and_add,&
+                                              cp_cfm_trace,&
+                                              cp_cfm_transpose
+   USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_get_info,&
+                                              cp_cfm_release,&
+                                              cp_cfm_to_cfm,&
+                                              cp_cfm_to_fm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_get_block_p, dbcsr_get_info, &
+        dbcsr_get_num_blocks, dbcsr_iterator_next_block, dbcsr_iterator_start, &
+        dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_release, &
+        dbcsr_reserve_blocks, dbcsr_set, dbcsr_type
+   USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
+                                              copy_fm_to_dbcsr,&
+                                              cp_dbcsr_sm_fm_multiply
+   USE cp_fm_basic_linalg,              ONLY: cp_fm_column_scale,&
+                                              cp_fm_invert,&
+                                              cp_fm_scale,&
+                                              cp_fm_scale_and_add,&
+                                              cp_fm_transpose
+   USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_release,&
+                                              cp_fm_set_all,&
+                                              cp_fm_to_fm,&
+                                              cp_fm_type
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: cp_add_iter_level,&
+                                              cp_iterate,&
+                                              cp_rm_iter_level
+   USE dbt_api,                         ONLY: dbt_clear,&
+                                              dbt_contract,&
+                                              dbt_copy_matrix_to_tensor,&
+                                              dbt_copy_tensor_to_matrix,&
+                                              dbt_type
+   USE efield_utils,                    ONLY: make_field
+   USE force_env_methods,               ONLY: force_env_calc_energy_force
+   USE force_env_types,                 ONLY: force_env_type
+   USE input_constants,                 ONLY: do_bch,&
+                                              do_exact,&
+                                              rtp_bse_ham_gw,&
+                                              use_mom_ref_zero,&
+                                              use_rt_restart
+   USE integral_library_types,          ONLY: coulomb_operator_type
+   USE kinds,                           ONLY: dp
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE moments_utils,                   ONLY: get_reference_point
+   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
+   USE qs_environment_types,            ONLY: get_qs_env
+   USE qs_moments,                      ONLY: build_local_moment_matrix
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type,&
+                                              release_neighbor_list_sets
+   USE qs_tensors,                      ONLY: build_2c_integrals,&
+                                              build_2c_neighbor_lists
+   USE rt_bse_io,                       ONLY: &
+        output_field, output_moments, output_mos_contravariant, output_restart, print_etrs_info, &
+        print_etrs_info_header, print_rtbse_header_info, print_timestep_info, read_field, &
+        read_restart
+   USE rt_bse_ri_rs,                    ONLY: compute_sigma_ri_rs_complex
+   USE rt_bse_types,                    ONLY: create_rtbse_env,&
+                                              multiply_fm_cfm,&
+                                              release_rtbse_env,&
+                                              rtbse_env_type
+   USE rt_propagation_output,           ONLY: print_ft
+   USE rt_propagation_utils,            ONLY: read_moments
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

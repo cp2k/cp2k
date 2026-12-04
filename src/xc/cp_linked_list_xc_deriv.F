@@ -8,8 +8,8 @@
 #:include '../common/cp_linked_list.fypp'
 
 MODULE cp_linked_list_xc_deriv
-   USE xc_derivative_types, ONLY: xc_derivative_p_type, &
-                                  xc_derivative_type
+   USE xc_derivative_types,             ONLY: xc_derivative_p_type,&
+                                              xc_derivative_type
 #include "../base/base_uses.f90"
 
    #:mute

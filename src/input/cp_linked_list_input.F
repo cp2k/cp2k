@@ -8,10 +8,10 @@
 #:include '../common/cp_linked_list.fypp'
 
 MODULE cp_linked_list_input
-   USE input_val_types, ONLY: val_p_type, &
-                              val_type
-   USE kinds, ONLY: default_string_length, &
-                    dp
+   USE input_val_types,                 ONLY: val_p_type,&
+                                              val_type
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp
 #include "../base/base_uses.f90"
 
    #:mute

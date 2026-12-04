@@ -11,11 +11,11 @@
 !>        Electronic-coordinate derivatives have the opposite sign.
 ! **************************************************************************************************
 MODULE ai_cartesian_operators
-   USE kinds, ONLY: dp
-   USE mathlib, ONLY: binomial_gen
-   USE orbital_pointers, ONLY: coset, &
-                               indco, &
-                               ncoset
+   USE kinds,                           ONLY: dp
+   USE mathlib,                         ONLY: binomial_gen
+   USE orbital_pointers,                ONLY: coset,&
+                                              indco,&
+                                              ncoset
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

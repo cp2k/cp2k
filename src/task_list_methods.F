@@ -12,63 +12,63 @@
 !> \author Joost VandeVondele
 ! **************************************************************************************************
 MODULE task_list_methods
-   USE ao_util, ONLY: exp_radius_very_extended
-   USE basis_set_types, ONLY: get_gto_basis_set, &
-                              gto_basis_set_p_type, &
-                              gto_basis_set_type
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_dbcsr_api, ONLY: dbcsr_convert_sizes_to_offsets, &
-                           dbcsr_finalize, &
-                           dbcsr_get_block_p, &
-                           dbcsr_get_info, &
-                           dbcsr_p_type, &
-                           dbcsr_put_block, &
-                           dbcsr_type, &
-                           dbcsr_work_create
-   USE cp_log_handling, ONLY: cp_logger_get_default_unit_nr
-   USE cube_utils, ONLY: compute_cube_center, &
-                         cube_info_type, &
-                         return_cube, &
-                         return_cube_nonortho
-   USE gaussian_gridlevels, ONLY: gaussian_gridlevel, &
-                                  gridlevel_info_type
-   USE grid_api, ONLY: grid_create_basis_set, &
-                       grid_create_task_list
-   USE kinds, ONLY: default_string_length, &
-                    dp, &
-                    int_8
-   USE kpoint_types, ONLY: get_kpoint_info, &
-                           kpoint_type
-   USE memory_utilities, ONLY: reallocate
-   USE message_passing, ONLY: mp_comm_type
-   USE offload_api, ONLY: offload_buffer_type, &
-                          offload_create_buffer
-   USE particle_methods, ONLY: get_particle_set
-   USE particle_types, ONLY: particle_type
-   USE pw_env_types, ONLY: pw_env_get, &
-                           pw_env_type
-   USE qs_kind_types, ONLY: get_qs_kind, &
-                            qs_kind_type
-   USE qs_ks_types, ONLY: get_ks_env, &
-                          qs_ks_env_type
-   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
-   USE realspace_grid_types, ONLY: realspace_grid_desc_p_type, &
-                                   realspace_grid_desc_type, &
-                                   realspace_grid_type, &
-                                   rs_grid_create, &
-                                   rs_grid_locate_rank, &
-                                   rs_grid_release, &
-                                   rs_grid_reorder_ranks
-   USE task_list_types, ONLY: atom_pair_type, &
-                              deserialize_task, &
-                              reallocate_tasks, &
-                              serialize_task, &
-                              task_list_type, &
-                              task_size_in_int8, &
-                              task_type
-   USE util, ONLY: sort
+   USE ao_util,                         ONLY: exp_radius_very_extended
+   USE basis_set_types,                 ONLY: get_gto_basis_set,&
+                                              gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_convert_sizes_to_offsets,&
+                                              dbcsr_finalize,&
+                                              dbcsr_get_block_p,&
+                                              dbcsr_get_info,&
+                                              dbcsr_p_type,&
+                                              dbcsr_put_block,&
+                                              dbcsr_type,&
+                                              dbcsr_work_create
+   USE cp_log_handling,                 ONLY: cp_logger_get_default_unit_nr
+   USE cube_utils,                      ONLY: compute_cube_center,&
+                                              cube_info_type,&
+                                              return_cube,&
+                                              return_cube_nonortho
+   USE gaussian_gridlevels,             ONLY: gaussian_gridlevel,&
+                                              gridlevel_info_type
+   USE grid_api,                        ONLY: grid_create_basis_set,&
+                                              grid_create_task_list
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              int_8
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_type
+   USE memory_utilities,                ONLY: reallocate
+   USE message_passing,                 ONLY: mp_comm_type
+   USE offload_api,                     ONLY: offload_buffer_type,&
+                                              offload_create_buffer
+   USE particle_methods,                ONLY: get_particle_set
+   USE particle_types,                  ONLY: particle_type
+   USE pw_env_types,                    ONLY: pw_env_get,&
+                                              pw_env_type
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              qs_kind_type
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
+   USE realspace_grid_types,            ONLY: realspace_grid_desc_p_type,&
+                                              realspace_grid_desc_type,&
+                                              realspace_grid_type,&
+                                              rs_grid_create,&
+                                              rs_grid_locate_rank,&
+                                              rs_grid_release,&
+                                              rs_grid_reorder_ranks
+   USE task_list_types,                 ONLY: atom_pair_type,&
+                                              deserialize_task,&
+                                              reallocate_tasks,&
+                                              serialize_task,&
+                                              task_list_type,&
+                                              task_size_in_int8,&
+                                              task_type
+   USE util,                            ONLY: sort
 
 !$ USE OMP_LIB, ONLY: omp_destroy_lock, omp_get_num_threads, omp_init_lock, &
 !$                    omp_lock_kind, omp_set_lock, omp_unset_lock

@@ -29,17 +29,17 @@ MODULE ai_moments
 ! zet{a,b}  : Exponents of the Gaussian-type functions a or b.
 ! zetp      : Reciprocal of the sum of the exponents of orbital a and b.
 
-   USE ai_cartesian_operators, ONLY: apply_cartesian_1d, &
-                                     apply_cartesian_operator, &
-                                     apply_cartesian_operator_pair, &
-                                     cartesian_ladder_map, &
-                                     cartesian_polynomial_1d
-   USE ai_os_rr, ONLY: os_rr_ovlp
-   USE ai_overlap, ONLY: overlap_ab
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: pi
-   USE orbital_pointers, ONLY: indco, &
-                               ncoset
+   USE ai_cartesian_operators,          ONLY: apply_cartesian_1d,&
+                                              apply_cartesian_operator,&
+                                              apply_cartesian_operator_pair,&
+                                              cartesian_ladder_map,&
+                                              cartesian_polynomial_1d
+   USE ai_os_rr,                        ONLY: os_rr_ovlp
+   USE ai_overlap,                      ONLY: overlap_ab
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: pi
+   USE orbital_pointers,                ONLY: indco,&
+                                              ncoset
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

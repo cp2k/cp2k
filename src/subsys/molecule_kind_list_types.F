@@ -13,8 +13,8 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE molecule_kind_list_types
-   USE molecule_kind_types, ONLY: deallocate_molecule_kind_set, &
-                                  molecule_kind_type
+   USE molecule_kind_types,             ONLY: deallocate_molecule_kind_set,&
+                                              molecule_kind_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

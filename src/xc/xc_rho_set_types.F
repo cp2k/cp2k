@@ -12,33 +12,33 @@
 !> \author fawzi
 ! **************************************************************************************************
 MODULE xc_rho_set_types
-   USE cp_array_utils, ONLY: cp_3d_r_cp_type
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_get_default_io_unit, &
-                              cp_logger_type
-   USE cp_output_handling, ONLY: high_print_level
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: twopi
-   USE pw_grid_types, ONLY: pw_grid_type
-   USE pw_methods, ONLY: pw_axpy, &
-                         pw_copy, &
-                         pw_transfer, &
-                         pw_zero
-   USE pw_pool_types, ONLY: pw_pool_type
-   USE pw_spline_utils, ONLY: pw_nn_smear_r, &
-                              pw_spline_scale_deriv
-   USE pw_types, ONLY: pw_c1d_gs_type, &
-                       pw_r3d_rs_type
-   USE xc_input_constants, ONLY: xc_deriv_pw, &
-                                 xc_deriv_spline2, &
-                                 xc_deriv_spline3, &
-                                 xc_rho_no_smooth
-   USE xc_rho_cflags_types, ONLY: xc_rho_cflags_equal, &
-                                  xc_rho_cflags_setall, &
-                                  xc_rho_cflags_type
-   USE xc_util, ONLY: xc_pw_gradient, &
-                      xc_pw_laplace, &
-                      xc_pw_smooth
+   USE cp_array_utils,                  ONLY: cp_3d_r_cp_type
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_get_default_io_unit,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: high_print_level
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: twopi
+   USE pw_grid_types,                   ONLY: pw_grid_type
+   USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
+                                              pw_transfer,&
+                                              pw_zero
+   USE pw_pool_types,                   ONLY: pw_pool_type
+   USE pw_spline_utils,                 ONLY: pw_nn_smear_r,&
+                                              pw_spline_scale_deriv
+   USE pw_types,                        ONLY: pw_c1d_gs_type,&
+                                              pw_r3d_rs_type
+   USE xc_input_constants,              ONLY: xc_deriv_pw,&
+                                              xc_deriv_spline2,&
+                                              xc_deriv_spline3,&
+                                              xc_rho_no_smooth
+   USE xc_rho_cflags_types,             ONLY: xc_rho_cflags_equal,&
+                                              xc_rho_cflags_setall,&
+                                              xc_rho_cflags_type
+   USE xc_util,                         ONLY: xc_pw_gradient,&
+                                              xc_pw_laplace,&
+                                              xc_pw_smooth
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

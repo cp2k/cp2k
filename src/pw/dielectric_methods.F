@@ -13,31 +13,31 @@
 ! **************************************************************************************************
 MODULE dielectric_methods
 
-   USE dct, ONLY: pw_expand
-   USE dielectric_types, ONLY: &
-      derivative_cd3, derivative_cd5, derivative_cd7, derivative_fft, derivative_fft_use_deps, &
-      derivative_fft_use_drho, dielectric_parameters, dielectric_type, rho_dependent, &
-      spatially_dependent, spatially_rho_dependent
-   USE kinds, ONLY: dp
-   USE mathconstants, ONLY: twopi
-   USE pw_grid_types, ONLY: pw_grid_type
-   USE pw_methods, ONLY: pw_axpy, &
-                         pw_copy, &
-                         pw_derive, &
-                         pw_set, &
-                         pw_transfer, &
-                         pw_zero
-   USE pw_pool_types, ONLY: pw_pool_create, &
-                            pw_pool_release, &
-                            pw_pool_type
-   USE pw_types, ONLY: pw_c1d_gs_type, &
-                       pw_r3d_rs_type
-   USE realspace_grid_types, ONLY: realspace_grid_type
-   USE rs_methods, ONLY: derive_fdm_cd3, &
-                         derive_fdm_cd5, &
-                         derive_fdm_cd7, &
-                         pw_mollifier, &
-                         setup_grid_axes
+   USE dct,                             ONLY: pw_expand
+   USE dielectric_types,                ONLY: &
+        derivative_cd3, derivative_cd5, derivative_cd7, derivative_fft, derivative_fft_use_deps, &
+        derivative_fft_use_drho, dielectric_parameters, dielectric_type, rho_dependent, &
+        spatially_dependent, spatially_rho_dependent
+   USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: twopi
+   USE pw_grid_types,                   ONLY: pw_grid_type
+   USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
+                                              pw_derive,&
+                                              pw_set,&
+                                              pw_transfer,&
+                                              pw_zero
+   USE pw_pool_types,                   ONLY: pw_pool_create,&
+                                              pw_pool_release,&
+                                              pw_pool_type
+   USE pw_types,                        ONLY: pw_c1d_gs_type,&
+                                              pw_r3d_rs_type
+   USE realspace_grid_types,            ONLY: realspace_grid_type
+   USE rs_methods,                      ONLY: derive_fdm_cd3,&
+                                              derive_fdm_cd5,&
+                                              derive_fdm_cd7,&
+                                              pw_mollifier,&
+                                              setup_grid_axes
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

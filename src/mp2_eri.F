@@ -13,63 +13,63 @@
 #:enddef
 
 MODULE mp2_eri
-   USE ai_contraction_sphi, ONLY: ab_contract, &
-                                  abc_contract
-   USE atomic_kind_types, ONLY: atomic_kind_type, &
-                                get_atomic_kind_set
-   USE basis_set_types, ONLY: gto_basis_set_p_type, &
-                              gto_basis_set_type
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE coulomb_integral_interface, ONLY: compute_coulomb_2c, &
-                                         compute_coulomb_3c, &
-                                         coulomb_integral_cleanup, &
-                                         coulomb_integral_context_type, &
-                                         coulomb_integral_init
-   USE cp_dbcsr_api, ONLY: dbcsr_get_block_p, &
-                           dbcsr_p_type
-   USE cp_eri_mme_interface, ONLY: cp_eri_mme_finalize, &
-                                   cp_eri_mme_init_read_input, &
-                                   cp_eri_mme_param, &
-                                   cp_eri_mme_set_params, &
-                                   cp_eri_mme_update_local_counts
-   USE eri_mme_integrate, ONLY: eri_mme_2c_integrate, &
-                                eri_mme_3c_integrate
-   USE eri_mme_test, ONLY: eri_mme_2c_perf_acc_test, &
-                           eri_mme_3c_perf_acc_test
-   USE eri_mme_types, ONLY: eri_mme_coulomb, &
-                            eri_mme_longrange, &
-                            eri_mme_param, &
-                            eri_mme_set_potential
-   USE input_constants, ONLY: do_eri_gpw, &
-                              do_eri_mme, &
-                              do_eri_os, &
-                              do_potential_coulomb, &
-                              do_potential_long
-   USE input_section_types, ONLY: section_vals_get_subs_vals, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE integral_library_types, ONLY: coulomb_operator_type
-   USE kinds, ONLY: dp
-   USE message_passing, ONLY: mp_para_env_type
-   USE orbital_pointers, ONLY: coset, &
-                               init_orbital_pointers, &
-                               ncoset
-   USE particle_types, ONLY: particle_type
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_integral_utils, ONLY: basis_set_list_setup
-   USE qs_kind_types, ONLY: get_qs_kind, &
-                            get_qs_kind_set, &
-                            qs_kind_type
-   USE qs_neighbor_list_types, ONLY: get_iterator_info, &
-                                     get_neighbor_list_set_p, &
-                                     neighbor_list_iterate, &
-                                     neighbor_list_iterator_create, &
-                                     neighbor_list_iterator_p_type, &
-                                     neighbor_list_iterator_release, &
-                                     neighbor_list_set_p_type
-   USE util, ONLY: get_limit
+   USE ai_contraction_sphi,             ONLY: ab_contract,&
+                                              abc_contract
+   USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind_set
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
+                                              gto_basis_set_type
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE coulomb_integral_interface,      ONLY: compute_coulomb_2c,&
+                                              compute_coulomb_3c,&
+                                              coulomb_integral_cleanup,&
+                                              coulomb_integral_context_type,&
+                                              coulomb_integral_init
+   USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
+                                              dbcsr_p_type
+   USE cp_eri_mme_interface,            ONLY: cp_eri_mme_finalize,&
+                                              cp_eri_mme_init_read_input,&
+                                              cp_eri_mme_param,&
+                                              cp_eri_mme_set_params,&
+                                              cp_eri_mme_update_local_counts
+   USE eri_mme_integrate,               ONLY: eri_mme_2c_integrate,&
+                                              eri_mme_3c_integrate
+   USE eri_mme_test,                    ONLY: eri_mme_2c_perf_acc_test,&
+                                              eri_mme_3c_perf_acc_test
+   USE eri_mme_types,                   ONLY: eri_mme_coulomb,&
+                                              eri_mme_longrange,&
+                                              eri_mme_param,&
+                                              eri_mme_set_potential
+   USE input_constants,                 ONLY: do_eri_gpw,&
+                                              do_eri_mme,&
+                                              do_eri_os,&
+                                              do_potential_coulomb,&
+                                              do_potential_long
+   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE integral_library_types,          ONLY: coulomb_operator_type
+   USE kinds,                           ONLY: dp
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE orbital_pointers,                ONLY: coset,&
+                                              init_orbital_pointers,&
+                                              ncoset
+   USE particle_types,                  ONLY: particle_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_integral_utils,               ONLY: basis_set_list_setup
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              get_qs_kind_set,&
+                                              qs_kind_type
+   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
+                                              get_neighbor_list_set_p,&
+                                              neighbor_list_iterate,&
+                                              neighbor_list_iterator_create,&
+                                              neighbor_list_iterator_p_type,&
+                                              neighbor_list_iterator_release,&
+                                              neighbor_list_set_p_type
+   USE util,                            ONLY: get_limit
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

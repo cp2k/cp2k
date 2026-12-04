@@ -12,67 +12,67 @@
 !> \author MI
 ! **************************************************************************************************
 MODULE input_cp2k_properties_dft
-   USE bibliography, ONLY: &
-      Cerjan2023, Ditler2021, Ditler2022, Dixon2023, Doll2025, Fei2021, Futera2017, Graml2024, &
-      Hanasaki2025, Hartwigsen1998, Hedin1965, Hernandez2025, Hybertsen1986, Iannuzzi2005, &
-      Kondov2007, KuhneHeskeProdan2020, Loring2015, Luber2014, Putrino2000, Putrino2002, &
-      Sebastiani2001, Tyagi2024, Tyagi2026, VazdaCruz2021, Weber2009, Wilhelm2021, Wong2026
-   USE cp_output_handling, ONLY: add_last_numeric, &
-                                 cp_print_key_section_create, &
-                                 debug_print_level, &
-                                 high_print_level, &
-                                 low_print_level, &
-                                 medium_print_level, &
-                                 silent_print_level
-   USE cp_units, ONLY: cp_unit_to_cp2k
-   USE input_constants, ONLY: &
-      G0W0, cohsex_diagonal, cohsex_off, cohsex_qp_update, current_gauge_atom, current_gauge_r, &
-      current_gauge_r_and_step_func, current_orb_center_atom, current_orb_center_box, &
-      current_orb_center_common, current_orb_center_wannier, do_et_ddapc, do_full_density, &
-      do_no_et, do_spin_density, evGW0, gto_cartesian, gto_spherical, gw_ac_nevanlinna, &
-      gw_ac_pade, int_ldos_none, int_ldos_x, int_ldos_y, int_ldos_z, no_sf_tddfpt, oe_gllb, &
-      oe_lb, oe_none, oe_saop, oe_shift, ot_precond_full_all, ot_precond_full_kinetic, &
-      ot_precond_full_single, ot_precond_full_single_inverse, ot_precond_none, &
-      ot_precond_s_inverse, scan_x, scan_xy, scan_xyz, scan_xz, scan_y, scan_yz, scan_z, &
-      tddfpt_dipole_berry, tddfpt_dipole_length, tddfpt_dipole_scf_moment, &
-      tddfpt_dipole_velocity, tddfpt_dipole_velocity_old, tddfpt_kernel_full, &
-      tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol, use_mom_ref_coac, &
-      use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
-   USE input_cp2k_atprop, ONLY: create_atprop_section
-   USE input_cp2k_dft, ONLY: create_interp_section, &
-                             create_mgrid_section
-   USE input_cp2k_kpoints, ONLY: create_kpoint_set_section, &
-                                 use_k290_kpoint_backend, &
-                                 use_spglib_kpoint_backend
-   USE input_cp2k_loc, ONLY: create_localize_section
-   USE input_cp2k_mp2, ONLY: create_bse_section
-   USE input_cp2k_qs, ONLY: create_ddapc_restraint_section, &
-                            create_lrigpw_section
-   USE input_cp2k_resp, ONLY: create_resp_section
-   USE input_cp2k_ri_rs, ONLY: add_eps_filter_keyword, &
-                               add_minimax_keywords, &
-                               add_ri_keywords, &
-                               create_auto_ri_section, &
-                               create_ri_rs_section
-   USE input_cp2k_xas, ONLY: create_xas_tdp_section
-   USE input_cp2k_xc, ONLY: create_xc_section
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_add_subsection, &
-                                  section_create, &
-                                  section_release, &
-                                  section_type
-   USE input_val_types, ONLY: char_t, &
-                              enum_t, &
-                              integer_t, &
-                              lchar_t, &
-                              logical_t, &
-                              real_t
-   USE kinds, ONLY: dp
-   USE nlo, ONLY: create_nonlinear_optics_section
-   USE string_utilities, ONLY: s2a
+   USE bibliography,                    ONLY: &
+        Cerjan2023, Ditler2021, Ditler2022, Dixon2023, Doll2025, Fei2021, Futera2017, Graml2024, &
+        Hanasaki2025, Hartwigsen1998, Hedin1965, Hernandez2025, Hybertsen1986, Iannuzzi2005, &
+        Kondov2007, KuhneHeskeProdan2020, Loring2015, Luber2014, Putrino2000, Putrino2002, &
+        Sebastiani2001, Tyagi2024, Tyagi2026, VazdaCruz2021, Weber2009, Wilhelm2021, Wong2026
+   USE cp_output_handling,              ONLY: add_last_numeric,&
+                                              cp_print_key_section_create,&
+                                              debug_print_level,&
+                                              high_print_level,&
+                                              low_print_level,&
+                                              medium_print_level,&
+                                              silent_print_level
+   USE cp_units,                        ONLY: cp_unit_to_cp2k
+   USE input_constants,                 ONLY: &
+        G0W0, cohsex_diagonal, cohsex_off, cohsex_qp_update, current_gauge_atom, current_gauge_r, &
+        current_gauge_r_and_step_func, current_orb_center_atom, current_orb_center_box, &
+        current_orb_center_common, current_orb_center_wannier, do_et_ddapc, do_full_density, &
+        do_no_et, do_spin_density, evGW0, gto_cartesian, gto_spherical, gw_ac_nevanlinna, &
+        gw_ac_pade, int_ldos_none, int_ldos_x, int_ldos_y, int_ldos_z, no_sf_tddfpt, oe_gllb, &
+        oe_lb, oe_none, oe_saop, oe_shift, ot_precond_full_all, ot_precond_full_kinetic, &
+        ot_precond_full_single, ot_precond_full_single_inverse, ot_precond_none, &
+        ot_precond_s_inverse, scan_x, scan_xy, scan_xyz, scan_xz, scan_y, scan_yz, scan_z, &
+        tddfpt_dipole_berry, tddfpt_dipole_length, tddfpt_dipole_scf_moment, &
+        tddfpt_dipole_velocity, tddfpt_dipole_velocity_old, tddfpt_kernel_full, &
+        tddfpt_kernel_none, tddfpt_kernel_stda, tddfpt_sf_col, tddfpt_sf_noncol, use_mom_ref_coac, &
+        use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero
+   USE input_cp2k_atprop,               ONLY: create_atprop_section
+   USE input_cp2k_dft,                  ONLY: create_interp_section,&
+                                              create_mgrid_section
+   USE input_cp2k_kpoints,              ONLY: create_kpoint_set_section,&
+                                              use_k290_kpoint_backend,&
+                                              use_spglib_kpoint_backend
+   USE input_cp2k_loc,                  ONLY: create_localize_section
+   USE input_cp2k_mp2,                  ONLY: create_bse_section
+   USE input_cp2k_qs,                   ONLY: create_ddapc_restraint_section,&
+                                              create_lrigpw_section
+   USE input_cp2k_resp,                 ONLY: create_resp_section
+   USE input_cp2k_ri_rs,                ONLY: add_eps_filter_keyword,&
+                                              add_minimax_keywords,&
+                                              add_ri_keywords,&
+                                              create_auto_ri_section,&
+                                              create_ri_rs_section
+   USE input_cp2k_xas,                  ONLY: create_xas_tdp_section
+   USE input_cp2k_xc,                   ONLY: create_xc_section
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
+                                              section_type
+   USE input_val_types,                 ONLY: char_t,&
+                                              enum_t,&
+                                              integer_t,&
+                                              lchar_t,&
+                                              logical_t,&
+                                              real_t
+   USE kinds,                           ONLY: dp
+   USE nlo,                             ONLY: create_nonlinear_optics_section
+   USE string_utilities,                ONLY: s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

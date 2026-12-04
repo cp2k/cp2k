@@ -5,9 +5,9 @@
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
 MODULE callgraph
-   USE kinds, ONLY: int_4, &
-                    int_8
-   USE timings_base_type, ONLY: call_stat_type
+   USE kinds,                           ONLY: int_4,&
+                                              int_8
+   USE timings_base_type,               ONLY: call_stat_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

@@ -13,95 +13,95 @@
 !> \author Manuel Guidon
 ! **************************************************************************************************
 MODULE hfx_energy_potential
-   USE admm_types, ONLY: get_admm_env
-   USE atomic_kind_types, ONLY: atomic_kind_type, &
-                                get_atomic_kind_set
-   USE bibliography, ONLY: cite_reference, &
-                           guidon2008, &
-                           guidon2009
-   USE cell_types, ONLY: cell_type, &
-                         pbc
-   USE cp2k_info, ONLY: cp2k_flags
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_dbcsr_api, ONLY: dbcsr_copy, &
-                           dbcsr_dot_threadsafe, &
-                           dbcsr_get_matrix_type, &
-                           dbcsr_p_type, &
-                           dbcsr_type_antisymmetric
-   USE cp_files, ONLY: close_file, &
-                       open_file
-   USE cp_log_handling, ONLY: cp_get_default_logger, &
-                              cp_logger_type
-   USE cp_output_handling, ONLY: cp_p_file, &
-                                 cp_print_key_finished_output, &
-                                 cp_print_key_should_output, &
-                                 cp_print_key_unit_nr
-   USE four_center_integral_methods, ONLY: coulomb4
-   USE hfx_communication, ONLY: distribute_ks_matrix, &
-                                get_atomic_block_maps, &
-                                get_full_density
-   USE hfx_compression_methods, ONLY: hfx_add_mult_cache_elements, &
-                                      hfx_add_single_cache_element, &
-                                      hfx_decompress_first_cache, &
-                                      hfx_flush_last_cache, &
-                                      hfx_get_mult_cache_elements, &
-                                      hfx_get_single_cache_element, &
-                                      hfx_reset_cache_and_container
-   USE hfx_contract_block, ONLY: contract_block
-   USE hfx_load_balance_methods, ONLY: collect_load_balance_info, &
-                                       hfx_load_balance, &
-                                       hfx_update_load_balance
-   USE hfx_pair_list_methods, ONLY: build_atomic_pair_list, &
-                                    build_pair_list
-   USE hfx_screening_methods, ONLY: calc_pair_dist_radii, &
-                                    calc_screening_functions, &
-                                    update_pmax_mat
-   USE hfx_types, ONLY: &
-      alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
-      hfx_cell_type, hfx_container_type, hfx_create_neighbor_cells, hfx_distribution, &
-      hfx_general_type, hfx_init_container, hfx_load_balance_type, hfx_memory_type, hfx_p_kind, &
-      hfx_pgf_list, hfx_potential_type, hfx_reset_memory_usage_counter, hfx_screen_coeff_type, &
-      hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
-      pair_set_list_type
-   USE input_constants, ONLY: do_potential_coulomb, &
-                              do_potential_mix_cl_trunc, &
-                              do_potential_short, &
-                              do_potential_truncated, &
-                              hfx_do_eval_energy, &
-                              hfx_library_is_both, &
-                              hfx_library_is_libGint, &
-                              hfx_library_is_libint
-   USE input_section_types, ONLY: section_vals_type
-   USE, INTRINSIC :: iso_c_binding, ONLY: c_ptr
-   USE kinds, ONLY: default_string_length, &
-                    dp, &
-                    int_8
-   USE kpoint_types, ONLY: get_kpoint_info, &
-                           kpoint_type
-   USE libGint_wrapper, ONLY: cp_libGint_init, &
-                              libGint_coulomb4, &
-                              libGint_get_fock_matrix, &
-                              libGint_set_density, &
-                              libGint_update_env, &
-                              libGint_update_fock_matrix
-   USE machine, ONLY: m_flush, &
-                      m_memory, &
-                      m_walltime
-   USE mathconstants, ONLY: fac
-   USE message_passing, ONLY: mp_para_env_type
-   USE offload_api, ONLY: offload_activate_chosen_device, &
-                          offload_get_chosen_device, &
-                          offload_set_chosen_device
-   USE orbital_pointers, ONLY: nco, &
-                               ncoset, &
-                               nso
-   USE particle_types, ONLY: particle_type
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_ks_types, ONLY: get_ks_env, &
-                          qs_ks_env_type
-   USE r12_fundamentals, ONLY: r12_fundamentals_init
-   USE util, ONLY: sort
+   USE admm_types,                      ONLY: get_admm_env
+   USE atomic_kind_types,               ONLY: atomic_kind_type,&
+                                              get_atomic_kind_set
+   USE bibliography,                    ONLY: cite_reference,&
+                                              guidon2008,&
+                                              guidon2009
+   USE cell_types,                      ONLY: cell_type,&
+                                              pbc
+   USE cp2k_info,                       ONLY: cp2k_flags
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
+                                              dbcsr_dot_threadsafe,&
+                                              dbcsr_get_matrix_type,&
+                                              dbcsr_p_type,&
+                                              dbcsr_type_antisymmetric
+   USE cp_files,                        ONLY: close_file,&
+                                              open_file
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_type
+   USE cp_output_handling,              ONLY: cp_p_file,&
+                                              cp_print_key_finished_output,&
+                                              cp_print_key_should_output,&
+                                              cp_print_key_unit_nr
+   USE four_center_integral_methods,    ONLY: coulomb4
+   USE hfx_communication,               ONLY: distribute_ks_matrix,&
+                                              get_atomic_block_maps,&
+                                              get_full_density
+   USE hfx_compression_methods,         ONLY: hfx_add_mult_cache_elements,&
+                                              hfx_add_single_cache_element,&
+                                              hfx_decompress_first_cache,&
+                                              hfx_flush_last_cache,&
+                                              hfx_get_mult_cache_elements,&
+                                              hfx_get_single_cache_element,&
+                                              hfx_reset_cache_and_container
+   USE hfx_contract_block,              ONLY: contract_block
+   USE hfx_load_balance_methods,        ONLY: collect_load_balance_info,&
+                                              hfx_load_balance,&
+                                              hfx_update_load_balance
+   USE hfx_pair_list_methods,           ONLY: build_atomic_pair_list,&
+                                              build_pair_list
+   USE hfx_screening_methods,           ONLY: calc_pair_dist_radii,&
+                                              calc_screening_functions,&
+                                              update_pmax_mat
+   USE hfx_types,                       ONLY: &
+        alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
+        hfx_cell_type, hfx_container_type, hfx_create_neighbor_cells, hfx_distribution, &
+        hfx_general_type, hfx_init_container, hfx_load_balance_type, hfx_memory_type, hfx_p_kind, &
+        hfx_pgf_list, hfx_potential_type, hfx_reset_memory_usage_counter, hfx_screen_coeff_type, &
+        hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
+        pair_set_list_type
+   USE input_constants,                 ONLY: do_potential_coulomb,&
+                                              do_potential_mix_cl_trunc,&
+                                              do_potential_short,&
+                                              do_potential_truncated,&
+                                              hfx_do_eval_energy,&
+                                              hfx_library_is_both,&
+                                              hfx_library_is_libGint,&
+                                              hfx_library_is_libint
+   USE input_section_types,             ONLY: section_vals_type
+   USE, INTRINSIC :: iso_c_binding,     ONLY: c_ptr
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              int_8
+   USE kpoint_types,                    ONLY: get_kpoint_info,&
+                                              kpoint_type
+   USE libGint_wrapper,                 ONLY: cp_libGint_init,&
+                                              libGint_coulomb4,&
+                                              libGint_get_fock_matrix,&
+                                              libGint_set_density,&
+                                              libGint_update_env,&
+                                              libGint_update_fock_matrix
+   USE machine,                         ONLY: m_flush,&
+                                              m_memory,&
+                                              m_walltime
+   USE mathconstants,                   ONLY: fac
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE offload_api,                     ONLY: offload_activate_chosen_device,&
+                                              offload_get_chosen_device,&
+                                              offload_set_chosen_device
+   USE orbital_pointers,                ONLY: nco,&
+                                              ncoset,&
+                                              nso
+   USE particle_types,                  ONLY: particle_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_ks_types,                     ONLY: get_ks_env,&
+                                              qs_ks_env_type
+   USE r12_fundamentals,                ONLY: r12_fundamentals_init
+   USE util,                            ONLY: sort
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
 

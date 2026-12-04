@@ -13,58 +13,58 @@
 !> \author fawzi
 ! **************************************************************************************************
 MODULE input_cp2k_print_dft
-   USE bibliography, ONLY: &
-      Andreussi2012, BaniHashemian2016, Brehm2018, Caldeweyher2019, Caldeweyher2020, &
-      Dudarev1997, Dudarev1998, Ehrhardt1985, Eriksen2020, Fattebert2002, Gresch2017, &
-      Grimme2015FOD, Heinzmann1976, Knizia2013, Krack2000, Krack2002, Lu2004, Mattiat2022, &
-      Pizzi2020, Pracht2019, Soluyanov2011, Yin2017
-   USE cp_output_handling, ONLY: add_last_numeric, &
-                                 cp_print_key_section_create, &
-                                 debug_print_level, &
-                                 high_print_level, &
-                                 low_print_level, &
-                                 medium_print_level, &
-                                 silent_print_level
-   USE cp_output_handling_openpmd, ONLY: cp_openpmd_get_default_extension
-   USE cp_units, ONLY: cp_unit_to_cp2k
-   USE input_constants, ONLY: &
-      bqb_opt_exhaustive, bqb_opt_normal, bqb_opt_off, bqb_opt_patient, bqb_opt_quick, &
-      do_iaoloc_energy, do_iaoloc_enone, do_iaoloc_l1, do_iaoloc_occ, do_iaoloc_pm2, &
-      do_iaoloc_pm4, e_dens_soft_density, e_dens_total_density, e_dens_total_hard_approx, &
-      gaussian, gto_cartesian, gto_spherical, mao_basis_ext, mao_basis_orb, mao_basis_prim, &
-      moments_format_detailed, moments_format_trajectory, numerical, orb_dx2, orb_dxy, orb_dy2, &
-      orb_dyz, orb_dz2, orb_dzx, orb_px, orb_py, orb_pz, orb_s, real_time_propagation, &
-      ref_charge_atomic, ref_charge_mulliken, shape_function_density, shape_function_gaussian, &
-      use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, &
-      wfn_mix_orig_external, wfn_mix_orig_occ, wfn_mix_orig_virtual
-   USE input_cp2k_kpoints, ONLY: create_kpoint_set_section, &
-                                 create_kpoints_section, &
-                                 create_unfolding_section
-   USE input_cp2k_mm, ONLY: create_dipoles_section
-   USE input_cp2k_voronoi, ONLY: create_print_voronoi_section
-   USE input_keyword_types, ONLY: keyword_create, &
-                                  keyword_release, &
-                                  keyword_type
-   USE input_section_types, ONLY: section_add_keyword, &
-                                  section_add_subsection, &
-                                  section_create, &
-                                  section_release, &
-                                  section_type
-   USE input_val_types, ONLY: char_t, &
-                              enum_t, &
-                              integer_t, &
-                              logical_t, &
-                              real_t
-   USE kinds, ONLY: dp
-   USE kpoint_mo_dump, ONLY: mokp_ao_gto_basis, &
-                             mokp_ao_overlap_matrix
-   USE pw_spline_utils, ONLY: no_precond, &
-                              precond_spl3_1, &
-                              precond_spl3_2, &
-                              precond_spl3_3, &
-                              precond_spl3_aint, &
-                              precond_spl3_aint2
-   USE string_utilities, ONLY: s2a
+   USE bibliography,                    ONLY: &
+        Andreussi2012, BaniHashemian2016, Brehm2018, Caldeweyher2019, Caldeweyher2020, &
+        Dudarev1997, Dudarev1998, Ehrhardt1985, Eriksen2020, Fattebert2002, Gresch2017, &
+        Grimme2015FOD, Heinzmann1976, Knizia2013, Krack2000, Krack2002, Lu2004, Mattiat2022, &
+        Pizzi2020, Pracht2019, Soluyanov2011, Yin2017
+   USE cp_output_handling,              ONLY: add_last_numeric,&
+                                              cp_print_key_section_create,&
+                                              debug_print_level,&
+                                              high_print_level,&
+                                              low_print_level,&
+                                              medium_print_level,&
+                                              silent_print_level
+   USE cp_output_handling_openpmd,      ONLY: cp_openpmd_get_default_extension
+   USE cp_units,                        ONLY: cp_unit_to_cp2k
+   USE input_constants,                 ONLY: &
+        bqb_opt_exhaustive, bqb_opt_normal, bqb_opt_off, bqb_opt_patient, bqb_opt_quick, &
+        do_iaoloc_energy, do_iaoloc_enone, do_iaoloc_l1, do_iaoloc_occ, do_iaoloc_pm2, &
+        do_iaoloc_pm4, e_dens_soft_density, e_dens_total_density, e_dens_total_hard_approx, &
+        gaussian, gto_cartesian, gto_spherical, mao_basis_ext, mao_basis_orb, mao_basis_prim, &
+        moments_format_detailed, moments_format_trajectory, numerical, orb_dx2, orb_dxy, orb_dy2, &
+        orb_dyz, orb_dz2, orb_dzx, orb_px, orb_py, orb_pz, orb_s, real_time_propagation, &
+        ref_charge_atomic, ref_charge_mulliken, shape_function_density, shape_function_gaussian, &
+        use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, &
+        wfn_mix_orig_external, wfn_mix_orig_occ, wfn_mix_orig_virtual
+   USE input_cp2k_kpoints,              ONLY: create_kpoint_set_section,&
+                                              create_kpoints_section,&
+                                              create_unfolding_section
+   USE input_cp2k_mm,                   ONLY: create_dipoles_section
+   USE input_cp2k_voronoi,              ONLY: create_print_voronoi_section
+   USE input_keyword_types,             ONLY: keyword_create,&
+                                              keyword_release,&
+                                              keyword_type
+   USE input_section_types,             ONLY: section_add_keyword,&
+                                              section_add_subsection,&
+                                              section_create,&
+                                              section_release,&
+                                              section_type
+   USE input_val_types,                 ONLY: char_t,&
+                                              enum_t,&
+                                              integer_t,&
+                                              logical_t,&
+                                              real_t
+   USE kinds,                           ONLY: dp
+   USE kpoint_mo_dump,                  ONLY: mokp_ao_gto_basis,&
+                                              mokp_ao_overlap_matrix
+   USE pw_spline_utils,                 ONLY: no_precond,&
+                                              precond_spl3_1,&
+                                              precond_spl3_2,&
+                                              precond_spl3_3,&
+                                              precond_spl3_aint,&
+                                              precond_spl3_aint2
+   USE string_utilities,                ONLY: s2a
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

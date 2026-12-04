@@ -7,11 +7,11 @@
 
 MODULE ai_os_rr
 
-   USE gamma, ONLY: fgamma => fgamma_0
-   USE kinds, ONLY: dp
-   USE orbital_pointers, ONLY: coset, &
-                               indco, &
-                               ncoset
+   USE gamma,                           ONLY: fgamma => fgamma_0
+   USE kinds,                           ONLY: dp
+   USE orbital_pointers,                ONLY: coset,&
+                                              indco,&
+                                              ncoset
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

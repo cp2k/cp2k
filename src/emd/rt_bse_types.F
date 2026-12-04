@@ -12,60 +12,60 @@
 
 MODULE rt_bse_types
 
-   USE basis_set_types, ONLY: gto_basis_set_p_type
-   USE cp_cfm_types, ONLY: cp_cfm_create, &
-                           cp_cfm_release, &
-                           cp_cfm_set_all, &
-                           cp_cfm_to_fm, &
-                           cp_cfm_type, &
-                           cp_fm_to_cfm
-   USE cp_control_types, ONLY: dft_control_type
-   USE cp_dbcsr_api, ONLY: dbcsr_create, &
-                           dbcsr_get_info, &
-                           dbcsr_release, &
-                           dbcsr_type
-   USE cp_fm_struct, ONLY: cp_fm_struct_create, &
-                           cp_fm_struct_release, &
-                           cp_fm_struct_type
-   USE cp_fm_types, ONLY: cp_fm_create, &
-                          cp_fm_release, &
-                          cp_fm_set_all, &
-                          cp_fm_type
-   USE cp_log_handling, ONLY: cp_to_string
-   USE dbt_api, ONLY: dbt_create, &
-                      dbt_destroy, &
-                      dbt_type
-   USE force_env_types, ONLY: force_env_type
-   USE gw_tensor_large_cell_Gamma, ONLY: compute_3c_integrals
-   USE gw_utils, ONLY: report_gw_level_marks, &
-                       rtbse_resolve_rirs_flag
-   USE gw_utils_compute_integrals, ONLY: build_3c_integral_block
-   USE input_constants, ONLY: &
-      do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
-      rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
-      use_mom_ref_coac, xc_funct_no_shortcut, xc_none
-   USE input_section_types, ONLY: section_vals_get, &
-                                  section_vals_get_subs_vals, &
-                                  section_vals_get_subs_vals2, &
-                                  section_vals_type, &
-                                  section_vals_val_get
-   USE integral_library_types, ONLY: coulomb_operator_type
-   USE kinds, ONLY: default_string_length, &
-                    dp, &
-                    int_8
-   USE mathconstants, ONLY: z_zero
-   USE mo_window, ONLY: combine_mo_windows, &
-                        determine_mo_window, &
-                        mo_window_type
-   USE parallel_gemm_api, ONLY: parallel_gemm
-   USE physcon, ONLY: evolt
-   USE post_scf_bandstructure_types, ONLY: eps_qp_gap, &
-                                           max_qp_gap, &
-                                           post_scf_bandstructure_type
-   USE qs_environment_types, ONLY: get_qs_env, &
-                                   qs_environment_type
-   USE qs_tensors, ONLY: neighbor_list_3c_destroy
-   USE rt_propagation_utils, ONLY: warn_section_unused
+   USE basis_set_types,                 ONLY: gto_basis_set_p_type
+   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
+                                              cp_cfm_release,&
+                                              cp_cfm_set_all,&
+                                              cp_cfm_to_fm,&
+                                              cp_cfm_type,&
+                                              cp_fm_to_cfm
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
+                                              dbcsr_get_info,&
+                                              dbcsr_release,&
+                                              dbcsr_type
+   USE cp_fm_struct,                    ONLY: cp_fm_struct_create,&
+                                              cp_fm_struct_release,&
+                                              cp_fm_struct_type
+   USE cp_fm_types,                     ONLY: cp_fm_create,&
+                                              cp_fm_release,&
+                                              cp_fm_set_all,&
+                                              cp_fm_type
+   USE cp_log_handling,                 ONLY: cp_to_string
+   USE dbt_api,                         ONLY: dbt_create,&
+                                              dbt_destroy,&
+                                              dbt_type
+   USE force_env_types,                 ONLY: force_env_type
+   USE gw_tensor_large_cell_Gamma,      ONLY: compute_3c_integrals
+   USE gw_utils,                        ONLY: report_gw_level_marks,&
+                                              rtbse_resolve_rirs_flag
+   USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
+   USE input_constants,                 ONLY: &
+        do_bch, do_exact, rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_ipa, &
+        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        use_mom_ref_coac, xc_funct_no_shortcut, xc_none
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_get_subs_vals2,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE integral_library_types,          ONLY: coulomb_operator_type
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              int_8
+   USE mathconstants,                   ONLY: z_zero
+   USE mo_window,                       ONLY: combine_mo_windows,&
+                                              determine_mo_window,&
+                                              mo_window_type
+   USE parallel_gemm_api,               ONLY: parallel_gemm
+   USE physcon,                         ONLY: evolt
+   USE post_scf_bandstructure_types,    ONLY: eps_qp_gap,&
+                                              max_qp_gap,&
+                                              post_scf_bandstructure_type
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_tensors,                      ONLY: neighbor_list_3c_destroy
+   USE rt_propagation_utils,            ONLY: warn_section_unused
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
