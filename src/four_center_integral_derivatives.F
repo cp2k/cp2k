@@ -711,64 +711,33 @@ CONTAINS
    #:set axis_coefficient = lambda axis,a,b,t: f'coeff({t}, {a}, {b}, {axis+1})'
    #:set signed_value = lambda sign,value: value if sign>0 else f'(-{value})'
 
-   #:def hermite_node(key, nodes, node_id)
-      #:if key not in node_id
-         #:set _ = nodes.append(key)
-         #:set _ = node_id.setdefault(key, len(nodes))
-      #:endif
-      ${node_id[key]}$
-   #:enddef
-
-   #:def hermite_axis_dot(axis, a, b, t, rows, nodes, node_id)
-      #:if axis == 3
-         ${-rows[t]}$
-      #:else
-         #:set inputs = tuple(int(hermite_axis_dot(axis+1,a,b,t+(i,),rows,nodes,node_id)) for i in range(a[axis]+b[axis]+1))
-         #:if len(inputs) == 1
-            ${inputs[0]}$
-         #:else
-            #:set edges = tuple((child,1,(axis_coefficient(axis,a[axis],b[axis],i),)) for i,child in enumerate(inputs))
-            ${hermite_node(edges,nodes,node_id)}$
-         #:endif
-      #:endif
-   #:enddef
+   #! Numeric graph helpers return node indices directly, without rendering a macro body.
+   #:set hermite_node = lambda key,nodes,node_id: node_id[key] if key in node_id else &
+      & (nodes.append(key),node_id.setdefault(key,len(nodes)))[1]
+   #:set axis_dot_sum = lambda inputs,axis,a,b,nodes,node_id: inputs[0] if len(inputs)==1 else &
+      & hermite_node(tuple((child,1,(axis_coefficient(axis,a[axis],b[axis],i),)) &
+      & for i,child in enumerate(inputs)),nodes,node_id)
+   #:set hermite_axis_dot = lambda axis,a,b,t,rows,nodes,node_id: -rows[t] if axis==3 else &
+      & axis_dot_sum(tuple(hermite_axis_dot(axis+1,a,b,t+(i,),rows,nodes,node_id) &
+      & for i in range(a[axis]+b[axis]+1)),axis,a,b,nodes,node_id)
 
    #! (x-B) = (x-A) + (A-B). Leave the Gaussian exponents on their original centers.
-   #:def hermite_translate(a, b, move_b, rows, nodes, node_id, memo)
-      #:if (a,b) not in memo
-         #:if not any(b)
-            #:set zero = (0,0,0)
-            #:set value = int(hermite_axis_dot(0,a if move_b else zero,zero if move_b else a,(),rows,nodes,node_id))
-         #:else
-            #:set axis = next(i for i,n in enumerate(b) if n)
-            #:set raised = tuple(n+(i==axis) for i,n in enumerate(a))
-            #:set lowered = tuple(n-(i==axis) for i,n in enumerate(b))
-            #:set inputs = tuple(int(hermite_translate(p,lowered,move_b,rows,nodes,node_id,memo)) for p in (raised,a))
-            #:set edges = ((inputs[0],1,()), (inputs[1],1 if move_b else -1,(f'displacement({axis+1})',)))
-            #:set value = int(hermite_node(edges,nodes,node_id))
-         #:endif
-         #:set _ = memo.setdefault((a,b),value)
-      #:endif
-      ${memo[a,b]}$
-   #:enddef
+   #:set shift_power = lambda power,axis,step: tuple(n+step*(i==axis) for i,n in enumerate(power))
+   #:set translate_step = lambda a,b,axis,move_b,rows,nodes,node_id,memo: hermite_node(( &
+      & (hermite_translate(shift_power(a,axis,1),shift_power(b,axis,-1),move_b,rows,nodes,node_id,memo),1,()), &
+      & (hermite_translate(a,shift_power(b,axis,-1),move_b,rows,nodes,node_id,memo), &
+      & 1 if move_b else -1,(f'displacement({axis+1})',))),nodes,node_id)
+   #:set hermite_translate = lambda a,b,move_b,rows,nodes,node_id,memo: memo[a,b] if (a,b) in memo else &
+      & memo.setdefault((a,b),hermite_axis_dot(0,a if move_b else (0,0,0), &
+      & (0,0,0) if move_b else a,(),rows,nodes,node_id) if not any(b) else &
+      & translate_step(a,b,next(i for i,n in enumerate(b) if n),move_b,rows,nodes,node_id,memo))
 
-   #:def projection_column(a,b,packed,top,rows,nodes,node_id,memo)
-      #:if packed
-         #:if not any(a+b)
-            ${-rows[(0,0,0)]}$
-         #:else
-            #:set edges = []
-            #:for i,power in packed_support(((i,t) for t,i in rows.items()),a,b)
-               #:set weight = tuple(axis_coefficient(axis,x,y,t) for axis,(x,y,t) in enumerate(zip(a,b,power)) if x+y>0)
-               #:set _ = edges.append((-i,1,weight))
-            #:endfor
-            ${hermite_node(tuple(edges),nodes,node_id)}$
-         #:endif
-      #:else
-         #:set move_b = top[1]==0
-         ${hermite_translate(a if move_b else b,b if move_b else a,move_b,rows,nodes,node_id,memo)}$
-      #:endif
-   #:enddef
+   #:set projection_column = lambda a,b,packed,top,rows,nodes,node_id,memo: &
+      & (-rows[(0,0,0)] if not any(a+b) else hermite_node(tuple( &
+      & (-i,1,tuple(axis_coefficient(axis,x,y,t) for axis,(x,y,t) in enumerate(zip(a,b,power)) if x+y>0)) &
+      & for i,power in packed_support(((i,t) for t,i in rows.items()),a,b)),nodes,node_id)) if packed else &
+      & hermite_translate(a if top[1]==0 else b,b if top[1]==0 else a,top[1]==0,rows,nodes,node_id,memo)
+
 
    #! Choose the least expensive ordered graph for each pair. Coefficients are formed
    #! once per geometry, so the cost counts only operations with Hermite input values.
@@ -783,7 +752,7 @@ CONTAINS
          #:set nodes = []
          #:set node_id = {}
          #:set memo = {}
-         #:set outputs = [int(projection_column(a,b,packed,top,rows,nodes,node_id,memo)) for a,b in columns]
+         #:set outputs = [projection_column(a,b,packed,top,rows,nodes,node_id,memo) for a,b in columns]
          #:set cost = sum(len(edges)-1+sum(bool(weight) for child,sign,weight in edges) for edges in nodes)
          #:if best is None or cost < best[0]
             #:set best = cost, packed, top, nodes, outputs
@@ -879,10 +848,8 @@ CONTAINS
 
             u = 1.0_dp/SUM(exponents)
             CALL pair_axis_coefficients([${a}$, ${b}$], exponents*u, u, displacement, coeff)
-            #:for j,edge in enumerate((edge for column in packed_columns for edge in column),1)
-               #:set predecessor,sign,factors = edge
-               packed(${j}$) = ${signed_value(sign,'*'.join(factors) or '1.0_dp')}$
-            #:endfor
+$:'\n'.join(f"               packed({j}) = {signed_value(sign,'*'.join(factors) or '1.0_dp')}" &
+   & for j,(child,sign,factors) in enumerate((edge for column in packed_columns for edge in column),1))
          END SUBROUTINE pack_hermite_pair_${name}$
       #:endif
 
@@ -948,23 +915,20 @@ CONTAINS
 !$OMP SIMD${' PRIVATE(tmp)' if slots else ''}$
                #:endif
                DO lane = 1, nvec
-                  #:for i, node in enumerate(nodes,1)
-                     #:set lhs = out(targets[i]) if i in targets else ref(i)
-                     #:set terms = ['*'.join((*weight,ref(child))) for child,sign,weight in node]
-                     #:set continuation = ' &\n            ' if node[0][2] else ' '
-                     #:set signs = [' +' if sign>0 else ' -' for child,sign,weight in node[1:]]
-                     #:set rhs = signed_value(node[0][1],terms[0])+''.join(sign+continuation+term for sign,term in zip(signs,terms[1:]))
-                     #:if i in targets and stage == 'second'
-                        #:set rhs = f'{lhs} + ({rhs})'
-                     #:endif
-                     ${lhs}$ = ${rhs}$
-                  #:endfor
-                  #:for i,value in enumerate(outputs,1)
-                     #:if value not in targets
-                        #:set lhs = out(i)
-                        ${lhs}$ = ${lhs+' + ' if stage=='second' else ''}$${ref(value)}$
-                     #:endif
-                  #:endfor
+                  #:set lhs = [out(targets[i]) if i in targets else ref(i) for i in range(1,len(nodes)+1)]
+                  #:set terms = [['*'.join((*weight,ref(child))) for child,sign,weight in node] for node in nodes]
+                  #:set rhs = [signed_value(node[0][1],parts[0])+''.join( &
+                     & (' +' if sign>0 else ' -')+(' &\n            ' if node[0][2] else ' ')+term &
+                     & for (child,sign,weight),term in zip(node[1:],parts[1:])) for node,parts in zip(nodes,terms)]
+                  #:set rhs = [f'{left} + ({right})' if i in targets and stage=='second' else right &
+                     & for i,(left,right) in enumerate(zip(lhs,rhs),1)]
+                  #:if nodes
+$:'\n'.join(f'                     {left} = {right}' for left,right in zip(lhs,rhs))
+                  #:endif
+                  #:if any(value not in targets for value in outputs)
+$:'\n'.join(f"                        {out(i)} = {out(i)+' + ' if stage=='second' else ''}{ref(value)}" &
+   & for i,value in enumerate(outputs,1) if value not in targets)
+                  #:endif
                END DO
             #:endif
          END SUBROUTINE project_${stage}$_${name}$
@@ -1018,46 +982,24 @@ CONTAINS
       #:set decrement = lambda p,k: tuple(n-(i==k) for i,n in enumerate(p))
       #:set lowering = [{},{},{}]
       #:set memo = {}
-      #:for k in range(3)
-         #:for col,column in enumerate(columns,1)
-            #:set a,b = column
-            #:if a[k]
-               #:set value = int(projection_column(decrement(a,k),b,packed,top,rows,nodes,node_id,memo))
-               #:set _ = lowering[k].setdefault(value,[]).append((col,-a[k],2))
-            #:endif
-            #:if b[k]
-               #:set value = int(projection_column(a,decrement(b,k),packed,top,rows,nodes,node_id,memo))
-               #:set _ = lowering[k].setdefault(value,[]).append((col,b[k],1))
-            #:endif
-         #:endfor
-      #:endfor
+      #:set lower_terms = [(k,col,aa,bb,n,f) for k in range(3) for col,(a,b) in enumerate(columns,1) &
+         & for aa,bb,n,f in ((decrement(a,k),b,-a[k],2),(a,decrement(b,k),b[k],1)) if n]
+      #:set _ = [lowering[k].setdefault(projection_column(a,b,packed,top,rows,nodes,node_id,memo), &
+         & []).append((col,n,f)) for k,col,a,b,n,f in lower_terms]
       #! A node only reads predecessors, so one descending sweep closes the set.
       #:set needed = {node for group in lowering for node in group if node > 0}
-      #:for node in range(len(nodes),0,-1)
-         #:if node in needed
-            #:set _ = needed.update(child for child,sign,weight in nodes[node-1] if child > 0)
-         #:endif
-      #:endfor
+      #:set _ = [needed.update(child for child,sign,weight in nodes[node-1] if child>0) &
+         & for node in range(len(nodes),0,-1) if node in needed]
 
       #! Emit the transpose as gathers in reverse topological order.
       #:set incoming = {}
-      #:for index,terms in enumerate(forward_nodes,1)
-         #:for child,sign,weight in terms
-            #:set _ = incoming.setdefault(child,[]).append((index,sign,weight))
-         #:endfor
-      #:endfor
+      #:set _ = [incoming.setdefault(child,[]).append((index,sign,weight)) &
+         & for index,terms in enumerate(forward_nodes,1) for child,sign,weight in terms]
       #:set seed_columns = {}
-      #:for col,node in enumerate(outputs,1)
-         #:set _ = seed_columns.setdefault(node,[]).append(col)
-      #:endfor
+      #:set _ = [seed_columns.setdefault(node,[]).append(col) for col,node in enumerate(outputs,1)]
       #:set products = {}
-      #:for i in list(range(1,nbase+1)) + sorted(needed)
-         #:for child,sign,weight in nodes[i-1]
-            #:if len(weight)>1
-               #:set _ = products.setdefault(weight,len(products)+1)
-            #:endif
-         #:endfor
-      #:endfor
+      #:set _ = [products.setdefault(weight,len(products)+1) &
+         & for i in list(range(1,nbase+1))+sorted(needed) for child,sign,weight in nodes[i-1] if len(weight)>1]
       #:set multiplier = lambda weight: f'product({products[weight]})' if len(weight)>1 else weight[0]
       #:set weighted_value = lambda ref,child,sign,weight: signed_value(sign,multiplier(weight))+'*'+ref(child) if weight else signed_value(sign,ref(child))
       #:set seed = lambda i: f'seed(1+(lane-1)*lane_stride+{i-1}*column_stride)'
@@ -1102,9 +1044,9 @@ CONTAINS
                exponent_fraction = exponents*u
                CALL pair_axis_coefficients([${top_a}$, ${top_b}$], exponent_fraction, u, displacement, coeff)
             #:endif
-            #:for factors,index in products.items()
-               PRODUCT(${index}$) = ${'*'.join(factors)}$
-            #:endfor
+            #:if products
+$:'\n'.join(f"               PRODUCT({index}) = {'*'.join(factors)}" for factors,index in products.items())
+            #:endif
 
             #:if first
                #:set private = ['gx','gy','gz'] + (['bar'] if nbase else []) + (['primal'] if needed else [])
@@ -1120,19 +1062,23 @@ CONTAINS
                   gy = 0.0_dp
                   gz = 0.0_dp
                #:endif
-               #:for node in list(range(nbase,0,-1)) + list(range(-1,-len(rows)-1,-1))
-                  #:set terms = [weighted_value(adjoint,p,sign,w) for p,sign,w in incoming.get(node,[])] + [seed(col) for col in seed_columns.get(node,[])]
-                  ${adjoint(node)}$ = ${' + &\n                  '.join(terms) or '0.0_dp'}$
-               #:endfor
-               #:for node in sorted(needed)
-                 ${value(node)}$ = ${' + &\n                  '.join(weighted_value(value,p,sign,w) for p,sign,w in nodes[node-1])}$
-               #:endfor
-               #:for k,g in enumerate(('gx','gy','gz'))
-                  #:for node,parents in lowering[k].items()
-                     #:set terms = [f'({n}.0_dp*exponent_fraction({f}))*{seed(col)}' for col,n,f in parents]
-                     ${g}$ = ${g}$ + ${value(node)}$*(${' + &\n                  '.join(terms)}$)
-                  #:endfor
-               #:endfor
+               #:set reverse_order = list(range(nbase,0,-1))+list(range(-1,-len(rows)-1,-1))
+               #:set terms = [[weighted_value(adjoint,p,sign,w) for p,sign,w in incoming.get(node,[])] &
+                  & + [seed(col) for col in seed_columns.get(node,[])] for node in reverse_order]
+               #:set expressions = [' + &\n                  '.join(parts) or '0.0_dp' for parts in terms]
+$:'\n'.join(f'                  {adjoint(node)} = {rhs}' for node,rhs in zip(reverse_order,expressions))
+               #:set expressions = [' + &\n                  '.join(weighted_value(value,p,sign,w) &
+                  & for p,sign,w in nodes[node-1]) for node in sorted(needed)]
+               #:if needed
+$:'\n'.join(f'                 {value(node)} = {rhs}' for node,rhs in zip(sorted(needed),expressions))
+               #:endif
+               #:set gradient_terms = [(g,node,[f'({n}.0_dp*exponent_fraction({f}))*{seed(col)}' &
+                  & for col,n,f in parents]) for k,g in enumerate(('gx','gy','gz')) for node,parents in lowering[k].items()]
+               #:set expressions = [' + &\n                  '.join(parts) for g,node,parts in gradient_terms]
+               #:if gradient_terms
+$:'\n'.join(f'                     {g} = {g} + {value(node)}*({rhs})' &
+   & for (g,node,parts),rhs in zip(gradient_terms,expressions))
+               #:endif
                #:if first
                   lane_gradient(lane, 1) = gx
                   lane_gradient(lane, 2) = gy
