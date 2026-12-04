@@ -10,7 +10,8 @@ PROGRAM gapw_unittest
                                               create_primitive_basis_set,&
                                               deallocate_gto_basis_set,&
                                               gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type
+   USE cell_types,                      ONLY: atom_grid_image_bounds,&
+                                              cell_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE gapw_1c_basis_set,               ONLY: create_1c_basis
    USE hartree_local_methods,           ONLY: gapw_background_potential
@@ -30,7 +31,6 @@ PROGRAM gapw_unittest
    USE qs_rho_atom_types,               ONLY: rho_atom_coeff,&
                                               rho_atom_type
    USE qs_vxc_atom,                     ONLY: add_gapw_atom_grid_interpolation_adjoint,&
-                                              atom_grid_image_bounds,&
                                               interpolate_gapw_atom_grid_fields
    USE qs_vxc_atom_utils,               ONLY: calc_tau_atom,&
                                               dgaVtaudgb,&

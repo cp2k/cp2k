@@ -1,10 +1,10 @@
-"H2_NATIVE_SKALA_GPW_FORCE.inp"         = [{matcher = "M072", tol = 1e-4, ref = 2.41025053E-03}]
+"H2_NATIVE_SKALA_GPW_FORCE.inp"         = [{matcher = "M072", tol = 1e-4, ref = 0.00241063005}]
 "H2_NATIVE_SKALA_GPW_SMOOTH_STRESS.inp" = [
   {matcher = "E_total", tol = 1e-8, ref = -0.96570776066437},
   {matcher = "M072", tol = 1e-4, ref = 5.55352375E-05},
   {matcher = "M031", tol = 1e-5, ref = -1.65014555674E+05}
 ]
-"H2_NATIVE_SKALA_GPW_STRESS.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -0.96609591046645}]
+"H2_NATIVE_SKALA_GPW_STRESS.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -0.96610906808599}]
 "HF_NATIVE_SKALA_GPW_NLCC_FORCE.inp"    = [
   {matcher = "M072", tol = 1e-4, ref = 1.65530631E-01},
   {matcher = "M031", tol = 1e-4, ref = -9.43064556589E+06},
