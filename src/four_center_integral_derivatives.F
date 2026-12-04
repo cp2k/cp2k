@@ -27,7 +27,7 @@ MODULE four_center_integral_derivatives
 
    PUBLIC :: prepare_hermite_derivatives, extract_hermite_derivatives, strain_to_cell_derivative, &
              prepare_hermite_density, select_hermite_density, ssss_density_weight, &
-             prepare_hermite_eris, extract_hermite_eris
+             prepare_hermite_eris, extract_hermite_eris, hermite_projection_work
 
    #:set hermite_max_am = 3
    INTEGER, PARAMETER, PUBLIC :: hermite_max_am = ${hermite_max_am}$
@@ -434,8 +434,8 @@ CONTAINS
          hb = (b + 1)*(b + 2)*(b + 3)/6
          na = PRODUCT(dims(1:2))
          nb = PRODUCT(dims(3:4))
-         cost_a = hermite_projection_cost(lower(1:2), upper(1:2))
-         cost_b = hermite_projection_cost(lower(3:4), upper(3:4))
+         CALL hermite_projection_work(lower(1:2), upper(1:2), cost_a)
+         CALL hermite_projection_work(lower(3:4), upper(3:4), cost_b)
          CPASSERT(MIN(cost_a, cost_b) >= 0)
          work%bra_first = hb*cost_a + na*cost_b < ha*cost_b + nb*cost_a
       END IF
@@ -793,24 +793,32 @@ CONTAINS
    #:endfor
 
 ! **************************************************************************************************
-!> \brief Count the floating-point operations in one generated Hermite projection.
+!> \brief Estimate the work of a generated Hermite pair projection.
 !> \param lower minimum angular momentum at each center
 !> \param upper maximum angular momentum at each center
-!> \return number of floating-point operations per input vector, or -1 for an unsupported range
+!> \param cost operations per input vector, or -1 for an unsupported range
+!> \param setup operations to prepare the projection coefficients
 ! **************************************************************************************************
-   PURE FUNCTION hermite_projection_cost(lower, upper) RESULT(cost)
+   PURE SUBROUTINE hermite_projection_work(lower, upper, cost, setup)
       INTEGER, INTENT(IN)                                :: lower(2), upper(2)
-      INTEGER                                            :: cost
+      INTEGER, INTENT(OUT)                               :: cost
+      INTEGER, INTENT(OUT), OPTIONAL                     :: setup
 
+      IF (PRESENT(setup)) setup = 0
       SELECT CASE (lower(1) + ${shape_base}$*upper(1) + ${shape_base**2}$*lower(2) + ${shape_base**3}$*upper(2))
          #:for shape in projection_pair_ranges
+            #:set cost, _, top, nodes = projection_plans[shape][:4]
+            #:set a,b = top
+            #:set axis_work = 3*sum(1+5*(i+j+1) for i in range(a+1) for j in range(b+1) if i+j)
+            #:set products = {w for edges in nodes for c,s,w in edges if len(w)>1}
             CASE (${shape_index(shape)}$)
-            cost = ${projection_plans[shape][0]}$
+            cost = ${cost}$
+            IF (PRESENT(setup)) setup = ${axis_work+sum(len(w)-1 for w in products)}$
          #:endfor
       CASE DEFAULT
          cost = -1
       END SELECT
-   END FUNCTION hermite_projection_cost
+   END SUBROUTINE hermite_projection_work
 
    #:for stage in ('first','second')
 ! **************************************************************************************************

@@ -22,6 +22,7 @@ MODULE four_center_integral_interface
                                               extract_hermite_derivatives,&
                                               extract_hermite_eris,&
                                               hermite_max_am,&
+                                              hermite_projection_work,&
                                               prepare_hermite_derivatives,&
                                               prepare_hermite_eris
    USE four_center_integral_preparation,ONLY: min_image_gap_sq,&
@@ -46,103 +47,40 @@ MODULE four_center_integral_interface
         cp_libint_init_eri, cp_libint_init_eri1, cp_libint_set_contrdepth, &
         cp_libint_set_params_eri, cp_libint_set_params_eri_deriv, cp_libint_t, &
         eri_primitive_data_type, get_eri_permutation, libint_can_contract_images, reorder_eri_block
-   USE orbital_pointers,                ONLY: nco
+   USE orbital_pointers,                ONLY: nco,&
+                                              ncoset,&
+                                              nso
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: four_center_integral_init, four_center_integral_cleanup, prepare_four_center_batch, &
-             prepare_four_center_derivative_batch, prepare_hermite_batch, evaluate_eri, &
-             evaluate_deriv_eri, evaluate_eri_screen, hermite_energy_shape, &
+             prepare_hermite_batch, evaluate_eri, evaluate_deriv_eri, evaluate_eri_screen, &
+             hermite_supported, prepare_eri4_dispatch_cost, prefer_hermite, &
              prepare_hermite_energy_batch
 
-   ! Fit (Libint - 1.12*Hermite) in ns per image and per displacement group.
-   ! The third coefficient adjusts singleton groups. Fits use the full AO ERI
-   ! build for three primitives per center with 1 to 615 images and 49 groups of seven.
+   ! Relative least-squares calibration of prepared-record timings. Rates are in ns
+   ! per unit of work, shared across angular ranges. Columns are energy, AO force,
+   ! and AO force with analytic stress.
 !&<
-   INTEGER, PARAMETER :: energy_cost_difference(3, 9) = RESHAPE([ &
-            53,    -910,    -163, & ! pppp
-          2026,   -8323,    1506, & ! dddd
-         23392,  -64249,   -2414, & ! ffff
-           818,   -2423,     813, & ! (sp)^4
-          1712,   -5528,     847, & ! (sp sp|sp spd)
-          2309,   -4555,   -5533, & ! (sp sp|spd spd)
-          8407,  -18580,   -3598, & ! (sp spd|spd spd)
-         14007,   -1617,  -29738, & ! (spd)^4
-          3716,   -4182,   -4117], & ! (sp spd|sp spd)
-         [3, 9])
+   REAL(dp), PARAMETER :: hermite_rate(6, 3) = RESHAPE([ &
+      ! Shell setup, radial, pair/trace, projection, output, group and BLAS calls
+       221.208_dp, 0.593293_dp, 0.509235_dp, 0.083641_dp, 0.127797_dp, 154.158_dp, &
+      1188.581_dp, 0.790733_dp, 1.007551_dp, 0.030163_dp, 0.164743_dp, 160.920_dp, &
+      3613.034_dp, 0.356202_dp, 1.011710_dp, 0.034024_dp, 0.096402_dp, 175.687_dp], [6, 3])
+   REAL(dp), PARAMETER :: libint_rate(5, 3) = RESHAPE([ &
+      ! Shell setup, VRR/packing, HRR, kernel/packing calls, output
+       189.221_dp, 0.398834_dp, 0.191208_dp,  41.762_dp, 0.260758_dp, &
+      1018.754_dp, 0.904011_dp, 4.632553_dp, 143.493_dp, 0.361489_dp, &
+      1969.726_dp, 0.587473_dp, 5.199465_dp, 152.942_dp, 0.314590_dp], [5, 3])
 !&>
 
-   ! Cost difference in ns per image and per displacement group. The third
-   ! coefficient adjusts the singleton cost. Rows give force then force-plus-stress.
-   ! The f-shell fits include a 12% margin on the measured Hermite time.
-   ! Unmeasured mixed ranges use a fixed images-per-group crossover.
-!&<
-   INTEGER, PARAMETER :: derivative_cost_difference(3, 2, 0:61) = RESHAPE([ &
-               1,      -4,       0,       1,      -4,       0, & ! unmeasured
-               0,       0,       0,       0,       0,       0, & ! ssss
-             155,   -1655,     144,     326,   -3379,     495, & ! ssps
-             282,   -1937,    -465,     514,   -3901,    1094, & ! psps
-             272,   -2542,    -227,     650,   -4470,     485, & ! sspp
-             718,   -3191,     384,    1231,   -3123,    1585, & ! pspp
-            1979,    -355,     146,    3610,    4275,    1385, & ! pppp
-             272,   -2406,     229,     400,   -4166,     762, & ! ssds
-             467,   -2036,     -43,     814,   -3320,     793, & ! psds
-            1695,   -1104,     -11,    2625,     921,     549, & ! ppds
-            1352,   -2543,     680,    1597,    -847,     455, & ! dsds
-             474,   -6764,     248,     941,   -7858,    -159, & ! ssdp
-            1147,   -5549,     115,    2195,   -4716,    1946, & ! psdp
-            3375,     250,    -161,    6123,    9395,    4971, & ! ppdp
-            2934,   -3605,     947,    3986,    1414,    1269, & ! dsdp
-            8988,    3084,    1229,   16366,   30487,   -5093, & ! dpdp
-             898,  -18110,     488,    1777,  -22770,    4812, & ! ssdd
-            2219,  -16345,     687,    4267,  -13570,    2769, & ! psdd
-            6746,   -9907,     977,   14680,   15089,      48, & ! ppdd
-            5577,  -10464,   -3970,    8963,   -2576,    2822, & ! dsdd
-           14041,    -855,    1745,   27501,   48327,    -991, & ! dpdd
-           24181,   66731,  -24229,   86600,   75999,   16398, & ! dddd
-            243,   -2789,      12,     437,   -2840,     592, & ! ssfs
-            574,   -2582,    -358,    1000,   -3607,    1515, & ! psfs
-           1428,   -1480,    -405,    2728,   -3673,    1629, & ! ppfs
-           1242,   -2251,      28,    1865,   -2856,    1712, & ! dsfs
-           4155,   -1334,   -1174,    6312,   -2633,     976, & ! dpfs
-           6910,   -3994,   -1309,   13725,   -6468,   -3313, & ! ddfs
-           3342,   -4277,     955,    4522,   -6543,    3895, & ! fsfs
-            524,  -11707,    -348,    1225,  -14120,    2184, & ! ssfp
-           1395,  -12056,   -1711,    2644,  -12475,    1395, & ! psfp
-           3417,   -3211,   -2631,    8961,  -12146,    4554, & ! ppfp
-           2891,   -6376,   -2912,    5310,   -9946,    -715, & ! dsfp
-           9098,   -2324,     824,   21032,  -10107,    3807, & ! dpfp
-          21012,   10289,    3440,   51455,  -10680,    2943, & ! ddfp
-           7203,   -7683,     353,   12250,  -11188,     -14, & ! fsfp
-          13508,    4631,    -174,   31070,   -8101,    5917, & ! fpfp
-            686,  -32900,    -705,    1651,  -31588,   -1060, & ! ssfd
-           2200,  -32619,    6850,    4899,  -27512,   -6075, & ! psfd
-           7558,  -24889,    4490,   21463,  -39361,    9471, & ! ppfd
-           5830,  -27685,   -8053,   12722,  -34740,    7274, & ! dsfd
-          14599,  -12691,    -785,   34019,   -6090,   -8012, & ! dpfd
-          25822,   51161,  -22527,  100122,  -11692,   -3990, & ! ddfd
-          11624,  -31939,    1165,   24141,  -35520,    5135, & ! fsfd
-          20559,    7412,  -13371,   60424,  -16778,    5380, & ! fpfd
-          37389,   79698,    3805,  177030,   -5365,   25056, & ! fdfd
-            911,  -74847,    4325,    3777,  -81026,    4434, & ! ssff
-           3719,  -72893,   -3428,   11577,  -83452,    6151, & ! psff
-          10725,  -56935,    2935,   35573,  -63569,   -9360, & ! ppff
-           9015,  -71245,   -1692,   22229,  -74725,   -1480, & ! dsff
-          19536,  -22077,   -2735,   74928,  -55951,   -6021, & ! dpff
-          46873,   57217,   37370,  200812,  -29344,    9293, & ! ddff
-          17437,  -53813,   -5051,   45493,  -85628,   11569, & ! fsff
-          28251,   26050,  -29922,  119380,  -34104,   -1535, & ! fpff
-          68874,  167059,   31371,  367691,  -78210,   54310, & ! fdff
-          92975,  580135,  -80143,  705118,   72797,  145537, & ! ffff
-            6795,   19505,   -5373,   14539,   40666,    -498, & ! sp-sp
-           35036,   71715,  -25125,   74604,  217601,  -30004, & ! sp-spd
-          227348,  565690,   75173,  553154, 1052025,  164930, & ! spd-spd
-         558926, 1719386, -320780, 1583315, 1460217, -124443, & ! spd-spdf
-        2095816, 9304816,-1522272, 7812147, 5355365, 1366582, & ! spdf-spdf
-               1,     -32,       0,       1,     -16,       0], & ! unmeasured f ranges
-         [3, 2, 62])
-!&>
+!> \brief Shape-dependent Libint cost minus Hermite cost, in nanoseconds.
+   TYPE, PUBLIC :: eri4_dispatch_cost_type
+      PRIVATE
+      REAL(dp) :: fixed = 0.0_dp, per_image = 0.0_dp, per_group = 0.0_dp
+      REAL(dp) :: per_multi_group = 0.0_dp, per_image_with_moments = 0.0_dp
+   END TYPE eri4_dispatch_cost_type
 
 !> \brief Context owning the energy and first-derivative backend workspaces.
 !> \note Each thread owns its context. Pass it directly without intrinsic copying.
@@ -325,166 +263,218 @@ CONTAINS
    END SUBROUTINE prepare_four_center_batch
 
 ! **************************************************************************************************
-!> \brief Find the measured energy cost model for a shell-set quartet.
-!> \param lower minimum angular momentum at each center
+!> \brief Check the angular and radial support shared by the Hermite kernels.
 !> \param upper maximum angular momentum at each center
 !> \param potential_type radial operator
-!> \return cost-table row or zero for the Libint or all-s scalar path
+!> \return whether the shell-set quartet is supported
 ! **************************************************************************************************
-   PURE FUNCTION hermite_energy_shape(lower, upper, potential_type) RESULT(shape)
-      INTEGER, INTENT(IN)                                :: lower(4), upper(4), potential_type
-      INTEGER                                            :: shape
+   PURE LOGICAL FUNCTION hermite_supported(upper, potential_type)
+      INTEGER, INTENT(IN)                                :: upper(4), potential_type
 
-      shape = 0
-      IF (potential_type == do_potential_id) RETURN
-      IF (ALL(lower == upper) .AND. ALL(upper == upper(1))) THEN
-         IF (upper(1) >= 1 .AND. upper(1) <= hermite_max_am) shape = upper(1)
-      ELSE IF (ALL(lower == 0) .AND. ALL(upper >= 1) .AND. ALL(upper <= 2)) THEN
-         shape = 4 + COUNT(upper == 2)
-         IF (shape == 6 .AND. upper(1) /= upper(2)) shape = 9
-      END IF
-   END FUNCTION hermite_energy_shape
+      hermite_supported = MAXVAL(upper) <= hermite_max_am .AND. potential_type /= do_potential_id
+   END FUNCTION hermite_supported
 
 ! **************************************************************************************************
-!> \brief Apply the measured energy cost model after image screening.
-!> \param context prepared image quartets and output workspace
+!> \brief Prepare the shape-dependent costs shared by all primitive quartets of a shell set.
 !> \param lower minimum angular momentum at each center
 !> \param upper maximum angular momentum at each center
-!> \param shape measured cost-table row
+!> \param ns contracted spherical dimensions
+!> \param npairs number of candidate primitive pairs on the bra and ket
+!> \param derivative_order zero for energy and one for explicit AO derivatives
+!> \param use_virial whether the AO derivative calculation includes stress
+!> \param cost estimated Libint cost minus Hermite cost before counting retained images
 ! **************************************************************************************************
-   SUBROUTINE prepare_hermite_energy_batch(context, lower, upper, shape)
-      TYPE(four_center_integral_context_type), &
-         INTENT(INOUT)                                   :: context
-      INTEGER, INTENT(IN)                                :: lower(4), upper(4), shape
+   PURE SUBROUTINE prepare_eri4_dispatch_cost(lower, upper, ns, npairs, derivative_order, use_virial, cost)
+      INTEGER, INTENT(IN)                                :: lower(4), upper(4), ns(4), npairs(2), &
+                                                            derivative_order
+      LOGICAL, INTENT(IN)                                :: use_virial
+      TYPE(eri4_dispatch_cost_type), INTENT(OUT)         :: cost
 
-      INTEGER                                            :: ngroups, nsingle
+      INTEGER :: a, b, c2s, calls, cart, cart_a, cart_b, degree(2), dims(4), ha, hb, hda, hdb, &
+         hrr, hrr_pair(2), i, j, k, kernels, lanes, lower_degree, moments, order, pair, proj, &
+         project_a, project_b, radial, setup_a, setup_b, slots, sphere(4), stress_proj, task, &
+         transform(4), volume, vrr, vrr_volume(2), vrr_weighted(2)
+      REAL(dp)                                           :: libint_launch, output, singleton_stress
 
-      IF (context%nimage_groups == 0) RETURN
-      ngroups = count_displacement_groups(context)
-      nsingle = ngroups - context%nimage_groups
-      context%hermite_ready = DOT_PRODUCT(INT(energy_cost_difference(:, shape), int_8), &
-                                          INT([context%nproducts, ngroups, nsingle], int_8)) > 0_int_8
-      IF (context%hermite_ready) THEN
-         CALL prepare_hermite_eris(context%hermite, context%products(:context%nproducts), context%image_groups, &
-                                   context%nimage_groups, lower, upper)
+      task = 1 + derivative_order + MERGE(1, 0, use_virial)
+      lanes = 1
+      IF (derivative_order > 0) lanes = MERGE(18, 9, use_virial)
+      dims = ncoset(upper) - ncoset(lower - 1)
+      cart_a = PRODUCT(dims(:2))
+      cart_b = PRODUCT(dims(3:))
+      cart = cart_a*cart_b
+      degree = [SUM(upper(:2)), SUM(upper(3:))]
+      order = SUM(degree) + derivative_order
+      ha = hermite_polynomial_size(degree(1))
+      hb = hermite_polynomial_size(degree(2))
+      stress_proj = 0
+
+      IF (derivative_order == 0) THEN
+         CALL hermite_projection_work(lower(:2), upper(:2), project_a, setup_a)
+         CALL hermite_projection_work(lower(3:), upper(3:), project_b, setup_b)
+         pair = setup_a + setup_b
+         proj = MIN(hb*project_a + cart_a*project_b, ha*project_b + cart_b*project_a) + cart + ha*hb
+         calls = 1
+      ELSE
+         hda = hermite_polynomial_size(degree(1) + 1)
+         hdb = hermite_polynomial_size(degree(2) + 1)
+         ! The dense pair path uses the ordinary axis recurrences through the two shell maxima.
+         pair = 4*hda*cart_a + 7*hdb*cart_b &
+                + 3*SUM((upper(:3:2) + 1)*(upper(2::2) + 1)*(12 + 5*degree)/2 - 6)
+         ! Count the two leading and nine output DGEMMs in the AO derivative path.
+         proj = 2*(hda*cart_b*(hb + 3*cart_a) + cart_a*hdb*(ha + 6*cart_b))
+         stress_proj = 2*ha*cart_b*(cart_a + hb)
+         calls = 12
       END IF
-   END SUBROUTINE prepare_hermite_energy_batch
+
+      ! Estimate the size of the VRR search space and HRR output work for each
+      ! angular combination using separable sums over the bra and ket.
+      vrr_volume = 0
+      vrr_weighted = 0
+      hrr_pair = 0
+      DO k = 1, 2
+         i = 2*k - 1
+         j = i + 1
+         DO b = lower(j), upper(j)
+            DO a = lower(i), upper(i)
+               volume = hermite_polynomial_size(a + b + derivative_order) - hermite_polynomial_size(MAX(a, b) - 1)
+               vrr_volume(k) = vrr_volume(k) + volume
+               vrr_weighted(k) = vrr_weighted(k) + (a + b)*volume
+               hrr_pair(k) = hrr_pair(k) + nco(a)*nco(b)*MIN(a, b)
+            END DO
+         END DO
+      END DO
+      vrr = PRODUCT(vrr_volume) + DOT_PRODUCT(vrr_volume, vrr_weighted(2:1:-1))
+      hrr = hrr_pair(1)*cart_b + hrr_pair(2)*cart_a + 3*derivative_order*cart
+      kernels = PRODUCT(upper - lower + 1)
+      IF (derivative_order == 0 .AND. ALL(lower == 0)) THEN
+         ! The scalar all-s energy block does not call a Libint kernel.
+         vrr = vrr - 1
+         kernels = kernels - 1
+      END IF
+
+      ! Sum the four angular transformations and count the contracted output.
+      DO i = 1, 4
+         sphere(i) = SUM(nso(lower(i):upper(i)))
+         transform(i) = DOT_PRODUCT(nco(lower(i):upper(i)), nso(lower(i):upper(i)))
+      END DO
+      c2s = 0
+      DO i = 1, 4
+         c2s = c2s + 2*PRODUCT(sphere(:i - 1))*transform(i)*PRODUCT(dims(i + 1:))
+      END DO
+      output = lanes*(REAL(c2s + cart, dp) + 2.0_dp*PRODUCT(REAL(ns, dp)))
+
+      ! Each retained image supplies one set of radial seeds. A group shares
+      ! the trace reconstruction and angular projections. Only multi-image
+      ! stress groups need the extra coordinate moments and stress projections.
+      slots = 0
+      moments = hermite_polynomial_size(order + 1) - hermite_polynomial_size(order)
+      DO i = 0, order
+         lower_degree = MAX(0, 2*i - order)
+         slots = slots + hermite_polynomial_size(i) - hermite_polynomial_size(lower_degree - 1)
+         moments = moments + (i + 2)*(i + 3)
+      END DO
+      radial = hermite_polynomial_size(order) - 1 + 2*slots + order + 4
+
+      ASSOCIATE (h => hermite_rate(:, task), l => libint_rate(:, task))
+         cost%fixed = (l(1) - h(1))/(REAL(npairs(1), dp)*REAL(npairs(2), dp)) + (l(5) - h(5))*output
+         cost%per_image = l(2)*(order - derivative_order + 4 + vrr) + l(4)*kernels &
+                          - h(2)*(order - derivative_order + 4 + radial)
+         cost%per_group = -h(3)*(pair + hermite_trace_work(order) + 24) - h(4)*proj - h(6)*calls
+         cost%per_multi_group = 0.0_dp
+         cost%per_image_with_moments = 0.0_dp
+         libint_launch = l(3)*hrr + l(4)*kernels + l(5)*cart*lanes
+         IF (use_virial .OR. .NOT. libint_can_contract_images) THEN
+            cost%per_image = cost%per_image + libint_launch
+         ELSE
+            cost%per_group = cost%per_group + libint_launch
+         END IF
+         IF (use_virial) THEN
+            singleton_stress = h(5)*9*cart
+            cost%per_image = cost%per_image + l(5)*27*cart
+            cost%per_group = cost%per_group - singleton_stress
+            cost%per_multi_group = singleton_stress - h(4)*stress_proj - 2*h(6) &
+                                   - h(3)*(hermite_trace_work(order + 1) - 2 + 30*hermite_polynomial_size(order))
+            cost%per_image_with_moments = -h(2)*moments
+         END IF
+      END ASSOCIATE
+   END SUBROUTINE prepare_eri4_dispatch_cost
 
 ! **************************************************************************************************
-!> \brief Count the full groups, including singletons omitted from the image group list.
-!> \param context prepared image quartets
-!> \return number of displacement groups
+!> \brief Count the Cartesian monomials through a total degree.
+!> \param degree maximum degree, or -1 for an empty space
+!> \return number of monomials
 ! **************************************************************************************************
-   PURE FUNCTION count_displacement_groups(context) RESULT(ngroups)
+   PURE INTEGER FUNCTION hermite_polynomial_size(degree)
+      INTEGER, INTENT(IN)                                :: degree
+
+      hermite_polynomial_size = (degree + 1)*(degree + 2)*(degree + 3)/6
+   END FUNCTION hermite_polynomial_size
+
+! **************************************************************************************************
+!> \brief Count multiply-add operations in the Hermite radial trace reconstruction.
+!> \param order maximum degree
+!> \return estimated arithmetic work
+! **************************************************************************************************
+   PURE INTEGER FUNCTION hermite_trace_work(order) RESULT(work)
+      INTEGER, INTENT(IN)                                :: order
+
+      INTEGER                                            :: i, j, k
+
+      work = 0
+      DO i = 0, order
+         DO j = 0, order - i
+            k = order - i - j
+            ! Sum FLOOR(z/2) + 1 over the third axis, 0 <= z <= k.
+            work = work + (i/2 + 1)*(j/2 + 1)*(k/2 + 1)*((k + 1)/2 + 1)
+         END DO
+      END DO
+      work = 2*work
+   END FUNCTION hermite_trace_work
+
+! **************************************************************************************************
+!> \brief Compare the backend costs after image screening.
+!> \param context retained primitive quartets and displacement groups
+!> \param cost shape-dependent difference of the two cost models
+!> \return whether the structural model favors Hermite
+! **************************************************************************************************
+   PURE LOGICAL FUNCTION prefer_hermite(context, cost)
       TYPE(four_center_integral_context_type), &
          INTENT(IN)                                      :: context
-      INTEGER                                            :: ngroups
+      TYPE(eri4_dispatch_cost_type), INTENT(IN)          :: cost
 
-      INTEGER                                            :: group
+      INTEGER                                            :: group, ngroups
+      REAL(dp)                                           :: difference
 
       ngroups = context%nproducts
       DO group = 1, context%nimage_groups
          ngroups = ngroups - (context%image_groups(group)%last - context%image_groups(group)%first)
       END DO
-   END FUNCTION count_displacement_groups
+      difference = cost%fixed + cost%per_image*context%nproducts + cost%per_group*ngroups &
+                   + cost%per_multi_group*context%nimage_groups
+      IF (context%nimage_groups > 0) difference = difference + cost%per_image_with_moments*context%nproducts
+      prefer_hermite = difference > 0.0_dp
+   END FUNCTION prefer_hermite
 
 ! **************************************************************************************************
-!> \brief Prepare a primitive quartet and choose its derivative backend.
-!> \param context owning per-thread geometry and derivative workspace
-!> \param list1 bra primitive pair
-!> \param list2 ket primitive pair
-!> \param nproducts number of retained image quartets
-!> \param log10_pmax logarithmic density bound
-!> \param log10_eps_schwarz logarithmic integral screening threshold
-!> \param neighbor_cells periodic image translations
-!> \param cell simulation cell
-!> \param potential_parameter physical radial operator
+!> \brief Dispatch a prepared energy batch and evaluate it if Hermite is selected.
+!> \param context prepared image quartets and output workspace
 !> \param lower minimum angular momentum at each center
 !> \param upper maximum angular momentum at each center
-!> \param do_periodic whether to enumerate periodic translations
-!> \param use_virial whether to compute the virial tensor
-!> \param symmetric_strain whether the shell quartet uses the lower strain triangle
-!> \param hermite whether to use the Hermite backend
+!> \param cost shape-dependent difference of the two cost models
 ! **************************************************************************************************
-   SUBROUTINE prepare_four_center_derivative_batch(context, list1, list2, nproducts, &
-                                                   log10_pmax, log10_eps_schwarz, neighbor_cells, &
-                                                   cell, potential_parameter, lower, upper, do_periodic, use_virial, &
-                                                   symmetric_strain, hermite)
+   SUBROUTINE prepare_hermite_energy_batch(context, lower, upper, cost)
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
-      TYPE(eri4_pgf_pair_type), INTENT(IN)               :: list1, list2
-      INTEGER, INTENT(OUT)                               :: nproducts
-      REAL(dp), INTENT(IN)                               :: log10_pmax, log10_eps_schwarz
-      TYPE(eri4_cell_type), POINTER                      :: neighbor_cells(:)
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(coulomb_operator_type), INTENT(IN)            :: potential_parameter
       INTEGER, INTENT(IN)                                :: lower(4), upper(4)
-      LOGICAL, INTENT(IN)                                :: do_periodic, use_virial
-      LOGICAL, INTENT(OUT)                               :: symmetric_strain, hermite
+      TYPE(eri4_dispatch_cost_type), INTENT(IN)          :: cost
 
-      INTEGER                                            :: ngroups
-      LOGICAL                                            :: radial_moments
-
-      radial_moments = potential_parameter%potential_type /= do_potential_id
-      symmetric_strain = radial_moments .AND. ALL(upper == 0)
-      hermite = radial_moments .AND. ALL(upper <= hermite_max_am) .AND. .NOT. symmetric_strain
-      ! Libint's grouped kernels omit per-image coordinates needed for the virial.
-      CALL prepare_four_center_batch(context, list1, list2, nproducts, log10_pmax, log10_eps_schwarz, neighbor_cells, &
-                                     cell, potential_parameter, SUM(upper) + 1, do_periodic, &
-                                     group_images=.NOT. use_virial, force_image_groups=symmetric_strain .OR. hermite)
-      IF (nproducts == 0) RETURN
-
-      IF (hermite) THEN
-         ngroups = count_displacement_groups(context)
-         hermite = prefer_hermite_derivatives(lower, upper, nproducts, ngroups, &
-                                              ngroups - context%nimage_groups, use_virial)
+      context%hermite_ready = prefer_hermite(context, cost)
+      IF (context%hermite_ready) THEN
+         CALL prepare_hermite_eris(context%hermite, context%products(:context%nproducts), context%image_groups, &
+                                   context%nimage_groups, lower, upper)
       END IF
-   END SUBROUTINE prepare_four_center_derivative_batch
-
-! **************************************************************************************************
-!> \brief Compare the fitted costs of the derivative backends for a prepared batch.
-!> \param lower minimum angular momentum at each center
-!> \param upper maximum angular momentum at each center
-!> \param nproducts number of retained image quartets
-!> \param ngroups number of nonempty displacement groups
-!> \param nsingle number of groups containing a single image
-!> \param use_virial whether to include stress
-!> \return whether the fitted Hermite cost is no greater than the Libint cost
-! **************************************************************************************************
-   PURE FUNCTION prefer_hermite_derivatives(lower, upper, nproducts, ngroups, nsingle, use_virial) RESULT(hermite)
-      INTEGER, INTENT(IN)                                :: lower(4), upper(4), nproducts, ngroups, &
-                                                            nsingle
-      LOGICAL, INTENT(IN)                                :: use_virial
-      LOGICAL                                            :: hermite
-
-      INTEGER                                            :: bra, ket, shape, task
-
-      shape = MERGE(61, 0, ANY(upper == 3))
-      IF (ALL(lower == upper)) THEN
-         ! Sort within each pair and exchange the two pairs for the lookup.
-         bra = MAXVAL(upper(1:2))
-         bra = bra*(bra + 1)/2 + MINVAL(upper(1:2))
-         ket = MAXVAL(upper(3:4))
-         ket = ket*(ket + 1)/2 + MINVAL(upper(3:4))
-         shape = MAX(bra, ket)*(MAX(bra, ket) + 1)/2 + MIN(bra, ket) + 1
-      ELSE IF (ALL(lower == 0) .AND. upper(1) == upper(2) .AND. upper(3) == upper(4)) THEN
-         IF (ALL(upper == 1)) THEN
-            shape = 56
-         ELSE IF (MINVAL(upper) == 1 .AND. MAXVAL(upper) == 2) THEN
-            shape = 57
-         ELSE IF (ALL(upper == 2)) THEN
-            shape = 58
-         ELSE IF (MINVAL(upper) == 2 .AND. MAXVAL(upper) == 3) THEN
-            shape = 59
-         ELSE IF (ALL(upper == 3)) THEN
-            shape = 60
-         END IF
-      END IF
-
-      task = MERGE(2, 1, use_virial)
-      hermite = DOT_PRODUCT(INT(derivative_cost_difference(:, task, shape), int_8), &
-                            INT([nproducts, ngroups, nsingle], int_8)) >= 0_int_8
-   END FUNCTION prefer_hermite_derivatives
+   END SUBROUTINE prepare_hermite_energy_batch
 
 ! **************************************************************************************************
 !> \brief Evaluate the prepared Hermite batch for the selected angular range.
