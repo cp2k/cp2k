@@ -148,9 +148,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_sbe_env'
 
-      INTEGER                                            :: handle, i, info, kp_scheme_i, kset_local
+      INTEGER                                            :: handle, i, info, kset_local
       LOGICAL                                            :: do_hfx
-      REAL(KIND=dp)                                      :: efficiency
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp
@@ -201,8 +200,12 @@ CONTAINS
       sbe_env%kpoints%para_env => para_env
       CALL para_env%retain()
 
-      ! Create kpoint grid and distribution
-      CALL create_kpoint_grid(sbe_env, force_input, efficiency)
+      ! Prepare the unit for reporting
+      logger => cp_get_default_logger()
+      sbe_env%unit_nr = cp_logger_get_default_io_unit(logger)
+
+      ! Create and report kpoint grid and distribution
+      CALL create_kpoint_grid(sbe_env, force_input)
 
       ! mepos saved in 1-indexing
       sbe_env%mepos = sbe_env%kpoints%para_env%mepos + 1
@@ -228,38 +231,6 @@ CONTAINS
       ELSE
          ! Allocate empty gather storage, needed for functional gather
          ALLOCATE (sbe_env%gathered_occupations(0, 0, 0))
-      END IF
-
-      logger => cp_get_default_logger()
-      sbe_env%unit_nr = cp_logger_get_default_io_unit(logger)
-      ! Print info about kpoint distribution efficiency
-      IF (sbe_env%unit_nr > 0) THEN
-         WRITE (sbe_env%unit_nr, "(A36,F42.2,A2)") " SBE| Kpoint work balance efficiency", 100.0_dp*efficiency, " %"
-         DO i = 1, sbe_env%kpoints%para_env%num_pe
-            WRITE (sbe_env%unit_nr, "(A11,I4,A13,I38,I4,A6,I4)") " SBE| Task ", i - 1, &
-               " kpoint range", sbe_env%kpoints%kp_dist(1, i), &
-               sbe_env%kpoints%kp_dist(2, i), " total", &
-               sbe_env%kpoints%kp_dist(2, i) - sbe_env%kpoints%kp_dist(1, i) + 1
-            ! If dual grids are used, report grid contributions per rank
-            IF (kp_scheme_i == sbe_kpoints_kset_mpack) THEN
-               WRITE (sbe_env%unit_nr, "(A11,I4,A10,I41,I4,A6,I4)") " SBE| Task ", i - 1, &
-                  " grid part", sbe_env%integrand_dist(1, i), &
-                  sbe_env%integrand_dist(2, i), " total", &
-                  sbe_env%integrand_dist(2, i) - sbe_env%integrand_dist(1, i) + 1
-               WRITE (sbe_env%unit_nr, "(A11,I4,A10,I41,I4,A6,I4)") " SBE| Task ", i - 1, &
-                  " kset part", sbe_env%kset_dist(1, i), &
-                  sbe_env%kset_dist(2, i), " total", &
-                  sbe_env%kset_dist(2, i) - sbe_env%kset_dist(1, i) + 1
-            END IF
-         END DO
-      END IF
-      ! Print out info about kpoints themselves
-      ! TODO : Separate into new PRINT section or not?
-      IF (sbe_env%unit_nr > 0) THEN
-         DO i = 1, sbe_env%kpoints%nkp
-            WRITE (sbe_env%unit_nr, "(A12,I8,E20.8E3,E20.8E3,E20.8E3)") &
-               " SBE| Kpoint", i, sbe_env%kpoints%xkp(:, i)
-         END DO
       END IF
 
       ! Continue with allocation of rs-matrices (these are defined on full, non-symmetric grid)
@@ -427,13 +398,13 @@ CONTAINS
 !> \date 12.2026
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE create_kpoint_grid(sbe_env, force_input, efficiency)
+   SUBROUTINE create_kpoint_grid(sbe_env, force_input)
       TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
       TYPE(section_vals_type), INTENT(IN), POINTER       :: force_input
-      REAL(KIND=dp), INTENT(OUT)                         :: efficiency
 
       INTEGER                                            :: i, j, k, kp_scheme_i
       INTEGER, DIMENSION(:), POINTER                     :: mpack_dim
+      REAL(KIND=dp)                                      :: efficiency
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: kset_wkp, mpack_wkp
       REAL(KIND=dp), DIMENSION(:), POINTER               :: general_xwkp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mpack_xkp
@@ -557,6 +528,37 @@ CONTAINS
       DEALLOCATE (kset_wkp)
       DEALLOCATE (mpack_xkp)
       DEALLOCATE (mpack_wkp)
+
+      ! Report the distribution
+      ! Print info about kpoint distribution efficiency
+      IF (sbe_env%unit_nr > 0) THEN
+         WRITE (sbe_env%unit_nr, "(A36,F42.2,A2)") " SBE| Kpoint work balance efficiency", 100.0_dp*efficiency, " %"
+         DO i = 1, sbe_env%kpoints%para_env%num_pe
+            WRITE (sbe_env%unit_nr, "(A11,I6,A13,I30,A1,I6,A7,I6)") " SBE| Task ", i - 1, &
+               " kpoint range", sbe_env%kpoints%kp_dist(1, i), " ", &
+               sbe_env%kpoints%kp_dist(2, i), " total ", &
+               sbe_env%kpoints%kp_dist(2, i) - sbe_env%kpoints%kp_dist(1, i) + 1
+            ! If dual grids are used, report grid contributions per rank
+            IF (kp_scheme_i == sbe_kpoints_kset_mpack) THEN
+               WRITE (sbe_env%unit_nr, "(A11,I6,A10,I33,A1,I6,A7,I6)") " SBE| Task ", i - 1, &
+                  " grid part", sbe_env%integrand_dist(1, i), " ", &
+                  sbe_env%integrand_dist(2, i), " total ", &
+                  sbe_env%integrand_dist(2, i) - sbe_env%integrand_dist(1, i) + 1
+               WRITE (sbe_env%unit_nr, "(A11,I6,A10,I33,A1,I6,A7,I6)") " SBE| Task ", i - 1, &
+                  " kset part", sbe_env%kset_dist(1, i), " ", &
+                  sbe_env%kset_dist(2, i), " total ", &
+                  sbe_env%kset_dist(2, i) - sbe_env%kset_dist(1, i) + 1
+            END IF
+         END DO
+      END IF
+      ! Print out info about kpoints themselves
+      ! TODO : Separate into new PRINT section or not?
+      IF (sbe_env%unit_nr > 0) THEN
+         DO i = 1, sbe_env%kpoints%nkp
+            WRITE (sbe_env%unit_nr, "(A12,I8,E20.8E3,E20.8E3,E20.8E3)") &
+               " SBE| Kpoint", i, sbe_env%kpoints%xkp(:, i)
+         END DO
+      END IF
    END SUBROUTINE create_kpoint_grid
 ! **************************************************************************************************
 !> \brief Calculates the kpoint distribution - tries put equal number of kpoints on each MPI rank

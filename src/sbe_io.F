@@ -324,9 +324,10 @@ CONTAINS
       INTEGER                                            :: handle, iband, ikp, ispin, n_ao, n_spin, &
                                                             nkp, occ_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kset_length_dist
-      LOGICAL                                            :: do_headers, do_prefix, do_vacancies
+      LOGICAL                                            :: do_headers, do_prefix, do_vacancies, is_source
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: xvals
       TYPE(cp_logger_type), POINTER                      :: logger
+      COMPLEX(kind=dp), DIMENSION(:), POINTER            :: gather_target
 
       CALL timeset(routineN, handle)
 
@@ -337,6 +338,7 @@ CONTAINS
       IF (PRESENT(headers_opt)) do_headers = headers_opt
       do_vacancies = .FALSE.
       IF (PRESENT(vacancy_opt)) do_vacancies = vacancy_opt
+      is_source = (sbe_env%kpoints%para_env%mepos == sbe_env%kpoints%para_env%source)
 
       ! Check whether we should output or not
       logger => cp_get_default_logger()
@@ -346,7 +348,7 @@ CONTAINS
       END IF
 
       ! Exit and warn when no kset is provided
-      IF (SIZE(gathered_occupations) == 0) THEN
+      IF (nkp <= 0) THEN
          CPWARN("Cannot provide k-resolved observable -- no KPOINT_SET.")
          CALL timestop(handle)
          RETURN
@@ -361,8 +363,13 @@ CONTAINS
       ! Carry out the gather
       DO ispin = 1, n_spin
          DO iband = 1, n_ao
+            IF (is_source) THEN
+               gather_target => gathered_occupations(:, ispin, iband)
+            ELSE
+               NULLIFY (gather_target)
+            END IF
             CALL polymorphic_gather(local_occupations(:, ispin, iband), &
-                                    gathered_occupations(:, ispin, iband), &
+                                    gather_target, &
                                     sbe_env%kpoints%para_env, &
                                     kset_length_dist)
          END DO
@@ -405,7 +412,7 @@ CONTAINS
          xvals(ikp) = REAL(ikp, KIND=dp)
          DO iband = 1, n_ao
             DO ispin = 1, n_spin
-               yvals(iband, ikp, ispin) = gathered_occupations(ikp, ispin, iband)
+               IF (is_source) yvals(iband, ikp, ispin) = gathered_occupations(ikp, ispin, iband)
             END DO
          END DO
       END DO
