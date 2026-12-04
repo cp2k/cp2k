@@ -200,9 +200,9 @@ CONTAINS
       write_overlap = (ao_export_type == mokp_ao_overlap_matrix)
 
       ! Build format strings controlled by NDIGITS
-      WRITE (UNIT=fmtstr_sparse, FMT='("(2I6,1X,ES",I0,".",I0,")")') ndigits + 10, ndigits
-      WRITE (UNIT=fmtstr_vec, FMT='("(5ES",I0,".",I0,")")') ndigits + 10, ndigits
-      WRITE (UNIT=fmtstr_gto, FMT='("(2ES",I0,".",I0,")")') ndigits + 10, ndigits
+      WRITE (UNIT=fmtstr_sparse, FMT='("(2I6,1X,ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
+      WRITE (UNIT=fmtstr_vec, FMT='("(5ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
+      WRITE (UNIT=fmtstr_gto, FMT='("(2ES",I0,".",I0,"E3)")') ndigits + 10, ndigits
       thresh = 10.0_dp**(-ndigits)
 
       ! ================================================================
