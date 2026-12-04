@@ -81,13 +81,15 @@ MODULE cell_types
              cell_p_type
 
    ! Public subroutines
-   PUBLIC :: cell_clone, &
+   PUBLIC :: atom_grid_image_bounds, &
+             cell_clone, &
              cell_copy, &
              cell_transform_input_cartesian, &
              cell_transform_input_reciprocal, &
              cell_release, &
              cell_retain, &
              get_cell, &
+             image_bounds_from_matrices, &
              minimum_image_weights, &
              parse_cell_line
 
@@ -741,5 +743,62 @@ CONTAINS
 
    END SUBROUTINE pbc_cp2k_plumed_getset_cell
 #endif
+
+! **************************************************************************************************
+!> \brief Conservatively bound periodic images that can intersect a Cartesian support sphere.
+!> \param cell current cell and periodicity
+!> \param fractional target-minus-source displacement in lattice coordinates
+!> \param cutoff current, density-dependent Cartesian support radius
+!> \param image_shell original enclosing image shell
+!> \param lower inclusive lower image indices
+!> \param upper inclusive upper image indices (may be smaller than lower)
+! **************************************************************************************************
+   SUBROUTINE atom_grid_image_bounds(cell, fractional, cutoff, image_shell, lower, upper)
+      TYPE(cell_type), INTENT(IN), POINTER               :: cell
+      REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
+      INTEGER, INTENT(IN)                                :: image_shell(3)
+      INTEGER, INTENT(OUT)                               :: lower(3), upper(3)
+
+      CALL image_bounds_from_matrices(cell%hmat, cell%h_inv, cell%perd, fractional, cutoff, &
+                                      image_shell, lower, upper)
+   END SUBROUTINE atom_grid_image_bounds
+
+! **************************************************************************************************
+!> \brief Matrix form of atom_grid_image_bounds for callers that do not hold a cell_type.
+!> \param hmat cell matrix
+!> \param h_inv inverse cell matrix
+!> \param perd periodic directions (0 or 1)
+!> \param fractional target-minus-source displacement in lattice coordinates
+!> \param cutoff Cartesian support radius
+!> \param image_shell enclosing image shell
+!> \param lower inclusive lower image indices
+!> \param upper inclusive upper image indices
+! **************************************************************************************************
+   SUBROUTINE image_bounds_from_matrices(hmat, h_inv, perd, fractional, cutoff, image_shell, &
+                                         lower, upper)
+      REAL(dp), INTENT(IN)                               :: hmat(3, 3), h_inv(3, 3)
+      INTEGER, INTENT(IN)                                :: perd(3)
+      REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
+      INTEGER, INTENT(IN)                                :: image_shell(3)
+      INTEGER, INTENT(OUT)                               :: lower(3), upper(3)
+
+      INTEGER                                            :: center, idir
+      REAL(dp)                                           :: condition_bound, padding, radius
+
+      ! |(H^-1 d)_i| <= cutoff ||(H^-1)_i|| also holds for triclinic cells.
+      ! Inflate the bounds for cancellation in fractional coordinates and the inverse cell.
+      condition_bound = MAX(1.0_dp, SUM(ABS(hmat))*SUM(ABS(h_inv)))
+      lower = 0
+      upper = 0
+      DO idir = 1, 3
+         IF (perd(idir) == 0) CYCLE
+         center = NINT(fractional(idir))
+         radius = cutoff*SQRT(SUM(h_inv(idir, :)**2))
+         padding = 128.0_dp*EPSILON(1.0_dp)*condition_bound* &
+                   MAX(1.0_dp, MAXVAL(ABS(fractional)), radius)
+         lower(idir) = MAX(center - image_shell(idir), CEILING(fractional(idir) - radius - padding))
+         upper(idir) = MIN(center + image_shell(idir), FLOOR(fractional(idir) + radius + padding))
+      END DO
+   END SUBROUTINE image_bounds_from_matrices
 
 END MODULE cell_types
