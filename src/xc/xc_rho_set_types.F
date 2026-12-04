@@ -1038,7 +1038,7 @@ CONTAINS
             TYPE(xc_rho_set_type), INTENT(IN), OPTIONAL        :: ground_state_rho_set
 
             REAL(KIND=dp), PARAMETER :: maximum_fraction_of_neighbour_density = 1.0E-2_dp, &
-               minimum_neighbour_density = 1.0E-3_dp
+                                        minimum_neighbour_density = 1.0E-3_dp
 
             INTEGER                                            :: i, idir, ig, ip, ispin, j, k, &
                                                                   number_of_points, pass, unit_nr

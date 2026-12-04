@@ -175,7 +175,7 @@
             CPABORT("list_${valuetype}$_push: list is not initialized.")
          END IF
          IF (list%size == SIZE(list%arr)) THEN
-            CALL change_capacity_${valuetype}$(list, 2*SIZE(list%arr) + 1)
+            CALL change_capacity_${valuetype}$ (list, 2*SIZE(list%arr) + 1)
          END IF
 
          list%size = list%size + 1
@@ -214,7 +214,7 @@
          END IF
 
          IF (list%size == SIZE(list%arr)) THEN
-            CALL change_capacity_${valuetype}$(list, 2*SIZE(list%arr) + 1)
+            CALL change_capacity_${valuetype}$ (list, 2*SIZE(list%arr) + 1)
          END IF
 
          list%size = list%size + 1
@@ -391,7 +391,7 @@
 !>      12.2012 created [ole]
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE change_capacity_${valuetype}$(list, new_capacity)
+      SUBROUTINE change_capacity_${valuetype}$ (list, new_capacity)
          TYPE(list_${valuetype}$_type), INTENT(INOUT)       :: list
          INTEGER, INTENT(IN)                                :: new_capacity
 

@@ -135,8 +135,8 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_tasks = 2000
 
       INTEGER :: cindex, curr_tasks, handle, i, iatom, iatom_old, igrid_level, igrid_level_old, &
-         ikind, ilevel, img, img_old, ipair, ipgf, iset, itask, jatom, jatom_old, jkind, jpgf, &
-         jset, maxpgf, maxset, natoms, nimages, nkind, nseta, nsetb, output_unit, slot
+                 ikind, ilevel, img, img_old, ipair, ipgf, iset, itask, jatom, jatom_old, jkind, jpgf, &
+                 jset, maxpgf, maxset, natoms, nimages, nkind, nseta, nsetb, output_unit, slot
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: blocks
       INTEGER, DIMENSION(3)                              :: cellind
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
@@ -532,7 +532,7 @@ CONTAINS
       INTEGER                                            :: iatom, ikind, itask, natoms, nkinds, &
                                                             nset, nsgf, ntasks
       INTEGER, ALLOCATABLE, DIMENSION(:) :: atom_kinds, block_num_list, border_mask_list, &
-         iatom_list, ipgf_list, iset_list, jatom_list, jpgf_list, jset_list, level_list
+                                            iatom_list, ipgf_list, iset_list, jatom_list, jpgf_list, jset_list, level_list
       INTEGER, DIMENSION(:), POINTER                     :: lmax, lmin, npgf, nsgf_set
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radius_list
@@ -1251,8 +1251,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_load_list'
 
       INTEGER :: cost, dest, handle, i, iatom, ilevel, img, img_old, iopt, ipgf, iset, itask, &
-         itask_start, itask_stop, jatom, jpgf, jset, li, maxdest, ncpu, ndest_pair, nopt, nshort, &
-         rank
+                 itask_start, itask_stop, jatom, jpgf, jset, li, maxdest, ncpu, ndest_pair, nopt, nshort, &
+                 rank
       INTEGER(KIND=int_8)                                :: bit_pattern, ipair, ipair_old, natom8
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: loads
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: all_dests, index
@@ -2255,8 +2255,8 @@ CONTAINS
                                                             nblkcols_total, nblkrows_total, ncol, &
                                                             nrow, nthread, nthread_left
       INTEGER, ALLOCATABLE, DIMENSION(:) :: first_col, first_row, last_col, last_row, recv_disps, &
-         recv_pair_count, recv_pair_disps, recv_sizes, send_disps, send_pair_count, &
-         send_pair_disps, send_sizes
+                                            recv_pair_count, recv_pair_disps, recv_sizes, send_disps, send_pair_count, &
+                                            send_pair_disps, send_sizes
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, row_blk_size
       LOGICAL                                            :: found
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: recv_buf_r, send_buf_r
@@ -2837,7 +2837,7 @@ CONTAINS
       REAL(KIND=dp), PARAMETER                           :: mult_tasks = 2.0_dp
 
       INTEGER :: bit_index, bit_pattern, coord(3), curr_tasks, dest, i, icoord(3), idest, itask, &
-         ix, iy, iz, lb_coord(3), lb_domain(3), lbc(3), ub_coord(3), ub_domain(3), ubc(3)
+                 ix, iy, iz, lb_coord(3), lb_domain(3), lbc(3), ub_coord(3), ub_domain(3), ubc(3)
       LOGICAL                                            :: dir_periodic(3)
 
       coord(1) = rs_desc%x2coord(cube_center(1))

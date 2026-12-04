@@ -283,12 +283,12 @@ MODULE openpmd_api
       #:for child, parent in upcasts
          #:set child_f = fortran_names[child] if child in fortran_names else child
          #:set parent_f = fortran_names[parent] if parent in fortran_names else parent
-         FUNCTION openpmd_${child_f}$_as_${parent_f}$(this) RESULT(res)
+         FUNCTION openpmd_${child_f}$_as_${parent_f}$ (this) RESULT(res)
             CLASS(openpmd_${child_f}$_type), INTENT(IN)        :: this
             TYPE(openpmd_${parent_f}$_type)                    :: res
 
             INTERFACE
-               SUBROUTINE openpmd_c_${child_f}$_as_${parent_f}$(child, parent) &
+               SUBROUTINE openpmd_c_${child_f}$_as_${parent_f}$ (child, parent) &
                   BIND(C, name="openPMD_${child}$_upcast_to_${parent}$")
                   IMPORT :: C_PTR
                   TYPE(C_PTR), VALUE :: child
@@ -296,7 +296,7 @@ MODULE openpmd_api
                END SUBROUTINE openpmd_c_${child_f}$_as_${parent_f}$
             END INTERFACE
 
-            CALL openpmd_c_${child_f}$_as_${parent_f}$(this%c_ptr, res%c_ptr)
+            CALL openpmd_c_${child_f}$_as_${parent_f}$ (this%c_ptr, res%c_ptr)
          END FUNCTION openpmd_${child_f}$_as_${parent_f}$
       #:endfor
 
@@ -973,7 +973,7 @@ MODULE openpmd_api
          #:for dim in [1, 2, 3]
             ! e.g. ':,:,:'
             #:set dimensionality_wildcard = ','.join(':' for _ in range(dim))
-            SUBROUTINE openpmd_record_component_store_chunk_${dim}$d_${type_enum}$(record_component, data_, offset)
+            SUBROUTINE openpmd_record_component_store_chunk_${dim}$d_${type_enum}$ (record_component, data_, offset)
                CLASS(openpmd_record_component_type)               :: record_component
                ${type_f}$, TARGET :: data_(${dimensionality_wildcard}$)
                INTEGER, DIMENSION(${dim}$), TARGET                :: offset
@@ -1006,7 +1006,7 @@ MODULE openpmd_api
 
             END SUBROUTINE openpmd_record_component_store_chunk_${dim}$d_${type_enum}$
 
-            FUNCTION openpmd_record_component_store_chunk_span_${dim}$d_${type_enum}$( &
+            FUNCTION openpmd_record_component_store_chunk_span_${dim}$d_${type_enum}$ ( &
                record_component, offset, extent) RESULT(memory_view)
                CLASS(openpmd_record_component_type)               :: record_component
                INTEGER, DIMENSION(${dim}$), TARGET                :: offset, extent
@@ -1039,7 +1039,7 @@ MODULE openpmd_api
 
             END FUNCTION openpmd_record_component_store_chunk_span_${dim}$d_${type_enum}$
 
-            FUNCTION openpmd_dynamic_memory_view_resolve_${dim}$d_${type_enum}$(memory_view, DEALLOCATE) RESULT(buffer)
+            FUNCTION openpmd_dynamic_memory_view_resolve_${dim}$d_${type_enum}$ (memory_view, DEALLOCATE) RESULT(buffer)
                CLASS(openpmd_dynamic_memory_view_type_${dim}$d)   :: memory_view
                LOGICAL                                            :: deallocate
                ${type_f}$, POINTER :: buffer(${dimensionality_wildcard}$)
@@ -1153,11 +1153,11 @@ MODULE openpmd_api
       #:set f_vector_types = ["REAL(KIND=dp)" for _ in range(3)]
 
       #:for f_routine, c_function, f_vector_type in zip(f_routines, c_functions, f_vector_types)
-         SUBROUTINE ${f_routine}$(this, vec)
-            CLASS(openpmd_mesh_type)                           :: this
-            ${f_vector_type}$, DIMENSION(:), TARGET            :: vec
+         SUBROUTINE ${f_routine}$ (this, vec)
+         CLASS(openpmd_mesh_type)                           :: this
+         ${f_vector_type}$, DIMENSION(:), TARGET            :: vec
 
-            INTEGER, TARGET                                    :: size_
+         INTEGER, TARGET                                    :: size_
          INTERFACE
             SUBROUTINE openpmd_c_set_vector_attribute(mesh, vec, length, invert) &
                BIND(C, NAME="${c_function}$")

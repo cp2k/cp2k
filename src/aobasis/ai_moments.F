@@ -495,8 +495,8 @@ CONTAINS
          components(2, 9) = RESHAPE([1, 1, 2, 1, 3, 1, 1, 2, 2, 2, 3, 2, 1, 3, 2, 3, 3, 3], [2, 9])
 
       INTEGER :: axis, first_a, first_b, icomp, ipgf, jpgf, ma, mb, ncol, nrow, side, &
-         map_b(4, ncoset(lb_max) - ncoset(lb_min - 1), 3), &
-         map_a(4, ncoset(la_max) - ncoset(la_min - 1), 3)
+                 map_b(4, ncoset(lb_max) - ncoset(lb_min - 1), 3), &
+                 map_a(4, ncoset(la_max) - ncoset(la_min - 1), 3)
       REAL(KIND=dp) :: distance, origin(3, 2), rab(3), rr_work(3*(MAX(la_max, lb_max) + 2)**2)
       REAL(KIND=dp), ALLOCATABLE                         :: derivatives(:, :, :), source(:, :), &
                                                             work(:, :)

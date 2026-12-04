@@ -154,7 +154,7 @@ CONTAINS
 !> \param pw_out if present, save the Laplacian of pw here
 !> \param tmp_g scratch grid in reciprocal space, used instead of the internal grid if given explicitly to save memory
 ! **************************************************************************************************
-      SUBROUTINE xc_pw_laplace_${kind}$(pw, pw_pool, deriv_method_id, pw_out, tmp_g)
+      SUBROUTINE xc_pw_laplace_${kind}$ (pw, pw_pool, deriv_method_id, pw_out, tmp_g)
          TYPE(pw_${kind}$_type), INTENT(INOUT)              :: pw
          TYPE(pw_pool_type), INTENT(IN), POINTER            :: pw_pool
          INTEGER, INTENT(IN)                                :: deriv_method_id
@@ -263,7 +263,7 @@ CONTAINS
 !> \param copy_to_vxcr ...
 !> \param pw_g ...
 ! **************************************************************************************************
-      SUBROUTINE xc_pw_derive_${kind}$(pw, tmp_g, vxc_r, idir, xc_deriv_method_id, copy_to_vxcr, pw_g)
+      SUBROUTINE xc_pw_derive_${kind}$ (pw, tmp_g, vxc_r, idir, xc_deriv_method_id, copy_to_vxcr, pw_g)
          TYPE(pw_${kind}$_type), INTENT(IN)                 :: pw
          TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: tmp_g
          TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: vxc_r

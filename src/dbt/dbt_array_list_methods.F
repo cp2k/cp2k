@@ -123,7 +123,7 @@ CONTAINS
 
       #:for dim in range(1, maxdim+1)
          IF (ndata >= ${dim}$) THEN
-            list%col_data(ptr:ptr + SIZE(data_${dim}$) - 1) = data_${dim}$(:)
+            list%col_data(ptr:ptr + SIZE(data_${dim}$) - 1) = data_${dim}$ (:)
             ptr = ptr + SIZE(data_${dim}$)
             list%ptr(${dim+1}$) = ptr
          END IF

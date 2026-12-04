@@ -1387,8 +1387,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_hartree_noenv'
 
       INTEGER :: col_offset, col_size, handle, i, i_n_RI, ind_1, ind_2, ind_i, j, j_blk, j_n_AO, &
-         j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
-         ri_offset, row_offset, row_size
+                 j_offset, k, k_blk, k_n_AO, k_offset, n, nblkcols_local, nblkrows_local, nblocks, &
+                 ri_offset, row_offset, row_size
       INTEGER, DIMENSION(:), POINTER                     :: local_blk_cols, local_blk_rows
       LOGICAL                                            :: found
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: Pvector, Qvector

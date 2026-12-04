@@ -243,7 +243,7 @@ CONTAINS
 !> \note
 !>      rebuilds if poisson_env%rebuild is true
 ! **************************************************************************************************
-      SUBROUTINE pw_poisson_rebuild_${kindd}$(poisson_env, density)
+      SUBROUTINE pw_poisson_rebuild_${kindd}$ (poisson_env, density)
          TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
          TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
 
@@ -308,8 +308,8 @@ CONTAINS
 !>      JGH (13-Mar-2001) : completely revised
 !> \author apsi
 ! **************************************************************************************************
-      SUBROUTINE pw_poisson_solve_nov_nodv_${kindd}$(poisson_env, density, ehartree, &
-                                                     h_stress, rho_core, greenfn, aux_density)
+      SUBROUTINE pw_poisson_solve_nov_nodv_${kindd}$ (poisson_env, density, ehartree, &
+                                                      h_stress, rho_core, greenfn, aux_density)
 
          TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
          TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
@@ -479,9 +479,9 @@ CONTAINS
          END SELECT
 
          IF (PRESENT(aux_density)) THEN
-            CALL calc_stress_and_gradient_${kindd}$(poisson_env, rhog, ehartree, rhog_aux, h_stress)
+            CALL calc_stress_and_gradient_${kindd}$ (poisson_env, rhog, ehartree, rhog_aux, h_stress)
          ELSE
-            CALL calc_stress_and_gradient_${kindd}$(poisson_env, rhog, ehartree, h_stress=h_stress)
+            CALL calc_stress_and_gradient_${kindd}$ (poisson_env, rhog, ehartree, h_stress=h_stress)
          END IF
          CALL mt2d_hartree_stress(poisson_env, density, ehartree, h_stress, aux_density, greenfn)
 
@@ -513,8 +513,8 @@ CONTAINS
 !>      JGH (13-Mar-2001) : completely revised
 !> \author apsi
 ! **************************************************************************************************
-         SUBROUTINE pw_poisson_solve_v_nodv_${kindd}$_${kindv}$(poisson_env, density, ehartree, vhartree, &
-                                                                h_stress, rho_core, greenfn, aux_density)
+         SUBROUTINE pw_poisson_solve_v_nodv_${kindd}$_${kindv}$ (poisson_env, density, ehartree, vhartree, &
+                                                                 h_stress, rho_core, greenfn, aux_density)
 
             TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
             TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
@@ -701,9 +701,9 @@ CONTAINS
             END SELECT
 
             IF (PRESENT(aux_density)) THEN
-               CALL calc_stress_and_gradient_${kindd}$(poisson_env, rhog, ehartree, rhog_aux, h_stress)
+               CALL calc_stress_and_gradient_${kindd}$ (poisson_env, rhog, ehartree, rhog_aux, h_stress)
             ELSE
-               CALL calc_stress_and_gradient_${kindd}$(poisson_env, rhog, ehartree, h_stress=h_stress)
+               CALL calc_stress_and_gradient_${kindd}$ (poisson_env, rhog, ehartree, h_stress=h_stress)
             END IF
             CALL mt2d_hartree_stress(poisson_env, density, ehartree, h_stress, aux_density, greenfn)
 
@@ -736,8 +736,8 @@ CONTAINS
 !>      JGH (13-Mar-2001) : completely revised
 !> \author apsi
 ! **************************************************************************************************
-         SUBROUTINE pw_poisson_solve_nov_dv_${kindd}$_${kindg}$(poisson_env, density, ehartree, &
-                                                                dvhartree, h_stress, rho_core, greenfn, aux_density)
+         SUBROUTINE pw_poisson_solve_nov_dv_${kindd}$_${kindg}$ (poisson_env, density, ehartree, &
+                                                                 dvhartree, h_stress, rho_core, greenfn, aux_density)
 
             TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
             TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
@@ -890,9 +890,9 @@ CONTAINS
             END SELECT
 
             IF (PRESENT(aux_density)) THEN
-               CALL calc_stress_and_gradient_${kindg}$(poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree=dvhartree)
+               CALL calc_stress_and_gradient_${kindg}$ (poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree=dvhartree)
             ELSE
-               CALL calc_stress_and_gradient_${kindg}$(poisson_env, rhog, ehartree, h_stress=h_stress, dvhartree=dvhartree)
+               CALL calc_stress_and_gradient_${kindg}$ (poisson_env, rhog, ehartree, h_stress=h_stress, dvhartree=dvhartree)
             END IF
             CALL mt2d_hartree_stress(poisson_env, density, ehartree, h_stress, aux_density, greenfn)
 
@@ -927,8 +927,8 @@ CONTAINS
 !>      JGH (13-Mar-2001) : completely revised
 !> \author apsi
 ! **************************************************************************************************
-            SUBROUTINE pw_poisson_solve_v_dv_${kindd}$_${kindv}$_${kindg}$(poisson_env, density, ehartree, vhartree, &
-                                                                           dvhartree, h_stress, rho_core, greenfn, aux_density)
+            SUBROUTINE pw_poisson_solve_v_dv_${kindd}$_${kindv}$_${kindg}$ (poisson_env, density, ehartree, vhartree, &
+                                                                            dvhartree, h_stress, rho_core, greenfn, aux_density)
 
                TYPE(pw_poisson_type), INTENT(INOUT)               :: poisson_env
                TYPE(pw_${kindd}$_type), INTENT(IN)                :: density
@@ -1114,9 +1114,9 @@ CONTAINS
                END SELECT
 
                IF (PRESENT(aux_density)) THEN
-                  CALL calc_stress_and_gradient_${kindg}$(poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree=dvhartree)
+                  CALL calc_stress_and_gradient_${kindg}$ (poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree=dvhartree)
                ELSE
-                  CALL calc_stress_and_gradient_${kindg}$(poisson_env, rhog, ehartree, h_stress=h_stress, dvhartree=dvhartree)
+                  CALL calc_stress_and_gradient_${kindg}$ (poisson_env, rhog, ehartree, h_stress=h_stress, dvhartree=dvhartree)
                END IF
                CALL mt2d_hartree_stress(poisson_env, density, ehartree, h_stress, aux_density, greenfn)
 
@@ -1142,7 +1142,7 @@ CONTAINS
 !> \param aux_density Optional second density for the bilinear Hartree energy.
 !> \param greenfn Optional custom kernel, whose strain dependence is unavailable.
 ! **************************************************************************************************
-      SUBROUTINE mt2d_hartree_stress_${kind}$(poisson_env, density, ehartree, h_stress, aux_density, greenfn)
+      SUBROUTINE mt2d_hartree_stress_${kind}$ (poisson_env, density, ehartree, h_stress, aux_density, greenfn)
          TYPE(pw_poisson_type), INTENT(IN)                  :: poisson_env
          TYPE(pw_${kind}$_type), INTENT(IN)                 :: density
          REAL(KIND=dp), INTENT(IN), OPTIONAL                :: ehartree
@@ -1248,7 +1248,7 @@ CONTAINS
    END SUBROUTINE hartree_gradient_g
 
    #:for kind in ["c1d_gs", "r3d_rs"]
-      SUBROUTINE calc_stress_and_gradient_${kind}$(poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree)
+      SUBROUTINE calc_stress_and_gradient_${kind}$ (poisson_env, rhog, ehartree, rhog_aux, h_stress, dvhartree)
          TYPE(pw_poisson_type), INTENT(IN)                  :: poisson_env
          TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rhog
          REAL(KIND=dp), INTENT(IN), OPTIONAL                :: ehartree

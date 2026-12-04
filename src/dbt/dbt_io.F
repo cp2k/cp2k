@@ -96,7 +96,7 @@ CONTAINS
                   IF (ndims_tensor(tensor) >= ${dim}$) THEN
                      WRITE (unit_nr_prv, '(/T8,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                      DO iblk = 1, SIZE(blk_size_${dim}$)
-                        WRITE (unit_nr_prv, '(I2,1X)', advance='no') blk_size_${dim}$(iblk)
+                        WRITE (unit_nr_prv, '(I2,1X)', advance='no') blk_size_${dim}$ (iblk)
                      END DO
                   END IF
                #:endfor
@@ -105,7 +105,7 @@ CONTAINS
                   IF (ndims_tensor(tensor) >= ${dim}$) THEN
                      WRITE (unit_nr_prv, '(/T8,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                      DO iblk = 1, SIZE(proc_dist_${dim}$)
-                        WRITE (unit_nr_prv, '(I3,1X)', advance='no') proc_dist_${dim}$(iblk)
+                        WRITE (unit_nr_prv, '(I3,1X)', advance='no') proc_dist_${dim}$ (iblk)
                      END DO
                   END IF
                #:endfor
@@ -253,12 +253,12 @@ CONTAINS
                         WRITE (unit_nr, '(T7,A,T16,A,${ndim}$I3,1X,A,1X,I3,A,1X,A,${ndim}$I3,1X,A,1X,I20)') &
                            TRIM(name), "(", blk_index, ") @", proc, ':', &
                            "(", ${varlist("i", nmax=ndim)}$, ")", &
-                           INT(blk_values_${ndim}$(${varlist("i", nmax=ndim)}$), KIND=int_8)
+                           INT(blk_values_${ndim}$ (${varlist("i", nmax=ndim)}$), KIND=int_8)
                      ELSE
                         WRITE (unit_nr, '(T7,A,T16,A,${ndim}$I3,1X,A,1X,I3,A,1X,A,${ndim}$I3,1X,A,1X,F10.5)') &
                            TRIM(name), "(", blk_index, ") @", proc, ':', &
                            "(", ${varlist("i", nmax=ndim)}$, ")", &
-                           blk_values_${ndim}$(${varlist("i", nmax=ndim)}$)
+                           blk_values_${ndim}$ (${varlist("i", nmax=ndim)}$)
                      END IF
                      #:for idim in range(ndim,0,-1)
                         END DO

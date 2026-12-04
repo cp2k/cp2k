@@ -769,7 +769,7 @@ CONTAINS
                         IF (n_max == ${n_max}$) THEN
                            #:for prop_exp in range(0,2)
                               IF (prop_exp == ${prop_exp}$) THEN
-                                 CALL pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$(S_G, RA, RB, RC, &
+                                 CALL pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$ (S_G, RA, RB, RC, &
                                                                                            zeta, zetb, zetc, a_mm, lgth, R_bounds_3)
                                  RETURN
                               END IF
@@ -981,7 +981,7 @@ CONTAINS
          #:for m_max in range(0, lmax_unroll+1)
             #:for n_max in range(0, lmax_unroll+1)
                #:set l_tot_max = l_max + m_max + n_max
-               PURE SUBROUTINE pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$( &
+               PURE SUBROUTINE pgf_sum_3c_rspace_1d_${l_max}$_${m_max}$_${n_max}$_exp_${prop_exp}$ ( &
                   S_R, RA, RB, RC, zeta, zetb, zetc, a_mm, lgth, R_c)
                   REAL(KIND=dp), DIMENSION(0:, 0:, 0:), INTENT(OUT)  :: S_R
                   REAL(KIND=dp), INTENT(IN)                          :: RA, RB, RC, zeta, zetb, &
@@ -1061,7 +1061,7 @@ CONTAINS
                            exp2_Rsq = EXP(-alpha*R*R)
                         #:endif
                         #:for t in range(0, l_tot_max + 1)
-                           S_R_t_${t}$ = S_R_t_${t}$ + R_pow_t*exp2_Rsq
+                           S_R_t_${t}$ = S_R_t_${t}$+R_pow_t*exp2_Rsq
                            #:if t<l_tot_max
                               R_pow_t = R_pow_t*R
                            #:endif
@@ -1077,7 +1077,7 @@ CONTAINS
                      ! C --> H
                      #:for l in range(0, l_tot_max+1)
                         #:for k in range(0, l+1)
-                           S_R_t2_${l}$ = S_R_t2_${l}$ + h_to_c_${k}$_${l}$*S_R_t_${k}$
+                           S_R_t2_${l}$ = S_R_t2_${l}$+h_to_c_${k}$_${l}$*S_R_t_${k}$
                         #:endfor
                      #:endfor
 
@@ -1308,8 +1308,8 @@ CONTAINS
       INTEGER                                            :: g1x, g1y, g1z, g2x, g2y, g2z, g3x, g3y, &
                                                             g3z
       INTEGER, DIMENSION(3)                              :: G1c, G2c, G3c
-      COMPLEX(KIND=dp), DIMENSION(ncoset(l_max), ncoset(&
-         m_max), ncoset(n_max))                          :: S_G_c
+      COMPLEX(KIND=dp), DIMENSION(ncoset(l_max), ncoset( &
+                                  m_max), ncoset(n_max))                          :: S_G_c
       LOGICAL                                            :: use_coulomb
       REAL(KIND=dp)                                      :: G1_sq, G2_sq, G3_sq
       REAL(KIND=dp), DIMENSION(3)                        :: G1, G1_x, G1_y, G1_z, G2, G2_x, G2_y, &
@@ -1587,8 +1587,8 @@ CONTAINS
                                                             m, mco, n, nco
       COMPLEX(KIND=dp), &
          DIMENSION(ncoset(m_max), ncoset(n_max))         :: S_R
-      COMPLEX(KIND=dp), DIMENSION(ncoset(l_max), ncoset(&
-         m_max), ncoset(n_max))                          :: S_G_c
+      COMPLEX(KIND=dp), DIMENSION(ncoset(l_max), ncoset( &
+                                  m_max), ncoset(n_max))                          :: S_G_c
       REAL(KIND=dp)                                      :: G_rad_sq, G_sq, R_rad_sq
       REAL(KIND=dp), DIMENSION(3)                        :: G, G_x, G_y, G_z
       REAL(KIND=dp), DIMENSION(3, 0:l_max)               :: G_pow_l
@@ -1677,12 +1677,12 @@ CONTAINS
       COMPLEX(KIND=dp)                                   :: exp_tot
       INTEGER                                            :: k, l, lco, lx, ly, lz, m, mco, mx, my, &
                                                             mz, sx, sy, sz, t, tco, tx, ty, tz
-      COMPLEX(KIND=dp), DIMENSION(ncoset(l_max+m_max))   :: S_R_t
+      COMPLEX(KIND=dp), DIMENSION(ncoset(l_max + m_max))   :: S_R_t
       REAL(KIND=dp)                                      :: c1, c2, Rp_sq
       REAL(KIND=dp), &
-         DIMENSION(-1:l_max+m_max+1, -1:l_max, -1:m_max) :: E1, E2, E3
+         DIMENSION(-1:l_max + m_max + 1, -1:l_max, -1:m_max) :: E1, E2, E3
       REAL(KIND=dp), DIMENSION(3)                        :: R_l, R_r, Rp, Rx, Ry, Rz, s_shift
-      REAL(KIND=dp), DIMENSION(3, 0:l_max+m_max)         :: R_pow_t
+      REAL(KIND=dp), DIMENSION(3, 0:l_max + m_max)         :: R_pow_t
 
       c1 = 0.25_dp/(alpha + beta)
       c2 = alpha/(alpha + beta)
@@ -1808,18 +1808,18 @@ CONTAINS
       REAL(KIND=dp)                                      :: alpha, exp_tot, R1_sq, R_sq
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: h_to_c
       REAL(KIND=dp), &
-         DIMENSION(-1:l_max+m_max+1, -1:l_max, -1:m_max) :: E1, E2, E3
+         DIMENSION(-1:l_max + m_max + 1, -1:l_max, -1:m_max) :: E1, E2, E3
       REAL(KIND=dp), DIMENSION(2)                        :: R_rad_sq
       REAL(KIND=dp), DIMENSION(3)                        :: R, R1, R1_l, R1_r, R1_tmp, R1x, R1y, &
                                                             R1z, R2_l, R2_r, R2x, R2y, R2z, &
                                                             R_offset, R_tmp, s1_shift, s2_shift
-      REAL(KIND=dp), DIMENSION(3, 0:l_max+m_max+n_max)   :: R_pow_t
-      REAL(KIND=dp), DIMENSION(ncoset(l_max+m_max), &
-         ncoset(l_max), ncoset(m_max))                   :: Eco
+      REAL(KIND=dp), DIMENSION(3, 0:l_max + m_max + n_max)   :: R_pow_t
+      REAL(KIND=dp), DIMENSION(ncoset(l_max + m_max), &
+                               ncoset(l_max), ncoset(m_max))                   :: Eco
       REAL(KIND=dp), &
-         DIMENSION(ncoset(l_max+m_max+n_max))            :: S_R_t
-      REAL(KIND=dp), DIMENSION(ncoset(l_max+m_max+n_max)&
-         , ncoset(l_max+m_max+n_max))                    :: h_to_c_tco
+         DIMENSION(ncoset(l_max + m_max + n_max))            :: S_R_t
+      REAL(KIND=dp), DIMENSION(ncoset(l_max + m_max + n_max) &
+                               , ncoset(l_max + m_max + n_max))                    :: h_to_c_tco
 
       alpha = 1.0_dp/((zeta + zetb + zetc)/((zeta + zetb)*zetc) + 4.0_dp*a_mm)
 

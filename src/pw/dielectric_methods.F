@@ -110,7 +110,7 @@ CONTAINS
 !>       07.2015 density-independent dielectric regions [Hossein Bani-Hashemian]
 !> \author Mohammad Hossein Bani-Hashemian
 ! **************************************************************************************************
-      SUBROUTINE dielectric_compute_periodic_${kind}$(dielectric, diel_rs_grid, pw_pool, rho, rho_core)
+      SUBROUTINE dielectric_compute_periodic_${kind}$ (dielectric, diel_rs_grid, pw_pool, rho, rho_core)
 
          TYPE(dielectric_type), INTENT(INOUT), POINTER      :: dielectric
          TYPE(realspace_grid_type), POINTER                 :: diel_rs_grid
@@ -285,9 +285,9 @@ CONTAINS
 !>       11.2015 created [Hossein Bani-Hashemian]
 !> \author Mohammad Hossein Bani-Hashemian
 ! **************************************************************************************************
-      SUBROUTINE dielectric_compute_neumann_${kind}$(dielectric, diel_rs_grid, pw_pool_orig, &
-                                                     dct_pw_grid, neumann_directions, recv_msgs_bnds, &
-                                                     dests_expand, srcs_expand, flipg_stat, bounds_shftd, rho, rho_core)
+      SUBROUTINE dielectric_compute_neumann_${kind}$ (dielectric, diel_rs_grid, pw_pool_orig, &
+                                                      dct_pw_grid, neumann_directions, recv_msgs_bnds, &
+                                                      dests_expand, srcs_expand, flipg_stat, bounds_shftd, rho, rho_core)
 
          TYPE(dielectric_type), INTENT(INOUT), POINTER      :: dielectric
          TYPE(realspace_grid_type), POINTER                 :: diel_rs_grid

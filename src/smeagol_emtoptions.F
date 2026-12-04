@@ -105,7 +105,7 @@ MODULE smeagol_emtoptions
       IMPLICIT NONE
       PRIVATE
 
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_emtoptions'
+      CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'smeagol_emtoptions'
 
       PUBLIC :: reademtr, ReadOptionsNEGF_DFT, emtrans_options, emtrans_deallocate_global_arrays
 

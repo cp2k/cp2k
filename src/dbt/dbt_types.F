@@ -276,13 +276,13 @@ CONTAINS
             ALLOCATE (blks_tmp(nblks))
             iblk_count = 0
             DO iblk = 1, nblks
-               IF (dist_${idim}$(iblk) == dist_blk(${idim}$)) THEN
+               IF (dist_${idim}$ (iblk) == dist_blk(${idim}$)) THEN
                   iblk_count = iblk_count + 1
                   blks_tmp(iblk_count) = iblk
                END IF
             END DO
-            ALLOCATE (blks_${idim}$(iblk_count))
-            blks_${idim}$(:) = blks_tmp(:iblk_count)
+            ALLOCATE (blks_${idim}$ (iblk_count))
+            blks_${idim}$ (:) = blks_tmp(:iblk_count)
             DEALLOCATE (blks_tmp)
          END IF
       #:endfor
@@ -568,14 +568,14 @@ CONTAINS
                                  nsplit, dimsplit)
             CLASS(mp_comm_type), INTENT(IN)                    :: comm_2d
             INTEGER, DIMENSION(:), INTENT(IN)                  :: map1_2d, map2_2d
-            INTEGER, DIMENSION(SIZE(map1_2d)+SIZE(map2_2d)), &
+            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)), &
                INTENT(IN), OPTIONAL                            :: dims_nd
             INTEGER, DIMENSION(SIZE(map1_2d)), INTENT(IN), &
                OPTIONAL                                        :: dims1_nd
             INTEGER, DIMENSION(SIZE(map2_2d)), INTENT(IN), &
                OPTIONAL                                        :: dims2_nd
             INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: pdims_2d
-            INTEGER, DIMENSION(SIZE(map1_2d)+SIZE(map2_2d)), &
+            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d)), &
                INTENT(IN), OPTIONAL                            :: tdims
             INTEGER, INTENT(IN), OPTIONAL                      :: nsplit, dimsplit
             TYPE(dbt_pgrid_type)                               :: dbt_nd_mp_comm
@@ -585,7 +585,7 @@ CONTAINS
             INTEGER                                            :: handle, ndim1, ndim2
             INTEGER, DIMENSION(2)                              :: dims_2d
             INTEGER, DIMENSION(SIZE(map1_2d))                  :: dims1_nd_prv
-            INTEGER, DIMENSION(SIZE(map1_2d)+SIZE(map2_2d))    :: dims_nd_prv
+            INTEGER, DIMENSION(SIZE(map1_2d) + SIZE(map2_2d))    :: dims_nd_prv
             INTEGER, DIMENSION(SIZE(map2_2d))                  :: dims2_nd_prv
 
             CALL timeset(routineN, handle)
@@ -665,10 +665,10 @@ CONTAINS
             TYPE(dbt_pgrid_type), INTENT(OUT)                  :: pgrid_out
 
             INTEGER, ALLOCATABLE, DIMENSION(:)                 :: dims
-            INTEGER, DIMENSION(ndims_mapping_row(pgrid_in%&
-               nd_index_grid))                                 :: map1_2d_old
-            INTEGER, DIMENSION(ndims_mapping_column(pgrid_in%&
-               nd_index_grid))                                 :: map2_2d_old
+            INTEGER, DIMENSION(ndims_mapping_row(pgrid_in% &
+                                                 nd_index_grid))                                 :: map1_2d_old
+            INTEGER, DIMENSION(ndims_mapping_column(pgrid_in% &
+                                                    nd_index_grid))                                 :: map2_2d_old
 
             ALLOCATE (dims(SIZE(map1_2d) + SIZE(map2_2d)))
             CALL dbt_get_mapping_info(pgrid_in%nd_index_grid, dims_nd=dims, map1_2d=map1_2d_old, map2_2d=map2_2d_old)
@@ -1001,13 +1001,13 @@ CONTAINS
             #:for idim in range(1, maxdim+1)
                IF (ndims >= ${idim}$) THEN
                   nblks_local(${idim}$) = COUNT(dist_${idim}$ == task_coor(${idim}$))
-                  ALLOCATE (blks_local_${idim}$(nblks_local(${idim}$)))
+                  ALLOCATE (blks_local_${idim}$ (nblks_local(${idim}$)))
                   iblk_count = 0
                   DO iblk = 1, SIZE(dist_${idim}$)
-                     IF (dist_${idim}$(iblk) == task_coor(${idim}$)) THEN
+                     IF (dist_${idim}$ (iblk) == task_coor(${idim}$)) THEN
                         iblk_count = iblk_count + 1
-                        blks_local_${idim}$(iblk_count) = iblk
-                        nfull_local(${idim}$) = nfull_local(${idim}$) + blk_size_${idim}$(iblk)
+                        blks_local_${idim}$ (iblk_count) = iblk
+                        nfull_local(${idim}$) = nfull_local(${idim}$) + blk_size_${idim}$ (iblk)
                      END IF
                   END DO
                END IF
@@ -1414,10 +1414,10 @@ CONTAINS
             INTEGER                                            :: dimsplit, nsplit
             INTEGER, DIMENSION(2)                              :: pdims_2d
             TYPE(dbt_pgrid_type)                               :: pgrid_tmp
-            INTEGER, DIMENSION(ndims_mapping_row(pgrid%&
-               nd_index_grid))                                 :: map1_2d
-            INTEGER, DIMENSION(ndims_mapping_column(pgrid%&
-               nd_index_grid))                                 :: map2_2d
+            INTEGER, DIMENSION(ndims_mapping_row(pgrid% &
+                                                 nd_index_grid))                                 :: map1_2d
+            INTEGER, DIMENSION(ndims_mapping_column(pgrid% &
+                                                    nd_index_grid))                                 :: map2_2d
             TYPE(nd_to_2d_mapping)                             :: nd_index_grid
 
             CPASSERT(ALL(pdims > 0))
