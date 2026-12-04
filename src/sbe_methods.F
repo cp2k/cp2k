@@ -43,8 +43,6 @@ MODULE sbe_methods
              add_current_kp
 
 CONTAINS
-! TODO : For GPU parallelism, probably need to write a kernel instead of a subroutine and
-!        handle the kpoint indices on same level as the matrix indices
 ! **************************************************************************************************
 !> \brief Populates the density matrix, at the current kpoint
 !> \param densmat Densitry matrix to be populated (specific spin and kpoint)
@@ -118,34 +116,11 @@ CONTAINS
       densmat_mo(a,m) = CMPLX(0.0,  SIN(lambda)*COS(lambda), kind=dp)
    END SUBROUTINE excite_densmat_elementary
 ! **************************************************************************************************
-!> \brief Pretty prints a complex matrix
-!> \param mat Matrix to be pretty printed
-!> \author Stepan Marek
-!> \date 07.2026
-! **************************************************************************************************
-   SUBROUTINE print_mat(mat)
-      COMPLEX(kind=dp), DIMENSION(:,:) :: mat
-
-      INTEGER :: i,j,m,n
-
-      m = SIZE(mat,1)
-      n = SIZE(mat,2)
-
-      DO i=1,m
-         DO j=1,n-1
-            WRITE (6,"(E15.3E3,E15.3E3)", advance="no") REAL(mat(i,j)),AIMAG(mat(i,j))
-         END DO
-            WRITE (6,"(E15.3E3,E15.3E3)") REAL(mat(i,j)),AIMAG(mat(i,j))
-      END DO
-   END SUBROUTINE print_mat
-
-! **************************************************************************************************
 !> \brief Determines the damping term using dephasing time, uses damping workspace
 !> \param sbe_env SBE environment with current kp zero field hamiltonian and overlap
 !> \param damping_term Complex matrix representing the damping term
 !> \param densmat Current kp density matrix, which is needed to construct the damping term
 !> \param ispin Spin index of the provided densmat (used to retreat other kpoint matrices)
-!> \param ikp Kpoint index of the provided densmat (used to retreat other kpoint matrices)
 !> \author Stepan Marek
 !> \date 12.2025
 ! **************************************************************************************************
@@ -233,6 +208,7 @@ CONTAINS
    END SUBROUTINE
 ! **************************************************************************************************
 !> \brief Calculates the convective term (including the sign). Spinless.
+!> \note Currently not used, as Hermitian conjugate of dipole is identical
 !> \param sbe_env SBE environment with current kp overlap gradient and kp inverse overlap
 !> \param convective_term Complex value of the convective term
 !> \param densmat Current kp density matrix, which is needed to construct the convective term
@@ -428,6 +404,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Produces the effect of the exponential propagation of densmat using hamiltonian and smat
 !> \note Does not assume Hamiltonian Hermiticity, works with Fortran native arrays
+!> \note Currently not tested -- only RK4/Euler are properly tested
 !> \author Stepan Marek
 !> \date 07.2026
 ! **************************************************************************************************
@@ -459,17 +436,6 @@ CONTAINS
       max_iter = 30
       IF (PRESENT(max_iter_opt)) max_iter = max_iter_opt
 
-      ! IF (PRESENT(workspace_opt)) THEN
-      !    workspace => workspace_opt
-      ! ELSE
-      !    NULLIFY (workspace)
-      !    ALLOCATE (workspace(4, n_ao, n_ao))
-      ! END IF
-
-      ! Store the cumulant in workspace(1,:,:),
-      ! previous commutator in workspace(2,:,:),
-      ! intermediary results in workspace(3,:,:) and workspace(4,:,:)
- 
       ! Initialize cummulant
       ! C_0 (S^-1 H , H^dagger S^-1; rho)
       workspace(1,:,:) = densmat_old(:,:)
@@ -578,9 +544,6 @@ CONTAINS
       ! Next field
       CALL make_field(sbe_env%dft_control, field_next, sbe_env%sim_step+step, sbe_env%sim_time + dt)
 
-      ! ! DEBUG : plain addition
-      ! vecpot_next(:) = sbe_env%vector_potential - &
-      !    sbe_env%field(:) * dt
       ! Next vector potential, by trapezoidal rule
       vecpot_next(:) = sbe_env%vector_potential(:) - &
          0.5_dp * (sbe_env%field(:) + field_next(:)) * dt
