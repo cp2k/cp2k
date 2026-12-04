@@ -35,15 +35,9 @@ MODULE rt_bse_io
                                               low_print_level,&
                                               medium_print_level
    USE force_env_types,                 ONLY: force_env_type
-   USE input_constants,                 ONLY: do_bch,&
-                                              do_exact,&
-                                              evGW0,&
-                                              restart_guess,&
-                                              rtp_bse_ham_gw,&
-                                              rtp_bse_ham_ks,&
-                                              rtp_bse_screening_alpha,&
-                                              rtp_bse_ham_ks_free,&
-                                              use_rt_restart
+   USE input_constants,                 ONLY: &
+        do_bch, do_exact, evGW0, restart_guess, rtp_bse_ham_gw, rtp_bse_ham_ks, &
+        rtp_bse_ham_ks_free, rtp_bse_screening_alpha, use_rt_restart
    USE input_section_types,             ONLY: section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get

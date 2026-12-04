@@ -39,12 +39,13 @@ MODULE input_cp2k_dft
         do_admm_purify_mcweeny, do_admm_purify_mo_diag, do_admm_purify_mo_no_diag, &
         do_admm_purify_none, do_admm_purify_none_dm, do_arnoldi, do_bch, do_cn, do_em, do_etrs, &
         do_exact, do_pade, do_taylor, ehrenfest, gaussian, kg_color_dsatur, kg_color_greedy, &
-        kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, no_admm_type, &
-        numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
-        real_time_propagation, rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, &
-        rel_trans_atom, rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, &
-        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_bse, rtp_bse_header_ipa, &
-        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
+        kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, kpoint_units_angstrom, &
+        kpoint_units_bohr, kpoint_units_bvec, no_admm_type, numerical, plus_u_lowdin, &
+        plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, real_time_propagation, &
+        rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, rel_trans_atom, &
+        rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, rtp_bse_ham_gw, &
+        rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, &
+        rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
         rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
         rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, rtp_method_tddft, rtp_method_sbe, &
         sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, &
@@ -53,8 +54,8 @@ MODULE input_cp2k_dft
         soc_method_perturbative, soc_method_self_consistent, use_mom_ref_coac, use_mom_ref_com, &
         use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, &
         weight_type_mass, weight_type_unit, sbe_propagator_euler, sbe_propagator_rk4, &
-        sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, kpoint_units_bvec, kpoint_units_angstrom, &
-        kpoint_units_bohr
+        sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, sbe_kpoints_general, &
+        kpoint_units_bvec, kpoint_units_angstrom, kpoint_units_bohr
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
