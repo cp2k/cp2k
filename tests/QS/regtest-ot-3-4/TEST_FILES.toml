@@ -8,12 +8,12 @@
 # The fixed-moment state provides the initial wavefunction for the common-mu test.
 "Al-kpoint-mermin-uks-fixed-moment.inp"      = [
   {matcher = "QS_number_of_molecular_orbitals", tol = 0.0, ref = 4.0},
-  {matcher = "E_total", tol = 1e-9, ref = -2.092002995440775},
+  {matcher = "E_total", tol = 1e-9, ref = -2.092003039374805},
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"},
 ]
 "Al-kpoint-mermin-uks-common-mu.inp"         = [
-  {matcher = "E_total", tol = 1e-9, ref = -2.092003031767048},
+  {matcher = "E_total", tol = 1e-9, ref = -2.092003075701758},
   {matcher = "Electronic_entropic_energy", tol = 2e-3, ref = -0.00000046433265},
   {matcher = "Integrated_spin_density", tol = 1e-6, ref = 0.9999844248},
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
@@ -40,7 +40,7 @@
 ]
 "H3-kpoint-uks-opt.inp"                      = [{matcher = "M007", tol = 1e-9, ref = -1.4973404381}]
 "Al-kpoint-mermin-uks-fractional-moment.inp" = [
-  {matcher = "E_total", tol = 1e-9, ref = -2.085110851347407},
+  {matcher = "E_total", tol = 1e-9, ref = -2.085110893390767},
   {matcher = "Integrated_spin_density", tol = 1e-6, ref = 0.5},
   {matcher = "Electronic_entropic_energy", tol = 1e-5, ref = -0.00356162312810},
 ]

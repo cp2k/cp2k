@@ -74,6 +74,8 @@ CONTAINS
 !> \brief  The radius of a primitive Gaussian function for a given threshold
 !>         is calculated.
 !>               g(r) = prefactor*r**l*exp(-alpha*r**2) - threshold = 0
+!>         With polycoef, the polynomial of degree l replaces the monomial:
+!>               g(r) = prefactor*SUM(polycoef(i)*r**i)*exp(-alpha*r**2) - threshold
 !> \param l Angular momentum quantum number l.
 !> \param alpha Exponent of the primitive Gaussian function.
 !> \param threshold Threshold for function g(r).
@@ -82,25 +84,27 @@ CONTAINS
 !> \param epsabs Absolute tolerance (radius)
 !> \param epsrel Relative tolerance (radius)
 !> \param rlow Optional lower bound radius, e.g., when searching maximum radius
+!> \param polycoef Optional coefficients 0..l of a polynomial (sum of terms)
 !> \return Calculated radius of the Gaussian function
 !> \par Variables
 !>        - g       : function g(r)
 !>        - prec_exp: single/double precision exponential function
 !>        - itermax : Maximum number of iterations
-!>        - contract: Golden Section Search (GSS): [0.38, 0.62]
-!>                    Equidistant sampling: [0.2, 0.4, 0.6, 0.8]
-!>                    Bisection (original approach): [0.5]
-!>                    Array size may trigger vectorization
+!>        - contract: interior points of the interval contraction, one function
+!>                    evaluation each: bisection [0.5] (fewest evaluations);
+!>                    more points, e.g., [1/3, 2/3], pay only if evaluated in
+!>                    parallel
 ! **************************************************************************************************
-   FUNCTION exp_radius(l, alpha, threshold, prefactor, epsabs, epsrel, rlow) RESULT(radius)
+   FUNCTION exp_radius(l, alpha, threshold, prefactor, epsabs, epsrel, rlow, polycoef) RESULT(radius)
       INTEGER, INTENT(IN)                                :: l
       REAL(KIND=dp), INTENT(IN)                          :: alpha, threshold, prefactor
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: epsabs, epsrel, rlow
+      REAL(KIND=dp), DIMENSION(0:), INTENT(IN), OPTIONAL :: polycoef
       REAL(KIND=dp)                                      :: radius
 
       INTEGER, PARAMETER                                 :: itermax = 5000, prec_exp = sp
-      REAL(KIND=dp), PARAMETER :: contract(*) = [0.38_dp, 0.62_dp], mineps = 1.0E-12_dp, &
-         next = 2.0_dp, step = 1.0_dp
+      REAL(KIND=dp), PARAMETER :: contract(*) = [0.5_dp], mineps = 1.0E-12_dp, &
+                                  next = 2.0_dp, step = 1.0_dp
 
       INTEGER                                            :: i, j
       REAL(KIND=dp)                                      :: a, d, dr, eps, r, rd, t
@@ -130,17 +134,22 @@ CONTAINS
       r = MAX(SQRT(0.5_dp*REAL(l, dp)/a), radius)
 
       d = ABS(prefactor); g(1) = d
-      IF (l /= 0) THEN
-         g(1) = g(1)*EXP(REAL(-a*r*r, KIND=prec_exp))*r**l
+      IF (l /= 0 .OR. PRESENT(polycoef)) THEN
+         g(1) = gfun(r)
       END IF
       ! original approach may return radius=0
       ! with g(r) != g(radius)
       !radius = r
-      IF (g(1) < t) RETURN ! early exit
+      IF (PRESENT(polycoef)) THEN ! early exit
+         ! the sum can peak below r: g <= d*P(r) on [0, r] since P increases and EXP <= 1
+         IF (d*poly(r) < t) RETURN
+      ELSE
+         IF (g(1) < t) RETURN
+      END IF
 
       radius = r*next + step
       DO i = 1, itermax
-         g(1) = d*EXP(REAL(-a*radius*radius, KIND=prec_exp))*radius**l
+         g(1) = gfun(radius)
          IF (g(1) < t) EXIT
          r = radius; radius = r*next + step
       END DO
@@ -161,7 +170,7 @@ CONTAINS
          ! check if finished or no further progress
          IF ((rd < eps) .OR. (rd == dr)) RETURN
          s = r + rd*contract ! interval contraction
-         g = d*EXP(REAL(-a*s*s, KIND=prec_exp))*s**l
+         g = gfun(s)
          DO j = 1, SIZE(contract)
             IF (g(j) < t) THEN
                radius = s(j) ! interval [r, sj)
@@ -176,56 +185,93 @@ CONTAINS
          CPABORT("Maximum number of iterations reached")
       END IF
 
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief g(x) + threshold: the monomial, or the polynomial given by polycoef
+!> \param x radius
+!> \return value
+! **************************************************************************************************
+      ELEMENTAL FUNCTION gfun(x) RESULT(gx)
+         REAL(KIND=dp), INTENT(IN)                          :: x
+         REAL(KIND=dp)                                      :: gx
+
+         IF (PRESENT(polycoef)) THEN
+            gx = d*poly(x)*EXP(REAL(-a*x*x, KIND=prec_exp))
+         ELSE
+            gx = d*EXP(REAL(-a*x*x, KIND=prec_exp))*x**l
+         END IF
+      END FUNCTION gfun
+
+! **************************************************************************************************
+!> \brief Sum of the absolute polynomial terms (polycoef must be present)
+!> \param x radius
+!> \return value
+! **************************************************************************************************
+      ELEMENTAL FUNCTION poly(x) RESULT(px)
+         REAL(KIND=dp), INTENT(IN)                          :: x
+         REAL(KIND=dp)                                      :: px
+
+         INTEGER                                            :: k
+
+         px = ABS(polycoef(l)) ! Horner scheme
+         DO k = l - 1, 0, -1
+            px = px*x + ABS(polycoef(k))
+         END DO
+      END FUNCTION poly
+
    END FUNCTION exp_radius
 
 ! **************************************************************************************************
-!> \brief computes the radius of the Gaussian outside of which it is smaller
-!>      than eps
-!> \param la_min ...
-!> \param la_max ...
-!> \param lb_min ...
-!> \param lb_max ...
-!> \param pab ...
-!> \param o1 ...
-!> \param o2 ...
-!> \param ra ...
-!> \param rb ...
-!> \param rp ...
-!> \param zetp ...
-!> \param eps ...
-!> \param prefactor ...
-!> \param cutoff ...
-!> \param epsabs ...
-!> \return ...
+!> \brief Radius of the product of two Gaussian shells about rp, outside of which the sum of the
+!>        absolute polynomial terms times the Gaussian is smaller than eps
+!> \param la_min minimum angular momentum of the shell at ra
+!> \param la_max maximum angular momentum of the shell at ra
+!> \param lb_min minimum angular momentum of the shell at rb
+!> \param lb_max maximum angular momentum of the shell at rb
+!> \param pab optional block of coefficients, its largest element (at least cutoff) screens
+!> \param o1 offset of the shell at ra in pab (required with pab)
+!> \param o2 offset of the shell at rb in pab (required with pab)
+!> \param ra center of the shell a
+!> \param rb center of the shell b
+!> \param rp center of the product
+!> \param zetp exponent of the product
+!> \param eps threshold
+!> \param prefactor prefactor of the product
+!> \param cutoff lower bound of the largest coefficient (with pab), else MAX(1, cutoff)
+!> \param epsabs optional accuracy of the radius (default 1E-2)
+!> \return radius
 !> \par History
 !>      03.2007 new version that assumes that the Gaussians origante from spherical
 !>              Gaussians
 !> \note
-!>      can optionally screen by the maximum element of the pab block
+!>      the polynomial bounds (r + |ra - rp|)**la * (r + |rb - rp|)**lb for all la and lb
 ! **************************************************************************************************
    FUNCTION exp_radius_very_extended(la_min, la_max, lb_min, lb_max, pab, o1, o2, ra, rb, rp, &
                                      zetp, eps, prefactor, cutoff, epsabs) RESULT(radius)
 
       INTEGER, INTENT(IN)                                :: la_min, la_max, lb_min, lb_max
       REAL(KIND=dp), DIMENSION(:, :), OPTIONAL, POINTER  :: pab
-      INTEGER, OPTIONAL                                  :: o1, o2
+      INTEGER, INTENT(IN), OPTIONAL                      :: o1, o2
       REAL(KIND=dp), INTENT(IN)                          :: ra(3), rb(3), rp(3), zetp, eps, &
                                                             prefactor, cutoff
-      REAL(KIND=dp), OPTIONAL                            :: epsabs
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: epsabs
       REAL(KIND=dp)                                      :: radius
 
-      INTEGER                                            :: i, ico, j, jco, la(3), lb(3), lxa, lxb, &
-                                                            lya, lyb, lza, lzb
+      INTEGER                                            :: i, ico, j, jco, lxa, lxb, lya, lyb, lza, &
+                                                            lzb
       REAL(KIND=dp)                                      :: bini, binj, coef(0:20), epsin_local, &
-                                                            polycoef(0:60), prefactor_local, &
+                                                            polycoef(0:20), prefactor_local, &
                                                             rad_a, rad_b, s1, s2
 
 ! get the local prefactor, we'll now use the largest density matrix element of the block to screen
 
+      CPASSERT(la_max + lb_max <= UBOUND(coef, 1))
       epsin_local = 1.0E-2_dp
       IF (PRESENT(epsabs)) epsin_local = epsabs
 
       IF (PRESENT(pab)) THEN
+         CPASSERT(PRESENT(o1) .AND. PRESENT(o2))
          prefactor_local = cutoff
          DO lxa = 0, la_max
          DO lxb = 0, lb_max
@@ -233,8 +279,6 @@ CONTAINS
             DO lyb = 0, lb_max - lxb
                DO lza = MAX(la_min - lxa - lya, 0), la_max - lxa - lya
                DO lzb = MAX(lb_min - lxb - lyb, 0), lb_max - lxb - lyb
-                  la = [lxa, lya, lza]
-                  lb = [lxb, lyb, lzb]
                   ico = coset(lxa, lya, lza)
                   jco = coset(lxb, lyb, lzb)
                   prefactor_local = MAX(ABS(pab(o1 + ico, o2 + jco)), prefactor_local)
@@ -249,7 +293,6 @@ CONTAINS
          prefactor_local = prefactor*MAX(1.0_dp, cutoff)
       END IF
 
-      !
       ! assumes that we can compute the radius for the case where
       ! the Gaussians a and b are both on the z - axis, but at the same
       ! distance as the original a and b
@@ -281,10 +324,9 @@ CONTAINS
       END DO
 
       polycoef(0:la_max + lb_max) = polycoef(0:la_max + lb_max)*prefactor_local
-      radius = 0.0_dp
-      DO i = 0, la_max + lb_max
-         radius = MAX(radius, exp_radius(i, zetp, eps, polycoef(i), epsin_local, rlow=radius))
-      END DO
+      ! radius of the sum of the terms: terms below eps can add up beyond it
+      radius = exp_radius(la_max + lb_max, zetp, eps, 1.0_dp, epsin_local, &
+                          polycoef=polycoef(0:la_max + lb_max))
 
    END FUNCTION exp_radius_very_extended
 

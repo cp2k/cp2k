@@ -12,7 +12,7 @@
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.00000000E+00}
 ]
 "H2Oplus_tddfpt.inp"               = [
-  {matcher = "TDDFPT_Check_Energy", tol = 4.0E-06, ref = 0.50553469},
+  {matcher = "TDDFPT_Check_Energy", tol = 4.0E-06, ref = 0.50555548},
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.066361507}
 ]
 "NO_tddfpt-s-1.inp"                = [

@@ -11,7 +11,7 @@
 "O2_opt_lribas.inp"          = [{matcher = "M046", tol = 1.0E-14, ref = 0.0001055025}]
 "O2_opt_lribas_contract.inp" = [{matcher = "M046", tol = 1.0E-14, ref = 0.0107132670}]
 "O2_debug_ints.inp"          = []
-"H2O_lri_stress.inp"         = [{matcher = "E_total", tol = 6e-13, ref = -17.14960221355828}]
+"H2O_lri_stress.inp"         = [{matcher = "E_total", tol = 6e-13, ref = -17.14960221351792}]
 "H2O_lri_inv_autoselect.inp" = [{matcher = "E_total", tol = 6e-13, ref = -17.14529622380567}]
 "H2O_lri_shg.inp"            = [{matcher = "E_total", tol = 5e-13, ref = -10.25090613732518}]
 "H2O_lri_molopt.inp"         = [{matcher = "E_total", tol = 1e-07, ref = -17.16069016913325}]

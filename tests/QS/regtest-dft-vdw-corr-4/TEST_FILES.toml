@@ -8,10 +8,10 @@
 "pbe_dftd4_sparse.inp" = [
   {matcher = "E_total", tol = 1.0E-10, ref = -22.56878785587607},
   {matcher = "M033", tol = 1.0E-12, ref = -0.00095083600153},
-  {matcher = "M072", tol = 1.0E-08, ref = 0.00350944143},
+  {matcher = "M072", tol = 1.0E-08, ref = 0.00350944318},
   {matcher = "M031", tol = 1.0E-07, ref = 27771.416363}
 ]
-"pbe_dftd4_stress.inp" = [{matcher = "M031", tol = 1.0E-07, ref = -248.166729461}]
+"pbe_dftd4_stress.inp" = [{matcher = "M031", tol = 1.0E-07, ref = -248.16653504}]
 "pbe_dftd4_bsse.inp"   = [{matcher = "M005", tol = 1.0E-10, ref = 0.006697}]
 
 "ta1.inp" = []

@@ -13,7 +13,7 @@
 ]
 "H2-kg-mgga-gapw_xc-stress.inp"   = [
   {matcher = "M011", tol = 4e-07, ref = -3.041202618583545},
-  {matcher = "M031", tol = 1e-05, ref = -1.47506711153E+05}
+  {matcher = "M031", tol = 1e-05, ref = -1.47504831357E+05}
 ]
 "H2-libxc-ot.inp"                 = [{matcher = "M011", tol = 4e-07, ref = -3.0453523114395449}]
 "H2-libxc-diag.inp"               = [{matcher = "M011", tol = 4e-07, ref = -3.0453523116522888}]
