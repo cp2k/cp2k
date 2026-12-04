@@ -9,7 +9,7 @@
 !> \brief Exact inversion-subgroup EBR and symmetry-indicator analysis (spinful TR).
 !> \note These are symmetry signatures, not a complete topological classification.
 ! **************************************************************************************************
-MODULE topology_tqc
+MODULE qs_wf_topology_tqc
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: inversion_indicators, inversion_ebr_signature
@@ -98,4 +98,4 @@ CONTAINS
       coefficients(2, :) = MAX(-difference, 0)
       coefficients(:, 1) = coefficients(:, 1) + spare/2
    END SUBROUTINE inversion_ebr_signature
-END MODULE topology_tqc
+END MODULE qs_wf_topology_tqc

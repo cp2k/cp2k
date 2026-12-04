@@ -122,12 +122,9 @@ Brillouin zone. Wilson loops provide complementary information.
 
 ## Tests and implementation boundaries
 
-`topology_symmetry_unittest` tests character decomposition including a two-dimensional irrep,
-metric-aware scalar/spinor inversion, degenerate-state gauge changes, rejection of broken inversion
-and time reversal, all individual inversion-center EBRs, strong and inversion-$z_4$ examples, and a
-signed-only signature. It independently enumerates all rank-two atomic sums and compares the solver
-for all 81 two-dimensional and 6,561 three-dimensional candidate parity signatures, including
-indicator/atomic-lattice consistency.
+`qs_wf_topology_unittest` checks character decomposition including a two-dimensional irrep,
+metric-aware scalar/spinor inversion, atomic EBR coefficients, strong and inversion-$z_4$
+indicators, and stably obstructed and signed-only signatures.
 
 `QS/regtest-topology/neon-tqc.inp` and `neon-tqc-plane.inp` exercise the complete SCF-to-parity/EBR
 path with SOC in three and two dimensions and with different inversion origins. They are

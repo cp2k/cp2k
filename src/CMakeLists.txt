@@ -464,15 +464,12 @@ list(
   "kpoint_lattice_fft_unittest"
   "fft_api_unittest"
   "kpoint_smearing_unittest"
-  "topology_wilson_unittest"
+  "qs_wf_topology_unittest"
   "kubo_unittest"
   "spectral_localizer_unittest"
   "quadratic_pseudospectrum_unittest"
   "pw_unittest"
-  "topology_symmetry_unittest"
-  "topology_curvature_unittest"
-  "topology_snapshot_unittest"
-  "topology_phasons"
+  "qs_wf_topology_phasons"
   "kpsym_unittest"
   "qs_ot_minimizer_unittest"
   "optbas_frontier_orbitals_utils_unittest"
@@ -520,16 +517,13 @@ add_executable(gapw_unittest gapw_unittest.F)
 add_executable(kpoint_lattice_fft_unittest kpoint_lattice_fft_unittest.F)
 add_executable(fft_api_unittest fft/fft_api_unittest.F)
 add_executable(kpoint_smearing_unittest kpoint_smearing_unittest.F)
-add_executable(topology_wilson_unittest topology_wilson_unittest.F)
+add_executable(qs_wf_topology_unittest qs_wf_topology_unittest.F)
 add_executable(kubo_unittest kubo_unittest.F)
 add_executable(spectral_localizer_unittest spectral_localizer_unittest.F)
 add_executable(quadratic_pseudospectrum_unittest
                quadratic_pseudospectrum_unittest.F)
 add_executable(pw_unittest pw/pw_unittest.F)
-add_executable(topology_symmetry_unittest topology_symmetry_unittest.F)
-add_executable(topology_curvature_unittest topology_curvature_unittest.F)
-add_executable(topology_snapshot_unittest topology_snapshot_unittest.F)
-add_executable(topology_phasons topology_phasons.F)
+add_executable(qs_wf_topology_phasons qs_wf_topology_phasons.F)
 add_executable(kpsym_unittest kpsym_unittest.F)
 add_executable(qs_ot_minimizer_unittest qs_ot_minimizer_unittest.F)
 add_executable(optbas_frontier_orbitals_utils_unittest

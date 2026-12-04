@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Native character decomposition and metric-aware inversion representations.
 ! **************************************************************************************************
-MODULE topology_symmetry
+MODULE qs_wf_topology_symmetry
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE kinds,                           ONLY: dp
 
@@ -323,4 +323,4 @@ CONTAINS
       IF (error > tolerance .OR. energy_error > energy_tolerance) RETURN
       status = 0
    END SUBROUTINE inversion_representation
-END MODULE topology_symmetry
+END MODULE qs_wf_topology_symmetry

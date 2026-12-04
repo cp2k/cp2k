@@ -9,10 +9,7 @@ cell_opt_utils_unittest
 grid_unittest
 kpoint_lattice_fft_unittest
 kpoint_smearing_unittest
-topology_wilson_unittest
-topology_symmetry_unittest
-topology_curvature_unittest
-topology_snapshot_unittest
+qs_wf_topology_unittest
 kpsym_unittest
 wannier90_projections_unittest
 qs_ot_minimizer_unittest

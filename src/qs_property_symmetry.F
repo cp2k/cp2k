@@ -25,7 +25,7 @@ MODULE qs_property_symmetry
    USE qs_basis_rotation_methods,       ONLY: qs_basis_rotation
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
-   USE topology_symmetry,               ONLY: spin_rotation,&
+   USE qs_wf_topology_symmetry,         ONLY: spin_rotation,&
                                               transform_spinor_frame
 #include "./base/base_uses.f90"
 

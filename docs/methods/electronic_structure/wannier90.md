@@ -283,11 +283,10 @@ The `.wilson` file contains the loop index, minimum link singular value, and sor
 centres (WCC) in `[0,1)`. Printed Berry phases are in radians. Refinements overwrite the seed output
 with the final mesh; the log retains diagnostics from all levels.
 
-The regular CP2K test runner includes `topology_wilson_unittest` (known trivial/nontrivial BHZ
-models, Chern models, gauge/reversal invariance and failure checks) and the four short helium/neon
-inputs in `tests/QS/regtest-topology`. These are mathematical and smoke tests, not
-material-convergence benchmarks. Larger DFT/SOC, adaptive-surface and MPI-scaling validations are
-separate manual work.
+The regular CP2K test runner includes `qs_wf_topology_unittest`, which checks a nontrivial BHZ
+model, analytic Wilson phases and winding, and inversion signatures. Short inputs in
+`tests/QS/regtest-topology` exercise these features through the DFT interface. Material predictions
+require separate basis, SCF and mesh convergence.
 
 ### Native first Chern number and spectral gaps
 
@@ -312,9 +311,9 @@ supported without imposing time reversal. The sign follows Z2Pack's increasing-t
 Wilson winding. No magnetic field, SOC term or other change to the Hamiltonian is implied.
 
 Checks require endpoint WCC closure, resolved determinant-phase steps, stable integer winding, and
-WCC convergence under joint refinement. The native unit test includes known C1=0,+1,-1 two-band
-models, orientation reversal, direct-sum additivity and rejection of invalid surfaces. A helium
-regression exercises `CHERN`, gap checking and state export through the regular CP2K test runner.
+WCC convergence under joint refinement. The native unit test checks an analytic WCC sequence with
+winding +1, its reversal and an unclosed surface. A helium regression exercises `CHERN`, gap
+checking and state export through the regular CP2K test runner.
 
 For a selected lowest-band prefix, output distinguishes the minimum sampled direct separation from
 the sampled indirect gap `min(E[N+1]) - max(E[N])`. An isolated band bundle can have positive direct
@@ -326,9 +325,9 @@ must be justified before interpreting an indirect gap.
 
 ### Gaussian state snapshots for phason analysis
 
-The native [`topology_phasons` postprocessor](phason-topology.md) evaluates physical cross-geometry
-links, mixed-parameter C1 and four-parameter C2 from these snapshots, without Z2Pack or Python.
-External consumers may use the same file interface.
+The native [`qs_wf_topology_phasons` postprocessor](phason-topology.md) evaluates physical
+cross-geometry links, mixed-parameter C1 and four-parameter C2 from these snapshots, without Z2Pack
+or Python. External consumers may use the same file interface.
 
 For explicit `NNKP` or `WILSON` points, `STATE_EXPORT T` writes `SEED_NAME.topology`. The versioned
 text output can be large and is disabled by default. It provides physical AO states and basis

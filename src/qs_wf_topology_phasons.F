@@ -9,14 +9,14 @@
 !> \brief Native, bounded-memory snapshot/link postprocessor for closed 2D/4D parameter meshes.
 !> \note No SCF solver or external topology package is invoked. Run one process with OpenMP threads.
 ! **************************************************************************************************
-PROGRAM topology_phasons
+PROGRAM qs_wf_topology_phasons
    USE iso_fortran_env,                 ONLY: output_unit
    USE kinds,                           ONLY: default_path_length,&
                                               dp
-   USE topology_phason_analysis,        ONLY: analyze_mesh,&
+   USE qs_wf_topology_phason_analysis,  ONLY: analyze_mesh,&
                                               compare_refinements,&
                                               phason_result_type
-   USE topology_snapshot,               ONLY: check_snapshot,&
+   USE qs_wf_topology_snapshot,         ONLY: check_snapshot,&
                                               read_snapshot,&
                                               snapshot_overlap,&
                                               snapshot_type
@@ -35,7 +35,7 @@ PROGRAM topology_phasons
    SELECT CASE (TRIM(mode))
    CASE ('overlap')
       IF (COMMAND_ARGUMENT_COUNT() /= 8) THEN
-         CPABORT('Usage: topology_phasons overlap left point right point gx gy gz')
+         CPABORT('Usage: qs_wf_topology_phasons overlap left point right point gx gy gz')
       END IF
       CALL get_command_argument(2, filename)
       CALL get_command_argument(3, arg)
@@ -64,13 +64,13 @@ PROGRAM topology_phasons
       END DO
    CASE ('mesh', 'links')
       IF (COMMAND_ARGUMENT_COUNT() /= 2) THEN
-         CPABORT('Usage: topology_phasons mesh|links manifest')
+         CPABORT('Usage: qs_wf_topology_phasons mesh|links manifest')
       END IF
       CALL get_command_argument(2, filename)
       CALL analyze_mesh(TRIM(filename), TRIM(mode) == 'mesh', fine, io_unit)
    CASE ('converge', 'converge-links')
       IF (COMMAND_ARGUMENT_COUNT() /= 4) THEN
-         CPABORT('Usage: topology_phasons converge coarse fine tolerance')
+         CPABORT('Usage: qs_wf_topology_phasons converge coarse fine tolerance')
       END IF
       CALL get_command_argument(2, filename)
       CALL get_command_argument(3, filename_b)
@@ -81,7 +81,8 @@ PROGRAM topology_phasons
       CALL analyze_mesh(TRIM(filename_b), TRIM(mode) == 'converge', fine, io_unit)
       CALL compare_refinements(coarse, fine, metric, io_unit)
    CASE DEFAULT
-      WRITE (io_unit, '(A)') 'Usage: topology_phasons mesh manifest | links file | overlap left point right point gx gy gz'
-      CPABORT('Unknown or missing topology_phasons mode')
+      WRITE (io_unit, '(A)') &
+         'Usage: qs_wf_topology_phasons mesh manifest | links file | overlap left point right point gx gy gz'
+      CPABORT('Unknown or missing qs_wf_topology_phasons mode')
    END SELECT
-END PROGRAM topology_phasons
+END PROGRAM qs_wf_topology_phasons

@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Reader and physical moving-basis links for version-1 topology snapshots.
 ! **************************************************************************************************
-MODULE topology_snapshot
+MODULE qs_wf_topology_snapshot
    USE ai_moments,                      ONLY: expikr
    USE cp_files,                        ONLY: close_file,&
                                               open_file
@@ -20,7 +20,7 @@ MODULE topology_snapshot
 
    IMPLICIT NONE
    PRIVATE
-   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'topology_snapshot'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_topology_snapshot'
    REAL(KIND=dp), PARAMETER :: pi = 3.1415926535897932384626433832795_dp, cell_tol = 1.e-10_dp
    TYPE :: snapshot_shell_type
       INTEGER :: first = 0, count = 0, lmin = 0, lmax = 0
@@ -459,4 +459,4 @@ CONTAINS
          END ASSOCIATE
       END DO
    END SUBROUTINE check_snapshot_seam
-END MODULE topology_snapshot
+END MODULE qs_wf_topology_snapshot
