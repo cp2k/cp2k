@@ -287,7 +287,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'propagate_local_kp'
 
-      INTEGER                                            :: handle, ikp, ikp_local, ispin, k
+      INTEGER                                            :: handle, ikp, ikp_local, ispin, k, curr_info
       REAL(KIND=dp)                                      :: buffer
 
       CALL timeset(routineN, handle)
@@ -297,6 +297,7 @@ CONTAINS
       total_current(:) = CMPLX(0.0, 0.0, KIND=dp)
       sbe_env%occ_numbers(:, :) = 0.0_dp
       info = 0
+      curr_info = 0
 
       ! Iterate over local group of kpoints
       DO ikp = sbe_env%kpoints%kp_dist(1, sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
@@ -317,6 +318,7 @@ CONTAINS
             END IF
             CALL propagate_density_at_kp(sbe_env, sbe_env%densmat(ispin, :, :, ikp_local), &
                                          sbe_env%densmat_next(ispin, :, :, ikp_local), ispin, ikp, info)
+            info = MAX(info, curr_info)
          END DO
 
          ! All k-matrices are now evaluated at the next timestep, i.e. at time t+dt,
@@ -327,7 +329,7 @@ CONTAINS
          IF ((do_kp_occs .AND. ikp_in_dist(sbe_env%kset_dist, ikp, sbe_env%mepos)) .OR. & ! kset grid needs densmat^MO
              ((do_band_occs .OR. do_current_output) .AND. &
               ikp_in_dist(sbe_env%integrand_dist, ikp, sbe_env%mepos))) THEN ! mgrid needs densmat^MO
-
+            ikp_local = ikp - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
             ! for kset, the spin iteration is outside
             DO ispin = 1, sbe_env%n_spin
                ! Determine the k-resolved occupations and save them

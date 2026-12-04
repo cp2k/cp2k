@@ -225,7 +225,7 @@ CONTAINS
       kset_local = sbe_env%kset_dist(2, sbe_env%mepos) - sbe_env%kset_dist(1, sbe_env%mepos) + 1
       ALLOCATE (sbe_env%band_occupations(kset_local, sbe_env%n_spin, sbe_env%n_ao), & ! Local kpoints
                 source=CMPLX(0.0, 0.0, KIND=dp))
-      IF (sbe_env%unit_nr > 0) THEN
+      IF (sbe_env%kpoints%para_env%mepos == sbe_env%kpoints%para_env%source) THEN
          ALLOCATE (sbe_env%gathered_occupations(sbe_env%kset_nkp, sbe_env%n_spin, sbe_env%n_ao), &
                    source=CMPLX(0.0, 0.0, KIND=dp))
       ELSE

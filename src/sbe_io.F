@@ -312,7 +312,7 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:, :, :), INTENT(IN), &
          POINTER                                         :: local_occupations
       COMPLEX(KIND=dp), DIMENSION(:, :, :), &
-         INTENT(OUT), POINTER                            :: gathered_occupations
+         INTENT(INOUT), POINTER                          :: gathered_occupations
       LOGICAL, INTENT(IN), OPTIONAL                      :: headers_opt, vacancy_opt
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'output_occupations_kp_file'
@@ -617,6 +617,7 @@ CONTAINS
 
       INTEGER                                            :: i, j, k, n_mo, n_spin, nkp, unit_nr
       TYPE(cp_logger_type), POINTER                      :: logger
+      REAL(kind=dp), DIMENSION(:), POINTER               :: gather_target
 
       ! If no output, return
       logger => cp_get_default_logger()
@@ -632,8 +633,13 @@ CONTAINS
 
       DO k = 1, n_spin
          DO j = 1, n_mo
+            IF (kpoints%para_env%mepos == kpoints%para_env%source) THEN
+               gather_target => global_eigvals(:, j, k)
+            ELSE
+               NULLIFY (gather_target)
+            END IF
             CALL polymorphic_gather(local_eigvals(:, j, k), &
-                                    global_eigvals(:, j, k), &
+                                    gather_target, &
                                     kpoints%para_env, &
                                     kset_dist)
          END DO

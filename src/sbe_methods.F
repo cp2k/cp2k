@@ -202,7 +202,7 @@ CONTAINS
          CALL gemm_square(sbe_env%densmat_work(1, :, :), 'N', sbe_env%overlap_kp, 'N', &
                           sbe_env%eigvectors(ispin, :, :), 'N', sbe_env%densmat_work(2, :, :))
          ! densmat_work(2) now contains occupations on the diagonal
-         DO n = 1, SIZE(occ_numbers)
+         DO n = 1, SIZE(occ_numbers, 2)
             ! TODO : Are occupation numbers always necceserily real?
             occ_numbers(ispin, n) = occ_numbers(ispin, n) + &
                                     REAL(sbe_env%densmat_work(2, n, n), KIND=dp)*sbe_env%kpoints%wkp(ikp)
@@ -262,7 +262,7 @@ CONTAINS
       TYPE(sbe_env_type), INTENT(IN), POINTER            :: sbe_env
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: densmat
       INTEGER, INTENT(IN)                                :: ispin
-      COMPLEX(KIND=dp), DIMENSION(3), INTENT(OUT)        :: current
+      COMPLEX(KIND=dp), DIMENSION(3), INTENT(INOUT)      :: current
       INTEGER                                            :: ikp
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_current_kp'
