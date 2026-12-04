@@ -123,7 +123,9 @@ CONTAINS
          CALL dbcsr_get_block_p(matrix=pao%matrix_H0, row=iatom, col=iatom, block=block_H0, found=found)
          CALL dbcsr_get_block_p(matrix=pao%matrix_N_diag, row=iatom, col=iatom, block=block_N, found=found)
          CALL dbcsr_get_block_p(matrix=pao%matrix_N_inv_diag, row=iatom, col=iatom, block=block_N_inv, found=found)
-         CPASSERT(ASSOCIATED(block_H0) .AND. ASSOCIATED(block_N) .AND. ASSOCIATED(block_N_inv))
+         CPASSERT(ASSOCIATED(block_H0))
+         CPASSERT(ASSOCIATED(block_N))
+         CPASSERT(ASSOCIATED(block_N_inv))
 
          n = blk_sizes_pri(iatom) ! size of primary basis
          m = blk_sizes_pao(iatom) ! size of pao basis

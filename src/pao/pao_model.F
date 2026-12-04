@@ -383,7 +383,8 @@ CONTAINS
          NULLIFY (edge_vectors_grad)
          CALL torch_tensor_data_ptr(edge_vectors_grad_tensor, edge_vectors_grad)
          IF (ASSOCIATED(edge_vectors_grad)) THEN  ! Torch may return NULL pointer as gradient.
-            CPASSERT(SIZE(edge_vectors_grad, 1) == 3 .AND. SIZE(edge_vectors_grad, 2) == num_edges)
+            CPASSERT(SIZE(edge_vectors_grad, 1) == 3)
+            CPASSERT(SIZE(edge_vectors_grad, 2) == num_edges)
             CPASSERT(ALL(edge_vectors_grad == edge_vectors_grad)) ! checking for NaNs
             DO iedge = 1, num_edges
                jneighbor = INT(edge_index(iedge, 1) + 1)
