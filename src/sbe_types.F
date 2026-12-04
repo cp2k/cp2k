@@ -13,7 +13,6 @@ MODULE sbe_types
    USE kpoint_types, ONLY: kpoint_type, &
                            kpoint_create, &
                            kpoint_release, &
-                           read_kpoint_section, &
                            kpoint_set_type, &
                            kpoint_set_release
    USE kpoint_methods, ONLY: kpoint_init_cell_index, &
@@ -40,7 +39,8 @@ MODULE sbe_types
    USE cp_log_handling, ONLY: cp_logger_get_default_io_unit, &
                               cp_logger_type, &
                               cp_get_default_logger
-   USE physcon, ONLY: femtoseconds, evolt
+   USE physcon, ONLY: femtoseconds, &
+                      evolt
    USE input_constants, ONLY: sbe_propagator_rk4, &
                               sbe_propagator_euler, &
                               sbe_kpoints_mpack, &

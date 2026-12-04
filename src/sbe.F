@@ -10,29 +10,18 @@
 !> \date 10.2025
 ! **************************************************************************************************
 MODULE sbe
-   USE input_constants,                ONLY: rtp_method_sbe, &
-                                             use_mom_ref_zero, &
-                                             sbe_propagator_etrs, &
+   USE input_constants,                ONLY: sbe_propagator_etrs, &
                                              sbe_propagator_rk4
    USE efield_utils,                   ONLY: make_field
    USE force_env_types,                ONLY: force_env_type, &
                                              force_env_get
-   USE force_env_methods,              ONLY: force_env_calc_energy_force
    USE qs_environment_types,           ONLY: qs_environment_type, &
                                              get_qs_env
-   USE qs_neighbor_list_types,         ONLY: neighbor_list_set_p_type
-   USE kpoint_types,                   ONLY: kpoint_type, &
-                                             get_kpoint_info, &
-                                             kpoint_create, &
-                                             kpoint_release
-   USE kpoint_methods,                 ONLY: rskp_transform, &
-                                             kpoint_init_cell_index
+   USE kpoint_types,                   ONLY: kpoint_type
    USE kinds,                          ONLY: dp
    USE cp_log_handling,                ONLY: cp_logger_get_default_io_unit
-   USE message_passing,                ONLY: mp_para_env_type
    USE sbe_io,                         ONLY: output_field, &
                                              output_occupation_file, &
-                                             print_mat, &
                                              output_occupations_kp_file, &
                                              output_current, &
                                              output_ham_rs_restart, &
@@ -47,7 +36,6 @@ MODULE sbe
                                              ikp_in_dist, &
                                              get_moments_rs_dbcsr
    USE sbe_methods,                    ONLY: init_densmat_at_kp, &
-                                             nonherm_metric, &
                                              nonidempot_metric, &
                                              get_damping_term, &
                                              bch_exp_propagate, &
@@ -56,29 +44,18 @@ MODULE sbe
                                              diagonalize_ham_zero, &
                                              add_current_kp
    USE cp_dbcsr_api,                   ONLY: dbcsr_p_type, &
-                                             dbcsr_type, &
-                                             dbcsr_create, &
-                                             dbcsr_release, &
-                                             dbcsr_release_p, &
-                                             dbcsr_desymmetrize, &
-                                             dbcsr_get_info
-   USE cp_dbcsr_contrib,               ONLY: dbcsr_print
-   USE cp_dbcsr_cp2k_link,             ONLY: cp_dbcsr_alloc_block_from_nbl
-   USE cell_types,                     ONLY: cell_type
+                                             dbcsr_release_p
    USE kpoint_k_r_trafo_simple,        ONLY: replicate_rs_matrices, &
                                              rs_to_kp
-   USE cp_control_types,               ONLY: dft_control_type
-   USE cp_log_handling, ONLY: cp_logger_type, &
-                              cp_get_default_logger
-   USE cp_output_handling, ONLY: cp_add_iter_level, &
-                                 cp_rm_iter_level, &
-                                 cp_print_key_should_output, &
-                                 cp_iterate
-   USE physcon,                        ONLY: femtoseconds
+   USE cp_log_handling,                ONLY: cp_logger_type, &
+                                             cp_get_default_logger
+   USE cp_output_handling,             ONLY: cp_add_iter_level, &
+                                             cp_rm_iter_level, &
+                                             cp_print_key_should_output, &
+                                             cp_iterate
    USE mathlib,                        ONLY: invcmat, &
                                              gemm_square
    USE mathconstants,                  ONLY: twopi
-   USE qs_moments,                     ONLY: qs_moment_kpoints
    USE qs_energy_init,                 ONLY: qs_energies_init
    USE qs_scf,                         ONLY: scf
 

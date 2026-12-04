@@ -25,12 +25,10 @@ MODULE sbe_io
                       evolt
    USE rt_propagation_output, ONLY: print_rt_file, &
                                     rt_file_comp_real
-   USE sbe_methods, ONLY: nonherm_metric, &
-                          nonidempot_metric
+   USE sbe_methods, ONLY: nonherm_metric
    USE sbe_utils, ONLY: polymorphic_gather
    USE sbe_types, ONLY: sbe_env_type
    USE cp_files, ONLY: file_exists
-   USE kpoint_k_r_trafo_simple, ONLY: rs_to_kp
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE

@@ -10,22 +10,9 @@
 !> \date 10.2025
 ! **************************************************************************************************
 MODULE sbe_utils
-   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type, &
-                                              dbcsr_get_info, &
-                                              dbcsr_type, &
-                                              dbcsr_desymmetrize, &
-                                              dbcsr_get_block_p, &
-                                              dbcsr_release, &
-                                              dbcsr_iterator_type, &
-                                              dbcsr_iterator_start, &
-                                              dbcsr_iterator_stop, &
-                                              dbcsr_iterator_blocks_left, &
-                                              dbcsr_iterator_next_block
    USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_comm_type, &
-                                              mp_request_type, &
+   USE message_passing,                 ONLY: mp_request_type, &
                                               mp_para_env_type
-   USE kpoint_types,                    ONLY: kpoint_type
 
 #include "./base/base_uses.f90"
 

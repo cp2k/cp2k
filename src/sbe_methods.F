@@ -11,13 +11,9 @@
 ! **************************************************************************************************
 MODULE sbe_methods
    USE kinds,                          ONLY: dp
-   USE mathconstants,                  ONLY: twopi
-   USE kpoint_types,                   ONLY: kpoint_type, &
-                                             get_kpoint_info
    USE qs_environment_types,           ONLY: qs_environment_type, &
                                              get_qs_env
-   USE qs_mo_types,                    ONLY: mo_set_type, &
-                                             get_mo_set
+   USE qs_mo_types,                    ONLY: mo_set_type
    USE kpoint_k_r_trafo_simple,        ONLY: rs_to_kp
    USE mathlib,                        ONLY: gemm_square
    USE efield_utils,                   ONLY: make_field
