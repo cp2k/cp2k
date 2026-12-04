@@ -296,7 +296,7 @@ MODULE kpoint_types
    TYPE kpoint_set_type
       INTEGER                                 :: n_segments = 1
       INTEGER                                 :: nkp = 1
-      REAL(kind=dp), DIMENSION(:,:,:), &
+      REAL(KIND=dp), DIMENSION(:, :, :), &
          ALLOCATABLE                          :: xkp
    END TYPE kpoint_set_type
 
@@ -1380,15 +1380,15 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Release kpoint set type, array-wise
 !> \param kp_set ...
-!> \author Stepan Marek
 !> \date 08.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE kpoint_set_release(kp_set)
-      TYPE(kpoint_set_type), DIMENSION(:), ALLOCATABLE   :: kp_set
+      TYPE(kpoint_set_type), ALLOCATABLE, DIMENSION(:)   :: kp_set
 
       INTEGER                                            :: i
 
-      DO i=1,SIZE(kp_set, 1)
+      DO i = 1, SIZE(kp_set, 1)
          ! Release allocated segments
          IF (ALLOCATED(kp_set(i)%xkp)) DEALLOCATE (kp_set(i)%xkp)
       END DO

@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2025 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -10,22 +10,21 @@
 !> \date 10.2025
 ! **************************************************************************************************
 MODULE sbe_methods
-   USE kinds,                          ONLY: dp
-   USE qs_environment_types,           ONLY: qs_environment_type, &
-                                             get_qs_env
-   USE qs_mo_types,                    ONLY: mo_set_type
-   USE kpoint_k_r_trafo_simple,        ONLY: rs_to_kp
-   USE mathlib,                        ONLY: gemm_square
-   USE efield_utils,                   ONLY: make_field
-   USE sbe_types,                      ONLY: sbe_env_type
-
+   USE efield_utils,                    ONLY: make_field
+   USE kinds,                           ONLY: dp
+   USE kpoint_k_r_trafo_simple,         ONLY: rs_to_kp
+   USE mathlib,                         ONLY: gemm_square
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_mo_types,                     ONLY: mo_set_type
+   USE sbe_types,                       ONLY: sbe_env_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sbe_methods'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'sbe_methods'
 
    PUBLIC :: init_densmat_at_kp, &
              nonherm_metric, &
@@ -43,23 +42,21 @@ CONTAINS
 !> \brief Populates the density matrix, at the current kpoint
 !> \param densmat Densitry matrix to be populated (specific spin and kpoint)
 !> \param ispin Spin index of the given density matrix (needed to retrieve relevant occupation)
-!> \param ham Kp hamiltonian
-!> \param smat Kp overlap
 !> \param qs_env QS environment, needed to get occupations
 !> \param sbe_env SBE environment, provides workspace (densmat_work(1:2,:,:))
-!> \author Stepan Marek
 !> \date 12.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE init_densmat_at_kp(densmat, ispin, qs_env, sbe_env)
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(OUT)         :: densmat
-      INTEGER, INTENT(IN)                                   :: ispin
-      TYPE(qs_environment_type), POINTER, INTENT(IN)        :: qs_env
-      TYPE(sbe_env_type), POINTER, INTENT(IN)               :: sbe_env
-      TYPE(mo_set_type), DIMENSION(:), POINTER              :: mos
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE              :: occupations
-      INTEGER                                               :: n_ao, &
-                                                               i
-      REAL(kind=dp)                                         :: currel
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: densmat
+      INTEGER, INTENT(IN)                                :: ispin
+      TYPE(qs_environment_type), INTENT(IN), POINTER     :: qs_env
+      TYPE(sbe_env_type), INTENT(IN), POINTER            :: sbe_env
+
+      INTEGER                                            :: i, n_ao
+      REAL(KIND=dp)                                      :: currel
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: occupations
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
 
       CALL get_qs_env(qs_env, mos=mos)
 
@@ -68,7 +65,7 @@ CONTAINS
       currel = 0.0_dp
       n_ao = sbe_env%n_ao
       ALLOCATE (occupations(n_ao), source=0.0_dp)
-      DO i=1,n_ao
+      DO i = 1, n_ao
          currel = currel + mos(ispin)%maxocc
          IF (currel > mos(ispin)%nelectron) EXIT
          ! Here, currel is still smaller than nelectron for the given spin
@@ -77,39 +74,40 @@ CONTAINS
 
       ! Density mat (in contravariant representation) is given as C * P_occ * C^H
       ! Scale C by P_occ (C * P_occ)
-      DO i=1,n_ao
+      DO i = 1, n_ao
          ! Keep elements of densmat between 0 and 1, even for 2 spin channels
          ! TODO : Can n_spin be different than 1 or 2?
-         sbe_env%densmat_work(1,:,i) = sbe_env%eigvectors(ispin,:,i) * &
-            REAL(occupations(i), kind=dp) / REAL(3-sbe_env%n_spin, kind=dp)
+         sbe_env%densmat_work(1, :, i) = sbe_env%eigvectors(ispin, :, i)* &
+                                         REAL(occupations(i), KIND=dp)/REAL(3 - sbe_env%n_spin, KIND=dp)
       END DO
       ! Multiply to get the densmat
-      CALL gemm_square(sbe_env%densmat_work(1,:,:), 'N', &
-                       sbe_env%eigvectors(ispin,:,:), 'C', densmat(:, :))
+      CALL gemm_square(sbe_env%densmat_work(1, :, :), 'N', &
+                       sbe_env%eigvectors(ispin, :, :), 'C', densmat(:, :))
 
       DEALLOCATE (occupations)
 
    END SUBROUTINE init_densmat_at_kp
 ! **************************************************************************************************
 !> \brief Applies elementary excitation to density matrix in MO basis
-!> \note Currently not used, but very useful for debugging
 !> \param densmat_mo Equilibrium density matrix in MO basis on [in], excited density matrix on [out]
 !> \param m Occupied orbital mixed in the excitation
 !> \param a Unoccupied orbital mixed in the excitation
 !> \param lambda Amount of mixing by the excitation (0 -- no excitation, pi/2 -- full excitation)
-!> \author Stepan Marek
 !> \date 12.2026
+!> \author Stepan Marek
+!> \note Currently not used, but very useful for debugging
 ! **************************************************************************************************
    SUBROUTINE excite_densmat_elementary(densmat_mo, m, a, lambda)
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(INOUT)       :: densmat_mo
-      INTEGER, INTENT(IN)                                   :: m, a
-      REAL(kind=dp), INTENT(IN)                             :: lambda
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: densmat_mo
+      INTEGER, INTENT(IN)                                :: m, a
+      REAL(KIND=dp), INTENT(IN)                          :: lambda
+
       ! Assumes that m is occupied, a is unoccupied, overwrites the matrix in place
-      densmat_mo(m,m) = CMPLX(COS(lambda)*COS(lambda), 0.0, kind=dp)
-      densmat_mo(a,a) = CMPLX(SIN(lambda)*SIN(lambda), 0.0, kind=dp)
+      densmat_mo(m, m) = CMPLX(COS(lambda)*COS(lambda), 0.0, KIND=dp)
+      densmat_mo(a, a) = CMPLX(SIN(lambda)*SIN(lambda), 0.0, KIND=dp)
       ! Off-diagonals are imaginary
-      densmat_mo(m,a) = CMPLX(0.0, -SIN(lambda)*COS(lambda), kind=dp)
-      densmat_mo(a,m) = CMPLX(0.0,  SIN(lambda)*COS(lambda), kind=dp)
+      densmat_mo(m, a) = CMPLX(0.0, -SIN(lambda)*COS(lambda), KIND=dp)
+      densmat_mo(a, m) = CMPLX(0.0, SIN(lambda)*COS(lambda), KIND=dp)
    END SUBROUTINE excite_densmat_elementary
 ! **************************************************************************************************
 !> \brief Determines the damping term using dephasing time, uses damping workspace
@@ -117,109 +115,120 @@ CONTAINS
 !> \param damping_term Complex matrix representing the damping term
 !> \param densmat Current kp density matrix, which is needed to construct the damping term
 !> \param ispin Spin index of the provided densmat (used to retreat other kpoint matrices)
-!> \author Stepan Marek
 !> \date 12.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE get_damping_term(sbe_env, damping_term, densmat, ispin)
-      TYPE(sbe_env_type), POINTER, INTENT(INOUT)            :: sbe_env
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(INOUT)       :: damping_term
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(IN)          :: densmat
-      INTEGER, INTENT(IN)                                   :: ispin
-      CHARACTER(len=*), PARAMETER                           :: routineN="get_damping_term"
-      INTEGER                                               :: handle, &
-                                                               i, j
-      REAL(kind=dp)                                         :: energy_exp
+      TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: damping_term
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: densmat
+      INTEGER, INTENT(IN)                                :: ispin
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_damping_term'
+
+      INTEGER                                            :: handle, i, j
+      REAL(KIND=dp)                                      :: energy_exp
 
       CALL timeset(routineN, handle)
 
       IF (sbe_env%dephasing_time == 0.0_dp) THEN
-         damping_term(:,:) = 0.0_dp
+         damping_term(:, :) = 0.0_dp
          CALL timestop(handle)
          RETURN
       END IF
 
       ! Eigenvectors are set inside of sbe_env
       ! Determine rho_MO
-      CALL gemm_square(sbe_env%eigvectors(ispin,:,:), 'C', &
-                       sbe_env%overlap_kp(:,:), 'N', &
+      CALL gemm_square(sbe_env%eigvectors(ispin, :, :), 'C', &
+                       sbe_env%overlap_kp(:, :), 'N', &
                        densmat, 'N', &
-                       sbe_env%damping_work(1,:,:))
-      CALL gemm_square(sbe_env%damping_work(1,:,:), 'N', &
-                       sbe_env%overlap_kp(:,:), 'N', &
-                       sbe_env%eigvectors(ispin,:,:), 'N', &
+                       sbe_env%damping_work(1, :, :))
+      CALL gemm_square(sbe_env%damping_work(1, :, :), 'N', &
+                       sbe_env%overlap_kp(:, :), 'N', &
+                       sbe_env%eigvectors(ispin, :, :), 'N', &
                        damping_term)
       ! damping_term now contains rho^MO
       ! New update -- multiply by soothed dephasing, with soothing width
       ! TODO : Is the OMP here advantageous?
       ! NOTE : order of loops so that fast changing index is on the inner loop
-      DO j=1,sbe_env%n_ao
-         DO i=1, sbe_env%n_ao
+      DO j = 1, sbe_env%n_ao
+         DO i = 1, sbe_env%n_ao
             energy_exp = (sbe_env%eigvals(ispin, i) - sbe_env%eigvals(ispin, j)) &
-               / sbe_env%soothing_width
-            damping_term(i,j) = damping_term(i,j) * &
-               (1 - EXP(-energy_exp*energy_exp)) / sbe_env%dephasing_time
+                         /sbe_env%soothing_width
+            damping_term(i, j) = damping_term(i, j)* &
+                                 (1 - EXP(-energy_exp*energy_exp))/sbe_env%dephasing_time
          END DO
       END DO
 
       ! Transfer back to AO
-      CALL gemm_square(sbe_env%eigvectors(ispin,:,:),"N", &
+      CALL gemm_square(sbe_env%eigvectors(ispin, :, :), "N", &
                        damping_term, "N", &
-                       sbe_env%damping_work(1,:,:))
-      CALL gemm_square(sbe_env%damping_work(1,:,:),"N", &
-                       sbe_env%eigvectors(ispin,:,:), "C", &
+                       sbe_env%damping_work(1, :, :))
+      CALL gemm_square(sbe_env%damping_work(1, :, :), "N", &
+                       sbe_env%eigvectors(ispin, :, :), "C", &
                        damping_term)
       ! Damping term now contains rho_AO with MO-diagonals set to zero
       ! To finish the damping term, divide by T_2 time, multiply by correct sign
       ! TODO : OMP?
-      damping_term(:,:) = -damping_term(:,:)
+      damping_term(:, :) = -damping_term(:, :)
 
       CALL timestop(handle)
-   END SUBROUTINE
+   END SUBROUTINE get_damping_term
 ! **************************************************************************************************
 !> \brief Adds to the KS occupation number, for the given kpoint
-!> \author Stepan Marek
+!> \param sbe_env ...
+!> \param occ_numbers ...
+!> \param densmat ...
+!> \param ikp ...
 !> \date 12.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE add_occ_numbers_kp(sbe_env, occ_numbers, densmat, ikp)
-      TYPE(sbe_env_type), POINTER, INTENT(IN)               :: sbe_env
-      COMPLEX(kind=dp), DIMENSION(:,:)                      :: occ_numbers ! dim 1 : spin, dim 2 : band
-      COMPLEX(kind=dp), DIMENSION(:,:,:)                    :: densmat ! dim 1 : spin, dim 2 : rows, dim 3 : cols
-      INTEGER                                               :: ikp
-      INTEGER                                               :: n, ispin
+      TYPE(sbe_env_type), INTENT(IN), POINTER            :: sbe_env
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: occ_numbers
+      COMPLEX(KIND=dp), DIMENSION(:, :, :)               :: densmat
+      INTEGER                                            :: ikp
+
+      INTEGER                                            :: ispin, n
+
+! dim 1 : spin, dim 2 : band
+! dim 1 : spin, dim 2 : rows, dim 3 : cols
 
       ! For current local kpoint, get the transformation from AO to get n_m(k)
-      DO ispin=1, sbe_env%n_spin
+      DO ispin = 1, sbe_env%n_spin
          ! Use sbe_env%eigvectors
-         CALL gemm_square(sbe_env%eigvectors(ispin,:,:), 'C', sbe_env%overlap_kp, 'N', &
-                          densmat(ispin,:,:), 'N', sbe_env%densmat_work(1,:,:))
-         CALL gemm_square(sbe_env%densmat_work(1,:,:), 'N', sbe_env%overlap_kp, 'N', &
-                          sbe_env%eigvectors(ispin,:,:), 'N', sbe_env%densmat_work(2,:,:))
+         CALL gemm_square(sbe_env%eigvectors(ispin, :, :), 'C', sbe_env%overlap_kp, 'N', &
+                          densmat(ispin, :, :), 'N', sbe_env%densmat_work(1, :, :))
+         CALL gemm_square(sbe_env%densmat_work(1, :, :), 'N', sbe_env%overlap_kp, 'N', &
+                          sbe_env%eigvectors(ispin, :, :), 'N', sbe_env%densmat_work(2, :, :))
          ! densmat_work(2) now contains occupations on the diagonal
-         DO n=1,SIZE(occ_numbers)
+         DO n = 1, SIZE(occ_numbers)
             ! TODO : Are occupation numbers always necceserily real?
-            occ_numbers(ispin,n) = occ_numbers(ispin,n) + &
-               REAL(sbe_env%densmat_work(2,n,n), kind=dp) * sbe_env%kpoints%wkp(ikp)
+            occ_numbers(ispin, n) = occ_numbers(ispin, n) + &
+                                    REAL(sbe_env%densmat_work(2, n, n), KIND=dp)*sbe_env%kpoints%wkp(ikp)
          END DO
       END DO
-   END SUBROUTINE
+   END SUBROUTINE add_occ_numbers_kp
 ! **************************************************************************************************
 !> \brief Calculates the convective term (including the sign). Spinless.
-!> \note Currently not used, as Hermitian conjugate of dipole is identical
 !> \param sbe_env SBE environment with current kp overlap gradient and kp inverse overlap
 !> \param convective_term Complex value of the convective term
 !> \param densmat Current kp density matrix, which is needed to construct the convective term
 !> \param conv_workspace Complex matrix for intermediate term
-!> \author Stepan Marek
+!> \param field_opt ...
 !> \date 01.2025
+!> \author Stepan Marek
+!> \note Currently not used, as Hermitian conjugate of dipole is identical
 ! **************************************************************************************************
    SUBROUTINE get_convective_term(sbe_env, convective_term, densmat, conv_workspace, field_opt)
-      TYPE(sbe_env_type), POINTER, INTENT(IN)               :: sbe_env
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(OUT)         :: convective_term, &
-                                                               conv_workspace
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(IN)          :: densmat
-      INTEGER                                               :: k
-      REAL(kind=dp), DIMENSION(3), OPTIONAL                 :: field_opt
-      REAL(kind=dp), DIMENSION(3)                           :: field
+      TYPE(sbe_env_type), INTENT(IN), POINTER            :: sbe_env
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: convective_term
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: densmat
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: conv_workspace
+      REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: field_opt
+
+      INTEGER                                            :: k
+      REAL(KIND=dp), DIMENSION(3)                        :: field
 
       IF (PRESENT(field_opt)) THEN
          field(:) = field_opt(:)
@@ -228,79 +237,80 @@ CONTAINS
       END IF
 
       ! Start by multiplying field with grad of overlap
-      conv_workspace(:,:) = CMPLX(-field(1), 0.0,kind=dp) * sbe_env%overlap_grad(1,:,:)
-      DO k=2,3
-         conv_workspace(:,:) = conv_workspace(:,:) + &
-            CMPLX(-field(k), 0.0,kind=dp) * sbe_env%overlap_grad(k,:,:)
+      conv_workspace(:, :) = CMPLX(-field(1), 0.0, KIND=dp)*sbe_env%overlap_grad(1, :, :)
+      DO k = 2, 3
+         conv_workspace(:, :) = conv_workspace(:, :) + &
+                                CMPLX(-field(k), 0.0, KIND=dp)*sbe_env%overlap_grad(k, :, :)
       END DO
       ! Now, multiply by S^(-1) and rho to get
       ! - S^(-1) (E dot grad(S)) rho
       CALL gemm_square(sbe_env%inv_overlap_kp, 'N', conv_workspace, 'N', densmat, 'N', &
-         convective_term)
+                       convective_term)
    END SUBROUTINE get_convective_term
 ! **************************************************************************************************
 !> \brief Calculates the current contributions from a given k-point as k-derivative of H
-!> \note Interprocess k-sum has to be done outside
 !> \param sbe_env SBE environment with current RS Hamiltonian
 !> \param densmat Current kp density matrix
-!> \param kpoint Current kpoint
 !> \param ispin Current spin index
 !> \param current Current vector contribution from the current kpoint
-!> \author Stepan Marek
+!> \param ikp Current kpoint index
 !> \date 02.2025
+!> \author Stepan Marek
+!> \note Interprocess k-sum has to be done outside
 ! **************************************************************************************************
    SUBROUTINE add_current_kp(sbe_env, densmat, ispin, current, ikp)
-      TYPE(sbe_env_type), POINTER, INTENT(IN)               :: sbe_env
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(INOUT)       :: densmat
-      INTEGER, INTENT(IN)                                   :: ispin
-      COMPLEX(kind=dp), DIMENSION(3), INTENT(OUT)           :: current
-      CHARACTER(len=*), PARAMETER                           :: routineN="add_current_kp"
-      REAL(kind=dp), DIMENSION(3)                           :: xkp
-      INTEGER                                               :: i, &
-                                                               handle, &
-                                                               k, j, ikp
+      TYPE(sbe_env_type), INTENT(IN), POINTER            :: sbe_env
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(INOUT)   :: densmat
+      INTEGER, INTENT(IN)                                :: ispin
+      COMPLEX(KIND=dp), DIMENSION(3), INTENT(OUT)        :: current
+      INTEGER                                            :: ikp
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'add_current_kp'
+
+      INTEGER                                            :: handle, i, j, k
+      REAL(KIND=dp), DIMENSION(3)                        :: xkp
 
       CALL timeset(routineN, handle)
 
       ! Determine the offset xkp
-      xkp(:) = sbe_env%kpoints%xkp(:,ikp) + sbe_env%xkp_shift(:)
+      xkp(:) = sbe_env%kpoints%xkp(:, ikp) + sbe_env%xkp_shift(:)
 
       ! Loop for cartesian directions
       ! DEBUG : Initial tests show that there is very little difference for allocation/no-allocation here
-      DO k=1, 3
+      DO k = 1, 3
          ! Get the k-derivative of the Hamiltonian, store it in the densmat workspace
          ! should be done after propagation?
-         CALL rs_to_kp(sbe_env%ham_zero_rs(ispin,:,:,:), sbe_env%densmat_work(1,:,:), &
-            sbe_env%kpoints%index_to_cell, xkp, k, sbe_env%hmat)
+         CALL rs_to_kp(sbe_env%ham_zero_rs(ispin, :, :, :), sbe_env%densmat_work(1, :, :), &
+                       sbe_env%kpoints%index_to_cell, xkp, k, sbe_env%hmat)
 
          ! Hamiltonian, inverted overlap and dipoles should be ready from the propagation
          ! H * S^{-1} = densmat_work(3)
-         CALL gemm_square(sbe_env%ham_zero_kp(ispin,:,:), "N", sbe_env%inv_overlap_kp(:,:), "N", &
-            sbe_env%densmat_work(3,:,:))
+         CALL gemm_square(sbe_env%ham_zero_kp(ispin, :, :), "N", sbe_env%inv_overlap_kp(:, :), "N", &
+                          sbe_env%densmat_work(3, :, :))
          ! Conjugate -- dipole matrix is not Hermitian
          ! H * S^{-1} * d^dagger = densmat_work(2)
-         CALL gemm_square(sbe_env%densmat_work(3,:,:), "N", sbe_env%moments_kp(k,:,:), "C", &
-            sbe_env%densmat_work(2,:,:))
+         CALL gemm_square(sbe_env%densmat_work(3, :, :), "N", sbe_env%moments_kp(k, :, :), "C", &
+                          sbe_env%densmat_work(2, :, :))
          ! CALL gemm_square(sbe_env%ham_zero_kp(ispin,:,:), "N", sbe_env%inv_overlap_kp(:,:), "N", &
          !    sbe_env%moments_kp(k,:,:), "C", sbe_env%densmat_work(2,:,:))
 
          ! d * S^{-1} = densmat_work(4)
-         CALL gemm_square(sbe_env%moments_kp(k,:,:), "N", sbe_env%inv_overlap_kp(:,:), "N", &
-            sbe_env%densmat_work(4,:,:))
+         CALL gemm_square(sbe_env%moments_kp(k, :, :), "N", sbe_env%inv_overlap_kp(:, :), "N", &
+                          sbe_env%densmat_work(4, :, :))
          ! d * S^{-1} * H = densmat_work(3)
-         CALL gemm_square(sbe_env%densmat_work(4,:,:), "N", sbe_env%ham_zero_kp(ispin,:,:), "N", &
-            sbe_env%densmat_work(3,:,:))
+         CALL gemm_square(sbe_env%densmat_work(4, :, :), "N", sbe_env%ham_zero_kp(ispin, :, :), "N", &
+                          sbe_env%densmat_work(3, :, :))
          ! CALL gemm_square(sbe_env%moments_kp(k,:,:), "N", sbe_env%inv_overlap_kp(:,:), "N", &
          !    sbe_env%ham_zero_kp(ispin,:,:), "N", sbe_env%densmat_work(3,:,:))
 
          ! TODO : OMP Parallelize the trace? Could be unstable...
-         DO j=1, SIZE(densmat, 2)
-            DO i=1, SIZE(densmat, 1)
-               current(k) = current(k) + sbe_env%kpoints%wkp(ikp) * densmat(i,j) * ( &
-                  - sbe_env%densmat_work(1,j,i) + & ! intraband current term
-                  CMPLX(0.0, -1.0, kind=dp) * ( & ! interband current term
-                     sbe_env%densmat_work(2,j,i) - sbe_env%densmat_work(3,j,i) &
-                  )) * (3.0_dp - REAL(sbe_env%n_spin, kind=dp)) ! Spin multiplicity
+         DO j = 1, SIZE(densmat, 2)
+            DO i = 1, SIZE(densmat, 1)
+               current(k) = current(k) + sbe_env%kpoints%wkp(ikp)*densmat(i, j)*( &
+                            -sbe_env%densmat_work(1, j, i) + & ! intraband current term
+                            CMPLX(0.0, -1.0, KIND=dp)*( & ! interband current term
+                            sbe_env%densmat_work(2, j, i) - sbe_env%densmat_work(3, j, i) &
+                            ))*(3.0_dp - REAL(sbe_env%n_spin, KIND=dp)) ! Spin multiplicity
             END DO
          END DO
       END DO
@@ -310,23 +320,25 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Determines the maximum absolute value of element of 2 times non-Hermitian part of a matrix
 !> \param mat Matrix whose non-Hermitian part is being investigated
-!> \author Stepan Marek
+!> \return ...
 !> \date 07.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    FUNCTION nonherm_metric(mat) RESULT(max_buffer)
-      COMPLEX(kind=dp), DIMENSION(:,:)                   :: mat
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: mat
+      REAL(KIND=dp)                                      :: max_buffer
 
       INTEGER                                            :: i, j, n_ao
-      REAL(kind=dp)                                      :: buffer, max_buffer
+      REAL(KIND=dp)                                      :: buffer
 
       n_ao = SIZE(mat, 1)
 
       max_buffer = 0.0_dp
       buffer = 0.0_dp
 
-      DO i=1, n_ao
-         DO j=1,n_ao
-            buffer = ABS(mat(i,j) - CONJG(mat(j,i)))
+      DO i = 1, n_ao
+         DO j = 1, n_ao
+            buffer = ABS(mat(i, j) - CONJG(mat(j, i)))
             IF (buffer > max_buffer) THEN
                max_buffer = buffer
             END IF
@@ -339,15 +351,17 @@ CONTAINS
 !> \param mat Matrix whose non-idempotent part is being investigated
 !> \param smat Overlap matrix for the given basis
 !> \param work Working area, at least 2 matrices
-!> \author Stepan Marek
+!> \return ...
 !> \date 07.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    FUNCTION nonidempot_metric(mat, smat, work) RESULT(max_buffer)
-      COMPLEX(kind=dp), DIMENSION(:,:)                   :: mat, smat
-      COMPLEX(kind=dp), DIMENSION(:,:,:)                 :: work
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: mat, smat
+      COMPLEX(KIND=dp), DIMENSION(:, :, :)               :: work
+      REAL(KIND=dp)                                      :: max_buffer
 
       INTEGER                                            :: i, j, n_ao
-      REAL(kind=dp)                                      :: buffer, max_buffer
+      REAL(KIND=dp)                                      :: buffer
 
       n_ao = SIZE(mat, 1)
 
@@ -363,14 +377,14 @@ CONTAINS
       ! hence, we associate comparison of hat(mat) = hat(mat^2) with
       ! comparison of mat and (mat * S * mat)
       ! work(1) = mat * S
-      CALL gemm_square(mat, "N", smat, "N", work(1,:,:))
+      CALL gemm_square(mat, "N", smat, "N", work(1, :, :))
       ! work(2) = mat * S * mat
-      CALL gemm_square(work(1,:,:), "N", mat, "N", work(2,:,:))
+      CALL gemm_square(work(1, :, :), "N", mat, "N", work(2, :, :))
 
-      DO i=1, n_ao
-         DO j=1,n_ao
+      DO i = 1, n_ao
+         DO j = 1, n_ao
             ! (mat * S * mat - mat)_(mu nu)
-            buffer = ABS(work(2,i,j) - mat(i,j))
+            buffer = ABS(work(2, i, j) - mat(i, j))
             IF (buffer > max_buffer) THEN
                max_buffer = buffer
             END IF
@@ -378,50 +392,63 @@ CONTAINS
       END DO
 
    END FUNCTION nonidempot_metric
+! **************************************************************************************************
+!> \brief ...
+!> \param mat ...
+!> \return ...
+! **************************************************************************************************
    FUNCTION abs_metric(mat) RESULT(max_buffer)
-      COMPLEX(kind=dp), DIMENSION(:,:)                      :: mat
-      REAL(kind=dp)                                         :: max_buffer
+      COMPLEX(KIND=dp), DIMENSION(:, :)                  :: mat
+      REAL(KIND=dp)                                      :: max_buffer
 
-      INTEGER                                               :: i, j, n_ao
-      REAL(kind=dp)                                         :: buffer
+      INTEGER                                            :: i, j, n_ao
+      REAL(KIND=dp)                                      :: buffer
 
       n_ao = SIZE(mat, 1)
 
       max_buffer = 0.0_dp
       buffer = 0.0_dp
 
-      DO i=1, n_ao
-         DO j=1, n_ao
-            buffer = ABS(mat(i,j))
+      DO i = 1, n_ao
+         DO j = 1, n_ao
+            buffer = ABS(mat(i, j))
             IF (buffer > max_buffer) max_buffer = buffer
          END DO
       END DO
    END FUNCTION abs_metric
 ! **************************************************************************************************
 !> \brief Produces the effect of the exponential propagation of densmat using hamiltonian and smat
+!> \param densmat_new ...
+!> \param densmat_old ...
+!> \param inv_overlap ...
+!> \param hamiltonian ...
+!> \param timestep ...
+!> \param eps ...
+!> \param converged ...
+!> \param workspace ...
+!> \param max_iter_opt ...
+!> \date 07.2026
+!> \author Stepan Marek
 !> \note Does not assume Hamiltonian Hermiticity, works with Fortran native arrays
 !> \note Currently not tested -- only RK4/Euler are properly tested
-!> \author Stepan Marek
-!> \date 07.2026
 ! **************************************************************************************************
    SUBROUTINE bch_exp_propagate(densmat_new, densmat_old, inv_overlap, hamiltonian, timestep, eps, &
                                 converged, workspace, max_iter_opt)
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(OUT)         :: densmat_new
-      COMPLEX(kind=dp), DIMENSION(:,:), INTENT(IN)          :: densmat_old, &
-                                                               inv_overlap, &
-                                                               hamiltonian
-      REAL(kind=dp), INTENT(IN)                             :: timestep, eps
-      INTEGER, INTENT(OUT)                                  :: converged
-      !COMPLEX(kind=dp), DIMENSION(:,:,:), POINTER, OPTIONAL :: workspace_opt ! Save some time on reallocations
-      COMPLEX(kind=dp), DIMENSION(:,:,:)                    :: workspace ! Save some time on reallocations
-      INTEGER, INTENT(IN), OPTIONAL                         :: max_iter_opt
-      CHARACTER(len=*), PARAMETER                           :: routineN="bch_exp_propagate"
-      INTEGER                                               :: handle, &
-                                                               n_ao, &
-                                                               max_iter, &
-                                                               i
-      ! COMPLEX(kind=dp), DIMENSION(:,:,:), POINTER           :: workspace
-      COMPLEX(kind=dp)                                      :: prefactor
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: densmat_new
+      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: densmat_old, inv_overlap, hamiltonian
+      REAL(KIND=dp), INTENT(IN)                          :: timestep, eps
+      INTEGER, INTENT(OUT)                               :: converged
+      COMPLEX(KIND=dp), DIMENSION(:, :, :)               :: workspace
+      INTEGER, INTENT(IN), OPTIONAL                      :: max_iter_opt
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'bch_exp_propagate'
+
+      COMPLEX(KIND=dp)                                   :: prefactor
+      INTEGER                                            :: handle, i, max_iter, n_ao
+
+!COMPLEX(kind=dp), DIMENSION(:,:,:), POINTER, OPTIONAL :: workspace_opt ! Save some time on reallocations
+! Save some time on reallocations
+! COMPLEX(kind=dp), DIMENSION(:,:,:), POINTER           :: workspace
 
       CALL timeset(routineN, handle)
 
@@ -434,33 +461,33 @@ CONTAINS
 
       ! Initialize cummulant
       ! C_0 (S^-1 H , H^dagger S^-1; rho)
-      workspace(1,:,:) = densmat_old(:,:)
+      workspace(1, :, :) = densmat_old(:, :)
       ! Initialize commutator
-      workspace(2,:,:) = densmat_old(:,:)
-      prefactor = CMPLX(1.0, 0.0, kind=dp)
+      workspace(2, :, :) = densmat_old(:, :)
+      prefactor = CMPLX(1.0, 0.0, KIND=dp)
 
-      DO i=1, max_iter
+      DO i = 1, max_iter
          ! Determine C_i(S^-1 H^dagger, H S^-1; rho)
          ! as C_1(S^-1 H^dagger, H S^-1); C_(i-1)(S^-1 H^dagger , H S^-1; rho)) =
          ! = (S^-1 H^dagger C_(i-1) -  C_(i-1) H S^-1)
-         CALL gemm_square(inv_overlap, "N", hamiltonian, "C", workspace(2,:,:), "N", workspace(3,:,:))
-         CALL gemm_square(workspace(2,:,:), "N", hamiltonian, "N", inv_overlap, "N", workspace(4,:,:))
+         CALL gemm_square(inv_overlap, "N", hamiltonian, "C", workspace(2, :, :), "N", workspace(3, :, :))
+         CALL gemm_square(workspace(2, :, :), "N", hamiltonian, "N", inv_overlap, "N", workspace(4, :, :))
 
          ! Update the commutator
-         workspace(2,:,:) = workspace(3,:,:) - workspace(4,:,:)
+         workspace(2, :, :) = workspace(3, :, :) - workspace(4, :, :)
          ! Update the cummulant
-         prefactor = prefactor * CMPLX(0.0, -timestep/REAL(i, kind=dp), kind=dp)
-         workspace(1,:,:) = workspace(1,:,:) + prefactor * workspace(2,:,:)
+         prefactor = prefactor*CMPLX(0.0, -timestep/REAL(i, KIND=dp), KIND=dp)
+         workspace(1, :, :) = workspace(1, :, :) + prefactor*workspace(2, :, :)
 
          ! If the added term is below the convergence threshold, exit
-         IF (abs_metric(prefactor * workspace(2,:,:)) < eps) THEN
+         IF (abs_metric(prefactor*workspace(2, :, :)) < eps) THEN
             converged = 0
             EXIT
          END IF
       END DO
 
       ! Always copy the best estimate to new matrix, even if not converged
-      densmat_new(:,:) = workspace(1,:,:)
+      densmat_new(:, :) = workspace(1, :, :)
 
       ! IF (.NOT. PRESENT(workspace_opt)) DEALLOCATE (workspace)
 
@@ -468,18 +495,19 @@ CONTAINS
    END SUBROUTINE bch_exp_propagate
 ! **************************************************************************************************
 !> \brief Diagonalizes the equilibrium Hamiltonian currently stored in sbe_env, i.e. at the current kp
-!> \note Assumes that sbe_env%ham_zero_kp has been correctly determined
 !> \param sbe_env SBE ENV
-!> \author Stepan Marek
+!> \param ispin_opt ...
 !> \date 09.2026
+!> \author Stepan Marek
+!> \note Assumes that sbe_env%ham_zero_kp has been correctly determined
 ! **************************************************************************************************
    SUBROUTINE diagonalize_ham_zero(sbe_env, ispin_opt)
-      TYPE(sbe_env_type)                                    :: sbe_env
-      INTEGER, OPTIONAL                                     :: ispin_opt
-      CHARACTER(len=*), PARAMETER                           :: routineN="diagonalize_ham_zero"
-      INTEGER                                               :: handle, &
-                                                               ispin, &
-                                                               info, low, high
+      TYPE(sbe_env_type)                                 :: sbe_env
+      INTEGER, OPTIONAL                                  :: ispin_opt
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'diagonalize_ham_zero'
+
+      INTEGER                                            :: handle, high, info, ispin, low
 
       CALL timeset(routineN, handle)
 
@@ -490,16 +518,16 @@ CONTAINS
          low = 1
          high = sbe_env%n_spin
       END IF
-      DO ispin=low,high
-         sbe_env%damping_work(1,:,:) = sbe_env%ham_zero_kp(ispin,:,:)
+      DO ispin = low, high
+         sbe_env%damping_work(1, :, :) = sbe_env%ham_zero_kp(ispin, :, :)
          ! damping_work(2,:,:) gets overwritten by ZHEGV
-         sbe_env%damping_work(2,:,:) = sbe_env%overlap_kp(:,:)
-         CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%damping_work(1,:,:), sbe_env%n_ao, &
-                    sbe_env%damping_work(2,:,:), sbe_env%n_ao, &
-                    sbe_env%eigvals(ispin,:), &
+         sbe_env%damping_work(2, :, :) = sbe_env%overlap_kp(:, :)
+         CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%damping_work(1, :, :), sbe_env%n_ao, &
+                    sbe_env%damping_work(2, :, :), sbe_env%n_ao, &
+                    sbe_env%eigvals(ispin, :), &
                     sbe_env%eigwork, sbe_env%lwork, sbe_env%eigrwork, info)
          IF (info /= 0) CPABORT("Failed to diagonalize ham_zero_kp!")
-         sbe_env%eigvectors(ispin,:,:) = sbe_env%damping_work(1,:,:)
+         sbe_env%eigvectors(ispin, :, :) = sbe_env%damping_work(1, :, :)
       END DO
 
       CALL timestop(handle)
@@ -507,20 +535,21 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Propagates the field (both direct and vector potential) by the timestep provided
 !> \param sbe_env SBE ENV
-!> \param dt_opt Change in time, optional
+!> \param field_next ...
+!> \param vecpot_next ...
 !> \param step_opt Change in steps, optional
-!> \author Stepan Marek
+!> \param dt_opt Change in time, optional
 !> \date 11.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE propagate_field(sbe_env, field_next, vecpot_next, step_opt, dt_opt)
-      TYPE(sbe_env_type)                                    :: sbe_env
-      REAL(kind=dp), DIMENSION(3), INTENT(OUT)              :: field_next, &
-                                                               vecpot_next
-      INTEGER, INTENT(IN), OPTIONAL                         :: step_opt
-      REAL(kind=dp), INTENT(IN), OPTIONAL                   :: dt_opt
+      TYPE(sbe_env_type)                                 :: sbe_env
+      REAL(KIND=dp), DIMENSION(3), INTENT(OUT)           :: field_next, vecpot_next
+      INTEGER, INTENT(IN), OPTIONAL                      :: step_opt
+      REAL(KIND=dp), INTENT(IN), OPTIONAL                :: dt_opt
 
-      REAL(kind=dp)                                         :: dt
-      INTEGER                                               :: step
+      INTEGER                                            :: step
+      REAL(KIND=dp)                                      :: dt
 
       ! If there is no field, just output zeros
       IF (.NOT. sbe_env%dft_control%apply_efield_field) THEN
@@ -538,10 +567,10 @@ CONTAINS
       IF (PRESENT(step_opt)) step = step_opt
 
       ! Next field
-      CALL make_field(sbe_env%dft_control, field_next, sbe_env%sim_step+step, sbe_env%sim_time + dt)
+      CALL make_field(sbe_env%dft_control, field_next, sbe_env%sim_step + step, sbe_env%sim_time + dt)
 
       ! Next vector potential, by trapezoidal rule
       vecpot_next(:) = sbe_env%vector_potential(:) - &
-         0.5_dp * (sbe_env%field(:) + field_next(:)) * dt
+                       0.5_dp*(sbe_env%field(:) + field_next(:))*dt
    END SUBROUTINE propagate_field
 END MODULE sbe_methods

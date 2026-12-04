@@ -3505,12 +3505,11 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: rtp_section
 
       INTEGER                                            :: default_energies, default_screening, i, &
-                                                            j, n_elems
+                                                            j, n_elems, method_type
       INTEGER, DIMENSION(:), POINTER                     :: tmp
       LOGICAL                                            :: is_present, linearize_bse_propagation, &
                                                             local_moment_possible
       TYPE(section_vals_type), POINTER                   :: proj_mo_section, subsection
-      INTEGER                                            :: method_type
 
       ALLOCATE (dft_control%rtp_control)
       CALL section_vals_val_get(rtp_section, "MAX_ITER", &
@@ -3528,7 +3527,7 @@ CONTAINS
       CALL section_vals_val_get(rtp_section, "SBE%_SECTION_PARAMETERS_", &
                                 i_val=method_type)
       IF (method_type == rtp_method_sbe .AND. &
-              dft_control%rtp_control%rtp_method == rtp_method_bse) THEN
+          dft_control%rtp_control%rtp_method == rtp_method_bse) THEN
          CPABORT("Cannot use SBE and RTBSE at the same time!")
       ELSE IF (method_type == rtp_method_sbe) THEN
          dft_control%rtp_control%rtp_method = rtp_method_sbe

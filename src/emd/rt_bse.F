@@ -21,15 +21,9 @@ MODULE rt_bse
                                               cp_cfm_trace,&
                                               cp_cfm_transpose
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_info,&
-                                              cp_cfm_set_element, &
-                                              cp_cfm_set_all, &
-                                              cp_cfm_release,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_to_fm,&
-                                              cp_cfm_type,&
-                                              cp_fm_to_cfm
+   USE cp_cfm_types,                    ONLY: &
+        cp_cfm_create, cp_cfm_get_info, cp_cfm_release, cp_cfm_set_all, cp_cfm_set_element, &
+        cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, cp_fm_to_cfm
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_get_block_p, dbcsr_get_info, &
         dbcsr_get_num_blocks, dbcsr_iterator_next_block, dbcsr_iterator_start, &
@@ -64,8 +58,8 @@ MODULE rt_bse
    USE input_constants,                 ONLY: do_bch,&
                                               do_exact,&
                                               rtp_bse_ham_gw,&
-                                              rtp_bse_ham_ks, &
-                                              rtp_bse_ham_ks_free, &
+                                              rtp_bse_ham_ks,&
+                                              rtp_bse_ham_ks_free,&
                                               use_mom_ref_zero,&
                                               use_rt_restart
    USE integral_library_types,          ONLY: coulomb_operator_type
@@ -91,7 +85,6 @@ MODULE rt_bse
                                               rtbse_env_type
    USE rt_propagation_output,           ONLY: print_ft
    USE rt_propagation_utils,            ONLY: read_moments
-
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -472,8 +465,8 @@ CONTAINS
             CALL cp_fm_scale(rtbse_env%spin_degeneracy, rtbse_env%hartree_curr(i))
             ! Subtract the reference from the reference Hamiltonian
             CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr(i), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_reference(i), &
+                                      CMPLX(-1.0, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
          END DO
       END IF
       ! ****** END HARTREE POTENTIAL REFERENCE CALCULATION
@@ -513,15 +506,15 @@ CONTAINS
             CALL get_sigma(rtbse_env, rtbse_env%sigma_COH(i), -0.5_dp, rtbse_env%S_inv_fm)
             ! Copy and subtract from the complex reference hamiltonian
             CALL cp_fm_to_cfm(msourcer=rtbse_env%sigma_COH(i), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_reference(i), &
+                                      CMPLX(-1.0, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
             ! Calculate exchange part - TODO : should this be applied for different spins? - TEST with O2 HF propagation?
             ! So far only closed shell tested
             ! Uses rho_orig - same as rho for initial run but different for continued run
             CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX(i), -1.0_dp, rtbse_env%rho_orig(i))
             ! Subtract from the complex reference Hamiltonian
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0, 0.0, kind=dp), rtbse_env%sigma_SEX(i))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_reference(i), &
+                                      CMPLX(-1.0, 0.0, KIND=dp), rtbse_env%sigma_SEX(i))
          END DO
       CASE (rtp_bse_ham_ks)
          ! In HF, correlation is set to zero
@@ -531,8 +524,8 @@ CONTAINS
          ! KS Hamiltonian - use time-dependent Fock exchange
          DO i = 1, rtbse_env%n_spin
             CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX(i), -1.0_dp, rtbse_env%rho_orig(i))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_reference(i), &
-                                      CMPLX(-1.0, 0.0, kind=dp), rtbse_env%sigma_SEX(i))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_reference(i), &
+                                      CMPLX(-1.0, 0.0, KIND=dp), rtbse_env%sigma_SEX(i))
          END DO
       CASE DEFAULT
          ! NOTE : In the free case, do nothing
@@ -769,15 +762,15 @@ CONTAINS
             ! Calculate the (S)EX part - based on provided rho
             ! iGW = - rho W
             CALL get_sigma(rtbse_env, rtbse_env%sigma_SEX(j), -1.0_dp, rho(j))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_effective(j), &
-                                      CMPLX(1.0, 0.0, kind=dp), rtbse_env%sigma_SEX(j))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
+                                      CMPLX(1.0, 0.0, KIND=dp), rtbse_env%sigma_SEX(j))
             ! Calculate Hartree potential
             ! Hartree potential is scaled by number of electrons in each MO - spin degeneracy
             CALL get_hartree(rtbse_env, rho(j), &
                              rtbse_env%hartree_curr(j))
             CALL cp_fm_to_cfm(msourcer=rtbse_env%hartree_curr(j), mtarget=rtbse_env%ham_workspace(1))
-            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, kind=dp), rtbse_env%ham_effective(j), &
-                                      CMPLX(rtbse_env%spin_degeneracy, 0.0, kind=dp), rtbse_env%ham_workspace(1))
+            CALL cp_cfm_scale_and_add(CMPLX(1.0, 0.0, KIND=dp), rtbse_env%ham_effective(j), &
+                                      CMPLX(rtbse_env%spin_degeneracy, 0.0, KIND=dp), rtbse_env%ham_workspace(1))
          END IF
          ! Enforce hermiticity of the effective Hamiltonian
          ! Important components without forced Hermiticity - moments matrix, sigma matrices, Hartree matrix
@@ -1632,11 +1625,12 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE cp_cfm_gexp
    SUBROUTINE init_rho_basic_excitation(rtbse_env, rho, lambda_opt)
-      TYPE(rtbse_env_type), POINTER                :: rtbse_env
-      TYPE(cp_cfm_type), DIMENSION(:), POINTER     :: rho
-      REAL(kind=dp), OPTIONAL                      :: lambda_opt
-      INTEGER                                      :: i, k
-      REAL(kind=dp)                                :: lambda
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+      TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho
+      REAL(KIND=dp), OPTIONAL                            :: lambda_opt
+
+      INTEGER                                            :: i, k
+      REAL(KIND=dp)                                      :: lambda
 
       IF (PRESENT(lambda_opt)) THEN
          lambda = lambda_opt
@@ -1644,7 +1638,7 @@ CONTAINS
          lambda = 0.2
       END IF
 
-      DO i=1, rtbse_env%n_spin
+      DO i = 1, rtbse_env%n_spin
          ! Elementary excitation
          ! Standard excitation scheme is to exactly couple only two specific MO orbitals
          ! then, the excitation leads to changes to following MO basis rho elements:
@@ -1656,34 +1650,34 @@ CONTAINS
          ! Here, only LUMO and HOMO are coupled
          ! Prepare the equilibrium density
          CALL cp_fm_to_cfm(msourcer=rtbse_env%bs_env%fm_mo_coeff_Gamma(i), mtarget=rtbse_env%rho_workspace(2))
-         CALL cp_cfm_set_all(rtbse_env%rho_workspace(1), CMPLX(0.0, 0.0, kind=dp))
-         DO k=1, rtbse_env%n_occ(i)
-            CALL cp_cfm_set_element(rtbse_env%rho_workspace(1), k, k, CMPLX(1.0, 0.0, kind=dp))
+         CALL cp_cfm_set_all(rtbse_env%rho_workspace(1), CMPLX(0.0, 0.0, KIND=dp))
+         DO k = 1, rtbse_env%n_occ(i)
+            CALL cp_cfm_set_element(rtbse_env%rho_workspace(1), k, k, CMPLX(1.0, 0.0, KIND=dp))
          END DO
          ! Now, prepare LUMO-HOMO excitation
          CALL cp_cfm_set_element(rtbse_env%rho_workspace(1), &
-                                rtbse_env%n_occ(i), &
-                                rtbse_env%n_occ(i), &
-                                CMPLX(COS(lambda)*COS(lambda), 0.0, kind=dp))
+                                 rtbse_env%n_occ(i), &
+                                 rtbse_env%n_occ(i), &
+                                 CMPLX(COS(lambda)*COS(lambda), 0.0, KIND=dp))
          CALL cp_cfm_set_element(rtbse_env%rho_workspace(1), &
-                                rtbse_env%n_occ(i)+1, &
-                                rtbse_env%n_occ(i)+1, &
-                                CMPLX(SIN(lambda)*SIN(lambda), 0.0, kind=dp))
+                                 rtbse_env%n_occ(i) + 1, &
+                                 rtbse_env%n_occ(i) + 1, &
+                                 CMPLX(SIN(lambda)*SIN(lambda), 0.0, KIND=dp))
          CALL cp_cfm_set_element(rtbse_env%rho_workspace(1), &
-                                rtbse_env%n_occ(i), &
-                                rtbse_env%n_occ(i)+1, &
-                                CMPLX(0.0, -SIN(lambda)*COS(lambda), kind=dp))
+                                 rtbse_env%n_occ(i), &
+                                 rtbse_env%n_occ(i) + 1, &
+                                 CMPLX(0.0, -SIN(lambda)*COS(lambda), KIND=dp))
          CALL cp_cfm_set_element(rtbse_env%rho_workspace(1), &
-                                rtbse_env%n_occ(i)+1, &
-                                rtbse_env%n_occ(i), &
-                                CMPLX(0.0, SIN(lambda)*COS(lambda), kind=dp))
+                                 rtbse_env%n_occ(i) + 1, &
+                                 rtbse_env%n_occ(i), &
+                                 CMPLX(0.0, SIN(lambda)*COS(lambda), KIND=dp))
          ! Multiply and save to rho
          CALL parallel_gemm("N", "N", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                            CMPLX(1.0, 0.0, kind=dp), rtbse_env%rho_workspace(2), rtbse_env%rho_workspace(1), &
-                            CMPLX(0.0, 0.0, kind=dp), rtbse_env%rho_workspace(3))
+                            CMPLX(1.0, 0.0, KIND=dp), rtbse_env%rho_workspace(2), rtbse_env%rho_workspace(1), &
+                            CMPLX(0.0, 0.0, KIND=dp), rtbse_env%rho_workspace(3))
          CALL parallel_gemm("N", "C", rtbse_env%n_ao, rtbse_env%n_ao, rtbse_env%n_ao, &
-                            CMPLX(1.0, 0.0, kind=dp), rtbse_env%rho_workspace(3), rtbse_env%rho_workspace(2), &
-                            CMPLX(0.0, 0.0, kind=dp), rtbse_env%rho_workspace(4))
+                            CMPLX(1.0, 0.0, KIND=dp), rtbse_env%rho_workspace(3), rtbse_env%rho_workspace(2), &
+                            CMPLX(0.0, 0.0, KIND=dp), rtbse_env%rho_workspace(4))
          CALL cp_cfm_to_cfm(rtbse_env%rho_workspace(4), rho(i))
       END DO
    END SUBROUTINE init_rho_basic_excitation

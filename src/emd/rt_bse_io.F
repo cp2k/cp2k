@@ -65,7 +65,6 @@ MODULE rt_bse_io
                                               print_rt_file,&
                                               rt_file_comp_real
    USE scf_control_types,               ONLY: scf_control_type
-
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE

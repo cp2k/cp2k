@@ -62,15 +62,9 @@ MODULE kpoint_methods
                                               print_kp_symmetry,&
                                               release_csym_type
    USE hairy_probes,                    ONLY: probe_occupancy_kp
-   USE input_constants,                 ONLY: rskp_backend_fft,&
-                                              rskp_backend_gemm,&
-                                              smear_fermi_dirac,&
-                                              smear_gaussian,&
-                                              smear_mp,&
-                                              smear_mv,&
-                                              kpoint_units_bvec,&
-                                              kpoint_units_angstrom,&
-                                              kpoint_units_bohr
+   USE input_constants,                 ONLY: &
+        kpoint_units_angstrom, kpoint_units_bohr, kpoint_units_bvec, rskp_backend_fft, &
+        rskp_backend_gemm, smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv
    USE input_cp2k_kpoints,              ONLY: use_spglib_kpoint_backend,&
                                               use_spglib_kpoint_symmetry
    USE kinds,                           ONLY: dp,&
@@ -91,8 +85,8 @@ MODULE kpoint_methods
                                               rskp_transform
    USE kpoint_types,                    ONLY: &
         find_kpoint_rotation_slot, get_kpoint_info, kind_rotmat_type, kpoint_env_create, &
-        kpoint_env_p_type, kpoint_env_type, kpoint_sym_create, kpoint_sym_type, kpoint_type, &
-        kpoint_set_type
+        kpoint_env_p_type, kpoint_env_type, kpoint_set_type, kpoint_sym_create, kpoint_sym_type, &
+        kpoint_type
    USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
                                               LOCAL_GEMM_PU_HOST,&
                                               local_gemm_ctxt_type
@@ -132,10 +126,10 @@ MODULE kpoint_methods
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, &
 !$                    omp_get_thread_num
-   USE input_section_types,             ONLY: section_vals_type, &
-                                              section_vals_get, &
-                                              section_vals_val_get
-   USE physcon,                         ONLY: angstrom
+   USE input_section_types, ONLY: section_vals_type, &
+                                  section_vals_get, &
+                                  section_vals_val_get
+   USE physcon, ONLY: angstrom
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -3442,30 +3436,26 @@ CONTAINS
    END SUBROUTINE kp_symmetry_rotate_block
 ! **************************************************************************************************
 !> \brief Reads a KPOINT_SET section, storing the path coordinates organized by path segments
-!> \info So far, does not implement special point naming TODO: special point naming
-!> \param mat ...
+!> \param set_section ...
+!> \param kp_sets ...
+!> \param hmat ...
+!> \note So far, does not implement special point naming TODO: special point naming
 ! **************************************************************************************************
    SUBROUTINE read_kpoint_set(set_section, kp_sets, hmat)
       TYPE(section_vals_type), POINTER                   :: set_section
-      TYPE(kpoint_set_type), DIMENSION(:), ALLOCATABLE   :: kp_sets
-      REAL(kind=dp), DIMENSION(3,3)                      :: hmat
+      TYPE(kpoint_set_type), ALLOCATABLE, DIMENSION(:)   :: kp_sets
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
 
-      INTEGER                                            :: nsets, &
-                                                            iset, &
-                                                            nkp, &
-                                                            ikp, &
-                                                            n_seg, &
-                                                            iseg, &
-                                                            k_unit
-      REAL(kind=dp), DIMENSION(3)                        :: dk
-      REAL(kind=dp), DIMENSION(:), POINTER               :: start_point, &
-                                                            end_point
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE, TARGET   :: custom_start
+      INTEGER                                            :: ikp, iseg, iset, k_unit, n_seg, nkp, &
+                                                            nsets
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: custom_start
+      REAL(KIND=dp), DIMENSION(3)                        :: dk
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: end_point, start_point
 
       ! Read the input section, get the number of sets
       CALL section_vals_get(set_section, n_repetition=nsets)
       ALLOCATE (kp_sets(nsets))
-      DO iset=1,nsets
+      DO iset = 1, nsets
          ! For each set, read the npoints and units - uniform across the set
          CALL section_vals_val_get(set_section, "NPOINTS", i_rep_section=iset, i_val=nkp)
          kp_sets(iset)%nkp = nkp
@@ -3486,34 +3476,34 @@ CONTAINS
          kp_sets(iset)%n_segments = n_seg
          ! Now have all the information to allocate segments
          ! NOTE : the start and end points of consecutive segments are identical
-         ALLOCATE (kp_sets(iset)%xkp(3,nkp+1,n_seg))
+         ALLOCATE (kp_sets(iset)%xkp(3, nkp + 1, n_seg))
          IF (nkp > 1) THEN
             ! Iterate through segments
-            DO iseg=1, n_seg
+            DO iseg = 1, n_seg
                ! Find out the dk
                CALL section_vals_val_get(set_section, "SPECIAL_POINT", i_rep_section=iset, &
-                  i_rep_val=iseg, r_vals=start_point)
+                                         i_rep_val=iseg, r_vals=start_point)
                CALL section_vals_val_get(set_section, "SPECIAL_POINT", i_rep_section=iset, &
-                  i_rep_val=iseg+1, r_vals=end_point)
-               dk(1:3) = (end_point(1:3) - start_point(1:3)) / REAL(nkp, kind=dp)
+                                         i_rep_val=iseg + 1, r_vals=end_point)
+               dk(1:3) = (end_point(1:3) - start_point(1:3))/REAL(nkp, KIND=dp)
                ! Multiply by unit matrices, if required
                SELECT CASE (k_unit)
-                  CASE (kpoint_units_bvec)
-                     dk(1:3) = dk(1:3)
-                  CASE (kpoint_units_angstrom)
-                     dk(1:3) = (dk(1)*hmat(1, 1:3) + &
-                                       dk(2)*hmat(2, 1:3) + &
-                                       dk(3)*hmat(3, 1:3))/twopi*angstrom
-                  CASE (kpoint_units_bohr)
-                     dk(1:3) = (dk(1)*hmat(1, 1:3) + &
-                                       dk(2)*hmat(2, 1:3) + &
-                                       dk(3)*hmat(3, 1:3))/twopi
-                  CASE DEFAULT
-                     CPABORT("Unknown units in KPOINT_SET")
+               CASE (kpoint_units_bvec)
+                  dk(1:3) = dk(1:3)
+               CASE (kpoint_units_angstrom)
+                  dk(1:3) = (dk(1)*hmat(1, 1:3) + &
+                             dk(2)*hmat(2, 1:3) + &
+                             dk(3)*hmat(3, 1:3))/twopi*angstrom
+               CASE (kpoint_units_bohr)
+                  dk(1:3) = (dk(1)*hmat(1, 1:3) + &
+                             dk(2)*hmat(2, 1:3) + &
+                             dk(3)*hmat(3, 1:3))/twopi
+               CASE DEFAULT
+                  CPABORT("Unknown units in KPOINT_SET")
                END SELECT
-               kp_sets(iset)%xkp(1:3,1,iseg) = start_point(1:3)
-               DO ikp=1,nkp
-                  kp_sets(iset)%xkp(1:3,ikp+1,iseg) = start_point(1:3) + REAL(ikp, kind=dp) * dk(1:3)
+               kp_sets(iset)%xkp(1:3, 1, iseg) = start_point(1:3)
+               DO ikp = 1, nkp
+                  kp_sets(iset)%xkp(1:3, ikp + 1, iseg) = start_point(1:3) + REAL(ikp, KIND=dp)*dk(1:3)
                END DO
             END DO
          ELSE
@@ -3522,10 +3512,10 @@ CONTAINS
                start_point => custom_start
             ELSE
                CALL section_vals_val_get(set_section, "SPECIAL_POINT", i_rep_section=iset, &
-                  i_rep_val=1, r_vals=start_point)
+                                         i_rep_val=1, r_vals=start_point)
             END IF
             ! Write the coordinates
-            kp_sets(iset)%xkp(1:3,1,1) = start_point(1:3)
+            kp_sets(iset)%xkp(1:3, 1, 1) = start_point(1:3)
          END IF
          IF (ALLOCATED(custom_start)) DEALLOCATE (custom_start)
       END DO

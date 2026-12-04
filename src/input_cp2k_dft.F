@@ -2104,7 +2104,6 @@ CONTAINS
       CALL section_add_subsection(section, print_section)
       CALL section_release(print_section)
 
-
    END SUBROUTINE create_rtp_section
 ! **************************************************************************************************
 !> \brief Creates the subsection for specialized options of RTBSE code
@@ -2565,104 +2564,104 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Creates the subsection for specialized options of Semiconductor Bloch Equations code
 !> \param section The created SBE section
-!> \author Stepan Marek
 !> \date 10.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE create_sbe_section(section)
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
-      TYPE(section_type), POINTER                        :: subsection, set_section
+      TYPE(section_type), POINTER                        :: set_section, subsection
 
       NULLIFY (keyword)
       CPASSERT(.NOT. ASSOCIATED(section))
 
       CALL section_create(section, __LOCATION__, &
-              name="SBE", &
-              description="Define the specialized parameters for the semiconductor Bloch equations code", &
-              repeats=.FALSE.)
+                          name="SBE", &
+                          description="Define the specialized parameters for the semiconductor Bloch equations code", &
+                          repeats=.FALSE.)
 
       ! Marek : Handing over control to the sbe module
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
-              description="When set to SBE, uses semiconductor Bloch equations to propagate electron density "// &
-              "only in time, without interacting terms. Requires a previous run of low-scaling $GW$ code.", &
-              default_i_val=rtp_method_tddft, &
-              lone_keyword_i_val=rtp_method_sbe, &
-              enum_i_vals=(/rtp_method_tddft, rtp_method_sbe/),&
-              enum_c_vals=s2a("TDDFT", "SBE"), &
-              enum_desc=s2a("Run propagation with TDDFT.", "Run propagation with SBE."))
+                          description="When set to SBE, uses semiconductor Bloch equations to propagate electron density "// &
+                          "only in time, without interacting terms. Requires a previous run of low-scaling $GW$ code.", &
+                          default_i_val=rtp_method_tddft, &
+                          lone_keyword_i_val=rtp_method_sbe, &
+                          enum_i_vals=[rtp_method_tddft, rtp_method_sbe], &
+                          enum_c_vals=s2a("TDDFT", "SBE"), &
+                          enum_desc=s2a("Run propagation with TDDFT.", "Run propagation with SBE."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       ! Propagator
       CALL keyword_create(keyword, __LOCATION__, name="PROPAGATOR", &
-              description="Choose a propagator/numerical integrator scheme.", &
-              default_i_val=sbe_propagator_rk4, &
-              enum_i_vals=(/sbe_propagator_euler, sbe_propagator_rk4/),&
-              enum_c_vals=s2a("EULER", "RK4"), &
-              enum_desc=s2a("Forwards Euler propagator", "RK4 propagator"))
+                          description="Choose a propagator/numerical integrator scheme.", &
+                          default_i_val=sbe_propagator_rk4, &
+                          enum_i_vals=[sbe_propagator_euler, sbe_propagator_rk4], &
+                          enum_c_vals=s2a("EULER", "RK4"), &
+                          enum_desc=s2a("Forwards Euler propagator", "RK4 propagator"))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       ! Dephasing time
       CALL keyword_create(keyword, __LOCATION__, name="DEPHASING_TIME", &
-              description="Dephasing $T_2$ time.", &
-              type_of_var=real_t, &
-              unit_str="fs", &
-              default_r_val=1.0e3_dp / femtoseconds)
+                          description="Dephasing $T_2$ time.", &
+                          type_of_var=real_t, &
+                          unit_str="fs", &
+                          default_r_val=1.0e3_dp/femtoseconds)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       ! Soothing width
       CALL keyword_create(keyword, __LOCATION__, name="SOOTHING_WIDTH", &
-              description="Soothing width for the dephasing, so that electrons "// &
-              "are not removed by dephasing of the degenerate subspaces.", &
-              type_of_var=real_t, &
-              unit_str="eV", &
-              default_r_val=25.0e-3_dp / evolt)
+                          description="Soothing width for the dephasing, so that electrons "// &
+                          "are not removed by dephasing of the degenerate subspaces.", &
+                          type_of_var=real_t, &
+                          unit_str="eV", &
+                          default_r_val=25.0e-3_dp/evolt)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       ! KPOINTS for SBE
       NULLIFY (subsection)
       CALL section_create(subsection, __LOCATION__, name="KPOINTS", &
-         description="Controls the KPOINT grid used in the SBE calculation.", &
-         repeats=.FALSE.)
+                          description="Controls the KPOINT grid used in the SBE calculation.", &
+                          repeats=.FALSE.)
 
       ! Add grid dimensions
       CALL keyword_create(keyword, __LOCATION__, name="GRID", &
-         description="Defines the grid dimensions for MONKHORST-PACK KPOINT scheme.", &
-         usage="GRID 4 2 2", &
-         default_i_vals=[1,1,1], &
-         type_of_var=integer_t, &
-         n_var=3)
+                          description="Defines the grid dimensions for MONKHORST-PACK KPOINT scheme.", &
+                          usage="GRID 4 2 2", &
+                          default_i_vals=[1, 1, 1], &
+                          type_of_var=integer_t, &
+                          n_var=3)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
 
       ! Scheme for KPOINTS
       CALL keyword_create(keyword, __LOCATION__, name="SCHEME", &
-         description="Which scheme is used to create the set of KPOINTS.", &
-         enum_i_vals=[sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, sbe_kpoints_general], &
-         default_i_val=sbe_kpoints_mpack, &
-         enum_c_vals=s2a("MONKHORST-PACK", "KPOINT_SET", "SET+MP", "GENERAL"), &
-         enum_desc=s2a("Regular Monkhorst-Pack grid, dimensions specified "// &
-         "in the &KPOINTS section.", &
-         "Specific path through the Brillouin zone, "// &
-         "defined in the &KPOINT_SET subsection.", &
-         "Both KPOINT_SET and MONKHORST-PACK (MP) schemes are used -- MP is "// &
-         "used for integrated observables, KPOINT_SET is used for k-resolved ones.", &
-         "Explicitly specify kpoint coordinates and weights via KPOINT keywords.") &
-      )
+                          description="Which scheme is used to create the set of KPOINTS.", &
+                          enum_i_vals=[sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, sbe_kpoints_general], &
+                          default_i_val=sbe_kpoints_mpack, &
+                          enum_c_vals=s2a("MONKHORST-PACK", "KPOINT_SET", "SET+MP", "GENERAL"), &
+                          enum_desc=s2a("Regular Monkhorst-Pack grid, dimensions specified "// &
+                                        "in the &KPOINTS section.", &
+                                        "Specific path through the Brillouin zone, "// &
+                                        "defined in the &KPOINT_SET subsection.", &
+                                        "Both KPOINT_SET and MONKHORST-PACK (MP) schemes are used -- MP is "// &
+                                        "used for integrated observables, KPOINT_SET is used for k-resolved ones.", &
+                                        "Explicitly specify kpoint coordinates and weights via KPOINT keywords.") &
+                          )
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="KPOINT", &
-         description="Explicit kpoint position and weight, in reciprocal cell vectors", &
-         repeats=.TRUE., &
-         n_var=4, &
-         type_of_var=real_t, &
-         default_r_vals=[0.0_dp,0.0_dp,0.0_dp,1.0_dp] &
-      )
+                          description="Explicit kpoint position and weight, in reciprocal cell vectors", &
+                          repeats=.TRUE., &
+                          n_var=4, &
+                          type_of_var=real_t, &
+                          default_r_vals=[0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp] &
+                          )
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
 
@@ -2679,9 +2678,9 @@ CONTAINS
    END SUBROUTINE create_sbe_section
 ! **************************************************************************************************
 !> \brief Creates the print keys implemented in SBE only (for now) in a print section
-!> \param section Relevant print section
-!> \author Stepan Marek
+!> \param print_section Relevant print section
 !> \date 07.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE create_sbe_print_keys(print_section)
       TYPE(section_type), POINTER                        :: print_section
@@ -2703,45 +2702,45 @@ CONTAINS
 
       ! k-resolved MO occupations
       CALL cp_print_key_section_create(print_key, __LOCATION__, "OCCUPATIONS_KP", &
-         description="Prints the k-resolved bands as function of time. Stores them in a wide text file "// &
-         "-- file has a column for each kpoint-band combination "// &
-         "(so for 10x10x10 kpoint mesh with 6 bands, 6000 columns are present). Each row corresponds to "// &
-         "a time step snapshot.", &
-         print_level=high_print_level, common_iter_levels=1, &
-         each_iter_names=s2a("MD"), &
-         each_iter_values=[1], &
-         filename="occupations_kp")
+                                 description="Prints the k-resolved bands as function of time. Stores them in a wide text file "// &
+                                       "-- file has a column for each kpoint-band combination "// &
+                                "(so for 10x10x10 kpoint mesh with 6 bands, 6000 columns are present). Each row corresponds to "// &
+                                       "a time step snapshot.", &
+                                       print_level=high_print_level, common_iter_levels=1, &
+                                       each_iter_names=s2a("MD"), &
+                                       each_iter_values=[1], &
+                                       filename="occupations_kp")
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
 
       ! Restart Hamiltonian -- saved once before the propagation is run
       CALL cp_print_key_section_create(print_key, __LOCATION__, "RESTART_HAM", &
-         description="Controls printing of the restart Hamiltonian in SBE, "// &
-         "which allows for skipping of the SCF part before starting the calculation.", &
-         print_level=medium_print_level, common_iter_levels=0, &
-         each_iter_names=s2a("SCF"), &
-         each_iter_values=[1], &
-         filename="restart_ham")
+                                       description="Controls printing of the restart Hamiltonian in SBE, "// &
+                                       "which allows for skipping of the SCF part before starting the calculation.", &
+                                       print_level=medium_print_level, common_iter_levels=0, &
+                                       each_iter_names=s2a("SCF"), &
+                                       each_iter_values=[1], &
+                                       filename="restart_ham")
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
 
       ! Bandstructure -- saved once before the propagation is run, on different grid than the SCF
       CALL cp_print_key_section_create(print_key, __LOCATION__, "BANDSTRUCTURE", &
-         description="Controls printing of the initial bandstructure before the real time propagation, "// &
-         "calculated on the k-grid specific for the time-propagation.", &
-         print_level=high_print_level, common_iter_levels=0, &
-         each_iter_names=s2a("SCF"), &
-         each_iter_values=[1], &
-         filename="bandstructure")
+                                 description="Controls printing of the initial bandstructure before the real time propagation, "// &
+                                       "calculated on the k-grid specific for the time-propagation.", &
+                                       print_level=high_print_level, common_iter_levels=0, &
+                                       each_iter_names=s2a("SCF"), &
+                                       each_iter_values=[1], &
+                                       filename="bandstructure")
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
 
-      END SUBROUTINE create_sbe_print_keys
+   END SUBROUTINE create_sbe_print_keys
 ! **************************************************************************************************
 !> \brief Creates the KPOINT_SET section, primarily for use in SBE KPOINTS
 !> \param section Relevant SBE KPOINTS section
-!> \author Stepan Marek
 !> \date 07.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE create_sbe_kpoint_set_section(section)
       TYPE(section_type), POINTER                        :: section
@@ -2750,37 +2749,37 @@ CONTAINS
 
       ! Create the section
       CALL section_create(section, __LOCATION__, name="KPOINT_SET", &
-         description="Describes a single line segment through the Brillouin zone. "// &
-         "Repeated sections describe other line segments.", &
-         repeats=.TRUE.)
+                          description="Describes a single line segment through the Brillouin zone. "// &
+                          "Repeated sections describe other line segments.", &
+                          repeats=.TRUE.)
 
       NULLIFY (keyword)
       ! Number of points for each sub-segment
       CALL keyword_create(keyword, __LOCATION__, name="NPOINTS", &
-         description="Number of points between each special point", &
-         type_of_var=integer_t, &
-         default_i_val=100)
+                          description="Number of points between each special point", &
+                          type_of_var=integer_t, &
+                          default_i_val=100)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       ! Units of the special point coordinates
       CALL keyword_create(keyword, __LOCATION__, name="UNITS", &
-         description="Units used for the special point coordinates", &
-         enum_i_vals=[kpoint_units_bvec, kpoint_units_angstrom, kpoint_units_bohr], &
-         default_i_val=kpoint_units_bvec, &
-         enum_c_vals=s2a("B_VEC", "CART_ANGSTROM", "CART_BOHR"), &
-         enum_desc=s2a("Coordinates given in units of the reciprocal cell vectors.", &
-            "Coordinates given in units of Cartesian k-vector basis, in 1/Angström.", &
-            "Coordinates given in units of Cartesian k-vector basis, in 1/Bohr"))
+                          description="Units used for the special point coordinates", &
+                          enum_i_vals=[kpoint_units_bvec, kpoint_units_angstrom, kpoint_units_bohr], &
+                          default_i_val=kpoint_units_bvec, &
+                          enum_c_vals=s2a("B_VEC", "CART_ANGSTROM", "CART_BOHR"), &
+                          enum_desc=s2a("Coordinates given in units of the reciprocal cell vectors.", &
+                                        "Coordinates given in units of Cartesian k-vector basis, in 1/Angström.", &
+                                        "Coordinates given in units of Cartesian k-vector basis, in 1/Bohr"))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="SPECIAL_POINT", &
-         description="Coordinates of a special point -- each two special points are "// &
-         "connected by straight lines in the K-space.", &
-         type_of_var=real_t, &
-         n_var=3, &
-         repeats=.TRUE.)
+                          description="Coordinates of a special point -- each two special points are "// &
+                          "connected by straight lines in the K-space.", &
+                          type_of_var=real_t, &
+                          n_var=3, &
+                          repeats=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

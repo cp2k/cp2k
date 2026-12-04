@@ -1,6 +1,6 @@
 !--------------------------------------------------------------------------------------------------!
 !   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2025 CP2K developers group <https://cp2k.org>                                   !
+!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
 !                                                                                                  !
 !   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
 !--------------------------------------------------------------------------------------------------!
@@ -10,50 +10,50 @@
 !> \date 11.2025
 ! **************************************************************************************************
 MODULE sbe_types
-   USE kpoint_types, ONLY: kpoint_type, &
-                           kpoint_create, &
-                           kpoint_release, &
-                           kpoint_set_type, &
-                           kpoint_set_release
-   USE kpoint_methods, ONLY: kpoint_init_cell_index, &
-                             read_kpoint_set
-   USE kinds, ONLY: dp
-   USE message_passing, ONLY: mp_para_env_type
-   USE cp_control_types, ONLY: dft_control_type
-   USE force_env_types, ONLY: force_env_type, &
-                              force_env_get
-   USE qs_environment_types, ONLY: qs_environment_type, &
-                                   get_qs_env
-   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
-   USE cp_dbcsr_api, ONLY: dbcsr_p_type, &
-                           dbcsr_get_info
-   USE cell_types, ONLY: cell_type
-   USE input_section_types, ONLY: section_vals_type, &
-                                  section_vals_get_subs_vals, &
-                                  section_vals_get, &
-                                  section_vals_val_get
-   USE post_scf_bandstructure_utils, ONLY: compute_xkp
-   USE qs_mo_types, ONLY: mo_set_type
-   USE qs_moments, ONLY: build_local_moment_matrix_rs_img
-   USE moments_utils, ONLY: get_reference_point
-   USE cp_log_handling, ONLY: cp_logger_get_default_io_unit, &
-                              cp_logger_type, &
-                              cp_get_default_logger
-   USE physcon, ONLY: femtoseconds, &
-                      evolt
-   USE input_constants, ONLY: sbe_propagator_rk4, &
-                              sbe_propagator_euler, &
-                              sbe_kpoints_mpack, &
-                              sbe_kpoints_kset, &
-                              sbe_kpoints_kset_mpack, &
-                              sbe_kpoints_general
+   USE cell_types,                      ONLY: cell_type
+   USE cp_control_types,                ONLY: dft_control_type
+   USE cp_dbcsr_api,                    ONLY: dbcsr_get_info,&
+                                              dbcsr_p_type
+   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
+                                              cp_logger_get_default_io_unit,&
+                                              cp_logger_type
+   USE force_env_types,                 ONLY: force_env_get,&
+                                              force_env_type
+   USE input_constants,                 ONLY: sbe_kpoints_general,&
+                                              sbe_kpoints_kset,&
+                                              sbe_kpoints_kset_mpack,&
+                                              sbe_kpoints_mpack,&
+                                              sbe_propagator_euler,&
+                                              sbe_propagator_rk4
+   USE input_section_types,             ONLY: section_vals_get,&
+                                              section_vals_get_subs_vals,&
+                                              section_vals_type,&
+                                              section_vals_val_get
+   USE kinds,                           ONLY: dp
+   USE kpoint_methods,                  ONLY: kpoint_init_cell_index,&
+                                              read_kpoint_set
+   USE kpoint_types,                    ONLY: kpoint_create,&
+                                              kpoint_release,&
+                                              kpoint_set_release,&
+                                              kpoint_set_type,&
+                                              kpoint_type
+   USE message_passing,                 ONLY: mp_para_env_type
+   USE moments_utils,                   ONLY: get_reference_point
+   USE physcon,                         ONLY: evolt,&
+                                              femtoseconds
+   USE post_scf_bandstructure_utils,    ONLY: compute_xkp
+   USE qs_environment_types,            ONLY: get_qs_env,&
+                                              qs_environment_type
+   USE qs_mo_types,                     ONLY: mo_set_type
+   USE qs_moments,                      ONLY: build_local_moment_matrix_rs_img
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
 
    PRIVATE
 
-   CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sbe'
+   CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'sbe_types'
 
 ! **************************************************************************************************
 !> \author Stepan Marek
@@ -65,18 +65,18 @@ MODULE sbe_types
                                                             mepos = 0, &
                                                             integrand_nkp, &
                                                             kset_nkp
-      INTEGER, DIMENSION(:,:), ALLOCATABLE               :: integrand_dist, & ! distribution of integrable kpoints
-                                                            kset_dist ! distribution of k-resolved kpoints
-      REAL(kind=dp), DIMENSION(:,:), POINTER             :: kset_xkp
+      INTEGER, DIMENSION(:, :), ALLOCATABLE               :: integrand_dist, & ! distribution of integrable kpoints
+                                                             kset_dist ! distribution of k-resolved kpoints
+      REAL(KIND=dp), DIMENSION(:, :), POINTER             :: kset_xkp => null()
       TYPE(dft_control_type), POINTER                    :: dft_control => NULL()
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-              POINTER                                    :: sab_all => NULL()
-      REAL(kind=dp), DIMENSION(:,:,:,:), ALLOCATABLE     :: overlap_rs, &
-                                                            ham_zero_rs, &! dim 1 : spins, dim 2 : rows, dim 3 : cols, dim 4 : images
-                                                            moments_rs
+         POINTER                                    :: sab_all => NULL()
+      REAL(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE     :: overlap_rs, &
+                                                               ham_zero_rs, &! d 1 : spins, d 2 : rows, d 3 : cols, d 4 : images
+                                                               moments_rs
       ! Propagation target - density matrix
-      COMPLEX(kind=dp), DIMENSION(:,:,:,:), ALLOCATABLE  :: densmat, &  ! dim 1 : spins, dim 2 : rows, dim 3 : cols, dim 4 : local kpoints
-                                                            densmat_next! dim 1 : spins, dim 2 : rows, dim 3 : cols, dim 4 : local kpoints
+      COMPLEX(KIND=dp), DIMENSION(:, :, :, :), ALLOCATABLE  :: densmat, &  ! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
+                                                               densmat_next! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
       INTEGER                                            :: n_ao = 0, &
                                                             n_images = 0, &
                                                             n_spin = 1, &
@@ -88,45 +88,45 @@ MODULE sbe_types
                                                             sim_step = 0, &
                                                             lwork
       INTEGER                                            :: propagator_method = sbe_propagator_rk4
-      REAL(kind=dp)                                      :: sim_dt = 1.0e-3_dp / femtoseconds, &
+      REAL(KIND=dp)                                      :: sim_dt = 1.0e-3_dp/femtoseconds, &
                                                             sim_time = 0.0_dp, &
-                                                            dephasing_time = 1.0e3_dp / femtoseconds, &
-                                                            soothing_width = 25.0e-3_dp / evolt, &
+                                                            dephasing_time = 1.0e3_dp/femtoseconds, &
+                                                            soothing_width = 25.0e-3_dp/evolt, &
                                                             delta_pulse_scale = 0.0_dp
-      REAL(kind=dp), DIMENSION(3)                        :: field = 0.0_dp, &
+      REAL(KIND=dp), DIMENSION(3)                        :: field = 0.0_dp, &
                                                             vector_potential = 0.0_dp, &
                                                             field_next = 0.0_dp, &
                                                             vector_potential_next = 0.0_dp, &
                                                             xkp_shift = 0.0_dp ! In the units of b-vector
-      REAL(kind=dp), DIMENSION(4,3)                      :: vector_potential_ks ! for RK4 staging TODO : on-demand allocation?
+      REAL(KIND=dp), DIMENSION(4, 3)                      :: vector_potential_ks ! for RK4 staging TODO : on-demand allocation?
       INTEGER, DIMENSION(3)                              :: delta_pulse_direction = 0.0_dp
       LOGICAL                                            :: apply_delta_pulse = .FALSE.
-      REAL(kind=dp), DIMENSION(3,3)                      :: hmat = 0.0_dp
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE           :: time_trace, &
+      REAL(KIND=dp), DIMENSION(3, 3)                      :: hmat = 0.0_dp
+      REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: time_trace, &
                                                             eigrwork
-      REAL(kind=dp), DIMENSION(:,:), ALLOCATABLE         :: eigvals
-      COMPLEX(kind=dp), DIMENSION(:,:), ALLOCATABLE      :: occ_numbers
-      COMPLEX(kind=dp), DIMENSION(:,:,:), POINTER        :: band_occupations => NULL(), &
-                                                            gathered_occupations => NULL()
-      COMPLEX(kind=dp), DIMENSION(:), ALLOCATABLE        :: eigwork
-      COMPLEX(kind=dp), DIMENSION(:,:), ALLOCATABLE      :: damping, &
-                                                            overlap_kp, &
-                                                            inv_overlap_kp, &
-                                                            grad_work ! dim 1 : rows, dim 2 : cols
-      COMPLEX(kind=dp), DIMENSION(:,:,:), ALLOCATABLE    :: damping_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
-                                                            densmat_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
-                                                            ham_zero_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
-                                                            ham_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
-                                                            eigvectors, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
-                                                            moments_kp, & ! dim 1 : direction, dim 2 : rows, dim 3 : cols
-                                                            overlap_grad ! dim 1 : direction, dim 2 : rows, dim 3 : cols
-      TYPE(section_vals_type), POINTER                   :: field_section, &
-                                                            occ_kp_section, &
-                                                            ham_rs_restart_section, &
-                                                            bandstructure_section, &
-                                                            occ_section, &
-                                                            current_section, &
-                                                            run_info_section
+      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE         :: eigvals
+      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE      :: occ_numbers
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER        :: band_occupations => NULL(), &
+                                                              gathered_occupations => NULL()
+      COMPLEX(KIND=dp), DIMENSION(:), ALLOCATABLE        :: eigwork
+      COMPLEX(KIND=dp), DIMENSION(:, :), ALLOCATABLE      :: damping, &
+                                                             overlap_kp, &
+                                                             inv_overlap_kp, &
+                                                             grad_work ! dim 1 : rows, dim 2 : cols
+      COMPLEX(KIND=dp), DIMENSION(:, :, :), ALLOCATABLE    :: damping_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
+                                                              densmat_work, & ! dim 1 : work index, dim 2 : rows, dim 3 : cols
+                                                              ham_zero_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
+                                                              ham_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
+                                                              eigvectors, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
+                                                              moments_kp, & ! dim 1 : direction, dim 2 : rows, dim 3 : cols
+                                                              overlap_grad ! dim 1 : direction, dim 2 : rows, dim 3 : cols
+      TYPE(section_vals_type), POINTER                   :: field_section => null(), &
+                                                            occ_kp_section => null(), &
+                                                            ham_rs_restart_section => null(), &
+                                                            bandstructure_section => null(), &
+                                                            occ_section => null(), &
+                                                            current_section => null(), &
+                                                            run_info_section => null()
    END TYPE sbe_env_type
 
    PUBLIC :: sbe_env_type, &
@@ -139,30 +139,26 @@ CONTAINS
 !> \brief Initializes the sbe_env - allocates objects and retrieves parameters from DFT
 !> \param sbe_env null pointer to the sbe_env type, which will be allocated and filled
 !> \param force_env pointer to the force env type, which contains data from the DFT run
-!> \author Stepan Marek
 !> \date 11.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE init_sbe_env(sbe_env, force_env)
       TYPE(sbe_env_type), POINTER                        :: sbe_env
       TYPE(force_env_type), POINTER                      :: force_env
-      CHARACTER(len=*), PARAMETER                        :: routineN="init_sbe_env"
-      INTEGER                                            :: handle, &
-                                                            i, &
-                                                            info, &
-                                                            kp_scheme_i, &
-                                                            kset_local
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
-      TYPE(dbcsr_p_type), DIMENSION(:,:), POINTER        :: matrix_s_kp, &
-                                                            matrix_ks_kp
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(section_vals_type), POINTER                   :: force_input, &
-                                                            hfx_section
-      REAL(kind=dp)                                      :: efficiency
-      TYPE(cp_logger_type), POINTER                      :: logger
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'init_sbe_env'
+
+      INTEGER                                            :: handle, i, info, kp_scheme_i, kset_local
       LOGICAL                                            :: do_hfx
+      REAL(KIND=dp)                                      :: efficiency
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp, matrix_s_kp
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(section_vals_type), POINTER                   :: force_input, hfx_section
 
       CALL timeset(routineN, handle)
 
@@ -179,7 +175,7 @@ CONTAINS
       ! If kp_hfx, use sab_kp_nosym, otherwise use sab_all
       hfx_section => section_vals_get_subs_vals(force_input, "DFT%XC%HF")
       CALL section_vals_get(hfx_section, explicit=do_hfx)
-      IF ( do_hfx ) THEN
+      IF (do_hfx) THEN
          CALL get_qs_env(qs_env, sab_kp_nosym=sbe_env%sab_all)
       ELSE
          CALL get_qs_env(qs_env, sab_all=sbe_env%sab_all)
@@ -218,51 +214,51 @@ CONTAINS
       ! Allocate space for k-resolved occupations
       ! Need to get n_ao and n_spin already here
       CALL get_qs_env(qs_env, matrix_s_kp=matrix_s_kp, matrix_ks_kp=matrix_ks_kp)
-      CALL dbcsr_get_info(matrix_s_kp(1,1)%matrix, nfullrows_total=sbe_env%n_ao)
+      CALL dbcsr_get_info(matrix_s_kp(1, 1)%matrix, nfullrows_total=sbe_env%n_ao)
       sbe_env%n_spin = SIZE(matrix_ks_kp, 1)
 
       ! Need local occupation storage on all ranks
       ! TODO : Might need to do some memory tricks for unequal kpoint distribution
-      kset_local = sbe_env%kset_dist(2,sbe_env%mepos) - sbe_env%kset_dist(1,sbe_env%mepos) + 1
+      kset_local = sbe_env%kset_dist(2, sbe_env%mepos) - sbe_env%kset_dist(1, sbe_env%mepos) + 1
       ALLOCATE (sbe_env%band_occupations(kset_local, sbe_env%n_spin, sbe_env%n_ao), & ! Local kpoints
-         source=CMPLX(0.0, 0.0, kind=dp))
+                source=CMPLX(0.0, 0.0, KIND=dp))
       IF (sbe_env%unit_nr > 0) THEN
          ALLOCATE (sbe_env%gathered_occupations(sbe_env%kset_nkp, sbe_env%n_spin, sbe_env%n_ao), &
-            source=CMPLX(0.0, 0.0, kind=dp))
+                   source=CMPLX(0.0, 0.0, KIND=dp))
       ELSE
          ! Allocate empty gather storage, needed for functional gather
-         ALLOCATE (sbe_env%gathered_occupations(0,0,0))
+         ALLOCATE (sbe_env%gathered_occupations(0, 0, 0))
       END IF
 
       logger => cp_get_default_logger()
       sbe_env%unit_nr = cp_logger_get_default_io_unit(logger)
       ! Print info about kpoint distribution efficiency
       IF (sbe_env%unit_nr > 0) THEN
-         WRITE (sbe_env%unit_nr, "(A36,F42.2,A2)") " SBE| Kpoint work balance efficiency", 100.0_dp * efficiency, " %"
-         DO i=1, sbe_env%kpoints%para_env%num_pe
-            WRITE (sbe_env%unit_nr, "(A11,I4,A13,I38,I4,A6,I4)") " SBE| Task ", i-1, &
-               " kpoint range", sbe_env%kpoints%kp_dist(1,i), &
-               sbe_env%kpoints%kp_dist(2,i), " total", &
-               sbe_env%kpoints%kp_dist(2,i) - sbe_env%kpoints%kp_dist(1,i) + 1
+         WRITE (sbe_env%unit_nr, "(A36,F42.2,A2)") " SBE| Kpoint work balance efficiency", 100.0_dp*efficiency, " %"
+         DO i = 1, sbe_env%kpoints%para_env%num_pe
+            WRITE (sbe_env%unit_nr, "(A11,I4,A13,I38,I4,A6,I4)") " SBE| Task ", i - 1, &
+               " kpoint range", sbe_env%kpoints%kp_dist(1, i), &
+               sbe_env%kpoints%kp_dist(2, i), " total", &
+               sbe_env%kpoints%kp_dist(2, i) - sbe_env%kpoints%kp_dist(1, i) + 1
             ! If dual grids are used, report grid contributions per rank
             IF (kp_scheme_i == sbe_kpoints_kset_mpack) THEN
-               WRITE (sbe_env%unit_nr, "(A11,I4,A10,I41,I4,A6,I4)") " SBE| Task ", i-1, &
-                  " grid part", sbe_env%integrand_dist(1,i), &
-                  sbe_env%integrand_dist(2,i), " total", &
-                  sbe_env%integrand_dist(2,i) - sbe_env%integrand_dist(1,i) + 1
-               WRITE (sbe_env%unit_nr, "(A11,I4,A10,I41,I4,A6,I4)") " SBE| Task ", i-1, &
-                  " kset part", sbe_env%kset_dist(1,i), &
-                  sbe_env%kset_dist(2,i), " total", &
-                  sbe_env%kset_dist(2,i) - sbe_env%kset_dist(1,i) + 1
+               WRITE (sbe_env%unit_nr, "(A11,I4,A10,I41,I4,A6,I4)") " SBE| Task ", i - 1, &
+                  " grid part", sbe_env%integrand_dist(1, i), &
+                  sbe_env%integrand_dist(2, i), " total", &
+                  sbe_env%integrand_dist(2, i) - sbe_env%integrand_dist(1, i) + 1
+               WRITE (sbe_env%unit_nr, "(A11,I4,A10,I41,I4,A6,I4)") " SBE| Task ", i - 1, &
+                  " kset part", sbe_env%kset_dist(1, i), &
+                  sbe_env%kset_dist(2, i), " total", &
+                  sbe_env%kset_dist(2, i) - sbe_env%kset_dist(1, i) + 1
             END IF
          END DO
       END IF
       ! Print out info about kpoints themselves
       ! TODO : Separate into new PRINT section or not?
       IF (sbe_env%unit_nr > 0) THEN
-         DO i=1,sbe_env%kpoints%nkp
+         DO i = 1, sbe_env%kpoints%nkp
             WRITE (sbe_env%unit_nr, "(A12,I8,E20.8E3,E20.8E3,E20.8E3)") &
-               " SBE| Kpoint", i, sbe_env%kpoints%xkp(:,i)
+               " SBE| Kpoint", i, sbe_env%kpoints%xkp(:, i)
          END DO
       END IF
 
@@ -272,46 +268,46 @@ CONTAINS
       ALLOCATE (sbe_env%moments_rs(3, sbe_env%n_ao, sbe_env%n_ao, sbe_env%n_images), source=0.0_dp)
 
       ! Allocate k-matrices
-      ALLOCATE (sbe_env%overlap_kp(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
-      ALLOCATE (sbe_env%inv_overlap_kp(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
-      ALLOCATE (sbe_env%ham_zero_kp(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
-      ALLOCATE (sbe_env%ham_kp(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
-      ALLOCATE (sbe_env%moments_kp(3, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
-      ALLOCATE (sbe_env%overlap_grad(3, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (sbe_env%overlap_kp(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
+      ALLOCATE (sbe_env%inv_overlap_kp(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
+      ALLOCATE (sbe_env%ham_zero_kp(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
+      ALLOCATE (sbe_env%ham_kp(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
+      ALLOCATE (sbe_env%moments_kp(3, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
+      ALLOCATE (sbe_env%overlap_grad(3, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ! Allocate density matrix
       ALLOCATE (sbe_env%densmat(sbe_env%n_spin, sbe_env%n_ao, &
-                sbe_env%n_ao, sbe_env%local_nkp), source=CMPLX(0.0, 0.0, kind=dp))
+                                sbe_env%n_ao, sbe_env%local_nkp), source=CMPLX(0.0, 0.0, KIND=dp))
       ALLOCATE (sbe_env%densmat_next(sbe_env%n_spin, sbe_env%n_ao, &
-                sbe_env%n_ao, sbe_env%local_nkp), source=CMPLX(0.0, 0.0, kind=dp))
+                                     sbe_env%n_ao, sbe_env%local_nkp), source=CMPLX(0.0, 0.0, KIND=dp))
       ! TODO : Different numbers for different propagators - we start with euler/RK4, which is determined by RK4
       ! RK4 requires 4, Euler requires 1, damping requires ...
       ! Also used by current, which requires 4
-      ALLOCATE (sbe_env%densmat_work(4, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (sbe_env%densmat_work(4, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ! Allocate space for eigenvalues
       ALLOCATE (sbe_env%eigvals(sbe_env%n_spin, sbe_env%n_ao), source=0.0_dp)
-      ALLOCATE (sbe_env%eigvectors(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (sbe_env%eigvectors(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ! Allocate work for diagonalization routines
       ! Get the lwork by workspace query
       ALLOCATE (sbe_env%eigrwork(3*sbe_env%n_ao - 2), source=0.0_dp)
       ! Execute the workspace query
       CALL ZHEGV(1, 'V', 'U', sbe_env%n_ao, sbe_env%ham_zero_kp(1, :, :), &
                  sbe_env%n_ao, sbe_env%overlap_kp(:, :), sbe_env%n_ao, &
-                 sbe_env%eigvals(1,:), sbe_env%eigvals(1,:), -1, sbe_env%eigrwork, info)
+                 sbe_env%eigvals(1, :), sbe_env%eigvals(1, :), -1, sbe_env%eigrwork, info)
       IF (info /= 0) THEN
          CPABORT("Could not get preffered size of LWORK for ZHEGV.")
       END IF
-      sbe_env%lwork = int(sbe_env%eigvals(1,1))
-      ALLOCATE (sbe_env%eigwork(sbe_env%lwork), source=CMPLX(0.0, 0.0, kind=dp))
+      sbe_env%lwork = INT(sbe_env%eigvals(1, 1))
+      ALLOCATE (sbe_env%eigwork(sbe_env%lwork), source=CMPLX(0.0, 0.0, KIND=dp))
       ! Allocate damping term - per spin+kpoint basis
-      ALLOCATE (sbe_env%damping(sbe_env%n_ao,sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
-      ALLOCATE (sbe_env%damping_work(2,sbe_env%n_ao,sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (sbe_env%damping(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
+      ALLOCATE (sbe_env%damping_work(2, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
 
       ! Workspace for the overlap gradient term (need to accumulate before 3-multiplications to get the result
-      ALLOCATE (sbe_env%grad_work(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (sbe_env%grad_work(sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
 
       ! Allocate occupation numbers
       ! TODO : Only when output required?
-      ALLOCATE (sbe_env%occ_numbers(sbe_env%n_spin, sbe_env%n_ao), source=CMPLX(0.0, 0.0, kind=dp))
+      ALLOCATE (sbe_env%occ_numbers(sbe_env%n_spin, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
 
       ! Get the other parameters for the simulation - time, number of steps etc
       CALL section_vals_val_get(force_env%root_section, "MOTION%MD%TIMESTEP", r_val=sbe_env%sim_dt)
@@ -324,11 +320,11 @@ CONTAINS
                                 i_val=sbe_env%propagator_method)
       IF (sbe_env%unit_nr > 0) THEN
          WRITE (sbe_env%unit_nr, "(A16)", advance="no") " SBE| Propagator"
-         SELECT CASE(sbe_env%propagator_method)
+         SELECT CASE (sbe_env%propagator_method)
          CASE (sbe_propagator_rk4)
-            WRITE(sbe_env%unit_nr, "(A64)") "RK4"
+            WRITE (sbe_env%unit_nr, "(A64)") "RK4"
          CASE (sbe_propagator_euler)
-            WRITE(sbe_env%unit_nr, "(A64)") "EULER"
+            WRITE (sbe_env%unit_nr, "(A64)") "EULER"
          END SELECT
       END IF
 
@@ -337,10 +333,10 @@ CONTAINS
                                 r_val=sbe_env%dephasing_time)
       CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%SOOTHING_WIDTH", &
                                 r_val=sbe_env%soothing_width)
-      IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A20,E60.8E3)") &
-         " SBE| Dephasing time", sbe_env%dephasing_time * femtoseconds
-      IF (sbe_env%unit_nr > 0) WRITE(sbe_env%unit_nr, "(A20,E60.8E3)") &
-         " SBE| Soothing width", sbe_env%soothing_width * evolt
+      IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A20,E60.8E3)") &
+         " SBE| Dephasing time", sbe_env%dephasing_time*femtoseconds
+      IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A20,E60.8E3)") &
+         " SBE| Soothing width", sbe_env%soothing_width*evolt
 
       ! Allocate time
       ALLOCATE (sbe_env%time_trace(sbe_env%sim_nsteps - sbe_env%sim_start + 1), source=0.0_dp)
@@ -363,7 +359,7 @@ CONTAINS
 
       ! Log the equilibrium number of electrons
       CALL get_qs_env(qs_env, mos=mos)
-      DO i=1, sbe_env%n_spin
+      DO i = 1, sbe_env%n_spin
          sbe_env%n_elec_ref = sbe_env%n_elec_ref + mos(i)%nelectron
       END DO
 
@@ -372,8 +368,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Deallocates the memory and the structure
 !> \param sbe_env pointer to the existing sbe_env structure
-!> \author Stepan Marek
 !> \date 11.2025
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE release_sbe_env(sbe_env)
       TYPE(sbe_env_type), POINTER                        :: sbe_env
@@ -427,22 +423,22 @@ CONTAINS
 !> \brief Create the kpoint grid -- decide on scheme, prepare xkp and distribute among MPI ranks
 !> \param sbe_env SBE Environment, with loaded input sections
 !> \param force_input Input of the force eval section
-!> \author Stepan Marek
+!> \param efficiency ...
 !> \date 12.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE create_kpoint_grid(sbe_env, force_input, efficiency)
-      TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
-      TYPE(section_vals_type), POINTER, INTENT(IN)       :: force_input
-      REAL(kind=dp), INTENT(OUT)                         :: efficiency
-      TYPE(section_vals_type), POINTER                   :: kp_section
-      INTEGER                                            :: kp_scheme_i, &
-                                                            i, j, k
+      TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: force_input
+      REAL(KIND=dp), INTENT(OUT)                         :: efficiency
+
+      INTEGER                                            :: i, j, k, kp_scheme_i
       INTEGER, DIMENSION(:), POINTER                     :: mpack_dim
-      REAL(kind=dp), DIMENSION(:), POINTER               :: general_xwkp
-      REAL(kind=dp), DIMENSION(:,:), POINTER             :: mpack_xkp
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE           :: mpack_wkp, &
-                                                            kset_wkp
-      TYPE(kpoint_set_type), DIMENSION(:), ALLOCATABLE   :: kp_sets
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: kset_wkp, mpack_wkp
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: general_xwkp
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mpack_xkp
+      TYPE(kpoint_set_type), ALLOCATABLE, DIMENSION(:)   :: kp_sets
+      TYPE(section_vals_type), POINTER                   :: kp_section
 
       ! Start by getting the info about kpoints
       kp_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%KPOINTS")
@@ -453,20 +449,20 @@ CONTAINS
       ! Whether a given set is used is determined by IAND(flag, feature) == feature
       !  - e.g. flag 3 implies both kset and mpack
       SELECT CASE (kp_scheme_i)
-         CASE (sbe_kpoints_mpack)
-            sbe_env%kpoints%kp_scheme = "MONKHORST-PACK"
-         CASE (sbe_kpoints_kset)
-            ! For compatibility, use GENERAL
-            ! TODO : Maybe do integers here as well?
-            sbe_env%kpoints%kp_scheme = "GENERAL"
-         CASE (sbe_kpoints_kset_mpack)
-            ! Do both general and mpack kpoints -- grid kpoints are always before set kpoints
-            sbe_env%kpoints%kp_scheme = "MPACK+SET"
-         CASE (sbe_kpoints_general)
-            ! Explicitly specified points and weights
-            sbe_env%kpoints%kp_scheme = "GENERAL"
-         CASE DEFAULT
-            CPABORT("Unknown kpoint set scheme")
+      CASE (sbe_kpoints_mpack)
+         sbe_env%kpoints%kp_scheme = "MONKHORST-PACK"
+      CASE (sbe_kpoints_kset)
+         ! For compatibility, use GENERAL
+         ! TODO : Maybe do integers here as well?
+         sbe_env%kpoints%kp_scheme = "GENERAL"
+      CASE (sbe_kpoints_kset_mpack)
+         ! Do both general and mpack kpoints -- grid kpoints are always before set kpoints
+         sbe_env%kpoints%kp_scheme = "MPACK+SET"
+      CASE (sbe_kpoints_general)
+         ! Explicitly specified points and weights
+         sbe_env%kpoints%kp_scheme = "GENERAL"
+      CASE DEFAULT
+         CPABORT("Unknown kpoint set scheme")
       END SELECT
 
       ! From now on, the kpoint scheme is verified correct
@@ -484,12 +480,12 @@ CONTAINS
          ! Actual xkp+wkp calculation
          sbe_env%integrand_nkp = PRODUCT(mpack_dim)
          NULLIFY (mpack_xkp)
-         ALLOCATE (mpack_xkp(3,sbe_env%integrand_nkp), source=0.0_dp)
+         ALLOCATE (mpack_xkp(3, sbe_env%integrand_nkp), source=0.0_dp)
          ! This routine requires a pointer
          CALL compute_xkp(mpack_xkp, 1, SIZE(mpack_xkp, 2), mpack_dim)
          ! Equal weight for all points
          ALLOCATE (mpack_wkp(SIZE(mpack_xkp, 2)))
-         mpack_wkp(:) = 1.0_dp/REAL(SIZE(mpack_xkp, 2), kind=dp)
+         mpack_wkp(:) = 1.0_dp/REAL(SIZE(mpack_xkp, 2), KIND=dp)
 
       ELSE IF (IAND(kp_scheme_i, sbe_kpoints_general) == sbe_kpoints_general) THEN
          ! Get the number of kpoints
@@ -497,16 +493,16 @@ CONTAINS
 
          ! Allocate xkp and wkp array
          NULLIFY (mpack_xkp)
-         ALLOCATE (mpack_xkp(3,sbe_env%integrand_nkp), source=0.0_dp)
+         ALLOCATE (mpack_xkp(3, sbe_env%integrand_nkp), source=0.0_dp)
          ! Allocatable, no need to nullify
          ! TODO : Pointer vs. allocatable?
          ALLOCATE (mpack_wkp(sbe_env%integrand_nkp))
 
-         DO i=1, sbe_env%integrand_nkp
+         DO i = 1, sbe_env%integrand_nkp
             ! Get the pointer to the values
             CALL section_vals_val_get(kp_section, "KPOINT", i_rep_val=i, &
-               r_vals=general_xwkp)
-            mpack_xkp(1:3,i) = general_xwkp(1:3)
+                                      r_vals=general_xwkp)
+            mpack_xkp(1:3, i) = general_xwkp(1:3)
             mpack_wkp(i) = general_xwkp(4)
          END DO
 
@@ -515,7 +511,7 @@ CONTAINS
          sbe_env%kpoints%nkp_grid(:) = 0
          sbe_env%integrand_nkp = 0
          NULLIFY (mpack_xkp)
-         ALLOCATE (mpack_xkp(3,0))
+         ALLOCATE (mpack_xkp(3, 0))
          ALLOCATE (mpack_wkp(0))
       END IF
 
@@ -523,23 +519,23 @@ CONTAINS
       IF (IAND(kp_scheme_i, sbe_kpoints_kset) == sbe_kpoints_kset) THEN
          ! Get the definitions
          CALL read_kpoint_set(section_vals_get_subs_vals(kp_section, "KPOINT_SET"), &
-            kp_sets, sbe_env%hmat)
+                              kp_sets, sbe_env%hmat)
          sbe_env%kset_nkp = 0
-         DO i=1, SIZE(kp_sets, 1)
+         DO i = 1, SIZE(kp_sets, 1)
             sbe_env%kset_nkp = sbe_env%kset_nkp + &
-               kp_sets(i)%n_segments * kp_sets(i)%nkp + 1
+                               kp_sets(i)%n_segments*kp_sets(i)%nkp + 1
          END DO
          NULLIFY (sbe_env%kset_xkp)
-         ALLOCATE (sbe_env%kset_xkp(3,sbe_env%kset_nkp), source=0.0_dp)
+         ALLOCATE (sbe_env%kset_xkp(3, sbe_env%kset_nkp), source=0.0_dp)
          ! By default, no integration, so no kpoint weight
          ALLOCATE (kset_wkp(sbe_env%kset_nkp), source=0.0_dp)
          ! Copy + union the segments
-         DO i=1, SIZE(kp_sets, 1)
-            DO j=1, kp_sets(i)%n_segments
-               IF (j==1) sbe_env%kset_xkp(:,1) = kp_sets(i)%xkp(:, 1, 1)
+         DO i = 1, SIZE(kp_sets, 1)
+            DO j = 1, kp_sets(i)%n_segments
+               IF (j == 1) sbe_env%kset_xkp(:, 1) = kp_sets(i)%xkp(:, 1, 1)
                ! For all segments, we iterate up to last, which is nkp+1
-               DO k=2, kp_sets(i)%nkp+1
-                  sbe_env%kset_xkp(:,kp_sets(i)%nkp*(j-1) + k) = &
+               DO k = 2, kp_sets(i)%nkp + 1
+                  sbe_env%kset_xkp(:, kp_sets(i)%nkp*(j - 1) + k) = &
                      kp_sets(i)%xkp(:, k, j)
                END DO
             END DO
@@ -549,14 +545,14 @@ CONTAINS
          ! Empty kset
          sbe_env%kset_nkp = 0
          NULLIFY (sbe_env%kset_xkp)
-         ALLOCATE (sbe_env%kset_xkp(3,0))
+         ALLOCATE (sbe_env%kset_xkp(3, 0))
          ALLOCATE (kset_wkp(0))
       END IF
 
       ! Calculate the distribution
       CALL sbe_create_kpoint_dist(sbe_env%kpoints, sbe_env%integrand_dist, sbe_env%kset_dist, & ! Outputs
-                                      mpack_xkp, sbe_env%kset_xkp, mpack_wkp, kset_wkp, & ! Inputs
-                                      efficiency) ! Efficiency report
+                                  mpack_xkp, sbe_env%kset_xkp, mpack_wkp, kset_wkp, & ! Inputs
+                                  efficiency) ! Efficiency report
 
       DEALLOCATE (kset_wkp)
       DEALLOCATE (mpack_xkp)
@@ -572,32 +568,20 @@ CONTAINS
 !> \param mpack_wkp Weights of kpoints on the grid
 !> \param kset_wkp Weights of kpoints in the set
 !> \param efficiency_opt reports optional efficiency (actual work/(num_pe * max_work_per_pe))
-!> \author Stepan Marek
 !> \date 10.2026
+!> \author Stepan Marek
 ! **************************************************************************************************
    SUBROUTINE sbe_create_kpoint_dist(kpoints, mpack_dist, kset_dist, &
-         mpack_xkp, kset_xkp, mpack_wkp, kset_wkp, efficiency_opt)
-      TYPE(kpoint_type), POINTER, INTENT(INOUT)          :: kpoints
-      INTEGER, DIMENSION(:,:), ALLOCATABLE, INTENT(OUT)  :: mpack_dist, &
-                                                            kset_dist
-      REAL(kind=dp), DIMENSION(:,:), INTENT(IN)          :: mpack_xkp, &
-                                                            kset_xkp
-      REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: mpack_wkp, &
-                                                            kset_wkp
-      REAL(kind=dp), INTENT(OUT), OPTIONAL               :: efficiency_opt
-      INTEGER                                            :: mpack_nkp, &
-                                                            kset_nkp, &
-                                                            num_pe, &
-                                                            mpack_per_rank, &
-                                                            kset_per_rank, &
-                                                            mpack_remainder, &
-                                                            kset_remainder, &
-                                                            i, rank_size, prev_end, &
-                                                            mpack_rank_size, &
-                                                            kset_rank_size, &
-                                                            current_rank, &
-                                                            mpack_i, kset_i, &
-                                                            max_per_rank
+                                     mpack_xkp, kset_xkp, mpack_wkp, kset_wkp, efficiency_opt)
+      TYPE(kpoint_type), INTENT(INOUT), POINTER          :: kpoints
+      INTEGER, ALLOCATABLE, DIMENSION(:, :), INTENT(OUT) :: mpack_dist, kset_dist
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: mpack_xkp, kset_xkp
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mpack_wkp, kset_wkp
+      REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: efficiency_opt
+
+      INTEGER :: current_rank, i, kset_i, kset_nkp, kset_per_rank, kset_rank_size, kset_remainder, &
+         max_per_rank, mpack_i, mpack_nkp, mpack_per_rank, mpack_rank_size, mpack_remainder, &
+         num_pe, prev_end, rank_size
 
       ! Get dimensions
       num_pe = kpoints%para_env%num_pe
@@ -605,31 +589,31 @@ CONTAINS
       kset_nkp = SIZE(kset_xkp, 2)
 
       ! Mpack minimal per rank
-      mpack_per_rank = mpack_nkp / num_pe
+      mpack_per_rank = mpack_nkp/num_pe
       mpack_remainder = MODULO(mpack_nkp, num_pe)
       ! Kset minimal per rank
-      kset_per_rank = kset_nkp / num_pe
+      kset_per_rank = kset_nkp/num_pe
       kset_remainder = MODULO(kset_nkp, num_pe)
 
       ! Set already known parameters for kpoints
       kpoints%nkp = mpack_nkp + kset_nkp
       ! By default, no kpoints at each rank -- this corresponds to the following limits
       ALLOCATE (kpoints%kp_dist(2, num_pe), source=-2)
-      kpoints%kp_dist(1,:) = -1
+      kpoints%kp_dist(1, :) = -1
       ALLOCATE (mpack_dist(2, num_pe), source=-2)
-      mpack_dist(1,:) = -1
+      mpack_dist(1, :) = -1
       ALLOCATE (kset_dist(2, num_pe), source=-2)
-      kset_dist(1,:) = -1
+      kset_dist(1, :) = -1
 
       prev_end = 0
-      DO i=1, num_pe
+      DO i = 1, num_pe
          ! Determine the size for current rank
          ! Start with mpack contribution
          mpack_rank_size = mpack_per_rank
          IF (i <= mpack_remainder) mpack_rank_size = mpack_rank_size + 1
          IF (mpack_rank_size > 0) THEN
-            mpack_dist(1,i) = prev_end + 1
-            mpack_dist(2,i) = prev_end + mpack_rank_size
+            mpack_dist(1, i) = prev_end + 1
+            mpack_dist(2, i) = prev_end + mpack_rank_size
          END IF
 
          ! Continue with kset contribution
@@ -637,18 +621,18 @@ CONTAINS
          kset_rank_size = kset_per_rank
          IF (i > num_pe - kset_remainder) kset_rank_size = kset_rank_size + 1
          IF (kset_rank_size > 0) THEN
-            kset_dist(1,i) = prev_end + mpack_rank_size + 1
-            kset_dist(2,i) = prev_end + mpack_rank_size + kset_rank_size
+            kset_dist(1, i) = prev_end + mpack_rank_size + 1
+            kset_dist(2, i) = prev_end + mpack_rank_size + kset_rank_size
          END IF
          rank_size = mpack_rank_size + kset_rank_size
          ! Only update the default distribution if non-zero rank size
          IF (rank_size > 0) THEN
             ! Start is based on previous end
-            kpoints%kp_dist(1,i) = prev_end + 1
+            kpoints%kp_dist(1, i) = prev_end + 1
             ! Update prev_end to current end
             prev_end = prev_end + rank_size
             ! Write current end
-            kpoints%kp_dist(2,i) = prev_end
+            kpoints%kp_dist(2, i) = prev_end
          END IF
       END DO
 
@@ -659,7 +643,7 @@ CONTAINS
       current_rank = 1
       mpack_i = 1
       kset_i = 1
-      DO i=1, kpoints%nkp
+      DO i = 1, kpoints%nkp
          ! If we are outside of current rank, increment
          IF (i > kpoints%kp_dist(2, current_rank)) THEN
             current_rank = current_rank + 1
@@ -667,11 +651,11 @@ CONTAINS
          CPASSERT(current_rank <= num_pe)
          ! Determine whether this is mpack or kset part
          IF (ikp_in_dist(mpack_dist, i, current_rank)) THEN
-            kpoints%xkp(:,i) = mpack_xkp(:,mpack_i)
+            kpoints%xkp(:, i) = mpack_xkp(:, mpack_i)
             kpoints%wkp(i) = mpack_wkp(mpack_i)
             mpack_i = mpack_i + 1
          ELSE IF (ikp_in_dist(kset_dist, i, current_rank)) THEN
-            kpoints%xkp(:,i) = kset_xkp(:,kset_i)
+            kpoints%xkp(:, i) = kset_xkp(:, kset_i)
             kpoints%wkp(i) = kset_wkp(kset_i)
             kset_i = kset_i + 1
          END IF
@@ -679,51 +663,53 @@ CONTAINS
 
       ! If required, calculate the efficiency
       IF (PRESENT(efficiency_opt)) THEN
-         max_per_rank = kpoints%kp_dist(2,1) - kpoints%kp_dist(1,1) + 1
-         IF (max_per_rank < (kpoints%kp_dist(2,num_pe) - kpoints%kp_dist(1,num_pe) + 1)) THEN
-            max_per_rank = kpoints%kp_dist(2,num_pe) - kpoints%kp_dist(1,num_pe) + 1
+         max_per_rank = kpoints%kp_dist(2, 1) - kpoints%kp_dist(1, 1) + 1
+         IF (max_per_rank < (kpoints%kp_dist(2, num_pe) - kpoints%kp_dist(1, num_pe) + 1)) THEN
+            max_per_rank = kpoints%kp_dist(2, num_pe) - kpoints%kp_dist(1, num_pe) + 1
          END IF
-         efficiency_opt = REAL(kpoints%nkp, kind=dp) / ( & ! Total work
-            REAL(num_pe, kind=dp) * & ! Number of ranks
-            REAL(max_per_rank, kind=dp) & ! Largest work per rank
-            )
+         efficiency_opt = REAL(kpoints%nkp, KIND=dp)/( & ! Total work
+                          REAL(num_pe, KIND=dp)* & ! Number of ranks
+                          REAL(max_per_rank, KIND=dp) & ! Largest work per rank
+                          )
       END IF
    END SUBROUTINE sbe_create_kpoint_dist
 ! **************************************************************************************************
 !> \brief Determines whether given index is part of the distribution for given position
-!> \note Useful for multiple kpoint distributions
 !> \param dist Distribution of indices among ranks
 !> \param ikp Queried index
 !> \param pos Rank position
-!> \author Stepan Marek
+!> \return ...
 !> \date 10.2026
+!> \author Stepan Marek
+!> \note Useful for multiple kpoint distributions
 ! **************************************************************************************************
-   FUNCTION ikp_in_dist(dist, ikp, pos) RESULT (res)
-      INTEGER, DIMENSION(:,:), INTENT(IN)                :: dist
-      INTEGER, INTENT(IN)                                :: ikp, &
-                                                            pos
+   FUNCTION ikp_in_dist(dist, ikp, pos) RESULT(res)
+      INTEGER, DIMENSION(:, :), INTENT(IN)               :: dist
+      INTEGER, INTENT(IN)                                :: ikp, pos
       LOGICAL                                            :: res
 
-      res = (ikp >= dist(1,pos)) .AND. (ikp <= dist(2,pos))
+      res = (ikp >= dist(1, pos)) .AND. (ikp <= dist(2, pos))
    END FUNCTION ikp_in_dist
 ! **************************************************************************************************
 !> \brief Calculates the AO atomic moments for images present in qs_env
-!> \note Moment reference point is taken from REAL_TIME_PROPAGATION%PRINT%MOMENTS
 !> \param qs_env Quickstep entry point
 !> \param moments The resulting AO image matrices
-!> \author Stepan Marek
+!> \param sab_all ...
 !> \date 01.2026
+!> \author Stepan Marek
+!> \note Moment reference point is taken from REAL_TIME_PROPAGATION%PRINT%MOMENTS
 ! **************************************************************************************************
    SUBROUTINE get_moments_rs_dbcsr(qs_env, moments, sab_all)
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(dbcsr_p_type), DIMENSION(:,:), POINTER        :: moments
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: moments
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-              POINTER                                    :: sab_all
-      CHARACTER(len=*), PARAMETER                        :: routineN="get_moments_rs_dbcsr"
-      INTEGER                                            :: handle, &
-                                                            ref_type
-      REAL(kind=dp), DIMENSION(3)                        :: ref_point
-      REAL(kind=dp), DIMENSION(:), POINTER               :: ref_custom
+         POINTER                                         :: sab_all
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'get_moments_rs_dbcsr'
+
+      INTEGER                                            :: handle, ref_type
+      REAL(KIND=dp), DIMENSION(3)                        :: ref_point
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: ref_custom
       TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
@@ -732,9 +718,9 @@ CONTAINS
       CALL get_qs_env(qs_env, input=input)
 
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%PRINT%MOMENTS%REFERENCE", &
-                                      i_val=ref_type)
+                                i_val=ref_type)
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%PRINT%MOMENTS%REFERENCE_POINT", &
-                                      r_vals=ref_custom)
+                                r_vals=ref_custom)
 
       ! Get the custom reference point from the input
       CALL get_reference_point(ref_point, qs_env=qs_env, reference=ref_type, ref_point=ref_custom)

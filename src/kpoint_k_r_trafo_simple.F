@@ -439,7 +439,7 @@ CONTAINS
       phase_factor = CMPLX(COS(twopi*SUM(xkp(:)*index_to_cell(:, imindex))), &
                            SIN(twopi*SUM(xkp(:)*index_to_cell(:, imindex))), KIND=dp)
 
-      !$OMP PARALLEL DO DEFAULT(none) &
+      !$OMP PARALLEL DO DEFAULT(NONE) &
       !$OMP PRIVATE(i,j) &
       !$OMP SHARED(ks_array_out, rs_array_in, deriv_factor, phase_factor)
       DO j = 1, SIZE(ks_array_out, 2)

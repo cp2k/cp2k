@@ -3022,6 +3022,7 @@ CONTAINS
 !> \param qs_env ...
 !> \param moments_rs_img ...
 !> \param rcc ...
+!> \param sab_ext ...
 !> \author Shridhar Shanbhag
 ! **************************************************************************************************
    SUBROUTINE build_local_moment_matrix_rs_img(qs_env, moments_rs_img, rcc, sab_ext)
@@ -3030,7 +3031,7 @@ CONTAINS
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: moments_rs_img
       REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: rcc
       TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER, OPTIONAL                               :: sab_ext
+         OPTIONAL, POINTER                               :: sab_ext
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_local_moment_matrix_rs_img'
 
@@ -3273,10 +3274,11 @@ CONTAINS
 !> \param momentum ...
 !> \param energy ...
 !> \param do_parallel option to distribute the result in dipole across different MPI ranks
+!> \param do_hfx_opt ...
 !> \author Shridhar Shanbhag
 ! **************************************************************************************************
-SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, energy, &
-         do_parallel, do_hfx_opt)
+   SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, energy, &
+                                     do_parallel, do_hfx_opt)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: xkp
       COMPLEX(KIND=dp), ALLOCATABLE, &
@@ -3288,8 +3290,7 @@ SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, e
          DIMENSION(:, :, :, :, :), OPTIONAL              :: momentum
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :), &
          OPTIONAL                                        :: energy
-      LOGICAL, OPTIONAL                                  :: do_parallel
-      LOGICAL, OPTIONAL                                  :: do_hfx_opt
+      LOGICAL, OPTIONAL                                  :: do_parallel, do_hfx_opt
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_moment_kpoints_deep'
       REAL(KIND=dp), PARAMETER                           :: eps_degenerate = 1.0E-10_dp
@@ -3305,7 +3306,7 @@ SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, e
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell_all, index_to_cell_mom
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_all
       LOGICAL                                            :: calc_bc, calc_dipole, calc_energy, &
-                                                            calc_momentum, my_do_parallel, do_hfx
+                                                            calc_momentum, do_hfx, my_do_parallel
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigenvals
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bc
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: D_rs, H_rs, S_rs
@@ -4116,9 +4117,9 @@ SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, e
                                                             num_pe
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: nmo_spin_scf
       INTEGER, DIMENSION(3)                              :: out_units
-      LOGICAL                                            :: explicit_kpnts, explicit_kpset, &
+      LOGICAL                                            :: do_hfx, explicit_kpnts, explicit_kpset, &
                                                             to_bc_file, to_dip_file, use_scf_mos, &
-                                                            use_sci, do_hfx
+                                                            use_sci
       LOGICAL, DIMENSION(3)                              :: print_bc, print_dip
       REAL(KIND=dp)                                      :: dip_fac, len_fac
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: bc_to_print, xkp
@@ -4127,7 +4128,7 @@ SUBROUTINE qs_moment_kpoints_deep(qs_env, xkp, dipole, rcc, berry_c, momentum, e
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks_kp
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(mp_para_env_type), POINTER                    :: para_env
-      TYPE(section_vals_type), POINTER                   :: kpnts, kpset, hfx_section
+      TYPE(section_vals_type), POINTER                   :: hfx_section, kpnts, kpset
 
       CALL timeset(routineN, handle)
 

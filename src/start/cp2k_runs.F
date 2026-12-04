@@ -126,8 +126,8 @@ MODULE cp2k_runs
    USE reference_manager,               ONLY: export_references_as_xml
    USE rt_bse,                          ONLY: run_propagation_bse
    USE rt_bse_linearized,               ONLY: run_propagation_linearized_bse
-   USE sbe,                             ONLY: run_propagation_sbe
    USE rt_propagation,                  ONLY: rt_prop_setup
+   USE sbe,                             ONLY: run_propagation_sbe
    USE swarm,                           ONLY: run_swarm
    USE tamc_run,                        ONLY: qs_tamc
    USE tmc_setup,                       ONLY: do_analyze_files,&

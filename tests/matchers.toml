@@ -1373,28 +1373,28 @@ prefix = 'MOMENTS_TRACE_RE|'
 column = 3
 
 [SBE_H2_OCC]
-class = 'GenericMatcher'
+class   = 'GenericMatcher'
 pattern = 'SBE_OCC\|\s+0.250+'
-column = 5
-regex = true
+column  = 5
+regex   = true
 
 [SBE_GRAPHENE_K_OCC]
-class = 'GenericMatcher'
+class   = 'GenericMatcher'
 pattern = 'SBE_OCC_KP\|\s+0\.40+'
-column = 7
-regex = true
+column  = 7
+regex   = true
 
 [SBE_GRAPHENE_K_VAC]
-class = 'GenericMatcher'
+class   = 'GenericMatcher'
 pattern = 'SBE_OCC_KP\|\s+0\.40+'
-column = 6
-regex = true
+column  = 6
+regex   = true
 
 [SBE_GRAPHENE_OCC]
-class = 'GenericMatcher'
+class   = 'GenericMatcher'
 pattern = 'SBE_OCC\|\s+0\.20+'
-column = 11
-regex = true
+column  = 11
+regex   = true
 
 [M126]
 class   = 'GenericMatcher'

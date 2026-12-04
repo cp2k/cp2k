@@ -2108,9 +2108,9 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'invcmat'
 
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: work(:)
       INTEGER                                            :: handle, lwork, n
       INTEGER, ALLOCATABLE                               :: ipiv(:)
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: work(:)
 
       CALL timeset(routineN, handle)
 
