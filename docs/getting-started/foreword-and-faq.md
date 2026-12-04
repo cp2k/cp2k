@@ -100,21 +100,29 @@ discussed on the
 
 If available, *computational* databases and benchmark sets are the most recommended avenue to obtain
 structures due to having already been subject to some electronic-structure calculation. Even the
-cheap methods and loose thresholds in a high-throughput screening and optimization can make the
-structure qualitatively reasonable by chemical and physical intuitions, although further
-optimization is still needed.
+cheap quantum chemical methods and loose thresholds in a high-throughput screening and optimization
+can make the structure qualitatively reasonable by chemical and physical intuitions, though further
+optimization or even conformational search is still needed. Note that 3-D coordinates generated from
+an encoded cheminformatics string or a 2-D representation with simple empirical algorithms may need
+more scrutiny in terms of the bond lengths, presence of hydrogen atoms and correct stereochemistry.
 
 On the other hand, structures that are from *experimental* characterization are frequently not
 "computation-ready", and thus should not be subject to computation without careful validation in
 pre-processing. This can be prominent for `cif` and `pdb` structures determined by powder or single-
 crystal XRD which can be affected by sample quality and thermal motion.
 
-- Watch out for crystallographic disorder and atoms with low resolution or fractional occupation:
-  using the superposition of all atoms as if every occupancy is 1.00 is highly likely to introduce
-  contacting or even overlapping atoms.
+- Watch out for crystallographic disorder and atoms with low resolution: if any value shown on the
+  `_atom_site_occupancy` record in `cif`, or the column 55 - 60 `occupancy` in `ATOM` or `HETATM`
+  records of `pdb` (with some alternate site indicators at column 17 `altLoc`) deviates from exactly
+  1.00, the structure is said to exhibit **fractional occupation** (or **partial occupation**) and
+  using the direct superposition of all atoms is highly likely to introduce contacting or even
+  overlapping atoms, which not all modelling programs can handle correctly.
 - Beware of composition: the atomic structure may not match the intended macroscopic, charge-neutral
   chemical formula, owing to missing or duplicated hydrogen atoms, small counter ions, solvent or
   ligand molecules.
+- Pay attention to the number of datasets: multiple `data_*` may be present in a single `cif`, or
+  multiple `MODEL     ****` may be present in a single `pdb`, each with distinct cell definitions
+  and atomic coordinates.
 
 Possible resolutions vary from simple manual editing in the modelling stage, to utilization of
 supercells and enumeration of special quasirandom structures (common for materials with dopants),

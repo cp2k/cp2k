@@ -247,8 +247,8 @@ CONTAINS
                                         local_particles, cell, rlist_cut, rlist_lowsq, ei_scale14, &
                                         vdw_scale14, nonbonded, para_env, &
                                         build_from_scratch=build_from_scratch, geo_check=geo_check, &
-                                        mm_section=mm_section, full_nl=full_nl, &
-                                        exclusions=exclusions)
+                                        mm_section=mm_section, caller_name=TRIM(moduleN//":"//routineN), &
+                                        full_nl=full_nl, exclusions=exclusions)
 
          CALL cell_release(cell_last_update)
          CALL cell_create(cell_last_update)

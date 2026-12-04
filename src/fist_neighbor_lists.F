@@ -27,8 +27,8 @@ MODULE fist_neighbor_lists
                                               plane_distance,&
                                               scaled_to_real
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_get_default_unit_nr,&
-                                              cp_logger_type
+                                              cp_logger_type,&
+                                              cp_to_string
    USE cp_output_handling,              ONLY: cp_p_file,&
                                               cp_print_key_finished_output,&
                                               cp_print_key_should_output,&
@@ -43,7 +43,8 @@ MODULE fist_neighbor_lists
                                               neighbor_kind_pairs_type
    USE input_section_types,             ONLY: section_vals_type,&
                                               section_vals_val_get
-   USE kinds,                           ONLY: default_string_length,&
+   USE kinds,                           ONLY: default_path_length,&
+                                              default_string_length,&
                                               dp
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_para_env_type
@@ -90,6 +91,7 @@ CONTAINS
 !> \param build_from_scratch ...
 !> \param geo_check ...
 !> \param mm_section ...
+!> \param caller_name ...
 !> \param full_nl ...
 !> \param exclusions ...
 !> \par History
@@ -99,7 +101,7 @@ CONTAINS
    SUBROUTINE build_fist_neighbor_lists(atomic_kind_set, particle_set, &
                                         local_particles, cell, r_max, r_minsq, ei_scale14, vdw_scale14, &
                                         nonbonded, para_env, build_from_scratch, geo_check, mm_section, &
-                                        full_nl, exclusions)
+                                        caller_name, full_nl, exclusions)
 
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -111,6 +113,7 @@ CONTAINS
       TYPE(mp_para_env_type), POINTER                    :: para_env
       LOGICAL, INTENT(IN)                                :: build_from_scratch, geo_check
       TYPE(section_vals_type), POINTER                   :: mm_section
+      CHARACTER(LEN=*), INTENT(IN)                       :: caller_name
       LOGICAL, DIMENSION(:, :), OPTIONAL, POINTER        :: full_nl
       TYPE(exclusion_type), DIMENSION(:), OPTIONAL       :: exclusions
 
@@ -195,10 +198,10 @@ CONTAINS
       END IF
 
       ! Build the nonbonded neighbor lists
-      CALL build_neighbor_lists(nonbonded, particle_set, atom, cell, &
-                                print_subcell_grid, output_unit, r_max, r_minsq, &
-                                ei_scale14, vdw_scale14, geo_check, "NONBONDED", skip_kind, &
-                                my_full_nl, exclusions)
+      CALL build_nonbonded_neighbor_lists(nonbonded, particle_set, atom, cell, &
+                                          print_subcell_grid, output_unit, r_max, r_minsq, &
+                                          ei_scale14, vdw_scale14, geo_check, caller_name, &
+                                          skip_kind, my_full_nl, exclusions)
 
       ! Sort the list according kinds for each cell
       CALL sort_neighbor_lists(nonbonded, nkind)
@@ -262,7 +265,7 @@ CONTAINS
 !> \param ei_scale14 ...
 !> \param vdw_scale14 ...
 !> \param geo_check ...
-!> \param name ...
+!> \param caller_name ...
 !> \param skip_kind ...
 !> \param full_nl ...
 !> \param exclusions ...
@@ -270,9 +273,10 @@ CONTAINS
 !>      08.2006 created [tlaino]
 !> \author Teodoro Laino
 ! **************************************************************************************************
-   SUBROUTINE build_neighbor_lists(nonbonded, particle_set, atom, cell, &
-                                   print_subcell_grid, output_unit, r_max, r_minsq, &
-                                   ei_scale14, vdw_scale14, geo_check, name, skip_kind, full_nl, exclusions)
+   SUBROUTINE build_nonbonded_neighbor_lists(nonbonded, particle_set, atom, cell, &
+                                             print_subcell_grid, output_unit, r_max, r_minsq, &
+                                             ei_scale14, vdw_scale14, geo_check, caller_name, &
+                                             skip_kind, full_nl, exclusions)
 
       TYPE(fist_neighbor_type), POINTER                  :: nonbonded
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -283,17 +287,18 @@ CONTAINS
       REAL(dp), DIMENSION(:, :), INTENT(IN)              :: r_max, r_minsq
       REAL(KIND=dp), INTENT(IN)                          :: ei_scale14, vdw_scale14
       LOGICAL, INTENT(IN)                                :: geo_check
-      CHARACTER(LEN=*), INTENT(IN)                       :: name
+      CHARACTER(LEN=*), INTENT(IN)                       :: caller_name
       LOGICAL, DIMENSION(:), POINTER                     :: skip_kind
       LOGICAL, DIMENSION(:, :), POINTER                  :: full_nl
       TYPE(exclusion_type), DIMENSION(:), OPTIONAL       :: exclusions
 
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_neighbor_lists'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'build_nonbonded_neighbor_lists'
 
+      CHARACTER(LEN=default_path_length)                 :: error_message
       INTEGER :: a_i, a_j, a_k, atom_a, atom_b, b_i, b_j, b_k, b_pi, b_pj, b_pk, bg_i, bg_j, bg_k, &
          handle, i, i1, iatom_local, icell, icellmap, id_kind, ii, ii_start, ij, ij_start, ik, &
-         ik_start, ikind, imap, imax_cell, invcellmap, iw, ix, j, j1, jatom_local, jcell, jkind, &
-         jx, k, kcell, kx, natom_local_a, ncellmax, nkind, nkind00, tmpdim, xdim, ydim, zdim
+         ik_start, ikind, imap, imax_cell, invcellmap, ix, j, j1, jatom_local, jcell, jkind, jx, &
+         k, kcell, kx, natom_local_a, ncellmax, nkind, nkind00, tmpdim, xdim, ydim, zdim
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of, work
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: cellmap
       INTEGER, DIMENSION(3)                              :: isubcell, ncell, nsubcell, periodic
@@ -345,7 +350,7 @@ CONTAINS
       ! Print headline
       IF (print_subcell_grid) THEN
          WRITE (UNIT=output_unit, FMT="(/,/,T2,A,/)") &
-            "SUBCELL GRID  INFO FOR THE "//TRIM(name)//" NEIGHBOR LISTS"
+            "SUBCELL GRID  INFO FOR THE NONBONDED NEIGHBOR LISTS"
          WRITE (UNIT=output_unit, FMT="(T4,A,10X,3I10)") " NUMBER OF SUBCELLS             ::", nsubcell
          WRITE (UNIT=output_unit, FMT="(T4,A,10X,3I10)") " NUMBER OF PERIODIC      IMAGES ::", ncell
          WRITE (UNIT=output_unit, FMT="(T4,A,10X,3I10)") " NUMBER OF INTERACTING SUBCELLS ::", isubcell
@@ -595,15 +600,20 @@ CONTAINS
                            IF (check_spline) THEN
                               rab2_min = r_minsq(ikind, jkind)
                               IF (rab2 < rab2_min) THEN
-                                 iw = cp_logger_get_default_unit_nr()
-                                 WRITE (iw, '(T2,A,2I7,2(A,F15.8),A)') "WARNING| Particles: ", &
-                                    atom_a, atom_b, &
-                                    " at distance [au]:", SQRT(rab2), " less than: ", &
-                                    SQRT(rab2_min), &
-                                    "; increase EMAX_SPLINE."
+                                 WRITE (error_message, '(A,E15.8E2,A,E15.8E2,A)') &
+                                    "During subcell and neighbor list generation for "// &
+                                    TRIM(caller_name)//", the particles with index "// &
+                                    "<"//TRIM(ADJUSTL(cp_to_string(atom_a)))//"> and "// &
+                                    "<"//TRIM(ADJUSTL(cp_to_string(atom_b)))//"> are "// &
+                                    "found at distance [au] ", SQRT(rab2), &
+                                    " that is less than [au] ", SQRT(rab2_min), &
+                                    ". Check the geometry and force method, and if "// &
+                                    "there is atomic motion, the step size and velocity!"
+                                 CPWARN(TRIM(error_message))
+                                 ! (1.06_dp)**2 is from fist_nonbond_env_type.F
                                  IF (rab2 < rab2_min/(1.06_dp)**2) THEN
                                     IF (geo_check) THEN
-                                       CPABORT("GEOMETRY wrong or EMAX_SPLINE too small!")
+                                       CPABORT("Geometry check failed due to close atomic contacts")
                                     END IF
                                  END IF
                               END IF
@@ -624,7 +634,7 @@ CONTAINS
       CALL deallocate_subcell(subcell_b)
 
       CALL timestop(handle)
-   END SUBROUTINE build_neighbor_lists
+   END SUBROUTINE build_nonbonded_neighbor_lists
 
 ! **************************************************************************************************
 !> \brief Write a set of neighbor lists to the output unit.
