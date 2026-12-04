@@ -725,12 +725,12 @@ static bool replay_task_list(FILE *fp, const char *filename, const int cycles,
     free(virial_ref);
     free(forces);
   }
-  static const char *const backends[] = {"AUTO", "REF", "CPU", "DGEMM", "GPU"};
+  static const char *const backends[] = {"AUTO", "REF", "CPU", "GPU"};
   const int backend = ((const grid_task_list_internal *)task_list)->backend;
   const int ibackend = backend - GRID_BACKEND_AUTO;
   const bool result = report(
       filename, collocate,
-      (0 <= ibackend && ibackend < 5) ? backends[ibackend] : "?", cycles,
+      (0 <= ibackend && ibackend < 4) ? backends[ibackend] : "?", cycles,
       max_value, max_rel_diff, end_time - start_time, create_time, tolerance);
 
   grid_free_task_list(task_list);

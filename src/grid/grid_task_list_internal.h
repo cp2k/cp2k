@@ -13,7 +13,6 @@
 #include "common/grid_constants.h"
 #include "common/grid_library.h"
 #include "cpu/grid_cpu_task_list.h"
-#include "dgemm/grid_dgemm_task_list.h"
 #include "gpu/grid_gpu_task_list.h"
 #include "ref/grid_ref_task_list.h"
 
@@ -28,7 +27,6 @@ typedef struct {
   int (*npts_local)[3];
   grid_ref_task_list *ref;
   grid_cpu_task_list *cpu;
-  grid_dgemm_task_list *dgemm;
 #if (defined(__OFFLOAD_CUDA) || defined(__OFFLOAD_HIP)) &&                     \
     !defined(__NO_OFFLOAD_GRID)
   grid_gpu_task_list *gpu;
