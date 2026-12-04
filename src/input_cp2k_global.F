@@ -58,7 +58,6 @@ MODULE input_cp2k_global
                                               FFT_LIBRARY_FFTW_MODE_PATIENT
    USE grid_api,                        ONLY: GRID_BACKEND_AUTO,&
                                               GRID_BACKEND_CPU,&
-                                              GRID_BACKEND_DGEMM,&
                                               GRID_BACKEND_GPU,&
                                               GRID_BACKEND_REF
    USE input_constants,                 ONLY: &
@@ -887,12 +886,11 @@ CONTAINS
                           description="Selects the backed used by the grid library.", &
                           default_i_val=GRID_BACKEND_AUTO, &
                           enum_i_vals=[GRID_BACKEND_AUTO, GRID_BACKEND_REF, GRID_BACKEND_CPU, &
-                                       GRID_BACKEND_DGEMM, GRID_BACKEND_GPU], &
-                          enum_c_vals=s2a("AUTO", "REFERENCE", "CPU", "DGEMM", "GPU"), &
+                                       GRID_BACKEND_GPU], &
+                          enum_c_vals=s2a("AUTO", "REFERENCE", "CPU", "GPU"), &
                           enum_desc=s2a("Let the grid library pick the backend automatically", &
                                         "Reference backend implementation", &
                                         "Optimized CPU backend", &
-                                        "Alternative CPU backend based on DGEMM", &
                                         "GPU backend optimized for NVIDIA and AMD GPU"))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
@@ -906,12 +904,10 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="APPLY_CUTOFF", &
-                          description="When enabled the cpu backend "// &
-                          "apply a spherical cutoff on the top of the cube. "// &
-                          "There is a performance penalty using it in "// &
-                          "combination with the cpu backend but it is on by "// &
-                          "default for the regtests", default_l_val=.TRUE., &
-                          lone_keyword_l_val=.TRUE.)
+                          description="Applied a spherical cutoff in the DGEMM backend.", &
+                          default_l_val=.TRUE., lone_keyword_l_val=.TRUE., &
+                          deprecation_notice="The DGEMM backend, the only one it affected, was removed.", &
+                          removed=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

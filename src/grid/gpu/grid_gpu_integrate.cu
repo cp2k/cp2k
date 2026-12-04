@@ -553,8 +553,7 @@ __global__ __launch_bounds__(64) void compute_hab_forces_two_steps(
  * for a + b + c <= lp, with a cost per grid point linear in lp instead of
  * proportional to ncoset(lp), and reading the cube only once whatever lp is.
  *
- * It uses the same underlying method than the DGEMM backend which is a tensor
- * contraction. Speedup comes from different areas:
+ * The method is a tensor contraction. Speedup comes from different areas:
  *
  * Axis aligned cell (axis_aligned_ = true): r3.x, r3.y, r3.z only depend on
  * x, y and z respectively, so that
@@ -566,9 +565,8 @@ __global__ __launch_bounds__(64) void compute_hab_forces_two_steps(
  * lattice monomials u^i v^j w^k (u, v, w are the lattice coordinates of the
  * point relative to the gaussian center) with the full gaussian evaluated per
  * point, and transformed to cartesian monomials at the end with the matrix
- * built by build_lattice_to_cartesian_matrix. It is the same transformation
- * as grid_transform_coef_jik_to_yxz in the dgemm backend, precomputed once per
- * grid level.
+ * built by build_lattice_to_cartesian_matrix, precomputed once per grid
+ * level.
  *
  * For each z plane of the cube:
  *
@@ -855,9 +853,6 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
 
   // finally store the results directly when the lattice is orthorhombic or
   // rotate the coefficients when the lattice is generic.
-  //
-  // the dgemm backend uses the same trick.
-  //
 
   double *coef = &dev_.buffers_dev.coef[dev_.coef_offsets[task_id]];
   if (axis_aligned_) {

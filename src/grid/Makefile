@@ -27,17 +27,7 @@ ALL_OBJECTS := ../offload/offload_buffer.o \
         cpu/grid_cpu_task_list.o \
         cpu/grid_cpu_collocate.o \
         cpu/grid_cpu_integrate.o \
-        cpu/grid_cpu_prepare_pab.o \
-        dgemm/grid_dgemm_context.o \
-        dgemm/grid_dgemm_coefficients.o \
-        dgemm/grid_dgemm_collocate.o \
-        dgemm/grid_dgemm_integrate.o \
-        dgemm/grid_dgemm_non_orthorombic_corrections.o \
-        dgemm/grid_dgemm_utils.o \
-        dgemm/grid_dgemm_collocation_integration.o \
-        dgemm/grid_dgemm_context.o \
-        dgemm/grid_dgemm_prepare_pab.o \
-        dgemm/grid_dgemm_tensor_local.o
+        cpu/grid_cpu_prepare_pab.o
 
 # Enable Cuda when nvcc compiler is present.
 NVCC := $(shell which nvcc)
