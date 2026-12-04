@@ -216,10 +216,10 @@ CONTAINS
          WRITE (UNIT=bs_data_unit, FMT="(A,I0,A,I0)") "# UNFOLD_BAND| atom groups: ", uf%n_groups, &
             " ; screened atoms: ", COUNT(group_of_atom == 0)
       END IF
-      ! DFT+U inputs (nonzero lowdin_v) build S(K)^{1/2} inside the band structure
+      ! Lowdin DFT+U builds S(K)^{1/2} inside the band structure
       ! diagonalization; rebuilding it for the weights would repeat the eigensolver
       IF (ASSOCIATED(kpoints)) THEN
-         IF (ALLOCATED(kpoints%lowdin_v)) uf%lowdin_proj = ANY(kpoints%lowdin_v /= 0.0_dp)
+         IF (ALLOCATED(kpoints%lowdin_orbitals)) uf%lowdin_proj = ANY(kpoints%hubbard_v /= 0.0_dp)
       END IF
 
       DEALLOCATE (group_of_atom)

@@ -82,7 +82,7 @@ MODULE qs_scf_diagonalization
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr,&
                                               debug_print_level
-   USE dft_plus_u,                      ONLY: lowdin_kp_apply
+   USE dft_plus_u,                      ONLY: plus_u_kp_apply
    USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: &
         cholesky_dbcsr, cholesky_inverse, cholesky_off, cholesky_reduce, cholesky_restore, &
@@ -703,7 +703,7 @@ CONTAINS
 !> \param qs_env ...
 !> \param probe ...
 !> \param added_mos_auto_grow true when the adaptive virtual-space buffer must grow
-!> \param potential Fixed Lowdin orbital potential for non-self-consistent k points.
+!> \param potential Fixed on-site Hubbard potential for non-self-consistent k points.
 !> \par History
 !>      08.2014 created [JGH]
 ! **************************************************************************************************
@@ -786,7 +786,7 @@ CONTAINS
 
       adiis_ks => matrix_ks
       NULLIFY (adiis_u)
-      IF (ALLOCATED(kpoints%lowdin_v)) adiis_u => kpoints%lowdin_v
+      IF (ALLOCATED(kpoints%hubbard_v)) adiis_u => kpoints%hubbard_v
       IF (use_adiis) THEN
          IF (scf_env%scf_subspace_buffer%use_combined_fock) THEN
             adiis_ks => scf_env%scf_subspace_buffer%combined_fock
@@ -795,7 +795,7 @@ CONTAINS
       END IF
       effective_ks => matrix_ks
       NULLIFY (effective_u)
-      IF (ALLOCATED(kpoints%lowdin_v)) effective_u => kpoints%lowdin_v
+      IF (ALLOCATED(kpoints%hubbard_v)) effective_u => kpoints%hubbard_v
       IF (PRESENT(potential)) THEN
          CPASSERT(.NOT. update_p)
          effective_u => potential
@@ -971,7 +971,7 @@ CONTAINS
                                                 matrix_row=ispin)
                      CALL kpoint_operator_finish(op_ctx, ikp, ispin, kpoint_slot_ks, cwork)
                      IF (ikp <= kplocal .AND. ASSOCIATED(adiis_u)) THEN
-                        CALL lowdin_kp_apply(kpoints%kp_env(ikp)%kpoint_env, adiis_u(:, ispin), cmat=cwork)
+                        CALL plus_u_kp_apply(kpoints%kp_env(ikp)%kpoint_env, adiis_u(:, ispin), cmat=cwork)
                      END IF
                   END IF
                   IF (ikp > kplocal) CYCLE
@@ -1056,7 +1056,7 @@ CONTAINS
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_ks, fm_re=rksmat)
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_s, fm_re=rsmat)
             IF (round <= kplocal .AND. ASSOCIATED(effective_u)) THEN
-               CALL lowdin_kp_apply(kpoints%kp_env(round)%kpoint_env, effective_u(:, spin), rmat=rksmat)
+               CALL plus_u_kp_apply(kpoints%kp_env(round)%kpoint_env, effective_u(:, spin), rmat=rksmat)
             END IF
             IF (round <= kplocal .AND. do_diis) THEN
                CALL cp_cfm_scale_and_add_fm(z_zero, cksmat, z_one, rksmat)
@@ -1065,7 +1065,7 @@ CONTAINS
          ELSE
             CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_ks, cksmat)
             IF (round <= kplocal .AND. ASSOCIATED(effective_u)) THEN
-               CALL lowdin_kp_apply(kpoints%kp_env(round)%kpoint_env, effective_u(:, spin), cmat=cksmat)
+               CALL plus_u_kp_apply(kpoints%kp_env(round)%kpoint_env, effective_u(:, spin), cmat=cksmat)
             END IF
             IF (.NOT. cache_smat .OR. (.NOT. reuse_smat .AND. spin == 1)) THEN
                CALL kpoint_operator_finish(op_ctx, round, spin, kpoint_slot_s, csmat)
@@ -1100,7 +1100,7 @@ CONTAINS
 !> \param store_error store raw F and its residual instead of solving
 !> \param diis_weight weight of the CDIIS candidate
 !> \param coeffs optional DIIS coefficients for the second phase
-!> \param potential optional Lowdin orbital potential paired with the prepared Hamiltonian
+!> \param potential Optional on-site Hubbard potential paired with the prepared Hamiltonian.
 ! **************************************************************************************************
    SUBROUTINE kp_diag_local_phase(ctx, kpoints, workspace, scf_env, scf_control, nspin, &
                                   cache_smat, reuse_smat, use_adiis, ib, store_error, diis_weight, coeffs, potential)
@@ -1160,10 +1160,10 @@ CONTAINS
                IF (build_h) THEN
                   IF (PRESENT(coeffs)) THEN
                      work%csmat_base%local_data(:, :) = operators(:, :, j, 1)
-                     IF (PRESENT(potential)) CALL lowdin_kp_apply(kp, potential(:, ispin), cmat=work%csmat_base)
+                     IF (PRESENT(potential)) CALL plus_u_kp_apply(kp, potential(:, ispin), cmat=work%csmat_base)
                   ELSE
                      work%cksmat%local_data(:, :) = operators(:, :, j, 1)
-                     IF (PRESENT(potential)) CALL lowdin_kp_apply(kp, potential(:, ispin), cmat=work%cksmat)
+                     IF (PRESENT(potential)) CALL plus_u_kp_apply(kp, potential(:, ispin), cmat=work%cksmat)
                   END IF
                END IF
                IF (PRESENT(coeffs)) THEN

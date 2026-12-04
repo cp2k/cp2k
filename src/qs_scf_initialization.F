@@ -55,8 +55,8 @@ MODULE qs_scf_initialization
                                               cp_print_key_finished_output,&
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
-   USE dft_plus_u,                      ONLY: lowdin_kp_init,&
-                                              lowdin_kp_initial_density
+   USE dft_plus_u,                      ONLY: plus_u_kp_init,&
+                                              plus_u_kp_initial_density
    USE hairy_probes,                    ONLY: AO_boundaries
    USE input_constants,                 ONLY: &
         broy_mix, cholesky_dbcsr, cholesky_inverse, cholesky_off, diag_block_davidson, &
@@ -1067,7 +1067,7 @@ CONTAINS
 
       ! A new SCF run may use a different geometry, cell or basis.
       IF (do_kpoints) THEN
-         CALL get_qs_env(qs_env, kpoints=kpoints)
+         CALL get_qs_env(qs_env, kpoints=kpoints, matrix_w_kp=matrix_w_kp)
          CALL kpoint_clear_scf_smat(kpoints)
       END IF
 
@@ -1231,7 +1231,7 @@ CONTAINS
                   CALL cp_abort(__LOCATION__, &
                                 "Lowdin DFT+U with k-points requires STANDARD diagonalization or OT")
                END IF
-               CALL get_qs_env(qs_env, kpoints=kpoints, matrix_metric_kp=matrix_s_kp, matrix_w_kp=matrix_w_kp)
+               CALL get_qs_env(qs_env, matrix_metric_kp=matrix_s_kp)
                IF (scf_control%use_ot) THEN
                   IF (kpoints%use_real_wfn .OR. dft_control%restricted) THEN
                      CALL cp_abort(__LOCATION__, &
@@ -1239,7 +1239,6 @@ CONTAINS
                   END IF
                END IF
                CALL diag_kp_smat(matrix_s_kp, kpoints, scf_env%scf_work1, lowdin_forces=ASSOCIATED(matrix_w_kp))
-               CALL lowdin_kp_init(qs_env)
             ELSE
                CALL get_qs_env(qs_env, matrix_metric=matrix_s)
                IF (s_minus_half_available) THEN
@@ -1265,10 +1264,14 @@ CONTAINS
                END IF
             END IF
          END DO
-      END IF
-
-      IF (dft_control%dft_plus_u) THEN
          IF (dft_control%plus_u_method_id == plus_u_tensorial) THEN
+            IF (do_kpoints) THEN
+               IF ((scf_env%method /= general_diag_method_nr .AND. scf_env%method /= ot_method_nr) .OR. &
+                   qs_env%run_rtp .OR. dft_control%roks .OR. dft_control%restricted) THEN
+                  CALL cp_abort(__LOCATION__, &
+                                "Tensorial DFT+U with k-points requires ground-state RKS/UKS with STANDARD diagonalization or OT")
+               END IF
+            END IF
             CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set)
             DO ikind = 1, SIZE(atomic_kind_set)
                qs_kind => qs_kind_set(ikind)
@@ -1281,6 +1284,9 @@ CONTAINS
                                               proj_shell_charge=qs_kind%dft_plus_u%proj_shell_charge, &
                                               ao_coef=qs_kind%dft_plus_u%ao_coef)
             END DO
+         END IF
+         IF (do_kpoints .AND. ANY(dft_control%plus_u_method_id == [plus_u_lowdin, plus_u_tensorial])) THEN
+            CALL plus_u_kp_init(qs_env, scf_env%scf_work1(1))
          END IF
       END IF
 
@@ -1296,8 +1302,8 @@ CONTAINS
          ! it could be generalized for other cases, at the moment used only for core level spectroscopy
          ! initialize the density with the localized mos
          CALL xas_initialize_rho(qs_env, scf_env, scf_control)
-         IF (do_kpoints .AND. dft_control%dft_plus_u .AND. dft_control%plus_u_method_id == plus_u_lowdin) THEN
-            CALL lowdin_kp_initial_density(qs_env, scf_env%scf_work1(1))
+         IF (do_kpoints .AND. dft_control%dft_plus_u) THEN
+            CALL plus_u_kp_initial_density(qs_env, scf_env%scf_work1(1))
          END IF
       ELSE
          CALL scf_env_initial_rho_setup(scf_env, qs_env=qs_env, &
@@ -1469,10 +1475,9 @@ CONTAINS
       ! Some preparation for the mixing
       NULLIFY (auxiliary)
       IF (do_kpoints .AND. dft_control%dft_plus_u) THEN
-         IF (dft_control%plus_u_method_id == plus_u_lowdin) THEN
-            CALL lowdin_kp_initial_density(qs_env, scf_env%scf_work1(1))
-            CALL get_qs_env(qs_env, kpoints=kpoints)
-            auxiliary => kpoints%lowdin_q
+         IF (ALLOCATED(kpoints%hubbard_q)) THEN
+            CALL plus_u_kp_initial_density(qs_env, scf_env%scf_work1(1))
+            auxiliary => kpoints%hubbard_q
          END IF
       END IF
       IF (scf_env%mixing_method > 1) THEN

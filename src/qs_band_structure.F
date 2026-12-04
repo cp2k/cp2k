@@ -20,7 +20,8 @@ MODULE qs_band_structure
                                               open_file
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
    USE cp_parser_methods,               ONLY: read_float_object
-   USE dft_plus_u,                      ONLY: lowdin_kp_prepare
+   USE dft_plus_u,                      ONLY: plus_u_kp_prepare,&
+                                              tensorial_kp_projectors
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -168,7 +169,7 @@ CONTAINS
       ELSE
          need_shalf = .FALSE.
          IF (ASSOCIATED(scf_kpoints)) THEN
-            IF (ALLOCATED(scf_kpoints%lowdin_v)) need_shalf = ANY(scf_kpoints%lowdin_v /= 0.0_dp)
+            IF (ALLOCATED(scf_kpoints%lowdin_orbitals)) need_shalf = ANY(scf_kpoints%hubbard_v /= 0.0_dp)
          END IF
          cart_hmat(:, :) = cell%hmat(:, :)
          IF (cell%input_cell_canonicalized) cart_hmat(:, :) = cell%input_hmat(:, :)
@@ -648,15 +649,19 @@ CONTAINS
                       scf_env=scf_env, scf_control=scf_control, kpoints=scf_kpoints)
       NULLIFY (potential)
       IF (ASSOCIATED(scf_kpoints)) THEN
-         IF (ALLOCATED(scf_kpoints%lowdin_v)) THEN
-            IF (ANY(scf_kpoints%lowdin_v /= 0.0_dp)) potential => scf_kpoints%lowdin_v
+         IF (ALLOCATED(scf_kpoints%hubbard_v)) THEN
+            IF (ANY(scf_kpoints%hubbard_v /= 0.0_dp)) potential => scf_kpoints%hubbard_v
          END IF
       END IF
       IF (ASSOCIATED(potential)) THEN
-         CALL diag_kp_smat(matrix_s, kpoint, scf_env%scf_work1)
-         DO ik = 1, SIZE(kpoint%kp_env)
-            CALL lowdin_kp_prepare(kpoint%kp_env(ik)%kpoint_env, scf_kpoints%lowdin_orbitals, .FALSE.)
-         END DO
+         IF (ALLOCATED(scf_kpoints%shells)) THEN
+            CALL tensorial_kp_projectors(kpoint, scf_kpoints, matrix_s, scf_env%scf_work1(1))
+         ELSE
+            CALL diag_kp_smat(matrix_s, kpoint, scf_env%scf_work1)
+            DO ik = 1, SIZE(kpoint%kp_env)
+               CALL plus_u_kp_prepare(kpoint%kp_env(ik)%kpoint_env, scf_kpoints, .FALSE.)
+            END DO
+         END IF
       END IF
       CALL do_general_diag_kp(matrix_ks, matrix_s, kpoint, scf_env, scf_control, .FALSE., diis_step, &
                               potential=potential)

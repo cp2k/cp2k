@@ -80,6 +80,12 @@ MODULE kpoint_types
    PUBLIC :: kpoint_sym_type
    PUBLIC :: kpoint_sym_create, find_kpoint_rotation_slot
 
+   TYPE, PUBLIC :: tensorial_shell_type
+      INTEGER :: atom = 0, KIND = 0, n = 0, offset = 0
+      INTEGER, ALLOCATABLE :: first(:)
+      REAL(dp), ALLOCATABLE :: coef(:), inverse(:, :)
+   END TYPE tensorial_shell_type
+
 ! **************************************************************************************************
 !> \brief Keeps information about a specific k-point
 !> \param nkpoint   the kpoint index
@@ -104,6 +110,9 @@ MODULE kpoint_types
 !> \author JGH
 ! **************************************************************************************************
    TYPE kpoint_env_type
+      ! Borrowed from the SCF grid while applying the tensorial Hubbard operator.
+      TYPE(tensorial_shell_type), POINTER :: shells(:) => NULL()
+      INTEGER :: shell_width = 1
       INTEGER                                           :: nkpoint = -1
       REAL(KIND=dp)                                     :: wkp = 0.0_dp
       REAL(KIND=dp), DIMENSION(3)                       :: xkp = 0.0_dp
@@ -119,13 +128,13 @@ MODULE kpoint_types
       TYPE(cp_fm_type), DIMENSION(:), POINTER            :: ot_tmat => NULL()
       TYPE(cp_fm_type)                                  :: shalf
       TYPE(cp_cfm_type)                                 :: cshalf
-      ! Selected columns of S(k)**(1/2), with one reusable product workspace.
-      TYPE(cp_fm_type)                                  :: lowdin_b, lowdin_work
-      TYPE(cp_cfm_type)                                 :: lowdin_cb, lowdin_cwork
+      ! Bloch projectors B and workspace for P B or B V.
+      TYPE(cp_fm_type)                                  :: hubbard_b, hubbard_work
+      TYPE(cp_cfm_type)                                 :: hubbard_cb, hubbard_cwork
       ! Spectrum of S for analytic Lowdin derivatives, retained only for force runs.
       TYPE(cp_cfm_type)                                 :: lowdin_evec
       REAL(dp), ALLOCATABLE                             :: lowdin_sqrt(:)
-      TYPE(local_gemm_ctxt_type)                        :: lowdin_gemm
+      TYPE(local_gemm_ctxt_type)                        :: hubbard_gemm
    END TYPE kpoint_env_type
 
    TYPE kpoint_env_p_type
@@ -266,9 +275,10 @@ MODULE kpoint_types
       LOGICAL :: native_trial_valid = .FALSE., native_density_seeded = .FALSE.
       INTEGER :: native_density_representation = 0
       ! Selected AO indices, accepted density/potential, and a separate cached trial density.
+      TYPE(tensorial_shell_type), ALLOCATABLE :: shells(:)
       INTEGER, ALLOCATABLE :: lowdin_orbitals(:)
-      REAL(dp), ALLOCATABLE :: lowdin_q(:, :), lowdin_v(:, :), lowdin_q_new(:, :)
-      LOGICAL :: lowdin_density_ready = .FALSE., lowdin_population_ready = .FALSE.
+      REAL(dp), ALLOCATABLE :: hubbard_q(:, :), hubbard_v(:, :), hubbard_q_new(:, :)
+      LOGICAL :: hubbard_density_ready = .FALSE., hubbard_population_ready = .FALSE.
       TYPE(qs_matrix_pools_type), POINTER     :: mpools_aux_fit => Null()
    END TYPE kpoint_type
 
@@ -509,11 +519,11 @@ CONTAINS
       DO i = 1, SIZE(kpoint%native_operators)
          CALL kpoint_native_operator_clear(kpoint%native_operators(i))
       END DO
-      IF (ALLOCATED(kpoint%lowdin_orbitals)) THEN
-         DEALLOCATE (kpoint%lowdin_orbitals, kpoint%lowdin_q, kpoint%lowdin_q_new, kpoint%lowdin_v)
-      END IF
-      kpoint%lowdin_density_ready = .FALSE.
-      kpoint%lowdin_population_ready = .FALSE.
+      IF (ALLOCATED(kpoint%shells)) DEALLOCATE (kpoint%shells)
+      IF (ALLOCATED(kpoint%lowdin_orbitals)) DEALLOCATE (kpoint%lowdin_orbitals)
+      IF (ALLOCATED(kpoint%hubbard_q)) DEALLOCATE (kpoint%hubbard_q, kpoint%hubbard_q_new, kpoint%hubbard_v)
+      kpoint%hubbard_density_ready = .FALSE.
+      kpoint%hubbard_population_ready = .FALSE.
 
       IF (ASSOCIATED(kpoint%xkp)) THEN
          DEALLOCATE (kpoint%xkp)
@@ -1247,12 +1257,12 @@ CONTAINS
 
          CALL cp_fm_release(kp_env%shalf)
          CALL cp_cfm_release(kp_env%cshalf)
-         CALL cp_fm_release(kp_env%lowdin_b)
-         CALL cp_fm_release(kp_env%lowdin_work)
-         CALL cp_cfm_release(kp_env%lowdin_cb)
-         CALL cp_cfm_release(kp_env%lowdin_cwork)
+         CALL cp_fm_release(kp_env%hubbard_b)
+         CALL cp_fm_release(kp_env%hubbard_work)
+         CALL cp_cfm_release(kp_env%hubbard_cb)
+         CALL cp_cfm_release(kp_env%hubbard_cwork)
          CALL cp_cfm_release(kp_env%lowdin_evec)
-         CALL kp_env%lowdin_gemm%destroy()
+         CALL kp_env%hubbard_gemm%destroy()
 
          DEALLOCATE (kp_env)
 
