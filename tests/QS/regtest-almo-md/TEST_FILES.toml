@@ -1,7 +1,7 @@
-"almo-md-full-scf.inp"        = [{matcher = "M011", tol = 1e-12, ref = -136.71092064167618}]
-"almo-md-full-x-then-scf.inp" = [{matcher = "M011", tol = 2e-12, ref = -136.98586037581572}]
-"almo-md-no-aspc.inp"         = [{matcher = "M011", tol = 1e-12, ref = -136.47866844696750}]
-"xalmo-scf-md.inp"            = [{matcher = "M011", tol = 1e-12, ref = -136.7106776445095}]
-"almo-md.inp"                 = [{matcher = "M011", tol = 2e-12, ref = -136.6199409841144}]
-"almo-md-wannier.inp"         = [{matcher = "M011", tol = 1e-12, ref = -136.47866635635907}]
+"almo-md-full-scf.inp"        = [{matcher = "M011", tol = 1e-12, ref = -136.71092069488128}]
+"almo-md-full-x-then-scf.inp" = [{matcher = "M011", tol = 2e-12, ref = -136.98586043815152}]
+"almo-md-no-aspc.inp"         = [{matcher = "M011", tol = 1e-12, ref = -136.47866848802624}]
+"xalmo-scf-md.inp"            = [{matcher = "M011", tol = 1e-12, ref = -136.71067769768314}]
+"almo-md.inp"                 = [{matcher = "M011", tol = 2e-12, ref = -136.61994099775322}]
+"almo-md-wannier.inp"         = [{matcher = "M011", tol = 1e-12, ref = -136.47866639724427}]
 #EOF

@@ -8,7 +8,7 @@
   {matcher = "TextPresent", text = "OT CG-R"},
 ]
 "Al-kpoint-mermin-response-lbfgs.inp" = [
-  {matcher = "E_total", tol = 1e-9, ref = -3.990589661470200},
+  {matcher = "E_total", tol = 1e-9, ref = -3.99058965723035},
   {matcher = "TextPresent", text = "OT L-R"},
 ]
 "Al-kpoint-mermin-md.inp"             = [
@@ -17,6 +17,6 @@
 ]
 "Al-kpoint-mermin-geo-opt.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -4.06534815637185}]
 "Al-kpoint-mermin-cell-opt.inp"       = [{matcher = "E_total", tol = 1e-8, ref = -2.085979237263377}]
-"ZnO-added-mos.inp"                   = [{matcher = "E_total", tol = 1e-12, ref = -153.19014014838615}]
-"H2O-added-mos-molden.inp"            = [{matcher = "E_total", tol = 1e-12, ref = -17.19257569593673}]
+"ZnO-added-mos.inp"                   = [{matcher = "E_total", tol = 1e-12, ref = -153.1901401849833}]
+"H2O-added-mos-molden.inp"            = [{matcher = "E_total", tol = 1e-12, ref = -17.19257569587643}]
 #EOF

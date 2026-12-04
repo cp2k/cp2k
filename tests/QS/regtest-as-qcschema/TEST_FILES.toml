@@ -4,12 +4,12 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 #
-"h2o.inp"       = [{matcher = "E_total", tol = 1e-12, ref = -17.12434837811511}]
-"be.inp"        = [{matcher = "E_total", tol = 1e-12, ref = -14.49107600944466}]
+"h2o.inp"       = [{matcher = "E_total", tol = 1e-12, ref = -17.12434837052655}]
+"be.inp"        = [{matcher = "E_total", tol = 1e-12, ref = -14.4910760094183}]
 # Manual active-orbital indices 1 and 3 exercise FINDLOC in the QCSchema ERI export.
 # The FCIDUMP checksum refers to the unrotated SCF orbitals selected by MANUAL.
 "be-manual.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -14.49107600944331},
+  {matcher = "E_total", tol = 1e-12, ref = -14.4910760094183},
   {matcher = "M092", tol = 1e-8, ref = 13.37086010}
 ]
 #EOF

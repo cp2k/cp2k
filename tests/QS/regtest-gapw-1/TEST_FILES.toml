@@ -6,12 +6,12 @@
 # tests GAPW GTH and ALL
 #XAS
 # XAS restart must write the reduced MO count of coefficient columns.
-"H2-xas-overlap.inp"         = [{matcher = "E_total", tol = 1.0e-12, ref = -0.155036757806855}]
-"H2-xas-overlap-restart.inp" = [{matcher = "E_total", tol = 1.0e-12, ref = -0.155036757806855}]
+"H2-xas-overlap.inp"         = [{matcher = "E_total", tol = 1.0e-12, ref = -0.15503675777702}]
+"H2-xas-overlap-restart.inp" = [{matcher = "E_total", tol = 1.0e-12, ref = -0.15503675777702}]
 "CO.inp"                     = [{matcher = "E_total", tol = 8e-14, ref = -110.24233125204771}]
-"CO_xastphh.inp"             = [{matcher = "E_total", tol = 1e-13, ref = -100.25171072119761}]
-"CO_xastphh_r.inp"           = [{matcher = "E_total", tol = 1e-13, ref = -90.51322995242667}]
-"CO_xastpfh.inp"             = [{matcher = "E_total", tol = 2e-13, ref = -79.09997117400218}]
+"CO_xastphh.inp"             = [{matcher = "E_total", tol = 1e-13, ref = -100.25171072117185}]
+"CO_xastphh_r.inp"           = [{matcher = "E_total", tol = 1e-13, ref = -90.51322995221062}]
+"CO_xastpfh.inp"             = [{matcher = "E_total", tol = 2e-13, ref = -79.09997117370631}]
 # multiple initial state
 "CH3SH_xastpfh_overlap.inp"  = [{matcher = "E_total", tol = 5e-7, ref = -430.51922534155161}]
 # choice of initial state from input
@@ -22,9 +22,9 @@
 "c8_broy_gapw_all.inp"       = [{matcher = "E_total", tol = 5e-09, ref = -302.9969250529296}]
 "c8_broy_gapw_all_xashh.inp" = [{matcher = "E_total", tol = 8e-08, ref = -298.17379402069975}]
 # different scf_env
-"CO_xastpfh_gsot.inp"        = [{matcher = "E_total", tol = 2e-13, ref = -79.09997113686542}]
+"CO_xastpfh_gsot.inp"        = [{matcher = "E_total", tol = 2e-13, ref = -79.09997113656947}]
 # XAS TP choice of core occ from input
-"CO_xastpflex.inp"           = [{matcher = "E_total", tol = 1e-13, ref = -104.77564814886270}]
+"CO_xastpflex.inp"           = [{matcher = "E_total", tol = 1e-13, ref = -104.7756481488467}]
 "CO_xastpflex_c0.3l0.7.inp"  = [{matcher = "E_total", tol = 5e-05, ref = -96.350590808933305}]
-"CO_xastpflex_c0.3.inp"      = [{matcher = "E_total", tol = 1e-13, ref = -96.243337526030018}]
+"CO_xastpflex_c0.3.inp"      = [{matcher = "E_total", tol = 1e-13, ref = -96.24333752597302}]
 #EOF

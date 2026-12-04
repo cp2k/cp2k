@@ -290,7 +290,7 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
   const int lp = task.lp;
   const int ncoef = ncoset(lp);
   const double zetp = task.zetp;
-  const double r2max = task.radius * task.radius;
+  const double r2max = grid_sphere_r2max(task.radius);
   const bool trim = orthogonal_ && !task.apply_border_mask;
 
   const double *__restrict__ coef =
