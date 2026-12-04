@@ -597,7 +597,7 @@ COPY ./tools/make_cp2k/common.sh ./tools/make_cp2k/build_cp2k.sh ./tools/make_cp
 RUN ./tools/make_cp2k/build_cp2k.sh \
     --setup /opt/cp2k-toolchain/install/setup \
 {preset_flag}    --install_prefix /opt/cp2k \
-    --no_install --quiet --verbose --fail_on_warnings{extra_flags} \
+    --no_install --ci_report --fail_on_warnings{extra_flags} \
     --cmake_args ' \
 {cmake_lines}'
 """

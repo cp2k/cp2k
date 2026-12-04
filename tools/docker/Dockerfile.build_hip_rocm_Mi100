@@ -92,7 +92,7 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
     --setup /opt/cp2k-toolchain/install/setup \
     --preset native-gnu-x86_64 \
     --install_prefix /opt/cp2k \
-    --no_install --quiet --verbose --fail_on_warnings --no_werror_dev \
+    --no_install --ci_report --fail_on_warnings --no_werror_dev \
     --cmake_args ' \
       -DCP2K_WITH_GPU=Mi100 \
       -DCP2K_USE_ACCEL=HIP \

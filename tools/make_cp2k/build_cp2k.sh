@@ -43,13 +43,14 @@ print_usage() {
   echo " -b, --build_dir DIR       : CMake build folder (default: ${CP2K_ROOT_DIR}/build)"
   echo " -i, --install_prefix DIR  : CMake installation prefix (default: ${CP2K_ROOT_DIR}/install)"
   echo " -j, --jobs N              : Number of parallel build jobs (default: $(nproc))"
+  echo " -cr, --ci_report          : Report failures with Summary: and Status: lines and copy the build log"
+  echo "                             <build_dir>/ninja.log to /workspace/artifacts if the build fails (for the CP2K CI)"
   echo " -fow, --fail_on_warnings  : Fail if the CMake configuration step issues any warning"
   echo " -ni, --no_install         : Skip the installation step and only link the data folder to"
   echo "                             <install_prefix>/share/cp2k/data (binaries remain in <build_dir>/bin)"
   echo " -nwd, --no_werror_dev     : Do not treat CMake developer warnings as errors (default: -Werror=dev)"
-  echo " -q, --quiet               : Write the build output only to <build_dir>/ninja.log, print the end"
-  echo "                             of the log and copy it to /workspace/artifacts if the build fails,"
-  echo "                             and report failures with Summary: and Status: lines (for the CP2K CI)"
+  echo " -q, --quiet               : Write the build output only to <build_dir>/ninja.log and print only"
+  echo "                             the end of the log if the build fails"
   echo " -v, --verbose             : Print the full compiler and linker command lines"
   echo " -h, --help                : Print this help information"
 }
@@ -67,6 +68,7 @@ CMAKE_ARGS=""
 BUILD_DIR=""
 INSTALL_DIR=""
 JOBS=""
+CI_REPORT="no"
 FAIL_ON_WARNINGS="no"
 NO_INSTALL="no"
 WERROR_DEV="yes"
@@ -93,8 +95,9 @@ while (($# > 0)); do
       FLAGS_FOUND="yes"
       shift 2
       ;;
-    -fow | --fail_on_warnings | -ni | --no_install | -nwd | --no_werror_dev | -q | --quiet | -v | --verbose)
+    -cr | --ci_report | -fow | --fail_on_warnings | -ni | --no_install | -nwd | --no_werror_dev | -q | --quiet | -v | --verbose)
       case "${1}" in
+        -cr | --ci_report) CI_REPORT="yes" ;;
         -fow | --fail_on_warnings) FAIL_ON_WARNINGS="yes" ;;
         -ni | --no_install) NO_INSTALL="yes" ;;
         -nwd | --no_werror_dev) WERROR_DEV="no" ;;
@@ -123,7 +126,7 @@ done
 # Print an error message and also the Summary and Status lines for the CP2K CI if requested
 report_failure() {
   echo -e "\nERROR: ${1}"
-  if [[ "${QUIET}" == "yes" ]]; then
+  if [[ "${CI_REPORT}" == "yes" ]]; then
     echo -e "\nSummary: ${2}"
     echo -e "Status: FAILED\n"
   fi
@@ -296,8 +299,9 @@ fi
 EXIT_CODE=${PIPESTATUS[0]}
 if ((EXIT_CODE != 0)); then
   if [[ "${QUIET}" == "yes" ]]; then
-    # Stay below the 3 MB limit for the CP2K dashboard reports
     tail -n 500 "${CMAKE_BUILD_PATH}"/ninja.log
+  fi
+  if [[ "${CI_REPORT}" == "yes" ]]; then
     mkdir -p /workspace/artifacts
     cp "${CMAKE_BUILD_PATH}"/ninja.log /workspace/artifacts/
   fi

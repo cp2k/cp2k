@@ -76,7 +76,7 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
     --setup /opt/cp2k-toolchain/install/setup \
     --preset conventions \
     --install_prefix /opt/cp2k \
-    --no_install --quiet --verbose --fail_on_warnings \
+    --no_install --ci_report --fail_on_warnings \
     --cmake_args ' \
       -DCMAKE_Fortran_COMPILER_LAUNCHER=redirect_gfortran_output.py \
       -DCP2K_USE_EVERYTHING=ON \
