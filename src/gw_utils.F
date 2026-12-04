@@ -16,10 +16,7 @@ MODULE gw_utils
    USE admm_types,                          ONLY: admm_type
    USE atomic_kind_types,                   ONLY: atomic_kind_type,&
                                                   get_atomic_kind_set
-   USE auto_basis,                          ONLY: create_ri_aux_basis_set
-   USE basis_set_container_types,           ONLY: add_basis_set_to_container
-   USE basis_set_types,                     ONLY: gto_basis_set_type,&
-                                                  init_orb_basis_set
+   USE basis_set_types,                     ONLY: gto_basis_set_type
    USE bibliography,                        ONLY: Fei2021,&
                                                   Graml2024,&
                                                   cite_reference
@@ -66,7 +63,8 @@ MODULE gw_utils
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
         dbt_mp_environ_pgrid, dbt_pgrid_create, dbt_pgrid_destroy, dbt_pgrid_type, dbt_type
-   USE gw_auto_ri_generate_RI_basis,        ONLY: generate_auto_ri_basis
+   USE gw_auto_ri_generate_RI_basis,        ONLY: create_auto_ri_reference_pool,&
+                                                  generate_auto_ri_basis
    USE gw_auto_ri_types,                    ONLY: auto_ri_type
    USE gw_ri_rs_small_cell_full_kp_q0_corr, ONLY: prepare_ri_rs_gamma_correction
    USE gw_utils_compute_V_and_W,            ONLY: get_V_tr_R
@@ -200,9 +198,9 @@ CONTAINS
 
       CALL print_header_and_input_parameters(bs_env)
 
-      CALL setup_AO_and_RI_basis_set(qs_env, bs_env)
-
       CALL set_heuristic_parameters(bs_env, qs_env)
+
+      CALL setup_AO_and_RI_basis_set(qs_env, bs_env)
 
       IF (bs_env%auto_ri%enabled) CALL generate_auto_ri_basis(qs_env, bs_env)
 
@@ -862,9 +860,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_AO_and_RI_basis_set'
 
-      INTEGER                                            :: handle, ikind, natom, nkind, sort_basis
-      TYPE(dft_control_type), POINTER                    :: dft_control
-      TYPE(gto_basis_set_type), POINTER                  :: reference_basis
+      INTEGER                                            :: handle, natom, nkind
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
@@ -873,23 +869,10 @@ CONTAINS
       CALL get_qs_env(qs_env, &
                       qs_kind_set=qs_kind_set, &
                       particle_set=particle_set, &
-                      natom=natom, nkind=nkind, dft_control=dft_control)
+                      natom=natom, nkind=nkind)
 
       ! AUTO_RI needs a reference pool before its atom-local contraction.
-      IF (bs_env%auto_ri%enabled) THEN
-         CALL section_vals_val_get(qs_env%input, "DFT%SORT_BASIS", i_val=sort_basis)
-         DO ikind = 1, nkind
-            NULLIFY (reference_basis)
-            CALL get_qs_kind(qs_kind_set(ikind), basis_set=reference_basis, basis_type="RI_AUX")
-            IF (.NOT. ASSOCIATED(reference_basis)) THEN
-               CALL create_ri_aux_basis_set(reference_basis, qs_kind_set(ikind), &
-                                            dft_control%auto_basis_ri_aux, basis_sort=sort_basis)
-               IF (reference_basis%norm_type < 0) reference_basis%norm_type = 2
-               CALL init_orb_basis_set(reference_basis)
-               CALL add_basis_set_to_container(qs_kind_set(ikind)%basis_sets, reference_basis, "RI_AUX")
-            END IF
-         END DO
-      END IF
+      IF (bs_env%auto_ri%enabled) CALL create_auto_ri_reference_pool(qs_env, bs_env)
 
       ! set up basis
       ALLOCATE (bs_env%sizes_RI(natom), bs_env%sizes_AO(natom))

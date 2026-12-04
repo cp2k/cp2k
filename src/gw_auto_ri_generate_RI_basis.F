@@ -13,9 +13,17 @@
 MODULE gw_auto_ri_generate_RI_basis
    USE ai_contraction_sphi,                 ONLY: ab_contract,&
                                                   abc_contract
-   USE atomic_kind_types,                   ONLY: get_atomic_kind_set
-   USE basis_set_types,                     ONLY: get_gto_basis_set,&
-                                                  gto_basis_set_type
+   USE atomic_kind_types,                   ONLY: atomic_kind_type,&
+                                                  get_atomic_kind_set
+   USE auto_basis,                          ONLY: create_ri_aux_basis_set
+   USE aux_basis_set,                       ONLY: create_aux_basis
+   USE basis_set_container_types,           ONLY: add_basis_set_to_container
+   USE basis_set_types,                     ONLY: deallocate_gto_basis_set,&
+                                                  get_gto_basis_set,&
+                                                  gto_basis_set_p_type,&
+                                                  gto_basis_set_type,&
+                                                  init_orb_basis_set,&
+                                                  sort_gto_basis_set
    USE constants_operator,                  ONLY: operator_coulomb,&
                                                   operator_truncated,&
                                                   operator_verfc
@@ -26,6 +34,7 @@ MODULE gw_auto_ri_generate_RI_basis
                                                   coulomb_integral_init,&
                                                   coulomb_operator_type
    USE cp_blacs_env,                        ONLY: cp_blacs_env_type
+   USE cp_control_types,                    ONLY: dft_control_type
    USE cp_dbcsr_api,                        ONLY: &
         dbcsr_create, dbcsr_distribution_get, dbcsr_distribution_new, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_finalize, dbcsr_put_block, dbcsr_release, dbcsr_type, &
@@ -50,10 +59,13 @@ MODULE gw_auto_ri_generate_RI_basis
                                                   do_potential_truncated,&
                                                   ri_rs_small_cell_full_kp,&
                                                   tensor_small_cell_full_kp
+   USE input_section_types,                 ONLY: section_vals_val_get
    USE integral_library_types,              ONLY: active_integral_library,&
                                                   coulomb_operator_type,&
                                                   library_libint
-   USE kinds,                               ONLY: dp
+   USE kinds,                               ONLY: default_string_length,&
+                                                  dp
+   USE libint_wrapper,                      ONLY: libint_max_am
    USE local_gemm_api,                      ONLY: LOCAL_GEMM_PU_HOST,&
                                                   local_gemm_ctxt_type
    USE machine,                             ONLY: m_walltime
@@ -66,6 +78,8 @@ MODULE gw_auto_ri_generate_RI_basis
    USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
    USE qs_environment_types,                ONLY: get_qs_env,&
                                                   qs_environment_type
+   USE qs_kind_types,                       ONLY: get_qs_kind,&
+                                                  qs_kind_type
    USE r12_fundamentals,                    ONLY: r12_fundamentals_init
    USE util,                                ONLY: sort
 #include "base/base_uses.f90"
@@ -88,7 +102,7 @@ MODULE gw_auto_ri_generate_RI_basis
    ! (site symmetry of an atom, symmetry-equivalent atoms); a multiplet is kept as a whole.
    REAL(KIND=dp), PARAMETER :: degenerate_eigenval_tolerance = 1.0E-6_dp
 
-   PUBLIC :: generate_auto_ri_basis
+   PUBLIC :: create_auto_ri_reference_pool, generate_auto_ri_basis
 
 CONTAINS
 
@@ -163,6 +177,196 @@ CONTAINS
       END IF
 
    END SUBROUTINE generate_auto_ri_basis
+
+! **************************************************************************************************
+!> \brief Reference RI pool of AUTO_RI. Kinds without a user-given RI_AUX basis get an automatic pool
+!>        that starts at the level of the default automatic RI_AUX basis and is enlarged level by level
+!>        until it holds at least 1.5 times the requested number NINT(RI_AO_RATIO*N_AO) of RI functions,
+!>        or until a denser pool would make the atom-local RI metric numerically indefinite.
+!> \param qs_env ...
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE create_auto_ri_reference_pool(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'create_auto_ri_reference_pool'
+
+      INTEGER                                            :: handle, ikind, n_AO, n_pool, &
+                                                            n_RI_requested, nkind, nsgf, &
+                                                            pool_level, sort_basis
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: natom_of_kind
+      LOGICAL                                            :: kind_pool_unusable, largest_pool, &
+                                                            pool_unusable
+      LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: ri_aux_given
+      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(gto_basis_set_p_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: pool_basis
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set, &
+                      nkind=nkind, dft_control=dft_control)
+      CALL section_vals_val_get(qs_env%input, "DFT%SORT_BASIS", i_val=sort_basis)
+      CALL get_atomic_kind_set(atomic_kind_set, natom_of_kind=natom_of_kind)
+      ALLOCATE (pool_basis(nkind), ri_aux_given(nkind))
+      n_AO = 0
+      DO ikind = 1, nkind
+         CALL get_qs_kind(qs_kind_set(ikind), nsgf=nsgf, basis_type="ORB")
+         n_AO = n_AO + natom_of_kind(ikind)*nsgf
+         NULLIFY (pool_basis(ikind)%gto_basis_set)
+         CALL get_qs_kind(qs_kind_set(ikind), basis_set=pool_basis(ikind)%gto_basis_set, &
+                          basis_type="RI_AUX")
+         ri_aux_given(ikind) = ASSOCIATED(pool_basis(ikind)%gto_basis_set)
+      END DO
+      n_RI_requested = NINT(bs_env%auto_ri%ri_ao_ratio*REAL(n_AO, dp))
+
+      pool_level = dft_control%auto_basis_ri_aux
+      largest_pool = .FALSE.
+      DO
+         n_pool = 0
+         pool_unusable = .FALSE.
+         DO ikind = 1, nkind
+            IF (.NOT. ri_aux_given(ikind)) THEN
+               NULLIFY (pool_basis(ikind)%gto_basis_set)
+               CALL create_uncontracted_RI_pool(pool_basis(ikind)%gto_basis_set, qs_kind_set(ikind), &
+                                                pool_level, sort_basis)
+               pool_basis(ikind)%gto_basis_set%norm_type = 2
+               CALL init_orb_basis_set(pool_basis(ikind)%gto_basis_set)
+               CALL get_qs_kind(qs_kind_set(ikind), basis_set=orb_basis, basis_type="ORB")
+               kind_pool_unusable = reference_RI_metric_is_indefinite( &
+                                    bs_env, orb_basis, pool_basis(ikind)%gto_basis_set)
+               pool_unusable = pool_unusable .OR. kind_pool_unusable
+               IF (kind_pool_unusable) CYCLE
+            END IF
+            CALL get_gto_basis_set(pool_basis(ikind)%gto_basis_set, nsgf=nsgf)
+            n_pool = n_pool + natom_of_kind(ikind)*nsgf
+         END DO
+         ! A denser pool would make the atom-local RI metric numerically indefinite: rebuild the previous
+         ! pool, the largest usable one, and keep it.
+         IF (pool_unusable) THEN
+            CPASSERT(pool_level > 0)
+            largest_pool = .TRUE.
+         ELSE IF (2*n_pool >= 3*n_RI_requested .OR. ALL(ri_aux_given) .OR. largest_pool) THEN
+            EXIT
+         END IF
+         DO ikind = 1, nkind
+            IF (.NOT. ri_aux_given(ikind) .AND. ASSOCIATED(pool_basis(ikind)%gto_basis_set)) THEN
+               CALL deallocate_gto_basis_set(pool_basis(ikind)%gto_basis_set)
+            END IF
+         END DO
+         IF (pool_unusable) THEN
+            pool_level = pool_level - 1
+         ELSE
+            pool_level = pool_level + 1
+         END IF
+      END DO
+
+      DO ikind = 1, nkind
+         IF (.NOT. ri_aux_given(ikind)) THEN
+            CALL add_basis_set_to_container(qs_kind_set(ikind)%basis_sets, &
+                                            pool_basis(ikind)%gto_basis_set, "RI_AUX")
+         END IF
+      END DO
+
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T71,I10)') &
+            'AUTO_RI| Requested number of RI functions:', n_RI_requested
+         WRITE (bs_env%unit_nr, '(T2,A,T71,I10)') &
+            'AUTO_RI| Functions in the reference RI pool:', n_pool
+      END IF
+      IF (n_pool < n_RI_requested) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "AUTO_RI: the largest usable reference RI pool has fewer functions "// &
+                      "than RI_AO_RATIO requests; all functions of the pool are used.")
+      END IF
+      DEALLOCATE (natom_of_kind, pool_basis, ri_aux_given)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE create_auto_ri_reference_pool
+
+! **************************************************************************************************
+!> \brief Reference RI pool of one atomic kind: the automatic RI_AUX basis of level MIN(pool_level, 3)
+!>        with every exponent as its own function (no contraction, no summed diffuse function) and
+!>        angular momenta up to the libint limit. A level above 3 shrinks the ratio of neighbouring
+!>        exponents of every set from b to b^(3/pool_level) over the same exponent range.
+!> \param pool_basis ...
+!> \param qs_kind ...
+!> \param pool_level ...
+!> \param sort_basis ...
+! **************************************************************************************************
+   SUBROUTINE create_uncontracted_RI_pool(pool_basis, qs_kind, pool_level, sort_basis)
+      TYPE(gto_basis_set_type), POINTER                  :: pool_basis
+      TYPE(qs_kind_type), INTENT(IN)                     :: qs_kind
+      INTEGER, INTENT(IN)                                :: pool_level, sort_basis
+
+      CHARACTER(LEN=default_string_length)               :: bsname
+      INTEGER                                            :: ipgf, iset, k, maxl, nset, nset_pool
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: lmax_pool, lmin_pool, npgf_dense, &
+                                                            npgf_pool
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: nl_pool
+      INTEGER, DIMENSION(:), POINTER                     :: lmax, lmin, npgf
+      REAL(KIND=dp)                                      :: zmax, zmin
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: zet_pool
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
+      TYPE(gto_basis_set_type), POINTER                  :: orb_basis, ri_aux_basis
+
+      ! the largest l of the automatic RI_AUX basis at level 3 is MAX(2*maxl, maxl + 4) (auto_basis.F)
+      CALL get_qs_kind(qs_kind, basis_set=orb_basis, basis_type="ORB")
+      CALL get_gto_basis_set(orb_basis, maxl=maxl)
+      CALL init_orbital_pointers(MAX(libint_max_am, 2*maxl, maxl + 4))
+
+      NULLIFY (ri_aux_basis)
+      CALL create_ri_aux_basis_set(ri_aux_basis, qs_kind, MIN(pool_level, 3))
+      CALL get_gto_basis_set(ri_aux_basis, name=bsname, nset=nset, lmin=lmin, lmax=lmax, npgf=npgf, &
+                             zet=zet)
+
+      ALLOCATE (npgf_dense(nset))
+      npgf_dense(:) = 0
+      DO iset = 1, nset
+         IF (lmin(iset) > libint_max_am) CYCLE
+         npgf_dense(iset) = npgf(iset)
+         IF (pool_level > 3 .AND. npgf(iset) > 1) THEN
+            npgf_dense(iset) = CEILING(REAL((npgf(iset) - 1)*pool_level, dp)/3.0_dp) + 1
+         END IF
+      END DO
+
+      ! one set per exponent with one function per l
+      nset_pool = SUM(npgf_dense)
+      ALLOCATE (zet_pool(1, nset_pool), lmin_pool(nset_pool), lmax_pool(nset_pool), &
+                npgf_pool(nset_pool), nl_pool(0:libint_max_am, nset_pool))
+      npgf_pool(:) = 1
+      nl_pool(:, :) = 0
+      k = 0
+      DO iset = 1, nset
+         zmin = MINVAL(zet(1:npgf(iset), iset))
+         zmax = MAXVAL(zet(1:npgf(iset), iset))
+         DO ipgf = 1, npgf_dense(iset)
+            k = k + 1
+            IF (npgf_dense(iset) > npgf(iset)) THEN
+               zet_pool(1, k) = zmin*(zmax/zmin)**(3.0_dp*REAL(ipgf - 1, dp)/ &
+                                                   REAL(pool_level*(npgf(iset) - 1), dp))
+            ELSE
+               zet_pool(1, k) = zet(ipgf, iset)
+            END IF
+            lmin_pool(k) = lmin(iset)
+            lmax_pool(k) = MIN(lmax(iset), libint_max_am)
+            nl_pool(lmin_pool(k):lmax_pool(k), k) = 1
+         END DO
+      END DO
+      CALL deallocate_gto_basis_set(ri_aux_basis)
+
+      CALL create_aux_basis(pool_basis, bsname, nset_pool, lmin_pool, lmax_pool, nl_pool, npgf_pool, &
+                            zet_pool)
+      CALL sort_gto_basis_set(pool_basis, sort_basis)
+
+      DEALLOCATE (lmax_pool, lmin_pool, nl_pool, npgf_dense, npgf_pool, zet_pool)
+
+   END SUBROUTINE create_uncontracted_RI_pool
 
 ! **************************************************************************************************
 !> \brief Optimizes the molecular AA basis and computes its M⁻¹ and V using Eqs. (1)-(7).
@@ -477,12 +681,20 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'print_auto_ri_summary'
 
-      INTEGER                                            :: handle, RI_size_optimized, unit_nr
+      INTEGER                                            :: handle, RI_size_optimized, &
+                                                            RI_size_requested, unit_nr
       REAL(KIND=dp)                                      :: elapsed
 
       CALL timeset(routineN, handle)
 
       RI_size_optimized = SUM(bs_env%auto_ri%sizes_opt_RI)
+      RI_size_requested = NINT(bs_env%auto_ri%ri_ao_ratio*REAL(SUM(bs_env%sizes_AO), dp))
+      IF (RI_size_optimized < RI_size_requested) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "AUTO_RI: the products of the AO basis functions have fewer numerically "// &
+                      "independent directions in the reference RI pool than RI_AO_RATIO requests; "// &
+                      "all of them are used.")
+      END IF
       elapsed = m_walltime() - time_start
       CALL bs_env%para_env%max(elapsed)
       unit_nr = bs_env%unit_nr
@@ -670,6 +882,42 @@ CONTAINS
    END FUNCTION M_pq_index_atom
 
 ! **************************************************************************************************
+!> \brief Atom-local metric (P|Q) of a reference RI pool, computed as in the AUTO_RI contraction: is it
+!>        numerically indefinite (eigenvalue below -negative_eigenval_tolerance times the largest one)?
+!>        Dense automatic pools are nearly linearly dependent, and the rounding error of their
+!>        orthonormalized primitives then exceeds the eigenvalue cutoff of the reference metric.
+!> \param bs_env ...
+!> \param ao_basis ...
+!> \param ri_basis reference RI pool of one atomic kind
+!> \return ...
+! **************************************************************************************************
+   FUNCTION reference_RI_metric_is_indefinite(bs_env, ao_basis, ri_basis) RESULT(indefinite)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(gto_basis_set_type), INTENT(IN)               :: ao_basis, ri_basis
+      LOGICAL                                            :: indefinite
+
+      INTEGER                                            :: max_ao_l, max_ri_l, rank
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: M_PQ, X_Pi
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Int_3c
+
+      ! The pool can reach higher angular momenta than the final RI basis: the truncated-Coulomb
+      ! table must cover the RI-RI two-center and AO-AO-RI three-center kernels of the pool.
+      IF (bs_env%ri_metric%potential_type == do_potential_truncated) THEN
+         max_ao_l = MAXVAL(ao_basis%lmax)
+         max_ri_l = MAXVAL(ri_basis%lmax)
+         CALL r12_fundamentals_init(MAX(2*max_ri_l + 1, 2*max_ao_l + max_ri_l), bs_env%ri_metric, &
+                                    bs_env%para_env)
+      END IF
+      ALLOCATE (Int_3c(ao_basis%nsgf, ao_basis%nsgf, ri_basis%nsgf))
+      CALL compute_int_3c(ao_basis, ri_basis, bs_env%ri_metric, M_PQ, Int_3c)
+      IF (bs_env%gw_implementation /= ri_rs_small_cell_full_kp) THEN
+         CALL add_RI_metric_regularization(ri_basis, bs_env%regularization_RI, M_PQ)
+      END IF
+      CALL compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank, indefinite)
+
+   END FUNCTION reference_RI_metric_is_indefinite
+
+! **************************************************************************************************
 !> \brief Computes X=U diag(1/sqrt(λ)) with X^T M X=I.
 !>
 !>        The columns of X span the non-null eigenspace of the symmetric
@@ -677,12 +925,15 @@ CONTAINS
 !> \param M_PQ ...
 !> \param X_Pi ...
 !> \param rank ...
+!> \param indefinite if present: returns .TRUE. (and no X_Pi) when M has an eigenvalue below
+!>        -negative_eigenval_tolerance times the largest one, instead of aborting
 ! **************************************************************************************************
-   SUBROUTINE compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank)
+   SUBROUTINE compute_reference_M_PQ_inv_factor(M_PQ, X_Pi, rank, indefinite)
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: M_PQ
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: X_Pi
       INTEGER, INTENT(OUT)                               :: rank
+      LOGICAL, INTENT(OUT), OPTIONAL                     :: indefinite
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_reference_M_PQ_inv_factor'
 
@@ -699,6 +950,14 @@ CONTAINS
       ALLOCATE (eigenval(n))
       CALL diamat_all(eigenvec, eigenval, dac=.TRUE.)
       largest = MAXVAL(eigenval)
+      IF (PRESENT(indefinite)) THEN
+         indefinite = largest <= 0.0_dp .OR. MINVAL(eigenval) < -negative_eigenval_tolerance*largest
+         IF (indefinite) THEN
+            rank = 0
+            CALL timestop(handle)
+            RETURN
+         END IF
+      END IF
       IF (largest <= 0.0_dp) CPABORT("AUTO_RI metric has no positive non-null range")
       IF (MINVAL(eigenval) < -negative_eigenval_tolerance*largest) THEN
          CPABORT("AUTO_RI metric has no positive non-null range")
