@@ -2675,6 +2675,11 @@ CONTAINS
          CALL section_vals_val_get(force_env_section, "PW_DFT%PARAMETERS%ELECTRONIC_STRUCTURE_METHOD", c_val=tmp)
          CALL uppercase(tmp)
          IF (TRIM(tmp) == "FULL_POTENTIAL_LAPWLO") THEN
+            ! Older FP-LAPW inputs give the all-electron atom file as POTENTIAL UPF.
+            IF (potential_type == "UPF" .AND. potential_name /= "" .AND. qs_kind%sirius_atom_file == "") THEN
+               qs_kind%sirius_atom_file = potential_name
+               potential_type = "ALL"
+            END IF
             IF (LEN_TRIM(qs_kind%sirius_atom_file) == 0) THEN
                CPABORT("SIRIUS FP-LAPW requires SIRIUS_ATOM_FILE for KIND "//TRIM(qs_kind%name))
             END IF
