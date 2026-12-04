@@ -410,6 +410,7 @@ QS/regtest-epr-2
 QS/regtest-sccs-3
 QS/regtest-ri-mp2-opt                                       libint
 QS/regtest-gapw-ext
+QS/regtest-kp-emass
 QS/regtest-rma-3D                                           libint
 QS/regtest-tddfpt-bse                                       libint libxc
 xTB/regtest-stda                                            tblite
