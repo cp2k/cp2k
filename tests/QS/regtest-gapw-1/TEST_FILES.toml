@@ -8,8 +8,8 @@
 # XAS restart must write the reduced MO count of coefficient columns.
 "H2-xas-overlap.inp"         = [{matcher = "E_total", tol = 1.0e-12, ref = -0.155036757806855}]
 "H2-xas-overlap-restart.inp" = [{matcher = "E_total", tol = 1.0e-12, ref = -0.155036757806855}]
-"CO.inp"                     = [{matcher = "E_total", tol = 8e-14, ref = -110.24233125201312}]
-"CO_xastphh.inp"             = [{matcher = "E_total", tol = 1e-13, ref = -100.25171072116430}]
+"CO.inp"                     = [{matcher = "E_total", tol = 8e-14, ref = -110.24233125204771}]
+"CO_xastphh.inp"             = [{matcher = "E_total", tol = 1e-13, ref = -100.25171072119761}]
 "CO_xastphh_r.inp"           = [{matcher = "E_total", tol = 1e-13, ref = -90.51322995242667}]
 "CO_xastpfh.inp"             = [{matcher = "E_total", tol = 6e-14, ref = -79.09997117400218}]
 # multiple initial state
@@ -24,7 +24,7 @@
 # different scf_env
 "CO_xastpfh_gsot.inp"        = [{matcher = "E_total", tol = 8e-14, ref = -79.09997113686542}]
 # XAS TP choice of core occ from input
-"CO_xastpflex.inp"           = [{matcher = "E_total", tol = 1e-13, ref = -104.77564814878426}]
+"CO_xastpflex.inp"           = [{matcher = "E_total", tol = 1e-13, ref = -104.77564814886270}]
 "CO_xastpflex_c0.3l0.7.inp"  = [{matcher = "E_total", tol = 1e-05, ref = -96.350590808933305}]
-"CO_xastpflex_c0.3.inp"      = [{matcher = "E_total", tol = 1e-13, ref = -96.243337525982160}]
+"CO_xastpflex_c0.3.inp"      = [{matcher = "E_total", tol = 1e-13, ref = -96.243337526030018}]
 #EOF

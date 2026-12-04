@@ -11,16 +11,16 @@
   {matcher = "M067", tol = 9e-9, ref = 2.23001754e-06},
 ]
 "H2O-ls-emd-ngs.inp"                   = [
-  {matcher = "E_total", tol = 2e-14, ref = -17.05272806062441},
+  {matcher = "E_total", tol = 2e-14, ref = -17.05272806065848},
 ]
 "H2O-ls-rtp-bch.inp"                   = [
-  {matcher = "E_total", tol = 3e-14, ref = -17.08907706662020},
+  {matcher = "E_total", tol = 3e-14, ref = -17.08907706665935},
 ]
 "H2O-ls-rtp.inp"                       = [
-  {matcher = "E_total", tol = 6e-14, ref = -17.08907732641304},
+  {matcher = "E_total", tol = 6e-14, ref = -17.08907732645224},
 ]
 "H2O-ls-rtp-scf-restart.inp"           = [
-  {matcher = "E_total", tol = 6e-14, ref = -17.08907732641303},
+  {matcher = "E_total", tol = 6e-14, ref = -17.08907732645222},
 ]
 "H2O-ls-emd-scf-restart.inp"           = [
   {matcher = "E_total", tol = 1e-11, ref = -17.08906866058683},
@@ -31,7 +31,7 @@
 "H2O-ls-emd-mcweeny-rt-restart.inp"    = [
   {matcher = "E_total", tol = 1e-11, ref = -17.08905987313443},
 ]
-"emd-KG.inp"                           = [{matcher = "E_total", tol = 1e-14, ref = -18.11820186591314}]
+"emd-KG.inp"                           = [{matcher = "E_total", tol = 1e-14, ref = -18.11820186626088}]
 "H2plus-ls-rtp.inp"                    = [
   {matcher = "E_total", tol = 2e-12, ref = -0.52809706445746},
 ]

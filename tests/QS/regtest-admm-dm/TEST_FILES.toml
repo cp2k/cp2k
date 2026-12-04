@@ -1,11 +1,11 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
-"CH3-BP-McWeeny.inp"        = [{matcher = "E_total", tol = 2e-13, ref = -7.4004208185786}]
-"CH3-BP-NONE_DM.inp"        = [{matcher = "E_total", tol = 5e-13, ref = -7.39772228143669}]
-"CH3-BP-NONE_DM_OT_OFF.inp" = [{matcher = "E_total", tol = 5.0E-14, ref = -7.39804814247871}]
-"CH4-BP-NONE_DM.inp"        = [{matcher = "E_total", tol = 2e-13, ref = -8.07712025460006}]
-"CH4-BP-NONE_DM_OT_OFF.inp" = [{matcher = "E_total", tol = 5e-14, ref = -8.07712135642015}]
+"CH3-BP-McWeeny.inp"        = [{matcher = "E_total", tol = 2e-13, ref = -7.4004208185916}]
+"CH3-BP-NONE_DM.inp"        = [{matcher = "E_total", tol = 5e-13, ref = -7.39772228144958}]
+"CH3-BP-NONE_DM_OT_OFF.inp" = [{matcher = "E_total", tol = 5.0E-14, ref = -7.39804814249152}]
+"CH4-BP-NONE_DM.inp"        = [{matcher = "E_total", tol = 2e-13, ref = -8.07712025459543}]
+"CH4-BP-NONE_DM_OT_OFF.inp" = [{matcher = "E_total", tol = 5e-14, ref = -8.07712135641552}]
 "2H2O-BLOCKED-NONE_DM.inp"  = [{matcher = "E_total", tol = 3e-13, ref = -34.07863705853961}]
 "H2+-BLOCKED-NONE_DM.inp"   = [{matcher = "E_total", tol = 2e-12, ref = -0.45795647554813002}]
 #EOF

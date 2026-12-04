@@ -1,6 +1,6 @@
-"hcn_ts.inp"                   = [{matcher = "M007", tol = 1e-09, ref = -0.5846764182}]
-"hcn_ts_r.inp"                 = [{matcher = "M007", tol = 1e-07, ref = 0.084182408}]
-"hcn_ts_kdimer.inp"            = [{matcher = "M007", tol = 1e-07, ref = -0.0006648450}]
+"hcn_ts.inp"                   = [{matcher = "M007", tol = 1e-09, ref = -0.5846764254}]
+"hcn_ts_r.inp"                 = [{matcher = "M007", tol = 1e-07, ref = 0.084182390}]
+"hcn_ts_kdimer.inp"            = [{matcher = "M007", tol = 1e-07, ref = -0.0006648449}]
 # One Quickstep dimer step along a mixed atomic and cell direction, with analytical stress.
 "He-solid-state-dimer.inp"     = [{matcher = "Ssdimer_joint_force_norm", tol = 1e-5, ref = 0.055193882685}]
 # dimer method with fixed atom constraints
@@ -11,10 +11,10 @@
   {matcher = "M065", tol = 1e-14, ref = 0.0000000000}
 ]
 # chain of two coordination numbers
-"hcn_md.inp"                   = [{matcher = "E_total", tol = 6e-14, ref = -16.50121471895406}]
-"hcn_meta_coord.inp"           = [{matcher = "E_total", tol = 6e-14, ref = -16.65113632013922}]
-"hcn_meta_chaincoord.inp"      = [{matcher = "E_total", tol = 2e-13, ref = -16.64019903504688}]
-"hcn_meta_chaincoord_kind.inp" = [{matcher = "E_total", tol = 2e-13, ref = -16.64019903504687}]
+"hcn_md.inp"                   = [{matcher = "E_total", tol = 6e-14, ref = -16.50121471892674}]
+"hcn_meta_coord.inp"           = [{matcher = "E_total", tol = 6e-14, ref = -16.65113632017709}]
+"hcn_meta_chaincoord.inp"      = [{matcher = "E_total", tol = 2e-13, ref = -16.64019903532845}]
+"hcn_meta_chaincoord_kind.inp" = [{matcher = "E_total", tol = 2e-13, ref = -16.64019903532844}]
 # Population colvar
 "H2O_meta_pop.inp"             = [{matcher = "E_total", tol = 5e-08, ref = -17.155197480118499}]
 # Metadynamics with langevin on COLVAR

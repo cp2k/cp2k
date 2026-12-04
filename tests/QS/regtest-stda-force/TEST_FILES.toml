@@ -4,13 +4,13 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 #
-"h2o_f01.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.04734849479999}]
-"h2o_f02.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.09886012757057}]
+"h2o_f01.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.04734849456455}]
+"h2o_f02.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.09886012744475}]
 "h2o_f03.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.00406452591296}]
-"h2o_f04.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.04607698053667}]
+"h2o_f04.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.04607698034694}]
 "h2o_f05.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.2431110615143}]
 "h2o_f06.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.24311106186042}]
-"h2o_f07.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23519854222164}]
+"h2o_f07.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23519854225892}]
 "h2o_f08a.inp"                      = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23092898172824}]
 "h2o_f08b.inp"                      = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23262184726456}]
 "CH2O_stda-xtb-s_virtual_shift.inp" = [

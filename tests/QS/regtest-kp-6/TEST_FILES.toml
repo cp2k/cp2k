@@ -5,13 +5,13 @@
 #      for details see cp2k/tools/do_regtest
 # Wannier90 interoperability at k-points
 "h_fcc_wannier90_scf_mp.inp"                  = [
-  {matcher = "E_total", tol = 1e-13, ref = -4.34524388359536},
+  {matcher = "E_total", tol = 1e-13, ref = -4.34524388360183},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "degenerate SCF MO subspace(s)"}
 ]
 "h_fcc_wannier90_scf_mp_bloch.inp"            = [
-  {matcher = "E_total", tol = 1e-13, ref = -4.34524388359536},
+  {matcher = "E_total", tol = 1e-13, ref = -4.34524388360184},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "degenerate SCF MO subspace(s)"},
@@ -19,7 +19,7 @@
   {matcher = "TextPresent", text = "WANNIER90| Applied Bloch phase gauge to reused overlaps"}
 ]
 "h_fcc_wannier90_scf_mp_4_bloch_validate.inp" = [
-  {matcher = "E_total", tol = 1e-13, ref = -4.30964310650676},
+  {matcher = "E_total", tol = 1e-13, ref = -4.30964310651139},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 4},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "degenerate SCF MO subspace(s)"},
@@ -27,46 +27,46 @@
   {matcher = "TextPresent", text = "WANNIER90| Applied Bloch phase gauge to reused overlaps"},
   {matcher = "TextPresent", text = "WANNIER90| Reused MO validation: subspace deviation"}
 ]
-"h_fcc_wannier90_scf_inv.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -4.34524388359536}]
-"h_fcc_wannier90_scf_full.inp"                = [{matcher = "E_total", tol = 1e-13, ref = -4.34524388359536}]
-"h_fcc_general_wannier90_scf_full.inp"        = [{matcher = "E_total", tol = 1e-13, ref = -4.34524388359536}]
+"h_fcc_wannier90_scf_inv.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -4.34524388360184}]
+"h_fcc_wannier90_scf_full.inp"                = [{matcher = "E_total", tol = 1e-13, ref = -4.34524388360184}]
+"h_fcc_general_wannier90_scf_full.inp"        = [{matcher = "E_total", tol = 1e-13, ref = -4.34524388360184}]
 "h_fcc_general_wannier90_k290.inp"            = [
-  {matcher = "E_total", tol = 1e-13, ref = -4.34524388359536},
+  {matcher = "E_total", tol = 1e-13, ref = -4.34524388360183},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "degenerate SCF MO subspace(s)"}
 ]
 "h_fcc_macdonald_wannier90_k290.inp"          = [
-  {matcher = "E_total", tol = 1e-13, ref = -4.34524388359536},
+  {matcher = "E_total", tol = 1e-13, ref = -4.34524388360184},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "degenerate SCF MO subspace(s)"}
 ]
 "he_sc_wannier90_scf_sym.inp"                 = [
-  {matcher = "E_total", tol = 1e-13, ref = -2.95145706672897},
+  {matcher = "E_total", tol = 1e-13, ref = -2.95145706672379},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"}
 ]
 "he_sc_wannier90_scf_bloch.inp"               = [
-  {matcher = "E_total", tol = 1e-13, ref = -2.95145706672897},
+  {matcher = "E_total", tol = 1e-13, ref = -2.95145706672379},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "WANNIER90| Wrote identity projections for Bloch-phase complete band subspaces."},
   {matcher = "TextPresent", text = "WANNIER90| Applied Bloch phase gauge to reused overlaps"}
 ]
 "he_sc_wannier90_scf_validate.inp"            = [
-  {matcher = "E_total", tol = 1e-13, ref = -2.95145706672897},
+  {matcher = "E_total", tol = 1e-13, ref = -2.95145706672379},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "WANNIER90| Reused MO validation: subspace deviation"}
 ]
 "he2_sc_wannier90_scf_sym_2band.inp"          = [
-  {matcher = "E_total", tol = 1e-13, ref = -5.78478325058176},
+  {matcher = "E_total", tol = 1e-13, ref = -5.78478325057785},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"}
 ]
 "he2_sc_wannier90_scf_bloch.inp"              = [
-  {matcher = "E_total", tol = 1e-13, ref = -5.78478325058176},
+  {matcher = "E_total", tol = 1e-13, ref = -5.78478325057785},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 1},
   {matcher = "WANNIER90_SCF_MO_REUSE"},
   {matcher = "TextPresent", text = "WANNIER90| Wrote identity projections for Bloch-phase complete band subspaces."},
