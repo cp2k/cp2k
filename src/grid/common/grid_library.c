@@ -36,8 +36,10 @@ typedef struct {
 static grid_library_globals **per_thread_globals = NULL;
 static bool library_initialized = false;
 static int max_threads = 0;
-static grid_library_config config = {
-    .backend = GRID_BACKEND_AUTO, .validate = false, .dump = 0};
+static grid_library_config config = {.backend = GRID_BACKEND_AUTO,
+                                     .validate = false,
+                                     .dump = 0,
+                                     .deterministic = false};
 
 #if !defined(_OPENMP)
 #error "OpenMP is required. Please add -fopenmp to your C compiler flags."
@@ -109,6 +111,69 @@ grid_sphere_cache *grid_library_get_sphere_cache(void) {
   return &per_thread_globals[ithread]->sphere_cache;
 }
 
+typedef struct {
+  double cost;
+  int block;
+} grid_schedule_entry;
+
+static int schedule_compare(const void *a, const void *b) {
+  const grid_schedule_entry *x = (const grid_schedule_entry *)a;
+  const grid_schedule_entry *y = (const grid_schedule_entry *)b;
+  if (x->cost != y->cost) {
+    return (x->cost < y->cost) ? 1 : -1; // descending cost
+  }
+  return x->block - y->block; // ascending block, total order
+}
+
+/*******************************************************************************
+ * \brief Assigns blocks to threads by estimated cost.
+ *        See grid_library.h for details.
+ ******************************************************************************/
+void grid_library_schedule(const int nblocks, const double cost[],
+                           const int nthreads, int order[], int start[]) {
+  grid_schedule_entry *entries =
+      malloc(imax(nblocks, 1) * sizeof(grid_schedule_entry));
+  int *owner = malloc(imax(nblocks, 1) * sizeof(int));
+  double *load = calloc(nthreads, sizeof(double));
+  cp_assert(entries != NULL && owner != NULL && load != NULL);
+  for (int i = 0; i < nblocks; i++) {
+    entries[i].cost = cost[i];
+    entries[i].block = i;
+  }
+  qsort(entries, nblocks, sizeof(grid_schedule_entry), schedule_compare);
+  for (int i = 0; i < nblocks; i++) {
+    int t = 0;
+    for (int u = 1; u < nthreads; u++) {
+      if (load[u] < load[t]) {
+        t = u;
+      }
+    }
+    owner[entries[i].block] = t;
+    load[t] += entries[i].cost;
+  }
+  // Blocks of each thread in ascending order.
+  for (int t = 0; t <= nthreads; t++) {
+    start[t] = 0;
+  }
+  for (int i = 0; i < nblocks; i++) {
+    start[owner[i] + 1]++;
+  }
+  for (int t = 0; t < nthreads; t++) {
+    start[t + 1] += start[t];
+  }
+  for (int i = 0, t; i < nblocks; i++) {
+    t = owner[i];
+    order[start[t]++] = i;
+  }
+  for (int t = nthreads; t > 0; t--) {
+    start[t] = start[t - 1];
+  }
+  start[0] = 0;
+  free(load);
+  free(owner);
+  free(entries);
+}
+
 /*******************************************************************************
  * \brief Returns a pointer to a thread local scratch buffer with at least the
  *        given size. The buffer grows on demand and is reused across calls.
@@ -131,10 +196,12 @@ void *grid_library_get_scratch(const size_t bytes) {
  * \author Ole Schuett
  ******************************************************************************/
 void grid_library_set_config(const enum grid_backend backend,
-                             const bool validate, const int dump) {
+                             const bool validate, const int dump,
+                             const bool deterministic) {
   config.backend = backend;
   config.validate = validate;
   config.dump = dump;
+  config.deterministic = deterministic;
 }
 
 /*******************************************************************************
