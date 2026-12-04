@@ -14,6 +14,7 @@
 
 #include "../common/grid_common.h"
 #include "../common/grid_library.h"
+#include "../common/grid_sphere_cache.h"
 
 #if (GRID_DO_COLLOCATE)
 #define GRID_CONST_WHEN_COLLOCATE const
@@ -234,9 +235,10 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
     roffset[i] = rp[i] - ((double)cubecenter[i]) * dh[i][i];
   }
 
-  // Historically, the radius gets discretized to make sphere bounds cacheable.
+  // The radius is discretized, which makes sphere bounds cacheable.
   const double drmin = fmin(dh[0][0], fmin(dh[1][1], dh[2][2]));
-  const double disr_radius = drmin * fmax(1.0, ceil(radius / drmin));
+  const double disr_radius =
+      grid_sphere_radius(grid_sphere_index(radius, drmin), drmin);
 
   // Cube bounds.
   int lb_cube[3], ub_cube[3];
@@ -455,7 +457,7 @@ static inline void general_cij_to_grid(
       b += 2.0 * v * dh[0][i];
       c += v * v;
     }
-    const double d = b * b - 4.0 * a * (c - radius * radius);
+    const double d = b * b - 4.0 * a * (c - grid_sphere_r2max(radius));
     if (0.0 < d) {
       const double sqrt_d = sqrt(d);
       const double inv_2a = 1.0 / (2.0 * a);
@@ -813,8 +815,11 @@ cxyz_to_grid(const bool orthorhombic, const int border_mask, const int lp,
                        shift_local, radius, cxyz, grid);
   } else {
     k = (GRID_DO_COLLOCATE) ? GRID_COLLOCATE_GENERAL : GRID_INTEGRATE_GENERAL;
+    // Points within the cutoff radius of the center (grid_sphere_cache.h).
+    const double cutoff =
+        grid_sphere_cutoff(radius, grid_sphere_spacing(&dh[0][0]));
     general_cxyz_to_grid(border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
-                         npts_local, shift_local, border_width, radius, cxyz,
+                         npts_local, shift_local, border_width, cutoff, cxyz,
                          grid);
   }
   grid_library_counter_add(lp, GRID_BACKEND_REF, k, 1);
