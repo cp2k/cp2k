@@ -27,8 +27,7 @@ MODULE sbe_io
                                     rt_file_comp_real
    USE sbe_methods, ONLY: nonherm_metric, &
                           nonidempot_metric
-   USE sbe_utils, ONLY: polymorphic_gather, &
-                        polymorphic_gather_re
+   USE sbe_utils, ONLY: polymorphic_gather
    USE sbe_types, ONLY: sbe_env_type
    USE cp_files, ONLY: file_exists
    USE kpoint_k_r_trafo_simple, ONLY: rs_to_kp
@@ -131,7 +130,6 @@ CONTAINS
 
       logger => cp_get_default_logger()
 
-      ! TODO : Do determination of validity of output in a different way?
       integrand_nkp = 0
       DO i=1, SIZE(integrand_dist, 2)
          integrand_nkp = integrand_nkp + integrand_dist(2,i) - integrand_dist(1,i) + 1
@@ -456,6 +454,8 @@ CONTAINS
    END SUBROUTINE output_occupations_kp_file
 ! **************************************************************************************************
 !> \brief Prints the RS KS Hamiltonian into unformatted matrix for restart
+!> \param restart_section Printkey section for the restart
+!> \param ham_rs The images of the Hamiltonian in RS
 !> \author Stepan Marek
 !> \date 08.2026
 ! **************************************************************************************************
@@ -491,6 +491,14 @@ CONTAINS
       END IF
       CALL cp_print_key_finished_output(restart_unit, logger, restart_section)
    END SUBROUTINE output_ham_rs_restart
+! **************************************************************************************************
+!> \brief Prints the RS KS Hamiltonian into unformatted matrix for restart
+!> \param restart_section Printkey section for the restart
+!> \param ham_rs Target for the RS Hamiltonian images read from the restart file
+!> \param error Report if the reading is not possible/results in an error
+!> \author Stepan Marek
+!> \date 08.2026
+! **************************************************************************************************
    SUBROUTINE read_ham_rs_restart(restart_section, ham_rs, error)
       TYPE(section_vals_type), POINTER                   :: restart_section
       REAL(kind=dp), DIMENSION(:,:,:,:)                  :: ham_rs
@@ -628,7 +636,7 @@ CONTAINS
 
       DO k=1, n_spin
          DO j=1, n_mo
-            CALL polymorphic_gather_re(local_eigvals(:,j,k), &
+            CALL polymorphic_gather(local_eigvals(:,j,k), &
                global_eigvals(:,j,k), &
                kpoints%para_env, &
                kset_dist)

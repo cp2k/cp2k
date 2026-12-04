@@ -36,8 +36,11 @@ MODULE sbe_utils
    CHARACTER(len=*), PARAMETER, PRIVATE :: moduleN = 'sbe_utils'
 
    PUBLIC :: print_sbe_header_info, &
-             polymorphic_gather, &
-             polymorphic_gather_re
+             polymorphic_gather
+
+   INTERFACE polymorphic_gather
+      MODULE PROCEDURE polymorphic_gather_z, polymorphic_gather_r
+   END INTERFACE
 
 CONTAINS
 ! **************************************************************************************************
@@ -57,8 +60,10 @@ CONTAINS
       WRITE(unit_nr, "(A80)") " \--------------------------------------"// &
               "---------------------------------------/"
    END SUBROUTINE print_sbe_header_info
+! TODO : Redo via interfaces
+! TODO : classic dist everywhere?
 ! **************************************************************************************************
-!> \brief Print basic information about the SBE to be run
+!> \brief Gathers complex scattered data, which are however different in size on different ranks
 !> \param local_vec Locally stored elements of the global vector
 !> \param global_vec Destination vector of the stored elements
 !> \param para_env Relevant parallel environment
@@ -66,13 +71,13 @@ CONTAINS
 !> \author Stepan Marek
 !> \date 10.2026
 ! **************************************************************************************************
-   SUBROUTINE polymorphic_gather(local_vec, global_vec, para_env, dist)
+   SUBROUTINE polymorphic_gather_z(local_vec, global_vec, para_env, dist)
       COMPLEX(kind=dp), DIMENSION(:), INTENT(IN)         :: local_vec
       COMPLEX(kind=dp), DIMENSION(:), INTENT(OUT)        :: global_vec
       TYPE(mp_para_env_type), POINTER                    :: para_env
       ! Determine whether lengths only is better than classic
       INTEGER, DIMENSION(:), INTENT(IN)                  :: dist
-      CHARACTER(len=*), PARAMETER                        :: routineN="polymorphic_gather"
+      CHARACTER(len=*), PARAMETER                        :: routineN="polymorphic_gather_z"
       TYPE(mp_request_type), DIMENSION(:), ALLOCATABLE   :: requests
       INTEGER                                            :: offset, i, handle
 
@@ -122,10 +127,17 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE polymorphic_gather
-   ! DEBUG : Redo via interfaces
-   ! TODO : classic dist everywhere
-   SUBROUTINE polymorphic_gather_re(local_vec, global_vec, para_env, dist)
+   END SUBROUTINE polymorphic_gather_z
+! **************************************************************************************************
+!> \brief Gathers real scattered data, which are however different in size on different ranks
+!> \param local_vec Locally stored elements of the global vector
+!> \param global_vec Destination vector of the stored elements
+!> \param para_env Relevant parallel environment
+!> \param dist Distribution of vector lengths among the processes
+!> \author Stepan Marek
+!> \date 10.2026
+! **************************************************************************************************
+   SUBROUTINE polymorphic_gather_r(local_vec, global_vec, para_env, dist)
       REAL(kind=dp), DIMENSION(:), INTENT(IN)            :: local_vec
       REAL(kind=dp), DIMENSION(:), INTENT(OUT)           :: global_vec
       TYPE(mp_para_env_type), POINTER                    :: para_env
@@ -188,5 +200,5 @@ CONTAINS
 
       CALL timestop(handle)
 
-   END SUBROUTINE polymorphic_gather_re
+   END SUBROUTINE polymorphic_gather_r
 END MODULE sbe_utils
