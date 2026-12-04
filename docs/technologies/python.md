@@ -1,5 +1,7 @@
 # Python interface
 
+![pycp2k](https://raw.githubusercontent.com/cp2k/cp2k/master/tools/logo/pycp2k_logo_400.png)
+
 This package calls the C API of `libcp2k` in the Python process using `ctypes`. It does not start
 `cp2k` or `cp2k_shell`, parse energy/force output, or require Cython. NumPy is the only required
 Python dependency; ASE, mpi4py, OpenMM and LAMMPS are optional. The shared CP2K library and its
