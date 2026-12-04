@@ -37,19 +37,18 @@ CONTAINS
 !> \brief Prepare geometry shared by the points of an atom block.
 !> \param atom_coords Base-atom coordinates.
 !> \param cell Simulation cell.
-!> \param target_atom Reference-cell atom whose weight will be evaluated.
+!> \param target_atom Optional reference-cell atom; only used to return target_image.
 !> \param image_periodicity Optional periodic directions, including auxiliary-grid periodicity.
 !> \param layout Periodized compact Becke geometry.
-!> \param target_image Reference-atom index in the layout.
+!> \param target_image Optional reference-atom index in the layout.
 ! **************************************************************************************************
    SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, &
                                                layout, target_image)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
-      INTEGER, INTENT(IN)                                :: target_atom
-      INTEGER, INTENT(IN), OPTIONAL                      :: image_periodicity(3)
+      INTEGER, INTENT(IN), OPTIONAL                      :: target_atom, image_periodicity(3)
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
-      INTEGER, INTENT(OUT)                               :: target_image
+      INTEGER, INTENT(OUT), OPTIONAL                     :: target_image
 
       INTEGER                                            :: a, b, base(3), count, extent(3), i, j, &
                                                             k, lower(3), m, n, shift(3), upper(3)
@@ -60,7 +59,9 @@ CONTAINS
       CPASSERT(ASSOCIATED(cell))
       layout%natom = SIZE(atom_coords, 2)
       CPASSERT(SIZE(atom_coords, 1) == 3 .AND. layout%natom > 0)
-      CPASSERT(target_atom >= 1 .AND. target_atom <= layout%natom)
+      IF (PRESENT(target_atom)) THEN
+         CPASSERT(target_atom >= 1 .AND. target_atom <= layout%natom)
+      END IF
       layout%periodicity = cell%perd
       IF (PRESENT(image_periodicity)) layout%periodicity = image_periodicity
       CPASSERT(ALL(layout%periodicity == 0 .OR. layout%periodicity == 1))
@@ -159,7 +160,10 @@ CONTAINS
          END DO
       END DO
       IF (ALLOCATED(pair_lower)) DEALLOCATE (pair_lower, pair_upper)
-      target_image = target_atom
+      IF (PRESENT(target_image)) THEN
+         CPASSERT(PRESENT(target_atom))
+         target_image = target_atom
+      END IF
    END SUBROUTINE build_periodic_atom_image_layout
 
 ! **************************************************************************************************
@@ -180,8 +184,7 @@ CONTAINS
       REAL(dp), INTENT(OUT), OPTIONAL                    :: dweight_datom(:, :), &
                                                             dweight_dstrain(:, :)
 
-      INTEGER                                            :: a, base(3), extent(3), i, j, k, n, &
-                                                            shift(3), TARGET, total
+      INTEGER                                            :: a, i, j, k, n, shift(3), TARGET, total
       LOGICAL                                            :: zero
       REAL(dp)                                           :: coefficient, fractional(3)
       INTEGER                                            :: image_upper(3, layout%natom), &
@@ -214,13 +217,17 @@ CONTAINS
                     MAX(0, image_upper(3, a) - image_lower(3, a) + 1)
          END DO
       ELSE
-         extent = (image_shell + 1)*layout%periodicity
-         DO a = 1, layout%natom
-            base = NINT(MATMUL(layout%inverse, grid_point - layout%atoms(:, a)))*layout%periodicity
-            image_lower(:, a) = base - extent
-            image_upper(:, a) = base + extent
-            total = total + PRODUCT(2*extent + 1)
-         END DO
+         BLOCK
+            INTEGER :: base(3), extent(3)
+
+            extent = (image_shell + 1)*layout%periodicity
+            DO a = 1, layout%natom
+               base = NINT(MATMUL(layout%inverse, grid_point - layout%atoms(:, a)))*layout%periodicity
+               image_lower(:, a) = base - extent
+               image_upper(:, a) = base + extent
+               total = total + PRODUCT(2*extent + 1)
+            END DO
+         END BLOCK
       END IF
 
       BLOCK
