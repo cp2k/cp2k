@@ -66,6 +66,7 @@ BENCHMARKS=(
   "${CP2K_ROOT}/benchmarks/QS_reference/w64PBE.inp"
   "${CP2K_ROOT}/benchmarks/QS_reference/w64GAPW-SVP.inp"
   "${CP2K_ROOT}/benchmarks/QS_reference/w64SCAN.inp"
+  "${CP2K_ROOT}/benchmarks/QS_reference/skala_native_gpw.inp"
   "${CP2K_ROOT}/benchmarks/QS_kp/ZnO.inp"
   "${CP2K_ROOT}/benchmarks/QS_single_node/H2O-hyb.inp"
   "${CP2K_ROOT}/benchmarks/QS_single_node/GW_PBE_4benzene.inp"
