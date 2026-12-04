@@ -946,7 +946,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
       REAL(KIND=dp), PARAMETER :: omega_ri_full_kp = 0.3_dp, omega_ri_gamma = 0.8_dp, &
-         regularization_ri_gamma = 1.0E-8_dp
+         regularization_ri_non_periodic_and_gamma = 1.0E-8_dp
 
       INTEGER                                            :: exchange_grid(3), handle, u
       LOGICAL                                            :: do_BvK_cell
@@ -1030,11 +1030,11 @@ CONTAINS
       ELSE IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
          ! periodic RI-RS: relative eigenvalue cutoff when inverting the RI metric M(q)
          bs_env%regularization_RI = 1.0E-4_dp
-      ELSE IF (bs_env%gw_implementation == ri_rs_large_cell_Gamma .AND. bs_env%do_periodic .AND. &
-               .NOT. bs_env%auto_ri%enabled) THEN
-         ! periodic Gamma-only RI-RS: relative eigenvalue cut x_g of the metric pseudo-inverse
+      ELSE IF ((bs_env%gw_implementation == ri_rs_large_cell_Gamma .OR. &
+                bs_env%gw_implementation == ri_rs_non_periodic) .AND. .NOT. bs_env%auto_ri%enabled) THEN
+         ! Gamma-only and molecular RI-RS: relative eigenvalue cut x_g of the metric pseudo-inverse
          ! (set_metric_pseudo_inverse)
-         bs_env%regularization_RI = regularization_ri_gamma
+         bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
       ELSE
          ! default case:
 
@@ -2118,15 +2118,15 @@ CONTAINS
 !>
 !>        REGULARIZATION_RI is then the relative cut x of M^+ = U diag(1/m_i, m_i >= x m_max) U^T,
 !>        used for M^-1 everywhere, with no diagonal shift; the cut removes near-linear dependences
-!>        of the RI basis. Active for periodic Gamma-only RI-RS GW without AUTO_RI and for x > 0.
+!>        of the RI basis. Active for Gamma-only and molecular RI-RS GW without AUTO_RI and for x > 0.
 !> \param bs_env band-structure environment
 ! **************************************************************************************************
    SUBROUTINE set_metric_pseudo_inverse(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      bs_env%metric_pinv = bs_env%gw_implementation == ri_rs_large_cell_Gamma .AND. &
-                           bs_env%do_periodic .AND. .NOT. bs_env%auto_ri%enabled .AND. &
-                           bs_env%regularization_RI > 0.0_dp
+      bs_env%metric_pinv = (bs_env%gw_implementation == ri_rs_large_cell_Gamma .OR. &
+                            bs_env%gw_implementation == ri_rs_non_periodic) .AND. &
+                           .NOT. bs_env%auto_ri%enabled .AND. bs_env%regularization_RI > 0.0_dp
 
    END SUBROUTINE set_metric_pseudo_inverse
 
@@ -2168,11 +2168,11 @@ CONTAINS
                                  bs_env%ri_metric, &
                                  regularization_RI=metric_regularization)
          IF (bs_env%metric_pinv) THEN
-            ! Periodic Gamma-only RI-RS: M^+(0) = U diag(1/m_i, m_i >= x m_max) U^T of the bare
+            ! Gamma-only and molecular RI-RS: M^+(0) = U diag(1/m_i, m_i >= x m_max) U^T of the bare
             ! metric, x = REGULARIZATION_RI; also used for M^-1(0) inside ε (compute_MinvVsqrt_Vsqrt).
             gc => bs_env%ri_rs%gamma_corr
             ! the Γ-point correction needs its separate set of modes only when its cut x_c lies above x_g
-            corr_cut = bs_env%regularization_RI < gc%metric_cut
+            corr_cut = bs_env%do_periodic .AND. bs_env%regularization_RI < gc%metric_cut
             IF (corr_cut) THEN
                CALL fm_pseudo_inverse_relative(fm_M(1, 1), bs_env%regularization_RI, n_dropped, &
                                                m_kept, m_max, rel_cut_low=gc%metric_cut, &

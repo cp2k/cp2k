@@ -116,9 +116,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REGULARIZATION_RI", &
                           description="Regularization applied to the RI fitting matrix $M_{PQ}$ of RPA "// &
                           "and GW. A negative value selects the context-dependent default: "// &
-                          "zero for molecules, 1.0E-4 for periodic RI-RS RPA and GW with k-points, "// &
-                          "1.0E-8 for periodic Gamma-only RI-RS GW and 1.0E-2 for other periodic "// &
-                          "systems.", &
+                          "1.0E-8 for molecular and periodic Gamma-only RI-RS GW without AUTO_RI, "// &
+                          "zero for other molecules, 1.0E-4 for periodic RI-RS RPA and GW with "// &
+                          "k-points and 1.0E-2 for other periodic systems.", &
                           usage="REGULARIZATION_RI 1.0E-4", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
