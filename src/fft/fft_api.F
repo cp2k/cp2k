@@ -10,11 +10,11 @@
 !> \author Frederick Stein
 ! **************************************************************************************************
 MODULE fft_api
-   USE ISO_C_BINDING,                   ONLY: &
-        C_ASSOCIATED, C_BOOL, C_CHAR, C_DOUBLE, C_DOUBLE_COMPLEX, C_FUNLOC, C_FUNPTR, C_F_POINTER, &
-        C_INT, C_LOC, C_NULL_CHAR, C_NULL_PTR, C_PTR
-   USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_comm_type
+   USE ISO_C_BINDING, ONLY: &
+      C_ASSOCIATED, C_BOOL, C_CHAR, C_DOUBLE, C_DOUBLE_COMPLEX, C_FUNLOC, C_FUNPTR, C_F_POINTER, &
+      C_INT, C_LOC, C_NULL_CHAR, C_NULL_PTR, C_PTR
+   USE kinds, ONLY: dp
+   USE message_passing, ONLY: mp_comm_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -255,8 +255,8 @@ CONTAINS
 !> \param length ...
 !> \author Frederick Stein
 ! **************************************************************************************************
-         SUBROUTINE fft_allocate_${type}$_${dim}$(buffer, length)
-            ${type}$(KIND=dp), CONTIGUOUS, &
+         SUBROUTINE fft_allocate_${type}$_${dim}$ (buffer, length)
+            ${type}$ (KIND=dp), CONTIGUOUS, &
                DIMENSION(:${", :"*(dim-1)}$), POINTER          :: buffer
             INTEGER, DIMENSION(${dim}$), INTENT(IN)            :: length
 
@@ -381,11 +381,11 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
       INTEGER, INTENT(IN)                                :: leading_dimension_in, &
                                                             leading_dimension_out
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in*&
-         MERGE(fft_size, number_of_ffts, transpose_in)),&
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in* &
+                                  MERGE(fft_size, number_of_ffts, transpose_in)), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out*&
-         MERGE(fft_size, number_of_ffts, transpose_out))&
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out* &
+                                  MERGE(fft_size, number_of_ffts, transpose_out)) &
          , INTENT(OUT), TARGET                           :: grid_out
 
       INTERFACE
@@ -507,8 +507,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: fft_size, number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
       INTEGER, INTENT(IN)                                :: leading_dimension
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension*&
-         MERGE(fft_size, number_of_ffts, transpose)), &
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension* &
+                                  MERGE(fft_size, number_of_ffts, transpose)), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -620,11 +620,11 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
       INTEGER, INTENT(IN)                                :: leading_dimension_in, &
                                                             leading_dimension_out
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in*&
-         MERGE(fft_size, number_of_ffts, transpose_in)),&
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in* &
+                                  MERGE(fft_size, number_of_ffts, transpose_in)), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out*&
-         MERGE(fft_size, number_of_ffts, transpose_out))&
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out* &
+                                  MERGE(fft_size, number_of_ffts, transpose_out)) &
          , INTENT(OUT), TARGET                           :: grid_out
 
       INTERFACE
@@ -743,8 +743,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: fft_size, number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
       INTEGER, INTENT(IN)                                :: leading_dimension
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension*&
-         MERGE(fft_size, number_of_ffts, transpose)), &
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension* &
+                                  MERGE(fft_size, number_of_ffts, transpose)), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -842,12 +842,12 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
       INTEGER, INTENT(IN)                                :: leading_dimension_in, &
                                                             leading_dimension_out
-      REAL(KIND=dp), DIMENSION(leading_dimension_in*&
-         MERGE(fft_size, number_of_ffts, transpose_in)),&
+      REAL(KIND=dp), DIMENSION(leading_dimension_in* &
+                               MERGE(fft_size, number_of_ffts, transpose_in)), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out*&
-         MERGE(fft_size/2+1, number_of_ffts, &
-         transpose_out)), INTENT(OUT), TARGET            :: grid_out
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out* &
+                                  MERGE(fft_size/2 + 1, number_of_ffts, &
+                                        transpose_out)), INTENT(OUT), TARGET            :: grid_out
 
       INTERFACE
          SUBROUTINE fft_register_1d_r2c_local_c(fft_size, number_of_ffts, transpose_in, transpose_out, &
@@ -876,9 +876,9 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
       INTEGER, INTENT(IN)                                :: leading_dimension_in, &
                                                             leading_dimension_out
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in*&
-         MERGE(fft_size/2+1, number_of_ffts, &
-         transpose_in)), INTENT(INOUT), TARGET           :: grid_in
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in* &
+                                  MERGE(fft_size/2 + 1, number_of_ffts, &
+                                        transpose_in)), INTENT(INOUT), TARGET           :: grid_in
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT), TARGET   :: grid_out
 
       INTERFACE
@@ -910,8 +910,8 @@ CONTAINS
       REAL(KIND=dp), &
          DIMENSION(PRODUCT(fft_size)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(OUT), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*number_of_ffts), INTENT(OUT), &
          TARGET                                          :: grid_out
 
       INTERFACE
@@ -939,8 +939,8 @@ CONTAINS
       INTEGER, DIMENSION(2), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(INOUT), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*number_of_ffts), INTENT(INOUT), &
          TARGET                                          :: grid_in
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT), TARGET   :: grid_out
 
@@ -972,8 +972,8 @@ CONTAINS
       REAL(KIND=dp), &
          DIMENSION(PRODUCT(fft_size)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(OUT), TARGET                             :: grid_out
 
       INTERFACE
@@ -1001,8 +1001,8 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid_in
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT), TARGET   :: grid_out
 
@@ -1032,12 +1032,12 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
       INTEGER, INTENT(IN)                                :: leading_dimension_in, &
                                                             leading_dimension_out
-      REAL(KIND=dp), DIMENSION(leading_dimension_in*&
-         MERGE(fft_size, number_of_ffts, transpose_in)),&
+      REAL(KIND=dp), DIMENSION(leading_dimension_in* &
+                               MERGE(fft_size, number_of_ffts, transpose_in)), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out*&
-         MERGE(fft_size/2+1, number_of_ffts, &
-         transpose_out)), INTENT(OUT), TARGET            :: grid_out
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_out* &
+                                  MERGE(fft_size/2 + 1, number_of_ffts, &
+                                        transpose_out)), INTENT(OUT), TARGET            :: grid_out
 
       INTERFACE
          SUBROUTINE fft_1d_r2c_local_c(fft_size, number_of_ffts, transpose_in, transpose_out, &
@@ -1066,9 +1066,9 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
       INTEGER, INTENT(IN)                                :: leading_dimension_in, &
                                                             leading_dimension_out
-      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in*&
-         MERGE(fft_size/2+1, number_of_ffts, &
-         transpose_in)), INTENT(INOUT), TARGET           :: grid_in
+      COMPLEX(KIND=dp), DIMENSION(leading_dimension_in* &
+                                  MERGE(fft_size/2 + 1, number_of_ffts, &
+                                        transpose_in)), INTENT(INOUT), TARGET           :: grid_in
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT), TARGET   :: grid_out
 
       INTERFACE
@@ -1100,8 +1100,8 @@ CONTAINS
       REAL(KIND=dp), &
          DIMENSION(PRODUCT(fft_size)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(OUT), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*number_of_ffts), INTENT(OUT), &
          TARGET                                          :: grid_out
 
       INTERFACE
@@ -1129,8 +1129,8 @@ CONTAINS
       INTEGER, DIMENSION(2), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(INOUT), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*number_of_ffts), INTENT(INOUT), &
          TARGET                                          :: grid_in
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT), TARGET   :: grid_out
 
@@ -1162,8 +1162,8 @@ CONTAINS
       REAL(KIND=dp), &
          DIMENSION(PRODUCT(fft_size)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid_in
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(OUT), TARGET                             :: grid_out
 
       INTERFACE
@@ -1191,8 +1191,8 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose_in, transpose_out
-      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      COMPLEX(KIND=dp), DIMENSION((fft_size(1)/2 + 1)* &
+                                  fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid_in
       REAL(KIND=dp), DIMENSION(*), INTENT(OUT), TARGET   :: grid_out
 
@@ -1220,8 +1220,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: fft_size, number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
       INTEGER, INTENT(IN)                                :: leading_dimension
-      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE(&
-         fft_size, number_of_ffts, transpose)), &
+      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE( &
+                               fft_size, number_of_ffts, transpose)), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -1245,8 +1245,8 @@ CONTAINS
       INTEGER, DIMENSION(2), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(INOUT), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*number_of_ffts), INTENT(INOUT), &
          TARGET                                          :: grid
 
       INTERFACE
@@ -1271,8 +1271,8 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -1297,8 +1297,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: fft_size, number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
       INTEGER, INTENT(IN)                                :: leading_dimension
-      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE(&
-         fft_size, number_of_ffts, transpose)), &
+      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE( &
+                               fft_size, number_of_ffts, transpose)), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -1322,8 +1322,8 @@ CONTAINS
       INTEGER, DIMENSION(2), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(INOUT), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*number_of_ffts), INTENT(INOUT), &
          TARGET                                          :: grid
 
       INTERFACE
@@ -1348,8 +1348,8 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -1374,8 +1374,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: fft_size, number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
       INTEGER, INTENT(IN)                                :: leading_dimension
-      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE(&
-         fft_size, number_of_ffts, transpose)), &
+      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE( &
+                               fft_size, number_of_ffts, transpose)), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -1399,8 +1399,8 @@ CONTAINS
       INTEGER, DIMENSION(2), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(INOUT), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*number_of_ffts), INTENT(INOUT), &
          TARGET                                          :: grid
 
       INTERFACE
@@ -1425,8 +1425,8 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -1451,8 +1451,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: fft_size, number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
       INTEGER, INTENT(IN)                                :: leading_dimension
-      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE(&
-         fft_size, number_of_ffts, transpose)), &
+      REAL(KIND=dp), DIMENSION(leading_dimension*MERGE( &
+                               fft_size, number_of_ffts, transpose)), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE
@@ -1476,8 +1476,8 @@ CONTAINS
       INTEGER, DIMENSION(2), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*number_of_ffts), INTENT(INOUT), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*number_of_ffts), INTENT(INOUT), &
          TARGET                                          :: grid
 
       INTERFACE
@@ -1502,8 +1502,8 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN)                  :: fft_size
       INTEGER, INTENT(IN)                                :: number_of_ffts
       LOGICAL, INTENT(IN)                                :: transpose
-      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2+1)*&
-         fft_size(2)*fft_size(3)*number_of_ffts), &
+      REAL(KIND=dp), DIMENSION(2*(fft_size(1)/2 + 1)* &
+                               fft_size(2)*fft_size(3)*number_of_ffts), &
          INTENT(INOUT), TARGET                           :: grid
 
       INTERFACE

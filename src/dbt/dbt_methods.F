@@ -195,7 +195,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN)                       :: name_1, name_2, name_3
       INTEGER                                            :: idx
 
-      CHARACTER(LEN=3*default_string_length+6)           :: names
+      CHARACTER(LEN=3*default_string_length + 6)           :: names
       INTEGER                                            :: i
       TYPE(contract_stats_type), ALLOCATABLE, &
          DIMENSION(:)                                    :: grown
@@ -278,7 +278,7 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: map1_in_1, map1_in_2, map2_in_1, &
                                                             map2_in_2
       LOGICAL :: block_compatible, crop_reshape, dist_compatible_tas, dist_compatible_tensor, &
-         move_prv, new_in_1, new_in_2, new_in_3, new_out_1, summation_prv
+                 move_prv, new_in_1, new_in_2, new_in_3, new_out_1, summation_prv
       TYPE(array_list)                                   :: blk_sizes_in
       TYPE(dbt_type), POINTER                            :: in_tmp_1, in_tmp_2, in_tmp_3, out_tmp_1
 
@@ -753,8 +753,8 @@ CONTAINS
       INTEGER, DIMENSION(SIZE(notcontract_1))            :: notcontract_1_mod
       INTEGER, DIMENSION(SIZE(notcontract_2))            :: notcontract_2_mod
       LOGICAL :: assert_stmt, cropped_1, cropped_2, do_batched, do_change_pgrid(2), do_crop_1, &
-         do_crop_2, do_write_3, move_data_1, move_data_2, new_1, new_2, new_3, nodata_3, &
-         pgrid_changed, pgrid_changed_any, tensors_remapped, trans_1, trans_2, trans_3
+                 do_crop_2, do_write_3, move_data_1, move_data_2, new_1, new_2, new_3, nodata_3, &
+                 pgrid_changed, pgrid_changed_any, tensors_remapped, trans_1, trans_2, trans_3
       REAL(dp)                                           :: pdim_ratio, pdim_ratio_opt
       TYPE(dbt_tas_split_info)                           :: split, split_opt, split_opt_avg
       INTEGER, DIMENSION(ndims_tensor(tensor_2))         :: order_2
@@ -1906,7 +1906,7 @@ CONTAINS
                END IF
 
                IF (.NOT. ALLOCATED(nd_dist_${idim}$)) THEN
-                  ALLOCATE (nd_dist_${idim}$(SIZE(blk_sizes_${idim}$)))
+                  ALLOCATE (nd_dist_${idim}$ (SIZE(blk_sizes_${idim}$)))
                   CALL dbt_default_distvec(SIZE(blk_sizes_${idim}$), pdims(${idim}$), blk_sizes_${idim}$, nd_dist_${idim}$)
                END IF
             #:endfor
@@ -2221,9 +2221,9 @@ CONTAINS
                ALLOCATE (batch_range_prv_${idim}$, source=batch_range_${idim}$)
                static_range = .FALSE.
             ELSE
-               ALLOCATE (batch_range_prv_${idim}$(2))
-               batch_range_prv_${idim}$(1) = 1
-               batch_range_prv_${idim}$(2) = tdims(${idim}$) + 1
+               ALLOCATE (batch_range_prv_${idim}$ (2))
+               batch_range_prv_${idim}$ (1) = 1
+               batch_range_prv_${idim}$ (2) = tdims(${idim}$) + 1
             END IF
          END IF
       #:endfor
@@ -2344,17 +2344,17 @@ CONTAINS
 
       #:for idim in range(1, maxdim+1)
          IF (ndims_tensor(tensor) >= ${idim}$) THEN
-            ALLOCATE (bs_${idim}$(dbt_nblks_total(tensor, ${idim}$)))
+            ALLOCATE (bs_${idim}$ (dbt_nblks_total(tensor, ${idim}$)))
             CALL get_ith_array(tensor%blk_sizes, ${idim}$, bs_${idim}$)
-            ALLOCATE (dist_${idim}$(tdims(${idim}$)))
+            ALLOCATE (dist_${idim}$ (tdims(${idim}$)))
             dist_${idim}$ = 0
             IF (mem_aware(${idim}$)) THEN
                DO ibatch = 1, nbatch(${idim}$)
-                  ind1 = batch_range_${idim}$(ibatch)
-                  ind2 = batch_range_${idim}$(ibatch + 1) - 1
+                  ind1 = batch_range_${idim}$ (ibatch)
+                  ind2 = batch_range_${idim}$ (ibatch + 1) - 1
                   batch_size = ind2 - ind1 + 1
                   CALL dbt_default_distvec(batch_size, pdims(${idim}$), &
-                                           bs_${idim}$(ind1:ind2), dist_${idim}$(ind1:ind2))
+                                           bs_${idim}$ (ind1:ind2), dist_${idim}$ (ind1:ind2))
                END DO
             ELSE
                CALL dbt_default_distvec(tdims(${idim}$), pdims(${idim}$), bs_${idim}$, dist_${idim}$)

@@ -84,7 +84,7 @@
 !>      * displ_in will be 1 by default (others not tested)
 !>      * the message array needs to be the same size on all processes
 ! **************************************************************************************************
-   SUBROUTINE mp_shift_${nametype1}$(msg, comm, displ_in)
+   SUBROUTINE mp_shift_${nametype1}$ (msg, comm, displ_in)
 
       ${type1}$, CONTIGUOUS, INTENT(INOUT)               :: msg(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -251,7 +251,7 @@
 !> \par MPI mapping
 !>      mpi_alltoall
 ! **************************************************************************************************
-   SUBROUTINE mp_alltoall_${nametype1}$(sb, rb, count, comm)
+   SUBROUTINE mp_alltoall_${nametype1}$ (sb, rb, count, comm)
 
       ${type1}$, DIMENSION(:), CONTIGUOUS, INTENT(IN)    :: sb
       ${type1}$, DIMENSION(:), CONTIGUOUS, INTENT(OUT)   :: rb
@@ -637,7 +637,7 @@
 !> \par MPI mapping
 !>      mpi_send
 ! **************************************************************************************************
-   SUBROUTINE mp_send_${nametype1}$(msg, dest, tag, comm)
+   SUBROUTINE mp_send_${nametype1}$ (msg, dest, tag, comm)
       ${type1}$, INTENT(IN)                              :: msg
       INTEGER, INTENT(IN)                                :: dest, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -790,7 +790,7 @@
 !> \par MPI mapping
 !>      mpi_send
 ! **************************************************************************************************
-   SUBROUTINE mp_recv_${nametype1}$(msg, source, tag, comm)
+   SUBROUTINE mp_recv_${nametype1}$ (msg, source, tag, comm)
       ${type1}$, INTENT(INOUT)                           :: msg
       INTEGER, INTENT(INOUT)                             :: source, tag
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -974,7 +974,7 @@
 !> \par MPI mapping
 !>      mpi_bcast
 ! **************************************************************************************************
-   SUBROUTINE mp_bcast_${nametype1}$(msg, source, comm)
+   SUBROUTINE mp_bcast_${nametype1}$ (msg, source, comm)
       ${type1}$, INTENT(INOUT)                           :: msg
       INTEGER, INTENT(IN)                                :: source
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -1041,7 +1041,7 @@
 !> \par MPI mapping
 !>      mpi_bcast
 ! **************************************************************************************************
-   SUBROUTINE mp_ibcast_${nametype1}$(msg, source, comm, request)
+   SUBROUTINE mp_ibcast_${nametype1}$ (msg, source, comm, request)
       ${type1}$, INTENT(INOUT)                           :: msg
       INTEGER, INTENT(IN)                                :: source
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -1311,7 +1311,7 @@
 !> \par MPI mapping
 !>      mpi_allreduce
 ! **************************************************************************************************
-   SUBROUTINE mp_sum_${nametype1}$(msg, comm)
+   SUBROUTINE mp_sum_${nametype1}$ (msg, comm)
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
@@ -1695,7 +1695,7 @@
 !> \par MPI mapping
 !>      mpi_allreduce
 ! **************************************************************************************************
-   SUBROUTINE mp_max_${nametype1}$(msg, comm)
+   SUBROUTINE mp_max_${nametype1}$ (msg, comm)
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
@@ -1732,7 +1732,7 @@
 !> \par MPI mapping
 !>      mpi_allreduce
 ! **************************************************************************************************
-   SUBROUTINE mp_max_root_${nametype1}$(msg, root, comm)
+   SUBROUTINE mp_max_root_${nametype1}$ (msg, root, comm)
       ${type1}$, INTENT(INOUT)                           :: msg
       INTEGER, INTENT(IN)                                :: root
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -1892,7 +1892,7 @@
 !> \par MPI mapping
 !>      mpi_allreduce
 ! **************************************************************************************************
-   SUBROUTINE mp_min_${nametype1}$(msg, comm)
+   SUBROUTINE mp_min_${nametype1}$ (msg, comm)
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
@@ -2017,7 +2017,7 @@
 !> \par MPI mapping
 !>      mpi_allreduce
 ! **************************************************************************************************
-   SUBROUTINE mp_prod_${nametype1}$(msg, comm)
+   SUBROUTINE mp_prod_${nametype1}$ (msg, comm)
       ${type1}$, INTENT(INOUT)                           :: msg
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
 
@@ -2092,7 +2092,7 @@
 !> \par MPI mapping
 !>      mpi_scatter
 ! **************************************************************************************************
-   SUBROUTINE mp_iscatter_${nametype1}$(msg_scatter, msg, root, comm, request)
+   SUBROUTINE mp_iscatter_${nametype1}$ (msg_scatter, msg, root, comm, request)
       ${type1}$, INTENT(IN)                              :: msg_scatter(:)
       ${type1}$, INTENT(INOUT)                           :: msg
       INTEGER, INTENT(IN)                                :: root
@@ -2219,7 +2219,7 @@
 !> \par MPI mapping
 !>      mpi_gather
 ! **************************************************************************************************
-   SUBROUTINE mp_gather_${nametype1}$(msg, msg_gather, root, comm)
+   SUBROUTINE mp_gather_${nametype1}$ (msg, msg_gather, root, comm)
       ${type1}$, INTENT(IN)                              :: msg
       ${type1}$, CONTIGUOUS, INTENT(OUT)                 :: msg_gather(:)
       INTEGER, INTENT(IN)                                :: root
@@ -2701,7 +2701,7 @@
 !> \par MPI mapping
 !>      mpi_allgather
 ! **************************************************************************************************
-   SUBROUTINE mp_allgather_${nametype1}$(msgout, msgin, comm)
+   SUBROUTINE mp_allgather_${nametype1}$ (msgout, msgin, comm)
       ${type1}$, INTENT(IN)                              :: msgout
       ${type1}$, INTENT(OUT), CONTIGUOUS                 :: msgin(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -2779,7 +2779,7 @@
 !> \par MPI mapping
 !>      mpi_allgather
 ! **************************************************************************************************
-   SUBROUTINE mp_iallgather_${nametype1}$(msgout, msgin, comm, request)
+   SUBROUTINE mp_iallgather_${nametype1}$ (msgout, msgin, comm, request)
       ${type1}$, INTENT(IN)                              :: msgout
       ${type1}$, INTENT(OUT)                             :: msgin(:)
       CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -3440,7 +3440,7 @@
 !> \param[in] comm            Message passing environment identifier
 !> \param[in] tag             Send and recv tag (default: 0)
 ! **************************************************************************************************
-   SUBROUTINE mp_sendrecv_${nametype1}$(msgin, dest, msgout, source, comm, tag)
+   SUBROUTINE mp_sendrecv_${nametype1}$ (msgin, dest, msgout, source, comm, tag)
       ${type1}$, INTENT(IN)                              :: msgin
       INTEGER, INTENT(IN)                                :: dest
       ${type1}$, INTENT(OUT)                             :: msgout
@@ -3702,8 +3702,8 @@
 !> \par History
 !>      02.2005 created [Alfio Lazzaro]
 ! **************************************************************************************************
-   SUBROUTINE mp_isendrecv_${nametype1}$(msgin, dest, msgout, source, comm, send_request, &
-                                         recv_request, tag)
+   SUBROUTINE mp_isendrecv_${nametype1}$ (msgin, dest, msgout, source, comm, send_request, &
+                                          recv_request, tag)
       ${type1}$, INTENT(IN)                              :: msgin
       INTEGER, INTENT(IN)                                :: dest
       ${type1}$, INTENT(INOUT)                           :: msgout
@@ -4453,7 +4453,7 @@
 !> \param displs ...
 !> \return ...
 ! ***************************************************************************
-   FUNCTION mp_type_indexed_make_${nametype1}$(count, lengths, displs) &
+   FUNCTION mp_type_indexed_make_${nametype1}$ (count, lengths, displs) &
       RESULT(type_descriptor)
       INTEGER, INTENT(IN)                                :: count
       INTEGER, DIMENSION(1:count), INTENT(IN), TARGET    :: lengths, displs
@@ -4497,7 +4497,7 @@
 !> \param[out] stat      (optional) allocation status result
 !> \author UB
 ! **************************************************************************************************
-   SUBROUTINE mp_allocate_${nametype1}$(DATA, len, stat)
+   SUBROUTINE mp_allocate_${nametype1}$ (DATA, len, stat)
       ${type1}$, CONTIGUOUS, DIMENSION(:), POINTER       :: DATA
       INTEGER, INTENT(IN)                                :: len
       INTEGER, INTENT(OUT), OPTIONAL                     :: stat
@@ -4529,7 +4529,7 @@
 !> \param stat ...
 !> \author UB
 ! **************************************************************************************************
-   SUBROUTINE mp_deallocate_${nametype1}$(DATA, stat)
+   SUBROUTINE mp_deallocate_${nametype1}$ (DATA, stat)
       ${type1}$, CONTIGUOUS, DIMENSION(:), POINTER       :: DATA
       INTEGER, INTENT(OUT), OPTIONAL                     :: stat
 
@@ -4597,7 +4597,7 @@
 !> \param offset ...
 !> \param msg ...
 ! **************************************************************************************************
-   SUBROUTINE mp_file_write_at_${nametype1}$(fh, offset, msg)
+   SUBROUTINE mp_file_write_at_${nametype1}$ (fh, offset, msg)
       ${type1}$, INTENT(IN)                              :: msg
       CLASS(mp_file_type), INTENT(IN)                    :: fh
       INTEGER(KIND=file_offset), INTENT(IN)              :: offset
@@ -4652,7 +4652,7 @@
 !> \param offset ...
 !> \param msg ...
 ! **************************************************************************************************
-   SUBROUTINE mp_file_write_at_all_${nametype1}$(fh, offset, msg)
+   SUBROUTINE mp_file_write_at_all_${nametype1}$ (fh, offset, msg)
       ${type1}$, INTENT(IN)                              :: msg
       CLASS(mp_file_type), INTENT(IN)                    :: fh
       INTEGER(KIND=file_offset), INTENT(IN)              :: offset
@@ -4708,7 +4708,7 @@
 !> \param offset ...
 !> \param msg ...
 ! **************************************************************************************************
-   SUBROUTINE mp_file_read_at_${nametype1}$(fh, offset, msg)
+   SUBROUTINE mp_file_read_at_${nametype1}$ (fh, offset, msg)
       ${type1}$, INTENT(OUT)                             :: msg
       CLASS(mp_file_type), INTENT(IN)                    :: fh
       INTEGER(KIND=file_offset), INTENT(IN)              :: offset
@@ -4763,7 +4763,7 @@
 !> \param offset ...
 !> \param msg ...
 ! **************************************************************************************************
-   SUBROUTINE mp_file_read_at_all_${nametype1}$(fh, offset, msg)
+   SUBROUTINE mp_file_read_at_all_${nametype1}$ (fh, offset, msg)
       ${type1}$, INTENT(OUT)                             :: msg
       CLASS(mp_file_type), INTENT(IN)                    :: fh
       INTEGER(KIND=file_offset), INTENT(IN)              :: offset
@@ -4787,8 +4787,8 @@
 !> \param index_descriptor ...
 !> \return ...
 ! **************************************************************************************************
-   FUNCTION mp_type_make_${nametype1}$(ptr, &
-                                       vector_descriptor, index_descriptor) &
+   FUNCTION mp_type_make_${nametype1}$ (ptr, &
+                                        vector_descriptor, index_descriptor) &
       RESULT(type_descriptor)
       ${type1}$, DIMENSION(:), TARGET, ASYNCHRONOUS      :: ptr
       INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: vector_descriptor
@@ -4830,7 +4830,7 @@
 !> \param[in] len        length (in data elements) of data array allocation
 !> \param[out] stat      (optional) allocation status result
 ! **************************************************************************************************
-   SUBROUTINE mp_alloc_mem_${nametype1}$(DATA, len, stat)
+   SUBROUTINE mp_alloc_mem_${nametype1}$ (DATA, len, stat)
       ${type1}$, CONTIGUOUS, DIMENSION(:), POINTER       :: DATA
       INTEGER, INTENT(IN)                                :: len
       INTEGER, INTENT(OUT), OPTIONAL                     :: stat
@@ -4870,7 +4870,7 @@
 !> \param DATA           data array to allocate
 !> \param[out] stat      (optional) allocation status result
 ! **************************************************************************************************
-   SUBROUTINE mp_free_mem_${nametype1}$(DATA, stat)
+   SUBROUTINE mp_free_mem_${nametype1}$ (DATA, stat)
       ${type1}$, DIMENSION(:), &
          POINTER, ASYNCHRONOUS                 :: DATA
       INTEGER, INTENT(OUT), OPTIONAL                     :: stat

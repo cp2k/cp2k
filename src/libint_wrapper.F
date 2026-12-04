@@ -288,8 +288,8 @@ CONTAINS
 #if 4*LIBINT2_MAX_AM_eri > ${m_max}$ - 1
 
             IF (${m_max}$ <= m_max) THEN
-               ${record}$%f_aB_s___0__s___1___TwoPRep_s___0__s___1___Ab__up_${m_max}$(1) &
-                  = F(${m_max}$ + 1)
+               ${record}$%f_aB_s___0__s___1___TwoPRep_s___0__s___1___Ab__up_${m_max}$ (1) &
+                  = F(${m_max}$+1)
             END IF
 #endif
          #:endfor

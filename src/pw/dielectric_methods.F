@@ -13,31 +13,31 @@
 ! **************************************************************************************************
 MODULE dielectric_methods
 
-   USE dct,                             ONLY: pw_expand
-   USE dielectric_types,                ONLY: &
-        derivative_cd3, derivative_cd5, derivative_cd7, derivative_fft, derivative_fft_use_deps, &
-        derivative_fft_use_drho, dielectric_parameters, dielectric_type, rho_dependent, &
-        spatially_dependent, spatially_rho_dependent
-   USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: twopi
-   USE pw_grid_types,                   ONLY: pw_grid_type
-   USE pw_methods,                      ONLY: pw_axpy,&
-                                              pw_copy,&
-                                              pw_derive,&
-                                              pw_set,&
-                                              pw_transfer,&
-                                              pw_zero
-   USE pw_pool_types,                   ONLY: pw_pool_create,&
-                                              pw_pool_release,&
-                                              pw_pool_type
-   USE pw_types,                        ONLY: pw_c1d_gs_type,&
-                                              pw_r3d_rs_type
-   USE realspace_grid_types,            ONLY: realspace_grid_type
-   USE rs_methods,                      ONLY: derive_fdm_cd3,&
-                                              derive_fdm_cd5,&
-                                              derive_fdm_cd7,&
-                                              pw_mollifier,&
-                                              setup_grid_axes
+   USE dct, ONLY: pw_expand
+   USE dielectric_types, ONLY: &
+      derivative_cd3, derivative_cd5, derivative_cd7, derivative_fft, derivative_fft_use_deps, &
+      derivative_fft_use_drho, dielectric_parameters, dielectric_type, rho_dependent, &
+      spatially_dependent, spatially_rho_dependent
+   USE kinds, ONLY: dp
+   USE mathconstants, ONLY: twopi
+   USE pw_grid_types, ONLY: pw_grid_type
+   USE pw_methods, ONLY: pw_axpy, &
+                         pw_copy, &
+                         pw_derive, &
+                         pw_set, &
+                         pw_transfer, &
+                         pw_zero
+   USE pw_pool_types, ONLY: pw_pool_create, &
+                            pw_pool_release, &
+                            pw_pool_type
+   USE pw_types, ONLY: pw_c1d_gs_type, &
+                       pw_r3d_rs_type
+   USE realspace_grid_types, ONLY: realspace_grid_type
+   USE rs_methods, ONLY: derive_fdm_cd3, &
+                         derive_fdm_cd5, &
+                         derive_fdm_cd7, &
+                         pw_mollifier, &
+                         setup_grid_axes
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -110,7 +110,7 @@ CONTAINS
 !>       07.2015 density-independent dielectric regions [Hossein Bani-Hashemian]
 !> \author Mohammad Hossein Bani-Hashemian
 ! **************************************************************************************************
-      SUBROUTINE dielectric_compute_periodic_${kind}$(dielectric, diel_rs_grid, pw_pool, rho, rho_core)
+      SUBROUTINE dielectric_compute_periodic_${kind}$ (dielectric, diel_rs_grid, pw_pool, rho, rho_core)
 
          TYPE(dielectric_type), INTENT(INOUT), POINTER      :: dielectric
          TYPE(realspace_grid_type), POINTER                 :: diel_rs_grid
@@ -285,9 +285,9 @@ CONTAINS
 !>       11.2015 created [Hossein Bani-Hashemian]
 !> \author Mohammad Hossein Bani-Hashemian
 ! **************************************************************************************************
-      SUBROUTINE dielectric_compute_neumann_${kind}$(dielectric, diel_rs_grid, pw_pool_orig, &
-                                                     dct_pw_grid, neumann_directions, recv_msgs_bnds, &
-                                                     dests_expand, srcs_expand, flipg_stat, bounds_shftd, rho, rho_core)
+      SUBROUTINE dielectric_compute_neumann_${kind}$ (dielectric, diel_rs_grid, pw_pool_orig, &
+                                                      dct_pw_grid, neumann_directions, recv_msgs_bnds, &
+                                                      dests_expand, srcs_expand, flipg_stat, bounds_shftd, rho, rho_core)
 
          TYPE(dielectric_type), INTENT(INOUT), POINTER      :: dielectric
          TYPE(realspace_grid_type), POINTER                 :: diel_rs_grid

@@ -12,20 +12,20 @@
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
 MODULE cp_fm_pool_types
-   USE cp_fm_struct,                    ONLY: cp_fm_struct_release,&
-                                              cp_fm_struct_retain,&
-                                              cp_fm_struct_type
-   USE cp_fm_types,                     ONLY: cp_fm_create,&
-                                              cp_fm_p_type,&
-                                              cp_fm_release,&
-                                              cp_fm_type
-   USE cp_linked_list_fm,               ONLY: cp_sll_fm_dealloc,&
-                                              cp_sll_fm_get_first_el,&
-                                              cp_sll_fm_insert_el,&
-                                              cp_sll_fm_next,&
-                                              cp_sll_fm_rm_first_el,&
-                                              cp_sll_fm_type
-   USE cp_log_handling,                 ONLY: cp_to_string
+   USE cp_fm_struct, ONLY: cp_fm_struct_release, &
+                           cp_fm_struct_retain, &
+                           cp_fm_struct_type
+   USE cp_fm_types, ONLY: cp_fm_create, &
+                          cp_fm_p_type, &
+                          cp_fm_release, &
+                          cp_fm_type
+   USE cp_linked_list_fm, ONLY: cp_sll_fm_dealloc, &
+                                cp_sll_fm_get_first_el, &
+                                cp_sll_fm_insert_el, &
+                                cp_sll_fm_next, &
+                                cp_sll_fm_rm_first_el, &
+                                cp_sll_fm_type
+   USE cp_log_handling, ONLY: cp_to_string
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -265,8 +265,8 @@ CONTAINS
 !>      09.2002 created [fawzi]
 !> \author Fawzi Mohamed
 ! **************************************************************************************************
-         SUBROUTINE fm_pools_create_fm_m1_${shortname}$_${shortattr}$(pools, elements, &
-                                                                      name)
+         SUBROUTINE fm_pools_create_fm_m1_${shortname}$_${shortattr}$ (pools, elements, &
+                                                                       name)
             TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(IN)  :: pools
             TYPE(${typename}$), DIMENSION(:), ${attr}$         :: elements
             CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: name
@@ -304,13 +304,13 @@ CONTAINS
 !> \note
 !>      accept unassociated vect?
 ! **************************************************************************************************
-         SUBROUTINE fm_pools_give_back_fm_m1_${shortname}$_${shortattr}$(pools, elements)
+         SUBROUTINE fm_pools_give_back_fm_m1_${shortname}$_${shortattr}$ (pools, elements)
             TYPE(cp_fm_pool_p_type), DIMENSION(:), INTENT(IN)  :: pools
             TYPE(${typename}$), DIMENSION(:), ${attr}$         :: elements
 
             INTEGER                                            :: i
 
-            IF (${create}$(elements)) THEN
+            IF (${create}$ (elements)) THEN
                CPASSERT(SIZE(pools) == SIZE(elements))
                DO i = 1, SIZE(pools)
                   CALL fm_pool_give_back_fm(pools(i)%pool, &

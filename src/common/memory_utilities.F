@@ -13,8 +13,8 @@
 ! **************************************************************************************************
 MODULE memory_utilities
 
-   USE kinds,                           ONLY: dp,&
-                                              int_8
+   USE kinds, ONLY: dp, &
+                    int_8
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -53,7 +53,7 @@ CONTAINS
 !> \param ub${i}$_new new upper bound for dimension ${i}$
       #:endfor
 ! **************************************************************************************************
-      SUBROUTINE reallocate_${suffix}$${rank}$(p, ${bounds_vars}$)
+      SUBROUTINE reallocate_${suffix}$${rank}$ (p, ${bounds_vars}$)
          ${type}$, &
             DIMENSION(${arr_exp}$), &
             POINTER, INTENT(INOUT) :: p

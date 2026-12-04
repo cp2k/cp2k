@@ -400,8 +400,8 @@ CONTAINS
       REAL(dp), ALLOCATABLE                              :: data(:)
       TYPE(dbt_iterator_type)                            :: iter
       INTEGER :: sizes(ndims_tensor(tensor_out)), offsets(ndims_tensor(tensor_out)), &
-         ind(ndims_tensor(tensor_out)), dest_sizes(ndims_tensor(tensor_out)), &
-         dest(ndims_tensor(tensor_out))
+                 ind(ndims_tensor(tensor_out)), dest_sizes(ndims_tensor(tensor_out)), &
+                 dest(ndims_tensor(tensor_out))
       TYPE(dbt_type), POINTER                            :: tensor_in
       LOGICAL                                            :: direct_copy(SIZE(sources))
 

@@ -12,63 +12,63 @@
 !> \author Joost VandeVondele
 ! **************************************************************************************************
 MODULE task_list_methods
-   USE ao_util,                         ONLY: exp_radius_very_extended
-   USE basis_set_types,                 ONLY: get_gto_basis_set,&
-                                              gto_basis_set_p_type,&
-                                              gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc
-   USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_convert_sizes_to_offsets,&
-                                              dbcsr_finalize,&
-                                              dbcsr_get_block_p,&
-                                              dbcsr_get_info,&
-                                              dbcsr_p_type,&
-                                              dbcsr_put_block,&
-                                              dbcsr_type,&
-                                              dbcsr_work_create
-   USE cp_log_handling,                 ONLY: cp_logger_get_default_unit_nr
-   USE cube_utils,                      ONLY: compute_cube_center,&
-                                              cube_info_type,&
-                                              return_cube,&
-                                              return_cube_nonortho
-   USE gaussian_gridlevels,             ONLY: gaussian_gridlevel,&
-                                              gridlevel_info_type
-   USE grid_api,                        ONLY: grid_create_basis_set,&
-                                              grid_create_task_list
-   USE kinds,                           ONLY: default_string_length,&
-                                              dp,&
-                                              int_8
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_type
-   USE memory_utilities,                ONLY: reallocate
-   USE message_passing,                 ONLY: mp_comm_type
-   USE offload_api,                     ONLY: offload_buffer_type,&
-                                              offload_create_buffer
-   USE particle_methods,                ONLY: get_particle_set
-   USE particle_types,                  ONLY: particle_type
-   USE pw_env_types,                    ONLY: pw_env_get,&
-                                              pw_env_type
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              qs_kind_type
-   USE qs_ks_types,                     ONLY: get_ks_env,&
-                                              qs_ks_env_type
-   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-   USE realspace_grid_types,            ONLY: realspace_grid_desc_p_type,&
-                                              realspace_grid_desc_type,&
-                                              realspace_grid_type,&
-                                              rs_grid_create,&
-                                              rs_grid_locate_rank,&
-                                              rs_grid_release,&
-                                              rs_grid_reorder_ranks
-   USE task_list_types,                 ONLY: atom_pair_type,&
-                                              deserialize_task,&
-                                              reallocate_tasks,&
-                                              serialize_task,&
-                                              task_list_type,&
-                                              task_size_in_int8,&
-                                              task_type
-   USE util,                            ONLY: sort
+   USE ao_util, ONLY: exp_radius_very_extended
+   USE basis_set_types, ONLY: get_gto_basis_set, &
+                              gto_basis_set_p_type, &
+                              gto_basis_set_type
+   USE cell_types, ONLY: cell_type, &
+                         pbc
+   USE cp_control_types, ONLY: dft_control_type
+   USE cp_dbcsr_api, ONLY: dbcsr_convert_sizes_to_offsets, &
+                           dbcsr_finalize, &
+                           dbcsr_get_block_p, &
+                           dbcsr_get_info, &
+                           dbcsr_p_type, &
+                           dbcsr_put_block, &
+                           dbcsr_type, &
+                           dbcsr_work_create
+   USE cp_log_handling, ONLY: cp_logger_get_default_unit_nr
+   USE cube_utils, ONLY: compute_cube_center, &
+                         cube_info_type, &
+                         return_cube, &
+                         return_cube_nonortho
+   USE gaussian_gridlevels, ONLY: gaussian_gridlevel, &
+                                  gridlevel_info_type
+   USE grid_api, ONLY: grid_create_basis_set, &
+                       grid_create_task_list
+   USE kinds, ONLY: default_string_length, &
+                    dp, &
+                    int_8
+   USE kpoint_types, ONLY: get_kpoint_info, &
+                           kpoint_type
+   USE memory_utilities, ONLY: reallocate
+   USE message_passing, ONLY: mp_comm_type
+   USE offload_api, ONLY: offload_buffer_type, &
+                          offload_create_buffer
+   USE particle_methods, ONLY: get_particle_set
+   USE particle_types, ONLY: particle_type
+   USE pw_env_types, ONLY: pw_env_get, &
+                           pw_env_type
+   USE qs_kind_types, ONLY: get_qs_kind, &
+                            qs_kind_type
+   USE qs_ks_types, ONLY: get_ks_env, &
+                          qs_ks_env_type
+   USE qs_neighbor_list_types, ONLY: neighbor_list_set_p_type
+   USE realspace_grid_types, ONLY: realspace_grid_desc_p_type, &
+                                   realspace_grid_desc_type, &
+                                   realspace_grid_type, &
+                                   rs_grid_create, &
+                                   rs_grid_locate_rank, &
+                                   rs_grid_release, &
+                                   rs_grid_reorder_ranks
+   USE task_list_types, ONLY: atom_pair_type, &
+                              deserialize_task, &
+                              reallocate_tasks, &
+                              serialize_task, &
+                              task_list_type, &
+                              task_size_in_int8, &
+                              task_type
+   USE util, ONLY: sort
 
 !$ USE OMP_LIB, ONLY: omp_destroy_lock, omp_get_num_threads, omp_init_lock, &
 !$                    omp_lock_kind, omp_set_lock, omp_unset_lock
@@ -135,8 +135,8 @@ CONTAINS
       INTEGER, PARAMETER                                 :: max_tasks = 2000
 
       INTEGER :: cindex, curr_tasks, handle, i, iatom, iatom_old, igrid_level, igrid_level_old, &
-         ikind, ilevel, img, img_old, ipair, ipgf, iset, itask, jatom, jatom_old, jkind, jpgf, &
-         jset, maxpgf, maxset, natoms, nimages, nkind, nseta, nsetb, output_unit, slot
+                 ikind, ilevel, img, img_old, ipair, ipgf, iset, itask, jatom, jatom_old, jkind, jpgf, &
+                 jset, maxpgf, maxset, natoms, nimages, nkind, nseta, nsetb, output_unit, slot
       INTEGER, ALLOCATABLE, DIMENSION(:, :, :)           :: blocks
       INTEGER, DIMENSION(3)                              :: cellind
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, lb_max, lb_min, npgfa, &
@@ -532,7 +532,7 @@ CONTAINS
       INTEGER                                            :: iatom, ikind, itask, natoms, nkinds, &
                                                             nset, nsgf, ntasks
       INTEGER, ALLOCATABLE, DIMENSION(:) :: atom_kinds, block_num_list, border_mask_list, &
-         iatom_list, ipgf_list, iset_list, jatom_list, jpgf_list, jset_list, level_list
+                                            iatom_list, ipgf_list, iset_list, jatom_list, jpgf_list, jset_list, level_list
       INTEGER, DIMENSION(:), POINTER                     :: lmax, lmin, npgf, nsgf_set
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radius_list
@@ -1251,8 +1251,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_load_list'
 
       INTEGER :: cost, dest, handle, i, iatom, ilevel, img, img_old, iopt, ipgf, iset, itask, &
-         itask_start, itask_stop, jatom, jpgf, jset, li, maxdest, ncpu, ndest_pair, nopt, nshort, &
-         rank
+                 itask_start, itask_stop, jatom, jpgf, jset, li, maxdest, ncpu, ndest_pair, nopt, nshort, &
+                 rank
       INTEGER(KIND=int_8)                                :: bit_pattern, ipair, ipair_old, natom8
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: loads
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: all_dests, index
@@ -2255,8 +2255,8 @@ CONTAINS
                                                             nblkcols_total, nblkrows_total, ncol, &
                                                             nrow, nthread, nthread_left
       INTEGER, ALLOCATABLE, DIMENSION(:) :: first_col, first_row, last_col, last_row, recv_disps, &
-         recv_pair_count, recv_pair_disps, recv_sizes, send_disps, send_pair_count, &
-         send_pair_disps, send_sizes
+                                            recv_pair_count, recv_pair_disps, recv_sizes, send_disps, send_pair_count, &
+                                            send_pair_disps, send_sizes
       INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, row_blk_size
       LOGICAL                                            :: found
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: recv_buf_r, send_buf_r
@@ -2837,7 +2837,7 @@ CONTAINS
       REAL(KIND=dp), PARAMETER                           :: mult_tasks = 2.0_dp
 
       INTEGER :: bit_index, bit_pattern, coord(3), curr_tasks, dest, i, icoord(3), idest, itask, &
-         ix, iy, iz, lb_coord(3), lb_domain(3), lbc(3), ub_coord(3), ub_domain(3), ubc(3)
+                 ix, iy, iz, lb_coord(3), lb_domain(3), lbc(3), ub_coord(3), ub_domain(3), ubc(3)
       LOGICAL                                            :: dir_periodic(3)
 
       coord(1) = rs_desc%x2coord(cube_center(1))

@@ -11,15 +11,15 @@
 ! **************************************************************************************************
 MODULE swarm_message
 
-   USE cp_parser_methods,               ONLY: parser_get_next_line
-   USE cp_parser_types,                 ONLY: cp_parser_type
-   USE kinds,                           ONLY: default_string_length,&
-                                              dp,&
-                                              int_4,&
-                                              int_8,&
-                                              real_4,&
-                                              real_8
-   USE message_passing,                 ONLY: mp_comm_type
+   USE cp_parser_methods, ONLY: parser_get_next_line
+   USE cp_parser_types, ONLY: cp_parser_type
+   USE kinds, ONLY: default_string_length, &
+                    dp, &
+                    int_4, &
+                    int_8, &
+                    real_4, &
+                    real_8
+   USE message_passing, ONLY: mp_comm_type
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -863,7 +863,7 @@ CONTAINS
 !> \param value ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE swarm_message_add_${label}$(msg, key, value)
+      SUBROUTINE swarm_message_add_${label}$ (msg, key, value)
          TYPE(swarm_message_type), INTENT(INOUT)            :: msg
          CHARACTER(LEN=*), INTENT(IN)                       :: key
          ${type}$, INTENT(IN)                               :: value
@@ -878,7 +878,7 @@ CONTAINS
          new_entry%key = key
 
          #:if label.startswith("1d_")
-            ALLOCATE (new_entry%value_${label}$(SIZE(value)))
+            ALLOCATE (new_entry%value_${label}$ (SIZE(value)))
          #:else
             ALLOCATE (new_entry%value_${label}$)
          #:endif
@@ -903,7 +903,7 @@ CONTAINS
 !> \param value ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE swarm_message_get_${label}$(msg, key, value)
+      SUBROUTINE swarm_message_get_${label}$ (msg, key, value)
          TYPE(swarm_message_type), INTENT(IN)               :: msg
          CHARACTER(LEN=*), INTENT(IN)                       :: key
 

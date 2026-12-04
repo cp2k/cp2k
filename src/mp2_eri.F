@@ -13,63 +13,63 @@
 #:enddef
 
 MODULE mp2_eri
-   USE ai_contraction_sphi,             ONLY: ab_contract,&
-                                              abc_contract
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind_set
-   USE basis_set_types,                 ONLY: gto_basis_set_p_type,&
-                                              gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc
-   USE coulomb_integral_interface,      ONLY: compute_coulomb_2c,&
-                                              compute_coulomb_3c,&
-                                              coulomb_integral_cleanup,&
-                                              coulomb_integral_context_type,&
-                                              coulomb_integral_init
-   USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
-                                              dbcsr_p_type
-   USE cp_eri_mme_interface,            ONLY: cp_eri_mme_finalize,&
-                                              cp_eri_mme_init_read_input,&
-                                              cp_eri_mme_param,&
-                                              cp_eri_mme_set_params,&
-                                              cp_eri_mme_update_local_counts
-   USE eri_mme_integrate,               ONLY: eri_mme_2c_integrate,&
-                                              eri_mme_3c_integrate
-   USE eri_mme_test,                    ONLY: eri_mme_2c_perf_acc_test,&
-                                              eri_mme_3c_perf_acc_test
-   USE eri_mme_types,                   ONLY: eri_mme_coulomb,&
-                                              eri_mme_longrange,&
-                                              eri_mme_param,&
-                                              eri_mme_set_potential
-   USE input_constants,                 ONLY: do_eri_gpw,&
-                                              do_eri_mme,&
-                                              do_eri_os,&
-                                              do_potential_coulomb,&
-                                              do_potential_long
-   USE input_section_types,             ONLY: section_vals_get_subs_vals,&
-                                              section_vals_type,&
-                                              section_vals_val_get
-   USE integral_library_types,          ONLY: coulomb_operator_type
-   USE kinds,                           ONLY: dp
-   USE message_passing,                 ONLY: mp_para_env_type
-   USE orbital_pointers,                ONLY: coset,&
-                                              init_orbital_pointers,&
-                                              ncoset
-   USE particle_types,                  ONLY: particle_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE qs_integral_utils,               ONLY: basis_set_list_setup
-   USE qs_kind_types,                   ONLY: get_qs_kind,&
-                                              get_qs_kind_set,&
-                                              qs_kind_type
-   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
-                                              get_neighbor_list_set_p,&
-                                              neighbor_list_iterate,&
-                                              neighbor_list_iterator_create,&
-                                              neighbor_list_iterator_p_type,&
-                                              neighbor_list_iterator_release,&
-                                              neighbor_list_set_p_type
-   USE util,                            ONLY: get_limit
+   USE ai_contraction_sphi, ONLY: ab_contract, &
+                                  abc_contract
+   USE atomic_kind_types, ONLY: atomic_kind_type, &
+                                get_atomic_kind_set
+   USE basis_set_types, ONLY: gto_basis_set_p_type, &
+                              gto_basis_set_type
+   USE cell_types, ONLY: cell_type, &
+                         pbc
+   USE coulomb_integral_interface, ONLY: compute_coulomb_2c, &
+                                         compute_coulomb_3c, &
+                                         coulomb_integral_cleanup, &
+                                         coulomb_integral_context_type, &
+                                         coulomb_integral_init
+   USE cp_dbcsr_api, ONLY: dbcsr_get_block_p, &
+                           dbcsr_p_type
+   USE cp_eri_mme_interface, ONLY: cp_eri_mme_finalize, &
+                                   cp_eri_mme_init_read_input, &
+                                   cp_eri_mme_param, &
+                                   cp_eri_mme_set_params, &
+                                   cp_eri_mme_update_local_counts
+   USE eri_mme_integrate, ONLY: eri_mme_2c_integrate, &
+                                eri_mme_3c_integrate
+   USE eri_mme_test, ONLY: eri_mme_2c_perf_acc_test, &
+                           eri_mme_3c_perf_acc_test
+   USE eri_mme_types, ONLY: eri_mme_coulomb, &
+                            eri_mme_longrange, &
+                            eri_mme_param, &
+                            eri_mme_set_potential
+   USE input_constants, ONLY: do_eri_gpw, &
+                              do_eri_mme, &
+                              do_eri_os, &
+                              do_potential_coulomb, &
+                              do_potential_long
+   USE input_section_types, ONLY: section_vals_get_subs_vals, &
+                                  section_vals_type, &
+                                  section_vals_val_get
+   USE integral_library_types, ONLY: coulomb_operator_type
+   USE kinds, ONLY: dp
+   USE message_passing, ONLY: mp_para_env_type
+   USE orbital_pointers, ONLY: coset, &
+                               init_orbital_pointers, &
+                               ncoset
+   USE particle_types, ONLY: particle_type
+   USE qs_environment_types, ONLY: get_qs_env, &
+                                   qs_environment_type
+   USE qs_integral_utils, ONLY: basis_set_list_setup
+   USE qs_kind_types, ONLY: get_qs_kind, &
+                            get_qs_kind_set, &
+                            qs_kind_type
+   USE qs_neighbor_list_types, ONLY: get_iterator_info, &
+                                     get_neighbor_list_set_p, &
+                                     neighbor_list_iterate, &
+                                     neighbor_list_iterator_create, &
+                                     neighbor_list_iterator_p_type, &
+                                     neighbor_list_iterator_release, &
+                                     neighbor_list_set_p_type
+   USE util, ONLY: get_limit
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -414,9 +414,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_set_2c'
 
       INTEGER :: ax, ay, az, bx, by, bz, hab_a_end, hab_a_start, hab_b_end, hab_b_start, handle, &
-         i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
-         lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
-         sphi_a_start, sphi_b_start
+                 i_xyz, ico, icox, icoy, icoz, ipgf, jco, jcox, jcoy, jcoz, jpgf, la, la_max_d, lb, &
+                 lb_max_d, na, nb, ncoa, ncob, set_a_end, set_a_start, set_b_end, set_b_start, &
+                 sphi_a_start, sphi_b_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
       LOGICAL                                            :: calculate_forces, do_force_a, &
                                                             do_force_b, my_do_reflection_a, &
@@ -1124,7 +1124,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), INTENT(IN)            :: ra, rb, rc
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(INOUT)   :: habc
       INTEGER, INTENT(IN) :: n_habc_a, n_habc_b, n_habc_c, offset_habc_a, offset_habc_b, &
-         offset_habc_c, offset_set_a, offset_set_b, offset_set_c
+                             offset_habc_c, offset_set_a, offset_set_b, offset_set_c
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: sphi_a, sphi_b, sphi_c
       INTEGER, INTENT(IN)                                :: sgfa, sgfb, sgfc, nsgfa, nsgfb, nsgfc, &
                                                             eri_method
@@ -1143,10 +1143,10 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'integrate_set_3c'
 
       INTEGER :: ax, ay, az, bx, by, bz, cx, cy, cz, habc_a_end, habc_a_start, habc_b_end, &
-         habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
-         jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, lb_max_d, lc, &
-         lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, set_a_end, set_a_start, &
-         set_b_end, set_b_start, set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
+                 habc_b_start, habc_c_end, habc_c_start, handle, i_xyz, ico, icoc, icox, icoy, icoz, ipgf, &
+                 jco, jcox, jcoy, jcoz, jpgf, kco, kcox, kcoy, kcoz, kpgf, la, la_max_d, lb, lb_max_d, lc, &
+                 lc_max_d, na, nb, nc, ncoa, ncoa_d, ncob, ncob_d, ncoc, ncoc_d, set_a_end, set_a_start, &
+                 set_b_end, set_b_start, set_c_end, set_c_start, sphi_a_start, sphi_b_start, sphi_c_start
       INTEGER, DIMENSION(3)                              :: la_xyz, lb_xyz
       LOGICAL                                            :: calculate_forces, do_force_a, &
                                                             do_force_b, do_force_c

@@ -29,17 +29,17 @@ MODULE ai_moments
 ! zet{a,b}  : Exponents of the Gaussian-type functions a or b.
 ! zetp      : Reciprocal of the sum of the exponents of orbital a and b.
 
-   USE ai_cartesian_operators,          ONLY: apply_cartesian_1d,&
-                                              apply_cartesian_operator,&
-                                              apply_cartesian_operator_pair,&
-                                              cartesian_ladder_map,&
-                                              cartesian_polynomial_1d
-   USE ai_os_rr,                        ONLY: os_rr_ovlp
-   USE ai_overlap,                      ONLY: overlap_ab
-   USE kinds,                           ONLY: dp
-   USE mathconstants,                   ONLY: pi
-   USE orbital_pointers,                ONLY: indco,&
-                                              ncoset
+   USE ai_cartesian_operators, ONLY: apply_cartesian_1d, &
+                                     apply_cartesian_operator, &
+                                     apply_cartesian_operator_pair, &
+                                     cartesian_ladder_map, &
+                                     cartesian_polynomial_1d
+   USE ai_os_rr, ONLY: os_rr_ovlp
+   USE ai_overlap, ONLY: overlap_ab
+   USE kinds, ONLY: dp
+   USE mathconstants, ONLY: pi
+   USE orbital_pointers, ONLY: indco, &
+                               ncoset
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -495,8 +495,8 @@ CONTAINS
          components(2, 9) = RESHAPE([1, 1, 2, 1, 3, 1, 1, 2, 2, 2, 3, 2, 1, 3, 2, 3, 3, 3], [2, 9])
 
       INTEGER :: axis, first_a, first_b, icomp, ipgf, jpgf, ma, mb, ncol, nrow, side, &
-         map_b(4, ncoset(lb_max) - ncoset(lb_min - 1), 3), &
-         map_a(4, ncoset(la_max) - ncoset(la_min - 1), 3)
+                 map_b(4, ncoset(lb_max) - ncoset(lb_min - 1), 3), &
+                 map_a(4, ncoset(la_max) - ncoset(la_min - 1), 3)
       REAL(KIND=dp) :: distance, origin(3, 2), rab(3), rr_work(3*(MAX(la_max, lb_max) + 2)**2)
       REAL(KIND=dp), ALLOCATABLE                         :: derivatives(:, :, :), source(:, :), &
                                                             work(:, :)

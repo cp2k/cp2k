@@ -12,26 +12,26 @@
 !> \author Manuel Guidon
 ! **************************************************************************************************
 MODULE hfx_load_balance_methods
-   USE cell_types,                      ONLY: cell_type
-   USE cp_files,                        ONLY: close_file,&
-                                              open_file
-   USE hfx_pair_list_methods,           ONLY: build_atomic_pair_list,&
-                                              build_pair_list
-   USE hfx_types,                       ONLY: &
-        hfx_basis_type, hfx_block_range_type, hfx_distribution, hfx_load_balance_type, hfx_p_kind, &
-        hfx_screen_coeff_type, hfx_set_distr_energy, hfx_set_distr_forces, hfx_type, &
-        pair_list_type, pair_set_list_type
-   USE input_constants,                 ONLY: hfx_do_eval_energy,&
-                                              hfx_do_eval_forces
-   USE kinds,                           ONLY: dp,&
-                                              int_8
-   USE message_passing,                 ONLY: mp_para_env_type,&
-                                              mp_request_type,&
-                                              mp_waitall
-   USE parallel_rng_types,              ONLY: UNIFORM,&
-                                              rng_stream_type
-   USE particle_types,                  ONLY: particle_type
-   USE util,                            ONLY: sort
+   USE cell_types, ONLY: cell_type
+   USE cp_files, ONLY: close_file, &
+                       open_file
+   USE hfx_pair_list_methods, ONLY: build_atomic_pair_list, &
+                                    build_pair_list
+   USE hfx_types, ONLY: &
+      hfx_basis_type, hfx_block_range_type, hfx_distribution, hfx_load_balance_type, hfx_p_kind, &
+      hfx_screen_coeff_type, hfx_set_distr_energy, hfx_set_distr_forces, hfx_type, &
+      pair_list_type, pair_set_list_type
+   USE input_constants, ONLY: hfx_do_eval_energy, &
+                              hfx_do_eval_forces
+   USE kinds, ONLY: dp, &
+                    int_8
+   USE message_passing, ONLY: mp_para_env_type, &
+                              mp_request_type, &
+                              mp_waitall
+   USE parallel_rng_types, ONLY: UNIFORM, &
+                                 rng_stream_type
+   USE particle_types, ONLY: particle_type
+   USE util, ONLY: sort
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -157,15 +157,15 @@ CONTAINS
 
       CHARACTER(LEN=512)                                 :: error_msg
       INTEGER :: block_size, current_block_id, data_from, dest, handle, handle_inner, &
-         handle_range, i, iatom_block, iatom_end, iatom_start, ibin, icpu, j, jatom_block, &
-         jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, &
-         latom_start, mepos, my_process_id, n_processes, natom, nbins, nblocks, ncpu, &
-         new_iatom_end, new_iatom_start, new_jatom_end, new_jatom_start, non_empty_blocks, &
-         objective_block_size, objective_nblocks, source, total_blocks
+                 handle_range, i, iatom_block, iatom_end, iatom_start, ibin, icpu, j, jatom_block, &
+                 jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, &
+                 latom_start, mepos, my_process_id, n_processes, natom, nbins, nblocks, ncpu, &
+                 new_iatom_end, new_iatom_start, new_jatom_end, new_jatom_start, non_empty_blocks, &
+                 objective_block_size, objective_nblocks, source, total_blocks
       INTEGER(int_8) :: atom_block, block_cost_val, cost_per_bin, cost_per_core, current_cost, &
-         distribution_counter_end, distribution_counter_start, global_quartet_counter, &
-         local_quartet_counter, n_my_quartets, q_idx, self_cost_per_block, tmp_block, &
-         total_block_self_cost
+                        distribution_counter_end, distribution_counter_start, global_quartet_counter, &
+                        local_quartet_counter, n_my_quartets, q_idx, self_cost_per_block, tmp_block, &
+                        total_block_self_cost
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: buffer_in, buffer_out, cached_block_cost
       INTEGER(int_8), DIMENSION(:), POINTER              :: local_cost_matrix, recbuffer, &
                                                             sendbuffer, swapbuffer
@@ -975,8 +975,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_recursive_load_balance'
 
       INTEGER :: handle, i, iatom_block, iatom_end, iatom_start, j, jatom_block, jatom_end, &
-         jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, latom_start, &
-         nP, nQ, numBins, p, q, sizeP, sizeQ, unit_nr
+                 jatom_start, katom_block, katom_end, katom_start, latom_block, latom_end, latom_start, &
+                 nP, nQ, numBins, p, q, sizeP, sizeQ, unit_nr
       INTEGER(int_8)                                     :: local_cost, pidx, qidx, sumP, sumQ
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: local_cost_vector
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blocksize, p_atom_blocks, permute, &
@@ -1283,11 +1283,11 @@ CONTAINS
       LOGICAL, DIMENSION(:, :), POINTER                  :: atomic_pair_list
 
       INTEGER :: col, endoffset, i, iatom_block, iatom_end, iatom_start, idx, inv_perm, &
-         jatom_block, jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, &
-         latom_end, latom_start, nbins, nProc, row, startoffset
+                 jatom_block, jatom_end, jatom_start, katom_block, katom_end, katom_start, latom_block, &
+                 latom_end, latom_start, nbins, nProc, row, startoffset
       INTEGER(int_8)                                     :: atom_block, tmp_block
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ithblocksize, localblocksize
-      INTEGER, DIMENSION(blockend-blockstart+1)          :: bin_perm, tmp_perm
+      INTEGER, DIMENSION(blockend - blockstart + 1)          :: bin_perm, tmp_perm
       REAL(dp)                                           :: partialcost
       REAL(dp), DIMENSION(nblocks*nblocks)               :: cost_vector
 
@@ -1526,7 +1526,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'hfx_update_load_balance'
 
       INTEGER :: data_from, dest, end_idx, handle, i, ibin, icpu, iprocess, j, mepos, my_bin_size, &
-         my_global_start_idx, my_process_id, n_processes, nbins, ncpu, source, start_idx
+                 my_global_start_idx, my_process_id, n_processes, nbins, ncpu, source, start_idx
       INTEGER(int_8), DIMENSION(:), POINTER              :: local_cost_matrix, recbuffer, &
                                                             sendbuffer, swapbuffer
       INTEGER(int_8), DIMENSION(:), POINTER, SAVE        :: cost_matrix
@@ -2025,8 +2025,8 @@ CONTAINS
       INTEGER(int_8)                                     :: estimate_block_cost
 
       INTEGER :: i_list_ij, i_list_kl, i_set_list_ij, i_set_list_ij_start, i_set_list_ij_stop, &
-         i_set_list_kl, i_set_list_kl_start, i_set_list_kl_stop, iatom, ikind, iset, jatom, jkind, &
-         jset, katom, kind_kind_idx, kkind, kset, latom, lkind, lset, swap_id
+                 i_set_list_kl, i_set_list_kl_start, i_set_list_kl_stop, iatom, ikind, iset, jatom, jkind, &
+                 jset, katom, kind_kind_idx, kkind, kset, latom, lkind, lset, swap_id
       INTEGER, DIMENSION(:), POINTER                     :: npgfa, npgfb, npgfc, npgfd, nsgfa, &
                                                             nsgfb, nsgfc, nsgfd
       REAL(dp)                                           :: actual_pmax_atom, cost_tmp, max_val1, &

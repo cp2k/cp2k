@@ -13,95 +13,95 @@
 !> \author Manuel Guidon
 ! **************************************************************************************************
 MODULE hfx_energy_potential
-   USE admm_types,                      ONLY: get_admm_env
-   USE atomic_kind_types,               ONLY: atomic_kind_type,&
-                                              get_atomic_kind_set
-   USE bibliography,                    ONLY: cite_reference,&
-                                              guidon2008,&
-                                              guidon2009
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc
-   USE cp2k_info,                       ONLY: cp2k_flags
-   USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
-                                              dbcsr_dot_threadsafe,&
-                                              dbcsr_get_matrix_type,&
-                                              dbcsr_p_type,&
-                                              dbcsr_type_antisymmetric
-   USE cp_files,                        ONLY: close_file,&
-                                              open_file
-   USE cp_log_handling,                 ONLY: cp_get_default_logger,&
-                                              cp_logger_type
-   USE cp_output_handling,              ONLY: cp_p_file,&
-                                              cp_print_key_finished_output,&
-                                              cp_print_key_should_output,&
-                                              cp_print_key_unit_nr
-   USE four_center_integral_methods,    ONLY: coulomb4
-   USE hfx_communication,               ONLY: distribute_ks_matrix,&
-                                              get_atomic_block_maps,&
-                                              get_full_density
-   USE hfx_compression_methods,         ONLY: hfx_add_mult_cache_elements,&
-                                              hfx_add_single_cache_element,&
-                                              hfx_decompress_first_cache,&
-                                              hfx_flush_last_cache,&
-                                              hfx_get_mult_cache_elements,&
-                                              hfx_get_single_cache_element,&
-                                              hfx_reset_cache_and_container
-   USE hfx_contract_block,              ONLY: contract_block
-   USE hfx_load_balance_methods,        ONLY: collect_load_balance_info,&
-                                              hfx_load_balance,&
-                                              hfx_update_load_balance
-   USE hfx_pair_list_methods,           ONLY: build_atomic_pair_list,&
-                                              build_pair_list
-   USE hfx_screening_methods,           ONLY: calc_pair_dist_radii,&
-                                              calc_screening_functions,&
-                                              update_pmax_mat
-   USE hfx_types,                       ONLY: &
-        alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
-        hfx_cell_type, hfx_container_type, hfx_create_neighbor_cells, hfx_distribution, &
-        hfx_general_type, hfx_init_container, hfx_load_balance_type, hfx_memory_type, hfx_p_kind, &
-        hfx_pgf_list, hfx_potential_type, hfx_reset_memory_usage_counter, hfx_screen_coeff_type, &
-        hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
-        pair_set_list_type
-   USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_mix_cl_trunc,&
-                                              do_potential_short,&
-                                              do_potential_truncated,&
-                                              hfx_do_eval_energy,&
-                                              hfx_library_is_both,&
-                                              hfx_library_is_libGint,&
-                                              hfx_library_is_libint
-   USE input_section_types,             ONLY: section_vals_type
-   USE, INTRINSIC :: iso_c_binding,     ONLY: c_ptr
-   USE kinds,                           ONLY: default_string_length,&
-                                              dp,&
-                                              int_8
-   USE kpoint_types,                    ONLY: get_kpoint_info,&
-                                              kpoint_type
-   USE libGint_wrapper,                 ONLY: cp_libGint_init,&
-                                              libGint_coulomb4,&
-                                              libGint_get_fock_matrix,&
-                                              libGint_set_density,&
-                                              libGint_update_env,&
-                                              libGint_update_fock_matrix
-   USE machine,                         ONLY: m_flush,&
-                                              m_memory,&
-                                              m_walltime
-   USE mathconstants,                   ONLY: fac
-   USE message_passing,                 ONLY: mp_para_env_type
-   USE offload_api,                     ONLY: offload_activate_chosen_device,&
-                                              offload_get_chosen_device,&
-                                              offload_set_chosen_device
-   USE orbital_pointers,                ONLY: nco,&
-                                              ncoset,&
-                                              nso
-   USE particle_types,                  ONLY: particle_type
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE qs_ks_types,                     ONLY: get_ks_env,&
-                                              qs_ks_env_type
-   USE r12_fundamentals,                ONLY: r12_fundamentals_init
-   USE util,                            ONLY: sort
+   USE admm_types, ONLY: get_admm_env
+   USE atomic_kind_types, ONLY: atomic_kind_type, &
+                                get_atomic_kind_set
+   USE bibliography, ONLY: cite_reference, &
+                           guidon2008, &
+                           guidon2009
+   USE cell_types, ONLY: cell_type, &
+                         pbc
+   USE cp2k_info, ONLY: cp2k_flags
+   USE cp_control_types, ONLY: dft_control_type
+   USE cp_dbcsr_api, ONLY: dbcsr_copy, &
+                           dbcsr_dot_threadsafe, &
+                           dbcsr_get_matrix_type, &
+                           dbcsr_p_type, &
+                           dbcsr_type_antisymmetric
+   USE cp_files, ONLY: close_file, &
+                       open_file
+   USE cp_log_handling, ONLY: cp_get_default_logger, &
+                              cp_logger_type
+   USE cp_output_handling, ONLY: cp_p_file, &
+                                 cp_print_key_finished_output, &
+                                 cp_print_key_should_output, &
+                                 cp_print_key_unit_nr
+   USE four_center_integral_methods, ONLY: coulomb4
+   USE hfx_communication, ONLY: distribute_ks_matrix, &
+                                get_atomic_block_maps, &
+                                get_full_density
+   USE hfx_compression_methods, ONLY: hfx_add_mult_cache_elements, &
+                                      hfx_add_single_cache_element, &
+                                      hfx_decompress_first_cache, &
+                                      hfx_flush_last_cache, &
+                                      hfx_get_mult_cache_elements, &
+                                      hfx_get_single_cache_element, &
+                                      hfx_reset_cache_and_container
+   USE hfx_contract_block, ONLY: contract_block
+   USE hfx_load_balance_methods, ONLY: collect_load_balance_info, &
+                                       hfx_load_balance, &
+                                       hfx_update_load_balance
+   USE hfx_pair_list_methods, ONLY: build_atomic_pair_list, &
+                                    build_pair_list
+   USE hfx_screening_methods, ONLY: calc_pair_dist_radii, &
+                                    calc_screening_functions, &
+                                    update_pmax_mat
+   USE hfx_types, ONLY: &
+      alloc_containers, dealloc_containers, hfx_basis_info_type, hfx_basis_type, hfx_cache_type, &
+      hfx_cell_type, hfx_container_type, hfx_create_neighbor_cells, hfx_distribution, &
+      hfx_general_type, hfx_init_container, hfx_load_balance_type, hfx_memory_type, hfx_p_kind, &
+      hfx_pgf_list, hfx_potential_type, hfx_reset_memory_usage_counter, hfx_screen_coeff_type, &
+      hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
+      pair_set_list_type
+   USE input_constants, ONLY: do_potential_coulomb, &
+                              do_potential_mix_cl_trunc, &
+                              do_potential_short, &
+                              do_potential_truncated, &
+                              hfx_do_eval_energy, &
+                              hfx_library_is_both, &
+                              hfx_library_is_libGint, &
+                              hfx_library_is_libint
+   USE input_section_types, ONLY: section_vals_type
+   USE, INTRINSIC :: iso_c_binding, ONLY: c_ptr
+   USE kinds, ONLY: default_string_length, &
+                    dp, &
+                    int_8
+   USE kpoint_types, ONLY: get_kpoint_info, &
+                           kpoint_type
+   USE libGint_wrapper, ONLY: cp_libGint_init, &
+                              libGint_coulomb4, &
+                              libGint_get_fock_matrix, &
+                              libGint_set_density, &
+                              libGint_update_env, &
+                              libGint_update_fock_matrix
+   USE machine, ONLY: m_flush, &
+                      m_memory, &
+                      m_walltime
+   USE mathconstants, ONLY: fac
+   USE message_passing, ONLY: mp_para_env_type
+   USE offload_api, ONLY: offload_activate_chosen_device, &
+                          offload_get_chosen_device, &
+                          offload_set_chosen_device
+   USE orbital_pointers, ONLY: nco, &
+                               ncoset, &
+                               nso
+   USE particle_types, ONLY: particle_type
+   USE qs_environment_types, ONLY: get_qs_env, &
+                                   qs_environment_type
+   USE qs_ks_types, ONLY: get_ks_env, &
+                          qs_ks_env_type
+   USE r12_fundamentals, ONLY: r12_fundamentals_init
+   USE util, ONLY: sort
 
 !$ USE OMP_LIB, ONLY: omp_get_max_threads, omp_get_thread_num, omp_get_num_threads
 
@@ -164,56 +164,56 @@ CONTAINS
 
       CHARACTER(LEN=default_string_length)               :: eps_scaling_str, eps_schwarz_min_str
       INTEGER :: act_atomic_block_offset, act_set_offset, atomic_offset_ac, atomic_offset_ad, &
-         atomic_offset_bc, atomic_offset_bd, bin, bits_max_val, buffer_left, buffer_size, &
-         buffer_start, cache_size, current_counter, handle, handle_bin, handle_dist_ks, &
-         handle_getP, handle_load, handle_main, i, i_list_ij, i_list_kl, i_set_list_ij, &
-         i_set_list_ij_start, i_set_list_ij_stop, i_set_list_kl, i_set_list_kl_start, &
-         i_set_list_kl_stop, i_thread, iatom, iatom_block, iatom_end, iatom_set, iatom_start, &
-         ikind, img, inla, iset, iw, j, jatom, jatom_block, jatom_end, jatom_set, jatom_start, &
-         jkind, jset, katom
+                 atomic_offset_bc, atomic_offset_bd, bin, bits_max_val, buffer_left, buffer_size, &
+                 buffer_start, cache_size, current_counter, handle, handle_bin, handle_dist_ks, &
+                 handle_getP, handle_load, handle_main, i, i_list_ij, i_list_kl, i_set_list_ij, &
+                 i_set_list_ij_start, i_set_list_ij_stop, i_set_list_kl, i_set_list_kl_start, &
+                 i_set_list_kl_stop, i_thread, iatom, iatom_block, iatom_end, iatom_set, iatom_start, &
+                 ikind, img, inla, iset, iw, j, jatom, jatom_block, jatom_end, jatom_set, jatom_start, &
+                 jkind, jset, katom
       INTEGER :: katom_block, katom_end, katom_set, katom_start, kind_kind_idx, kkind, kset, &
-         l_max, latom, latom_block, latom_end, latom_set, latom_start, lkind, lset, ma, max_am, &
-         max_pgf, max_set, mb, my_bin_id, my_bin_size, my_nspins, my_thread_id, n_threads, natom, &
-         nbits, ncob, ncos_max, nints, nkimages, nkind, nla, nneighbors, nseta, nsetb, nsgf_max, &
-         pa, sgfb, shared_dev, shm_task_counter, shm_total_bins, swap_id, tmp_i4
+                 l_max, latom, latom_block, latom_end, latom_set, latom_start, lkind, lset, ma, max_am, &
+                 max_pgf, max_set, mb, my_bin_id, my_bin_size, my_nspins, my_thread_id, n_threads, natom, &
+                 nbits, ncob, ncos_max, nints, nkimages, nkind, nla, nneighbors, nseta, nsetb, nsgf_max, &
+                 pa, sgfb, shared_dev, shm_task_counter, shm_total_bins, swap_id, tmp_i4
       INTEGER(int_8) :: atom_block, counter, estimate_to_store_int, max_val_memory, &
-         mb_size_buffers, mb_size_f, mb_size_p, mem_compression_counter, &
-         mem_compression_counter_disk, mem_eris, mem_eris_disk, mem_max_val, memsize_after, &
-         memsize_before, my_current_counter, my_istart, n_processes, nblocks, ncpu, neris_disk, &
-         neris_incore, neris_onthefly, neris_tmp, neris_total, nprim_ints, &
-         shm_mem_compression_counter, shm_neris_disk, shm_neris_incore, shm_neris_onthefly, &
-         shm_neris_total, shm_nprim_ints, shm_stor_count_int_disk, shm_stor_count_max_val, &
-         shm_storage_counter_integrals, stor_count_int_disk
+                        mb_size_buffers, mb_size_f, mb_size_p, mem_compression_counter, &
+                        mem_compression_counter_disk, mem_eris, mem_eris_disk, mem_max_val, memsize_after, &
+                        memsize_before, my_current_counter, my_istart, n_processes, nblocks, ncpu, neris_disk, &
+                        neris_incore, neris_onthefly, neris_tmp, neris_total, nprim_ints, &
+                        shm_mem_compression_counter, shm_neris_disk, shm_neris_incore, shm_neris_onthefly, &
+                        shm_neris_total, shm_nprim_ints, shm_stor_count_int_disk, shm_stor_count_max_val, &
+                        shm_storage_counter_integrals, stor_count_int_disk
       INTEGER(int_8) :: stor_count_max_val, storage_counter_integrals, subtr_size_mb, tmp_block, &
-         tmp_i8(8)
+                        tmp_i8(8)
       INTEGER(int_8), ALLOCATABLE, DIMENSION(:)          :: tmp_task_list_cost
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_set_of_atom, kind_of, &
                                                             last_sgf_global, nimages, tmp_index
       INTEGER, DIMENSION(:), POINTER :: la_max, la_min, lb_max, lb_min, lc_max, lc_min, ld_max, &
-         ld_min, npgfa, npgfb, npgfc, npgfd, nsgfa, nsgfb, nsgfc, nsgfd, shm_block_offset
+                                        ld_min, npgfa, npgfb, npgfc, npgfd, nsgfa, nsgfb, nsgfc, nsgfd, shm_block_offset
       INTEGER, DIMENSION(:, :), POINTER :: first_sgfb, nsgfl_a, nsgfl_b, nsgfl_c, nsgfl_d, &
-         offset_ac_set, offset_ad_set, offset_bc_set, offset_bd_set, shm_atomic_block_offset
+                                           offset_ac_set, offset_ad_set, offset_bc_set, offset_bd_set, shm_atomic_block_offset
       INTEGER, DIMENSION(:, :), POINTER, SAVE            :: shm_is_assoc_atomic_block
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
       INTEGER, DIMENSION(:, :, :, :), POINTER            :: shm_set_offset
       INTEGER, SAVE                                      :: shm_number_of_p_entries
       LOGICAL :: bins_left, buffer_overflow, cp2k_was_compiled_with_cuda_offload, &
-         cp2k_was_compiled_with_libGint, cp2k_was_compiled_with_libint, do_disk_storage, &
-         do_dynamic_load_balancing, do_it, do_kpoints, do_p_screening, do_periodic, &
-         do_print_load_balance_info, is_anti_symmetric, ks_fully_occ, my_geo_change, screened, &
-         treat_lsd_in_core, use_disk_storage, use_libgint, use_libint, use_only_alpha_spin
+                 cp2k_was_compiled_with_libGint, cp2k_was_compiled_with_libint, do_disk_storage, &
+                 do_dynamic_load_balancing, do_it, do_kpoints, do_p_screening, do_periodic, &
+                 do_print_load_balance_info, is_anti_symmetric, ks_fully_occ, my_geo_change, screened, &
+                 treat_lsd_in_core, use_disk_storage, use_libgint, use_libint, use_only_alpha_spin
       LOGICAL, DIMENSION(:, :), POINTER                  :: shm_atomic_pair_list
       REAL(dp) :: afac, bintime_start, bintime_stop, cartesian_estimate, compression_factor, &
-         compression_factor_disk, ene_x_aa, ene_x_aa_diag, ene_x_bb, ene_x_bb_diag, eps_schwarz, &
-         eps_storage, etmp, fac, hf_fraction, ln_10, log10_eps_schwarz, log10_pmax, &
-         max_abs_delta_KS, max_contraction_val, max_val1, max_val2, max_val2_set, pmax_atom, &
-         pmax_blocks, pmax_entry, ra(3), rab2, rb(3), rc(3), rcd2, rd(3), screen_kind_ij, &
-         screen_kind_kl, spherical_estimate, symm_fac
+                  compression_factor_disk, ene_x_aa, ene_x_aa_diag, ene_x_bb, ene_x_bb_diag, eps_schwarz, &
+                  eps_storage, etmp, fac, hf_fraction, ln_10, log10_eps_schwarz, log10_pmax, &
+                  max_abs_delta_KS, max_contraction_val, max_val1, max_val2, max_val2_set, pmax_atom, &
+                  pmax_blocks, pmax_entry, ra(3), rab2, rb(3), rc(3), rcd2, rd(3), screen_kind_ij, &
+                  screen_kind_kl, spherical_estimate, symm_fac
       REAL(dp), ALLOCATABLE, DIMENSION(:) :: ee_buffer1, ee_buffer2, ee_work2, kac_buf, kad_buf, &
-         kbc_buf, kbd_buf, pac_buf, pad_buf, pbc_buf, pbd_buf, primitive_integrals
+                                             kbc_buf, kbd_buf, pac_buf, pad_buf, pbc_buf, pbd_buf, primitive_integrals
       REAL(dp), DIMENSION(:, :), POINTER :: full_density_alpha, full_density_beta, full_ks_alpha, &
-         full_ks_alpha_from_gpu, full_ks_beta, full_ks_beta_from_gpu, max_contraction, ptr_p_1, &
-         ptr_p_2, ptr_p_3, ptr_p_4, shm_pmax_atom, shm_pmax_block, sphi_b, zeta, zetb, zetc, zetd
+                                            full_ks_alpha_from_gpu, full_ks_beta, full_ks_beta_from_gpu, max_contraction, ptr_p_1, &
+                                            ptr_p_2, ptr_p_3, ptr_p_4, shm_pmax_atom, shm_pmax_block, sphi_b, zeta, zetb, zetc, zetd
       REAL(dp), DIMENSION(:, :, :), POINTER              :: gcc
       REAL(KIND=dp)                                      :: coeffs_kind_max0
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
