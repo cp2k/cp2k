@@ -199,26 +199,80 @@ When `CPASSERT failed` occur for a valid input file strictly following documenta
 developers and justify the situation where the condition fails. The message may be revised for a
 clearer user-oriented phrasing upon reasonable request.
 
-### GEOMETRY wrong or EMAX_SPLINE too small
+### Geometry check failed due to close atomic contacts
 
-This error originates from closely contacting or outright overlapping atoms in the geometry that are
-detected while building a neighbor list. Although the keyword `EMAX_SPLINE` is for a Molecular
-Mechanics (MM) calculation with classical force fields, this error does not necessarily come from a
-MM or QM/MM task because neighbor lists are also widely used in quantum mechanics (QM).
+Formerly called `GEOMETRY wrong or EMAX_SPLINE too small`, the error can occur in different contexts
+where closely contacting or outright overlapping atoms in the geometry are detected while building a
+neighbor list. There should be a warning message right above to provide details. Two examples from
+the latest version of CP2K are shown below, with excerpts for the preceding lines.
 
-Always remember to inspect the input structure in a visualization program as said in the section
-[](../methods/optimization/geometry_and_cell_opt.md#starting-structure-and-cell). Among the many
-possibilities of modelling errors, there are three frequently relevant pitfalls:
+```text
+ CELL_REF| Numerically orthorhombic:                                         YES
+ CELL_REF| Periodicity                                                      NONE
 
-- The file conversion procedure during structure preparation involve formats that do not record any
-  information about periodicity or cell definition, or whose record is not yet universally
-  recognized such as the extended XYZ specification;
+ *** WARNING in fist_neighbor_lists.F:612 :: During subcell and neighbor ***
+ *** list generation for topology_generate_util:topology_generate_bond,  ***
+ *** the particles with index <3> and <2> are found at distance [au]     ***
+ *** 0.00000000E+00 that is less than [au]  0.18897261E-01. Check the    ***
+ *** geometry and force method, and if there is atomic motion, the step  ***
+ *** size and velocity!                                                  ***
+```
+
+```text
+ ---------------------------
+ MD STEP:          164 / 200
+ ---------------------------
+
+ *** WARNING in fist_neighbor_lists.F:612 :: During subcell and neighbor ***
+ *** list generation for fist_neighbor_list_control:list_control, the    ***
+ *** particles with index <17> and <11> are found at distance [au]       ***
+ *** 0.38268173E+01 that is less than [au]  0.41871511E+01. Check the    ***
+ *** geometry and force method, and if there is atomic motion, the step  ***
+ *** size and velocity!                                                  ***
+```
+
+The first example comes from the `topology_generate_util:topology_generate_bond` subroutine that is
+invoked to process the chemical structure from input after parsing the cell definition. It is active
+for every force method including Quickstep DFT; many quantum chemistry methods does not require
+theoretically any definition of bonding or connectivity, but neighbor lists are still widely used in
+implementation. The value 0.18897261E-01 a.u., or 0.01 angstrom, is the default value of the keyword
+[BONDLENGTH_MIN](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.GENERATE.BONDLENGTH_MIN) under the
+`FORCE_EVAL/SUBSYS/TOPOLOGY/GENERATE` section; no atom pair should occur within a shorter distance,
+regardless of whether a chemical bond in the intuitive sense is formed between them.
+
+The error points to an oversight in the modelling workflow; following the relevant discussions in
+[the FAQ](./foreword-and-faq.md#how-do-i-create-the-atomistic-model-for-cp2k-input) and the guide to
+[starting structure](../methods/optimization/geometry_and_cell_opt.md#starting-structure-and-cell)
+of an optimization task, inspecting the cell and coordinates in a visualization program and manually
+fixing anomalies should help. Among the many possibilities of modelling errors and pitfalls, three
+are frequently relevant:
+
+- There are partial occupancies, alternate sites, or several overlapping models to represent the
+  experimental observation of flexible conformations, substitutional defects, or fractional dopants;
+- The definition of cell and periodicity gets lost during file conversion, say the `lattice=` record
+  on the comment line of the extended XYZ is missed by other programs;
 - The redefinition of cell vectors (most commonly by means of linear transformation) and the
   construction of surface slabs or supercells violate the original periodicity, or fail to
-  deduplicate atoms sent to the same coordinate dictated by symmetry-equivalent positions;
-- The structure contains crystallographic disorder where one site has more than one possible type of
-  atom, and the fractional occupancy is not handled well when creating the model, as discussed in
-  [a FAQ](./foreword-and-faq.md#how-do-i-create-the-atomistic-model-for-cp2k-input).
+  deduplicate atoms sent to the same coordinate dictated by symmetry-equivalent positions.
+
+The second example comes from the `fist_neighbor_list_control:list_control` subroutine that is used
+on every step of a molecular dynamics (MD) simulation with Molecular Mechanics (MM) forcefields as
+the force method. The `EMAX_SPLINE too small` as formerly phrased in the error message referred to
+the [EMAX_SPLINE](#CP2K_INPUT.FORCE_EVAL.MM.FORCEFIELD.SPLINE.EMAX_SPLINE) keyword from the section
+`FORCE_EVAL/MM/FORCEFIELD/SPLINE`, an important control for the splines in the evaluation of general
+nonboned interactions such as non-excluded van der Waals interactions. A neighbor list is built up
+for the spline algorithm and pairwise distances in the geometry are checked by default with keyword
+[GEO_CHECK](#CP2K_INPUT.FORCE_EVAL.MM.NEIGHBOR_LISTS.GEO_CHECK) in the `MM/NEIGHBOR_LISTS` section.
+
+There are several possible reasons why atoms start normally but become dangerously close in motion:
+
+- The timestep or stepsize is too large, resulting in long-range displacement in one single step;
+- The atomic velocities are too high due to initialization or temperature control;
+- The high external pressure causes significant compression or distortion of the simulation cell;
+- The light atoms, especially unconstrained hydrogens with strong electrostatic interactions or low
+  torsion forces, get accelerated unphysically.
+
+Again, visualizing the trajectory and locate the problematic atoms should help.
 
 ### Messages mentioning LSD
 

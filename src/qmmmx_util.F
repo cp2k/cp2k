@@ -531,6 +531,8 @@ CONTAINS
       REAL(dp)                                           :: r_max
       TYPE(fist_neighbor_type), POINTER                  :: nlist
 
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'make_neighbor_list'
+
       CHARACTER(LEN=default_string_length)               :: kind_name
       CHARACTER(LEN=default_string_length), POINTER      :: kind_name_a(:)
       INTEGER                                            :: ik
@@ -567,7 +569,7 @@ CONTAINS
                                      cell=cell, r_max=r_max_a, r_minsq=r_minsq_a, &
                                      ei_scale14=1.0_dp, vdw_scale14=1.0_dp, nonbonded=nlist, &
                                      para_env=subsys%para_env, build_from_scratch=.TRUE., geo_check=.FALSE., &
-                                     mm_section=force_mixing_section)
+                                     mm_section=force_mixing_section, caller_name=TRIM(moduleN//":"//routineN))
 
       DEALLOCATE (r_max_a, r_minsq_a)
 
