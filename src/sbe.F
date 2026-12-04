@@ -107,12 +107,12 @@ CONTAINS
                                                             i_step, &
                                                             i, &
                                                             i_local, &
-                                                            j, k, &
+                                                            j, &
                                                             info, &
                                                             handle
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s_kp, moments_rs_img
       TYPE(sbe_env_type), POINTER                        :: sbe_env
-      REAL(kind=dp)                                      :: buffer, max_buffer
+      REAL(kind=dp)                                      :: max_buffer
       COMPLEX(kind=dp), DIMENSION(3)                     :: total_current
       TYPE(cp_logger_type), POINTER                      :: logger
       LOGICAL                                            :: do_current_output, &
@@ -232,86 +232,10 @@ CONTAINS
          CALL output_field(sbe_env%sim_time, sbe_env%field, &
             sbe_env%field_section, i_step == sbe_env%sim_start_orig)
 
-         ! Reset occupation numbers
-         sbe_env%occ_numbers(:,:) = 0.0_dp
-         total_current(:) = CMPLX(0.0, 0.0, kind=dp)
+         ! Propagate matrices and log observables from the local kpoint group
+         CALL propagate_local_kp(sbe_env, info, max_buffer, total_current, &
+            do_info, do_band_occs, do_kp_occs, do_current_output)
 
-         ! Iteration over local kpoints
-         ! TODO : Run OMP over local kpoints or not?
-         buffer = 0.0_dp
-         max_buffer = 0.0_dp
-         DO i=sbe_env%kpoints%kp_dist(1,sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
-            i_local = i - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
-            ! Recalculate the k-matrices at new kpoints
-            ! TODO : Indicate/change how the field is propagated
-            ! TODO : Maybe implement field current and field next?
-            ! TODO : For fields that are no longer changing, stop the update to speed up the simulation? Maybe via metric change?
-            ! Actual propagation of the density rho(t) -> rho(t+dt)
-            DO j=1,sbe_env%n_spin
-               ! Set the matrices to the current field
-               ! If there is more than one spin species
-               ! All spinless matrices are updated, only the j-spin matrices are updated
-               CALL update_kp_matrices(sbe_env, ikp=i, ispin_opt=j)
-               CALL diagonalize_ham_zero(sbe_env, ispin_opt=j)
-               ! Log max idempotency violation in this k-point cycle
-               IF (do_info) THEN
-                  buffer = nonidempot_metric(sbe_env%densmat(j,:,:,i_local), sbe_env%overlap_kp, sbe_env%densmat_work)
-                  ! ! DEBUG : Hermiticity violation printing
-                  ! buffer = nonherm_metric(sbe_env%ham_zero_kp(j,:,:))
-                  IF (buffer > max_buffer) max_buffer = buffer
-               END IF
-               CALL propagate_density(sbe_env, sbe_env%densmat(j,:,:,i_local), &
-                                      sbe_env%densmat_next(j,:,:,i_local), j, i, info)
-            END DO
-
-            ! All k-matrices are now evaluated at the next timestep, i.e. at time t+dt,
-            ! with exception of density matrix -- t+dt one is stored in densmat_next
-
-            ! K-point observables
-
-            IF ((do_kp_occs .AND. ikp_in_dist(sbe_env%kset_dist, i, sbe_env%mepos)) .OR. & ! kset grid needs densmat^MO
-               ((do_band_occs .OR. do_current_output) .AND. &
-                  ikp_in_dist(sbe_env%integrand_dist, i, sbe_env%mepos))) THEN ! mgrid needs densmat^MO
-
-               ! for kset, the spin iteration is outside
-               DO j=1, sbe_env%n_spin
-                  ! Determine the k-resolved occupations and save them
-                  CALL gemm_square(sbe_env%eigvectors(j,:,:), "C", sbe_env%overlap_kp, "N", &
-                     sbe_env%densmat_work(1,:,:))
-                  CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%densmat_next(j,:,:,i_local), "N", &
-                     sbe_env%densmat_work(2,:,:))
-                  CALL gemm_square(sbe_env%densmat_work(2,:,:), "N", sbe_env%overlap_kp, "N", &
-                     sbe_env%densmat_work(1,:,:))
-                  CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%eigvectors(j,:,:), "N", &
-                     sbe_env%densmat_work(2,:,:))
-                  ! TODO : Different number of bands?
-                  IF (ikp_in_dist(sbe_env%kset_dist, i, sbe_env%mepos)) THEN
-                     ! TODO : Avoid explicit pointer arithmetic in distributions, export to functions over distributions
-                     i_local = i - sbe_env%kset_dist(1, sbe_env%mepos) + 1
-                     DO k=1, sbe_env%n_ao
-                        sbe_env%band_occupations(i_local, j, k) = sbe_env%densmat_work(2,k,k)
-                     END DO
-                  END IF
-               END DO
-
-               ! For integrand grid, the spin iteration is inside add_occ_numbers_kp
-               ! Export integrated observables
-               IF (ikp_in_dist(sbe_env%integrand_dist, i, sbe_env%mepos)) THEN
-                  i_local = i - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
-                  IF (do_band_occs) THEN
-                     CALL add_occ_numbers_kp(sbe_env, sbe_env%occ_numbers, sbe_env%densmat_next(:,:,:,i_local), i)
-                  END IF
-                  IF (do_current_output) THEN
-                     DO j=1,sbe_env%n_spin
-                        ! TODO : Spin resolved current
-                        ! TODO : could just pass both spins of densmat_next?
-                        CALL add_current_kp(sbe_env, sbe_env%densmat_next(j,:,:,i_local), j, total_current(:), i)
-                     END DO
-                  END IF
-               END IF
-            END IF
-
-         END DO
          ! Info can report e.g. self-consistency failures
          IF (info > 0) THEN
             CALL cp_abort(__LOCATION__, "Failed to propagate the density matrix.")
@@ -372,6 +296,116 @@ CONTAINS
       CALL timestop(handle)
    END SUBROUTINE run_propagation_sbe
 ! **************************************************************************************************
+!> \brief Propagates the local kp group matrices and other observables to the next timestep
+!> \param sbe_env SBE environment
+!> \param info Success of the propagation, for implicit schemes
+!> \param max_nonidempot Maximum non-idempotency deviation within the local kpoint group
+!> \param total_current Current integrated over the local kpoint group
+!> \param do_info Whether to carry out calculations of observables for info printing
+!> \param do_band_occs Whether to carry out calculations of observables for band occupations
+!> \param do_kp_occs Whether to carry out calculations of observables for k-resolved occupations
+!> \param do_current_output Whether to carry out calculations of observables for current
+!> \author Stepan Marek
+!> \date 12.2026
+! **************************************************************************************************
+   SUBROUTINE propagate_local_kp(sbe_env, info, max_nonidempot, total_current, &
+         do_info, do_band_occs, do_kp_occs, do_current_output)
+      TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
+      INTEGER, INTENT(OUT)                               :: info
+      REAL(kind=dp), INTENT(OUT)                         :: max_nonidempot
+      COMPLEX(kind=dp), DIMENSION(3)                     :: total_current
+      LOGICAL, INTENT(IN)                                :: do_info, &
+                                                            do_band_occs, &
+                                                            do_kp_occs, &
+                                                            do_current_output
+      CHARACTER(len=*), PARAMETER                        :: routineN = "propagate_local_kp"
+      INTEGER                                            :: ikp, &
+                                                            ikp_local, &
+                                                            ispin, &
+                                                            handle, &
+                                                            k
+      REAL(kind=dp)                                      :: buffer
+
+      CALL timeset(routineN, handle)
+
+      ! Default values
+      max_nonidempot = 0.0_dp
+      total_current(:) = CMPLX(0.0, 0.0, kind=dp)
+      sbe_env%occ_numbers(:,:) = 0.0_dp
+
+      ! Iterate over local group of kpoints
+      DO ikp=sbe_env%kpoints%kp_dist(1,sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
+         ikp_local = ikp - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
+         ! Recalculate the k-matrices at new kpoints
+         ! TODO : For fields that are no longer changing, stop the update to speed up the simulation? Maybe via metric change?
+         DO ispin=1,sbe_env%n_spin
+            ! Set the matrices to the current field
+            ! If there is more than one spin species
+            ! All spinless matrices are updated, only the ispin matrices are updated
+            CALL update_kp_matrices(sbe_env, ikp=ikp, ispin_opt=ispin)
+            CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
+            ! Log max idempotency violation in this k-point cycle
+            ! Needed here, because only in this loop, the relevant S_kp matrix is calculated
+            IF (do_info) THEN
+               buffer = nonidempot_metric(sbe_env%densmat(ispin,:,:,ikp_local), sbe_env%overlap_kp, sbe_env%densmat_work)
+               IF (buffer > max_nonidempot) max_nonidempot = buffer
+            END IF
+            CALL propagate_density_at_kp(sbe_env, sbe_env%densmat(ispin,:,:,ikp_local), &
+                                   sbe_env%densmat_next(ispin,:,:,ikp_local), ispin, ikp, info)
+         END DO
+
+         ! All k-matrices are now evaluated at the next timestep, i.e. at time t+dt,
+         ! with exception of density matrix -- t+dt one is stored in densmat_next
+
+         ! K-point observables
+
+         IF ((do_kp_occs .AND. ikp_in_dist(sbe_env%kset_dist, ikp, sbe_env%mepos)) .OR. & ! kset grid needs densmat^MO
+            ((do_band_occs .OR. do_current_output) .AND. &
+               ikp_in_dist(sbe_env%integrand_dist, ikp, sbe_env%mepos))) THEN ! mgrid needs densmat^MO
+
+            ! for kset, the spin iteration is outside
+            DO ispin=1, sbe_env%n_spin
+               ! Determine the k-resolved occupations and save them
+               CALL gemm_square(sbe_env%eigvectors(ispin,:,:), "C", sbe_env%overlap_kp, "N", &
+                  sbe_env%densmat_work(1,:,:))
+               CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%densmat_next(ispin,:,:,ikp_local), "N", &
+                  sbe_env%densmat_work(2,:,:))
+               CALL gemm_square(sbe_env%densmat_work(2,:,:), "N", sbe_env%overlap_kp, "N", &
+                  sbe_env%densmat_work(1,:,:))
+               CALL gemm_square(sbe_env%densmat_work(1,:,:), "N", sbe_env%eigvectors(ispin,:,:), "N", &
+                  sbe_env%densmat_work(2,:,:))
+               ! TODO : Different number of bands?
+               IF (ikp_in_dist(sbe_env%kset_dist, ikp, sbe_env%mepos)) THEN
+                  ! TODO : Avoid explicit pointer arithmetic in distributions, export to functions over distributions
+                  ikp_local = ikp - sbe_env%kset_dist(1, sbe_env%mepos) + 1
+                  DO k=1, sbe_env%n_ao
+                     sbe_env%band_occupations(ikp_local, ispin, k) = sbe_env%densmat_work(2,k,k)
+                  END DO
+               END IF
+            END DO
+
+            ! For integrand grid, the spin iteration is inside add_occ_numbers_kp
+            ! Export integrated observables
+            IF (ikp_in_dist(sbe_env%integrand_dist, ikp, sbe_env%mepos)) THEN
+               ikp_local = ikp - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
+               IF (do_band_occs) THEN
+                  CALL add_occ_numbers_kp(sbe_env, sbe_env%occ_numbers, sbe_env%densmat_next(:,:,:,ikp_local), ikp)
+               END IF
+               IF (do_current_output) THEN
+                  DO ispin=1,sbe_env%n_spin
+                     ! TODO : Spin resolved current
+                     CALL add_current_kp(sbe_env, sbe_env%densmat_next(ispin,:,:,ikp_local), &
+                        ispin, total_current(:), ikp)
+                  END DO
+               END IF
+            END IF
+         END IF
+
+      END DO
+
+      CALL timestop(handle)
+   END SUBROUTINE propagate_local_kp
+! **************************************************************************************************
 !> \brief Propagates from one density to other, switch between different propagators here
 !> \note Uses the previously calculated overlap, inverse overlap and hamiltonian in kspace
 !> \note Field/vector potential calculation done in here, since there is explicit t dependence
@@ -382,13 +416,13 @@ CONTAINS
 !> \author Stepan Marek
 !> \date 12.2025
 ! **************************************************************************************************
-   SUBROUTINE propagate_density(sbe_env, densmat_old, densmat_new, ispin, ikp, info)
+   SUBROUTINE propagate_density_at_kp(sbe_env, densmat_old, densmat_new, ispin, ikp, info)
       TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
       COMPLEX(kind=dp), DIMENSION(:,:), INTENT(IN)       :: densmat_old
       COMPLEX(kind=dp), DIMENSION(:,:), INTENT(OUT)      :: densmat_new
       INTEGER, INTENT(IN)                                :: ispin, ikp
       INTEGER, INTENT(OUT)                               :: info
-      CHARACTER(len=*), PARAMETER                        :: routineN="propagate_density"
+      CHARACTER(len=*), PARAMETER                        :: routineN="propagate_density_at_kp"
       INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
@@ -535,7 +569,7 @@ CONTAINS
       END SELECT
 
       CALL timestop(handle)
-   END SUBROUTINE propagate_density
+   END SUBROUTINE propagate_density_at_kp
 ! **************************************************************************************************
 !> \brief Calculates the propagator commutator, used in different propagator methods
 !> \param commutator Resulting commutator matrix
@@ -562,6 +596,13 @@ CONTAINS
    END SUBROUTINE propagator_commutator
 ! **************************************************************************************************
 !> \brief Updates kpoint matrices based on the current value of field and vector potential
+!> \param sbe_env SBE Environment -- kpoint matrices are stored there
+!> \param ikp Current (global) kpoint index
+!> \param current_vector_opt Use this vector potential instead of the one in sbe_env (for staging)
+!> \param field_opt Use this E-field instead of the one in sbe_env (for staging)
+!> \param ispin_opt Only carry out calculations for this spin (concerns only H^0)
+!> \author Stepan Marek
+!> \date 12.2026
 ! **************************************************************************************************
    SUBROUTINE update_kp_matrices(sbe_env, ikp, current_vector_opt, field_opt, ispin_opt)
       TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
@@ -653,39 +694,12 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE update_kp_matrices
-   SUBROUTINE test_bch()
-      COMPLEX(kind=dp), DIMENSION(2,2)          :: densmat_new, densmat_old, hmat, smat
-      COMPLEX(kind=dp), DIMENSION(4,2,2)        :: workspace
-      INTEGER                                   :: converged
-      REAL(kind=dp)                             :: eps, timestep
-
-      densmat_old(:,:) = CMPLX(0.0, 0.0, kind=dp)
-      densmat_old(1,1) = CMPLX(1.0, 0.0, kind=dp)
-      densmat_old(1,2) = CMPLX(0.0, -0.5, kind=dp)
-      densmat_old(2,1) = CMPLX(0.0, 0.5, kind=dp)
-
-      timestep = 0.1_dp
-      eps = 1.0E-10_dp
-
-      smat(:,:) = CMPLX(0.0, 0.0, kind=dp)
-      smat(1,1) = CMPLX(1.0, 0.0, kind=dp)
-      smat(2,2) = CMPLX(1.0, 0.0, kind=dp)
-
-      hmat(:,:) = CMPLX(0.0, 0.0, kind=dp)
-      hmat(1,2) = CMPLX(1.0, 0.0, kind=dp)
-      hmat(2,1) = CMPLX(1.0, 0.0, kind=dp)
-
-      CALL bch_exp_propagate(densmat_new, densmat_old, smat, hmat, timestep, eps, converged, &
-         workspace, 30)
-
-      CALL print_mat(densmat_new)
-
-      CPABORT("EXP test")
-   END SUBROUTINE test_bch
 ! **************************************************************************************************
 !> \brief Either reads RS Hamiltonian from restart file or runs scf
 !> \param sbe_env SBE environment
 !> \param qs_env QS environment, for running the SCF
+!> \author Stepan Marek
+!> \date 12.2026
 ! **************************************************************************************************
    SUBROUTINE read_restart_or_run_scf(sbe_env, qs_env)
       TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
@@ -727,6 +741,8 @@ CONTAINS
 !> \brief Calculates the eigenvalues on the local part of the kset grid
 !> \param sbe_env SBE environment
 !> \param local_eigvals Correctly (according to sbe_env%kset_dist) allocated array for band energies
+!> \author Stepan Marek
+!> \date 12.2026
 ! **************************************************************************************************
    SUBROUTINE calculate_local_bandstructure(sbe_env, local_eigvals)
       TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env

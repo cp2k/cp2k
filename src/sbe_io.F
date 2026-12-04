@@ -663,23 +663,25 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Prints various updated about the current loop
 !> \param sbe_env SBE environment
-!> \param max_idempot Maximum idempotency deviation within the kpoints controlled by this rank
+!> \param max_nonidempot Maximum idempotency deviation within the kpoints controlled by this rank
 !> \note The idempotency is given as argument since it requires S matrix, which is only kept on a
 !>       per-kpoint basis. Hence, the maximum deviation is calculated during the propagation step,
 !>       in order to not recalculate S matrix at each kpoint
 !> \author Stepan Marek
 !> \date 09.2026
 ! **************************************************************************************************
-   SUBROUTINE output_run_info(sbe_env, max_idempot)
+   SUBROUTINE output_run_info(sbe_env, max_nonidempot)
       TYPE(sbe_env_type), INTENT(IN)                     :: sbe_env
-      REAL(kind=dp), INTENT(INOUT)                       :: max_idempot
+      REAL(kind=dp), INTENT(INOUT)                       :: max_nonidempot
       CHARACTER(len=*), PARAMETER                        :: routineN="output_run_info"
       TYPE(cp_logger_type), POINTER                      :: logger
       INTEGER                                            :: ispin, &
                                                             ikp_local, &
                                                             unit_nr, &
                                                             handle
-      REAL(kind=dp)                                      :: max_herm, buffer, total_n
+      REAL(kind=dp)                                      :: max_herm, &
+                                                            buffer, &
+                                                            total_n
 
       ! Get the logger
       logger => cp_get_default_logger()
@@ -691,10 +693,6 @@ CONTAINS
 
       ! Get the output unit
       unit_nr = cp_print_key_unit_nr(logger, sbe_env%run_info_section, extension=".runinfo")
-
-      ! Determine the maximum among all ranks
-      ! NOTE : Idempotency deviation is from starting (not propagated) density
-      CALL sbe_env%kpoints%para_env%max(max_idempot)
 
       ! Determine the Hermiticity deviation
       ! NOTE : Hermiticity deviation is from starting (not propagated) density
@@ -708,7 +706,9 @@ CONTAINS
       END DO
 
       ! Across all ranks
+      ! TODO : Save time by non-blocking?
       CALL sbe_env%kpoints%para_env%max(max_herm)
+      CALL sbe_env%kpoints%para_env%max(max_nonidempot)
 
       ! Get the total number of electrons
       total_n = 0.0_dp
@@ -728,7 +728,7 @@ CONTAINS
          " time ", sbe_env%sim_time * femtoseconds, &
          " dN ", total_n-REAL(sbe_env%n_elec_ref, kind=dp)
       IF (unit_nr > 0) WRITE(unit_nr, "(A20,"//dformat//",A20,"//dformat//")") &
-         " SBE| idempot. dev. ", max_idempot, &
+         " SBE| idempot. dev. ", max_nonidempot, &
          " herm. dev. ", max_herm
 
       CALL timestop(handle)
