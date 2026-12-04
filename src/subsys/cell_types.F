@@ -770,7 +770,7 @@ CONTAINS
 !> \param perd periodic directions (0 or 1)
 !> \param fractional target-minus-source displacement in lattice coordinates
 !> \param cutoff Cartesian support radius
-!> \param image_shell enclosing image shell
+!> \param image_shell optional enclosing image shell; omit to skip clipping
 !> \param lower inclusive lower image indices
 !> \param upper inclusive upper image indices
 ! **************************************************************************************************
@@ -779,7 +779,7 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: hmat(3, 3), h_inv(3, 3)
       INTEGER, INTENT(IN)                                :: perd(3)
       REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
-      INTEGER, INTENT(IN)                                :: image_shell(3)
+      INTEGER, INTENT(IN), OPTIONAL                      :: image_shell(3)
       INTEGER, INTENT(OUT)                               :: lower(3), upper(3)
 
       INTEGER                                            :: center, idir
@@ -792,12 +792,16 @@ CONTAINS
       upper = 0
       DO idir = 1, 3
          IF (perd(idir) == 0) CYCLE
-         center = NINT(fractional(idir))
          radius = cutoff*SQRT(SUM(h_inv(idir, :)**2))
          padding = 128.0_dp*EPSILON(1.0_dp)*condition_bound* &
                    MAX(1.0_dp, MAXVAL(ABS(fractional)), radius)
-         lower(idir) = MAX(center - image_shell(idir), CEILING(fractional(idir) - radius - padding))
-         upper(idir) = MIN(center + image_shell(idir), FLOOR(fractional(idir) + radius + padding))
+         lower(idir) = CEILING(fractional(idir) - radius - padding)
+         upper(idir) = FLOOR(fractional(idir) + radius + padding)
+         IF (PRESENT(image_shell)) THEN
+            center = NINT(fractional(idir))
+            lower(idir) = MAX(center - image_shell(idir), lower(idir))
+            upper(idir) = MIN(center + image_shell(idir), upper(idir))
+         END IF
       END DO
    END SUBROUTINE image_bounds_from_matrices
 

@@ -21,13 +21,13 @@ MODULE skala_periodic_partition
    INTEGER, PARAMETER :: image_shell = 1
    TYPE, PUBLIC :: skala_periodic_partition_type
       PRIVATE
-      INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0, image_cap(3) = 0
+      INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0
       REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp
       REAL(dp) :: window_inner = 0.0_dp, window_outer = 0.0_dp
       LOGICAL :: spherical_window = .FALSE.
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
       REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
-      INTEGER, ALLOCATABLE :: owner(:, :), self(:)
+      INTEGER, ALLOCATABLE :: owner(:, :), self(:), atom_count(:)
    END TYPE skala_periodic_partition_type
    PUBLIC :: build_periodic_atom_image_layout
    PUBLIC :: periodic_atom_image_partition_from_layout
@@ -53,7 +53,7 @@ CONTAINS
 
       INTEGER                                            :: a, b, base(3), count, extent(3), i, j, &
                                                             k, lower(3), m, n, shift(3), upper(3)
-      INTEGER, ALLOCATABLE                               :: counts(:)
+      INTEGER, ALLOCATABLE                               :: pair_lower(:, :, :), pair_upper(:, :, :)
       REAL(dp)                                           :: delta(3), distance, fractional(3), &
                                                             r_plane
 
@@ -81,33 +81,34 @@ CONTAINS
          r_plane = 1.5_dp*(3.0_dp*ABS(det_3x3(layout%cell))/fourpi)**(1.0_dp/3.0_dp)
          layout%window_inner = REAL(image_shell, dp)*r_plane
          layout%window_outer = REAL(image_shell + 1, dp)*r_plane
-         DO a = 1, 3
-            layout%image_cap(a) = CEILING(layout%window_outer*SQRT(SUM(layout%inverse(a, :)**2))) + 1
-         END DO
       ELSE
          extent = (image_shell + 1)*layout%periodicity
       END IF
 
       ! Always use a complete image set for every base atom: the spherical support decides which
       ! images actually contribute, independently of the chosen primitive basis.
-      ALLOCATE (counts(layout%natom))
+      ALLOCATE (layout%atom_count(layout%natom))
       IF (layout%spherical_window) THEN
+         ALLOCATE (pair_lower(3, layout%natom, layout%natom), &
+                   pair_upper(3, layout%natom, layout%natom))
          DO a = 1, layout%natom
             count = 0
             DO b = 1, layout%natom
                fractional = MATMUL(layout%inverse, atom_coords(:, a) - atom_coords(:, b))
                CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
-                                               fractional, layout%window_outer, layout%image_cap, &
-                                               lower, upper)
+                                               fractional, layout%window_outer, &
+                                               lower=lower, upper=upper)
+               pair_lower(:, b, a) = lower
+               pair_upper(:, b, a) = upper
                count = count + MAX(0, upper(1) - lower(1) + 1)* &
                        MAX(0, upper(2) - lower(2) + 1)*MAX(0, upper(3) - lower(3) + 1)
             END DO
-            counts(a) = count
+            layout%atom_count(a) = count
          END DO
-         layout%nneighbor = MAXVAL(counts)
+         layout%nneighbor = MAXVAL(layout%atom_count)
       ELSE
          layout%nneighbor = layout%natom*PRODUCT(2*extent + 1)
-         counts(:) = layout%nneighbor
+         layout%atom_count(:) = layout%nneighbor
       END IF
       ALLOCATE (layout%offset(3, layout%nneighbor, layout%natom), &
                 layout%inverse_distance(layout%nneighbor, layout%natom), &
@@ -119,10 +120,8 @@ CONTAINS
          DO b = 1, layout%natom
             delta(:) = atom_coords(:, a) - atom_coords(:, b)
             IF (layout%spherical_window) THEN
-               fractional = MATMUL(layout%inverse, delta)
-               CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
-                                               fractional, layout%window_outer, layout%image_cap, &
-                                               lower, upper)
+               lower = pair_lower(:, b, a)
+               upper = pair_upper(:, b, a)
             ELSE
                base = NINT(MATMUL(layout%inverse, delta))*layout%periodicity
                lower = base - extent
@@ -150,7 +149,7 @@ CONTAINS
                END DO
             END DO
          END DO
-         CPASSERT(n == counts(a))
+         CPASSERT(n == layout%atom_count(a))
          DO m = n + 1, layout%nneighbor
             layout%owner(m, a) = 1
             layout%offset(:, m, a) = 0.0_dp
@@ -159,7 +158,7 @@ CONTAINS
             layout%inverse_distance(m, a) = 0.0_dp
          END DO
       END DO
-      DEALLOCATE (counts)
+      IF (ALLOCATED(pair_lower)) DEALLOCATE (pair_lower, pair_upper)
       target_image = target_atom
    END SUBROUTINE build_periodic_atom_image_layout
 
@@ -184,8 +183,7 @@ CONTAINS
       INTEGER                                            :: a, base(3), extent(3), i, j, k, n, &
                                                             shift(3), TARGET, total
       LOGICAL                                            :: zero
-      REAL(dp)                                           :: coefficient, fractional(3), &
-                                                            moment(3, 3), datom(3, layout%natom)
+      REAL(dp)                                           :: coefficient, fractional(3)
       INTEGER                                            :: image_upper(3, layout%natom), &
                                                             image_lower(3, layout%natom)
 
@@ -209,8 +207,8 @@ CONTAINS
          DO a = 1, layout%natom
             fractional = MATMUL(layout%inverse, grid_point - layout%atoms(:, a))
             CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
-                                            fractional, layout%window_outer, layout%image_cap, &
-                                            image_lower(:, a), image_upper(:, a))
+                                            fractional, layout%window_outer, &
+                                            lower=image_lower(:, a), upper=image_upper(:, a))
             total = total + MAX(0, image_upper(1, a) - image_lower(1, a) + 1)* &
                     MAX(0, image_upper(2, a) - image_lower(2, a) + 1)* &
                     MAX(0, image_upper(3, a) - image_lower(3, a) + 1)
@@ -260,23 +258,28 @@ CONTAINS
          CPASSERT(SUM(q) > 0.0_dp)
          q = q/SUM(q)
          weight = q(TARGET)
-         IF (.NOT. PRESENT(dweight_datom)) RETURN
-         datom = 0.0_dp
-         moment = 0.0_dp
-         DO n = 1, total
-            coefficient = -weight*q(n)
-            IF (n == TARGET) coefficient = coefficient + weight
-            IF (coefficient == 0.0_dp) CYCLE
-            CALL seed_reverse(layout, owner(n), centers(:, n), grid_point, coefficient, datom, moment)
-         END DO
+         IF (PRESENT(dweight_datom)) THEN
+            BLOCK
+               REAL(dp)                                           :: datom(3, layout%natom), moment(3, 3)
+
+               datom = 0.0_dp
+               moment = 0.0_dp
+               DO n = 1, total
+                  coefficient = -weight*q(n)
+                  IF (n == TARGET) coefficient = coefficient + weight
+                  IF (coefficient == 0.0_dp) CYCLE
+                  CALL seed_reverse(layout, owner(n), centers(:, n), grid_point, coefficient, datom, moment)
+               END DO
+               DO a = 1, layout%natom
+                  DO j = 1, 3
+                     moment(:, j) = moment(:, j) - datom(:, a)*layout%atoms(j, a)
+                  END DO
+               END DO
+               dweight_datom = datom
+               dweight_dstrain = moment
+            END BLOCK
+         END IF
       END BLOCK
-      dweight_datom = datom
-      dweight_dstrain = moment
-      DO a = 1, layout%natom
-         DO j = 1, 3
-            dweight_dstrain(:, j) = dweight_dstrain(:, j) - datom(:, a)*layout%atoms(j, a)
-         END DO
-      END DO
    END SUBROUTINE periodic_atom_image_partition_from_layout
 
 ! **************************************************************************************************
@@ -420,7 +423,7 @@ CONTAINS
       q = c
       IF (logarithmic) q = LOG(c)
       ri = NORM2(x)
-      DO k = 1, layout%nneighbor
+      DO k = 1, layout%atom_count(atom)
          IF (k == layout%self(atom) .OR. layout%cutoff(k, atom) == 0.0_dp) CYCLE
          rj = NORM2(x - layout%offset(:, k, atom))
          mu = (ri - rj)*layout%inverse_distance(k, atom)
@@ -484,7 +487,7 @@ CONTAINS
          END DO
       END IF
       u = x/MAX(ri, 1.e-30_dp)
-      DO k = 1, layout%nneighbor
+      DO k = 1, layout%atom_count(atom)
          IF (k == layout%self(atom) .OR. layout%cutoff(k, atom) == 0.0_dp) CYCLE
          b = layout%owner(k, atom)
          y = x - layout%offset(:, k, atom)
