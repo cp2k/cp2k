@@ -147,7 +147,7 @@ CONTAINS
       TYPE(force_env_type), POINTER                      :: force_env
       CHARACTER(len=*), PARAMETER                        :: routineN="init_sbe_env"
       INTEGER                                            :: handle, &
-                                                            i, j, k, &
+                                                            i, &
                                                             info, &
                                                             kp_scheme_i, &
                                                             kset_local
@@ -159,17 +159,10 @@ CONTAINS
                                                             matrix_ks_kp
       TYPE(cell_type), POINTER                           :: cell
       TYPE(section_vals_type), POINTER                   :: force_input, &
-                                                            hfx_section, &
-                                                            kp_section
+                                                            hfx_section
       REAL(kind=dp)                                      :: efficiency
       TYPE(cp_logger_type), POINTER                      :: logger
       LOGICAL                                            :: do_hfx
-      INTEGER, DIMENSION(:), POINTER                     :: mpack_dim
-      TYPE(kpoint_set_type), DIMENSION(:), ALLOCATABLE   :: kp_sets
-      REAL(kind=dp), DIMENSION(:,:), POINTER             :: mpack_xkp
-      REAL(kind=dp), DIMENSION(:), ALLOCATABLE           :: mpack_wkp, &
-                                                            kset_wkp
-      REAL(kind=dp), DIMENSION(:), POINTER               :: general_xwkp
 
       CALL timeset(routineN, handle)
 
@@ -212,123 +205,8 @@ CONTAINS
       sbe_env%kpoints%para_env => para_env
       CALL para_env%retain()
 
-      ! Start by getting the info into kpoints
-      NULLIFY (mpack_dim)
-      kp_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%KPOINTS")
-      CALL section_vals_val_get(kp_section, "SCHEME", i_val=kp_scheme_i)
-      ! The scheme uses binary flag system
-      !  - mpack has number 1( = 2^0)
-      !  - kset has number 2( = 2^1)
-      ! Whether a given set is used is determined by IAND(flag, feature) == feature
-      !  - e.g. flag 3 implies both kset and mpack
-      SELECT CASE (kp_scheme_i)
-         CASE (sbe_kpoints_mpack)
-            sbe_env%kpoints%kp_scheme = "MONKHORST-PACK"
-         CASE (sbe_kpoints_kset)
-            ! For compatibility, use GENERAL
-            ! TODO : Maybe do integers here as well?
-            sbe_env%kpoints%kp_scheme = "GENERAL"
-         CASE (sbe_kpoints_kset_mpack)
-            ! Do both general and mpack kpoints -- grid kpoints are always before set kpoints
-            ! TODO : Refactor so that the union is created without code doubling.
-            ! TODO : Refactor distribution, so that it acts on the kset and mpack parts separately
-            sbe_env%kpoints%kp_scheme = "MPACK+SET"
-         CASE (sbe_kpoints_general)
-            ! Explicitly specified points and weights
-            sbe_env%kpoints%kp_scheme = "GENERAL"
-         CASE DEFAULT
-            CPABORT("Unknown kpoint set scheme")
-      END SELECT
-
-      ! From now on, the kpoint scheme is verified correct
-      ! Depending on whether set is requested or not, allocate xkp and wkp
-
-      ! Monkhorst-Pack grid
-      IF (IAND(kp_scheme_i, sbe_kpoints_mpack) == sbe_kpoints_mpack) THEN
-         ! Read the dimensions
-         CALL section_vals_val_get(kp_section, "GRID", i_vals=mpack_dim)
-
-         ! Can set this up, but this is not necessarily relevant
-         sbe_env%kpoints%nkp_grid(:) = mpack_dim(:)
-
-         ! Actual xkp+wkp calculation
-         sbe_env%integrand_nkp = PRODUCT(mpack_dim)
-         NULLIFY (mpack_xkp)
-         ALLOCATE (mpack_xkp(3,sbe_env%integrand_nkp), source=0.0_dp)
-         CALL compute_xkp(mpack_xkp, 1, SIZE(mpack_xkp, 2), mpack_dim)
-         ALLOCATE (mpack_wkp(SIZE(mpack_xkp, 2)))
-         mpack_wkp(:) = 1.0_dp/REAL(SIZE(mpack_xkp, 2), kind=dp)
-      ELSE IF (IAND(kp_scheme_i, sbe_kpoints_general) == sbe_kpoints_general) THEN
-         ! Get the number of kpoints
-         CALL section_vals_val_get(kp_section, "KPOINT", n_rep_val=sbe_env%integrand_nkp)
-
-         ! Allocate xkp and wkp array
-         NULLIFY (mpack_xkp)
-         ALLOCATE (mpack_xkp(3,sbe_env%integrand_nkp), source=0.0_dp)
-         ! Allocatable, no need to nullify
-         ! TODO : Pointer vs. allocatable?
-         ALLOCATE (mpack_wkp(sbe_env%integrand_nkp))
-
-         DO i=1, sbe_env%integrand_nkp
-            ! Get the pointer to the values
-            CALL section_vals_val_get(kp_section, "KPOINT", i_rep_val=i, &
-               r_vals=general_xwkp)
-            mpack_xkp(1:3,i) = general_xwkp(1:3)
-            mpack_wkp(i) = general_xwkp(4)
-         END DO
-
-      ELSE
-         ! Empty grid
-         sbe_env%kpoints%nkp_grid(:) = 0
-         sbe_env%integrand_nkp = 0
-         NULLIFY (mpack_xkp)
-         ALLOCATE (mpack_xkp(3,0))
-         ALLOCATE (mpack_wkp(0))
-      END IF
-
-      ! Kset
-      IF (IAND(kp_scheme_i, sbe_kpoints_kset) == sbe_kpoints_kset) THEN
-         ! Get the definitions
-         CALL read_kpoint_set(section_vals_get_subs_vals(kp_section, "KPOINT_SET"), &
-            kp_sets, sbe_env%hmat)
-         sbe_env%kset_nkp = 0
-         DO i=1, SIZE(kp_sets, 1)
-            sbe_env%kset_nkp = sbe_env%kset_nkp + &
-               kp_sets(i)%n_segments * kp_sets(i)%nkp + 1
-         END DO
-         NULLIFY (sbe_env%kset_xkp)
-         ALLOCATE (sbe_env%kset_xkp(3,sbe_env%kset_nkp), source=0.0_dp)
-         ! By default, no integration, so no kpoint weight
-         ALLOCATE (kset_wkp(sbe_env%kset_nkp), source=0.0_dp)
-         ! Copy + union the segments
-         DO i=1, SIZE(kp_sets, 1)
-            ! TODO : Set offsets
-            DO j=1, kp_sets(i)%n_segments
-               IF (j==1) sbe_env%kset_xkp(:,1) = kp_sets(i)%xkp(:, 1, 1)
-               ! For all segments, we iterate up to last, which is nkp+1
-               DO k=2, kp_sets(i)%nkp+1
-                  sbe_env%kset_xkp(:,kp_sets(i)%nkp*(j-1) + k) = &
-                     kp_sets(i)%xkp(:, k, j)
-               END DO
-            END DO
-         END DO
-         CALL kpoint_set_release(kp_sets)
-      ELSE
-         ! Empty kset
-         sbe_env%kset_nkp = 0
-         NULLIFY (sbe_env%kset_xkp)
-         ALLOCATE (sbe_env%kset_xkp(3,0))
-         ALLOCATE (kset_wkp(0))
-      END IF
-
-      ! Calculate the distribution
-      CALL sbe_create_kpoint_dist(sbe_env%kpoints, sbe_env%integrand_dist, sbe_env%kset_dist, & ! Outputs
-                                      mpack_xkp, sbe_env%kset_xkp, mpack_wkp, kset_wkp, & ! Inputs
-                                      efficiency) ! Efficiency report
-
-      DEALLOCATE (kset_wkp)
-      DEALLOCATE (mpack_xkp)
-      DEALLOCATE (mpack_wkp)
+      ! Create kpoint grid and distribution
+      CALL create_kpoint_grid(sbe_env, force_input, efficiency)
 
       ! mepos saved in 1-indexing
       sbe_env%mepos = sbe_env%kpoints%para_env%mepos + 1
@@ -546,6 +424,145 @@ CONTAINS
       DEALLOCATE (sbe_env)
    END SUBROUTINE release_sbe_env
 ! **************************************************************************************************
+!> \brief Create the kpoint grid -- decide on scheme, prepare xkp and distribute among MPI ranks
+!> \param sbe_env SBE Environment, with loaded input sections
+!> \param force_input Input of the force eval section
+!> \author Stepan Marek
+!> \date 12.2026
+! **************************************************************************************************
+   SUBROUTINE create_kpoint_grid(sbe_env, force_input, efficiency)
+      TYPE(sbe_env_type), POINTER, INTENT(INOUT)         :: sbe_env
+      TYPE(section_vals_type), POINTER, INTENT(IN)       :: force_input
+      REAL(kind=dp), INTENT(OUT)                         :: efficiency
+      TYPE(section_vals_type), POINTER                   :: kp_section
+      INTEGER                                            :: kp_scheme_i, &
+                                                            i, j, k
+      INTEGER, DIMENSION(:), POINTER                     :: mpack_dim
+      REAL(kind=dp), DIMENSION(:), POINTER               :: general_xwkp
+      REAL(kind=dp), DIMENSION(:,:), POINTER             :: mpack_xkp
+      REAL(kind=dp), DIMENSION(:), ALLOCATABLE           :: mpack_wkp, &
+                                                            kset_wkp
+      TYPE(kpoint_set_type), DIMENSION(:), ALLOCATABLE   :: kp_sets
+
+      ! Start by getting the info about kpoints
+      kp_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%KPOINTS")
+      CALL section_vals_val_get(kp_section, "SCHEME", i_val=kp_scheme_i)
+      ! The scheme uses binary flag system
+      !  - mpack has number 1( = 2^0)
+      !  - kset has number 2( = 2^1)
+      ! Whether a given set is used is determined by IAND(flag, feature) == feature
+      !  - e.g. flag 3 implies both kset and mpack
+      SELECT CASE (kp_scheme_i)
+         CASE (sbe_kpoints_mpack)
+            sbe_env%kpoints%kp_scheme = "MONKHORST-PACK"
+         CASE (sbe_kpoints_kset)
+            ! For compatibility, use GENERAL
+            ! TODO : Maybe do integers here as well?
+            sbe_env%kpoints%kp_scheme = "GENERAL"
+         CASE (sbe_kpoints_kset_mpack)
+            ! Do both general and mpack kpoints -- grid kpoints are always before set kpoints
+            sbe_env%kpoints%kp_scheme = "MPACK+SET"
+         CASE (sbe_kpoints_general)
+            ! Explicitly specified points and weights
+            sbe_env%kpoints%kp_scheme = "GENERAL"
+         CASE DEFAULT
+            CPABORT("Unknown kpoint set scheme")
+      END SELECT
+
+      ! From now on, the kpoint scheme is verified correct
+      ! Depending on whether set is requested or not, allocate xkp and wkp
+
+      ! Monkhorst-Pack grid
+      NULLIFY (mpack_dim)
+      IF (IAND(kp_scheme_i, sbe_kpoints_mpack) == sbe_kpoints_mpack) THEN
+         ! Read the dimensions
+         CALL section_vals_val_get(kp_section, "GRID", i_vals=mpack_dim)
+
+         ! This is setup but not used typically
+         sbe_env%kpoints%nkp_grid(:) = mpack_dim(:)
+
+         ! Actual xkp+wkp calculation
+         sbe_env%integrand_nkp = PRODUCT(mpack_dim)
+         NULLIFY (mpack_xkp)
+         ALLOCATE (mpack_xkp(3,sbe_env%integrand_nkp), source=0.0_dp)
+         ! This routine requires a pointer
+         CALL compute_xkp(mpack_xkp, 1, SIZE(mpack_xkp, 2), mpack_dim)
+         ! Equal weight for all points
+         ALLOCATE (mpack_wkp(SIZE(mpack_xkp, 2)))
+         mpack_wkp(:) = 1.0_dp/REAL(SIZE(mpack_xkp, 2), kind=dp)
+
+      ELSE IF (IAND(kp_scheme_i, sbe_kpoints_general) == sbe_kpoints_general) THEN
+         ! Get the number of kpoints
+         CALL section_vals_val_get(kp_section, "KPOINT", n_rep_val=sbe_env%integrand_nkp)
+
+         ! Allocate xkp and wkp array
+         NULLIFY (mpack_xkp)
+         ALLOCATE (mpack_xkp(3,sbe_env%integrand_nkp), source=0.0_dp)
+         ! Allocatable, no need to nullify
+         ! TODO : Pointer vs. allocatable?
+         ALLOCATE (mpack_wkp(sbe_env%integrand_nkp))
+
+         DO i=1, sbe_env%integrand_nkp
+            ! Get the pointer to the values
+            CALL section_vals_val_get(kp_section, "KPOINT", i_rep_val=i, &
+               r_vals=general_xwkp)
+            mpack_xkp(1:3,i) = general_xwkp(1:3)
+            mpack_wkp(i) = general_xwkp(4)
+         END DO
+
+      ELSE
+         ! Empty grid
+         sbe_env%kpoints%nkp_grid(:) = 0
+         sbe_env%integrand_nkp = 0
+         NULLIFY (mpack_xkp)
+         ALLOCATE (mpack_xkp(3,0))
+         ALLOCATE (mpack_wkp(0))
+      END IF
+
+      ! Kset -- can be done alongside or instead of mpack
+      IF (IAND(kp_scheme_i, sbe_kpoints_kset) == sbe_kpoints_kset) THEN
+         ! Get the definitions
+         CALL read_kpoint_set(section_vals_get_subs_vals(kp_section, "KPOINT_SET"), &
+            kp_sets, sbe_env%hmat)
+         sbe_env%kset_nkp = 0
+         DO i=1, SIZE(kp_sets, 1)
+            sbe_env%kset_nkp = sbe_env%kset_nkp + &
+               kp_sets(i)%n_segments * kp_sets(i)%nkp + 1
+         END DO
+         NULLIFY (sbe_env%kset_xkp)
+         ALLOCATE (sbe_env%kset_xkp(3,sbe_env%kset_nkp), source=0.0_dp)
+         ! By default, no integration, so no kpoint weight
+         ALLOCATE (kset_wkp(sbe_env%kset_nkp), source=0.0_dp)
+         ! Copy + union the segments
+         DO i=1, SIZE(kp_sets, 1)
+            DO j=1, kp_sets(i)%n_segments
+               IF (j==1) sbe_env%kset_xkp(:,1) = kp_sets(i)%xkp(:, 1, 1)
+               ! For all segments, we iterate up to last, which is nkp+1
+               DO k=2, kp_sets(i)%nkp+1
+                  sbe_env%kset_xkp(:,kp_sets(i)%nkp*(j-1) + k) = &
+                     kp_sets(i)%xkp(:, k, j)
+               END DO
+            END DO
+         END DO
+         CALL kpoint_set_release(kp_sets)
+      ELSE
+         ! Empty kset
+         sbe_env%kset_nkp = 0
+         NULLIFY (sbe_env%kset_xkp)
+         ALLOCATE (sbe_env%kset_xkp(3,0))
+         ALLOCATE (kset_wkp(0))
+      END IF
+
+      ! Calculate the distribution
+      CALL sbe_create_kpoint_dist(sbe_env%kpoints, sbe_env%integrand_dist, sbe_env%kset_dist, & ! Outputs
+                                      mpack_xkp, sbe_env%kset_xkp, mpack_wkp, kset_wkp, & ! Inputs
+                                      efficiency) ! Efficiency report
+
+      DEALLOCATE (kset_wkp)
+      DEALLOCATE (mpack_xkp)
+      DEALLOCATE (mpack_wkp)
+   END SUBROUTINE create_kpoint_grid
+! **************************************************************************************************
 !> \brief Calculates the kpoint distribution - tries put equal number of kpoints on each MPI rank
 !> \param kpoints kpoint_type structure, populated here
 !> \param mpack_dist piece-wise contiguous distribution of grid kpoints, allocated here
@@ -579,7 +596,8 @@ CONTAINS
                                                             mpack_rank_size, &
                                                             kset_rank_size, &
                                                             current_rank, &
-                                                            mpack_i, kset_i
+                                                            mpack_i, kset_i, &
+                                                            max_per_rank
 
       ! Get dimensions
       num_pe = kpoints%para_env%num_pe
@@ -661,9 +679,13 @@ CONTAINS
 
       ! If required, calculate the efficiency
       IF (PRESENT(efficiency_opt)) THEN
+         max_per_rank = kpoints%kp_dist(2,1) - kpoints%kp_dist(1,1) + 1
+         IF (max_per_rank < (kpoints%kp_dist(2,num_pe) - kpoints%kp_dist(1,num_pe) + 1)) THEN
+            max_per_rank = kpoints%kp_dist(2,num_pe) - kpoints%kp_dist(1,num_pe) + 1
+         END IF
          efficiency_opt = REAL(kpoints%nkp, kind=dp) / ( & ! Total work
             REAL(num_pe, kind=dp) * & ! Number of ranks
-            REAL(kpoints%kp_dist(2,1) - kpoints%kp_dist(1,1) + 1, kind=dp) & ! Largest work per rank
+            REAL(max_per_rank, kind=dp) & ! Largest work per rank
             )
       END IF
    END SUBROUTINE sbe_create_kpoint_dist
