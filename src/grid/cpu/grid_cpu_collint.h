@@ -502,7 +502,8 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
     const int npts_local[3], const int index_min[3], const int index_max[3],
     const int map_i[], const int sections_i[], const double gp[3], const int k,
     const int j, const double exp_ij[], const double exp_jk[],
-    const double exp_ik[], GRID_CONST_WHEN_COLLOCATE double *ci,
+    const double exp_ik[], const double shift,
+    GRID_CONST_WHEN_COLLOCATE double *ci,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
 
   const int base = kg * npts_local[1] * npts_local[0] + jg * npts_local[0];
@@ -514,6 +515,7 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
   const __m256d v_gp0 = _mm256_set1_pd(gp[0]);
   const __m256d v_four = _mm256_set1_pd(4.0);
   const __m256d v_ejk = _mm256_set1_pd(exp_jk[idx_jk]);
+  const __m256d v_shift = _mm256_set1_pd(shift);
   __m256d v_ci[lp + 1];
   GRID_PRAGMA_UNROLL_UP_TO(GRID_MAX_LP_OPTIMIZED)
   for (int il = 0; il <= lp; il++) {
@@ -548,7 +550,9 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
       v_i = _mm256_add_pd(v_i, v_four);
       const __m256d v_eij = _mm256_loadu_pd(&exp_ij[idx_ij]);
       const __m256d v_eik = _mm256_loadu_pd(&exp_ik[idx_ik]);
-      __m256d v_dip = _mm256_mul_pd(_mm256_mul_pd(v_eij, v_ejk), v_eik);
+      // Gaussian minus its value at the cutoff (see general_cijk_to_grid)
+      __m256d v_dip = _mm256_sub_pd(
+          _mm256_mul_pd(_mm256_mul_pd(v_eij, v_ejk), v_eik), v_shift);
 
       const int grid_index = base + i + cube2grid;
 #if (GRID_DO_COLLOCATE)
@@ -595,7 +599,7 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
       const double gaussian = exp_ij[idx_ij] * exp_jk[idx_jk] * exp_ik[idx_ik];
 
       const int grid_index = base + ig; // [kg, jg, ig]
-      double dip = gaussian;
+      double dip = gaussian - shift;
 
 #if (GRID_DO_COLLOCATE)
       // collocate
@@ -660,7 +664,7 @@ static inline void __attribute__((always_inline)) general_cij_to_grid_low(
     const int npts_local[3], const int index_min[3], const int index_max[3],
     const int map_i[], const int sections_i[], const double gp[3], const int k,
     const int j, const double exp_ij[], const double exp_jk[],
-    const double exp_ik[], const double dj, double *ci,
+    const double exp_ik[], const double shift, const double dj, double *ci,
     GRID_CONST_WHEN_COLLOCATE double *cij,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
 
@@ -668,13 +672,13 @@ static inline void __attribute__((always_inline)) general_cij_to_grid_low(
   // collocate
   general_cij_to_ci(lp, dj, cij, ci);
   general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min, index_max,
-                     map_i, sections_i, gp, k, j, exp_ij, exp_jk, exp_ik, ci,
-                     grid);
+                     map_i, sections_i, gp, k, j, exp_ij, exp_jk, exp_ik, shift,
+                     ci, grid);
 #else
   // integrate
   general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min, index_max,
-                     map_i, sections_i, gp, k, j, exp_ij, exp_jk, exp_ik, ci,
-                     grid);
+                     map_i, sections_i, gp, k, j, exp_ij, exp_jk, exp_ik, shift,
+                     ci, grid);
   general_cij_to_ci(lp, dj, cij, ci);
 #endif
 }
@@ -689,7 +693,8 @@ static inline void __attribute__((always_inline)) general_cij_to_grid(
     const int map_i[], const int map_j[], const int sections_i[],
     const int sections_j[], const double dh[3][3], const double gp[3],
     const double radius, const double exp_ij[], const double exp_jk[],
-    const double exp_ik[], GRID_CONST_WHEN_COLLOCATE double *cij,
+    const double exp_ik[], const double shift,
+    GRID_CONST_WHEN_COLLOCATE double *cij,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
 
   const double a =
@@ -750,7 +755,7 @@ static inline void __attribute__((always_inline)) general_cij_to_grid(
       // general_cijk_to_grid.
       general_cij_to_grid_low(lp, jg, kg, ismin, ismax, npts_local, index_min,
                               index_max, map_i, sections_i, gp, k, j, exp_ij,
-                              exp_jk, exp_ik, dj, ci, cij, grid);
+                              exp_jk, exp_ik, shift, dj, ci, cij, grid);
     }
   }
 }
@@ -883,7 +888,8 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
     const int map_k[], const int sections_i[], const int sections_j[],
     const int sections_k[], const double dh[3][3], const double gp[3],
     const double radius, const double exp_ij[], const double exp_jk[],
-    const double exp_ik[], double *cij, GRID_CONST_WHEN_COLLOCATE double *cijk,
+    const double exp_ik[], const double shift, double *cij,
+    GRID_CONST_WHEN_COLLOCATE double *cijk,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
 
   const double *h0 = dh[0], *h1 = dh[1], *h2 = dh[2];
@@ -954,12 +960,12 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
     general_cijk_to_cij(lp, dk, cijk, cij);
     general_cij_to_grid(lp, k, kg, jsmin, jsmax, npts_local, index_min,
                         index_max, map_i, map_j, sections_i, sections_j, dh, gp,
-                        radius, exp_ij, exp_jk, exp_ik, cij, grid);
+                        radius, exp_ij, exp_jk, exp_ik, shift, cij, grid);
 #else
     // integrate
     general_cij_to_grid(lp, k, kg, jsmin, jsmax, npts_local, index_min,
                         index_max, map_i, map_j, sections_i, sections_j, dh, gp,
-                        radius, exp_ij, exp_jk, exp_ik, cij, grid);
+                        radius, exp_ij, exp_jk, exp_ik, shift, cij, grid);
     general_cijk_to_cij(lp, dk, cijk, cij);
 #endif
   }
@@ -1073,6 +1079,9 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
   general_fill_exp_table(0, 1, index_min, index_max, zetp, dh, gp, exp_ij);
   general_fill_exp_table(1, 2, index_min, index_max, zetp, dh, gp, exp_jk);
   general_fill_exp_table(0, 2, index_min, index_max, zetp, dh, gp, exp_ik);
+  // Subtracting the Gaussian's value at the cutoff makes contributions vanish
+  // there: independent of rounding, continuous in the position of the center.
+  const double shift = grid_sphere_shift(zetp, radius);
 
   // go over the grid, but cycle if the point is not within the radius
   const int cij_size = (lp + 1) * (lp + 1);
@@ -1084,14 +1093,15 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
       if (lp == ilp) {
         general_cijk_kloop_low(ilp, npts_local, index_min, index_max, map_i,
                                map_j, map_k, sections_i, sections_j, sections_k,
-                               dh, gp, radius, exp_ij, exp_jk, exp_ik, cij,
-                               cijk, grid);
+                               dh, gp, radius, exp_ij, exp_jk, exp_ik, shift,
+                               cij, cijk, grid);
       }
     }
   } else {
     general_cijk_kloop_low(lp, npts_local, index_min, index_max, map_i, map_j,
                            map_k, sections_i, sections_j, sections_k, dh, gp,
-                           radius, exp_ij, exp_jk, exp_ik, cij, cijk, grid);
+                           radius, exp_ij, exp_jk, exp_ik, shift, cij, cijk,
+                           grid);
   }
 }
 
@@ -1286,8 +1296,11 @@ cxyz_to_grid(const bool orthorhombic, const int border_mask, const int lp,
                        shift_local, radius, cxyz, grid);
   } else {
     k = (GRID_DO_COLLOCATE) ? GRID_COLLOCATE_GENERAL : GRID_INTEGRATE_GENERAL;
+    // Points within the cutoff radius of the center (grid_sphere_cache.h).
+    const double cutoff =
+        grid_sphere_cutoff(radius, grid_sphere_spacing(&dh[0][0]));
     general_cxyz_to_grid(border_mask, lp, zetp, dh, dh_inv, rp, npts_global,
-                         npts_local, shift_local, border_width, radius, cxyz,
+                         npts_local, shift_local, border_width, cutoff, cxyz,
                          grid);
   }
   grid_library_counter_add(lp, GRID_BACKEND_CPU, k, 1);

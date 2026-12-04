@@ -8,6 +8,7 @@
 #include "../offload/offload_library.h"
 #include "../offload/offload_mempool.h"
 #include "common/grid_library.h"
+#include "common/grid_sphere_cache.h"
 #include "cpu/grid_cpu_collocate.h"
 #include "cpu/grid_cpu_integrate.h"
 #include "grid_replay.h"
@@ -115,8 +116,11 @@ static int run_sheared_case(const double dh[3][3], const double ra[3],
   } else {
     // Only (0, 0, 0) maps into npts_local={1,1,1}; avoids stack VLA in grid_ref
     // when the sheared sphere spans thousands of lattice indices.
+    // The general case subtracts the Gaussian's value at the cutoff.
     const double r2 = ra[0] * ra[0] + ra[1] * ra[1] + ra[2] * ra[2];
-    grid_ref[0] = exp(-2.0 * zeta * r2);
+    const double cutoff =
+        grid_sphere_cutoff(radius, grid_sphere_spacing(&dh[0][0]));
+    grid_ref[0] = exp(-2.0 * zeta * r2) - grid_sphere_shift(2.0 * zeta, cutoff);
     hab_ref[0][0] = grid_ref[0] * grid_ref[0];
   }
   grid_cpu_integrate_pgf_product(
@@ -124,14 +128,14 @@ static int run_sheared_case(const double dh[3][3], const double ra[3],
       npts_local, zero3, zero3, radius, 0, 0, 1, 1, grid_ref, hab_cpu, pab,
       forces, virials, dummy_hdab, dummy_hadb, dummy_a_hdab);
 
-  double ref_norm = 0.0, max_diff = fabs(hab_cpu[0][0] - hab_ref[0][0]);
+  double max_diff = fabs(hab_cpu[0][0] - hab_ref[0][0]);
   for (int i = 0; i < ng; i++) {
-    ref_norm = fmax(ref_norm, fabs(grid_ref[i]));
     max_diff = fmax(max_diff, fabs(grid_cpu[i] - grid_ref[i]));
   }
-  if (ref_norm < 0.5 || max_diff > 1e-12) {
-    printf("Sheared-cell test failed: ref_norm = %le, max_diff = %le\n",
-           ref_norm, max_diff);
+  // The grazing point (0, 0, 0) lies within the cutoff, i.e., contributes.
+  if (grid_ref[0] <= 0.0 || max_diff > 1e-12) {
+    printf("Sheared-cell test failed: grid_ref[0] = %le, max_diff = %le\n",
+           grid_ref[0], max_diff);
     return 1;
   }
   return 0;
@@ -142,10 +146,14 @@ static int run_sheared_tests(void) {
   // 1. Strongly sheared cell with grazing point (0, 0, 0) (sin^2 < 1e-6).
   const double dh_extreme[3][3] = {
       {0.7443799999999999, 0.0, 0.0}, {0.0, 0.5, 0.0}, {0.73102, 0.0, 0.00023}};
-  const double r_pt = 0.505 * dh_extreme[0][0];
+  // The grazing point lies just within the cutoff the library applies, where
+  // its contribution (minus the value at the cutoff) is still above 1e-12.
+  const double r_extreme = 0.505 * dh_extreme[0][0];
+  const double r_pt =
+      grid_sphere_cutoff(r_extreme, grid_sphere_spacing(&dh_extreme[0][0])) /
+      (1.0 + 1e-6);
   const double ra_extreme[3] = {0.0, 0.0, -r_pt};
-  errors += run_sheared_case(dh_extreme, ra_extreme, r_pt * (1.0 + 5e-10), 2e-5,
-                             false);
+  errors += run_sheared_case(dh_extreme, ra_extreme, r_extreme, 2e-5, false);
 
   // 2. Rotated 3D sheared cell inside the active j-bound regime (sin^2 > 1e-6).
   const double q[3][3] = {{2.0 / 3.0, 2.0 / 3.0, 1.0 / 3.0},
@@ -159,10 +167,12 @@ static int run_sheared_tests(void) {
           c[i][0] * q[0][m] + c[i][1] * q[1][m] + c[i][2] * q[2][m];
     }
   }
-  const double ra_active[3] = {-0.55 * q[2][0], -0.55 * q[2][1],
-                               -0.55 * q[2][2]};
-  errors +=
-      run_sheared_case(dh_active, ra_active, 0.55 * (1.0 + 1e-9), 5e-4, true);
+  const double r_active =
+      grid_sphere_cutoff(0.55, grid_sphere_spacing(&dh_active[0][0])) /
+      (1.0 + 1e-6);
+  const double ra_active[3] = {-r_active * q[2][0], -r_active * q[2][1],
+                               -r_active * q[2][2]};
+  errors += run_sheared_case(dh_active, ra_active, 0.55, 5e-4, true);
   return errors;
 }
 
