@@ -68,9 +68,9 @@ MODULE kpoint_methods
         rskp_backend_gemm, smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv
    USE input_cp2k_kpoints,              ONLY: use_spglib_kpoint_backend,&
                                               use_spglib_kpoint_symmetry
-   USE kinds,                           ONLY: dp,&
-                                              default_string_length, &
-                                              int_8, &
+   USE kinds,                           ONLY: default_string_length,&
+                                              dp,&
+                                              int_8,&
                                               max_line_length
    USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_execute,&
                                               k_grid_to_cell_prepare,&
@@ -3449,16 +3449,13 @@ CONTAINS
       TYPE(kpoint_set_type), ALLOCATABLE, DIMENSION(:)   :: kp_sets
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
 
-      INTEGER                                            :: ikp, iseg, iset, k_unit, n_seg, nkp, &
-                                                            nsets, i
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: custom_start
-      REAL(KIND=dp), DIMENSION(3)                        :: dk, &
-                                                            end_point, &
-                                                            start_point
-      ! REAL(KIND=dp), DIMENSION(:), POINTER               :: end_point, start_point
-      CHARACTER(len=default_string_length), &
+      CHARACTER(LEN=default_string_length), &
          DIMENSION(:), POINTER                           :: end_chars, start_chars
       CHARACTER(LEN=max_line_length)                     :: message
+      INTEGER                                            :: i, ikp, iseg, iset, k_unit, n_seg, nkp, &
+                                                            nsets
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: custom_start
+      REAL(KIND=dp), DIMENSION(3)                        :: dk, end_point, start_point
 
       ! Read the input section, get the number of sets
       CALL section_vals_get(set_section, n_repetition=nsets)
@@ -3495,9 +3492,9 @@ CONTAINS
                                          i_rep_val=iseg + 1, c_vals=end_chars)
                ! NOTE : For now, special points are ignored
                DO i = 1, 3
-                  CALL read_float_object(start_chars(i+1), start_point(i), message)
+                  CALL read_float_object(start_chars(i + 1), start_point(i), message)
                   IF (LEN_TRIM(message) > 0) CPABORT(TRIM(message))
-                  CALL read_float_object(end_chars(i+1), end_point(i), message)
+                  CALL read_float_object(end_chars(i + 1), end_point(i), message)
                   IF (LEN_TRIM(message) > 0) CPABORT(TRIM(message))
                END DO
                dk(1:3) = (end_point(1:3) - start_point(1:3))/REAL(nkp, KIND=dp)
@@ -3529,7 +3526,7 @@ CONTAINS
                CALL section_vals_val_get(set_section, "SPECIAL_POINT", i_rep_section=iset, &
                                          i_rep_val=1, c_vals=start_chars)
                DO i = 1, 3
-                  CALL read_float_object(start_chars(i+1), start_point(i), message)
+                  CALL read_float_object(start_chars(i + 1), start_point(i), message)
                   IF (LEN_TRIM(message) > 0) CPABORT(TRIM(message))
                END DO
             END IF

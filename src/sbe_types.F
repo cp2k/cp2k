@@ -394,7 +394,6 @@ CONTAINS
 !> \brief Create the kpoint grid -- decide on scheme, prepare xkp and distribute among MPI ranks
 !> \param sbe_env SBE Environment, with loaded input sections
 !> \param force_input Input of the force eval section
-!> \param efficiency ...
 !> \date 12.2026
 !> \author Stepan Marek
 ! **************************************************************************************************

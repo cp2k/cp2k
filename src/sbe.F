@@ -287,7 +287,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'propagate_local_kp'
 
-      INTEGER                                            :: handle, ikp, ikp_local, ispin, k, curr_info
+      INTEGER                                            :: curr_info, handle, ikp, ikp_local, &
+                                                            ispin, k
       REAL(KIND=dp)                                      :: buffer
 
       CALL timeset(routineN, handle)

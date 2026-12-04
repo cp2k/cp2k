@@ -321,13 +321,14 @@ CONTAINS
       CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: headers
       CHARACTER(LEN=21)                                  :: prefix
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)  :: yvals
+      COMPLEX(KIND=dp), DIMENSION(:), POINTER            :: gather_target
       INTEGER                                            :: handle, iband, ikp, ispin, n_ao, n_spin, &
                                                             nkp, occ_unit
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kset_length_dist
-      LOGICAL                                            :: do_headers, do_prefix, do_vacancies, is_source
+      LOGICAL                                            :: do_headers, do_prefix, do_vacancies, &
+                                                            is_source
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: xvals
       TYPE(cp_logger_type), POINTER                      :: logger
-      COMPLEX(kind=dp), DIMENSION(:), POINTER            :: gather_target
 
       CALL timeset(routineN, handle)
 
@@ -616,8 +617,8 @@ CONTAINS
          POINTER                                         :: global_eigvals
 
       INTEGER                                            :: i, j, k, n_mo, n_spin, nkp, unit_nr
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: gather_target
       TYPE(cp_logger_type), POINTER                      :: logger
-      REAL(kind=dp), DIMENSION(:), POINTER               :: gather_target
 
       ! If no output, return
       logger => cp_get_default_logger()
