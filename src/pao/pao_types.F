@@ -22,7 +22,7 @@ MODULE pao_types
    USE linesearch,                      ONLY: linesearch_type
    USE torch_api,                       ONLY: torch_model_release,&
                                               torch_model_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
