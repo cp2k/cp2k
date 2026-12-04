@@ -3108,8 +3108,6 @@ CONTAINS
                              eps_u_ramping=eps_u_ramping, orbitals=orbitals, eps_scf=eps_scf, &
                              max_scf=max_scf, smear=smear)
             IF (.NOT. active .OR. .NOT. ASSOCIATED(orb_basis_set) .OR. lu < 0) CYCLE
-            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp) CYCLE
-            IF (.NOT. ASSOCIATED(ao_coef)) CPABORT("Tensorial DFT+U requires associated ao_coef")
             CALL get_atomic_kind(atomic_kind_set(ikind), atom_list=atom_list, name=atomic_kind_name)
 
             IF (ispin == 1 .AND. u_ramping > 0.0_dp) THEN
@@ -3123,6 +3121,8 @@ CONTAINS
                      "U(eff) = ", u_minus_j*evolt, " eV"
                END IF
             END IF
+            IF (u_minus_j == 0.0_dp .AND. hund_j == 0.0_dp) CYCLE
+            IF (.NOT. ASSOCIATED(ao_coef)) CPABORT("Tensorial DFT+U requires associated ao_coef")
 
             ! Each radial shell contributes ao_coef(irad) to the same 2*l+1 projectors.
             CALL shell_starts(orb_basis_set, lu, shell_first)
