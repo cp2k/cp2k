@@ -817,8 +817,9 @@ CONTAINS
                          skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
                CALL build_periodic_atom_image_layout( &
-                  composite_atom_coords, cell, 1, composite_image_periodicity, &
-                  composite_partition_layout, composite_partition_target_image)
+                  composite_atom_coords, cell, &
+                  image_periodicity=composite_image_periodicity, &
+                  layout=composite_partition_layout)
                composite_partition_layout_valid = .TRUE.
 !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(NONE) &
 !$OMP PRIVATE(composite_local_atom, iatom, grid_atom, nr, na, &
@@ -1628,9 +1629,9 @@ CONTAINS
                END DO
 !$OMP END PARALLEL DO
                IF (.NOT. composite_partition_layout_valid) THEN
-                  CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
-                                                        composite_image_periodicity, &
-                                                        composite_partition_layout, local_partition_target_image)
+                  CALL build_periodic_atom_image_layout(composite_atom_coords, cell, &
+                                                        image_periodicity=composite_image_periodicity, &
+                                                        layout=composite_partition_layout)
                   composite_partition_layout_valid = .TRUE.
                END IF
 !$OMP PARALLEL DEFAULT(NONE) &

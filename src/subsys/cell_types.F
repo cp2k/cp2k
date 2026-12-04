@@ -753,7 +753,7 @@ CONTAINS
 !> \param lower inclusive lower image indices
 !> \param upper inclusive upper image indices (may be smaller than lower)
 ! **************************************************************************************************
-   SUBROUTINE atom_grid_image_bounds(cell, fractional, cutoff, image_shell, lower, upper)
+   PURE SUBROUTINE atom_grid_image_bounds(cell, fractional, cutoff, image_shell, lower, upper)
       TYPE(cell_type), INTENT(IN), POINTER               :: cell
       REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
       INTEGER, INTENT(IN)                                :: image_shell(3)
@@ -774,8 +774,8 @@ CONTAINS
 !> \param lower inclusive lower image indices
 !> \param upper inclusive upper image indices
 ! **************************************************************************************************
-   SUBROUTINE image_bounds_from_matrices(hmat, h_inv, perd, fractional, cutoff, image_shell, &
-                                         lower, upper)
+   PURE SUBROUTINE image_bounds_from_matrices(hmat, h_inv, perd, fractional, cutoff, image_shell, &
+                                              lower, upper)
       REAL(dp), INTENT(IN)                               :: hmat(3, 3), h_inv(3, 3)
       INTEGER, INTENT(IN)                                :: perd(3)
       REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
