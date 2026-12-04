@@ -332,15 +332,13 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
  * \brief Collocates coefficients C_i onto the grid for general case.
  * \author Ole Schuett
  ******************************************************************************/
-static inline void
-general_ci_to_grid(const int lp, const int jg, const int kg, const int ismin,
-                   const int ismax, const int npts_local[3],
-                   const int index_min[3], const int index_max[3],
-                   const int map_i[], const double gp[3], const int k,
-                   const int j, const double exp_ij[], const double exp_jk[],
-                   const double exp_ki[], const double shift,
-                   GRID_CONST_WHEN_COLLOCATE double *ci,
-                   GRID_CONST_WHEN_INTEGRATE double *grid) {
+static inline void general_ci_to_grid(
+    const int lp, const int jg, const int kg, const int ismin, const int ismax,
+    const int npts_local[3], const int index_min[3], const int index_max[3],
+    const int map_i[], const double gp[3], const int k, const int j,
+    const double exp_ij[], const double exp_jk[], const double exp_ki[],
+    const double shift, GRID_CONST_WHEN_COLLOCATE double *ci,
+    GRID_CONST_WHEN_INTEGRATE double *grid) {
 
   const int base = kg * npts_local[1] * npts_local[0] + jg * npts_local[0];
 
@@ -370,7 +368,7 @@ general_ci_to_grid(const int lp, const int jg, const int kg, const int ismin,
     const double gaussian = exp_ij[idx_ij] * exp_jk[idx_jk] * exp_ki[idx_ki];
 
     const int grid_index = base + ig; // [kg, jg, ig]
-    double dip = gaussian - shift; // zero at the cutoff
+    double dip = gaussian - shift;    // zero at the cutoff
 
 #if (GRID_DO_COLLOCATE)
     // collocate
