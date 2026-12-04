@@ -67,8 +67,18 @@ COPY ./CMakeLists.txt .
 COPY ./CMakePresets.json .
 
 # Compile CP2K.
-COPY ./tools/docker/scripts/build_cp2k.sh ./tools/docker/scripts/cmake_cp2k.sh ./
-RUN ./build_cp2k.sh toolchain_asan psmp
+COPY ./tools/make_cp2k/common.sh ./tools/make_cp2k/build_cp2k.sh ./tools/make_cp2k/
+RUN ./tools/make_cp2k/build_cp2k.sh \
+    --setup /opt/cp2k-toolchain/install/setup \
+    --preset asan \
+    --install_prefix /opt/cp2k \
+    --no_install --ci_report --fail_on_warnings \
+    --cmake_args ' \
+      -DCP2K_USE_EVERYTHING=ON \
+      -DCP2K_USE_DLAF=OFF \
+      -DCP2K_USE_PEXSI=OFF \
+      -DCP2K_USE_GREENX=OFF \
+      -DCP2K_USE_OPENPMD=OFF'
 
 # Run regression tests.
 ARG TESTOPTS="--timeout 400"

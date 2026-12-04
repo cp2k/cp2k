@@ -444,7 +444,7 @@ RUN apt-get update -qq && \
 
 # Run coverage test.
 COPY ./tests ./tests
-COPY ./tools/make_cp2k/common.sh ./tools/make_cp2k/test_coverage.sh ./tools/make_cp2k/
+COPY ./tools/make_cp2k/test_coverage.sh ./tools/make_cp2k/
 RUN ./tools/make_cp2k/test_coverage.sh \
     --setup /opt/cp2k-toolchain/install/setup \
     --regtest "--ompthreads=1 --keepalive /opt/cp2k/build/bin psmp" \
@@ -571,12 +571,17 @@ ENTRYPOINT []
 
 # ======================================================================================
 def install_cp2k(profile: str, version: str, revision: bool = False) -> str:
+    preset, cmake_args, extra_flags = cmake_options(profile, version)
     output = ""
     if revision:
         output += "\n"
         output += "ARG GIT_COMMIT_SHA\n"
         output += "ENV GIT_COMMIT_SHA=${GIT_COMMIT_SHA}\n"
 
+    # The CMake arguments are single-quoted, since their ${VAR} references are
+    # expanded by build_cp2k.sh only after sourcing the toolchain setup file.
+    preset_flag = f"    --preset {preset} \\\n" if preset else ""
+    cmake_lines = " \\\n".join(f"      {arg}" for arg in cmake_args)
     output += rf"""
 # Install CP2K sources.
 WORKDIR /opt/cp2k
@@ -588,10 +593,182 @@ COPY ./CMakeLists.txt .
 COPY ./CMakePresets.json .
 
 # Compile CP2K.
-COPY ./tools/docker/scripts/build_cp2k.sh ./tools/docker/scripts/cmake_cp2k.sh ./
-RUN ./build_cp2k.sh {profile} {version}
+COPY ./tools/make_cp2k/common.sh ./tools/make_cp2k/build_cp2k.sh ./tools/make_cp2k/
+RUN ./tools/make_cp2k/build_cp2k.sh \
+    --setup /opt/cp2k-toolchain/install/setup \
+{preset_flag}    --install_prefix /opt/cp2k \
+    --no_install --ci_report --fail_on_warnings{extra_flags} \
+    --cmake_args ' \
+{cmake_lines}'
 """
     return output
+
+
+# ======================================================================================
+def cmake_options(profile: str, version: str) -> tuple[str, list[str], str]:
+    """Returns the CMake preset, the CMake arguments, and further build_cp2k.sh
+    flags for the given toolchain-based profile and version."""
+
+    debug = ["-DCMAKE_BUILD_TYPE=Debug"]
+    no_mpi = ["-DCP2K_USE_MPI=OFF"]
+    no_openpmd = ["-DCP2K_USE_OPENPMD=OFF"]
+    everything = ["-DCP2K_USE_EVERYTHING=ON"]
+    default_off = ["-DCP2K_USE_DLAF=OFF", "-DCP2K_USE_PEXSI=OFF"] + no_openpmd
+    # Libraries disabled for the MKL and Intel profiles
+    mkl_intel_off = [
+        "-DCP2K_USE_DEEPMD=OFF",
+        "-DCP2K_USE_GAUXC=OFF",
+        "-DCP2K_USE_SKALA_FTORCH=OFF",
+        "-DCP2K_USE_MIMIC=OFF",
+        "-DCP2K_USE_PEXSI=OFF",
+        "-DCP2K_USE_DLAF=OFF",
+    ]
+    no_libtorch = ["-DCP2K_USE_LIBTORCH=OFF"]
+    gnu = "native-gnu-x86_64"
+
+    if profile == "toolchain" and version == "pdbg":
+        return gnu, debug + everything + default_off, ""
+    if profile == "toolchain" and version == "sdbg":
+        return gnu, debug + everything + no_mpi + no_openpmd, ""
+    if profile == "toolchain" and version == "psmp":
+        return gnu, everything + default_off, ""
+    if profile == "toolchain" and version == "ssmp":
+        return gnu, everything + no_mpi + no_openpmd, ""
+    if profile == "toolchain_mkl" and version == "psmp":
+        args = ["-DCP2K_BLAS_VENDOR=MKL"] + everything + ["-DCP2K_USE_MPI=ON"]
+        return gnu, args + no_libtorch + no_openpmd + mkl_intel_off, ""
+    if profile == "toolchain_mkl" and version == "ssmp":
+        args = ["-DCP2K_BLAS_VENDOR=MKL"] + everything + no_mpi
+        return gnu, args + no_libtorch + mkl_intel_off, ""
+    if profile == "toolchain_intel" and version == "psmp":
+        args = everything + no_libtorch + no_openpmd + mkl_intel_off
+        return "native-intel", args, ""
+    if profile == "toolchain_intel" and version == "ssmp":
+        args = everything + no_mpi + no_libtorch + mkl_intel_off
+        return "native-intel", args, ""
+    if profile == "toolchain_arm64" and version == "psmp":
+        return (
+            "native-gnu-arm64",
+            everything
+            + [
+                "-DCP2K_USE_DLAF=OFF",
+                "-DCP2K_USE_PEXSI=OFF",
+                "-DCP2K_USE_ACE=OFF",
+                "-DCP2K_USE_DEEPMD=OFF",
+                "-DCP2K_USE_LIBTORCH=OFF",
+                "-DCP2K_USE_GAUXC=OFF",
+                "-DCP2K_USE_SKALA_FTORCH=OFF",
+                "-DCP2K_USE_OPENPMD=OFF",
+            ],
+            "",
+        )
+    if profile.startswith("toolchain_cuda_") and version == "psmp":
+        # TODO: CP2K_USE_SPLA_GEMM_OFFLOADING should get enabled automatically.
+        return (
+            gnu,
+            [
+                "-DSPLA_ROOT=${SPLA_ROOT}-cuda",
+                f"-DCP2K_WITH_GPU={profile[len('toolchain_cuda_'):]}",
+                "-DCP2K_USE_ACCEL=CUDA",
+            ]
+            + everything
+            + [
+                "-DCP2K_USE_DLAF=OFF",
+                "-DCP2K_USE_SPLA_GEMM_OFFLOADING=ON",
+                "-DCP2K_USE_PEXSI=OFF",
+                "-DCP2K_USE_ACE=OFF",
+                "-DCP2K_USE_DEEPMD=OFF",
+                "-DCP2K_USE_PLUMED=OFF",
+                "-DCP2K_USE_LIBSMEAGOL=OFF",
+                "-DCP2K_USE_LIBTORCH=OFF",
+                "-DCP2K_USE_GREENX=OFF",
+                "-DCP2K_USE_VORI=OFF",
+                "-DCP2K_USE_TREXIO=OFF",
+                "-DCP2K_USE_MIMIC=OFF",
+                "-DCP2K_USE_LIBFCI=OFF",
+                "-DCP2K_USE_GAUXC=OFF",
+                "-DCP2K_USE_SKALA_FTORCH=OFF",
+                "-DCP2K_USE_OPENPMD=OFF",
+                "-DCP2K_USE_SIRIUS=OFF",
+            ],
+            "",
+        )
+    if profile.startswith("toolchain_hip_") and version == "psmp":
+        return (
+            gnu,
+            [
+                f"-DCP2K_WITH_GPU={profile[len('toolchain_hip_'):]}",
+                "-DCP2K_USE_ACCEL=HIP",
+                "-DCP2K_USE_MPI=ON",
+                "-DCP2K_USE_LIBXC=ON",
+                "-DCP2K_USE_LIBINT2=ON",
+            ],
+            " --no_werror_dev",
+        )
+    if profile == "toolchain_generic" and version == "psmp":
+        # No preset to keep this build generic.
+        return (
+            "",
+            everything
+            + default_off
+            + ["-DCP2K_USE_GAUXC=OFF", "-DCP2K_USE_SKALA_FTORCH=OFF"],
+            "",
+        )
+    if profile == "toolchain_conventions" and version == "psmp":
+        return (
+            "conventions",
+            ["-DCMAKE_Fortran_COMPILER_LAUNCHER=redirect_gfortran_output.py"]
+            + everything
+            + default_off,
+            "",
+        )
+    if profile == "toolchain_coverage" and version == "psmp":
+        return "coverage", everything + default_off, ""
+    if profile == "toolchain_asan" and version == "psmp":
+        # TODO Re-enable GREENX. It currently leads to a heap-buffer-overflow
+        # in `greenx_refine_pade()` at greenx_interface.F:80.
+        return (
+            "asan",
+            everything
+            + [
+                "-DCP2K_USE_DLAF=OFF",
+                "-DCP2K_USE_PEXSI=OFF",
+                "-DCP2K_USE_GREENX=OFF",
+                "-DCP2K_USE_OPENPMD=OFF",
+            ],
+            "",
+        )
+    if profile == "ubuntu" and version == "ssmp":
+        # NOTE:
+        #  1. libxc 5.2.3 is provided, CP2K requires libxc 7
+        #  2. Spglib does not provide SpglibConfig.cmake
+        return (
+            gnu,
+            ["-DCMAKE_BUILD_TYPE=RelWithDebInfo"]
+            + everything
+            + [
+                "-DCP2K_USE_ACE=OFF",
+                "-DCP2K_USE_DEEPMD=OFF",
+                "-DCP2K_USE_DFTD4=OFF",
+                "-DCP2K_USE_TBLITE=OFF",
+                "-DCP2K_USE_GREENX=OFF",
+                "-DCP2K_USE_LIBTORCH=OFF",
+                "-DCP2K_USE_LIBXC=OFF",
+                "-DCP2K_USE_MPI=OFF",
+                "-DCP2K_USE_PEXSI=OFF",
+                "-DCP2K_USE_SPGLIB=OFF",
+                "-DCP2K_USE_VORI=OFF",
+                "-DCP2K_USE_TREXIO=OFF",
+                "-DCP2K_USE_LIBFCI=OFF",
+                "-DCP2K_USE_GAUXC=OFF",
+                "-DCP2K_USE_SKALA_FTORCH=OFF",
+                "-DCP2K_USE_OPENPMD=OFF",
+            ],
+            "",
+        )
+    if profile == "minimal" and version == "sdbg":
+        return gnu, debug, ""
+    raise ValueError(f"Unknown combination of profile {profile} and version {version}")
 
 
 # ======================================================================================

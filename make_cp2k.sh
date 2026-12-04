@@ -139,9 +139,6 @@ for package in awk bzip2 find g++ gcc gfortran git gzip ldconfig make patch pyth
   fi
 done
 
-# Disable python bytecode generation to suppress __pycache__ folder creation
-export PYTHONDONTWRITEBYTECODE=1
-
 # Abort git transfers slower than 1 KB/s for 60 s, since git has no timeout,
 # so that a stalled clone (e.g. py-torch with submodules) fails and is retried
 export GIT_HTTP_LOW_SPEED_LIMIT=1000
