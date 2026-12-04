@@ -13,7 +13,8 @@ MODULE qs_vxc_atom
    USE atomic_kind_types,               ONLY: atomic_kind_type,&
                                               get_atomic_kind
    USE basis_set_types,                 ONLY: gto_basis_set_type
-   USE cell_types,                      ONLY: cell_type
+   USE cell_types,                      ONLY: atom_grid_image_bounds,&
+                                              cell_type
    USE cp_array_utils,                  ONLY: cp_3d_r_cp_type
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
@@ -146,7 +147,6 @@ MODULE qs_vxc_atom
              calculate_vxc_atom_epr, &
              gapw_cdft_one_center, &
              add_gapw_atom_grid_interpolation_adjoint, &
-             atom_grid_image_bounds, &
              interpolate_gapw_atom_grid_fields
 
 ! **************************************************************************************************
@@ -817,8 +817,9 @@ CONTAINS
                          skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
                CALL build_periodic_atom_image_layout( &
-                  composite_atom_coords, cell, 1, composite_image_periodicity, &
-                  composite_partition_layout, composite_partition_target_image)
+                  composite_atom_coords, cell, &
+                  image_periodicity=composite_image_periodicity, &
+                  layout=composite_partition_layout)
                composite_partition_layout_valid = .TRUE.
 !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(NONE) &
 !$OMP PRIVATE(composite_local_atom, iatom, grid_atom, nr, na, &
@@ -1621,9 +1622,9 @@ CONTAINS
                END DO
 !$OMP END PARALLEL DO
                IF (.NOT. composite_partition_layout_valid) THEN
-                  CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
-                                                        composite_image_periodicity, &
-                                                        composite_partition_layout, local_partition_target_image)
+                  CALL build_periodic_atom_image_layout(composite_atom_coords, cell, &
+                                                        image_periodicity=composite_image_periodicity, &
+                                                        layout=composite_partition_layout)
                   composite_partition_layout_valid = .TRUE.
                END IF
 !$OMP PARALLEL DEFAULT(NONE) &
@@ -4009,40 +4010,6 @@ CONTAINS
       END DO
 
    END SUBROUTINE native_grid_lagrange_weights
-
-! **************************************************************************************************
-!> \brief Conservatively bound periodic images that can intersect a Cartesian support sphere.
-!> \param cell current cell and periodicity
-!> \param fractional target-minus-source displacement in lattice coordinates
-!> \param cutoff current, density-dependent Cartesian support radius
-!> \param image_shell original enclosing image shell
-!> \param lower inclusive lower image indices
-!> \param upper inclusive upper image indices (may be smaller than lower)
-! **************************************************************************************************
-   SUBROUTINE atom_grid_image_bounds(cell, fractional, cutoff, image_shell, lower, upper)
-      TYPE(cell_type), INTENT(IN), POINTER               :: cell
-      REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
-      INTEGER, INTENT(IN)                                :: image_shell(3)
-      INTEGER, INTENT(OUT)                               :: lower(3), upper(3)
-
-      INTEGER                                            :: center, idir
-      REAL(dp)                                           :: condition_bound, padding, radius
-
-      ! |(H^-1 d)_i| <= cutoff ||(H^-1)_i|| also holds for triclinic cells.
-      ! Inflate the bounds for cancellation in fractional coordinates and the inverse cell.
-      condition_bound = MAX(1.0_dp, SUM(ABS(cell%hmat))*SUM(ABS(cell%h_inv)))
-      lower = 0
-      upper = 0
-      DO idir = 1, 3
-         IF (cell%perd(idir) == 0) CYCLE
-         center = NINT(fractional(idir))
-         radius = cutoff*SQRT(SUM(cell%h_inv(idir, :)**2))
-         padding = 128.0_dp*EPSILON(1.0_dp)*condition_bound* &
-                   MAX(1.0_dp, MAXVAL(ABS(fractional)), radius)
-         lower(idir) = MAX(center - image_shell(idir), CEILING(fractional(idir) - radius - padding))
-         upper(idir) = MIN(center + image_shell(idir), FLOOR(fractional(idir) + radius + padding))
-      END DO
-   END SUBROUTINE atom_grid_image_bounds
 
 ! **************************************************************************************************
 !> \brief Express one radial node's first and second derivatives as linear combinations of the
