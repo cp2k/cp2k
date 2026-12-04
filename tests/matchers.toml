@@ -1698,6 +1698,23 @@ pattern = '^\s*1\s+([-+]?\d+\.\d{8})\s+\d+\.\d{8}\s*$'
 column  = 2
 regex   = true
 
+[EMASS_principal_inv_mass]
+class   = 'GenericMatcher'
+pattern = 'EFFECTIVE_MASS| Principal inv masses'
+column  = 6
+first   = true
+
+[EMASS_degenerate_inv_mass]
+class   = 'GenericMatcher'
+pattern = 'EFFECTIVE_MASS|   Dir. inv masses'
+column  = 6
+first   = true
+
+[EMASS_explicit_inv_mass]
+class   = 'GenericMatcher'
+pattern = 'EFFECTIVE_MASS| Principal inv masses'
+column  = 6
+
 [Kubo_hall_max]
 class   = 'GenericMatcher'
 pattern = 'KUBO_TRANSPORT| hall_max'

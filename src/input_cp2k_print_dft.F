@@ -37,7 +37,8 @@ MODULE input_cp2k_print_dft
         ref_charge_atomic, ref_charge_mulliken, shape_function_density, shape_function_gaussian, &
         use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, &
         wfn_mix_orig_external, wfn_mix_orig_occ, wfn_mix_orig_virtual
-   USE input_cp2k_kpoints,              ONLY: create_kpoint_set_section,&
+   USE input_cp2k_kpoints,              ONLY: create_effective_mass_section,&
+                                              create_kpoint_set_section,&
                                               create_kpoints_section,&
                                               create_unfolding_section
    USE input_cp2k_mm,                   ONLY: create_dipoles_section
@@ -2527,6 +2528,9 @@ CONTAINS
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
       CALL create_unfolding_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+      CALL create_effective_mass_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 

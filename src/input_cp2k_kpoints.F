@@ -12,7 +12,8 @@
 !> \author JGH
 ! **************************************************************************************************
 MODULE input_cp2k_kpoints
-   USE bibliography,                    ONLY: MacDonald1978,&
+   USE bibliography,                    ONLY: LuttingerKohn1955,&
+                                              MacDonald1978,&
                                               Monkhorst1976,&
                                               Quan2026
    USE cp_units,                        ONLY: cp_unit_to_cp2k
@@ -49,6 +50,7 @@ MODULE input_cp2k_kpoints
    PUBLIC :: create_kpoints_section
    PUBLIC :: create_kpoint_set_section
    PUBLIC :: create_unfolding_section
+   PUBLIC :: create_effective_mass_section
    PUBLIC :: use_real_wfn, use_complex_wfn
    PUBLIC :: use_k290_kpoint_symmetry, use_spglib_kpoint_symmetry
    PUBLIC :: use_k290_kpoint_backend, use_spglib_kpoint_backend
@@ -402,5 +404,57 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE create_unfolding_section
+
+! **************************************************************************************************
+!> \brief Effective mass subsection of &BAND_STRUCTURE: analytical band velocities and
+!>        effective mass tensors from k-derivatives of the converged Hamiltonian
+!> \param section ...
+! **************************************************************************************************
+   SUBROUTINE create_effective_mass_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+
+      CPASSERT(.NOT. ASSOCIATED(section))
+      CALL section_create(section, __LOCATION__, name="EFFECTIVE_MASS", &
+                          description="Analytical band velocities and effective-mass tensors"// &
+                          " evaluated at each unique SPECIAL_POINT of &BAND_STRUCTURE&KPOINT_SET"// &
+                          " from first and second Cartesian k-derivatives of the converged"// &
+                          " real-space H and S matrices in the full overlap metric."// &
+                          " Supports GPW/GAPW/GAPW_XC (Gamma or k-point SCF), plus k-point"// &
+                          " DFT+U (Mulliken and analytical Lowdin S^(1/2) derivatives),"// &
+                          " k-point RI-HFX/ADMM (purification NONE), and k-point"// &
+                          " DFTB/xTB. Degenerate bands within EPS_DEGENERACY use a"// &
+                          " Luttinger-Kohn k.p subspace reduction along canonical directions.", &
+                          n_keywords=0, n_subsections=0, repeats=.FALSE., &
+                          citations=[LuttingerKohn1955])
+      NULLIFY (keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="NHOMO", &
+                          description="Number of occupied bands at and below the HOMO"// &
+                          " evaluated per spin channel at each special point.", &
+                          usage="NHOMO 3", default_i_val=1)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="NLUMO", &
+                          description="Number of unoccupied bands at and above the LUMO"// &
+                          " evaluated per spin channel at each special point.", &
+                          usage="NLUMO 2", default_i_val=1)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="BAND_INDICES", &
+                          description="Explicit 1-based band indices (overrides NHOMO and"// &
+                          " NLUMO); useful for metals or deep/high bands.", &
+                          usage="BAND_INDICES 4 5", n_var=-1, type_of_var=integer_t, &
+                          repeats=.FALSE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="EPS_DEGENERACY", &
+                          description="Adjacent-gap threshold grouping eigenvalues into one"// &
+                          " degenerate Luttinger-Kohn subspace.", &
+                          usage="EPS_DEGENERACY 1.0E-5", unit_str="hartree", default_r_val=1.0E-5_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+   END SUBROUTINE create_effective_mass_section
 
 END MODULE input_cp2k_kpoints
