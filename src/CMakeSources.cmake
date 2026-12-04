@@ -512,27 +512,6 @@ list(
   pair_potential.F
   pair_potential_types.F
   pair_potential_util.F
-  pao_input.F
-  pao_io.F
-  pao_linpot_full.F
-  pao_linpot_rotinv.F
-  pao_main.F
-  pao_methods.F
-  pao_ml_descriptor.F
-  pao_ml.F
-  pao_ml_gaussprocess.F
-  pao_ml_neuralnet.F
-  pao_model.F
-  pao_optimizer.F
-  pao_param_exp.F
-  pao_param.F
-  pao_param_equi.F
-  pao_param_fock.F
-  pao_param_gth.F
-  pao_param_linpot.F
-  pao_param_methods.F
-  pao_potentials.F
-  pao_types.F
   particle_methods.F
   paw_proj_set_types.F
   pexsi_interface.F
@@ -1310,6 +1289,31 @@ list(
   motion/velocity_verlet_control.F
   motion/vibrational_analysis.F
   motion/wiener_process.F)
+
+list(
+  APPEND
+  CP2K_SRCS_F
+  pao/pao_input.F
+  pao/pao_io.F
+  pao/pao_linpot_full.F
+  pao/pao_linpot_rotinv.F
+  pao/pao_main.F
+  pao/pao_methods.F
+  pao/pao_ml_descriptor.F
+  pao/pao_ml.F
+  pao/pao_ml_gaussprocess.F
+  pao/pao_ml_neuralnet.F
+  pao/pao_model.F
+  pao/pao_optimizer.F
+  pao/pao_param_exp.F
+  pao/pao_param.F
+  pao/pao_param_equi.F
+  pao/pao_param_fock.F
+  pao/pao_param_gth.F
+  pao/pao_param_linpot.F
+  pao/pao_param_methods.F
+  pao/pao_potentials.F
+  pao/pao_types.F)
 
 list(
   APPEND

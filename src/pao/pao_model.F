@@ -43,7 +43,7 @@ MODULE pao_model
         torch_model_forward, torch_model_get_attr, torch_model_load, &
         torch_model_remap_device_constants, torch_tensor_backward, torch_tensor_data_ptr, &
         torch_tensor_from_array, torch_tensor_grad, torch_tensor_release, torch_tensor_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 

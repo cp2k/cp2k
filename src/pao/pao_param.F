@@ -44,7 +44,7 @@ MODULE pao_param
                                               pao_param_initguess_linpot
    USE pao_types,                       ONLY: pao_env_type
    USE qs_environment_types,            ONLY: qs_environment_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
