@@ -2777,8 +2777,9 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="SPECIAL_POINT", &
                           description="Coordinates of a special point -- each two special points are "// &
                           "connected by straight lines in the K-space.", &
-                          type_of_var=real_t, &
-                          n_var=3, &
+                          usage="SPECIAL_POINT GAMMA 0.0 0.0 0.0", &
+                          type_of_var=char_t, &
+                          n_var=4, &
                           repeats=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

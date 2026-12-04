@@ -54,6 +54,7 @@ MODULE kpoint_methods
         cp_fm_get_diag, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_p_type, cp_fm_release, &
         cp_fm_start_copy_general, cp_fm_to_fm, cp_fm_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
+   USE cp_parser_methods,               ONLY: read_float_object
    USE cryssym,                         ONLY: crys_sym_gen,&
                                               csym_type,&
                                               kpoint_gen,&
@@ -68,7 +69,9 @@ MODULE kpoint_methods
    USE input_cp2k_kpoints,              ONLY: use_spglib_kpoint_backend,&
                                               use_spglib_kpoint_symmetry
    USE kinds,                           ONLY: dp,&
-                                              int_8
+                                              default_string_length, &
+                                              int_8, &
+                                              max_line_length
    USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_execute,&
                                               k_grid_to_cell_prepare,&
                                               k_grid_to_cell_release,&
@@ -3447,10 +3450,15 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
 
       INTEGER                                            :: ikp, iseg, iset, k_unit, n_seg, nkp, &
-                                                            nsets
+                                                            nsets, i
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:), TARGET   :: custom_start
-      REAL(KIND=dp), DIMENSION(3)                        :: dk
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: end_point, start_point
+      REAL(KIND=dp), DIMENSION(3)                        :: dk, &
+                                                            end_point, &
+                                                            start_point
+      ! REAL(KIND=dp), DIMENSION(:), POINTER               :: end_point, start_point
+      CHARACTER(len=default_string_length), &
+         DIMENSION(:), POINTER                           :: end_chars, start_chars
+      CHARACTER(LEN=max_line_length)                     :: message
 
       ! Read the input section, get the number of sets
       CALL section_vals_get(set_section, n_repetition=nsets)
@@ -3482,9 +3490,16 @@ CONTAINS
             DO iseg = 1, n_seg
                ! Find out the dk
                CALL section_vals_val_get(set_section, "SPECIAL_POINT", i_rep_section=iset, &
-                                         i_rep_val=iseg, r_vals=start_point)
+                                         i_rep_val=iseg, c_vals=start_chars)
                CALL section_vals_val_get(set_section, "SPECIAL_POINT", i_rep_section=iset, &
-                                         i_rep_val=iseg + 1, r_vals=end_point)
+                                         i_rep_val=iseg + 1, c_vals=end_chars)
+               ! NOTE : For now, special points are ignored
+               DO i = 1, 3
+                  CALL read_float_object(start_chars(i+1), start_point(i), message)
+                  IF (LEN_TRIM(message) > 0) CPABORT(TRIM(message))
+                  CALL read_float_object(end_chars(i+1), end_point(i), message)
+                  IF (LEN_TRIM(message) > 0) CPABORT(TRIM(message))
+               END DO
                dk(1:3) = (end_point(1:3) - start_point(1:3))/REAL(nkp, KIND=dp)
                ! Multiply by unit matrices, if required
                SELECT CASE (k_unit)
@@ -3509,10 +3524,14 @@ CONTAINS
          ELSE
             ! Single point
             IF (ALLOCATED(custom_start)) THEN
-               start_point => custom_start
+               start_point(1:3) = custom_start(1:3)
             ELSE
                CALL section_vals_val_get(set_section, "SPECIAL_POINT", i_rep_section=iset, &
-                                         i_rep_val=1, r_vals=start_point)
+                                         i_rep_val=1, c_vals=start_chars)
+               DO i = 1, 3
+                  CALL read_float_object(start_chars(i+1), start_point(i), message)
+                  IF (LEN_TRIM(message) > 0) CPABORT(TRIM(message))
+               END DO
             END IF
             ! Write the coordinates
             kp_sets(iset)%xkp(1:3, 1, 1) = start_point(1:3)
