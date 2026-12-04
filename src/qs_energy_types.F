@@ -14,6 +14,7 @@
 MODULE qs_energy_types
 
    USE kinds,                           ONLY: dp
+   USE mathlib,                         ONLY: abnormal_value
    USE qs_mo_types,                     ONLY: mo_set_type
 #include "./base/base_uses.f90"
 
@@ -241,6 +242,7 @@ CONTAINS
          energy%efermi = energy%efermi + mos(ispin)%mu
       END DO
       energy%efermi = energy%efermi/REAL(nspin, KIND=dp)
+      IF (abnormal_value(energy%kTS)) CPABORT("The electronic entropic energy is NaN or Inf.")
 
    END SUBROUTINE sum_kTS_and_efermi_over_spins
 
