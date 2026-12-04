@@ -31,6 +31,8 @@
 
 #include <cfenv>
 #include <climits>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -583,6 +585,16 @@ void torch_c_tensor_backward(const torch_c_tensor_t *tensor,
 }
 
 /*******************************************************************************
+ * \brief Runs autograd on a scalar Torch tensor.
+ ******************************************************************************/
+void torch_c_tensor_backward_scalar(const torch_c_tensor_t *tensor) {
+  TorchFloatingPointMaskGuard fpe_guard;
+  c10::OptionalDeviceGuard guard;
+  get_device_with_guard(guard);
+  tensor->backward();
+}
+
+/*******************************************************************************
  * \brief Apply a scalar tensor's Hessian to directions of its independent
  * inputs.
  ******************************************************************************/
@@ -652,13 +664,103 @@ void torch_c_tensor_hessian_vector(const torch_c_tensor_t *tensor,
 }
 
 /*******************************************************************************
- * \brief Runs autograd on a scalar Torch tensor.
+ * \brief Differentiates a scalar tensor without detaching its graph.
  ******************************************************************************/
-void torch_c_tensor_backward_scalar(const torch_c_tensor_t *tensor) {
+void torch_c_tensor_autograd(const torch_c_tensor_t *tensor, const int count,
+                             const torch_c_tensor_t *const inputs[],
+                             torch_c_tensor_t *outputs[],
+                             const bool create_graph, int *status) {
+  *status = 0;
+  try {
+    TorchFloatingPointMaskGuard fpe_guard;
+    c10::OptionalDeviceGuard guard;
+    get_device_with_guard(guard);
+    std::vector<torch::Tensor> variables;
+    for (int i = 0; i < count; i++)
+      variables.push_back(*inputs[i]);
+    std::vector<torch::Tensor> gradients(count);
+    if (tensor->requires_grad())
+      gradients = torch::autograd::grad({*tensor}, variables, {}, create_graph,
+                                        create_graph, true);
+    for (int i = 0; i < count; i++)
+      outputs[i] = new torch_c_tensor_t(gradients[i].defined()
+                                            ? gradients[i]
+                                            : torch::zeros_like(*inputs[i]));
+  } catch (const std::exception &error) {
+    fprintf(stderr, "Torch differentiation failed: %s\n", error.what());
+    for (int i = 0; i < count; i++) {
+      delete outputs[i];
+      outputs[i] = nullptr;
+    }
+    *status = 1;
+  }
+}
+
+/*******************************************************************************
+ * \brief Forms a linear combination using tensor broadcasting.
+ ******************************************************************************/
+void torch_c_tensor_linear_combination(const int count,
+                                       const torch_c_tensor_t *const inputs[],
+                                       const double coefficients[],
+                                       torch_c_tensor_t **result) {
   TorchFloatingPointMaskGuard fpe_guard;
-  c10::OptionalDeviceGuard guard;
-  get_device_with_guard(guard);
-  tensor->backward();
+  cp_assert(count > 0 && *result == nullptr);
+  auto value = coefficients[0] * *inputs[0];
+  for (int i = 1; i < count; i++)
+    value = value + coefficients[i] * *inputs[i];
+  *result = new torch_c_tensor_t(value);
+}
+
+/*******************************************************************************
+ * \brief Multiplies tensors with broadcasting.
+ ******************************************************************************/
+void torch_c_tensor_multiply(const torch_c_tensor_t *first,
+                             const torch_c_tensor_t *second,
+                             torch_c_tensor_t **result) {
+  TorchFloatingPointMaskGuard fpe_guard;
+  cp_assert(*result == nullptr);
+  *result = new torch_c_tensor_t(*first * *second);
+}
+
+/*******************************************************************************
+ * \brief Concatenates tensors along the leading dimension.
+ ******************************************************************************/
+void torch_c_tensor_cat(const int count, const torch_c_tensor_t *const inputs[],
+                        torch_c_tensor_t **result) {
+  cp_assert(count > 0 && *result == nullptr);
+  std::vector<torch::Tensor> values;
+  for (int i = 0; i < count; i++)
+    values.push_back(*inputs[i]);
+  *result = new torch_c_tensor_t(torch::cat(values, 0));
+}
+
+/*******************************************************************************
+ * \brief Accumulates a detached, weighted tensor on its current device.
+ ******************************************************************************/
+void torch_c_tensor_accumulate(torch_c_tensor_t **sum,
+                               const torch_c_tensor_t *term,
+                               const double weight) {
+  TorchFloatingPointMaskGuard fpe_guard;
+  torch::NoGradGuard no_grad;
+  if (*sum == nullptr)
+    *sum = new torch_c_tensor_t(torch::zeros_like(*term));
+  **sum += weight * term->detach();
+}
+
+/*******************************************************************************
+ * \brief Checks a tensor and copies it to contiguous host memory.
+ ******************************************************************************/
+void torch_c_tensor_to_host(torch_c_tensor_t **tensor, int *status) {
+  *status = 0;
+  try {
+    auto value = (*tensor)->detach().cpu().contiguous();
+    TORCH_CHECK(torch::isfinite(value).all().item<bool>(),
+                "Nonfinite Torch tensor");
+    **tensor = value;
+  } catch (const std::exception &error) {
+    fprintf(stderr, "Torch host transfer failed: %s\n", error.what());
+    *status = 1;
+  }
 }
 
 /*******************************************************************************
@@ -672,6 +774,13 @@ void torch_c_tensor_to_device_leaf(torch_c_tensor_t **tensor,
   moved.set_requires_grad(req_grad);
   delete (*tensor);
   *tensor = new torch_c_tensor_t(moved);
+}
+
+/*******************************************************************************
+ * \brief Check whether a tensor resides on the active Torch device.
+ ******************************************************************************/
+bool torch_c_tensor_on_current_device(const torch_c_tensor_t *tensor) {
+  return tensor->device() == get_device();
 }
 
 /*******************************************************************************
@@ -689,13 +798,18 @@ bool torch_c_get_use_cuda() { return use_cuda_if_available; }
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_tensor_grad(const torch_c_tensor_t *tensor,
-                         torch_c_tensor_t **grad) {
+                         torch_c_tensor_t **grad, const bool allow_unused) {
   c10::OptionalDeviceGuard guard;
   get_device_with_guard(guard);
   const torch::Tensor maybe_grad = tensor->grad();
-  cp_assert(maybe_grad.defined());
-  torch::Tensor host_grad = maybe_grad.detach().cpu().contiguous();
-  if (maybe_grad.is_cpu()) {
+  TORCH_CHECK(tensor->requires_grad(),
+              "Gradient requested for a non-differentiable tensor");
+  TORCH_CHECK(maybe_grad.defined() || allow_unused,
+              "Autograd did not compute the requested tensor gradient");
+  const auto source =
+      maybe_grad.defined() ? maybe_grad : torch::zeros_like(*tensor);
+  torch::Tensor host_grad = source.detach().cpu().contiguous();
+  if (source.is_cpu()) {
     host_grad = host_grad.clone();
   }
   *grad = new torch_c_tensor_t(std::move(host_grad));
@@ -781,7 +895,7 @@ void torch_c_dict_insert(const torch_c_dict_t *dict, const char *key,
                          const torch_c_tensor_t *tensor) {
   c10::OptionalDeviceGuard guard;
   const auto device = get_device_with_guard(guard);
-  dict->insert(key, tensor->to(device));
+  dict->insert_or_assign(key, tensor->to(device));
 }
 
 /*******************************************************************************
@@ -789,9 +903,10 @@ void torch_c_dict_insert(const torch_c_dict_t *dict, const char *key,
  * \author Ole Schuett
  ******************************************************************************/
 void torch_c_dict_get(const torch_c_dict_t *dict, const char *key,
-                      torch_c_tensor_t **tensor) {
+                      torch_c_tensor_t **tensor, const bool to_host) {
   cp_assert(dict->contains(key));
-  *tensor = new torch_c_tensor_t(dict->at(key).cpu().contiguous());
+  const auto value = dict->at(key);
+  *tensor = new torch_c_tensor_t(to_host ? value.cpu().contiguous() : value);
 }
 
 /*******************************************************************************
@@ -864,7 +979,17 @@ void torch_c_model_promote_float32(torch_c_model_t *model) {
 }
 
 /*******************************************************************************
- * \brief Prepare a model for higher input derivatives.
+ * \brief Disables gradients for inference-only model parameters.
+ ******************************************************************************/
+void torch_c_model_disable_parameter_gradients(torch_c_model_t *model) {
+  torch::NoGradGuard no_grad;
+  for (auto parameter : model->parameters()) {
+    parameter.set_requires_grad(false);
+  }
+}
+
+/*******************************************************************************
+ * \brief Prepares an unexecuted model for second and third input derivatives.
  ******************************************************************************/
 void torch_c_model_prepare_higher_derivatives(torch_c_model_t *model) {
   // Preserve parameter values while avoiding fp32 cancellation and saturated
@@ -885,16 +1010,6 @@ graph(%x):
         rewriter.runOnGraph(graph);
       }
     }
-  }
-}
-
-/*******************************************************************************
- * \brief Disables gradients for inference-only model parameters.
- ******************************************************************************/
-void torch_c_model_disable_parameter_gradients(torch_c_model_t *model) {
-  torch::NoGradGuard no_grad;
-  for (auto parameter : model->parameters()) {
-    parameter.set_requires_grad(false);
   }
 }
 
@@ -921,18 +1036,24 @@ void torch_c_model_forward(torch_c_model_t *model, const torch_c_dict_t *inputs,
 void torch_c_model_forward_mol_tensor(torch_c_model_t *model,
                                       const char *method_name,
                                       const torch_c_dict_t *inputs,
-                                      torch_c_tensor_t **output) {
-
-  c10::OptionalDeviceGuard guard;
-  const auto device = get_device_with_guard(guard);
-  // Avoid repeated TorchScript profiling of the frozen Skala model on CUDA.
-  std::optional<torch::jit::GraphOptimizerEnabledGuard> graph_optimization;
-  if (device.is_cuda()) {
-    graph_optimization.emplace(false);
+                                      torch_c_tensor_t **output, int *status) {
+  *status = 0;
+  try {
+    TorchFloatingPointMaskGuard fpe_guard;
+    c10::OptionalDeviceGuard guard;
+    const auto device = get_device_with_guard(guard);
+    // Avoid repeated TorchScript profiling of the frozen Skala model on CUDA.
+    std::optional<torch::jit::GraphOptimizerEnabledGuard> graph_optimization;
+    if (device.is_cuda()) {
+      graph_optimization.emplace(false);
+    }
+    cp_assert(*output == NULL);
+    *output = new torch_c_tensor_t(
+        model->get_method(method_name)({*inputs}).toTensor());
+  } catch (const std::exception &error) {
+    fprintf(stderr, "Torch model evaluation failed: %s\n", error.what());
+    *status = 1;
   }
-  cp_assert(*output == NULL);
-  *output = new torch_c_tensor_t(
-      model->get_method(method_name)({*inputs}).toTensor());
 }
 
 /*******************************************************************************
@@ -941,6 +1062,7 @@ void torch_c_model_forward_mol_tensor(torch_c_model_t *model,
 void torch_c_tensor_weighted_sum(const torch_c_tensor_t *values,
                                  const torch_c_tensor_t *weights,
                                  torch_c_tensor_t **result) {
+  TorchFloatingPointMaskGuard fpe_guard;
   c10::OptionalDeviceGuard guard;
   get_device_with_guard(guard);
   const auto weights_on_device = weights->to(values->device());
