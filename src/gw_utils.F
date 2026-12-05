@@ -83,7 +83,7 @@ MODULE gw_utils
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
         evGW0, gw_ac_nevanlinna, ri_rpa_g0w0_crossing_newton, ri_rs_large_cell_Gamma, &
         ri_rs_non_periodic, ri_rs_small_cell_full_kp, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_rs, &
-        rtp_method_bse, rtp_method_bse_linearized, tensor_large_cell_Gamma, &
+        rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, tensor_large_cell_Gamma, &
         tensor_small_cell_full_kp, tensor_static_cohsex, xc_none
    USE input_section_types,                 ONLY: section_vals_get,&
                                                   section_vals_get_subs_vals,&
@@ -112,8 +112,11 @@ MODULE gw_utils
    USE particle_methods,                    ONLY: get_particle_set
    USE particle_types,                      ONLY: particle_type
    USE physcon,                             ONLY: angstrom,&
-                                                  evolt
-   USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+                                                  evolt,&
+                                                  kelvin
+   USE post_scf_bandstructure_types,        ONLY: finite_temperature,&
+                                                  post_scf_bandstructure_type,&
+                                                  zero_temperature
    USE post_scf_bandstructure_utils,        ONLY: create_operator_kpoints,&
                                                   gw_flavour_label
    USE qs_energy_types,                     ONLY: qs_energy_type
@@ -148,7 +151,10 @@ MODULE gw_utils
    USE ri_rs_utils,                         ONLY: min_screening_exponent
    USE rpa_gw,                              ONLY: continuation_pade
    USE rpa_gw_im_time_util,                 ONLY: build_ao_propagator
-   USE time_frequency_grids,                ONLY: build_minimax_time_frequency_grid
+   USE smearing_utils,                      ONLY: Smearkp,&
+                                                  Smearkp2
+   USE time_frequency_grids,                ONLY: build_finite_temperature_minimax_grid,&
+                                                  build_minimax_time_frequency_grid
    USE util,                                ONLY: sort
 #include "base/base_uses.f90"
 
@@ -201,6 +207,11 @@ CONTAINS
       CALL set_heuristic_parameters(bs_env, qs_env)
 
       CALL setup_AO_and_RI_basis_set(qs_env, bs_env)
+
+      ! RPA with the Fermi-Dirac smearing of the SCF: grand potential at the electronic temperature; AUTO_RI needs μ
+      IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp .AND. .NOT. bs_env%do_gw .AND. bs_env%do_smear) THEN
+         CALL set_electronic_temperature_and_chemical_potential(bs_env)
+      END IF
 
       IF (bs_env%auto_ri%enabled) CALL generate_auto_ri_basis(qs_env, bs_env)
 
@@ -256,7 +267,12 @@ CONTAINS
 
       END SELECT
 
-      CALL setup_time_and_frequency_minimax_grid(bs_env)
+      SELECT CASE (bs_env%temperature)
+      CASE (zero_temperature)
+         CALL setup_time_and_frequency_minimax_grid(bs_env)
+      CASE (finite_temperature)
+         CALL setup_finite_temperature_rpa_grid(bs_env)
+      END SELECT
 
       ! Free memory in qs_env. SCF real-space grids, task  lists, neighbor
       ! lists and work arrays on large systems hold GBs per rank for the whole run.
@@ -3736,6 +3752,90 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE heuristic_RI_regularization
+
+! **************************************************************************************************
+!> \brief RPA at the electronic temperature k_B T of the Fermi-Dirac smearing of the SCF: k_B T and the
+!>        chemical potential μ from the electron count with the occupations f_nk = 1/(e^{(ε_nk-μ)/k_BT} + 1)
+!>        of all bands of the k mesh. Gaussian and Methfessel-Paxton smearing have no temperature.
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE set_electronic_temperature_and_chemical_potential(bs_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'set_electronic_temperature_and_chemical_potential'
+
+      INTEGER                                            :: handle, n_kp, u
+      REAL(KIND=dp)                                      :: kTS, mu
+      REAL(KIND=dp), ALLOCATABLE                         :: occupation(:, :, :), weights_k(:)
+
+      CALL timeset(routineN, handle)
+
+      IF (bs_env%smear_method /= smear_fermi_dirac) THEN
+         CALL cp_abort(__LOCATION__, "RI_RS_RPA with SMEAR needs METHOD FERMI_DIRAC (the RPA grand "// &
+                       "potential at the electronic temperature)")
+      END IF
+      bs_env%temperature = finite_temperature
+      bs_env%kT = bs_env%smear_width
+      n_kp = bs_env%nkp_scf_desymm
+      ALLOCATE (weights_k(n_kp), SOURCE=1.0_dp/REAL(n_kp, dp))
+      ALLOCATE (occupation(bs_env%n_ao, n_kp, bs_env%n_spin))
+      IF (bs_env%n_spin == 1) THEN
+         CALL Smearkp(occupation(:, :, 1), mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, 1), REAL(bs_env%n_electron(1), dp), &
+                      weights_k, bs_env%kT, 2.0_dp, smear_fermi_dirac)
+      ELSE
+         CALL Smearkp2(occupation, mu, kTS, bs_env%eigenval_scf(:, 1:n_kp, :), REAL(SUM(bs_env%n_electron), dp), &
+                       weights_k, bs_env%kT, smear_fermi_dirac)
+      END IF
+      bs_env%e_fermi(:) = mu
+      DEALLOCATE (occupation, weights_k)
+
+      u = bs_env%unit_nr
+      IF (u > 0) THEN
+         WRITE (u, '(T2,A)') ''
+         WRITE (u, '(T2,A,T61,F20.1)') 'RI-RS-RPA| Electronic temperature (K):', bs_env%kT*kelvin
+         WRITE (u, '(T2,A,T61,F20.6)') 'RI-RS-RPA| Chemical potential (eV):', mu*evolt
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE set_electronic_temperature_and_chemical_potential
+
+! **************************************************************************************************
+!> \brief Minimax time/frequency grid of build_finite_temperature_minimax_grid at k_B T for the span
+!>        ε_max - ε_min of the orbital energies.
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE setup_finite_temperature_rpa_grid(bs_env)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_finite_temperature_rpa_grid'
+
+      INTEGER                                            :: handle, n_kp, n_top, u
+      REAL(KIND=dp)                                      :: energy_span, fit_error, table_errors(2), &
+                                                            x_max
+
+      CALL timeset(routineN, handle)
+
+      n_kp = bs_env%nkp_scf_desymm
+      n_top = MIN(bs_env%n_mo_retained, bs_env%n_ao)
+      energy_span = MAXVAL(bs_env%eigenval_scf(n_top, 1:n_kp, :)) - MINVAL(bs_env%eigenval_scf(1, 1:n_kp, :))
+      CALL build_finite_temperature_minimax_grid(bs_env%num_time_freq_points, bs_env%kT, energy_span, &
+                                                 bs_env%time_frequency_grid, x_max, table_errors, fit_error)
+
+      u = bs_env%unit_nr
+      IF (u > 0) THEN
+         WRITE (u, '(T2,A,T61,2ES10.2)') 'RI-RS-RPA| Orbital energy span/(k_B T), x_max of grid:', &
+            energy_span/bs_env%kT, x_max
+         WRITE (u, '(T2,A,T61,I20)') 'RI-RS-RPA| Time/frequency points at finite temperature:', &
+            bs_env%num_time_freq_points
+         WRITE (u, '(T2,A,T51,3ES10.1)') 'RI-RS-RPA| Max. error of grids and cosine fit:', &
+            table_errors, fit_error
+         WRITE (u, '(T2,A)') ''
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE setup_finite_temperature_rpa_grid
 
 ! **************************************************************************************************
 !> \brief ...

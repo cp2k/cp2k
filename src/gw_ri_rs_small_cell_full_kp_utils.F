@@ -80,6 +80,8 @@ MODULE gw_ri_rs_small_cell_full_kp_utils
                                                   mp_waitall
    USE parallel_gemm_api,                   ONLY: parallel_gemm
    USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_utils,        ONLY: occupied_and_empty_band_range,&
+                                                  orbital_occupation
    USE qs_environment_types,                ONLY: qs_environment_type
    USE ri_rs_grid_setup,                    ONLY: setup_ri_rs_grid
    USE ri_rs_kp_compute_Z_lP,               ONLY: compute_Z_lP_q,&
@@ -1312,11 +1314,12 @@ CONTAINS
       COMPLEX(KIND=dp), ALLOCATABLE                      :: cross(:, :), g0(:), m(:, :), psi(:, :), &
                                                             T_tau(:, :), work(:, :), X_tau(:, :), &
                                                             Y(:, :)
-      INTEGER                                            :: a, handle, i, ikp, ispin, j_w, n_ao, &
-                                                            n_grid, n_occ, n_t, n_vir, nkp, &
-                                                            num_pe, t
-      REAL(KIND=dp)                                      :: prefactor, x
-      REAL(KIND=dp), ALLOCATABLE                         :: L_tau(:)
+      INTEGER                                            :: a, first_vir, handle, i, ikp, ispin, &
+                                                            j_w, n_ao, n_grid, n_occ, n_t, n_vir, &
+                                                            nkp, num_pe, t
+      REAL(KIND=dp)                                      :: prefactor, tau, weight
+      REAL(KIND=dp), ALLOCATABLE                         :: L_tau(:), occupied_factor(:), &
+                                                            virtual_factor(:)
 
       CALL timeset(routineN, handle)
 
@@ -1326,12 +1329,15 @@ CONTAINS
       n_t = bs_env%num_time_freq_points
       num_pe = bs_env%para_env%num_pe
       ALLOCATE (g0(n_grid), psi(n_grid, n_ao), work(n_grid, n_ao), T_tau(n_grid, n_t), L_tau(n_t))
+      ALLOCATE (occupied_factor(n_ao), virtual_factor(n_ao))
       g0(:) = MATMUL(gwkp_env%Z_lP_zero(:, 2:, 1), v0)
       T_tau(:, :) = z_zero
       L_tau(:) = 0.0_dp
       DO ispin = 1, bs_env%n_spin
-         n_occ = bs_env%n_occ(ispin)
-         n_vir = n_ao - n_occ
+         ! all pairs n /= m with weight f_n (1-f_m) e^{-τ(ε_m-ε_n)}; at finite temperature the pairs n = m have the
+         ! physical charge of the intraband (Drude) response, not a fitting error
+         CALL occupied_and_empty_band_range(bs_env, gwkp_env%eigenvalues_G(:, :, ispin), ispin, n_occ, first_vir)
+         n_vir = n_ao - first_vir + 1
          IF (n_occ == 0 .OR. n_vir == 0) CYCLE
          ALLOCATE (m(n_occ, n_vir), cross(n_occ, n_vir), Y(n_grid, n_occ))
          DO ikp = 1, nkp
@@ -1340,20 +1346,24 @@ CONTAINS
             DO i = 1, n_occ
                work(:, i) = CONJG(g0)*psi(:, i)
             END DO
-            m(:, :) = MATMUL(TRANSPOSE(work(:, 1:n_occ)), CONJG(psi(:, n_occ + 1:n_ao)))
+            m(:, :) = MATMUL(TRANSPOSE(work(:, 1:n_occ)), CONJG(psi(:, first_vir:n_ao)))
             DO t = 1, n_t
+               tau = bs_env%time_frequency_grid%imaginary_time(t)
+               ! f_n e^{τ(ε_n-μ)} and (1-f_m) e^{-τ(ε_m-μ)}
+               occupied_factor(:) = EXP(-2.0_dp*green_function_half_exponent(bs_env, &
+                                                                gwkp_env%eigenvalues_G(:, ikp, ispin) - bs_env%e_fermi(ispin), tau))
+               virtual_factor(:) = EXP(-2.0_dp*green_function_half_exponent(bs_env, &
+                                                                bs_env%e_fermi(ispin) - gwkp_env%eigenvalues_G(:, ikp, ispin), tau))
                cross(:, :) = z_zero
                DO a = 1, n_vir
                   DO i = 1, n_occ
-                     x = bs_env%time_frequency_grid%imaginary_time(t)* &
-                         (gwkp_env%eigenvalues_G(n_occ + a, ikp, ispin) - gwkp_env%eigenvalues_G(i, ikp, ispin))
-                     IF (x < 700.0_dp) THEN
-                        cross(i, a) = CONJG(m(i, a))*EXP(-x)
-                        L_tau(t) = L_tau(t) + ABS(m(i, a))**2*EXP(-x)
-                     END IF
+                     IF (i == first_vir + a - 1) CYCLE
+                     weight = occupied_factor(i)*virtual_factor(first_vir + a - 1)
+                     cross(i, a) = CONJG(m(i, a))*weight
+                     L_tau(t) = L_tau(t) + ABS(m(i, a))**2*weight
                   END DO
                END DO
-               Y(:, :) = MATMUL(CONJG(psi(:, n_occ + 1:n_ao)), TRANSPOSE(cross))
+               Y(:, :) = MATMUL(CONJG(psi(:, first_vir:n_ao)), TRANSPOSE(cross))
                T_tau(:, t) = T_tau(:, t) + SUM(psi(:, 1:n_occ)*Y, DIM=2)
             END DO
          END DO
@@ -1373,7 +1383,7 @@ CONTAINS
                                     bs_env%time_frequency_grid%cosine_time_to_frequency(j_w, t)*prefactor*L_tau(t)
          END DO
       END DO
-      DEALLOCATE (g0, psi, work, L_tau, T_tau, X_tau)
+      DEALLOCATE (g0, psi, work, L_tau, T_tau, X_tau, occupied_factor, virtual_factor)
 
       CALL timestop(handle)
 
@@ -1570,10 +1580,11 @@ CONTAINS
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       REAL(KIND=dp)                                      :: correction
 
-      INTEGER                                            :: i, iq, j, k, n_max(3), n_q
+      INTEGER                                            :: i, iq, ispin, j, k, n_max(3), n_q
       LOGICAL                                            :: gamma_on_mesh
       REAL(KIND=dp)                                      :: a_singular, alpha, bmat(3, 3), &
-                                                            cell_volume, mesh_sum, q(3), qg(3), qg2
+                                                            cell_volume, mesh_sum, occupation_sum, &
+                                                            q(3), qg(3), qg2
 
       IF (ANY(bs_env%periodic /= 1)) THEN
          CPABORT("RI_RS_RPA exchange energy requires 3D periodicity")
@@ -1582,7 +1593,14 @@ CONTAINS
       n_q = PRODUCT(bs_env%nkp_grid_chi_eps_W_orig)
       cell_volume = ABS(det_3x3(bs_env%hmat))
       bmat = twopi*TRANSPOSE(inv_3x3(bs_env%hmat))
-      a_singular = -twopi*bs_env%spin_degeneracy*SUM(bs_env%n_occ(1:bs_env%n_spin))/cell_volume
+      ! the singular part comes from the pair densities |ψ_nk|², weighted f_nk²: s/N_k Σ_σ,nk f_nk², which is the
+      ! number of electrons at T = 0
+      occupation_sum = 0.0_dp
+      DO ispin = 1, bs_env%n_spin
+         occupation_sum = occupation_sum + SUM(orbital_occupation(bs_env%eigenval_scf(:, 1:bs_env%nkp_scf_desymm, ispin) &
+                                                                  - bs_env%e_fermi(ispin), bs_env%kT, bs_env%temperature)**2)
+      END DO
+      a_singular = -twopi*bs_env%spin_degeneracy*(occupation_sum/REAL(bs_env%nkp_scf_desymm, dp))/cell_volume
       alpha = 1.0_dp/MAXVAL(SUM(bmat**2, DIM=1))
       ! exp(-α|q+G|²) < e^-40 beyond n_max
       DO i = 1, 3
@@ -1811,9 +1829,9 @@ CONTAINS
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: gram(:, :), scaled_coeff(:, :, :), &
                                                             sent(:)
-      INTEGER :: chunk_first, first_band, handle, i_band, i_batch, i_col, i_first, i_job, ikp, &
-         k_batch, n_active, n_bands, n_chunk, n_cols, n_grid, n_jobs, n_k, n_local, n_owned, &
-         n_pairs, n_rank, n_round, n_scheduled, unit_nr
+      INTEGER :: chunk_first, first_band, first_empty, handle, i_band, i_batch, i_col, i_first, &
+         i_job, ikp, k_batch, last_occupied, n_active, n_bands, n_chunk, n_cols, n_grid, n_jobs, &
+         n_k, n_local, n_owned, n_pairs, n_rank, n_round, n_scheduled, unit_nr
       INTEGER(KIND=int_8)                                :: active_bands, possible_bands
       INTEGER, ALLOCATABLE                               :: active_columns(:), k_jobs(:), &
                                                             recv_counts(:), recv_displs(:)
@@ -1832,11 +1850,13 @@ CONTAINS
       n_k = bs_env%nkp_scf_desymm
       n_local = SIZE(G_pairs, 1)
       n_rank = env%num_pe
-      first_band = 1
-      n_bands = bs_env%n_occ(ispin)
-      IF (.NOT. occupied) THEN
-         first_band = n_bands + 1
-         n_bands = bs_env%n_ao - n_bands
+      CALL occupied_and_empty_band_range(bs_env, gwkp_env%eigenvalues_G(:, :, ispin), ispin, last_occupied, first_empty)
+      IF (occupied) THEN
+         first_band = 1
+         n_bands = last_occupied
+      ELSE
+         first_band = first_empty
+         n_bands = bs_env%n_ao - first_empty + 1
       END IF
       CPASSERT(n_bands >= 0 .AND. n_bands <= bs_env%n_ao)
       IF (n_bands == 0) THEN
@@ -1853,8 +1873,8 @@ CONTAINS
       ALLOCATE (sent(MAX(1, n_pairs*k_batch)), k_jobs(k_batch), &
                 recv_counts(0:n_rank - 1), recv_displs(0:n_rank - 1))
       IF (fft_profile_enabled) seconds(1) = m_walltime() - total_started
-      ! G_ll′(k,τ) = Σ_n [ψ_ln(k) exp(-|τ(ε_nk-ε_F)|/2)]
-      !                         [ψ_l′n(k) exp(-|τ(ε_nk-ε_F)|/2)]*.
+      ! G_ll′(k,τ) = Σ_n [ψ_ln(k) exp(-h_nk)] [ψ_l′n(k) exp(-h_nk)]*, exp(-2h_nk) = f_nk e^{τ(ε_nk-μ)} (occupied)
+      ! or (1-f_nk) e^{-τ(ε_nk-μ)} (empty); at T = 0 h_nk = |τ(ε_nk-ε_F)|/2.
       DO i_first = 1, n_k, n_rank*k_batch
          n_round = MIN(n_rank*k_batch, n_k - i_first + 1)
          CALL pair_exchange_jobs(work, work%green_source, env, i_first, n_round, 0, &
@@ -1868,7 +1888,7 @@ CONTAINS
          ! column blocks independently so one owned k point can occupy the whole team.
          !$OMP PARALLEL DEFAULT(NONE) IF(n_owned > 0) &
          !$OMP SHARED(bs_env, first_band, gwkp_env, k_jobs, n_bands, n_chunk, n_grid, n_owned, n_rank) &
-         !$OMP SHARED(active_columns, orbitals, scaled_coeff, sent, tau, ispin, work) &
+         !$OMP SHARED(active_columns, orbitals, scaled_coeff, sent, tau, ispin, work, occupied) &
          !$OMP PRIVATE(chunk_first, gram, i_band, i_batch, i_col, i_job, ikp, n_active, n_cols, n_jobs, tau_E) &
          !$OMP REDUCTION(+:active_bands, possible_bands)
          ALLOCATE (gram(n_grid, MIN(n_grid, column_block_cols)))
@@ -1879,8 +1899,8 @@ CONTAINS
                ikp = k_jobs(chunk_first + i_job - 1)
                n_active = 0
                DO i_band = 1, n_bands
-                  tau_E = ABS(0.5_dp*tau*(gwkp_env%eigenvalues_G(first_band + i_band - 1, ikp, ispin) - &
-                                          bs_env%e_fermi(ispin)))
+                  tau_E = gwkp_env%eigenvalues_G(first_band + i_band - 1, ikp, ispin) - bs_env%e_fermi(ispin)
+                  tau_E = green_function_half_exponent(bs_env, MERGE(tau_E, -tau_E, occupied), tau)
                   IF (tau_E < bs_env%stabilize_exp) THEN
                      n_active = n_active + 1
                      scaled_coeff(:, n_active, i_job) = &
@@ -3042,18 +3062,18 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: apply_cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: q_indices(:), q_partner(:)
 
-      INTEGER :: count, fft_count, first, first_pair, half_shift(3), i, i_col, i_extract, i_first, &
-         i_rank, i_time, ibatch, icell, idir, ik, il, ilp, iq, isource, lower(3), n_extract, n_k, &
-         n_occ, n_pairs, n_rank, n_round, n_segments, ngrid, nmesh(3), pair_first, pair_last, &
-         partner, partner_native, partner_output, rank_end, reflected(3), row_first, row_last, &
-         width
+      INTEGER :: count, fft_count, first, first_empty, first_pair, half_shift(3), i, i_col, &
+         i_extract, i_first, i_rank, i_time, ibatch, icell, idir, ik, il, ilp, iq, isource, &
+         last_occupied, lower(3), n_extract, n_k, n_pairs, n_rank, n_round, n_segments, ngrid, &
+         nmesh(3), pair_first, pair_last, partner, partner_native, partner_output, rank_end, &
+         reflected(3), row_first, row_last, width
       INTEGER(KIND=int_8)                                :: n_batch_pairs, nfft_grid, pairs_before, &
                                                             spectrum_columns
       INTEGER, ALLOCATABLE :: extract_partner(:), extract_q(:), grid_linear(:), &
          input_to_native(:), native_to_input(:), partner_linear(:), q_position(:)
       LOGICAL                                            :: tie(3)
       REAL(KIND=dp)                                      :: cutoff_squared, energy_tolerance, &
-                                                            half_tau, started, total_started
+                                                            started, tau, total_started
       REAL(KIND=dp), ALLOCATABLE                         :: fractional_grid(:, :)
       TYPE(gw_pair_fft_batch_type), POINTER              :: batch
 
@@ -3135,8 +3155,8 @@ CONTAINS
       ! projectors give G(-k,τ)=G(k,τ)* when the weights and selected subspaces
       ! agree. Eigenvalue updates in evGW0 may give the two points different weights.
       IF (bs_env%gw_flavour == G0W0 .AND. bs_env%n_spin == 1 .AND. .NOT. bs_env%do_soc) THEN
-         n_occ = bs_env%n_occ(1)
          ASSOCIATE (energies => bs_env%gwkp_env%eigenvalues_G(:, :, 1))
+            CALL occupied_and_empty_band_range(bs_env, energies, 1, last_occupied, first_empty)
             DO isource = 1, n_k
                partner = plan%inverse%k_partner(isource)
                IF (partner <= isource) CYCLE
@@ -3145,14 +3165,21 @@ CONTAINS
                energy_tolerance = 1024.0_dp*EPSILON(1.0_dp)* &
                                   MAX(1.0_dp, MAXVAL(ABS(energies(:, ik))), MAXVAL(ABS(energies(:, partner_native))))
                IF (MAXVAL(ABS(energies(:, ik) - energies(:, partner_native))) > energy_tolerance) CYCLE
-               IF (n_occ > 0 .AND. n_occ < SIZE(energies, 1)) THEN
+               IF (last_occupied > 0 .AND. last_occupied < first_empty .AND. first_empty <= bs_env%n_ao) THEN
                   ! A projector cannot select part of a degenerate eigenspace.
-                  IF (energies(n_occ + 1, ik) - energies(n_occ, ik) <= 2.0_dp*energy_tolerance) CYCLE
+                  IF (energies(first_empty, ik) - energies(last_occupied, ik) <= 2.0_dp*energy_tolerance) CYCLE
                END IF
+               ! a band whose weight in build_green_pairs changes between ε - tolerance and ε + tolerance
                DO i_time = 1, bs_env%num_time_freq_points
-                  half_tau = 0.5_dp*ABS(bs_env%time_frequency_grid%imaginary_time(i_time))
-                  IF (ANY(ABS(ABS(half_tau*(energies(:, ik) - bs_env%e_fermi(1))) - bs_env%stabilize_exp) <= &
-                          half_tau*energy_tolerance)) EXIT
+                  tau = ABS(bs_env%time_frequency_grid%imaginary_time(i_time))
+                  IF (ANY((green_function_half_exponent(bs_env, energies(:, ik) - energy_tolerance - bs_env%e_fermi(1), &
+                                                        tau) < bs_env%stabilize_exp) .NEQV. &
+                          (green_function_half_exponent(bs_env, energies(:, ik) + energy_tolerance - bs_env%e_fermi(1), &
+                                                        tau) < bs_env%stabilize_exp)) .OR. &
+                      ANY((green_function_half_exponent(bs_env, bs_env%e_fermi(1) - energies(:, ik) - energy_tolerance, &
+                                                        tau) < bs_env%stabilize_exp) .NEQV. &
+                          (green_function_half_exponent(bs_env, bs_env%e_fermi(1) - energies(:, ik) + energy_tolerance, &
+                                                        tau) < bs_env%stabilize_exp))) EXIT
                END DO
                IF (i_time <= bs_env%num_time_freq_points) CYCLE
                plan%green_source(partner) = isource
@@ -4181,5 +4208,31 @@ CONTAINS
          A_columns(Q + 1:n, j) = CMPLX(A_real(Q, Q + 1:n), -A_real(Q + 1:n, Q), KIND=dp)
       END DO
    END SUBROUTINE hermitian_columns_from_real
+
+! **************************************************************************************************
+!> \brief Half exponent h of the weight of a band in G at the electronic temperature of bs_env:
+!>        e^{-2h} = f(y) e^{τy} with y = ε - μ for G(-iτ) (occupied part) and y = μ - ε for G(+iτ)
+!>        (empty part, 1 - f(ε-μ) = f(μ-ε)); at T = 0 h = |τ(ε-μ)|/2 for the states on the side of y < 0.
+!>        Written as -[τy + ln f(y)]/2 without overflow, and HUGE/4 for f = 0.
+!> \param bs_env ...
+!> \param energy y
+!> \param tau ...
+!> \return h
+! **************************************************************************************************
+   ELEMENTAL FUNCTION green_function_half_exponent(bs_env, energy, tau) RESULT(half_exponent)
+      TYPE(post_scf_bandstructure_type), INTENT(IN)      :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: energy, tau
+      REAL(KIND=dp)                                      :: half_exponent
+
+      REAL(KIND=dp)                                      :: occupation
+
+      occupation = orbital_occupation(energy, bs_env%kT, bs_env%temperature)
+      IF (occupation > 0.0_dp) THEN
+         half_exponent = -0.5_dp*(tau*energy + LOG(occupation))
+      ELSE
+         half_exponent = 0.25_dp*HUGE(1.0_dp)
+      END IF
+
+   END FUNCTION green_function_half_exponent
 
 END MODULE gw_ri_rs_small_cell_full_kp_utils
