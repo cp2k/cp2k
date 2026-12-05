@@ -3,8 +3,9 @@
 The `qs_wf_topology_phasons` executable evaluates physical cross-geometry overlaps and first/second
 Chern pairings directly from CP2K `STATE_EXPORT` snapshots. It uses CP2K's Gaussian `cossin`
 integrals and native LAPACK kernels. Neither Python, Z2Pack nor Wannier90 is a runtime dependency.
-Build with the CMake target `qs_wf_topology_phasons`; the executable suffix follows the CP2K build,
-for example `qs_wf_topology_phasons.psmp`.
+Build the [postprocessor](https://github.com/cp2k/cp2k/tree/master/src/qs_wf_topology) with the
+CMake target `qs_wf_topology_phasons`. The executable suffix follows the CP2K build, for example
+`qs_wf_topology_phasons.psmp`.
 
 The SCF calculations and the topology analysis are separate. Generate converged electronic states at
 the prescribed geometries, export the requested post-SCF k-points, then analyze these files.

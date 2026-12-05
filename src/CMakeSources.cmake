@@ -832,14 +832,14 @@ list(
   qs_wannier90.F
   qs_wf_history_methods.F
   qs_wf_history_types.F
-  qs_wf_topology_curvature.F
-  qs_wf_topology_inversion.F
-  qs_wf_topology_phason_analysis.F
-  qs_wf_topology_snapshot.F
-  qs_wf_topology_state_io.F
-  qs_wf_topology_symmetry.F
-  qs_wf_topology_tqc.F
-  qs_wf_topology_wilson.F
+  qs_wf_topology/qs_wf_topology_curvature.F
+  qs_wf_topology/qs_wf_topology_inversion.F
+  qs_wf_topology/qs_wf_topology_phason_analysis.F
+  qs_wf_topology/qs_wf_topology_snapshot.F
+  qs_wf_topology/qs_wf_topology_state_io.F
+  qs_wf_topology/qs_wf_topology_symmetry.F
+  qs_wf_topology/qs_wf_topology_tqc.F
+  qs_wf_topology/qs_wf_topology_wilson.F
   r12_fundamentals.F
   rel_control_types.F
   replica_methods.F
@@ -1694,12 +1694,12 @@ set(CP2K_PROGS_F
     fft/fft_api_unittest.F
     kpoint_smearing_unittest.F
     motion/cell_opt_utils_unittest.F
-    qs_wf_topology_unittest.F
+    qs_wf_topology/qs_wf_topology_unittest.F
     kubo_unittest.F
     spectral_localizer_unittest.F
     quadratic_pseudospectrum_unittest.F
     pw/pw_unittest.F
-    qs_wf_topology_phasons.F
+    qs_wf_topology/qs_wf_topology_phasons.F
     kpsym_unittest.F
     qs_ot_minimizer_unittest.F
     optbas_frontier_orbitals_utils_unittest.F

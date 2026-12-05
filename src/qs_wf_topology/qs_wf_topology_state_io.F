@@ -24,7 +24,7 @@ MODULE qs_wf_topology_state_io
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
@@ -76,7 +76,8 @@ CONTAINS
          CALL get_atomic_kind(particles(ia)%atomic_kind, kind_number=ik)
          CALL get_qs_kind(kinds_set(ik), basis_set=basis)
          IF (.NOT. ASSOCIATED(basis)) THEN
-            CPABORT("STATE_EXPORT requires a Gaussian orbital basis on every atom.")
+            CALL cp_abort(__LOCATION__, &
+                          "STATE_EXPORT requires a Gaussian orbital basis on every atom.")
          END IF
          WRITE (unit, '(4I12)') ia, ik, basis%nset, basis%nsgf
          WRITE (unit, '(3ES26.17)') pbc(particles(ia)%r, cell)
@@ -96,7 +97,8 @@ CONTAINS
          END DO
          count_ao = count_ao + basis%nsgf
       END DO
-      IF (count_ao /= nao) CPABORT("STATE_EXPORT: inconsistent atom/AO dimensions.")
+      IF (count_ao /= nao) CALL cp_abort(__LOCATION__, &
+                                         "STATE_EXPORT: inconsistent atom/AO dimensions.")
    END SUBROUTINE topology_state_begin
 
 ! **************************************************************************************************

@@ -23,7 +23,7 @@ MODULE qs_wf_topology_phason_analysis
                                               read_snapshot,&
                                               snapshot_overlap,&
                                               snapshot_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'qs_wf_topology_phason_analysis'
@@ -205,7 +205,8 @@ CONTAINS
          DO mu = 1, dim
             DO nu = mu + 1, dim
                IF (ANY(permutation(permutation(:, mu), nu) /= permutation(permutation(:, nu), mu))) THEN
-                  CPABORT('The declared torus atom permutations do not commute')
+                  CALL cp_abort(__LOCATION__, &
+                                'The declared torus atom permutations do not commute')
                END IF
             END DO
          END DO
@@ -271,7 +272,8 @@ CONTAINS
             END IF
             CALL polar_link(raw, link, local_min, stat, tol_sv)
             IF (stat /= 0) THEN
-               CPABORT('Singular/nonfinite mesh link; refine or check the subspace')
+               CALL cp_abort(__LOCATION__, &
+                             'Singular/nonfinite mesh link; refine or check the subspace')
             END IF
             minimum = MIN(minimum, local_min)
             WRITE (store, IOSTAT=stat) link
@@ -417,12 +419,14 @@ CONTAINS
       END IF
       DO i = 1, dim
          IF (fine%shape(i) < 2*coarse%shape(i) .OR. MOD(fine%shape(i), coarse%shape(i)) /= 0) THEN
-            CPABORT('Refine every mesh axis by an integer factor of at least two')
+            CALL cp_abort(__LOCATION__, &
+                          'Refine every mesh axis by an integer factor of at least two')
          END IF
       END DO
       IF (MAXVAL(ABS(coarse%origin - fine%origin)) > 1.e-10_dp .OR. &
           MAXVAL(ABS(coarse%directions - fine%directions)) > 1.e-10_dp) THEN
-         CPABORT('Refinement changes the parameter origin or reciprocal periods')
+         CALL cp_abort(__LOCATION__, &
+                       'Refinement changes the parameter origin or reciprocal periods')
       END IF
       IF (coarse%nat > 0) THEN
          ALLOCATE (a, b)
@@ -443,7 +447,8 @@ CONTAINS
       WRITE (io_unit, '(A,ES26.17)') 'REFINEMENT_CHANGE ', difference
       WRITE (io_unit, '(A,ES26.17)') 'INTEGER_RESIDUAL ', residual
       IF (difference > tolerance .OR. residual > tolerance) THEN
-         CPABORT('Chern mesh refinement has not converged to the requested tolerance')
+         CALL cp_abort(__LOCATION__, &
+                       'Chern mesh refinement has not converged to the requested tolerance')
       END IF
       WRITE (io_unit, '(A)') 'REFINEMENT_CHECK_PASSED: numerical check, not a certificate of a bulk gap.'
    END SUBROUTINE compare_refinements

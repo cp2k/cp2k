@@ -20,7 +20,7 @@ PROGRAM qs_wf_topology_phasons
                                               read_snapshot,&
                                               snapshot_overlap,&
                                               snapshot_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    CHARACTER(LEN=default_path_length) :: mode, filename, arg, filename_b
@@ -35,7 +35,8 @@ PROGRAM qs_wf_topology_phasons
    SELECT CASE (TRIM(mode))
    CASE ('overlap')
       IF (COMMAND_ARGUMENT_COUNT() /= 8) THEN
-         CPABORT('Usage: qs_wf_topology_phasons overlap left point right point gx gy gz')
+         CALL cp_abort(__LOCATION__, &
+                       'Usage: qs_wf_topology_phasons overlap left point right point gx gy gz')
       END IF
       CALL get_command_argument(2, filename)
       CALL get_command_argument(3, arg)
