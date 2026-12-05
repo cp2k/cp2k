@@ -370,6 +370,8 @@ def check_file(path: pathlib.Path) -> List[str]:
     flags = {flag for flag in flags if not FLAG_EXCEPTIONS_RE.match(flag)}
 
     for flag in sorted(flags):
+        if fn_ext == ".pov":  # POV-Ray scene directives are not C preprocessor flags.
+            continue
         if fn_ext == ".cl":  # usually compiled at RT (no direct user-control)
             continue
         if flag == "_OMP_H" and fn_ext == ".cu":
