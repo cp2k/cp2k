@@ -243,7 +243,7 @@ CONTAINS
          ALLOCATE (grid%frequency_weights(num_points))
          grid%frequency(:) = points_and_weights(1:num_points)*energy_min
          grid%frequency_weights(:) = points_and_weights(num_points + 1:)*energy_min
-         IF (num_points >= 26) grid%frequency_weights(:) = grid%frequency_weights(:)*4.0_dp
+         IF (num_points > 20) grid%frequency_weights(:) = grid%frequency_weights(:)*4.0_dp
       END IF
 
       IF (build_time) THEN
