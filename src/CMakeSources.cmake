@@ -346,7 +346,6 @@ list(
   input_cp2k_projection_rtp.F
   input_cp2k_properties_dft.F
   input_cp2k_pwdft.F
-  input_cp2k_qmmm.F
   input_cp2k_read.F
   input_cp2k_resp.F
   input_cp2k_restarts_util.F
@@ -528,32 +527,6 @@ list(
   preconditioner_makes.F
   preconditioner_solvers.F
   preconditioner_types.F
-  qmmm_create.F
-  qmmm_elpot.F
-  qmmm_ff_fist.F
-  qmmm_force.F
-  qmmm_gaussian_data.F
-  qmmm_gaussian_init.F
-  qmmm_gaussian_input.F
-  qmmm_gaussian_types.F
-  qmmm_gpw_energy.F
-  qmmm_gpw_forces.F
-  qmmm_image_charge.F
-  qmmm_init.F
-  qmmm_links_methods.F
-  qmmm_per_elpot.F
-  qmmm_pw_grid.F
-  qmmm_se_energy.F
-  qmmm_se_forces.F
-  qmmm_topology_util.F
-  qmmm_types.F
-  qmmm_types_low.F
-  qmmm_util.F
-  qmmmx_create.F
-  qmmmx_force.F
-  qmmmx_types.F
-  qmmmx_update.F
-  qmmmx_util.F
   qs_2nd_kernel_ao.F
   qs_active_space_fci.F
   qs_active_space_methods.F
@@ -1359,6 +1332,37 @@ list(
   pw/realspace_grid_cube.F
   pw/realspace_grid_types.F
   pw/rs_methods.F)
+
+list(
+  APPEND
+  CP2K_SRCS_F
+  qmmm/input_cp2k_qmmm.F
+  qmmm/qmmm_create.F
+  qmmm/qmmm_elpot.F
+  qmmm/qmmm_ff_fist.F
+  qmmm/qmmm_force.F
+  qmmm/qmmm_gaussian_data.F
+  qmmm/qmmm_gaussian_init.F
+  qmmm/qmmm_gaussian_input.F
+  qmmm/qmmm_gaussian_types.F
+  qmmm/qmmm_gpw_energy.F
+  qmmm/qmmm_gpw_forces.F
+  qmmm/qmmm_image_charge.F
+  qmmm/qmmm_init.F
+  qmmm/qmmm_links_methods.F
+  qmmm/qmmm_per_elpot.F
+  qmmm/qmmm_pw_grid.F
+  qmmm/qmmm_se_energy.F
+  qmmm/qmmm_se_forces.F
+  qmmm/qmmm_topology_util.F
+  qmmm/qmmm_types.F
+  qmmm/qmmm_types_low.F
+  qmmm/qmmm_util.F
+  qmmm/qmmmx_create.F
+  qmmm/qmmmx_force.F
+  qmmm/qmmmx_types.F
+  qmmm/qmmmx_update.F
+  qmmm/qmmmx_util.F)
 
 list(
   APPEND

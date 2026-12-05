@@ -66,7 +66,7 @@ MODULE qmmm_image_charge
                                               transfer_pw2rs
    USE util,                            ONLY: get_limit
    USE virial_types,                    ONLY: virial_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
