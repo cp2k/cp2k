@@ -31,6 +31,7 @@ MODULE atom_kind_orbitals
                                               get_atomic_kind
    USE basis_set_types,                 ONLY: get_gto_basis_set,&
                                               gto_basis_set_type
+   USE cp_log_handling,                 ONLY: cp_to_string
    USE external_potential_types,        ONLY: all_potential_type,&
                                               get_potential,&
                                               gth_potential_type,&
@@ -45,6 +46,7 @@ MODULE atom_kind_orbitals
    USE mathconstants,                   ONLY: dfac,&
                                               fourpi,&
                                               pi
+   USE orbital_symbols,                 ONLY: l_sym
    USE periodic_table,                  ONLY: ptable
    USE physcon,                         ONLY: bohr
    USE qs_grid_atom,                    ONLY: allocate_grid_atom,&
@@ -263,8 +265,14 @@ CONTAINS
       DO l = 0, lmat
          k = 0
          DO i = 1, 7
-            IF (ncalc(l, i) > 0) THEN
+            IF (ncalc(l, i) > 0 .OR. edelta(l, i, 1) > 0.0_dp .OR. edelta(l, i, 2) > 0.0_dp) THEN
                k = k + 1
+               IF (ncalc(l, i) == 0 .AND. k > atom%basis%nbas(l)) THEN
+                  CALL cp_abort(__LOCATION__, "Atomic guess of kind "//TRIM(atomic_kind%name)// &
+                                ": the orbital basis set has no function for the "// &
+                                TRIM(ADJUSTL(cp_to_string(i + l)))//l_sym(l)// &
+                                " level, into which MAGNETIZATION or &BS puts electrons. Use a larger basis set.")
+               END IF
                IF (uks) THEN
                   atom%state%occupation(l, k) = REAL(ncalc(l, i), dp) + &
                                                 edelta(l, i, 1) + edelta(l, i, 2)

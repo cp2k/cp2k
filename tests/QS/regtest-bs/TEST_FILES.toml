@@ -21,4 +21,10 @@
   {matcher = "S2_estimate", tol = 1.0e-6, ref = 2.037006}
 ]
 "o2.inp"                 = [{matcher = "E_total", tol = 8.0e-13, ref = -31.67135053890823}]
+# Start moment on atoms whose valence levels are all filled or empty (Pd 4d10 with +1 and -1, Zn 4s2)
+"Pd2Zn_start_moment.inp" = [
+  {matcher = "E_total", tol = 1.0e-08, ref = -314.904844422228734},
+  {matcher = "Mulliken_spin_moment_atom_1", tol = 1.0e-04, ref = 0.091883},
+  {matcher = "Mulliken_spin_moment_atom_2", tol = 1.0e-04, ref = -0.213722}
+]
 #EOF

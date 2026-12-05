@@ -3723,10 +3723,12 @@ CONTAINS
          INTENT(OUT)                                     :: edelta
       LOGICAL, INTENT(IN), OPTIONAL                      :: rks
 
-      INTEGER                                            :: i, ii, is, l, ll, ne, nn, z
+      INTEGER                                            :: i, iempty, ifull, ii, imaj, is, l, &
+                                                            lempty, lfull, ll, ne, nn, z
       INTEGER, DIMENSION(:), POINTER                     :: econf
       INTEGER, DIMENSION(:, :), POINTER                  :: addel, laddel, naddel
-      LOGICAL                                            :: bs_occupation, monovalent
+      LOGICAL                                            :: bs_occupation, monovalent, &
+                                                            partly_filled_level
       REAL(KIND=dp)                                      :: dmag, magnetization
       TYPE(gth_potential_type), POINTER                  :: gth_potential
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
@@ -3837,8 +3839,37 @@ CONTAINS
             END IF
          END DO
          IF (ii == 0) THEN
-            CALL cp_abort(__LOCATION__, &
-                          "Magnetization value cannot be imposed for this atom type")
+            ! Atom whose valence levels are all filled or empty: move |m|/2 electrons of the minority spin from the
+            ! outermost filled level to the majority spin of the next empty level, which is np after ns (e.g. Zn
+            ! 4s -> 4p) and (n+1)s after 1s, np, nd (e.g. Pd 4d -> 5s). An s level takes one electron per spin: |m| <= 2
+            partly_filled_level = .FALSE.
+            ifull = 0
+            lfull = 0
+            DO l = 0, MIN(lmat, UBOUND(ptable(z)%e_conv, 1))
+               DO i = 1, SIZE(ncalc, 2)
+                  IF (ncalc(l, i) == 0) CYCLE
+                  IF (ncalc(l, i) /= 2*(2*l + 1)) partly_filled_level = .TRUE.
+                  IF (i + l >= ifull + lfull) THEN
+                     ifull = i
+                     lfull = l
+                  END IF
+               END DO
+            END DO
+            IF (lfull == 0 .AND. ifull > 1) THEN
+               lempty = 1
+               iempty = ifull - 1
+            ELSE
+               lempty = 0
+               iempty = ifull + lfull + 1
+            END IF
+            IF (partly_filled_level .OR. ifull == 0 .OR. iempty > 7 .OR. dmag > 1.0_dp) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Magnetization value cannot be imposed for this atom type")
+            END IF
+            imaj = 1
+            IF (magnetization < 0.0_dp) imaj = 2
+            edelta(lempty, iempty, imaj) = dmag
+            edelta(lfull, ifull, 3 - imaj) = -dmag
          END IF
       END IF
 
