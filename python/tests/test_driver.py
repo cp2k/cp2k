@@ -237,11 +237,15 @@ def test_driver_rejects_bad_protocol(lj_input, tmp_path, bad):
     not os.environ.get("CP2K_TEST_IPI"),
     reason="Set CP2K_TEST_IPI for an installed i-PI server",
 )
-def test_ipi_server(lj_input, tmp_path):
+@pytest.mark.parametrize("provider", ["native", "pycp2k"])
+def test_ipi_server(lj_input, tmp_path, provider):
     pytest.importorskip("ipi")
     executable = os.environ.get("CP2K_TEST_EXECUTABLE")
-    if not executable:
+    if provider == "native" and not executable:
         pytest.skip("Set CP2K_TEST_EXECUTABLE")
+    library = os.environ.get("CP2K_TEST_LIBRARY")
+    if provider == "pycp2k" and not library:
+        pytest.skip("Set CP2K_TEST_LIBRARY")
     name = "cp2k-" + uuid.uuid4().hex[:12]
     sockpath = Path("/tmp/ipi_" + name)
     (tmp_path / "init.xyz").write_text(
@@ -271,8 +275,23 @@ def test_ipi_server(lj_input, tmp_path):
 </simulation>
 """)
     inp = deepcopy(lj_input)
-    inp["GLOBAL"].update(RUN_TYPE="DRIVER", PROJECT="driver")
-    inp["MOTION"] = {"DRIVER": {"HOST": name, "UNIX": True, "PREFIX": "ipi"}}
+    client_env = os.environ.copy()
+    if provider == "native":
+        inp["GLOBAL"].update(RUN_TYPE="DRIVER", PROJECT="driver")
+        inp["MOTION"] = {"DRIVER": {"HOST": name, "UNIX": True, "PREFIX": "ipi"}}
+        command = [executable, "-i", "driver.inp"]
+    else:
+        client_env["CP2K_LIBRARY"] = library
+        command = [
+            sys.executable,
+            "-m",
+            "cp2k.ipi_driver",
+            "-u",
+            "-a",
+            name,
+            "-o",
+            "input_file=driver.inp",
+        ]
     (tmp_path / "driver.inp").write_text(input_to_string(inp))
     client = None
     with (tmp_path / "ipi.log").open("w") as log, (tmp_path / "driver.log").open(
@@ -293,7 +312,8 @@ def test_ipi_server(lj_input, tmp_path):
                 assert time.monotonic() < deadline, "i-PI startup timed out"
                 time.sleep(0.05)
             client = subprocess.Popen(
-                [executable, "-i", "driver.inp"],
+                command,
+                env=client_env,
                 cwd=tmp_path,
                 stdout=clientlog,
                 stderr=subprocess.STDOUT,
