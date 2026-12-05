@@ -4532,9 +4532,9 @@ CONTAINS
       IF (npoint > 0) THEN
          CALL ensure_model_loaded(model_path, selected_device, xc_section, higher_derivatives=fp64_model, skala_state=skala_state)
          ! CPU tensors borrow these arrays until the point evaluation is complete.
-         point_coords = points
-         point_weights = energy_weights
-         point_descriptor = descriptor_weights
+         ALLOCATE (point_coords, SOURCE=points)
+         ALLOCATE (point_weights, SOURCE=energy_weights)
+         ALLOCATE (point_descriptor, SOURCE=descriptor_weights)
          CALL skala_point_feature_build(features, point_coords, point_weights, point_descriptor, &
                                         atom_sizes, atom_coords, density, gradient, kinetic, geometry_grad)
          hessian_inputs(1:3) = [features%density_t, features%grad_t, features%kin_t]
