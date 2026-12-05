@@ -1,0 +1,67 @@
+# Start moment on atoms whose valence levels are all filled or empty: the atomic guess moves electrons
+# of the minority spin from 4d to 5s (Pd, both signs of the moment) and from 4s to 4p (Zn)
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT Pd2Zn_start_moment
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    UKS
+    &MGRID
+      CUTOFF 200
+    &END MGRID
+    &PRINT
+      &MULLIKEN
+      &END MULLIKEN
+    &END PRINT
+    &SCF
+      IGNORE_CONVERGENCE_FAILURE
+      MAX_SCF 3
+      SCF_GUESS ATOMIC
+      &DIAGONALIZATION
+        ALGORITHM STANDARD
+      &END DIAGONALIZATION
+      &MIXING
+        ALPHA 0.2
+        BETA 0.5
+        METHOD BROYDEN_MIXING
+      &END MIXING
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 7.0 7.0 7.0
+    &END CELL
+    &COORD
+      Pd1 0.0 0.0 0.0
+      Pd2 0.0 0.0 2.48
+      Zn 0.0 2.4 1.24
+    &END COORD
+    &KIND Pd1
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q18
+      ELEMENT Pd
+      MAGNETIZATION 1.0
+      POTENTIAL GTH-PBE-q18
+    &END KIND
+    &KIND Pd2
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q18
+      ELEMENT Pd
+      MAGNETIZATION -1.0
+      POTENTIAL GTH-PBE-q18
+    &END KIND
+    &KIND Zn
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q12
+      MAGNETIZATION 1.0
+      POTENTIAL GTH-PBE-q12
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

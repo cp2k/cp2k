@@ -53,6 +53,19 @@ class   = 'GenericMatcher'
 pattern = 'Integrated spin density:'
 column  = 4
 
+# Mulliken spin moment of atom 1 (kind 1) and atom 2 (kind 2)
+[Mulliken_spin_moment_atom_1]
+class   = 'GenericMatcher'
+pattern = '^\s*1\s+[A-Z][a-z]?\s+1\s+\S+\s+\S+\s+\S+\s+([-+0-9.EeDd]+)\s*$'
+column  = 1
+regex   = true
+
+[Mulliken_spin_moment_atom_2]
+class   = 'GenericMatcher'
+pattern = '^\s*2\s+[A-Z][a-z]?\s+2\s+\S+\s+\S+\s+\S+\s+([-+0-9.EeDd]+)\s*$'
+column  = 1
+regex   = true
+
 [FOD_orbital_sum]
 class   = 'GenericMatcher'
 pattern = 'FOD| N_FOD (orbital sum)'
