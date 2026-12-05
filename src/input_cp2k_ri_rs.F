@@ -13,7 +13,8 @@
 MODULE input_cp2k_ri_rs
 !&<
    USE bibliography,                    ONLY: Duchemin2019,&
-                                              Duchemin2021
+                                              Duchemin2021,&
+                                              Kaltak2020
    USE cp_units,                        ONLY: cp_unit_to_cp2k
    USE input_constants,                 ONLY: ri_rs_d_lP_analytic,&
                                               ri_rs_d_lP_auto,&
@@ -417,8 +418,12 @@ CONTAINS
                           "(RI-RS): $E^\text{RPA} = E^\text{DFT} - E^\text{xc} + E^\text{EXX} "// &
                           "+ E_\text{c}^\text{RPA}$. The exact exchange energy $E^\text{EXX}$ "// &
                           "and the RPA correlation energy $E_\text{c}^\text{RPA}$ are evaluated "// &
-                          "with the SCF orbitals on the k-point mesh of DFT%KPOINTS.", &
-                          citations=[Duchemin2019, Duchemin2021], &
+                          "with the SCF orbitals on the k-point mesh of DFT%KPOINTS. With "// &
+                          "SCF%SMEAR METHOD FERMI_DIRAC (metals), the RPA grand potential at the "// &
+                          "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
+                          "occupations of all bands and the finite-temperature minimax grids of "// &
+                          "Kaltak and Kresse (energies only).", &
+                          citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
                           n_keywords=7, n_subsections=2, repeats=.FALSE.)
 
       NULLIFY (keyword)
