@@ -1561,6 +1561,7 @@ list(
   CP2K_SRCS_C
   libint_c_api.c
   sockets.c
+  base/machine_affinity.c
   base/machine_cpuid.c
   base/machine_memory.c
   base/openmp_trace.c
