@@ -32,6 +32,9 @@ MODULE gw_auto_ri_types
       ! both windows differ from OCC_EMPTY_FRONTIER_ORBITAL_WINDOW only when an RT-BSE follows
       REAL(KIND=dp)                   :: energy_window_below_homo = -1.0_dp
       REAL(KIND=dp)                   :: energy_window_above_lumo = -1.0_dp
+      ! RI-RS RPA: the exchange part of Eq. (4) holds all pairs of occupied orbitals (E^EXX),
+      ! GW: occupied orbitals times the orbitals of the frontier window
+      LOGICAL                         :: exchange_all_occupied = .FALSE.
       LOGICAL                         :: enabled = .FALSE.
       REAL(KIND=dp)                   :: ri_ao_ratio = -1.0_dp
       ! An RT-BSE follows: optimize also for products of two empty orbitals, Eq. (4a)

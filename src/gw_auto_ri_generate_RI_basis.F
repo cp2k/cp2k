@@ -2205,7 +2205,8 @@ CONTAINS
 !> The separable transition weight w_ia(k,k') = a_i(k) b_a(k') permits the
 !> complete independent k,k' sum to be evaluated as
 !> J_μν,i = Σ_P (μν|P) X_Pi, with X^T M X = I.
-!> B_ij = Re Tr[J_i D_empty J_j D_occ]; exchange uses D_frontier and D_occ_exchange.
+!> B_ij = Re Tr[J_i D_empty J_j D_occ]; exchange uses D_frontier and D_occ_exchange,
+!> RI-RS RPA uses D_occ_exchange twice.
 !> Each target is normalized by its trace before adding both terms, Eqs. (3)-(6).
 !> Transforming the integrals first avoids cancellation in X^T B_PQ X.
 !> Occupied and empty density matrices use the full SCF k mesh, not the
@@ -2296,9 +2297,18 @@ CONTAINS
          ! Sum both densities over k before forming the bilinear target on the atom owner.
          IF (n_rank > 1) CALL bs_env%para_env%sum(density_buffer, root_rank)
          IF (on_owner) THEN
+            ! Occupied-unoccupied pairs, as in χ (RPA and GW)
             CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_empty), density(:, :, d_occ), B_spin)
             B_transition(:, :) = B_transition + B_spin
-            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_frontier), density(:, :, d_occ_exchange), B_spin)
+            ! Pairs of the exact exchange: RPA all occupied-occupied pairs (E^EXX); GW the orbitals
+            ! of the frontier window times the occupied orbitals (Σ^x of the levels near the gap)
+            IF (bs_env%auto_ri%exchange_all_occupied) THEN
+               CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_occ_exchange), &
+                                          density(:, :, d_occ_exchange), B_spin)
+            ELSE
+               CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_frontier), &
+                                          density(:, :, d_occ_exchange), B_spin)
+            END IF
             B_exchange(:, :) = B_exchange + B_spin
          END IF
       END DO

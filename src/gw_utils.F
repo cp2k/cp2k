@@ -357,6 +357,7 @@ CONTAINS
       CALL read_rirs_grid_opt(bs_env%ri_rs, grid_opt_sec)
       CALL read_evgw0_input(bs_env, evgw0_sec, do_evgw0)
       CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec)
+      bs_env%auto_ri%exchange_all_occupied = PRESENT(rpa_sec)
       ! AUTO_RI depends on a subsequent RT-BSE (checked in check_gw_input)
       CALL get_qs_env(qs_env, input=input)
       rtbse_sec => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%RTBSE")
@@ -791,7 +792,10 @@ CONTAINS
             'Input: AUTO_RI basis optimization activated:', .TRUE.
          WRITE (unit_nr, '(T2,A,T69,F12.1)') &
             'Input: AUTO_RI number of RI functions per AO function:', bs_env%auto_ri%ri_ao_ratio
-         IF (.NOT. bs_env%auto_ri%include_empty_empty_products) THEN
+         IF (bs_env%auto_ri%exchange_all_occupied) THEN
+            WRITE (unit_nr, '(T2,A,T67,A14)') &
+               'Input: AUTO_RI exchange states:', 'all occupied'
+         ELSE IF (.NOT. bs_env%auto_ri%include_empty_empty_products) THEN
             WRITE (unit_nr, '(T2,A,T74,F4.1,A)') &
                'Input: AUTO_RI frontier orbital window:', bs_env%auto_ri%energy_window_below_homo*evolt, ' eV'
          ELSE
