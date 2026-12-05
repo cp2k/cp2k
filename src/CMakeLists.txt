@@ -182,6 +182,24 @@ set(CP2K_GPU_DFLAGS
 add_fypp_sources(CP2K_SRCS ${CP2K_SRCS_F})
 add_fypp_sources(CP2K_PROGS_F_FYPP ${CP2K_PROGS_F})
 
+# Shared Hermite templates are dependencies of the independently generated sources.
+set(hermite_shapes "${CMAKE_CURRENT_SOURCE_DIR}/four_center_hermite_shapes.fypp")
+set(hermite_plans "${CMAKE_CURRENT_SOURCE_DIR}/four_center_hermite_plans.fypp")
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/four_center_integral_derivatives.F"
+  APPEND DEPENDS "${hermite_shapes}" "${hermite_plans}")
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/four_center_hermite_common.F"
+  APPEND DEPENDS "${hermite_shapes}")
+foreach(mode forward reverse)
+  foreach(group RANGE 0 3)
+    add_custom_command(
+      OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/four_center_hermite_${mode}_${group}.F"
+      APPEND DEPENDS "${hermite_shapes}" "${hermite_plans}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/four_center_hermite_${mode}.fypp")
+  endforeach()
+endforeach()
+
 # Intel oneAPI workarounds for known compiler optimization bugs
 if(CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
   set_source_files_properties(

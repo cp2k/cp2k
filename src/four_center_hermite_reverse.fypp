@@ -1,0 +1,128 @@
+!--------------------------------------------------------------------------------------------------!
+!   CP2K: A general program to perform molecular dynamics simulations                              !
+!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
+!                                                                                                  !
+!   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
+!--------------------------------------------------------------------------------------------------!
+
+   #:for shape in projection_pair_ranges
+      #:set _, packed, top, forward_nodes, outputs, rows, columns = projection_plans[shape]
+      #:set top_a,top_b = top
+      #:set degree = top_a+top_b
+      #:set nodes = forward_nodes[:]
+      #:set node_id = {key:i for i,key in enumerate(nodes,1)}
+      #:set nbase = len(nodes)
+      #:set decrement = lambda p,k: tuple(n-(i==k) for i,n in enumerate(p))
+      #:set lowering = [{},{},{}]
+      #:set memo = {}
+      #:set lower_terms = [(k,col,aa,bb,n,f) for k in range(3) for col,(a,b) in enumerate(columns,1) &
+         & for aa,bb,n,f in ((decrement(a,k),b,-a[k],2),(a,decrement(b,k),b[k],1)) if n]
+      #:set _ = [lowering[k].setdefault(projection_column(a,b,packed,top,rows,nodes,node_id,memo), &
+         & []).append((col,n,f)) for k,col,a,b,n,f in lower_terms]
+      #! A node only reads predecessors, so one descending sweep closes the set.
+      #:set needed = {node for group in lowering for node in group if node > 0}
+      #:set _ = [needed.update(child for child,sign,weight in nodes[node-1] if child>0) &
+         & for node in range(len(nodes),0,-1) if node in needed]
+
+      #! Emit the transpose as gathers in reverse topological order.
+      #:set incoming = {}
+      #:set _ = [incoming.setdefault(child,[]).append((index,sign,weight)) &
+         & for index,terms in enumerate(forward_nodes,1) for child,sign,weight in terms]
+      #:set seed_columns = {}
+      #:set _ = [seed_columns.setdefault(node,[]).append(col) for col,node in enumerate(outputs,1)]
+      #:set products = {}
+      #:set _ = [products.setdefault(weight,len(products)+1) &
+         & for i in list(range(1,nbase+1))+sorted(needed) for child,sign,weight in nodes[i-1] if len(weight)>1]
+      #:set multiplier = lambda weight: f'product({products[weight]})' if len(weight)>1 else weight[0]
+      #:set weighted_value = lambda ref,child,sign,weight: signed_value(sign,multiplier(weight))+'*'+ref(child) if weight else signed_value(sign,ref(child))
+      #:set seed = lambda i: f'seed(1+(lane-1)*lane_stride+{i-1}*column_stride)'
+      #:for orient in ('first','second')
+         #:set first = orient=='first'
+         #:set input_ref = lambda i: f'input(lane, {-i})' if first else f'input({-i}, lane)'
+         #:set value = lambda i: f'primal({i})' if i>0 else input_ref(i)
+         #:set adjoint = lambda i: f'bar({i})' if i>0 else (f'adjoint(lane, {-i})' if first else f'adjoint({-i}, lane)')
+         SUBROUTINE reverse_${orient}$_${shape_name(shape)}$(exponents, displacement, nvec, ld_in, ld_out, &
+                                                             lane_stride, column_stride, input, seed, adjoint, gradient)
+            INTEGER, INTENT(IN)                                :: nvec, ld_in, ld_out, &
+                                                                  lane_stride, column_stride
+            REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3), &
+                                                                  input(ld_in, *), seed(*)
+            REAL(dp), INTENT(OUT)                              :: adjoint(ld_out, *), gradient(3)
+
+            INTEGER                                            :: lane
+            #:if degree
+       REAL(dp)                                    :: coeff(-1:${degree+1}$, -1:${top_a}$, -1:${top_b}$, 3), exponent_fraction(2), u
+            #:endif
+            #:if nbase
+               REAL(dp)                                    :: bar(${nbase}$)
+            #:endif
+            #:if needed
+               REAL(dp)                                    :: primal(${max(needed)}$)
+            #:endif
+            #:if products
+               REAL(dp)                                    :: product(${len(products)}$)
+            #:endif
+            REAL(dp)                                       :: gx, gy, gz
+            #:if first
+               REAL(dp)                                    :: lane_gradient(nvec, 3)
+            #:endif
+
+            #:if not degree
+               MARK_USED(exponents)
+               MARK_USED(displacement)
+               MARK_USED(input(1, 1))
+            #:endif
+            #:if degree
+               u = 1.0_dp/SUM(exponents)
+               exponent_fraction = exponents*u
+               CALL pair_axis_coefficients([${top_a}$, ${top_b}$], exponent_fraction, u, displacement, coeff)
+            #:endif
+            #:if products
+$:'\n'.join(f"               PRODUCT({index}) = {'*'.join(factors)}" for factors,index in products.items())
+            #:endif
+
+            #:if first
+               #:set private = ['gx','gy','gz'] + (['bar'] if nbase else []) + (['primal'] if needed else [])
+!$OMP SIMD PRIVATE(${', '.join(private)}$)
+            #:else
+               gx = 0.0_dp
+               gy = 0.0_dp
+               gz = 0.0_dp
+            #:endif
+            DO lane = 1, nvec
+               #:if first
+                  gx = 0.0_dp
+                  gy = 0.0_dp
+                  gz = 0.0_dp
+               #:endif
+               #:set reverse_order = list(range(nbase,0,-1))+list(range(-1,-len(rows)-1,-1))
+               #:set terms = [[weighted_value(adjoint,p,sign,w) for p,sign,w in incoming.get(node,[])] &
+                  & + [seed(col) for col in seed_columns.get(node,[])] for node in reverse_order]
+               #:set expressions = [' + &\n                  '.join(parts) or '0.0_dp' for parts in terms]
+$:'\n'.join(f'                  {adjoint(node)} = {rhs}' for node,rhs in zip(reverse_order,expressions))
+               #:set expressions = [' + &\n                  '.join(weighted_value(value,p,sign,w) &
+                  & for p,sign,w in nodes[node-1]) for node in sorted(needed)]
+               #:if needed
+$:'\n'.join(f'                 {value(node)} = {rhs}' for node,rhs in zip(sorted(needed),expressions))
+               #:endif
+               #:set gradient_terms = [(g,node,[f'({n}.0_dp*exponent_fraction({f}))*{seed(col)}' &
+                  & for col,n,f in parents]) for k,g in enumerate(('gx','gy','gz')) for node,parents in lowering[k].items()]
+               #:set expressions = [' + &\n                  '.join(parts) for g,node,parts in gradient_terms]
+               #:if gradient_terms
+$:'\n'.join(f'                     {g} = {g} + {value(node)}*({rhs})' &
+   & for (g,node,parts),rhs in zip(gradient_terms,expressions))
+               #:endif
+               #:if first
+                  lane_gradient(lane, 1) = gx
+                  lane_gradient(lane, 2) = gy
+                  lane_gradient(lane, 3) = gz
+               #:endif
+            END DO
+            #:if first
+               gradient = SUM(lane_gradient, DIM=1)
+            #:else
+               gradient = [gx, gy, gz]
+            #:endif
+         END SUBROUTINE reverse_${orient}$_${shape_name(shape)}$
+      #:endfor
+   #:endfor
