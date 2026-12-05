@@ -151,8 +151,14 @@ CONTAINS
                       dft_control=control, do_kpoints=do_kpoints, qs_kind_set=kinds)
       CPASSERT(.NOT. ASSOCIATED(previous))
       CPASSERT(ASSOCIATED(uspp) .AND. ASSOCIATED(grid))
-      IF (.NOT. control%qs_control%gpw .OR. control%qs_control%gapw .OR. control%qs_control%gapw_xc) THEN
+      IF (.NOT. (control%qs_control%gpw .OR. control%qs_control%gapw_xc) .OR. control%qs_control%gapw) THEN
          CPABORT("Inverse SCF GAPW reconstruction is not assembled")
+      END IF
+      IF (control%qs_control%gapw_xc .AND. do_kpoints) THEN
+         CPABORT("Augmented UPF GAPW_XC requires a Gamma-point calculation")
+      END IF
+      IF (control%qs_control%gapw_xc .AND. control%use_gauxc) THEN
+         CPABORT("Augmented UPF GAPW_XC requires the native grid XC evaluator")
       END IF
       IF (control%use_kinetic_energy_density) THEN
          CPABORT("Missing inverse kinetic augmentation for tau XC")
@@ -536,6 +542,15 @@ CONTAINS
          CALL dbcsr_add(hamiltonian, real_part, 1.0_dp, 1.0_dp)
          CALL dbcsr_release(real_part)
          CALL dbcsr_release(imaginary)
+         IF (ALLOCATED(state%xc%operators)) THEN
+            CPASSERT(PRESENT(spin))
+            CALL qs_upf_inverse_matrix_scatter(state%frame%ao, state%xc%operators(:, :, 1, spin), &
+                                               hamiltonian, real_part, imaginary)
+            CALL check_real(state, real_part, imaginary)
+            CALL dbcsr_add(hamiltonian, real_part, 1.0_dp, 1.0_dp)
+            CALL dbcsr_release(real_part)
+            CALL dbcsr_release(imaginary)
+         END IF
       END IF
       CALL unweighted%release()
       CALL zero_tau%release()
@@ -1112,7 +1127,7 @@ CONTAINS
    END SUBROUTINE qs_upf_inverse_scf_reset
 
 ! **************************************************************************************************
-!> \brief Activate scalar USPP GPW from the kind potentials before allocating SCF matrices.
+!> \brief Activate the scalar inverse USPP representation before allocating SCF matrices.
 !>        Image bounds cover the native basis radii and original radial support on the current cell.
 !>        A geometry update rebuilds both the charge metric and all density/operator fields.
 !> \param ks_env Ordinary Gaussian core and PW environment at the new geometry.
@@ -1159,7 +1174,7 @@ CONTAINS
                                       control%qs_control%uspp_method == uspp_method_direct)
          radial_radius(ikind) = MAX(beta%radius, delta%radius)
       END DO
-      IF (ANY(cell%perd == 0)) CPABORT("Inverse USPP GPW currently requires a fully periodic cell")
+      IF (ANY(cell%perd == 0)) CPABORT("Augmented UPF requires a fully periodic cell")
       reciprocal_norm = SQRT(SUM(cell%h_inv**2, DIM=2))
       domain_lower = 0.0_dp
       domain_upper = 1.0_dp

@@ -21,6 +21,7 @@ PROGRAM skala_periodic_partition_unittest
    REAL(dp) :: atoms(3, 2), trial(3, 2), hmat(3, 3), point(3), shifted(3)
    REAL(dp) :: value, plus, minus, direct, total, datom(3, 2), dstrain(3, 3), mu
    REAL(dp) :: unity_error, derivative_error, translation_error
+   REAL(dp), ALLOCATABLE :: cutoff_radius
    REAL(dp), PARAMETER :: h = 2.e-6_dp
    INTEGER :: mask, periodicity(3), a, d, j, k, l, TARGET, sample
 
@@ -32,13 +33,18 @@ PROGRAM skala_periodic_partition_unittest
    unity_error = 0.0_dp
    derivative_error = 0.0_dp
    translation_error = 0.0_dp
-   DO mask = 0, 7
+   DO mask = 0, 8
       periodicity = [MERGE(1, 0, BTEST(mask, 0)), MERGE(1, 0, BTEST(mask, 1)), MERGE(1, 0, BTEST(mask, 2))]
+      IF (mask == 8) THEN
+         ! Also differentiate the fixed Cartesian support used by augmented GAPW_XC.
+         periodicity = 1
+         cutoff_radius = 8.5_dp
+      END IF
       cell%hmat = hmat
       cell%h_inv = inv_3x3(hmat)
       cell%perd = periodicity
       perturbed%perd = periodicity
-      CALL build_periodic_atom_image_layout(atoms, cell, 1, periodicity, layout, TARGET)
+      CALL build_periodic_atom_image_layout(atoms, cell, 1, periodicity, layout, TARGET, cutoff_radius)
       DO sample = 1, 3
          point = [1.1_dp, 1.3_dp, 1.7_dp]
          IF (sample == 2) point = MATMUL(hmat, [0.5_dp, 0.2_dp, 0.1_dp])
@@ -125,7 +131,7 @@ CONTAINS
       INTEGER                                            :: target
       TYPE(skala_periodic_partition_type)                :: layout
 
-      CALL build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, layout, TARGET)
+      CALL build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, layout, TARGET, cutoff_radius)
       CALL periodic_atom_image_partition_from_layout(grid_point, layout, TARGET, weight)
    END SUBROUTINE periodic_atom_image_partition
 

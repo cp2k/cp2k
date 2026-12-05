@@ -25,8 +25,10 @@ MODULE qs_upf_inverse_types
    USE message_passing,                 ONLY: mp_comm_type
    USE paw_types,                       ONLY: paw_kind_type,&
                                               paw_potential_type
-   USE pw_grid_types,                   ONLY: PW_MODE_LOCAL
+   USE pw_grid_types,                   ONLY: PW_MODE_LOCAL,&
+                                              pw_grid_type
    USE qs_grid_atom,                    ONLY: grid_atom_type
+   USE qs_upf_inverse_atom_grid,        ONLY: qs_upf_inverse_atom_grid_type
    USE upf_inverse,                     ONLY: upf_inverse_atomic_type,&
                                               upf_inverse_type
    USE upf_projector_integrals,         ONLY: upf_projector_type
@@ -96,6 +98,13 @@ MODULE qs_upf_inverse_types
       INTEGER :: nao = 0, kp_range(2) = 0
    END TYPE qs_upf_inverse_kpoints_type
 
+   TYPE qs_upf_inverse_xc_type
+      COMPLEX(dp), ALLOCATABLE :: soft(:, :, :), gradient(:, :, :, :), operators(:, :, :, :)
+      REAL(dp), ALLOCATABLE :: density(:, :), density_gradient(:, :, :), energy_density(:), &
+                               vdensity(:, :), vgradient(:, :, :), background_vdensity(:, :), &
+                               background_vgradient(:, :, :)
+   END TYPE qs_upf_inverse_xc_type
+
    TYPE qs_upf_inverse_scf_type
       LOGICAL :: native_gaussian = .FALSE.
       TYPE(dbcsr_p_type), POINTER :: direct_density(:) => NULL(), direct_potential(:) => NULL()
@@ -112,7 +121,15 @@ MODULE qs_upf_inverse_types
       TYPE(paw_potential_type), ALLOCATABLE :: paw_potential(:)
       COMPLEX(dp), ALLOCATABLE :: paw_density(:, :, :, :), paw_operator(:, :, :, :)
       INTEGER :: paw_density_evaluation = -1
+      TYPE(qs_upf_inverse_atom_grid_type) :: atom_grid
+      TYPE(qs_upf_inverse_xc_type) :: xc
+      TYPE(pw_grid_type), POINTER :: xc_grid => NULL()
+      TYPE(upf_radial_fields_type), ALLOCATABLE :: core_cache(:)
+      INTEGER, ALLOCATABLE :: core_images(:, :)
+      REAL(dp), ALLOCATABLE :: xc_fields(:, :, :, :)
+      COMPLEX(dp), ALLOCATABLE :: xc_matrices(:, :, :, :)
    END TYPE qs_upf_inverse_scf_type
+   PUBLIC :: qs_upf_inverse_xc_type
 
    PUBLIC :: qs_upf_inverse_type, qs_upf_inverse_grid_type, qs_upf_inverse_augmentation_type
    PUBLIC :: qs_upf_inverse_kpoints_type, qs_upf_inverse_scf_type, qs_upf_inverse_scf_release
