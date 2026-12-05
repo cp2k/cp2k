@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name            = "pycp2k"
-version         = "0.3.0"
+version         = "0.3.1"
 description     = "Direct, in-process Python interface to libcp2k"
 dynamic         = ["readme"]
 requires-python = ">=3.10"
