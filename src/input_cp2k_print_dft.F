@@ -846,7 +846,7 @@ CONTAINS
                                        "reconstructed GAPW electron density. Requires a Cartesian orthorhombic cell. "// &
                                        "Ghost atoms and floating basis centres are excluded from basin assignment. "// &
                                        "GAPW reconstruction does not support k-points. "// &
-                                       "The gathered grid is limited to eight million points. "// &
+                                       "The density grid and basin work arrays must fit in memory on the output rank. "// &
                                        "Enable explicitly with BADER ON.", &
                                        print_level=debug_print_level + 1, filename="__STD_OUT__", &
                                        citations=[YuTrinkle2011])

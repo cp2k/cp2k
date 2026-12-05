@@ -9,15 +9,31 @@
 !> \brief Weighted zero-flux basin integration on an orthogonal real-space grid.
 ! **************************************************************************************************
 MODULE qs_bader_basins
-   USE kinds,                           ONLY: dp
+   USE kinds,                           ONLY: dp,&
+                                              int_8
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
 
-   PUBLIC :: bader_integrate_grid
+   PUBLIC :: bader_integrate_grid, bader_check_allocation
 
 CONTAINS
+
+! **************************************************************************************************
+!> \brief Report the requested grid size when a Bader workspace allocation fails.
+!> \param stat allocation status
+!> \param ng number of grid points in the requested workspace
+! **************************************************************************************************
+   SUBROUTINE bader_check_allocation(stat, ng)
+      INTEGER, INTENT(IN)                                :: stat, ng
+
+      CHARACTER(LEN=128)                                 :: message
+
+      IF (stat == 0) RETURN
+      WRITE (message, '(A,I0,A)') "Could not allocate BADER workspace for ", ng, " grid points."
+      CPABORT(TRIM(message))
+   END SUBROUTINE bader_check_allocation
 
 ! **************************************************************************************************
 !> \brief Integrate positive-density basins using the weighted grid method of Yu and Trinkle.
@@ -54,10 +70,11 @@ CONTAINS
       INTEGER, OPTIONAL, INTENT(OUT)                     :: labels(:)
 
       INTEGER                                            :: head, tail, active, i, j, k, member, &
-                                                            root, atom, natom, ng
+                                                            root, atom, natom, ng, stat
       INTEGER                                            :: neighbor(6), other_neighbors(6)
-      INTEGER, ALLOCATABLE                               :: degree(:), order(:), attractor(:), &
+      INTEGER, ALLOCATABLE                               :: order(:), attractor(:), &
                                                             next_member(:), component(:)
+      INTEGER(KIND=int_8), ALLOCATABLE                   :: degree(:)
       REAL(KIND=dp)                                      :: voxel, weight(6), other_weights(6), &
                                                             wsum, best, factor(3)
       REAL(KIND=dp), ALLOCATABLE                         :: flow(:, :)
@@ -77,7 +94,14 @@ CONTAINS
       END IF
       voxel = PRODUCT(spacing)
       factor = 1.0_dp/spacing**2
-      ALLOCATE (degree(ng), order(ng), flow(2, ng), attractor(ng), next_member(ng), component(ng))
+      ! A plateau can have more incoming faces than there are grid points.
+      ALLOCATE (degree(ng), STAT=stat)
+      IF (stat == 0) ALLOCATE (order(ng), STAT=stat)
+      IF (stat == 0) ALLOCATE (flow(2, ng), STAT=stat)
+      IF (stat == 0) ALLOCATE (attractor(ng), STAT=stat)
+      IF (stat == 0) ALLOCATE (next_member(ng), STAT=stat)
+      IF (stat == 0) ALLOCATE (component(ng), STAT=stat)
+      CALL bader_check_allocation(stat, ng)
       degree = 0
       attractor = 0
       next_member = 0
@@ -199,7 +223,7 @@ CONTAINS
       END DO
       DO i = 1, ng
          IF (attractor(i) /= i) CYCLE
-         atom = degree(i)
+         atom = INT(degree(i))
          IF (atom <= 0) THEN
             IF (PRESENT(n_extra)) n_extra = n_extra + 1
             IF (PRESENT(extra)) extra = extra + flow(:, i)
@@ -218,7 +242,7 @@ CONTAINS
          labels = 0
          DO i = 1, ng
             IF (component(i) == 0) CYCLE
-            atom = degree(attractor(component(i)))
+            atom = INT(degree(attractor(component(i))))
             labels(i) = MERGE(atom, -1, atom > 0)
          END DO
       END IF
