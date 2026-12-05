@@ -1,9 +1,9 @@
-!--------------------------------------------------------------------------------------------------!
-!   CP2K: A general program to perform molecular dynamics simulations                              !
-!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                   !
-!                                                                                                  !
-!   SPDX-License-Identifier: GPL-2.0-or-later                                                      !
-!--------------------------------------------------------------------------------------------------!
+#!-------------------------------------------------------------------------------------------------!
+#!   CP2K: A general program to perform molecular dynamics simulations                             !
+#!   Copyright 2000-2026 CP2K developers group <https://cp2k.org>                                  !
+#!                                                                                                 !
+#!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
+#!-------------------------------------------------------------------------------------------------!
 
    #! E(t,a,b) is structurally zero when any component of t exceeds a+b.
    #:set packed_support = lambda rows,a,b: [(i,t) for i,t in rows if all(x<=y+z for x,y,z in zip(t,a,b))]

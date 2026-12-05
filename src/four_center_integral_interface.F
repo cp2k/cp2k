@@ -22,7 +22,6 @@ MODULE four_center_integral_interface
                                               extract_hermite_derivatives,&
                                               extract_hermite_eris,&
                                               hermite_max_am,&
-                                              hermite_projection_work,&
                                               prepare_hermite_derivatives,&
                                               prepare_hermite_eris
    USE four_center_integral_preparation,ONLY: min_image_gap_sq,&
@@ -47,40 +46,14 @@ MODULE four_center_integral_interface
         cp_libint_init_eri, cp_libint_init_eri1, cp_libint_set_contrdepth, &
         cp_libint_set_params_eri, cp_libint_set_params_eri_deriv, cp_libint_t, &
         eri_primitive_data_type, get_eri_permutation, libint_can_contract_images, reorder_eri_block
-   USE orbital_pointers,                ONLY: nco,&
-                                              ncoset,&
-                                              nso
+   USE orbital_pointers,                ONLY: nco
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: four_center_integral_init, four_center_integral_cleanup, prepare_four_center_batch, &
              prepare_hermite_batch, evaluate_eri, evaluate_deriv_eri, evaluate_eri_screen, &
-             hermite_supported, prepare_eri4_dispatch_cost, prefer_hermite, &
-             prepare_hermite_energy_batch
-
-   ! Relative least-squares calibration of prepared-record timings. Rates are in ns
-   ! per unit of work, shared across angular ranges. Columns are energy, AO force,
-   ! and AO force with analytic stress.
-!&<
-   REAL(dp), PARAMETER :: hermite_rate(6, 3) = RESHAPE([ &
-      ! Shell setup, radial, pair/trace, projection, output, group and BLAS calls
-       221.208_dp, 0.593293_dp, 0.509235_dp, 0.083641_dp, 0.127797_dp, 154.158_dp, &
-      1188.581_dp, 0.790733_dp, 1.007551_dp, 0.030163_dp, 0.164743_dp, 160.920_dp, &
-      3613.034_dp, 0.356202_dp, 1.011710_dp, 0.034024_dp, 0.096402_dp, 175.687_dp], [6, 3])
-   REAL(dp), PARAMETER :: libint_rate(5, 3) = RESHAPE([ &
-      ! Shell setup, VRR/packing, HRR, kernel/packing calls, output
-       189.221_dp, 0.398834_dp, 0.191208_dp,  41.762_dp, 0.260758_dp, &
-      1018.754_dp, 0.904011_dp, 4.632553_dp, 143.493_dp, 0.361489_dp, &
-      1969.726_dp, 0.587473_dp, 5.199465_dp, 152.942_dp, 0.314590_dp], [5, 3])
-!&>
-
-!> \brief Shape-dependent Libint cost minus Hermite cost, in nanoseconds.
-   TYPE, PUBLIC :: eri4_dispatch_cost_type
-      PRIVATE
-      REAL(dp) :: fixed = 0.0_dp, per_image = 0.0_dp, per_group = 0.0_dp
-      REAL(dp) :: per_multi_group = 0.0_dp, per_image_with_moments = 0.0_dp
-   END TYPE eri4_dispatch_cost_type
+             hermite_supported, prepare_hermite_energy_batch
 
 !> \brief Context owning the energy and first-derivative backend workspaces.
 !> \note Each thread owns its context. Pass it directly without intrinsic copying.
@@ -275,205 +248,19 @@ CONTAINS
    END FUNCTION hermite_supported
 
 ! **************************************************************************************************
-!> \brief Prepare the shape-dependent costs shared by all primitive quartets of a shell set.
-!> \param lower minimum angular momentum at each center
-!> \param upper maximum angular momentum at each center
-!> \param ns contracted spherical dimensions
-!> \param npairs number of candidate primitive pairs on the bra and ket
-!> \param derivative_order zero for energy and one for explicit AO derivatives
-!> \param use_virial whether the AO derivative calculation includes stress
-!> \param cost estimated Libint cost minus Hermite cost before counting retained images
-! **************************************************************************************************
-   PURE SUBROUTINE prepare_eri4_dispatch_cost(lower, upper, ns, npairs, derivative_order, use_virial, cost)
-      INTEGER, INTENT(IN)                                :: lower(4), upper(4), ns(4), npairs(2), &
-                                                            derivative_order
-      LOGICAL, INTENT(IN)                                :: use_virial
-      TYPE(eri4_dispatch_cost_type), INTENT(OUT)         :: cost
-
-      INTEGER :: a, b, c2s, calls, cart, cart_a, cart_b, degree(2), dims(4), ha, hb, hda, hdb, &
-         hrr, hrr_pair(2), i, j, k, kernels, lanes, lower_degree, moments, order, pair, proj, &
-         project_a, project_b, radial, setup_a, setup_b, slots, sphere(4), stress_proj, task, &
-         transform(4), volume, vrr, vrr_volume(2), vrr_weighted(2)
-      REAL(dp)                                           :: libint_launch, output, singleton_stress
-
-      task = 1 + derivative_order + MERGE(1, 0, use_virial)
-      lanes = 1
-      IF (derivative_order > 0) lanes = MERGE(18, 9, use_virial)
-      dims = ncoset(upper) - ncoset(lower - 1)
-      cart_a = PRODUCT(dims(:2))
-      cart_b = PRODUCT(dims(3:))
-      cart = cart_a*cart_b
-      degree = [SUM(upper(:2)), SUM(upper(3:))]
-      order = SUM(degree) + derivative_order
-      ha = hermite_polynomial_size(degree(1))
-      hb = hermite_polynomial_size(degree(2))
-      stress_proj = 0
-
-      IF (derivative_order == 0) THEN
-         CALL hermite_projection_work(lower(:2), upper(:2), project_a, setup_a)
-         CALL hermite_projection_work(lower(3:), upper(3:), project_b, setup_b)
-         pair = setup_a + setup_b
-         proj = MIN(hb*project_a + cart_a*project_b, ha*project_b + cart_b*project_a) + cart + ha*hb
-         calls = 1
-      ELSE
-         hda = hermite_polynomial_size(degree(1) + 1)
-         hdb = hermite_polynomial_size(degree(2) + 1)
-         ! The dense pair path uses the ordinary axis recurrences through the two shell maxima.
-         pair = 4*hda*cart_a + 7*hdb*cart_b &
-                + 3*SUM((upper(:3:2) + 1)*(upper(2::2) + 1)*(12 + 5*degree)/2 - 6)
-         ! Count the two leading and nine output DGEMMs in the AO derivative path.
-         proj = 2*(hda*cart_b*(hb + 3*cart_a) + cart_a*hdb*(ha + 6*cart_b))
-         stress_proj = 2*ha*cart_b*(cart_a + hb)
-         calls = 12
-      END IF
-
-      ! Estimate the size of the VRR search space and HRR output work for each
-      ! angular combination using separable sums over the bra and ket.
-      vrr_volume = 0
-      vrr_weighted = 0
-      hrr_pair = 0
-      DO k = 1, 2
-         i = 2*k - 1
-         j = i + 1
-         DO b = lower(j), upper(j)
-            DO a = lower(i), upper(i)
-               volume = hermite_polynomial_size(a + b + derivative_order) - hermite_polynomial_size(MAX(a, b) - 1)
-               vrr_volume(k) = vrr_volume(k) + volume
-               vrr_weighted(k) = vrr_weighted(k) + (a + b)*volume
-               hrr_pair(k) = hrr_pair(k) + nco(a)*nco(b)*MIN(a, b)
-            END DO
-         END DO
-      END DO
-      vrr = PRODUCT(vrr_volume) + DOT_PRODUCT(vrr_volume, vrr_weighted(2:1:-1))
-      hrr = hrr_pair(1)*cart_b + hrr_pair(2)*cart_a + 3*derivative_order*cart
-      kernels = PRODUCT(upper - lower + 1)
-      IF (derivative_order == 0 .AND. ALL(lower == 0)) THEN
-         ! The scalar all-s energy block does not call a Libint kernel.
-         vrr = vrr - 1
-         kernels = kernels - 1
-      END IF
-
-      ! Sum the four angular transformations and count the contracted output.
-      DO i = 1, 4
-         sphere(i) = SUM(nso(lower(i):upper(i)))
-         transform(i) = DOT_PRODUCT(nco(lower(i):upper(i)), nso(lower(i):upper(i)))
-      END DO
-      c2s = 0
-      DO i = 1, 4
-         c2s = c2s + 2*PRODUCT(sphere(:i - 1))*transform(i)*PRODUCT(dims(i + 1:))
-      END DO
-      output = lanes*(REAL(c2s + cart, dp) + 2.0_dp*PRODUCT(REAL(ns, dp)))
-
-      ! Each retained image supplies one set of radial seeds. A group shares
-      ! the trace reconstruction and angular projections. Only multi-image
-      ! stress groups need the extra coordinate moments and stress projections.
-      slots = 0
-      moments = hermite_polynomial_size(order + 1) - hermite_polynomial_size(order)
-      DO i = 0, order
-         lower_degree = MAX(0, 2*i - order)
-         slots = slots + hermite_polynomial_size(i) - hermite_polynomial_size(lower_degree - 1)
-         moments = moments + (i + 2)*(i + 3)
-      END DO
-      radial = hermite_polynomial_size(order) - 1 + 2*slots + order + 4
-
-      ASSOCIATE (h => hermite_rate(:, task), l => libint_rate(:, task))
-         cost%fixed = (l(1) - h(1))/(REAL(npairs(1), dp)*REAL(npairs(2), dp)) + (l(5) - h(5))*output
-         cost%per_image = l(2)*(order - derivative_order + 4 + vrr) + l(4)*kernels &
-                          - h(2)*(order - derivative_order + 4 + radial)
-         cost%per_group = -h(3)*(pair + hermite_trace_work(order) + 24) - h(4)*proj - h(6)*calls
-         cost%per_multi_group = 0.0_dp
-         cost%per_image_with_moments = 0.0_dp
-         libint_launch = l(3)*hrr + l(4)*kernels + l(5)*cart*lanes
-         IF (use_virial .OR. .NOT. libint_can_contract_images) THEN
-            cost%per_image = cost%per_image + libint_launch
-         ELSE
-            cost%per_group = cost%per_group + libint_launch
-         END IF
-         IF (use_virial) THEN
-            singleton_stress = h(5)*9*cart
-            cost%per_image = cost%per_image + l(5)*27*cart
-            cost%per_group = cost%per_group - singleton_stress
-            cost%per_multi_group = singleton_stress - h(4)*stress_proj - 2*h(6) &
-                                   - h(3)*(hermite_trace_work(order + 1) - 2 + 30*hermite_polynomial_size(order))
-            cost%per_image_with_moments = -h(2)*moments
-         END IF
-      END ASSOCIATE
-   END SUBROUTINE prepare_eri4_dispatch_cost
-
-! **************************************************************************************************
-!> \brief Count the Cartesian monomials through a total degree.
-!> \param degree maximum degree, or -1 for an empty space
-!> \return number of monomials
-! **************************************************************************************************
-   PURE INTEGER FUNCTION hermite_polynomial_size(degree)
-      INTEGER, INTENT(IN)                                :: degree
-
-      hermite_polynomial_size = (degree + 1)*(degree + 2)*(degree + 3)/6
-   END FUNCTION hermite_polynomial_size
-
-! **************************************************************************************************
-!> \brief Count multiply-add operations in the Hermite radial trace reconstruction.
-!> \param order maximum degree
-!> \return estimated arithmetic work
-! **************************************************************************************************
-   PURE INTEGER FUNCTION hermite_trace_work(order) RESULT(work)
-      INTEGER, INTENT(IN)                                :: order
-
-      INTEGER                                            :: i, j, k
-
-      work = 0
-      DO i = 0, order
-         DO j = 0, order - i
-            k = order - i - j
-            ! Sum FLOOR(z/2) + 1 over the third axis, 0 <= z <= k.
-            work = work + (i/2 + 1)*(j/2 + 1)*(k/2 + 1)*((k + 1)/2 + 1)
-         END DO
-      END DO
-      work = 2*work
-   END FUNCTION hermite_trace_work
-
-! **************************************************************************************************
-!> \brief Compare the backend costs after image screening.
-!> \param context retained primitive quartets and displacement groups
-!> \param cost shape-dependent difference of the two cost models
-!> \return whether the structural model favors Hermite
-! **************************************************************************************************
-   PURE LOGICAL FUNCTION prefer_hermite(context, cost)
-      TYPE(four_center_integral_context_type), &
-         INTENT(IN)                                      :: context
-      TYPE(eri4_dispatch_cost_type), INTENT(IN)          :: cost
-
-      INTEGER                                            :: group, ngroups
-      REAL(dp)                                           :: difference
-
-      ngroups = context%nproducts
-      DO group = 1, context%nimage_groups
-         ngroups = ngroups - (context%image_groups(group)%last - context%image_groups(group)%first)
-      END DO
-      difference = cost%fixed + cost%per_image*context%nproducts + cost%per_group*ngroups &
-                   + cost%per_multi_group*context%nimage_groups
-      IF (context%nimage_groups > 0) difference = difference + cost%per_image_with_moments*context%nproducts
-      prefer_hermite = difference > 0.0_dp
-   END FUNCTION prefer_hermite
-
-! **************************************************************************************************
-!> \brief Dispatch a prepared energy batch and evaluate it if Hermite is selected.
+!> \brief Evaluate a prepared energy batch with Hermite.
 !> \param context prepared image quartets and output workspace
 !> \param lower minimum angular momentum at each center
 !> \param upper maximum angular momentum at each center
-!> \param cost shape-dependent difference of the two cost models
 ! **************************************************************************************************
-   SUBROUTINE prepare_hermite_energy_batch(context, lower, upper, cost)
+   SUBROUTINE prepare_hermite_energy_batch(context, lower, upper)
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
       INTEGER, INTENT(IN)                                :: lower(4), upper(4)
-      TYPE(eri4_dispatch_cost_type), INTENT(IN)          :: cost
 
-      context%hermite_ready = prefer_hermite(context, cost)
-      IF (context%hermite_ready) THEN
-         CALL prepare_hermite_eris(context%hermite, context%products(:context%nproducts), context%image_groups, &
-                                   context%nimage_groups, lower, upper)
-      END IF
+      CALL prepare_hermite_eris(context%hermite, context%products(:context%nproducts), context%image_groups, &
+                                context%nimage_groups, lower, upper)
+      context%hermite_ready = .TRUE.
    END SUBROUTINE prepare_hermite_energy_batch
 
 ! **************************************************************************************************

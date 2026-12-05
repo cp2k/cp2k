@@ -57,7 +57,9 @@ MODULE hfx_types
    USE input_constants,                 ONLY: &
         do_hfx_auto_shells, do_potential_coulomb, do_potential_gaussian, do_potential_id, &
         do_potential_long, do_potential_mix_cl, do_potential_mix_cl_trunc, do_potential_mix_lg, &
-        do_potential_short, do_potential_truncated, hfx_ri_do_2c_diag, hfx_ri_do_2c_iter
+        do_potential_short, do_potential_truncated, hfx_eri_backend_default, &
+        hfx_eri_backend_hermite, hfx_eri_backend_libint, hfx_library_is_libint, hfx_ri_do_2c_diag, &
+        hfx_ri_do_2c_iter
    USE input_cp2k_hfx,                  ONLY: ri_mo,&
                                               ri_pmat
    USE input_section_types,             ONLY: section_vals_get,&
@@ -188,6 +190,8 @@ MODULE hfx_types
 ! **************************************************************************************************
    TYPE hfx_general_type
       REAL(dp)                                 :: fraction = 0.0_dp !! for hybrids
+      INTEGER                                  :: eri_derivative_backend = hfx_eri_backend_default
+      INTEGER                                  :: eri_energy_backend = hfx_eri_backend_libint
       INTEGER                                  :: hfx_library = 0
       LOGICAL                                  :: treat_lsd_in_core = .FALSE.
    END TYPE hfx_general_type
@@ -635,6 +639,15 @@ CONTAINS
 
             hfx_ri_section => section_vals_get_subs_vals(hfx_section, "RI")
             CALL section_vals_val_get(hfx_ri_section, "_SECTION_PARAMETERS_", l_val=actual_x_data%do_hfx_ri)
+            CALL section_vals_val_get(hfx_section, "ERI_ENERGY_BACKEND", i_val=int_val, i_rep_section=irep)
+            actual_x_data%general_parameter%eri_energy_backend = int_val
+            IF (int_val == hfx_eri_backend_hermite) THEN
+               IF (actual_x_data%general_parameter%hfx_library /= hfx_library_is_libint .OR. actual_x_data%do_hfx_ri) THEN
+                  CPABORT("Hermite ERI energy requires conventional HFX with HFX_LIBRARY LIBINT.")
+               END IF
+            END IF
+            CALL section_vals_val_get(hfx_section, "ERI_DERIVATIVE_BACKEND", &
+                                      i_val=actual_x_data%general_parameter%eri_derivative_backend, i_rep_section=irep)
 
             !! MEMORY section
             hf_sub_section => section_vals_get_subs_vals(hfx_section, "MEMORY", i_rep_section=irep)
