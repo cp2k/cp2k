@@ -452,10 +452,11 @@ CONTAINS
          rank_tolerance = REAL(npoints, dp)*EPSILON(1.0_dp)*MAXVAL(diagonal)
       END IF
 
-      capacity = MIN(32, npoints)
-      ALLOCATE (factor(npoints, capacity), selected_factor_values(npoints))
       selected_indices(:) = 0
       CALL get_local_l_range(npoints, atom_env%num_pe, atom_env%mepos, first_local, last_local)
+      ! Every rank stores only its rows l of the Cholesky factor L_lk.
+      capacity = MIN(32, npoints)
+      ALLOCATE (factor(first_local:last_local, capacity), selected_factor_values(npoints))
       ntiles = (last_local - first_local + row_block_size)/row_block_size
       ALLOCATE (tile_offsets(ntiles + 1, SIZE(ao_blocks)), pivot_rows(SIZE(ao_blocks)))
       ! Map the dense row tiles to contiguous slices of each atom's sorted active rows.
@@ -489,7 +490,7 @@ CONTAINS
 
          IF (nselected == capacity) THEN
             new_capacity = MIN(npoints, capacity + MAX(32, capacity/2))
-            ALLOCATE (grown(npoints, new_capacity))
+            ALLOCATE (grown(first_local:last_local, new_capacity))
             grown(:, :capacity) = factor(:, :capacity)
             CALL MOVE_ALLOC(grown, factor)
             capacity = new_capacity
@@ -502,7 +503,12 @@ CONTAINS
             IF (SIZE(ao_blocks(iblock)%point_indices) == 0) CYCLE
             pivot_rows(iblock) = locate(ao_blocks(iblock)%point_indices, selected_point)
          END DO
-         selected_factor_values(:nselected) = factor(selected_point, :nselected)
+         ! Row L_q_k,j of the selected point from the rank that stores it.
+         selected_factor_values(:nselected) = 0.0_dp
+         IF (selected_point >= first_local .AND. selected_point <= last_local) THEN
+            selected_factor_values(:nselected) = factor(selected_point, :nselected)
+         END IF
+         CALL atom_env%sum(selected_factor_values(:nselected))
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
          !$OMP SHARED(first_local, last_local, nselected, factor, selected_factor_values, selection_matrix_column, &
          !$OMP        ntiles, ao_blocks, pivot_rows, tile_offsets) &
@@ -532,8 +538,9 @@ CONTAINS
          !$OMP END PARALLEL DO
          CALL atom_env%sum(selection_matrix_column)
          nselected = nselected + 1
-         factor(:, nselected) = selection_matrix_column/SQRT(selected_diagonal)
-         diagonal(:) = MAX(0.0_dp, diagonal - factor(:, nselected)**2)
+         selection_matrix_column(:) = selection_matrix_column/SQRT(selected_diagonal)
+         factor(:, nselected) = selection_matrix_column(first_local:last_local)
+         diagonal(:) = MAX(0.0_dp, diagonal - selection_matrix_column**2)
          IF (reproducible_ties) THEN
             WHERE (diagonal <= rank_eps_factor*EPSILON(1.0_dp)*initial_diagonal) diagonal = 0.0_dp
          ELSE
