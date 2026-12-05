@@ -421,8 +421,7 @@ CONTAINS
                           "with the SCF orbitals on the k-point mesh of DFT%KPOINTS. With "// &
                           "SCF%SMEAR METHOD FERMI_DIRAC (metals), the RPA grand potential at the "// &
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
-                          "occupations of all bands and the finite-temperature minimax grids of "// &
-                          "Kaltak and Kresse (energies only).", &
+                          "occupations of all bands (energies only).", &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
                           n_keywords=7, n_subsections=2, repeats=.FALSE.)
 

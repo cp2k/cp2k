@@ -286,7 +286,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Minimax time and frequency grid of the RPA grand potential at the electronic temperature
-!>        k_B T (Kaltak and Kresse, Phys. Rev. B 101, 205145 (2020)), tabulated in
+!>        k_B T, computed with the minimax optimisation of Phys. Rev. B 101, 205145 (2020) and tabulated in
 !>        minimax_rpa_finite_temperature.F. With x = |ε_m - ε_n|/k_BT, a pair (n,m) contributes
 !>        A u_t(x) to χ(τ = t/k_BT) and A ũ_y(x)/k_BT to χ(iω = i k_BT y), A = 2|f_n - f_m|/tanh(x/2), where
 !>        u_t(x) = cosh[x(1/2-t)]/(2 cosh(x/2)) and ũ_y(x) = x tanh(x/2)/(x²+y²). The tables hold, for x_max,
