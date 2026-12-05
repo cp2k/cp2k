@@ -2329,7 +2329,7 @@ CONTAINS
             CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_empty_energy_weighted), &
                                        density(:, :, d_occ_energy_weighted), B_spin)
             B_transition(:, :) = B_transition + B_spin
-            IF (bs_env%auto_ri%exchange_all_occupied) THEN
+            IF (bs_env%auto_ri%fit_all_occ_occ_pairs) THEN
                ! RI-RS RPA: B_exchange_ij = Σ_spin Re Tr[J_i D_occ J_j D_occ]
                CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_occ), density(:, :, d_occ), B_spin)
             ELSE

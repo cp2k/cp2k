@@ -478,7 +478,7 @@ CONTAINS
       auto_ri%energy_window_above_lumo = auto_ri%energy_window_below_homo
       ! RI-RS RPA: orbital n in Eq. (4) of gw_auto_ri_generate_RI_basis.F runs over all occupied
       ! orbitals (exact-exchange energy E^EXX); GW: over the orbitals of the frontier window
-      auto_ri%exchange_all_occupied = do_ri_rs_rpa
+      auto_ri%fit_all_occ_occ_pairs = do_ri_rs_rpa
 
       CALL timestop(handle)
 
@@ -796,9 +796,9 @@ CONTAINS
             'Input: AUTO_RI basis optimization activated:', .TRUE.
          WRITE (unit_nr, '(T2,A,T69,F12.1)') &
             'Input: AUTO_RI number of RI functions per AO function:', bs_env%auto_ri%ri_ao_ratio
-         IF (bs_env%auto_ri%exchange_all_occupied) THEN
-            WRITE (unit_nr, '(T2,A,T67,A14)') &
-               'Input: AUTO_RI exchange states:', 'all occupied'
+         IF (bs_env%auto_ri%fit_all_occ_occ_pairs) THEN
+            WRITE (unit_nr, '(T2,A,T60,A21)') &
+               'Input: AUTO_RI orbital pairs of E^EXX:', 'all occupied-occupied'
          ELSE IF (.NOT. bs_env%auto_ri%include_empty_empty_products) THEN
             WRITE (unit_nr, '(T2,A,T74,F4.1,A)') &
                'Input: AUTO_RI frontier orbital window:', bs_env%auto_ri%energy_window_below_homo*evolt, ' eV'
