@@ -232,6 +232,15 @@ list(
   force_fields_input.F
   force_fields_util.F
   force_field_types.F
+  four_center_hermite_common.F
+  four_center_hermite_forward_0.F
+  four_center_hermite_forward_1.F
+  four_center_hermite_forward_2.F
+  four_center_hermite_forward_3.F
+  four_center_hermite_reverse_0.F
+  four_center_hermite_reverse_1.F
+  four_center_hermite_reverse_2.F
+  four_center_hermite_reverse_3.F
   four_center_integral_derivatives.F
   four_center_integral_interface.F
   four_center_integral_methods.F
