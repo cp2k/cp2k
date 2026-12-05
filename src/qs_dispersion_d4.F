@@ -366,7 +366,7 @@ CONTAINS
             ! eeq_charges writes natom_full entries (from qs_env), so allocate full-size
             ALLOCATE (q_red(natom_full))
             CALL eeq_charges(qs_env, q_red, dispersion_env%eeq_sparam, 2, enshift, &
-                             exclude=exclude_ghost, cn_max=8.0_dp)
+                             field_free=.TRUE., exclude=exclude_ghost, cn_max=8.0_dp)
             ! Filter to reduced size for D4 model
             BLOCK
                REAL(KIND=dp), ALLOCATABLE :: q_tmp(:)
