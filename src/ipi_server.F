@@ -69,7 +69,7 @@ MODULE ipi_server
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Starts the i–PI server. Will block until it recieves a connection.
+!> \brief Start the i-PI server and wait for a client to connect.
 !> \param driver_section The driver section from the input file
 !> \param para_env ...
 !> \param ipi_env The ipi environment
@@ -90,8 +90,6 @@ CONTAINS
       CHARACTER(LEN=default_path_length)       :: c_hostname, drv_hostname, drv_prefix
       INTEGER                                  :: drv_port, handle, i_drv_unix, &
                                                   output_unit, socket, comm_socket
-      CHARACTER(LEN=msglength)                 :: msgbuffer
-      CHARACTER(LEN=msglength), PARAMETER      :: initmsg = "INIT"
       LOGICAL                                  :: drv_unix, ionode
 
       CALL timeset(routineN, handle)
@@ -129,19 +127,8 @@ CONTAINS
          CALL listen_socket(socket, 1_c_int)
          CALL accept_socket(socket, comm_socket)
          CALL close_socket(socket)
-         CALL remove_socket_file(c_hostname)
+         IF (drv_unix) CALL remove_socket_file(c_hostname)
          CALL ipi_env_set(ipi_env=ipi_env, sockfd=comm_socket)
-      END IF
-
-      ! Check if the client needs initialization
-      ! We only send a meaningless message since we have no general way of
-      ! knowing what the client is expecting
-      CALL ask_status(comm_socket, msgbuffer)
-      IF (TRIM(msgbuffer) == "NEEDINIT") THEN
-         CALL writebuffer(comm_socket, initmsg, msglength)
-         CALL writebuffer(comm_socket, 1) ! Bead index - just send 1
-         CALL writebuffer(comm_socket, 12) ! Bits in the following message
-         CALL writebuffer(comm_socket, "Initializing", 12)
       END IF
 
 #endif
@@ -162,60 +149,59 @@ CONTAINS
 
       INTEGER                                            :: output_unit
 
+      IF (ipi_env%sockfd < 0) RETURN
       output_unit = cp_logger_get_default_io_unit()
-      WRITE (output_unit, *) "@ i–PI: Shutting down server."
+      IF (output_unit > 0) WRITE (output_unit, *) "@ i-PI: Shutting down server."
       CALL writebuffer(ipi_env%sockfd, msg, msglength)
       CALL close_socket(ipi_env%sockfd)
    END SUBROUTINE shutdown_server
 
 ! **************************************************************************************************
-!> \brief Send atomic positions to a client and retrieve forces
+!> \brief Send the geometry and retrieve energy, forces and potential virial.
 !> \param ipi_env The ipi environment in charge of the connection
 !> \author Sebastian Seidenath
 ! **************************************************************************************************
    SUBROUTINE request_forces(ipi_env)
       TYPE(ipi_environment_type), POINTER                :: ipi_env
 
+      CHARACTER(LEN=msglength), PARAMETER                :: initmsg = "INIT"
+
       CHARACTER(LEN=msglength)                           :: msgbuffer
-      INTEGER                                            :: comm_socket, i, nAtom, p, xyz
-      REAL(KIND=dp)                                      :: energy
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: forces
+      INTEGER                                            :: comm_socket, p
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: potential_virial
+      TYPE(mp_para_env_type), POINTER                    :: para_env
+      TYPE(virial_type), POINTER                         :: virial
 
-      i = 0
-      nAtom = ipi_env%subsys%particles%n_els
-      comm_socket = ipi_env%sockfd
+      CALL cp_subsys_get(ipi_env%subsys, para_env=para_env, virial=virial)
+      IF (para_env%is_source()) THEN
+         comm_socket = ipi_env%sockfd
+         CALL ask_status(comm_socket, msgbuffer)
+         ! Some clients, including PWscf, request the replica ID after every GETFORCE.
+         IF (msgbuffer == "NEEDINIT") THEN
+            CALL writebuffer(comm_socket, initmsg, msglength)
+            CALL writebuffer(comm_socket, 1) ! Same replica throughout the run
+            ! Older PWscf clients consume exactly one byte for default parameters.
+            CALL writebuffer(comm_socket, 1)
+            CALL writebuffer(comm_socket, " ", 1)
+            CALL ask_status(comm_socket, msgbuffer)
+         END IF
+         IF (msgbuffer /= "READY") CPABORT("i-PI: Expected READY but received "//TRIM(msgbuffer))
 
-      ! Step 1: See if the client is ready
-      CALL ask_status(comm_socket, msgbuffer)
-      IF (TRIM(msgbuffer) /= "READY") THEN
-         CPABORT("i–PI: Expected READY header but recieved "//TRIM(msgbuffer))
+         CALL send_posdata(comm_socket, ipi_env%subsys)
+         CALL ask_status(comm_socket, msgbuffer)
+         IF (msgbuffer /= "HAVEDATA") CPABORT("i-PI: Expected HAVEDATA but received "//TRIM(msgbuffer))
+         CALL ask_getforce(comm_socket, ipi_env%ipi_energy, ipi_env%ipi_forces, potential_virial)
       END IF
 
-      ! Step 2: Send cell and position data to client
-      CALL send_posdata(comm_socket, subsys=ipi_env%subsys)
-
-      ! Step 3: Ask for status, should be done now
-      CALL ask_status(comm_socket, msgbuffer)
-      IF (TRIM(msgbuffer) /= "HAVEDATA") THEN
-         CPABORT("i–PI: Expected HAVEDATA header but recieved "//TRIM(msgbuffer))
-      END IF
-
-      ! Step 4: Ask for data
-      ALLOCATE (forces(3, nAtom))
-      CALL ask_getforce(comm_socket, energy=energy, forces=forces)
-
-      ! Step 4.5: Check for sanity
-      IF (SIZE(forces) /= (nAtom*3)) THEN
-         CPABORT("i–PI: Mismatch in particle number between CP2K and i–PI client")
-      END IF
-
-      ! Step 5: Return data
-      DO p = 1, nAtom
-         DO xyz = 1, 3
-            ipi_env%subsys%particles%els(p)%f(xyz) = forces(xyz, p)
-         END DO
+      CALL para_env%bcast(ipi_env%ipi_energy)
+      CALL para_env%bcast(ipi_env%ipi_forces)
+      DO p = 1, ipi_env%subsys%particles%n_els
+         ipi_env%subsys%particles%els(p)%f = ipi_env%ipi_forces(:, p)
       END DO
-      CALL ipi_env_set(ipi_env=ipi_env, ipi_energy=energy, ipi_forces=forces)
+      IF (virial%pv_availability .AND. .NOT. virial%pv_numer) THEN
+         CALL para_env%bcast(potential_virial)
+         virial%pv_virial = potential_virial
+      END IF
    END SUBROUTINE request_forces
 
 ! **************************************************************************************************
@@ -231,7 +217,7 @@ CONTAINS
 
       CALL readbuffer(sockfd, buffer, msglength)
       output_unit = cp_logger_get_default_io_unit()
-      IF (output_unit > 0) WRITE (output_unit, *) " @ i–PI Server: recieved ", TRIM(buffer)
+      IF (output_unit > 0) WRITE (output_unit, *) " @ i-PI Server: received ", TRIM(buffer)
    END SUBROUTINE get_header
 
 ! **************************************************************************************************
@@ -255,16 +241,12 @@ CONTAINS
 !> \param energy ...
 !> \param forces ...
 !> \param virial ...
-!> \param extra ...
 ! **************************************************************************************************
-   SUBROUTINE ask_getforce(sockfd, energy, forces, virial, extra)
+   SUBROUTINE ask_getforce(sockfd, energy, forces, virial)
       INTEGER, INTENT(IN)                                :: sockfd
       REAL(KIND=dp), INTENT(OUT)                         :: energy
-      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT), &
-         OPTIONAL, POINTER                               :: forces
-      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT), &
-         OPTIONAL                                        :: virial
-      CHARACTER(LEN=:), INTENT(OUT), OPTIONAL, POINTER   :: extra
+      REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: forces
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: virial
 
       CHARACTER(LEN=msglength), PARAMETER                :: msg = "GETFORCE"
 
@@ -278,12 +260,13 @@ CONTAINS
       CALL writebuffer(sockfd, msg, msglength)
       CALL get_header(sockfd, msgbuffer)
       IF (TRIM(msgbuffer) /= "FORCEREADY") THEN
-         CPABORT("i–PI: Expected FORCEREADY header but recieved "//TRIM(msgbuffer))
+         CPABORT("i-PI: Expected FORCEREADY but received "//TRIM(msgbuffer))
       END IF
 
-      ! Recieve data
+      ! Receive data
       CALL readbuffer(sockfd, energy)
       CALL readbuffer(sockfd, nAtom)
+      IF (nAtom /= SIZE(forces, 2)) CPABORT("i-PI: Particle number mismatch")
       ALLOCATE (forces_buffer(3*nAtom))
       CALL readbuffer(sockfd, forces_buffer, nAtom*3)
       CALL readbuffer(sockfd, virial_buffer, 9)
@@ -293,9 +276,8 @@ CONTAINS
          CALL readbuffer(sockfd, extra_buffer, extraLength)
       END IF
 
-      IF (PRESENT(forces)) forces = RESHAPE(forces_buffer, shape=[3, nAtom])
-      IF (PRESENT(virial)) virial = RESHAPE(virial_buffer, shape=[3, 3])
-      IF (PRESENT(extra)) extra = extra_buffer
+      forces = RESHAPE(forces_buffer, [3, nAtom])
+      virial = TRANSPOSE(RESHAPE(virial_buffer, [3, 3]))
    END SUBROUTINE ask_getforce
 
 ! **************************************************************************************************
