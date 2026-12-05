@@ -38,7 +38,7 @@ $: ',&\n'.join('      '+stem+'_'+stage+'_'+shape_name(shape) for shape in shapes
 
    PUBLIC :: prepare_hermite_derivatives, extract_hermite_derivatives, strain_to_cell_derivative, &
              prepare_hermite_density, select_hermite_density, ssss_density_weight, &
-             prepare_hermite_eris, extract_hermite_eris, hermite_projection_work
+             prepare_hermite_eris, extract_hermite_eris
 
    PUBLIC :: hermite_max_am
    ! A first center derivative raises the total order by one, and a coordinate moment raises it again.
@@ -668,27 +668,19 @@ CONTAINS
 #:include "four_center_hermite_plans.fypp"
 
 ! **************************************************************************************************
-!> \brief Estimate the work of a generated Hermite pair projection.
+!> \brief Count operations to choose the order of the two Hermite pair projections.
 !> \param lower minimum angular momentum at each center
 !> \param upper maximum angular momentum at each center
 !> \param cost operations per input vector, or -1 for an unsupported range
-!> \param setup operations to prepare the projection coefficients
 ! **************************************************************************************************
-   PURE SUBROUTINE hermite_projection_work(lower, upper, cost, setup)
+   PURE SUBROUTINE hermite_projection_work(lower, upper, cost)
       INTEGER, INTENT(IN)                                :: lower(2), upper(2)
       INTEGER, INTENT(OUT)                               :: cost
-      INTEGER, INTENT(OUT), OPTIONAL                     :: setup
 
-      IF (PRESENT(setup)) setup = 0
       SELECT CASE (lower(1) + ${shape_base}$*upper(1) + ${shape_base**2}$*lower(2) + ${shape_base**3}$*upper(2))
          #:for shape in projection_pair_ranges
-            #:set cost, _, top, nodes = projection_plans[shape][:4]
-            #:set a,b = top
-            #:set axis_work = 3*sum(1+5*(i+j+1) for i in range(a+1) for j in range(b+1) if i+j)
-            #:set products = {w for edges in nodes for c,s,w in edges if len(w)>1}
             CASE (${shape_index(shape)}$)
-            cost = ${cost}$
-            IF (PRESENT(setup)) setup = ${axis_work+sum(len(w)-1 for w in products)}$
+            cost = ${projection_plans[shape][0]}$
          #:endfor
       CASE DEFAULT
          cost = -1

@@ -63,14 +63,10 @@ MODULE hfx_energy_potential
         hfx_pgf_list, hfx_potential_type, hfx_reset_memory_usage_counter, hfx_screen_coeff_type, &
         hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
         pair_set_list_type
-   USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_mix_cl_trunc,&
-                                              do_potential_short,&
-                                              do_potential_truncated,&
-                                              hfx_do_eval_energy,&
-                                              hfx_library_is_both,&
-                                              hfx_library_is_libGint,&
-                                              hfx_library_is_libint
+   USE input_constants,                 ONLY: &
+        do_potential_coulomb, do_potential_mix_cl_trunc, do_potential_short, &
+        do_potential_truncated, hfx_do_eval_energy, hfx_eri_backend_hermite, hfx_library_is_both, &
+        hfx_library_is_libGint, hfx_library_is_libint
    USE input_section_types,             ONLY: section_vals_type
    USE, INTRINSIC :: iso_c_binding,     ONLY: c_ptr
    USE kinds,                           ONLY: default_string_length,&
@@ -1596,7 +1592,8 @@ CONTAINS
                                             basis_parameter(kkind)%contraction(:, kset), &
                                             basis_parameter(lkind)%contraction(:, lset), &
                                             ee_work2, ee_buffer1, ee_buffer2, &
-                                            nimages, do_periodic, use_hermite=.NOT. use_libgint)
+                                            nimages, do_periodic, &
+                                            use_hermite=general_parameter%eri_energy_backend == hfx_eri_backend_hermite)
 
                               nints = nsgfa(iset)*nsgfb(jset)*nsgfc(kset)*nsgfd(lset)
                               neris_total = neris_total + nints

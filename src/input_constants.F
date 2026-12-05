@@ -909,6 +909,10 @@ MODULE input_constants
                                                hfx_library_is_libGint = 2, &
                                                hfx_library_is_both = 12
 
+   INTEGER, PARAMETER, PUBLIC               :: hfx_eri_backend_default = 0, &
+                                               hfx_eri_backend_libint = 1, &
+                                               hfx_eri_backend_hermite = 2
+
    ! mode selctive vibrational analysis
    INTEGER, PARAMETER, PUBLIC               :: ms_guess_bfgs = 1, &
                                                ms_guess_atomic = 2, &

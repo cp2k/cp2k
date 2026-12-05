@@ -29,7 +29,7 @@ MODULE hfx_derivatives
                                               cp_print_key_finished_output,&
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
-   USE four_center_integral_derivatives,ONLY: hermite_max_am
+   USE four_center_integral_interface,  ONLY: hermite_supported
    USE four_center_integral_methods,    ONLY: forces4
    USE four_center_integral_types,      ONLY: eri4_density_type
    USE hfx_communication,               ONLY: get_full_density
@@ -52,10 +52,11 @@ MODULE hfx_derivatives
         hfx_load_balance_type, hfx_memory_type, hfx_p_kind, hfx_pgf_list, hfx_potential_type, &
         hfx_screen_coeff_type, hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, &
         pair_list_type, pair_set_list_type
-   USE input_constants,                 ONLY: do_potential_id,&
-                                              do_potential_mix_cl_trunc,&
+   USE input_constants,                 ONLY: do_potential_mix_cl_trunc,&
                                               do_potential_truncated,&
-                                              hfx_do_eval_forces
+                                              hfx_do_eval_forces,&
+                                              hfx_eri_backend_hermite,&
+                                              hfx_eri_backend_libint
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
                                               int_8
@@ -1167,10 +1168,11 @@ CONTAINS
                         cartesian_estimate_virial = 0.0_dp
                         ! The AO force estimate is rounded up to at least 2**(-15).
                         ! Direct contraction is valid when that floor guarantees the AO screen passes.
-                        direct_force = .NOT. treat_forces_in_core .AND. &
+                        direct_force = general_parameter%eri_derivative_backend /= hfx_eri_backend_libint .AND. &
+                                       .NOT. treat_forces_in_core .AND. &
                                        SCALE(pmax_entry, -15) >= eps_schwarz .AND. &
-                                       MAX(la_max(iset), lb_max(jset), lc_max(kset), ld_max(lset)) <= hermite_max_am .AND. &
-                                       potential_parameter%potential_type /= do_potential_id
+                                       hermite_supported([la_max(iset), lb_max(jset), lc_max(kset), ld_max(lset)], &
+                                                         potential_parameter%potential_type)
                         IF (use_virial .OR. direct_force) THEN
                            CALL prefetch_quartet_density(density, &
                                                          [nsgfa(iset), nsgfb(jset), nsgfc(kset), nsgfd(lset)], &
@@ -1214,7 +1216,8 @@ CONTAINS
                                         ede_buffer1, ede_buffer2, &
                                         nimages, do_periodic, use_virial, ede_work_virial, ede_work2_virial, &
                                         primitive_forces_virial, &
-                                        cartesian_estimate_virial, density, fac, density_virial, direct_force, force_terms(:, 1))
+                                        cartesian_estimate_virial, density, fac, density_virial, direct_force, force_terms(:, 1), &
+                                        use_hermite_ao=general_parameter%eri_derivative_backend == hfx_eri_backend_hermite)
                            IF (use_virial) tmp_virial = tmp_virial - density_virial
 
                            nints = nsgfa(iset)*nsgfb(jset)*nsgfc(kset)*nsgfd(lset)*12

@@ -15,11 +15,13 @@ MODULE four_center_integral_methods
                                               select_hermite_density,&
                                               ssss_density_weight,&
                                               strain_to_cell_derivative
-   USE four_center_integral_interface,  ONLY: &
-        eri4_dispatch_cost_type, evaluate_deriv_eri, evaluate_eri, &
-        four_center_integral_context_type, hermite_supported, prefer_hermite, &
-        prepare_eri4_dispatch_cost, prepare_four_center_batch, prepare_hermite_batch, &
-        prepare_hermite_energy_batch
+   USE four_center_integral_interface,  ONLY: evaluate_deriv_eri,&
+                                              evaluate_eri,&
+                                              four_center_integral_context_type,&
+                                              hermite_supported,&
+                                              prepare_four_center_batch,&
+                                              prepare_hermite_batch,&
+                                              prepare_hermite_energy_batch
    USE four_center_integral_preparation,ONLY: min_image_gap_sq,&
                                               prepare_eri4_pair
    USE four_center_integral_types,      ONLY: eri4_cell_type,&
@@ -222,7 +224,7 @@ CONTAINS
 !> \param ee_buffer2 ...
 !> \param nimages ...
 !> \param do_periodic ...
-!> \param use_hermite allow measured Hermite energy kernels for native HFX
+!> \param use_hermite use Hermite energy kernels for supported native HFX shell sets
 !> \par History
 !>      11.2006 created [Manuel Guidon]
 !>      02.2009 completely rewritten screening part [Manuel Guidon]
@@ -275,9 +277,8 @@ CONTAINS
       INTEGER :: ipgf, jpgf, kpgf, la, lb, lc, ld, list_ij, list_kl, lower(4), lpgf, max_l, ncoa, &
          ncob, ncoc, ncod, nelements_ij, nelements_kl, nproducts, nsgfla, nsgflb, nsgflc, nsgfld, &
          nsoa, nsob, nsoc, nsod, s_offset_a, s_offset_b, s_offset_c, s_offset_d, upper(4)
-      LOGICAL                                            :: select_backend
+      LOGICAL                                            :: hermite
       REAL(dp)                                           :: tmp_max
-      TYPE(eri4_dispatch_cost_type)                      :: dispatch_cost
 
       cart_estimate = 0.0_dp
       neris_tmp = 0
@@ -297,16 +298,11 @@ CONTAINS
       lower = [la_min, lb_min, lc_min, ld_min]
       upper = [la_max, lb_max, lc_max, ld_max]
       max_l = SUM(upper)
-      select_backend = .FALSE.
+      hermite = .FALSE.
       IF (PRESENT(use_hermite)) THEN
-         select_backend = use_hermite .AND. ANY(upper > 0) .AND. &
-                          hermite_supported(upper, potential_parameter%potential_type)
+         hermite = use_hermite .AND. ANY(upper > 0) .AND. &
+                   hermite_supported(upper, potential_parameter%potential_type)
       END IF
-      IF (select_backend) THEN
-         CALL prepare_eri4_dispatch_cost(lower, upper, [nsgfa, nsgfb, nsgfc, nsgfd], &
-                                         [nelements_ij, nelements_kl], 0, .FALSE., dispatch_cost)
-      END IF
-
       DO list_ij = 1, nelements_ij
          ipgf = pgf_list_ij(list_ij)%ipgf
          jpgf = pgf_list_ij(list_ij)%jpgf
@@ -318,9 +314,9 @@ CONTAINS
             CALL prepare_four_center_batch(context, pgf_list_ij(list_ij), pgf_list_kl(list_kl), &
                                            nproducts, log10_pmax, log10_eps_schwarz, neighbor_cells, cell, &
                                            potential_parameter, max_l, do_periodic, group_images=.TRUE., &
-                                           force_image_groups=select_backend)
+                                           force_image_groups=hermite)
             IF (nproducts == 0) CYCLE
-            IF (select_backend) CALL prepare_hermite_energy_batch(context, lower, upper, dispatch_cost)
+            IF (hermite) CALL prepare_hermite_energy_batch(context, lower, upper)
 
             s_offset_a = 0
             DO la = la_min, la_max
@@ -441,6 +437,7 @@ CONTAINS
 !> \param density_virial cell derivative already contracted with the exchange density
 !> \param direct_force contract Hermite forces with the density when AO force storage is unnecessary
 !> \param density_force force already contracted with the exchange density
+!> \param use_hermite_ao allow Hermite when the caller needs an AO force block
 ! **************************************************************************************************
    SUBROUTINE forces4(context, ra, rb, rc, rd, npgfa, npgfb, npgfc, npgfd, &
                       la_min, la_max, lb_min, lb_max, &
@@ -457,7 +454,8 @@ CONTAINS
                       ede_buffer1, ede_buffer2, &
                       nimages, do_periodic, use_virial, ede_work_virial, &
                       ede_work2_virial, primitive_integrals_virial, &
-                      cart_estimate_virial, density, exchange_factor, density_virial, direct_force, density_force)
+                      cart_estimate_virial, density, exchange_factor, density_virial, direct_force, density_force, &
+                      use_hermite_ao)
 
       TYPE(four_center_integral_context_type), &
          INTENT(INOUT)                                   :: context
@@ -498,18 +496,18 @@ CONTAINS
       REAL(dp), INTENT(OUT)                              :: density_virial(3, 3)
       LOGICAL, INTENT(IN)                                :: direct_force
       REAL(dp), INTENT(OUT)                              :: density_force(12)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: use_hermite_ao
 
       INTEGER :: ia, ib, ic, id, ipgf, jpgf, kpgf, la, lb, lc, ld, list_ij, list_kl, lower(4), &
          lpgf, m_max, ncart(4), ncoa, ncob, ncoc, ncod, nelements_ij, nelements_kl, nproducts, &
          nsgfla, nsgflb, nsgflc, nsgfld, nsoa, nsob, nsoc, nsod, s_offset_a, s_offset_b, &
          s_offset_c, s_offset_d, upper(4)
       LOGICAL :: batch_virial, density_ready, force_integrals_ready, hermite, hermite_available, &
-         select_backend, symmetric_strain, virial_initialized
+         symmetric_strain, virial_initialized
       REAL(dp)                                           :: all_s(15), force_budget, &
                                                             primitive_budget, tmp_max, &
                                                             tmp_max_virial, virial_budget, wbcd, &
                                                             wcd, weight
-      TYPE(eri4_dispatch_cost_type)                      :: dispatch_cost
       TYPE(eri4_hermite_density_type)                    :: primitive_density
 
       density_virial = 0.0_dp
@@ -521,10 +519,11 @@ CONTAINS
       upper = [la_max, lb_max, lc_max, ld_max]
       m_max = SUM(upper) + 1
       ncart = ncoset(upper) - ncoset(lower - 1)
-      hermite_available = hermite_supported(upper, potential_parameter%potential_type)
+      hermite_available = direct_force
+      IF (PRESENT(use_hermite_ao)) hermite_available = hermite_available .OR. use_hermite_ao
+      hermite_available = hermite_available .AND. hermite_supported(upper, potential_parameter%potential_type)
       symmetric_strain = hermite_available .AND. ALL(upper == 0)
-      ! The direct path uses Hermite whenever it can contract the density without an AO block.
-      select_backend = hermite_available .AND. .NOT. (symmetric_strain .OR. direct_force)
+      hermite = hermite_available .AND. .NOT. symmetric_strain
       cart_estimate = 0.0_dp
       IF (force_integrals_ready) primitive_integrals = 0.0_dp
       IF (use_virial) cart_estimate_virial = 0.0_dp
@@ -540,11 +539,6 @@ CONTAINS
                                nelements_kl, &
                                neighbor_cells, nimages, do_periodic, cell)
       IF (nelements_kl == 0) RETURN
-
-      IF (select_backend) THEN
-         CALL prepare_eri4_dispatch_cost(lower, upper, [nsgfa, nsgfb, nsgfc, nsgfd], &
-                                         [nelements_ij, nelements_kl], 1, use_virial, dispatch_cost)
-      END IF
 
       ! Share the shell-quartet error budget among all candidate primitive quartets.
       ! The cell matrix factor bounds conversion from cell derivatives to virial components.
@@ -569,8 +563,6 @@ CONTAINS
                                            potential_parameter, m_max, do_periodic, &
                                            group_images=.NOT. use_virial, force_image_groups=hermite_available)
             IF (nproducts == 0) CYCLE
-            hermite = hermite_available .AND. .NOT. symmetric_strain
-            IF (select_backend) hermite = prefer_hermite(context, dispatch_cost)
             IF ((use_virial .OR. direct_force) .AND. (hermite .OR. symmetric_strain)) THEN
                IF (.NOT. density_ready) THEN
                   CALL prepare_hermite_density(primitive_density, density, exchange_factor, lower, upper, &
