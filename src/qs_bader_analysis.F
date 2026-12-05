@@ -16,7 +16,8 @@ MODULE qs_bader_analysis
    USE particle_types,                  ONLY: particle_type
    USE pw_grid_types,                   ONLY: PW_MODE_LOCAL
    USE pw_types,                        ONLY: pw_r3d_rs_type
-   USE qs_bader_basins,                 ONLY: bader_integrate_grid
+   USE qs_bader_basins,                 ONLY: bader_check_allocation,&
+                                              bader_integrate_grid
    USE realspace_grid_cube,             ONLY: pw_to_cube
 #include "./base/base_uses.f90"
 
@@ -55,10 +56,8 @@ CONTAINS
       INTEGER, INTENT(IN)                                :: iw, cube_unit
       INTEGER, POINTER                                   :: cube_stride(:)
 
-      INTEGER, PARAMETER                                 :: max_grid_points = 8000000
-
       INTEGER                                            :: a, d, i, n(3), n_extra, n_other, ng, &
-                                                            nnuc, q(3)
+                                                            nnuc, q(3), stat
       INTEGER, ALLOCATABLE                               :: atom_indices(:), atomic_numbers(:), &
                                                             seeds(:)
       INTEGER, ALLOCATABLE, TARGET                       :: labels(:, :, :)
@@ -77,11 +76,12 @@ CONTAINS
       IF (nnuc == 0) CPABORT("BADER requires at least one physical nucleus.")
       periodic = cell%perd /= 0
       IF (.NOT. (cutoff >= 0.0_dp)) CPABORT("BADER requires a nonnegative VACUUM_DENSITY.")
-      IF (rho(1)%pw_grid%ngpts > max_grid_points) THEN
-         CPABORT("BADER supports at most 8000000 grid points in its current implementation.")
+      ! Linear indices and MPI counts use default integers; the basin queue also needs ng + 1.
+      IF (rho(1)%pw_grid%ngpts >= HUGE(ng)) THEN
+         CPABORT("BADER grid exceeds the representable range of its grid indices.")
       END IF
       n = rho(1)%pw_grid%npts
-      ng = PRODUCT(n)
+      ng = INT(rho(1)%pw_grid%ngpts)
       CALL collect_density(rho, iw, density)
       IF (iw <= 0) RETURN
 
@@ -107,7 +107,8 @@ CONTAINS
          IF (SIZE(particles) > 99999 .OR. ANY(n > 99999)) THEN
             CPABORT("BADER basin cube exceeds the cube header limits.")
          END IF
-         ALLOCATE (labels(n(1), n(2), n(3)))
+         ALLOCATE (labels(n(1), n(2), n(3)), STAT=stat)
+         CALL bader_check_allocation(stat, ng)
          labels_flat(1:ng) => labels
       END IF
       CALL bader_integrate_grid(values, n, spacing, periodic, cutoff, seeds, basins, assigned, other, vacuum, &
@@ -180,15 +181,20 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: density(:, :, :)
 
       INTEGER                                            :: dest(2), ext(3), hi(3), i, idx, lo(3), &
-                                                            local_box(6), local_size, n(3), np, pe
+                                                            local_box(6), local_size, n(3), ng, &
+                                                            np, pe, stat
       INTEGER, ALLOCATABLE                               :: boxes(:, :), counts(:), offsets(:)
       REAL(KIND=dp), ALLOCATABLE                         :: collected(:), local_values(:)
       TYPE(mp_comm_type)                                 :: comm
 
       n = rho(1)%pw_grid%npts
+      ng = INT(rho(1)%pw_grid%ngpts)
+      IF (iw > 0) THEN
+         ALLOCATE (density(n(1), n(2), n(3)), STAT=stat)
+         CALL bader_check_allocation(stat, ng)
+      END IF
       IF (rho(1)%pw_grid%para%mode == PW_MODE_LOCAL) THEN
          IF (iw <= 0) RETURN
-         ALLOCATE (density(n(1), n(2), n(3)))
          density(:, :, :) = rho(1)%array
          DO i = 2, SIZE(rho)
             density(:, :, :) = density + rho(i)%array
@@ -211,19 +217,20 @@ CONTAINS
          counts(idx) = PRODUCT(MAX(0, boxes(4:6, idx) - boxes(1:3, idx) + 1))
          offsets(idx) = SUM(counts(:idx - 1))
       END DO
-      CPASSERT(SUM(counts) == PRODUCT(n))
+      CPASSERT(SUM(counts) == ng)
       local_size = counts(pe + 1)
-      ALLOCATE (local_values(local_size))
+      ALLOCATE (local_values(local_size), STAT=stat)
+      CALL bader_check_allocation(stat, local_size)
       IF (local_size > 0) THEN
          local_values(:) = RESHAPE(rho(1)%array, [local_size])
          DO i = 2, SIZE(rho)
             local_values(:) = local_values + RESHAPE(rho(i)%array, [local_size])
          END DO
       END IF
-      ALLOCATE (collected(MERGE(PRODUCT(n), 0, iw > 0)))
+      ALLOCATE (collected(MERGE(ng, 0, iw > 0)), STAT=stat)
+      CALL bader_check_allocation(stat, MERGE(ng, 0, iw > 0))
       CALL comm%gatherv(local_values, collected, counts, offsets, dest(2))
       IF (iw <= 0) RETURN
-      ALLOCATE (density(n(1), n(2), n(3)))
       DO idx = 1, np
          IF (counts(idx) == 0) CYCLE
          lo = boxes(1:3, idx)
