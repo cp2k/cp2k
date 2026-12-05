@@ -253,7 +253,8 @@ CONTAINS
             CASE (do_qmmm_coulomb)
                CPABORT("Coulomb QM/MM electrostatic coupling not implemented for GPW/GAPW.")
             CASE (do_qmmm_pcharge)
-               CPABORT("Point Charge QM/MM electrostatic coupling not yet implemented for GPW/GAPW.")
+               CALL cp_abort(__LOCATION__, &
+                             "Point Charge QM/MM electrostatic coupling not yet implemented for GPW/GAPW.")
             CASE (do_qmmm_gauss, do_qmmm_swave)
                IF (iw > 0) WRITE (iw, '(T2,"QMMM|",1X,A)') &
                   "- QM/MM Coupling computed collocating the Gaussian Potential Functions."
@@ -1381,7 +1382,8 @@ CONTAINS
                CASE (do_qmmm_coulomb)
                   CPABORT("Coulomb QM/MM electrostatic coupling not implemented for GPW/GAPW.")
                CASE (do_qmmm_pcharge)
-                  CPABORT("Point Charge  QM/MM electrostatic coupling not implemented for GPW/GAPW.")
+                  CALL cp_abort(__LOCATION__, &
+                                "Point Charge QM/MM electrostatic coupling not implemented for GPW/GAPW.")
                CASE (do_qmmm_gauss, do_qmmm_swave)
                   CALL qmmm_elec_with_gaussian(qmmm_env=qmmm_env, &
                                                v_qmmm=v_qmmm_rspace, &
