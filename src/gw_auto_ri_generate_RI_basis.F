@@ -836,7 +836,8 @@ CONTAINS
 
       CPASSERT(MAXVAL(eigenval) > 0.0_dp)
       ! the generalized eigenvalues of two positive definite matrices are positive; MAX removes round-off
-      factors = SQRT(MAX(regularized_inverse_eigenvalues(eigenval, optimized_M_regularization), 0.0_dp))
+      ALLOCATE (factors(SIZE(eigenval)))
+      factors(:) = SQRT(MAX(regularized_inverse_eigenvalues(eigenval, optimized_M_regularization), 0.0_dp))
 
       CALL timestop(handle)
 
