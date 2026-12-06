@@ -51,6 +51,7 @@ list(
   atoms_input.F
   atom_types.F
   pseudopotentials/upf_types.F
+  pseudopotentials/paw_dataset.F
   pseudopotentials/paw_onecenter.F
   pseudopotentials/paw_types.F
   pseudopotentials/paw_xc.F
@@ -398,7 +399,7 @@ list(
   kpoint_unfolding.F
   kpoint_z_vector_solver.F
   kpsym.F
-  libgrpp_integrals.F
+  pseudopotentials/libgrpp_integrals.F
   libint_2c_3c.F
   coulomb_integral_interface.F
   libint_wrapper.F
