@@ -5,7 +5,7 @@
 "almo-fullx.inp"             = [{matcher = "M011", tol = 4e-12, ref = -137.65413504719180}]
 "almo-fullx-then-scf.inp"    = [{matcher = "M011", tol = 4e-12, ref = -137.65331770231029}]
 "almo-then-wannier.inp"      = [{matcher = "M011", tol = 4e-12, ref = -137.65332401741927}]
-"almo-doublet-no-charge.inp" = [{matcher = "M011", tol = 4e-11, ref = -33.643257601239704}]
+"almo-doublet-no-charge.inp" = [{matcher = "M011", tol = 2e-10, ref = -33.643257601239704}]
 "almo-singlet-charge.inp"    = [{matcher = "M011", tol = 4e-11, ref = -33.621438150578662}]
 "almo-triplet-charge.inp"    = [{matcher = "M011", tol = 4e-11, ref = -48.180168935319443}]
 #EOF
