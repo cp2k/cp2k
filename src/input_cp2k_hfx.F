@@ -22,8 +22,10 @@ MODULE input_cp2k_hfx
    USE input_constants,                 ONLY: &
         do_potential_coulomb, do_potential_gaussian, do_potential_id, do_potential_long, &
         do_potential_mix_cl, do_potential_mix_cl_trunc, do_potential_mix_lg, do_potential_short, &
-        do_potential_truncated, ehrenfest, gaussian, hfx_library_is_both, hfx_library_is_libGint, &
-        hfx_library_is_libint, hfx_ri_do_2c_cholesky, hfx_ri_do_2c_diag, hfx_ri_do_2c_iter
+        do_potential_truncated, ehrenfest, gaussian, hfx_eri_backend_default, &
+        hfx_eri_backend_hermite, hfx_eri_backend_libint, hfx_library_is_both, &
+        hfx_library_is_libGint, hfx_library_is_libint, hfx_ri_do_2c_cholesky, hfx_ri_do_2c_diag, &
+        hfx_ri_do_2c_iter
    USE input_keyword_types,             ONLY: keyword_create,&
                                               keyword_release,&
                                               keyword_type
@@ -63,7 +65,7 @@ CONTAINS
       CALL section_create(section, __LOCATION__, name="HF", &
                           description="Controls Hartree-Fock exchange for hybrid DFT, Hartree-Fock, "// &
                           "and related post-Hartree-Fock workflows.", &
-                          n_keywords=5, n_subsections=2, repeats=.TRUE., &
+                          n_keywords=7, n_subsections=2, repeats=.TRUE., &
                           citations=[Guidon2008, Guidon2009])
 
       NULLIFY (keyword, print_key, subsection)
@@ -99,6 +101,31 @@ CONTAINS
                        "both: temporary debug option, will run both libint and libGint and "// &
                        "check if the fock matrix is within tolerance"), &
          default_i_val=hfx_library_is_libint)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="ERI_ENERGY_BACKEND", &
+                          description="Backend for four-center integrals in the CPU Hartree-Fock exchange "// &
+                          "energy and Fock matrix. Only applies to conventional HFX with HFX_LIBRARY LIBINT. "// &
+                          "Unsupported Hermite shell sets or operators use Libint.", &
+                          usage="ERI_ENERGY_BACKEND LIBINT", &
+                          enum_c_vals=s2a("LIBINT", "HERMITE"), &
+                          enum_i_vals=[hfx_eri_backend_libint, hfx_eri_backend_hermite], &
+                          enum_desc=s2a("Use Libint.", "Use Hermite for supported integrals."), &
+                          default_i_val=hfx_eri_backend_libint)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="ERI_DERIVATIVE_BACKEND", &
+                          description="Backend for conventional four-center HFX forces and analytical stress. "// &
+                          "Unsupported Hermite shell sets or operators use Libint.", &
+                          usage="ERI_DERIVATIVE_BACKEND DEFAULT", &
+                          enum_c_vals=s2a("DEFAULT", "LIBINT", "HERMITE"), &
+                          enum_i_vals=[hfx_eri_backend_default, hfx_eri_backend_libint, hfx_eri_backend_hermite], &
+                          enum_desc=s2a("Use Hermite for direct density contraction and Libint for AO derivative blocks.", &
+                                        "Use Libint for all derivatives.", &
+                                        "Use Hermite also when AO derivative blocks are needed."), &
+                          default_i_val=hfx_eri_backend_default)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
