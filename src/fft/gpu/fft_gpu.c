@@ -43,7 +43,7 @@ static omp_lock_t cache_lock;
 typedef struct {
   double *dev_buffer_1, *dev_buffer_2;
   int *dev_map;
-  size_t buffer_size, map_size;
+  size_t buffer_size, work_size, map_size;
   offloadStream_t dev_stream;
   bool initialized;
 } gpu_thread_data;
@@ -51,6 +51,7 @@ typedef struct {
 static int number_of_gpu_threads = 1;
 static gpu_thread_data *gpu_data = NULL;
 static bool is_initialized = false;
+static bool direct_host_access = false;
 
 #define GPU_THREAD_ID omp_get_thread_num()
 #define buffer_dev_1 (gpu_data[GPU_THREAD_ID].dev_buffer_1)
@@ -67,9 +68,10 @@ static bool is_initialized = false;
 static void init_thread_data(gpu_thread_data *data) {
   offload_activate_chosen_device();
   data->buffer_size = 1;
+  data->work_size = 1;
   data->map_size = 1;
   offloadMalloc((void **)&data->dev_buffer_1, data->buffer_size);
-  offloadMalloc((void **)&data->dev_buffer_2, data->buffer_size);
+  offloadMalloc((void **)&data->dev_buffer_2, data->work_size);
   offloadMalloc((void **)&data->dev_map, data->map_size);
   offloadStreamCreate(&data->dev_stream);
   data->initialized = true;
@@ -80,6 +82,15 @@ static gpu_thread_data *ensure_thread_data(void) {
   gpu_thread_data *data = &gpu_data[GPU_THREAD_ID];
   cp_assert(data->initialized);
   return data;
+}
+
+// Direct transforms only need the in-place complex FFT workspace.
+static void ensure_work_size(gpu_thread_data *data, size_t size) {
+  if (size > data->work_size) {
+    offloadFree(data->dev_buffer_2);
+    offloadMalloc((void **)&data->dev_buffer_2, size);
+    data->work_size = size;
+  }
 }
 #endif
 
@@ -106,6 +117,14 @@ void fft_gpu_init(void) {
   for (int thread_id = 0; thread_id < number_of_gpu_threads; thread_id++) {
     init_thread_data(&gpu_data[thread_id]);
   }
+#if defined(__OFFLOAD_CUDA)
+  // Shared physical memory alone does not make arbitrary host pointers usable.
+  struct cudaDeviceProp prop;
+  OFFLOAD_CHECK(cudaGetDeviceProperties(&prop, offload_get_chosen_device()));
+  direct_host_access = prop.integrated && prop.unifiedAddressing &&
+                       prop.pageableMemoryAccess &&
+                       prop.pageableMemoryAccessUsesHostPageTables;
+#endif
   is_initialized = true;
 #else
 // Nothing to initialize
@@ -157,12 +176,11 @@ void ensure_memory_sizes(const size_t requested_buffer_size,
                          const size_t requested_map_size) {
 #if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
   cp_assert(is_initialized);
-  ensure_thread_data();
+  gpu_thread_data *data = ensure_thread_data();
   if (requested_buffer_size > allocated_buffer_size) {
     offloadFree(buffer_dev_1);
-    offloadFree(buffer_dev_2);
+    ensure_work_size(data, requested_buffer_size);
     offloadMalloc((void **)&buffer_dev_1, requested_buffer_size);
-    offloadMalloc((void **)&buffer_dev_2, requested_buffer_size);
     allocated_buffer_size = requested_buffer_size;
   }
   if (requested_map_size > allocated_map_size) {
@@ -1090,24 +1108,29 @@ void fft_gpu_cfffg(const double *din, double *zout, const int *ghatmap,
   offload_activate_chosen_device();
   const size_t buffer_size = 2 * sizeof(double) * nrpts;
   const size_t map_size = sizeof(int) * ngpts;
-  ensure_memory_sizes(buffer_size, map_size);
-
-  // Upload REAL input and convert to COMPLEX on device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, din, buffer_size / 2, stream);
-  fft_gpu_launch_real_to_complex(buffer_dev_1, buffer_dev_2, nrpts, stream);
+  if (direct_host_access) {
+    ensure_work_size(ensure_thread_data(), buffer_size);
+  } else {
+    ensure_memory_sizes(buffer_size, map_size);
+    offloadMemcpyAsyncHtoD(buffer_dev_1, din, buffer_size / 2, stream);
+    din = buffer_dev_1;
+  }
+  fft_gpu_launch_real_to_complex(din, buffer_dev_2, nrpts, stream);
 
   // Run FFT on the device.
   fft_gpu_3d(OFFLOAD_FFT_FORWARD, npts[2], npts[1], npts[0], 1, false, false,
              buffer_dev_2, buffer_dev_2);
 
-  // Upload map and run gather on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
-  fft_gpu_launch_gather(buffer_dev_1, buffer_dev_2, scale, ngpts, ghatmap_dev,
-                        stream);
-
-  // Download COMPLEX results to host.
-  offloadMemcpyAsyncDtoH(zout, buffer_dev_1, 2 * sizeof(double) * ngpts,
-                         stream);
+  if (!direct_host_access) {
+    offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+    ghatmap = ghatmap_dev;
+  }
+  fft_gpu_launch_gather(direct_host_access ? zout : buffer_dev_1, buffer_dev_2,
+                        scale, ngpts, ghatmap, stream);
+  if (!direct_host_access) {
+    offloadMemcpyAsyncDtoH(zout, buffer_dev_1, 2 * sizeof(double) * ngpts,
+                           stream);
+  }
   offloadStreamSynchronize(stream);
 #else
   (void)din;
@@ -1146,24 +1169,29 @@ void fft_gpu_sfffc(const double *zin, double *dout, const int *ghatmap,
   offload_activate_chosen_device();
   const size_t buffer_size = 2 * sizeof(double) * nrpts;
   const size_t map_size = sizeof(int) * nmaps * ngpts;
-  ensure_memory_sizes(buffer_size, map_size);
-
-  // Upload COMPLEX inputs to device.
-  offloadMemcpyAsyncHtoD(buffer_dev_1, zin, 2 * sizeof(double) * ngpts, stream);
-
-  // Upload map and run scatter on the device.
-  offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+  if (direct_host_access) {
+    ensure_work_size(ensure_thread_data(), buffer_size);
+  } else {
+    ensure_memory_sizes(buffer_size, map_size);
+    offloadMemcpyAsyncHtoD(buffer_dev_1, zin, 2 * sizeof(double) * ngpts,
+                           stream);
+    offloadMemcpyAsyncHtoD(ghatmap_dev, ghatmap, map_size, stream);
+    zin = buffer_dev_1;
+    ghatmap = ghatmap_dev;
+  }
   offloadMemsetAsync(buffer_dev_2, 0, buffer_size, stream);
-  fft_gpu_launch_scatter(buffer_dev_2, buffer_dev_1, scale, ngpts, nmaps,
-                         ghatmap_dev, stream);
+  fft_gpu_launch_scatter(buffer_dev_2, zin, scale, ngpts, nmaps, ghatmap,
+                         stream);
 
   // Run FFT on the device.
   fft_gpu_3d(OFFLOAD_FFT_INVERSE, npts[2], npts[1], npts[0], 1, false, false,
              buffer_dev_2, buffer_dev_2);
 
-  // Convert COMPLEX results to REAL and download to host.
-  fft_gpu_launch_complex_to_real(buffer_dev_2, buffer_dev_1, nrpts, stream);
-  offloadMemcpyAsyncDtoH(dout, buffer_dev_1, buffer_size / 2, stream);
+  fft_gpu_launch_complex_to_real(
+      buffer_dev_2, direct_host_access ? dout : buffer_dev_1, nrpts, stream);
+  if (!direct_host_access) {
+    offloadMemcpyAsyncDtoH(dout, buffer_dev_1, buffer_size / 2, stream);
+  }
   offloadStreamSynchronize(stream);
 #else
   (void)zin;
