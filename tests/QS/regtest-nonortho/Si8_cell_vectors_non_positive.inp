@@ -1,0 +1,65 @@
+# Cubic cell of diamond Si whose cell vectors have no positive entry
+# (right-handed, determinant +a^3). The energy equals the one of the
+# same cell with A = (a,0,0), B = (0,a,0), C = (0,0,a).
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT Si8_cell_vectors_non_positive
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 200
+      REL_CUTOFF 40
+    &END MGRID
+    &KPOINTS
+      SCHEME MONKHORST-PACK 2 2 2
+    &END KPOINTS
+    &SCF
+      EPS_SCF 1.0E-7
+      MAX_SCF 30
+      SCF_GUESS ATOMIC
+      &DIAGONALIZATION
+        ALGORITHM STANDARD
+      &END DIAGONALIZATION
+      &MIXING
+        METHOD BROYDEN_MIXING
+        ALPHA 0.4
+      &END MIXING
+      &PRINT
+        &RESTART OFF
+        &END RESTART
+      &END PRINT
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      A 0.000 0.000 -5.431
+      B 0.000 -5.431 0.000
+      C -5.431 0.000 0.000
+    &END CELL
+    &COORD
+      SCALED
+      Si 0.00 0.00 0.00
+      Si 0.00 0.50 0.50
+      Si 0.50 0.00 0.50
+      Si 0.50 0.50 0.00
+      Si 0.25 0.25 0.25
+      Si 0.25 0.75 0.75
+      Si 0.75 0.25 0.75
+      Si 0.75 0.75 0.25
+    &END COORD
+    &KIND Si
+      BASIS_SET DZVP-MOLOPT-SR-GTH
+      POTENTIAL GTH-PBE-q4
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
