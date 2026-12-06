@@ -14,7 +14,7 @@
 MODULE input_cp2k_motion
    USE bibliography,                    ONLY: &
         Brieuc2016, Byrd1995, Ceriotti2010, Ceriotti2012, Ceriotti2014, Henkelman1999, &
-        Henkelman2014, Kapil2016, Lindh1995
+        Henkelman2014, Kapil2016, Lindh1995, Witt2009
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               debug_print_level,&
@@ -1919,13 +1919,14 @@ CONTAINS
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="MODEFACTOR", &
-                          description="mass scale factor for non-centroid degrees of freedom", &
+                          description="The mass scale factor for non-centroid degrees of freedom", &
                           repeats=.FALSE., default_r_val=1.0_dp)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)
       CALL keyword_create(keyword, __LOCATION__, name="GAMMA", &
-                          description="mass scale factor for non-centroid degrees of freedom, &
-&                                       naming convention according to Witt, 2008, <https://doi.org/10.1063/1.3125009>.", &
+                          description="The mass scale factor for non-centroid degrees of freedom, "// &
+                          "following the naming convention of Witt2009.", &
+                          citations=[Witt2009], &
                           repeats=.FALSE., default_r_val=8.0_dp)
       CALL section_add_keyword(subsection, keyword)
       CALL keyword_release(keyword)

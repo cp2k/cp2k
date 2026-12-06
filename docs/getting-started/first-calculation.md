@@ -3,8 +3,12 @@
 This page walks through a small single-point energy calculation for a water molecule. It uses the
 {term}`Quickstep` module for the density functional theory ({term}`DFT`), the Gaussian and plane
 wave ({term}`GPW`) method, a molecular Gaussian basis set, and Goedecker-Teter-Hutter ({term}`GTH`)
-pseudopotentials. The example is intentionally small enough to run in a few seconds while still
-showing the parts of a typical CP2K input file that matter for larger calculations.
+pseudopotentials.
+
+The example input demonstrates the syntax at near-minimum file length and still shows the typical
+parts that matter for larger CP2K calculations. It is intentionally lightweight enough to run in a
+few seconds, and can be submitted to a cloud server like the [CP2K Lab](https://lab.cp2k.com/) for
+the very first experience prior to a local [](installation) on your machine.
 
 ## Input File
 
@@ -60,7 +64,7 @@ Save the following input as `h2o.inp`. The same file is also available as [](h2o
 &END FORCE_EVAL
 ```
 
-## Running CP2K
+## Running CP2K in the command line
 
 The following assumes a successful installation of CP2K and a proper environment configuration. Run
 the calculation with the installed CP2K binary as:
@@ -108,7 +112,7 @@ The `-i` option of `cp2k.psmp` provides the input file name and `-o` provides th
 To see the output printed to screen while also saving it into a file, replace the `-o h2o.out` part
 with `| tee h2o.out` (i.e. piping the output to the linux `tee` command).
 
-## What the Input Does
+## Overview of Input Syntax
 
 The input of CP2K is well-organized using a hierarchical structure. The basic elements of the syntax
 are **SECTION** and **KEYWORD** in layers. Each **SECTION** opens with `&SECTION_NAME` and ends with
@@ -118,7 +122,6 @@ sections and keywords accept certain type and number of input values. Defining a
 enables the corresponding functionality; if keywords under an explicit section are not explicitly
 given, they will implicitly use default values.
 
-```{note}
 Most keyword use the syntax `KEYWORD_NAME VALUE`, but there are two special cases:
 
 - The `SECTION_PARAMETERS` of a section needs a value to be specified on the line that the section
@@ -139,20 +142,27 @@ For a real-type keyword in need of a float-point numerical value:
 - Values will be treated in double precision.
 - Simple products and fractions combined with certain functions of a single number can be used like
   `2/3`, `0.3*COS(60)` or `-SQRT(3)/2`. The Fortran intrinsic math functions `COS`, `EXP`, `LOG`,
-  `LOG10`, `SIN`, `SQRT`, and `TAN` are available in uppercase.
+  `LOG10`, `SIN`, `SQRT`, and `TAN` are available in uppercase; the trigonometric functions `COS`,
+  `SIN` and `TAN` interpret the argument as in degrees.
 - Some keywords allow for a unit specification in a square bracket between the keyword name and the
-  numerical value; internal unit conversion to *atomic units* happens right during parsing before
-  any subsequent calculation, and valid units are documented in the dedicated Units page.
-```
+  numerical value; internal unit conversion to *atomic units* happens right during parsing values
+  before any subsequent calculation. Valid units are documented on the dedicated [](../units) page.
+
+In an input file, inline or standalone comments can be marked with an initial `#` or `!` character,
+which is useful for annotation purposes; a trailing `\` character at the end of a line marks line
+continuation, useful for splitting a long list of values on multiple shorter lines for one keyword.
+
+## What the Input Does
 
 The `h2o.inp` above starts with the [GLOBAL](#CP2K_INPUT.GLOBAL) section.
 
-- [PROJECT](#CP2K_INPUT.GLOBAL.PROJECT_NAME) specifies the name of the project.
+- [PROJECT](#CP2K_INPUT.GLOBAL.PROJECT_NAME) specifies the name of the project. The full name of
+  this keyword is actually `PROJECT_NAME`, but `PROJECT` is accepted as an alias.
 - [RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) is set to `ENERGY`, so CP2K evaluates just a single-point
   energy; force and stress will not be evaluated and atoms will not undergo any motion.
 - [PRINT_LEVEL](#CP2K_INPUT.GLOBAL.PRINT_LEVEL) is not specified explicitly, so the default `MEDIUM`
   will be used to control the amount of output: information of `SILENT`, `LOW` and `MEDIUM` level
-  will be printed whereas that of `HIGH` and `DEBUG` level will not.
+  will be printed whereas that of `HIGH` and `DEBUG` level will not. See [](#printing-information).
 
 Subsequently, the [FORCE_EVAL](#CP2K_INPUT.FORCE_EVAL) section sets up the theoretical method and
 system to evaluate the energy.
@@ -193,10 +203,47 @@ system to evaluate the energy.
   - The [KIND](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND) sections choose one Gaussian basis set and one
     GTH pseudopotential for each element.
 
-The minimal example of `h2o.inp` does not demonstrate full possibilities of the syntax. In an input
-file, inline or standalone comments can be marked with an initial `#` or `!` character, useful for
-annotation purposes; a trailing `\` character at the end of a line marks line continuation, useful
-for splitting a long list of values on multiple shorter lines for one keyword.
+## Printing Information
+
+In CP2K, the amount of output information is controlled by **printkeys**. A printkey is a special
+type of input section with several predefined keywords. The `h2o.inp` example above does not use any
+explicit printkeys for simplicity, so the printing behavior is controlled by default values.
+
+The [FORCE_EVAL/PRINT/PROGRAM_RUN_INFO](#CP2K_INPUT.FORCE_EVAL.PRINT.PROGRAM_RUN_INFO) section is an
+example of a printkey. Two of the keywords are discussed here:
+
+- The `SECTION_PARAMETERS` keyword, with the value written directly behind `&PROGRAM_RUN_INFO` on
+  the same line, sets the presence or absence of the chunk of information in the output. `ON` always
+  enables output whereas `OFF` always disables output. The other options ranging from `SILENT` to
+  `DEBUG` is compared with [PRINT_LEVEL](#CP2K_INPUT.GLOBAL.PRINT_LEVEL) in the `GLOBAL` section.
+- The `FILENAME` keyword determines where the output should go. As stated in the manual, the default
+  value in this case if not explicitly defined is a string written as `__STD_OUT__` for the screen
+  or standard logger. This is the standard output stream (`stdout`) in computer programming; see
+  [another page](./troubleshooting.md#the-whereabouts-of-input-and-output) for the background.
+  Setting `FILENAME` in other ways will create a separate file to write the output, as can be seen
+  in other printkeys whose default value of `FILENAME` is not `__STD_OUT__`.
+
+Note that extra information may need extra input sections/keywords and take extra time to obtain.
+For instance, to request for a single-point force calculation in addition to the energy, two places
+in `h2o.inp` needs to be modified: the [RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) keyword should be set
+to `ENERGY_FORCE`, and the following subsection should be inserted into the `FORCE_EVAL` section.
+
+```text
+  &PRINT
+    &FORCES ON
+    &END FORCES
+  &END PRINT
+```
+
+The force on each atom is essentially the energy gradient with respect to displacement; because of
+the availability of analytical gradients for the PBE functional and the small size of the system,
+the additional time cost is minuscule.
+
+It is worth mentioning that the `MEDIUM` level implicitly used in `h2o.inp` will also make the
+[Mulliken](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.MULLIKEN) and
+[Hirshfeld](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.HIRSHFELD) population analysis active, which can take
+non-negligible additional time for a large system or a long simulation. Therefore, setting a `LOW`
+or even `SILENT` level and selectively enabling individual printkeys would be a better practice.
 
 ## Checking the Result
 
@@ -230,12 +277,19 @@ is spent in grid operations, sparse matrix operations, diagonalization, or commu
 
 A list of [REFERENCES](#CP2K_INPUT.GLOBAL.REFERENCES) will also be printed at the end for the large
 number of relevant works of theoretical foundations and programming developments. Please acknowledge
-them by giving proper and citations in the description of publications.
+them by giving descriptions and proper citations in publications.
 
 ## Next Steps
 
-- If this example calculation has been executed on the cloud, consider building or installing CP2K
-  on your server: [](installation)
+We recommend checking out the review paper *The CP2K Program Package Made Simple* [](#Iannuzzi2026)
+with a [collection of examples](https://github.com/cp2k/cp2k-examples/tree/master/cp2k-made-simple).
+The [`cp2k-examples`](https://github.com/cp2k/cp2k-examples) repository hosts a variety of showcases
+for different CP2K features; the relevant directory will also be linked on other manual pages.
+
+To use heavier tasks to benchmark performance, see `benchmarks` directory.
+
+Other possible topics of interest are covered in more details elsewhere:
+
 - Learn the idea behind GPW: [](../methods/dft/gpw)
 - Learn about basis sets and pseudopotentials: [](../methods/dft/basis_sets),
   [](../methods/dft/pseudopotentials)
@@ -245,8 +299,6 @@ them by giving proper and citations in the description of publications.
 - Learn about the periodicities and Poisson solvers: [](../methods/dft/electrostatics/index)
 - Proceed to geometry optimization: [](../methods/optimization/geometry_and_cell_opt)
 - Proceed to molecular dynamics simulation: [](../methods/sampling/molecular_dynamics)
-- Explore more complete examples: <https://github.com/cp2k/cp2k-examples>
-- Use heavier tasks to benchmark performance: see `benchmarks` directory
 
 ## Video
 
