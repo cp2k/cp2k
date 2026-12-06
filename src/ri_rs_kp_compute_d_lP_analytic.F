@@ -413,9 +413,10 @@ CONTAINS
             DO il = low, high, rows_per_reduction
                IF (members_min == members_max) THEN
                   CALL node_comm%sum(accumulator(:, il:MIN(high, il + rows_per_reduction - 1)), node_index(irank))
-                  IF (node_comm%mepos == node_index(irank)) &
+                  IF (node_comm%mepos == node_index(irank)) THEN
                      CALL node_leader_comm%sum(accumulator(:, il:MIN(high, il + rows_per_reduction - 1)), &
                                                node_leader_index(irank))
+                  END IF
                ELSE
                   CALL cross_comm%sum(accumulator(:, il:MIN(high, il + rows_per_reduction - 1)), irank)
                END IF
@@ -1228,8 +1229,9 @@ CONTAINS
             is = MOD(ip - 1, n_sh1) + 1
             js = (ip - 1)/n_sh1 + 1
             DO ir = 1, n_sel
-               IF (norm_1(ir, is)*norm_2(ir, js)*shell_pair_bound(ip) > threshold) &
+               IF (norm_1(ir, is)*norm_2(ir, js)*shell_pair_bound(ip) > threshold) THEN
                   last_needed(ir) = MAX(last_needed(ir), product_end(ip))
+               END IF
             END DO
          END DO
          row_key(1:n_sel) = -last_needed(1:n_sel)
