@@ -3,6 +3,7 @@ lib
 obj
 build
 regtesting
+/exts/dbcsr
 tools/toolchain/install
 tools/toolchain/build
 docs/_build
