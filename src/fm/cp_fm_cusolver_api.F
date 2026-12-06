@@ -159,7 +159,7 @@ CONTAINS
          INTEGER                                            :: handle, ldb
          TYPE(C_PTR)                                        :: b
 #if defined(__CUSOLVERMP)
-         ${scalar}$(KIND=dp), ALLOCATABLE, TARGET, DIMENSION(:, :) :: lower
+         ${scalar}$ (KIND=dp), ALLOCATABLE, TARGET, DIMENSION(:, :) :: lower
          INTEGER                                            :: n
 #endif
 

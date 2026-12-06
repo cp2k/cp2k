@@ -829,7 +829,7 @@ CONTAINS
 !>      \endparblock
 ! **************************************************************************************************
    #:for longname, shortname, appendix in types
-      SUBROUTINE cp_fm_trace_a1b0t1_${shortname}$(matrix_a, matrix_b, trace)
+      SUBROUTINE cp_fm_trace_a1b0t1_${shortname}$ (matrix_a, matrix_b, trace)
          TYPE(${longname}$), DIMENSION(:), INTENT(IN)       :: matrix_a
          TYPE(cp_fm_type), INTENT(IN)                       :: matrix_b
          REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: trace
@@ -890,7 +890,7 @@ CONTAINS
 ! **************************************************************************************************
    #:for longname1, shortname1, appendix1 in types
       #:for longname2, shortname2, appendix2 in types
-         SUBROUTINE cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$(matrix_a, matrix_b, trace, accurate)
+         SUBROUTINE cp_fm_trace_a1b1t1_${shortname1}$${shortname2}$ (matrix_a, matrix_b, trace, accurate)
             TYPE(${longname1}$), DIMENSION(:), INTENT(IN)      :: matrix_a
             TYPE(${longname2}$), DIMENSION(:), INTENT(IN)      :: matrix_b
             REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: trace
@@ -949,7 +949,7 @@ CONTAINS
 ! **************************************************************************************************
    #:for longname1, shortname1, appendix1 in types
       #:for longname2, shortname2, appendix2 in types
-         SUBROUTINE cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$(matrix_a, matrix_b, trace, accurate)
+         SUBROUTINE cp_fm_contracted_trace_a2b2t2_${shortname1}$${shortname2}$ (matrix_a, matrix_b, trace, accurate)
             TYPE(${longname1}$), DIMENSION(:, :), INTENT(IN)   :: matrix_a
             TYPE(${longname2}$), DIMENSION(:, :), INTENT(IN)   :: matrix_b
             REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: trace
@@ -2323,8 +2323,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'cp_fm_Gram_Schmidt_orthonorm'
 
       INTEGER :: end_col_global, end_col_local, end_row_global, end_row_local, handle, i, j, &
-         j_col, ncol_global, ncol_local, nrow_global, nrow_local, start_col_global, &
-         start_col_local, start_row_global, start_row_local, this_col, unit_nr
+                 j_col, ncol_global, ncol_local, nrow_global, nrow_local, start_col_global, &
+                 start_col_local, start_row_global, start_row_local, this_col, unit_nr
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       LOGICAL                                            :: my_do_norm, my_do_print
       REAL(KIND=dp)                                      :: norm

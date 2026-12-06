@@ -204,7 +204,7 @@ CONTAINS
       !> \param key ...
       !> \param value ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_add_${name_suffix}$(key, value) RESULT(index)
+      FUNCTION cp_openpmd_add_${name_suffix}$ (key, value) RESULT(index)
          ${key_type}$, INTENT(IN)                           :: key
          TYPE(${value_type}$), INTENT(IN)                   :: value
          INTEGER                                            :: index
@@ -214,15 +214,15 @@ CONTAINS
 
          ! Check if the key already exists
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$(i)%key == key) THEN
-               ${map_storage}$(i)%value = value
+            IF (${map_storage}$ (i)%key == key) THEN
+               ${map_storage}$ (i)%value = value
                index = i
                RETURN
             END IF
          END DO
 
          IF (${map_capacity}$ == 0) THEN
-            ALLOCATE (${map_storage}$(cp_allocation_size))
+            ALLOCATE (${map_storage}$ (cp_allocation_size))
             ${map_capacity}$ = cp_allocation_size
          END IF
 
@@ -231,9 +231,9 @@ CONTAINS
          CPASSERT(check_capacity)
 
          ! Add a new entry
-         ${map_counter}$ = ${map_counter}$ + 1
-         ${map_storage}$(${map_counter}$)%key = key
-         ${map_storage}$(${map_counter}$)%value = value
+         ${map_counter}$ = ${map_counter}$+1
+         ${map_storage}$ (${map_counter}$)%key = key
+         ${map_storage}$ (${map_counter}$)%value = value
          index = ${map_counter}$
       END FUNCTION cp_openpmd_add_${name_suffix}$
 
@@ -242,7 +242,7 @@ CONTAINS
       !> \param key ...
       !> \return ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_get_index_${name_suffix}$(key) RESULT(index)
+      FUNCTION cp_openpmd_get_index_${name_suffix}$ (key) RESULT(index)
          ${key_type}$, INTENT(IN)                           :: key
          INTEGER                                            :: index
 
@@ -251,23 +251,23 @@ CONTAINS
          index = -1
 
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$(i)%key == key) THEN
+            IF (${map_storage}$ (i)%key == key) THEN
                index = i
                RETURN
             END IF
          END DO
       END FUNCTION cp_openpmd_get_index_${name_suffix}$
 
-      FUNCTION cp_openpmd_get_value_${name_suffix}$(key) RESULT(value)
+      FUNCTION cp_openpmd_get_value_${name_suffix}$ (key) RESULT(value)
          ${key_type}$, INTENT(IN)                           :: key
          TYPE(${value_type}$)                               :: value
 
          INTEGER                                            :: i
 
-         i = cp_openpmd_get_index_${name_suffix}$(key)
+         i = cp_openpmd_get_index_${name_suffix}$ (key)
          IF (i == -1) RETURN
 
-         value = ${map_storage}$(i)%value
+         value = ${map_storage}$ (i)%value
       END FUNCTION cp_openpmd_get_value_${name_suffix}$
 
       ! **************************************************************************************************
@@ -275,7 +275,7 @@ CONTAINS
       !> \param key ...
       !> \return ...
       ! **************************************************************************************************
-      FUNCTION cp_openpmd_remove_${name_suffix}$(key) RESULT(was_found)
+      FUNCTION cp_openpmd_remove_${name_suffix}$ (key) RESULT(was_found)
          ${key_type}$, INTENT(IN)                           :: key
          LOGICAL                                            :: was_found
 
@@ -284,14 +284,14 @@ CONTAINS
          was_found = .FALSE.
 
          DO i = 1, ${map_counter}$
-            IF (${map_storage}$(i)%key == key) THEN
+            IF (${map_storage}$ (i)%key == key) THEN
                was_found = .TRUE.
                IF (i /= ${map_counter}$) THEN
                   ! Swap last element to now freed place
-                  ${map_storage}$(i) = ${map_storage}$(${map_counter}$)
+                  ${map_storage}$ (i) = ${map_storage}$ (${map_counter}$)
                END IF
 
-               ${map_counter}$ = ${map_counter}$ - 1
+               ${map_counter}$ = ${map_counter}$-1
                IF (${map_counter}$ == 0) THEN
                   DEALLOCATE (${map_storage}$)
                   ${map_capacity}$ = 0

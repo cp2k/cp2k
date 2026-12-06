@@ -224,7 +224,7 @@ CONTAINS
             IF (ndims >= ${dim}$) THEN
                WRITE (io_unit, '(T4,A,1X,I1,A,1X)', advance='no') 'Dim', ${dim}$, ':'
                DO iblk = 1, SIZE(blk_size_${dim}$)
-                  WRITE (io_unit, '(I2,1X)', advance='no') blk_size_${dim}$(iblk)
+                  WRITE (io_unit, '(I2,1X)', advance='no') blk_size_${dim}$ (iblk)
                END DO
                WRITE (io_unit, *)
             END IF
@@ -268,8 +268,8 @@ CONTAINS
             #:for dim in range(1, maxdim+1)
                IF (${dim}$ <= ndims) THEN
                   nblks = SIZE(blk_size_${dim}$)
-                  ALLOCATE (dist1_${dim}$(nblks))
-                  ALLOCATE (dist2_${dim}$(nblks))
+                  ALLOCATE (dist1_${dim}$ (nblks))
+                  ALLOCATE (dist2_${dim}$ (nblks))
                   CALL dbt_default_distvec(nblks, pdims(${dim}$), blk_size_${dim}$, dist1_${dim}$)
                   CALL dbt_default_distvec(nblks, pdims(${dim}$), blk_size_${dim}$, dist2_${dim}$)
                END IF
@@ -295,7 +295,7 @@ CONTAINS
                   IF (${dim}$ <= ndims) THEN
                      WRITE (io_unit, '(T7,A,1X)', advance='no') "Dist vec ${dim}$:"
                      DO idist = 1, SIZE(dist2_${dim}$)
-                        WRITE (io_unit, '(I2,1X)', advance='no') dist2_${dim}$(idist)
+                        WRITE (io_unit, '(I2,1X)', advance='no') dist2_${dim}$ (idist)
                      END DO
                      WRITE (io_unit, *)
                   END IF
@@ -306,7 +306,7 @@ CONTAINS
                   IF (${dim}$ <= ndims) THEN
                      WRITE (io_unit, '(T7,A,1X)', advance='no') "Dist vec ${dim}$:"
                      DO idist = 1, SIZE(dist2_${dim}$)
-                        WRITE (io_unit, '(I2,1X)', advance='no') dist1_${dim}$(idist)
+                        WRITE (io_unit, '(I2,1X)', advance='no') dist1_${dim}$ (idist)
                      END DO
                      WRITE (io_unit, *)
                   END IF
@@ -425,7 +425,7 @@ CONTAINS
 
       #:for dim in range(1, maxdim+1)
          IF (ndims_tensor(tensor) >= ${dim}$) THEN
-            ALLOCATE (my_blk_ind_${dim}$(my_nblks_alloc))
+            ALLOCATE (my_blk_ind_${dim}$ (my_nblks_alloc))
          END IF
       #:endfor
 
@@ -437,7 +437,7 @@ CONTAINS
             i = i + 1
             #:for dim in range(1, maxdim+1)
                IF (ndims_tensor(tensor) >= ${dim}$) THEN
-                  my_blk_ind_${dim}$(i) = blk_ind_${dim}$(ib)
+                  my_blk_ind_${dim}$ (i) = blk_ind_${dim}$ (ib)
                END IF
             #:endfor
          END IF
@@ -508,7 +508,7 @@ CONTAINS
                   #:endfor
                   arr_ind(:) = [${varlist("i", nmax=ndim)}$]
                   tens_ind(:) = arr_ind(:) + blk_offset(:) - 1
-                  blk_${ndim}$(${arrlist("arr_ind", nmax=ndim)}$) = combine_tensor_index(tens_ind, tensor_size)
+                  blk_${ndim}$ (${arrlist("arr_ind", nmax=ndim)}$) = combine_tensor_index(tens_ind, tensor_size)
                   #:for idim in range(ndim,0,-1)
                      END DO
                   #:endfor
@@ -735,7 +735,7 @@ CONTAINS
             #:endfor
 
             #:for i in range(1,4)
-               ALLOCATE (order_t${i}$(ndims_tensor(tensor_${i}$)))
+               ALLOCATE (order_t${i}$ (ndims_tensor(tensor_${i}$)))
             #:endfor
 
             ASSOCIATE (map_t1_1 => notcontract_1, map_t1_2 => contract_1, &
@@ -743,7 +743,7 @@ CONTAINS
                        map_t3_1 => map_1, map_t3_2 => map_2)
 
                #:for i in range(1,4)
-                  order_t${i}$(:) = dbt_inverse_order([map_t${i}$_1, map_t${i}$_2])
+                  order_t${i}$ (:) = dbt_inverse_order([map_t${i}$_1, map_t${i}$_2])
 
                   SELECT CASE (ndims_tensor(tensor_${i}$))
                      #:for ndim in ndims

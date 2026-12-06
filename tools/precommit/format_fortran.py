@@ -7,6 +7,7 @@ import os
 import logging
 import argparse
 import errno
+import contextlib
 from os import path
 from hashlib import md5
 from io import StringIO
@@ -112,6 +113,14 @@ LINE_PARTS_RE = re.compile(
 )
 
 
+@contextlib.contextmanager
+def rewind(fhandle):
+    try:
+        yield fhandle
+    finally:
+        fhandle.seek(0)
+
+
 def upcaseStringKeywords(line, open_quote=""):
     """Upcases the fortran keywords, operators and intrinsic routines
     in line, which starts inside a string if open_quote is given.
@@ -148,19 +157,13 @@ def upcaseStringKeywords(line, open_quote=""):
 
 def upcaseKeywords(infile, outfile, upcase_omp):
     """Writes infile to outfile with all the fortran keywords upcased,
-    leaving preprocessor lines and inline fypp code unchanged"""
+    leaving preprocessor lines unchanged"""
 
     open_quote = ""
     for line in infile:
-        if line.lstrip().startswith("#") or (
-            normalizeFortranFile.FYPP_DIRECTIVE_RE.match(line)
-        ):
+        if line.lstrip().startswith("#"):
             outfile.write(line)
             continue
-
-        # inline fypp code is Python and may contain quotes: hide it first
-        fypp_inline_code = normalizeFortranFile.FYPP_INLINE_RE.findall(line)
-        line = normalizeFortranFile.FYPP_INLINE_RE.sub("\0", line)
 
         line, open_quote = upcaseStringKeywords(line, open_quote)
 
@@ -169,8 +172,6 @@ def upcaseKeywords(infile, outfile, upcase_omp):
                 lambda match: match.group("toUpcase").upper(), line
             )
 
-        for code in fypp_inline_code:
-            line = line.replace("\0", code, 1)
         outfile.write(line)
 
 
@@ -198,6 +199,15 @@ def prettifyFile(
     max_pretty_iter = 5
 
     logger = logging.getLogger("prettify-logger")
+
+    fypp_file = is_fypp(infile)
+    if fypp_file:
+        logger.warning(
+            "fypp directives not fully supported, running only fprettify and aligning USE statements",
+            extra={"ffilename": filename},
+        )
+        replace = False
+        upcase_keywords = False
 
     # create a temporary file first as a copy of the input file
     inbuf = StringIO(infile.read())
@@ -245,6 +255,7 @@ def prettifyFile(
                     decl_linelength,
                     decl_offset,
                     orig_filename=filename,
+                    use_statements_only=fypp_file,
                 )
             except normalizeFortranFile.InputStreamError as exc:
                 logger.exception(
@@ -332,6 +343,22 @@ def prettifyInplace(filename, backupdir=None, stdout=False, **kwargs):
     outfile.close()
 
     return changed
+
+
+def is_fypp(infile):
+    FYPP_SYMBOLS = r"(#|\$|@)"
+    FYPP_LINE = r"^\s*" + FYPP_SYMBOLS + r":"
+    FYPP_INLINE = r"(" + FYPP_SYMBOLS + r"{|}" + FYPP_SYMBOLS + r")"
+    FYPP_RE = re.compile(r"(" + FYPP_LINE + r"|" + FYPP_INLINE + r")")
+
+    infile.seek(0)
+
+    with rewind(infile) as fhandle:
+        for line in fhandle.readlines():
+            if FYPP_RE.search(line):
+                return True
+
+        return False
 
 
 # based on https://stackoverflow.com/a/31347222
