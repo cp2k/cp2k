@@ -72,6 +72,22 @@ __device__ __inline__ bool sep_skip_task(const task_info &task, const int mc) {
   return chunked_ ? (edge <= mc) : (edge > mc);
 }
 
+// Axis-aligned, unchunked tasks only. Reuse x coordinates across rows and
+// evaluate the z factors in parallel before streaming through the planes.
+__device__ __inline__ void
+sep_tabulate_xz(const smem_task_reduced<double, double3> &task,
+                const kernel_params &dev, double *rx, double *ex, double *ez) {
+  for (int x = threadIdx.x; x < task.cube_size.x; x += 64) {
+    const double r = (x + task.lb_cube.x + task.roffset.x) * dev.dh_[0];
+    rx[x] = r;
+    ex[x] = exp(-task.zetp * r * r);
+  }
+  for (int z = threadIdx.x; z < task.cube_size.z; z += 64) {
+    const double r = (z + task.lb_cube.z + task.roffset.z) * dev.dh_[8];
+    ez[z] = exp(-task.zetp * r * r);
+  }
+}
+
 // smallest instantiated upper bound of the angular momentum covering lp_max.
 // The separable integrate kernel keeps lmax_ + 1 accumulators per thread in
 // registers, so a tight bound saves registers and dead iterations.
