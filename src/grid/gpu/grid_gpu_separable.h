@@ -30,12 +30,21 @@ namespace grid_gpu_backend {
 // larger than the warp size. The values come from a sweep over lmax and the
 // cell type on V100: integrate prefers short rows (fewer shuffle steps in the
 // row reduction, more points per thread), collocate prefers 8 lanes (8
-// contiguous atomicAdd per row).
+// contiguous atomicAdd per row). On GB10, using half as many lanes lets
+// each block handle twice as many rows concurrently.
 #ifndef GRID_SEP_COLLOCATE_ROW_LANES
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1210
+#define GRID_SEP_COLLOCATE_ROW_LANES 4
+#else
 #define GRID_SEP_COLLOCATE_ROW_LANES 8
 #endif
+#endif
 #ifndef GRID_SEP_INTEGRATE_ROW_LANES
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 1210
+#define GRID_SEP_INTEGRATE_ROW_LANES 2
+#else
 #define GRID_SEP_INTEGRATE_ROW_LANES 4
+#endif
 #endif
 static_assert((GRID_SEP_COLLOCATE_ROW_LANES &
                (GRID_SEP_COLLOCATE_ROW_LANES - 1)) == 0 &&
