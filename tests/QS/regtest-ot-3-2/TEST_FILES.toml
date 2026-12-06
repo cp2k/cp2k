@@ -4,22 +4,22 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 "Al-kpoint-mermin-gaussian.inp"           = [
-  {matcher = "E_total", tol = 1e-9, ref = -2.201247339968994},
+  {matcher = "E_total", tol = 1e-9, ref = -2.20124736145938},
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"}
 ]
 "Al-kpoint-mermin-methfessel-paxton.inp"  = [
-  {matcher = "E_total", tol = 1e-9, ref = -2.200056187602810},
+  {matcher = "E_total", tol = 1e-9, ref = -2.20005620909414},
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"}
 ]
 "Al-kpoint-mermin-marzari-vanderbilt.inp" = [
-  {matcher = "E_total", tol = 1e-9, ref = -2.199902256899301},
+  {matcher = "E_total", tol = 1e-9, ref = -2.19990227839063},
   {matcher = "TextAbsent", text = "K-point smearing includes the first band"},
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"}
 ]
 "Al-kpoint-mermin-auto.inp"               = [
-  {matcher = "E_total", tol = 1e-9, ref = -3.00621537697701},
+  {matcher = "E_total", tol = 1e-9, ref = -3.00792695060779},
   {matcher = "TextPresent", text = "K-point ADDED_MOS AUTO: growing virtual-space buffer"},
 ]
 #EOF

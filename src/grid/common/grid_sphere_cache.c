@@ -74,7 +74,7 @@ static void rebuild_cache_entry(const int max_imr, const double drmin,
   cp_assert(entry->offsets != NULL || max_imr == 0);
   int nbounds_total = 0;
   for (int imr = 1; imr <= max_imr; imr++) {
-    const double radius = imr * drmin;
+    const double radius = grid_sphere_radius(imr, drmin);
     const int nbounds = single_sphere_bounds(radius, dh, dh_inv, NULL);
     entry->offsets[imr - 1] = nbounds_total;
     nbounds_total += nbounds;
@@ -84,7 +84,7 @@ static void rebuild_cache_entry(const int max_imr, const double drmin,
   entry->storage = malloc(nbounds_total * sizeof(int));
   cp_assert(entry->storage != NULL || nbounds_total == 0);
   for (int imr = 1; imr <= max_imr; imr++) {
-    const double radius = imr * drmin;
+    const double radius = grid_sphere_radius(imr, drmin);
     const int offset = entry->offsets[imr - 1];
     single_sphere_bounds(radius, dh, dh_inv, &entry->storage[offset]);
   }
@@ -150,8 +150,8 @@ void grid_sphere_cache_lookup(const double radius, const double dh[3][3],
   }
 
   // Discretize the radius.
-  const int imr = imax(1, (int)ceil(radius * entry->drmin_inv));
-  *discr_radius = entry->drmin * imr;
+  const int imr = grid_sphere_index(radius, entry->drmin);
+  *discr_radius = grid_sphere_radius(imr, entry->drmin);
 
   // Rebuild cache entry if requested radius is too large.
   if (entry->max_imr < imr) {

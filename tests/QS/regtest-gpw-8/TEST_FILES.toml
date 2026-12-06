@@ -1,25 +1,25 @@
 # bugs in berry phase dipole
 "bug_ai_moments.inp"             = [{matcher = "M039", tol = 1.0E-08, ref = 0.2839176}]
 #
-"si8_broy_stm.inp"               = [{matcher = "E_total", tol = 2e-13, ref = -30.92831595141365}]
+"si8_broy_stm.inp"               = [{matcher = "E_total", tol = 2e-13, ref = -30.92831595003326}]
 "si8_broy_wc.inp"                = [{matcher = "M023", tol = 2e-03, ref = 1902.1967139926}]
 "si8_broy_wc_crazy.inp"          = [{matcher = "M023", tol = 2e-06, ref = 149.9751539129}]
 "si8_broy_wc_crazy_ene.inp"      = [{matcher = "M023", tol = 2e-06, ref = 154.4040134571}]
 # block Davidson diagonalization
-"si8_broy_dav_t300.inp"          = [{matcher = "E_total", tol = 6e-12, ref = -30.97124282705160}]
-"si8_modified_broy_dav_t300.inp" = [{matcher = "E_total", tol = 6e-11, ref = -30.906865648252140}]
-"si8_broy_dav_t300_r.inp"        = [{matcher = "E_total", tol = 1e-13, ref = -31.06536237092363}]
+"si8_broy_dav_t300.inp"          = [{matcher = "E_total", tol = 6e-12, ref = -30.97124282755631}]
+"si8_modified_broy_dav_t300.inp" = [{matcher = "E_total", tol = 6e-11, ref = -30.90686564493501}]
+"si8_broy_dav_t300_r.inp"        = [{matcher = "E_total", tol = 1e-13, ref = -31.06536237378517}]
 "si8_broy_dav_t5000_r.inp"       = [{matcher = "E_total", tol = 2e-10, ref = -31.15851374251319}]
-"si8_broy_dav_t300_lsd.inp"      = [{matcher = "E_total", tol = 1e-13, ref = -30.97300200182516}]
-"si8_broy_std_md.inp"            = [{matcher = "E_total", tol = 6e-14, ref = -31.06548712405713}]
-"si8_broy_dav_md.inp"            = [{matcher = "E_total", tol = 2e-13, ref = -31.07283407003445}]
-"si8_broy_davsparse_md.inp"      = [{matcher = "E_total", tol = 5e-14, ref = -31.06607546016505}]
+"si8_broy_dav_t300_lsd.inp"      = [{matcher = "E_total", tol = 1e-13, ref = -30.97300200357875}]
+"si8_broy_std_md.inp"            = [{matcher = "E_total", tol = 6e-14, ref = -31.06548712549963}]
+"si8_broy_dav_md.inp"            = [{matcher = "E_total", tol = 2e-13, ref = -31.07283407709877}]
+"si8_broy_davsparse_md.inp"      = [{matcher = "E_total", tol = 5e-14, ref = -31.06607546335401}]
 #
-"si8_broy_ch.inp"                = [{matcher = "E_total", tol = 8e-14, ref = -30.95911274383273}]
+"si8_broy_ch.inp"                = [{matcher = "E_total", tol = 8e-14, ref = -30.95911274479349}]
 #
-"mao_1.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -34.301686028486003}]
-"mao_2.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -34.301686028486266}]
-"mao_3.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -34.301686028486543}]
+"mao_1.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -34.30168601518631}]
+"mao_2.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -34.30168601518631}]
+"mao_3.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -34.30168601518631}]
 "mao_4.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -16.764831871997369}]
 "mao_5.inp"                      = [{matcher = "E_total", tol = 1e-10, ref = -17.154246373196706}]
 #
@@ -32,7 +32,7 @@
   {matcher = "Cube_Si_effective_charge", file = "si8_stress-local_energy-1_0.cube", tol = 0.0, ref = 4.0},
   {matcher = "Cube_Si_effective_charge", file = "si8_stress-local_stress-1_0.cube", tol = 0.0, ref = 4.0}
 ]
-"H2-spline3.inp"                 = [{matcher = "E_total", tol = 1e-12, ref = -1.064646119848720}]
+"H2-spline3.inp"                 = [{matcher = "E_total", tol = 1e-12, ref = -1.06464612491381}]
 # The slab-normal dipole is independent of the reference point, including with smearing.
 "h2o_dip_slab.inp"               = [
   {matcher = "Dipole_z_first", tol = 1.0E-6, ref = 1.657946},

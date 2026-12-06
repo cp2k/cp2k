@@ -3,37 +3,37 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"Ar.inp"                       = [{matcher = "E_total", tol = 3e-13, ref = -21.04944231669017}]
-"NO2_lsd.inp"                  = [{matcher = "E_total", tol = 5e-14, ref = -41.80953286582015}]
+"Ar.inp"                       = [{matcher = "E_total", tol = 3e-13, ref = -21.04944231903687}]
+"NO2_lsd.inp"                  = [{matcher = "E_total", tol = 5e-14, ref = -41.80953286567909}]
 #QS
-"Ar-2.inp"                     = [{matcher = "E_total", tol = 3e-13, ref = -21.04944231669016}]
+"Ar-2.inp"                     = [{matcher = "E_total", tol = 3e-13, ref = -21.04944231903686}]
 "Ar-3.inp"                     = [{matcher = "E_total", tol = 1e-8, ref = -21.04610861679239}]
-"Ar-4.inp"                     = [{matcher = "E_total", tol = 4e-13, ref = -21.02354170341201}]
-"Ar-5.inp"                     = [{matcher = "E_total", tol = 4e-13, ref = -20.99356123160863}]
-"pyridine.inp"                 = [{matcher = "E_total", tol = 2e-13, ref = -57.88808977089124}]
-"Ar-12.inp"                    = [{matcher = "E_total", tol = 2.0E-14, ref = -20.98454527379067}]
+"Ar-4.inp"                     = [{matcher = "E_total", tol = 4e-13, ref = -21.02354170611379}]
+"Ar-5.inp"                     = [{matcher = "E_total", tol = 4e-13, ref = -20.99356123427457}]
+"pyridine.inp"                 = [{matcher = "E_total", tol = 2e-13, ref = -57.88808968234034}]
+"Ar-12.inp"                    = [{matcher = "E_total", tol = 2.0E-14, ref = -20.98454527390555}]
 # these should in fact have all 'identical' energies
-"Ar-6.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.10192147785273}]
-"Ar-7.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.1019214778527}]
-"Ar-8.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.10192147785268}]
+"Ar-6.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.10192149270849}]
+"Ar-7.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.10192149270848}]
+"Ar-8.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.10192149270846}]
 #
 "Ar-9.inp"                     = [{matcher = "E_total", tol = 2e-13, ref = -63.29915444324068}]
-"Ar-10.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -63.29916456113173}]
-"Ar-11.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -63.29916456113173}]
+"Ar-10.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -63.29916457548463}]
+"Ar-11.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -63.29916457548463}]
 # b97grimme and electronic kineitc energy
-"Ar-13.inp"                    = [{matcher = "E_total", tol = 8e-13, ref = -21.19887770776071}]
+"Ar-13.inp"                    = [{matcher = "E_total", tol = 8e-13, ref = -21.19887771001909}]
 # different pseudo style
-"K2.inp"                       = [{matcher = "E_total", tol = 8e-12, ref = -0.37652979299582}]
+"K2.inp"                       = [{matcher = "E_total", tol = 8e-12, ref = -0.37652979517718}]
 "H2.inp"                       = [
-  {matcher = "E_total", tol = 2e-14, ref = -1.06345574964568},
+  {matcher = "E_total", tol = 2e-14, ref = -1.06345575092162},
   {matcher = "TextPresent", text = "MO| Total occupied (ALPHA):"}
 ]
 # printing of structure data
-"H2O-geoopt.inp"               = [{matcher = "E_total", tol = 8e-14, ref = -17.15265572427207}]
-"H2O-fixed.inp"                = [{matcher = "E_total", tol = 4e-14, ref = -17.15247384041071}]
+"H2O-geoopt.inp"               = [{matcher = "E_total", tol = 8e-14, ref = -17.15265571660358}]
+"H2O-fixed.inp"                = [{matcher = "E_total", tol = 4e-14, ref = -17.1524738344024}]
 "h2o_dip_berry.inp"            = [{matcher = "M017", tol = 1.0E-14, ref = 2.9164630}]
 "h2o_dip_berry_trajectory.inp" = [
-  {matcher = "Dipole_trajectory_norm", tol = 1.0E-10, ref = 2.0383893474},
+  {matcher = "Dipole_trajectory_norm", tol = 1.0E-10, ref = 2.0383893566},
   {matcher = "Dipole_trajectory_cell_xx", tol = 1.0E-12, ref = 50.817901196},
 ]
 "h2o_dip_iso.inp"              = [{matcher = "M017", tol = 1.0E-14, ref = 2.8853975}]
@@ -42,44 +42,44 @@
 # vdW correction
 "vdW_PP_GRIMME.inp"            = [{matcher = "M033", tol = 1.0E-14, ref = -0.00291071418172}]
 # core_ppl on grid
-"core_pp_1.inp"                = [{matcher = "E_total", tol = 8e-14, ref = -17.06757317343203}]
-"core_pp_2.inp"                = [{matcher = "E_total", tol = 3e-14, ref = -16.5244551201772}]
+"core_pp_1.inp"                = [{matcher = "E_total", tol = 8e-14, ref = -17.06757316595659}]
+"core_pp_2.inp"                = [{matcher = "E_total", tol = 3e-14, ref = -16.52445510758256}]
 # vdW correction
 "vdW_PP_GRIMME_p1.inp"         = [{matcher = "M033", tol = 1.0E-14, ref = -0.00136518419307}]
 "vdW_PP_GRIMME_p2.inp"         = [{matcher = "M033", tol = 1.0E-14, ref = -0.03685997321302}]
 # finer xc grids
-"Ar-fine-1.inp"                = [{matcher = "E_total", tol = 4e-14, ref = -21.10344501766841}]
-"Ar-fine-cell-ref-1.inp"       = [{matcher = "E_total", tol = 4e-14, ref = -21.10344722738966}]
+"Ar-fine-1.inp"                = [{matcher = "E_total", tol = 4e-14, ref = -21.10344502304823}]
+"Ar-fine-cell-ref-1.inp"       = [{matcher = "E_total", tol = 4e-14, ref = -21.1034472326198}]
 # atomic guess
 "Ni.inp"                       = [{matcher = "M035", tol = 1.0E-14, ref = -168.646717886896}]
 # a basis none first kind
-"H2O-none.inp"                 = [{matcher = "E_total", tol = 3e-14, ref = -17.64549062608353}]
+"H2O-none.inp"                 = [{matcher = "E_total", tol = 3e-14, ref = -17.64549062437674}]
 # Test printing of sparse matrices without headers
-"H2O-noheader.inp"             = [{matcher = "E_total", tol = 3e-14, ref = -17.64549062608353}]
+"H2O-noheader.inp"             = [{matcher = "E_total", tol = 3e-14, ref = -17.64549062437674}]
 # extended pseudopotentials
-"h4.t1.inp"                    = [{matcher = "E_total", tol = 4e-14, ref = -2.09271001057167}]
-"h4.t2.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -1.16908577342982}]
-"h4.t3.inp"                    = [{matcher = "E_total", tol = 9e-14, ref = -2.02728809228242}]
-"h4.t4.inp"                    = [{matcher = "E_total", tol = 6e-14, ref = 2.20545334176736}]
-"h4.t5.inp"                    = [{matcher = "E_total", tol = 4e-14, ref = -2.09271001057167}]
-"h2.t1.inp"                    = [{matcher = "E_total", tol = 9e-14, ref = -1.13667556231486}]
-"h2.t2.inp"                    = [{matcher = "E_total", tol = 5e-14, ref = -1.13667556231486}]
+"h4.t1.inp"                    = [{matcher = "E_total", tol = 4e-14, ref = -2.09271001046652}]
+"h4.t2.inp"                    = [{matcher = "E_total", tol = 2e-13, ref = -1.16908577329783}]
+"h4.t3.inp"                    = [{matcher = "E_total", tol = 9e-14, ref = -2.02728809218683}]
+"h4.t4.inp"                    = [{matcher = "E_total", tol = 6e-14, ref = 2.20545334223446}]
+"h4.t5.inp"                    = [{matcher = "E_total", tol = 4e-14, ref = -2.09271001046652}]
+"h2.t1.inp"                    = [{matcher = "E_total", tol = 9e-14, ref = -1.13667556229379}]
+"h2.t2.inp"                    = [{matcher = "E_total", tol = 5e-14, ref = -1.13667556229379}]
 # EV93 xc functional
-"Li2-0-SCF-PBE.inp"            = [{matcher = "M053", tol = 2e-14, ref = -3.49794779473906}]
-"Li2-1-nSCF-EV.inp"            = [{matcher = "M053", tol = 4e-14, ref = -3.56444711606997}]
+"Li2-0-SCF-PBE.inp"            = [{matcher = "M053", tol = 2e-14, ref = -3.49794779478993}]
+"Li2-1-nSCF-EV.inp"            = [{matcher = "M053", tol = 4e-14, ref = -3.56444711612652}]
 "Li2-2-nSCF-EV93.inp"          = [
-  {matcher = "M053", tol = 1.0E-14, ref = -3.88884912686338},
-  {matcher = "E_gap_DFT_2", tol = 1.0E-14, ref = 0.054496680775},
-  {matcher = "M048", tol = 1.0E-14, ref = -0.12899390486}
+  {matcher = "M053", tol = 1.0E-14, ref = -3.88884912692595},
+  {matcher = "E_gap_DFT_2", tol = 1.0E-14, ref = 0.054496680794},
+  {matcher = "M048", tol = 1.0E-14, ref = -0.128993904881}
 ]
 # debug
-"Ne_debug.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -34.33457110273917}]
+"Ne_debug.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -34.33457110282519}]
 # ghost md
 "ghost_md.inp"                 = [{matcher = "E_total", tol = 1.0E-14, ref = 0}]
 #
 "hf.inp"                       = [{matcher = "E_total", tol = 1.0E-10, ref = -19.51410572400417}]
 #
-"He_PBE.inp"                   = [{matcher = "E_total", tol = 1.0E-13, ref = -1.14398524502663}]
+"He_PBE.inp"                   = [{matcher = "E_total", tol = 1.0E-13, ref = -1.14398524638183}]
 #
 "h2q.inp"                      = [
   {matcher = "E_total", tol = 1.0E-10, ref = -0.76162210587786},
@@ -90,5 +90,5 @@
 # Mol Dipole Voronoi
 "moldip_voronoi.inp"           = [{matcher = "E_total", tol = 1.0E-10, ref = -41.88176215391840}]
 # Test printing of cartesian overlap matrix with header
-"h2test.inp"                   = [{matcher = "E_total", tol = 3e-13, ref = -1.06531398809803}]
+"h2test.inp"                   = [{matcher = "E_total", tol = 3e-13, ref = -1.06531375798411}]
 #EOF

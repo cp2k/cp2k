@@ -644,7 +644,7 @@ __global__ __launch_bounds__(64) void integrate_separable_kernel(
   const int lp = task.lp;
   const int ncoef = ncoset(lp);
   const double zetp = task.zetp;
-  const double r2max = task.radius * task.radius;
+  const double r2max = grid_sphere_r2max(task.radius);
   const bool trim = orthogonal_ && !task.apply_border_mask;
 
   // 1D tables. Gaussian along x for an axis aligned cell (the x coordinates
