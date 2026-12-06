@@ -325,11 +325,10 @@ CONTAINS
 !> \param k_offset block offset of atom_k's first sgf in int_3c dim 2 (default 0)
 !> \param i_offset block offset of atom_i's first RI sgf in int_3c dim 3 (default 0)
 !> \param screened .TRUE. if the kind-radius screens killed the whole triple (int_3c untouched)
-!> \param i_sets only the RI sets i_sets(1), ..., i_sets(2) of atom_i are computed (default all sets)
 ! **************************************************************************************************
    SUBROUTINE build_3c_integral_block_ctx(int_3c, ctx, ws, atom_j, atom_k, atom_i, &
                                           cell_j, cell_k, cell_i, &
-                                          j_offset, k_offset, i_offset, screened, i_sets)
+                                          j_offset, k_offset, i_offset, screened)
 
       REAL(KIND=dp), DIMENSION(:, :, :)                  :: int_3c
       TYPE(gw_3c_ctx_type), INTENT(IN)                   :: ctx
@@ -338,11 +337,10 @@ CONTAINS
       INTEGER, DIMENSION(3), INTENT(IN), OPTIONAL        :: cell_j, cell_k, cell_i
       INTEGER, INTENT(IN), OPTIONAL                      :: j_offset, k_offset, i_offset
       LOGICAL, INTENT(OUT), OPTIONAL                     :: screened
-      INTEGER, DIMENSION(2), INTENT(IN), OPTIONAL        :: i_sets
 
       INTEGER :: block_end_i, block_end_j, block_end_k, block_start_i, block_start_j, &
-         block_start_k, first_iset, ikind, iset, jkind, jset, kkind, kset, last_iset, my_i_offset, &
-         my_j_offset, my_k_offset, ncoi, ncoj, ncok, nseti, nsetj, nsetk, sgfi, sgfj, sgfk
+         block_start_k, ikind, iset, jkind, jset, kkind, kset, my_i_offset, my_j_offset, &
+         my_k_offset, ncoi, ncoj, ncok, nseti, nsetj, nsetk, sgfi, sgfj, sgfk
       INTEGER, DIMENSION(3)                              :: my_cell_i, my_cell_j, my_cell_k
       INTEGER, DIMENSION(:), POINTER                     :: lmax_i, lmax_j, lmax_k, lmin_i, lmin_j, &
                                                             lmin_k, npgfi, npgfj, npgfk, nsgfi, &
@@ -406,13 +404,7 @@ CONTAINS
          RETURN
       END IF
 
-      first_iset = 1
-      last_iset = nseti
-      IF (PRESENT(i_sets)) THEN
-         first_iset = i_sets(1)
-         last_iset = i_sets(2)
-      END IF
-      DO iset = first_iset, last_iset
+      DO iset = 1, nseti
          DO jset = 1, nsetj
             IF (set_radius_j(jset) + set_radius_i(iset) + ctx%dr_ij < dij) CYCLE
             DO kset = 1, nsetk
