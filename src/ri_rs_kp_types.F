@@ -66,12 +66,13 @@ MODULE ri_rs_kp_types
    ! Unique AO pair (a 0, b S') of the analytic d_lP: segments, i.e. image cells R with points r_l
    ! shared by the images (a, R) and (b, R+S'), their rows, screening data
    ! (bounding spheres, largest AO values, bound weights, primitive-pair envelopes) and the
-   ! candidate integral blocks (c, T') of this rank, block_list(1:4, i) = (c, T').
+   ! candidate integral blocks (c, T') of this rank, block_list(1:4, i) = (c, T'). seg_n_rows is the number
+   ! of shared grid rows of each segment.
    TYPE analytic_pair_type
       INTEGER                           :: atom_a = 0, atom_b = 0, cell(3) = 0, &
                                            n_a = 0, n_b = 0, n_seg = 0, n_block = 0
       REAL(dp)                          :: fac = 0.0_dp
-      INTEGER, ALLOCATABLE              :: block_list(:, :), seg_cell(:, :), seg_image(:, :), seg_rows(:)
+      INTEGER, ALLOCATABLE              :: block_list(:, :), seg_cell(:, :), seg_image(:, :), seg_n_rows(:)
       REAL(dp), ALLOCATABLE             :: amax_a(:, :), amax_b(:, :), pair_envelope(:, :), seg_amax(:), &
                                            seg_center(:, :), seg_radius(:), seg_weight(:)
    END TYPE analytic_pair_type
@@ -79,10 +80,12 @@ MODULE ri_rs_kp_types
    ! Space group of the crystal for the analytic d_lP. Operation g maps atom a to atom
    ! atom_map(a, g) in cell atom_cell(:, a, g), lattice vectors with the integer matrix
    ! frac_rot(:, :, g) and the real solid harmonics of angular momentum l with sph_rot(:, :, l, g).
+   ! is_pure_translation(g): frac_rot(:, :, g) is the unit matrix, the functions keep their orientation.
    ! A block (a 0, b S'|c T') is coded as one integer; cell components lie in [-cell_range, cell_range].
    TYPE space_group_type
       INTEGER                           :: n_op = 0, n_atom = 0, cell_range = 0, identity = 0
       INTEGER, ALLOCATABLE              :: atom_map(:, :), atom_cell(:, :, :), frac_rot(:, :, :)
+      LOGICAL, ALLOCATABLE              :: is_pure_translation(:)
       REAL(dp), ALLOCATABLE             :: sph_rot(:, :, :, :)
    END TYPE space_group_type
 
