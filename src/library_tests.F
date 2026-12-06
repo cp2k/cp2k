@@ -61,6 +61,7 @@ MODULE library_tests
                                               finalize_fft,&
                                               init_fft
    USE global_types,                    ONLY: global_environment_type
+   USE ieee_arithmetic,                 ONLY: ieee_is_finite
    USE input_constants,                 ONLY: do_diag_syevd,&
                                               do_diag_syevx,&
                                               do_mat_random,&
@@ -941,6 +942,22 @@ CONTAINS
             CALL pw_zero(ca)
             CALL pw_zero(cb)
             CALL pw_zero(cc)
+
+            ! A point source populates even the rays outside the spherical cutoff.
+            ! Reusing the FFT workspace for a zero spectrum must give a zero grid.
+            IF (spherical) THEN
+               IF (para_env%is_source() .AND. SIZE(cb%array) > 0) THEN
+                  ASSOCIATE (lo => LBOUND(cb%array))
+                     cb%array(lo(1), lo(2), lo(3)) = 1.0_dp
+                  END ASSOCIATE
+               END IF
+               CALL pw_transfer(cb, cc)
+               CALL pw_transfer(ca, cb)
+               IF (.NOT. ALL(ABS(cb%array) <= 0.0_dp)) THEN
+                  CPABORT("Nonzero real-space grid after inverse FFT of a zero spectrum.")
+               END IF
+            END IF
+
             nn = SIZE(ca%array)
             DO ig = 1, nn
                gsq = grid%gsq(ig)
@@ -983,7 +1000,9 @@ CONTAINS
                IF (iw > 0) CALL m_flush(iw)
             END IF
 
-            ! need debugging ???
+            IF (.NOT. (ieee_is_finite(em) .AND. ieee_is_finite(et))) THEN
+               CPABORT("Non-finite error in the FFT round-trip test.")
+            END IF
             IF (em > toler .OR. et > toler) THEN
                CPWARN("The FFT results are not accurate ... starting debug pw_transfer")
                CALL pw_transfer(ca, cb, .TRUE.)

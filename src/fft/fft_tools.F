@@ -38,6 +38,7 @@ MODULE fft_tools
         fft_register_2d_local, fft_register_3d_local, fft_register_3d_local_inplace
    USE kinds,                           ONLY: dp,&
                                               dp_size,&
+                                              int_8,&
                                               sp
    USE mathconstants,                   ONLY: z_zero
    USE message_passing,                 ONLY: mp_cart_type,&
@@ -2152,6 +2153,9 @@ CONTAINS
       myx = fft_scratch%sizes%r_pos(1)
       myz = fft_scratch%sizes%r_pos(2)
       nz = bo(2, 3, rs_pos) - bo(1, 3, rs_pos) + 1
+
+      ! The next FFT reads complete pencils, including rays absent from a sparse grid.
+      IF (SUM(INT(rcount, int_8)) < SIZE(tb, KIND=int_8)) tb = z_zero
 
 !$OMP PARALLEL DO DEFAULT(NONE), &
 !$OMP             PRIVATE(ipr,jj,ir,jx,jy,jz),&
