@@ -46,6 +46,7 @@ QS/regtest-admm-gapw                                        libint
 QS/regtest-mtlr
 SIRIUS/regtest-1                                            sirius
 SIRIUS/regtest-skala                                        sirius_point_xc skala
+SIRIUS/regtest-skala-lapw                                   sirius_point_xc sirius_xc_response skala
 SE/regtest
 QS/regtest-embed                                            libint
 QS/regtest-tddfpt-force                                     libint
