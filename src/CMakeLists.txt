@@ -640,6 +640,38 @@ foreach(__app grid_miniapp grid_unittest)
   endif()
 endforeach()
 
+# Keep the baseline portable and compile just the two CPU grid kernels a second
+# time if this compiler supports x86 runtime feature detection.
+if(CMAKE_C_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+  include(CheckCSourceCompiles)
+  check_c_source_compiles(
+    "
+    #if !defined(__x86_64__) || (defined(__AVX2__) && defined(__FMA__))
+    #error No separate AVX2 variant needed
+    #endif
+    int main(void) {
+      return __builtin_cpu_supports(\"avx2\") && __builtin_cpu_supports(\"fma\");
+    }"
+    CP2K_GRID_AVX2_DISPATCH)
+  if(CP2K_GRID_AVX2_DISPATCH)
+    add_library(grid_avx2 OBJECT grid/cpu/grid_cpu_collocate.c
+                                 grid/cpu/grid_cpu_integrate.c)
+    set_target_properties(grid_avx2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(grid_avx2 PRIVATE OpenMP::OpenMP_C)
+    target_compile_options(grid_avx2 PRIVATE -mavx2 -mfma)
+    target_compile_definitions(
+      grid_avx2 PRIVATE grid_cpu_collocate_pgf_product=grid_cpu_collocate_avx2
+                        grid_cpu_integrate_pgf_product=grid_cpu_integrate_avx2)
+    set_property(
+      SOURCE grid/cpu/grid_cpu_task_list.c cp2k_info.F
+      APPEND
+      PROPERTY COMPILE_DEFINITIONS GRID_AVX2_DISPATCH)
+    foreach(__target cp2k grid_miniapp grid_unittest)
+      target_sources(${__target} PRIVATE $<TARGET_OBJECTS:grid_avx2>)
+    endforeach()
+  endif()
+endif()
+
 foreach(__app fft_unittest)
   add_executable(
     ${__app}

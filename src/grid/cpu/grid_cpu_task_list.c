@@ -19,6 +19,18 @@
 #include "grid_cpu_task_list.h"
 #include "grid_cpu_task_list_internal.h"
 
+#if defined(GRID_AVX2_DISPATCH)
+extern __typeof__(grid_cpu_collocate_pgf_product) grid_cpu_collocate_avx2;
+extern __typeof__(grid_cpu_integrate_pgf_product) grid_cpu_integrate_avx2;
+
+static bool use_avx2(void) {
+  return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+}
+#else
+#define collocate_product grid_cpu_collocate_pgf_product
+#define integrate_product grid_cpu_integrate_pgf_product
+#endif
+
 /*******************************************************************************
  * \brief Comperator passed to qsort to compare two tasks.
  * \author Ole Schuett
@@ -284,6 +296,10 @@ static void collocate_one_grid_level(
   if (ptr == NULL)
     return;
 
+#if defined(GRID_AVX2_DISPATCH)
+  __typeof__(&grid_cpu_collocate_pgf_product) const collocate_product =
+      use_avx2() ? grid_cpu_collocate_avx2 : grid_cpu_collocate_pgf_product;
+#endif
   grid_cpu_task_list_internal *task_list = (grid_cpu_task_list_internal *)ptr;
 
 // Using default(shared) because with GCC 9 the behavior around const changed:
@@ -355,7 +371,7 @@ static void collocate_one_grid_level(
           load_pab(ibasis, jbasis, iset, jset, transpose, block, pab);
         }
 
-        grid_cpu_collocate_pgf_product(
+        collocate_product(
             /*orthorhombic=*/task_list->orthorhombic,
             /*border_mask=*/task->border_mask,
             /*func=*/func,
@@ -513,6 +529,10 @@ static void integrate_one_grid_level(
   if (ptr == NULL)
     return;
 
+#if defined(GRID_AVX2_DISPATCH)
+  __typeof__(&grid_cpu_integrate_pgf_product) const integrate_product =
+      use_avx2() ? grid_cpu_integrate_avx2 : grid_cpu_integrate_pgf_product;
+#endif
   grid_cpu_task_list_internal *task_list = (grid_cpu_task_list_internal *)ptr;
 
 // Using default(shared) because with GCC 9 the behavior around const changed:
@@ -586,7 +606,7 @@ static void integrate_one_grid_level(
           old_transpose = transpose;
         }
 
-        grid_cpu_integrate_pgf_product(
+        integrate_product(
             /*orthorhombic=*/task_list->orthorhombic,
             /*compute_tau=*/compute_tau,
             /*border_mask=*/task->border_mask,

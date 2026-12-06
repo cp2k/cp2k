@@ -179,6 +179,9 @@ CONTAINS
 #if defined(__LIBXS)
       flags = TRIM(flags)//" libxs"
 #endif
+#if defined(GRID_AVX2_DISPATCH)
+      flags = TRIM(flags)//" grid_avx2_dispatch"
+#endif
 #if defined(__LIBXSMM)
       flags = TRIM(flags)//" libxsmm"
 #endif
