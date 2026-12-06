@@ -530,7 +530,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Real Coulomb factor of a periodic cell at the single point k = 0, A = M⁺(0) Bᵀ with
 !>        Bᵀ B = V(0) (B = V_+^½ of the positive part if V(0) is not positive definite); from the
-!>        cached V(0) with metric_pinv, otherwise from the k-point routines at k = 0.
+!>        cached V(0) with metric_smooth_inverse, otherwise from the k-point routines at k = 0.
 !> \param bs_env band-structure environment; cached V(0) and fm_Minv_Gamma, both consumed or
 !>        read here
 !> \param qs_env QS environment
@@ -553,7 +553,7 @@ CONTAINS
       n_RI = bs_env%n_RI
 
       IF (bs_env%ri_rs%gamma_corr%enabled .AND. bs_env%ri_rs%gamma_corr%V_zero_cached .AND. &
-          bs_env%metric_pinv) THEN
+          bs_env%metric_smooth_inverse) THEN
 
          ! 1. V(0) = Bᵀ B, upper Cholesky factor; for a slab V(0) is not positive definite and
          !    fm_sqrt returns the symmetric B = V_+^½ of the eigenvalues > 0.
@@ -715,7 +715,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Coulomb square root L(k) = V^½(k), L(k)ᴴ L(k) = V(k), and the product M⁻¹(k) L(k)ᴴ at one
 !>        k point, M_PQ(k) = Σ_R e^(ik·R) (P, cell 0 | m | Q, cell R) with the RI metric m. With
-!>        metric_pinv (single-point mesh k = 0 only), M⁻¹(0) is the pseudo-inverse fm_Minv_Gamma.
+!>        metric_smooth_inverse (single-point mesh k = 0 only), M⁻¹(0) is the smooth regularized
+!>        inverse fm_Minv_Gamma.
 !> \param bs_env band-structure environment; metric, regularization, k mesh
 !> \param qs_env QS environment
 !> \param cfm_V_kp V_PQ(k) for the k points of the current batch
@@ -743,11 +744,11 @@ CONTAINS
 
       n_RI = bs_env%n_RI
 
-      ! metric_pinv: M⁻¹(0) = fm_Minv_Gamma = U diag(1/m_i, m_i ≥ x m_max) Uᵀ, x = REGULARIZATION_RI,
-      ! the same metric as in the outer fold M⁺ W M⁺; no Tikhonov shift is added to M(k)
+      ! metric_smooth_inverse: M⁻¹(0) = fm_Minv_Gamma = U diag(λ_i/(λ_i² + μ²)) Uᵀ, μ = ε Tr(M)/n,
+      ! ε = REGULARIZATION_RI, the same metric as in the outer fold M⁺ W M⁺; no Tikhonov shift is added to M(k)
       at_gamma = ALL(ABS(bs_env%kpoints_chi_eps_W%xkp(:, ikp)) < eps_kp_gamma)
       shift = bs_env%regularization_RI
-      IF (bs_env%metric_pinv) shift = 0.0_dp
+      IF (bs_env%metric_smooth_inverse) shift = 0.0_dp
 
       ! get here M(k) and write it to cfm_M_ikp
       CALL RI_2c_integral_mat_kp(qs_env, cfm_M_ikp, cfm_V_kp(ikp)%matrix_struct, n_RI, bs_env%ri_metric, &
@@ -769,8 +770,8 @@ CONTAINS
       CALL cp_cfm_create(cfm_work, cfm_V_kp(ikp)%matrix_struct)
 
       ! M(k) -> M⁻¹(k)
-      IF (bs_env%metric_pinv) THEN
-         ! M⁺(0) = fm_Minv_Gamma, real; metric_pinv comes with the mesh k = 0 only
+      IF (bs_env%metric_smooth_inverse) THEN
+         ! M⁺(0) = fm_Minv_Gamma, real; metric_smooth_inverse comes with the mesh k = 0 only
          CPASSERT(at_gamma)
          cfm_M_inv_ikp%local_data = CMPLX(bs_env%fm_Minv_Gamma%local_data, 0.0_dp, KIND=dp)
       ELSE

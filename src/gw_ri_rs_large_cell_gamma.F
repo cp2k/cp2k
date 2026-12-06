@@ -79,7 +79,7 @@ CONTAINS
 !> \brief G0W0 / evGW0 with the RI-RS approximation for large periodic cells at the Γ point, with
 !>        the Γ-point head-and-wing correction (2D slabs, 3D bulk); at the band/DOS k-points
 !>          ϵ_nk^GW = ϵ_nk^DFT + Re Σ^c_nn(k, ϵ_nk^GW) + Σ^x_nn(k) − v^xc_nn(k).
-!>        M⁺ is the relative-cut pseudo-inverse of the RI metric at Γ.
+!>        M⁺ is the smooth regularized inverse of the RI metric at Γ.
 !> \param qs_env QS environment (cell, basis sets, integrals, input)
 !> \param bs_env band-structure environment containing the GW parameters, MOs and grids
 ! **************************************************************************************************

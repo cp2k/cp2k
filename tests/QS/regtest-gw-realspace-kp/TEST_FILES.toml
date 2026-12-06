@@ -1,22 +1,22 @@
 # Periodic full-k RI-RS GW: SCF mesh and a separate Gamma-X band path. Tests 09 and 10 use the
 # numerical d_lP computation, all others the analytic one (chosen automatically).
 "09_RIRS_G0W0_PBE_periodic_H2.inp"              = [
-  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -4.180},
-  {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 18.632},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 22.812},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 22.904}
+  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -4.167},
+  {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 18.617},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 22.785},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 22.877}
 ]
 # AUTO_RI trains on the shared SCF mesh before evaluating the separate band path.
 "10_RIRS_G0W0_PBE_periodic_AUTO_RI_H2.inp"      = [
   {matcher = "Auto_RI_Size", tol = 1e-12, ref = 10},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 22.740}
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 22.794}
 ]
 # Odd (Gamma-centred) k mesh: Gamma is a mesh point of the Gamma correction.
 "11_RIRS_G0W0_PBE_periodic_H2_odd_k.inp"        = [
-  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.225},
-  {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 24.107},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.330},
-  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 34.330}
+  {matcher = "E_RIRS_HOMO", tol = 1e-4, ref = -10.198},
+  {matcher = "E_RIRS_LUMO", tol = 1e-4, ref = 24.102},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-4, ref = 34.300},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-4, ref = 34.300}
 ]
 # Odd 2D k mesh: Gamma is a mesh point of the 2D Gamma correction.
 "12_RIRS_G0W0_PBE_2D_AUTO_RI_H2_odd_k.inp"      = [
@@ -37,8 +37,8 @@
 ]
 # Periodic ADMM with AUX_FIT = orbital basis: identical to PBE0 without ADMM.
 "16_RIRS_G0W0_PBE0_ADMM_periodic_H2.inp"        = [
-  {matcher = "E_RIRS_HOMO", tol = 1e-03, ref = -10.334},
-  {matcher = "E_G0W0_indirect_gap", tol = 1e-03, ref = 34.341}
+  {matcher = "E_RIRS_HOMO", tol = 1e-03, ref = -10.299},
+  {matcher = "E_G0W0_indirect_gap", tol = 1e-03, ref = 34.303}
 ]
 # All-electron GAPW with a tabulated RI-RS grid (no grid optimisation), analytic d_lP, and an AO set with l_min = 1.
 "17_RIRS_G0W0_PBE_periodic_H2_all_electron.inp" = [

@@ -82,7 +82,7 @@
 
 # Nearly singular RI metric (two s functions on H with almost equal exponents): the pseudo-inverse removes one
 # function per H atom and gives the G0W0 levels of 01_RIRS_G0W0_PBE_H2O.inp.
-"17_RIRS_G0W0_PBE_H2O_RI_PSEUDO_INVERSE.inp" = [
+"17_RIRS_G0W0_PBE_H2O_NEAR_DEPENDENT_RI.inp" = [
   {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.139},
   {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.412}
 ]

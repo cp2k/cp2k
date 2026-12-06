@@ -115,10 +115,12 @@ CONTAINS
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="REGULARIZATION_RI", &
                           description="Regularization applied to the RI fitting matrix $M_{PQ}$ of RPA "// &
-                          "and GW. A negative value selects the context-dependent default: "// &
+                          "and GW. RI-RS uses the smooth regularized inverse with the eigenvalues "// &
+                          "λ/(λ² + μ²) of M⁻¹, μ = this value times the mean eigenvalue λ of "// &
+                          "$M$. A negative value selects the context-dependent default: "// &
                           "1.0E-8 for molecular and periodic Gamma-only RI-RS GW without AUTO_RI, "// &
-                          "zero for other molecules, 1.0E-4 for periodic RI-RS RPA and GW with "// &
-                          "k-points and 1.0E-2 for other periodic systems.", &
+                          "zero for other molecules, 1.0E-6 for periodic RI-RS RPA, 1.0E-4 for periodic RI-RS "// &
+                          "GW with k-points and 1.0E-2 for other periodic systems.", &
                           usage="REGULARIZATION_RI 1.0E-4", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
@@ -248,8 +250,8 @@ CONTAINS
                           "the inversion of the grid-overlap matrix "// &
                           "$D$ in the RI-RS method. "// &
                           "See Equation (9) in \[Duchemin2019\]. A negative value selects "// &
-                          "the context-dependent default: 1.0E-4 for periodic RI-RS RPA and GW with k-points "// &
-                          "and 1.0E-8 otherwise.", &
+                          "the context-dependent default: 1.0E-6 for periodic RI-RS RPA, 1.0E-4 for periodic "// &
+                          "RI-RS GW with k-points and 1.0E-8 otherwise.", &
                           usage="TIKHONOV 1.0E-8", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
