@@ -24,6 +24,7 @@ MODULE gw_ri_rs_small_cell_full_kp_q0_corr
                                                   cp_cfm_get_submatrix,&
                                                   cp_cfm_release,&
                                                   cp_cfm_set_submatrix,&
+                                                  cp_cfm_to_cfm,&
                                                   cp_cfm_type
    USE cp_dbcsr_api,                        ONLY: dbcsr_copy,&
                                                   dbcsr_get_info,&
@@ -48,7 +49,9 @@ MODULE gw_ri_rs_small_cell_full_kp_q0_corr
    USE gw_ri_rs_small_cell_full_kp_types,   ONLY: gamma_atom_projection_type,&
                                                   gamma_correction_type,&
                                                   gwkp_type
-   USE gw_utils_fm,                         ONLY: local_complex_power
+   USE gw_utils_fm,                         ONLY: local_complex_power,&
+                                                  regularized_inverse_eigenvalues,&
+                                                  regularized_metric_inverse
    USE kinds,                               ONLY: dp,&
                                                   int_8
    USE kpoint_coulomb_2c,                   ONLY: add_ewald_reciprocal,&
@@ -670,7 +673,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Separate the 2D charge mode and factor the neutral Γ Coulomb body.
 !> For charge vector f, P=I-ff†/(f†f) and V_b=P V_reg(0) P. The Gamma correction
-!> density map is M⁻¹ P V_b¹ᐟ²; the external-potential map is M⁻¹ V_reg P V_b⁻¹ᐟ².
+!> density map is M⁺ P V_b¹ᐟ²; the external-potential map is M⁺ V_reg P V_b⁻¹ᐟ², with M⁺ the smooth
+!> regularized inverse of the metric (regularized_metric_inverse), the same as for M(q).
 !> Keeping the second map distinct retains the finite charge/body couplings.
 !> \param qs_env ...
 !> \param bs_env ...
@@ -681,14 +685,14 @@ CONTAINS
    SUBROUTINE slab_gamma_factors(qs_env, bs_env, metric, F_density, F_external)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      COMPLEX(KIND=dp), INTENT(INOUT)                    :: metric(:, :)
+      COMPLEX(KIND=dp), INTENT(IN)                       :: metric(:, :)
       COMPLEX(KIND=dp), INTENT(OUT)                      :: F_density(:, :)
       COMPLEX(KIND=dp), ALLOCATABLE, INTENT(OUT)         :: F_external(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'slab_gamma_factors'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: body_inverse(:, :), body_sqrt(:, :), charge(:), &
-         charge_contracted(:), projector(:, :), U(:, :), V_regular(:, :)
+         charge_contracted(:), metric_inverse(:, :), projector(:, :), U(:, :), V_regular(:, :)
       INTEGER                                            :: handle, i_col, i_row, n_ref, n_ri
 
       CALL timeset(routineN, handle)
@@ -708,7 +712,7 @@ CONTAINS
       END IF
       CPASSERT(REAL(DOT_PRODUCT(charge, charge), dp) > 0.0_dp)
       charge(:) = charge/SQRT(REAL(DOT_PRODUCT(charge, charge), dp))
-      ALLOCATE (projector(n_ri, n_ri), body_sqrt(n_ri, n_ri), body_inverse(n_ri, n_ri))
+      ALLOCATE (projector(n_ri, n_ri), body_sqrt(n_ri, n_ri), body_inverse(n_ri, n_ri), metric_inverse(n_ri, n_ri))
       DO i_col = 1, n_ri
          DO i_row = 1, n_ri
             projector(i_row, i_col) = -charge(i_row)*CONJG(charge(i_col))
@@ -719,11 +723,11 @@ CONTAINS
       body_inverse(:, :) = body_sqrt
       CALL local_complex_power(body_sqrt, 0.5_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
       CALL local_complex_power(body_inverse, -0.5_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
-      CALL local_complex_power(metric, -1.0_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
-      F_density = MATMUL(metric, MATMUL(projector, body_sqrt))
+      CALL regularized_metric_inverse(metric, bs_env%regularization_RI, metric_inverse)
+      F_density = MATMUL(metric_inverse, MATMUL(projector, body_sqrt))
       ALLOCATE (F_external(n_ri, n_ri))
-      F_external(:, :) = MATMUL(metric, MATMUL(V_regular, MATMUL(projector, body_inverse)))
-      DEALLOCATE (V_regular, charge, projector, body_sqrt, body_inverse)
+      F_external(:, :) = MATMUL(metric_inverse, MATMUL(V_regular, MATMUL(projector, body_inverse)))
+      DEALLOCATE (V_regular, charge, projector, body_sqrt, body_inverse, metric_inverse)
 
       CALL timestop(handle)
 
@@ -1647,21 +1651,19 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Construct F=M^-1 V^1/2 with distributed Hermitian eigensystems.
-!> For each input A, ifirst set A=(A+Aᴴ)/2 (1), then diagonalize A=U diag(λ) Uᴴ.
-!> Define A^a=U diag(f(λ)) Uᴴ (2), where f(λ)=λ^a only for λ>max(0,η λ_max),
-!> and zero otherwise. M uses a=-1 and the existing relative cutoff η; V uses
-!> a=1/2 and η=0. Finally F=M^-1 (V^1/2)ᴴ (3), matching the dense Γ path.
-!> Inputs and the final F remain replicated; eigenvectors and matrix products
-!> are block-cyclic distributed. No spectral threshold or physical input changes.
+!> For each input A, first set A=(A+Aᴴ)/2 (1), then diagonalize A=U diag(λ) Uᴴ.
+!> M⁺=U diag(λ/(λ²+μ²)) Uᴴ, μ=ε Tr(M)/n, is the same smooth regularized inverse as for M(q) in χ and W
+!> (regularized_inverse_eigenvalues); V^1/2 keeps the positive eigenvalues of V. Finally F=M⁺ (V^1/2)ᴴ (3).
+!> Inputs and the final F remain replicated; eigenvectors and matrix products are block-cyclic distributed.
 !> \param para_env ...
-!> \param relative_cutoff ...
+!> \param relative_eps ε of REGULARIZATION_RI
 !> \param metric ...
 !> \param coulomb ...
 !> \param factor ...
 ! **************************************************************************************************
-   SUBROUTINE gamma_metric_factor_distributed(para_env, relative_cutoff, metric, coulomb, factor)
+   SUBROUTINE gamma_metric_factor_distributed(para_env, relative_eps, metric, coulomb, factor)
       TYPE(mp_para_env_type), INTENT(INOUT), TARGET      :: para_env
-      REAL(KIND=dp), INTENT(IN)                          :: relative_cutoff
+      REAL(KIND=dp), INTENT(IN)                          :: relative_eps
       COMPLEX(KIND=dp), INTENT(IN)                       :: metric(:, :), coulomb(:, :)
       COMPLEX(KIND=dp), INTENT(OUT)                      :: factor(:, :)
 
@@ -1683,8 +1685,8 @@ CONTAINS
       CALL cp_cfm_create(factor_d, structure)
       CALL cp_cfm_set_submatrix(metric_d, metric)
       CALL cp_cfm_set_submatrix(coulomb_d, coulomb)
-      CALL retained_hermitian_power(metric_d, work_d, factor_d, n, -1.0_dp, relative_cutoff)
-      CALL retained_hermitian_power(coulomb_d, work_d, factor_d, n, 0.5_dp, 0.0_dp)
+      CALL hermitian_spectral_function(metric_d, work_d, factor_d, n, relative_eps, metric_inverse=.TRUE.)
+      CALL hermitian_spectral_function(coulomb_d, work_d, factor_d, n, relative_eps, metric_inverse=.FALSE.)
       CALL parallel_gemm('N', 'C', n, n, n, z_one, metric_d, coulomb_d, z_zero, factor_d)
       CALL collect_factor_columns(factor_d, factor)
       CALL cp_cfm_release(metric_d)
@@ -1699,37 +1701,38 @@ CONTAINS
    END SUBROUTINE gamma_metric_factor_distributed
 
 ! **************************************************************************************************
-!> \brief Apply Hermitization (1) and the strictly retained spectral power (2).
-!> \param matrix ...
-!> \param eigenvectors ...
-!> \param work ...
-!> \param n ...
-!> \param exponent ...
-!> \param relative_cutoff ...
+!> \brief Hermitization (1), then A := U diag(g(λ)) Uᴴ with g(λ) = λ/(λ²+μ²) (smooth regularized inverse of
+!>        the metric, regularized_inverse_eigenvalues) or g(λ) = λ^1/2 for λ > 0 and 0 otherwise (V^1/2).
+!> \param matrix A on input, g(A) on output
+!> \param eigenvectors work matrix, U on output
+!> \param work work matrix
+!> \param n matrix size
+!> \param relative_eps ε of REGULARIZATION_RI, used for the metric only
+!> \param metric_inverse .TRUE.: M⁺, .FALSE.: V^1/2
 ! **************************************************************************************************
-   SUBROUTINE retained_hermitian_power(matrix, eigenvectors, work, n, exponent, relative_cutoff)
+   SUBROUTINE hermitian_spectral_function(matrix, eigenvectors, work, n, relative_eps, metric_inverse)
       TYPE(cp_cfm_type), INTENT(INOUT)                   :: matrix, eigenvectors, work
       INTEGER, INTENT(IN)                                :: n
-      REAL(KIND=dp), INTENT(IN)                          :: exponent, relative_cutoff
+      REAL(KIND=dp), INTENT(IN)                          :: relative_eps
+      LOGICAL, INTENT(IN)                                :: metric_inverse
 
       COMPLEX(KIND=dp), ALLOCATABLE                      :: scales(:)
-      INTEGER                                            :: i_mode
-      REAL(KIND=dp)                                      :: cutoff
       REAL(KIND=dp), ALLOCATABLE                         :: eigenvalues(:)
 
       CALL cp_cfm_transpose(matrix, 'C', work)
       CALL cp_cfm_scale_and_add(CMPLX(0.5_dp, 0.0_dp, dp), matrix, CMPLX(0.5_dp, 0.0_dp, dp), work)
       ALLOCATE (eigenvalues(n), scales(n))
       CALL cp_cfm_heevd(matrix, eigenvectors, eigenvalues)
-      cutoff = MAX(0.0_dp, relative_cutoff*MAXVAL(eigenvalues))
-      scales = z_zero
-      DO i_mode = 1, n
-         IF (eigenvalues(i_mode) > cutoff) scales(i_mode) = CMPLX(eigenvalues(i_mode)**(0.5_dp*exponent), 0.0_dp, dp)
-      END DO
-      CALL cp_cfm_column_scale(eigenvectors, scales)
-      CALL parallel_gemm('N', 'C', n, n, n, z_one, eigenvectors, eigenvectors, z_zero, matrix)
+      IF (metric_inverse) THEN
+         scales(:) = CMPLX(regularized_inverse_eigenvalues(eigenvalues, relative_eps), 0.0_dp, dp)
+      ELSE
+         scales(:) = CMPLX(SQRT(MAX(eigenvalues, 0.0_dp)), 0.0_dp, dp)
+      END IF
+      CALL cp_cfm_to_cfm(eigenvectors, work)
+      CALL cp_cfm_column_scale(work, scales)
+      CALL parallel_gemm('N', 'C', n, n, n, z_one, work, eigenvectors, z_zero, matrix)
       DEALLOCATE (eigenvalues, scales)
-   END SUBROUTINE retained_hermitian_power
+   END SUBROUTINE hermitian_spectral_function
 
 ! **************************************************************************************************
 !> \brief Collect factor (3) by BLACS column blocks with bounded MPI element counts.

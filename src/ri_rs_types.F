@@ -35,7 +35,7 @@ MODULE ri_rs_types
       LOGICAL                                          :: enabled = .FALSE.
       LOGICAL                                          :: slab = .TRUE.
       LOGICAL                                          :: ready = .FALSE.
-      REAL(KIND=dp)                                    :: metric_cut = 1.0E-4_dp
+      REAL(KIND=dp)                                    :: regularization_RI_corr = 1.0E-4_dp
       REAL(KIND=dp)                                    :: wall_time = 0.0_dp
       REAL(KIND=dp)                                    :: measure = 0.0_dp
       REAL(KIND=dp), DIMENSION(3, 3)                   :: b_recip = 0.0_dp
@@ -65,9 +65,9 @@ MODULE ri_rs_types
       LOGICAL                                          :: tail_3d = .TRUE.
       REAL(KIND=dp), ALLOCATABLE                       :: tail_factor(:)
       TYPE(cp_fm_type)                                 :: fm_K_tail = cp_fm_type()
-      INTEGER                                          :: n_low = 0
-      TYPE(cp_fm_type)                                 :: fm_U_low = cp_fm_type()
-      REAL(KIND=dp), ALLOCATABLE                       :: m_low(:)
+      ! M⁺_c, smooth inverse of the RI metric with ε = REGULARIZATION_RI_CORRECTION; only created if larger
+      ! than REGULARIZATION_RI, otherwise the correction uses M⁺ = fm_Minv_Gamma
+      TYPE(cp_fm_type)                                 :: fm_Minv_corr = cp_fm_type()
       REAL(KIND=dp), ALLOCATABLE                       :: eigenval_dipole(:, :)
       REAL(KIND=dp), ALLOCATABLE                       :: head_gamma(:)
    END TYPE gamma_corr_type
@@ -196,9 +196,7 @@ CONTAINS
       IF (ALLOCATED(ri_rs%gamma_corr%B_hd)) DEALLOCATE (ri_rs%gamma_corr%B_hd)
       IF (ALLOCATED(ri_rs%gamma_corr%tail_factor)) DEALLOCATE (ri_rs%gamma_corr%tail_factor)
       CALL cp_fm_release(ri_rs%gamma_corr%fm_K_tail)
-      CALL cp_fm_release(ri_rs%gamma_corr%fm_U_low)
-      IF (ALLOCATED(ri_rs%gamma_corr%m_low)) DEALLOCATE (ri_rs%gamma_corr%m_low)
-      ri_rs%gamma_corr%n_low = 0
+      CALL cp_fm_release(ri_rs%gamma_corr%fm_Minv_corr)
       IF (ALLOCATED(ri_rs%gamma_corr%eigenval_dipole)) DEALLOCATE (ri_rs%gamma_corr%eigenval_dipole)
       IF (ALLOCATED(ri_rs%gamma_corr%head_gamma)) DEALLOCATE (ri_rs%gamma_corr%head_gamma)
       ri_rs%gamma_corr%ready = .FALSE.

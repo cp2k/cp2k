@@ -2504,14 +2504,13 @@ CONTAINS
       CALL add_ri_keywords(section)
 
       CALL keyword_create(keyword, __LOCATION__, name="REGULARIZATION_RI_CORRECTION", &
-                          description="Relative eigenvalue cut of the RI metric applied only by "// &
-                          "the Gamma-point correction of W (Gamma-only RI-RS GW). "// &
-                          "Metric eigenvectors with eigenvalues between "// &
-                          "REGULARIZATION_RI and this value times the largest eigenvalue are "// &
-                          "kept in the dielectric function, in the fold of W and in the exchange "// &
-                          "self-energy, and left out of the correction. A value at or below "// &
-                          "REGULARIZATION_RI makes the correction use the same pseudo-inverse as "// &
-                          "the regular terms.", &
+                          description="Regularization of the RI metric applied only by "// &
+                          "the Gamma-point correction of W (Gamma-only RI-RS GW without AUTO_RI): "// &
+                          "the correction uses the smooth regularized inverse m/(m^2+mu^2) of the metric "// &
+                          "eigenvalues m with mu = this value times the mean eigenvalue, while the "// &
+                          "dielectric function, the fold of W and the exchange self-energy use "// &
+                          "REGULARIZATION_RI. A value at or below REGULARIZATION_RI makes the correction "// &
+                          "use the same inverse as the regular terms.", &
                           usage="REGULARIZATION_RI_CORRECTION 1.0E-4", &
                           default_r_val=1.0E-4_dp)
       CALL section_add_keyword(section, keyword)
