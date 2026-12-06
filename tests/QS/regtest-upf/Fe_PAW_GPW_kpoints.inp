@@ -2,6 +2,7 @@
   PROJECT Fe_PAW_GPW_kpoints
   RUN_TYPE ENERGY
 &END GLOBAL
+
 &FORCE_EVAL
   METHOD QUICKSTEP
   &DFT
@@ -19,9 +20,9 @@
       REL_CUTOFF 10
     &END MGRID
     &QS
+      EPS_DEFAULT 1.E-7
       METHOD GPW
       USPP_METHOD INVERSE_1C
-      EPS_DEFAULT 1.E-7
     &END QS
     &SCF
       EPS_SCF 1.E-7
@@ -30,8 +31,8 @@
         ALGORITHM STANDARD
       &END DIAGONALIZATION
       &MIXING
-        METHOD DIRECT_P_MIXING
         ALPHA 0.6
+        METHOD DIRECT_P_MIXING
       &END MIXING
     &END SCF
     &XC
@@ -49,8 +50,8 @@
     &END COORD
     &KIND Fe
       BASIS_SET SZV-MOLOPT-SR-GTH-q16
-      POTENTIAL UPF ../../SIRIUS/regtest-1/Fe.pbe-spn-kjpaw_psl.0.2.1.UPF
       LEBEDEV_GRID 14
+      POTENTIAL UPF ../../SIRIUS/regtest-1/Fe.pbe-spn-kjpaw_psl.0.2.1.UPF
       RADIAL_GRID 12
     &END KIND
   &END SUBSYS
