@@ -10,11 +10,11 @@ expansion, but please read first and bear in mind the recommendations about aski
 computational task does not inherently guarantee scientifically meaningful, accurate, rigorous and
 publishable results.
 
-## The Whereabouts of Input & Output
+## The Whereabouts of Input and Output
 
 Before diving into the CP2K problems and solutions, here is a quick recap of basics about
-input/output of computer programming in general and of CP2K in particular. Well-versed or impatient
-readers can skip to [](#problems-and-solutions) below.
+input/output of computer programming in general. Well-versed or impatient readers can skip to
+[](#problems-and-solutions) below.
 
 The [standard streams](https://en.wikipedia.org/wiki/Standard_streams) of input/output connections
 include **standard input** (`stdin`) for reading data, **standard output** (`stdout`) for writing
@@ -53,27 +53,8 @@ If CP2K is launched by job scheduling systems in a queue, the `stdout` and `stde
 with its own configurations; for instance, the Slurm Workload Manager defines `--output=<filename>`
 and `--error=<filename>` options for the [`srun` command](https://slurm.schedmd.com/srun.html).
 
-A CP2K input file usually contains some sections named `PRINT` that dictates whether and where a
-chunk of information will be printed. Take
-[FORCE_EVAL/PRINT/FORCES](#CP2K_INPUT.FORCE_EVAL.PRINT.FORCES) as an example, which prints
-`ATOMIC FORCES` if defined:
-
-```text
-&FORCE_EVAL
-  &PRINT
-    &FORCES ON
-    &END FORCES
-  &END PRINT
-&END FORCE_EVAL
-```
-
-The `FILENAME` keyword inside the `&FORCES` section determines where the `ATOMIC FORCES` output
-should go. As stated in the manual, the default value if not explicitly defined is a string written
-as `__STD_OUT__` for "the screen or standard logger", which is synonymous with the `stdout`
-described above. Setting `FILENAME` in other ways will create a separate file to write the output.
-
 Note that certain types of tasks like vibrational analysis, nudged elastic band, swarm, farming,
-..., have ***multiple*** output logs depending on the replica and parallelization in use; sometimes
+..., have ***multiple*** output logs depending on the replica and parallelization in use. Sometimes
 the single primary log (specified by `-o` option above) may not be as informative or primitive as
 the secondary logs (automatically generated per replica under the working directory) and it is
 necessary to locate the exact issue(s) from the latter. This applies to warnings and errors too,

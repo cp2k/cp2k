@@ -26,7 +26,7 @@ V_\mathrm{RESP}(\mathbf{r}_k) = \sum_a\frac{q_a}{|\mathbf{R}_a-\mathbf{r}_k|}.
 $$
 
 For more details see:
-[J. Phys. Chem., 97 , 10269-10280 (1993).](https://dx.doi.org/10.1021/j100142a004)
+[J. Phys. Chem., 97 , 10269-10280 (1993).](https://doi.org/10.1021/j100142a004)
 
 ### Periodic fitting
 
@@ -38,7 +38,7 @@ $$
 
 where $g_a$ is a Gaussian function centered at atom $a$. The periodic fitting is embedded in a
 Gaussian and plane waves (GPW) framework and described in detail in
-[Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015).](https://dx.doi.org/10.1039/C4CP04638B) In the
+[Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015).](https://doi.org/10.1039/C4CP04638B) In the
 periodic case, CP2K offers also the possibility to fit the variance of the potential instead of the
 absolute values, see [below](#repeat_method).
 
@@ -330,7 +330,7 @@ Use the keyword
 [AUTO_RMAX_SCALE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.RESP.SPHERE_SAMPLING.AUTO_RMAX_SCALE) to scale
 the van der Waals radii as described above. Note that small numerical deviations compared to the
 *REPEAT code* are possible since the fitting is embedded in a GPW framwork as described in
-[Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015)](https://dx.doi.org/10.1039/C4CP04638B) , whereas
+[Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015)](https://doi.org/10.1039/C4CP04638B) , whereas
 the *REPEAT code* uses Ewald summation.
 
 ## Check the quality of the fit
@@ -350,9 +350,9 @@ $$
 Both errors are printed to the output file. They should be as small as possible. Typical values can
 be found here:
 
-- [J. Phys. Chem., 97 , 10269-10280 (1993).](https://dx.doi.org/10.1021/j100142a004)
-- [J. Phys. Chem. A, 114 , 10225-10233 (2010).](https://dx.doi.org/10.1021/jp103944q)
-- [Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015).](https://dx.doi.org/10.1039/C4CP04638B)
+- [J. Phys. Chem., 97 , 10269-10280 (1993).](https://doi.org/10.1021/j100142a004)
+- [J. Phys. Chem. A, 114 , 10225-10233 (2010).](https://doi.org/10.1021/jp103944q)
+- [Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015).](https://doi.org/10.1039/C4CP04638B)
 
 When the variance is fitted, $V_\mathrm{RESP}$ is shifted by $\delta$ with respect to
 $V_\mathrm{QM}$. Thus, $V_\mathrm{RESP}$ is replaced by

@@ -49,6 +49,11 @@ The notion "optimization at 0 K" is really a misnomer in this regard.
 
 ## Basic setup
 
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`geometry_optimisation`](https://github.com/cp2k/cp2k-examples/tree/master/geometry_optimisation)
+```
+
 Every optimization needs a force-evaluation method in [FORCE_EVAL](#CP2K_INPUT.FORCE_EVAL). For a
 fixed-cell optimization, set `RUN_TYPE GEO_OPT` and provide a [GEO_OPT](#CP2K_INPUT.MOTION.GEO_OPT)
 block:

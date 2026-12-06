@@ -13,7 +13,7 @@ $$ \frac{\mathrm{d} \hat{\rho}}{\mathrm{d} t} = -\mathrm{i} [\hat{H}(t), \hat{\r
 The accuracy of such method is mainly determined by the choice of interaction model in the effective
 Hamiltonian. Instead of using TDDFT functionals, the COHSEX approximation to the self-energy is
 employed to calculate the time dependent behaviour of the density matrix
-\[[Attaccalite2011](http://dx.doi.org/10.1103/PhysRevB.84.245110)\]. This requires a previous
+\[[Attaccalite2011](http://doi.org/10.1103/PhysRevB.84.245110)\]. This requires a previous
 determination of the screened Coulomb potential, done via the bandstructure
 [GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) calculation.
 
@@ -322,5 +322,7 @@ one
 &END REAL_TIME_PROPAGATION
 ```
 
-A complete example input file is available in the
-[cp2k-examples](https://github.com/cp2k/cp2k-examples) repository.
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`rtbse/Ethene`](https://github.com/cp2k/cp2k-examples/tree/master/rtbse/Ethene)
+```

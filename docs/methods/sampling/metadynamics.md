@@ -16,15 +16,9 @@ The tasks to be performed are:
 - Metadynamics simulation to trigger the replacement of an adsorbed formate/formic acid by a water
   molecule by following changes of two different collective variables.
 
-All relevant files can be downloaded
-[here](https://github.com/cp2k/cp2k-examples/tree/master/metadynamics).
-
-```{youtube} t8jxq4e0Qtw
----
-url_parameters: ?start=1839
-align: center
-privacy_mode:
----
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`metadynamics`](https://github.com/cp2k/cp2k-examples/tree/master/metadynamics)
 ```
 
 ## First task: dynamics of formic acid and water molecules on rutile (110)
@@ -50,10 +44,9 @@ vacuum.
 The first step is to perform simple MD simulations for a few picoseconds at a constant temperature
 to monitor possible rearrangements of the adsorbates. In this case, the initial equilibration of the
 whole system is obtained by a short MD run of 10 ps, at 300 K. The coordinates of the surface after
-MD are given in
-[snapshot_MD-300K.xyz](https://github.com/cp2k/cp2k-examples/blob/master/metadynamics/snapshot_MD-300K.xyz).
-By visualizing the trajectory produced by the MD run, we notice there are no considerable
-rearrangements of the adsorbates apart from simple fluctuations of the H-bond environment.
+MD are given in `snapshot_MD-300K.xyz`. By visualizing the trajectory produced by the MD run, we
+notice there are no considerable rearrangements of the adsorbates apart from simple fluctuations of
+the H-bond environment.
 
 The next step is to set up a few collective variables (CV) that can be later used for the
 metadynamics (MTD) simulations. These CVs have to be carefully chosen and must describe the relevant
@@ -95,13 +88,11 @@ be computed at every timestep.
   &END MD
 ```
 
-The input
-[TiO2_reftraj.inp](https://github.com/cp2k/cp2k-examples/blob/master/metadynamics/TiO2_reftraj.inp)
-was prepared with the definition of two CVs. The first one is the coordination number (CN) between
-one of the oxygen atoms of one specific monodentate formate and the lattice titanium atom to which
-it is bound and describes the interaction between these two atoms. This CV should be approximately 0
-if this formate leaves and moves far from the surface, and 1 when the molecule is close to the
-surface.
+The input `TiO2_reftraj.inp` was prepared with the definition of two CVs. The first one is the
+coordination number (CN) between one of the oxygen atoms of one specific monodentate formate and the
+lattice titanium atom to which it is bound and describes the interaction between these two atoms.
+This CV should be approximately 0 if this formate leaves and moves far from the surface, and 1 when
+the molecule is close to the surface.
 
 ```
     &COLVAR
@@ -153,9 +144,8 @@ explains the low fluctuation amplitude in the second CV.
 ## Second task: metadynamics of the dynamic equilibrium between formic acid and water on rutile (110)
 
 The MTD simulation employs the above described CVs, and the input file can be found in
-[TiO2_metadyn.inp](https://github.com/cp2k/cp2k-examples/blob/master/metadynamics/TiO2_metadyn.inp).
-The [MOTION/FREE_ENERGY/METADYN](#CP2K_INPUT.MOTION.FREE_ENERGY.METADYN) input section was modified
-to activate the MTD algorithm.
+`TiO2_metadyn.inp`. The [MOTION/FREE_ENERGY/METADYN](#CP2K_INPUT.MOTION.FREE_ENERGY.METADYN) input
+section was modified to activate the MTD algorithm.
 
 ```
   &FREE_ENERGY
@@ -235,3 +225,13 @@ graph.psmp -i HILLS -stride 10 -ndim 2 -ndw 1 2 -cp2k -integrated_fes
 ```
 
 Where HILLS is the last restart file printed during the metadynamics simulation.
+
+## Video
+
+```{youtube} t8jxq4e0Qtw
+---
+url_parameters: ?start=1839
+align: center
+privacy_mode:
+---
+```

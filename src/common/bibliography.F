@@ -69,7 +69,7 @@ MODULE bibliography
                             Khaliullin2007, Khaliullin2008, Merlot2014, Lin2009, Lin2013, Lin2016ACE, &
                             Batzner2022, Batatia2022, DelBen2015, Souza2002, Umari2002, Stengel2009, &
                             Luber2014, Berghold2011, DelBen2015b, Campana2009, &
-                            Schiffmann2015, Bruck2014, Rappe1992, Ceriotti2012, &
+                            Schiffmann2015, Bruck2014, Rappe1992, Witt2009, Ceriotti2012, &
                             Ceriotti2010, Walewski2014, Monkhorst1976, MacDonald1978, Worlton1972, &
                             Quan2026, &
                             Gilbert2008, Schonherr2014, Ceriotti2014, BaniHashemian2016, &
@@ -126,6 +126,13 @@ CONTAINS
 !>                the article number)
 ! **************************************************************************************************
    SUBROUTINE add_all_references()
+      CALL add_reference(key=Witt2009, &
+                         authors=s2a("A. Witt", "S. D. Ivanov", "M. Shiga", "H. Forbert", "D. Marx"), &
+                         title="On the applicability of centroid and ring polymer path integral "// &
+                         "molecular dynamics for vibrational spectroscopy", &
+                         source="J. Chem. Phys.", volume="130", pages="194510", &
+                         year=2009, doi="10.1063/1.3125009")
+
       CALL add_reference(key=Ceriotti2012, &
                          authors=s2a("M. Ceriotti", "D. Manolopoulos"), &
                          title="Efficient First-Principles Calculation "// &
