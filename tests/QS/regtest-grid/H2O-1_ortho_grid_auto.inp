@@ -4,7 +4,6 @@
   PROJECT H2O-1_ortho_grid_auto
   RUN_TYPE MD
   &GRID
-    APPLY_CUTOFF yes
     BACKEND auto
   &END GRID
 &END GLOBAL

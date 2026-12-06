@@ -46,7 +46,6 @@
 /src/offload/                @oschuett
 /src/grid/                   @oschuett
 /src/grid/gpu                @mtaillefumier
-/src/grid/dgemm              @mtaillefumier
 
 # SIRIUS
 /src/sirius_interface.F      @mtaillefumier @RMeli

@@ -55,15 +55,11 @@ int main(int argc, char *argv[]) {
         config.backend = GRID_BACKEND_REF;
       } else if (strcmp(name, "cpu") == 0) {
         config.backend = GRID_BACKEND_CPU;
-      } else if (strcmp(name, "dgemm") == 0) {
-        config.backend = GRID_BACKEND_DGEMM;
       } else if (strcmp(name, "gpu") == 0) {
         config.backend = GRID_BACKEND_GPU;
       } else {
         valid = false;
       }
-    } else if (strcmp(option, "--cutoff") == 0) {
-      config.apply_cutoff = true; // as GLOBAL%GRID%APPLY_CUTOFF (default)
     } else if (strcmp(option, "--dump") == 0) {
       valid = (iarg < argc && sscanf(argv[iarg++], "%i", &config.dump) == 1);
     } else if (strcmp(option, "--tolerance") == 0) {
@@ -78,8 +74,8 @@ int main(int argc, char *argv[]) {
   // All optional args have been parsed.
   if (!valid || argc - iarg != nrequired_args) {
     fprintf(stderr,
-            "Usage: grid_miniapp.x [--backend <auto|ref|cpu|dgemm|gpu>] "
-            "[--cutoff] [--dump <calls>] [--integrate] "
+            "Usage: grid_miniapp.x [--backend <auto|ref|cpu|gpu>] "
+            "[--dump <calls>] [--integrate] "
             "[--batch <cycles-per-block>] [--tolerance <relative>] "
             "<cycles> <task-file>\n"
             "       A task list (GLOBAL%%GRID%%DUMP_TASK_LISTS) is replayed as "
@@ -97,8 +93,7 @@ int main(int argc, char *argv[]) {
   cp_mpi_init(&argc, &argv);
   offload_set_chosen_device(0);
   grid_library_init();
-  grid_library_set_config(config.backend, config.validate, config.apply_cutoff,
-                          config.dump);
+  grid_library_set_config(config.backend, config.validate, config.dump);
 
   const bool success = grid_replay(argv[iarg++], cycles, collocate, batch,
                                    cycles_per_block, relative_tolerance);
