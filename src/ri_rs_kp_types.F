@@ -71,7 +71,7 @@ MODULE ri_rs_kp_types
       INTEGER                           :: atom_a = 0, atom_b = 0, cell(3) = 0, &
                                            n_a = 0, n_b = 0, n_seg = 0, n_block = 0
       REAL(dp)                          :: fac = 0.0_dp
-      INTEGER, ALLOCATABLE              :: block_list(:, :), seg_cell(:, :), seg_image(:, :)
+      INTEGER, ALLOCATABLE              :: block_list(:, :), seg_cell(:, :), seg_image(:, :), seg_rows(:)
       REAL(dp), ALLOCATABLE             :: amax_a(:, :), amax_b(:, :), pair_envelope(:, :), seg_amax(:), &
                                            seg_center(:, :), seg_radius(:), seg_weight(:)
    END TYPE analytic_pair_type
