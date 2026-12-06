@@ -194,6 +194,10 @@ cmake_dependent_option(CP2K_ENABLE_ELPA_OPENMP_SUPPORT
                        "Enable ELPA OpenMP support" ON "CP2K_USE_ELPA" OFF)
 
 cmake_dependent_option(
+  CP2K_USE_CUSOLVER_DN "Enable local cuSOLVERDn eigensolves without cuSOLVERMp"
+  OFF "CP2K_USE_ACCEL MATCHES \"CUDA\"" OFF)
+
+cmake_dependent_option(
   CP2K_USE_CUSOLVER_MP "Enable cuSOLVERMp. Only active when CUDA is ON" OFF
   "CP2K_USE_ACCEL MATCHES \"CUDA\"" OFF)
 

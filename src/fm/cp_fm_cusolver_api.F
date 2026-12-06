@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Wrapper for cuSOLVERMp
+!> \brief Wrapper for local and distributed cuSOLVER eigensolvers
 !> \author Ole Schuett
 ! **************************************************************************************************
 MODULE cp_fm_cusolver_api
@@ -30,7 +30,8 @@ MODULE cp_fm_cusolver_api
    PUBLIC :: cp_cfm_general_cusolver
    PUBLIC :: cp_fm_general_cusolver
 
-#if defined(__CUSOLVERMP)
+#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+   PUBLIC :: uses_dense
    INTERFACE
       FUNCTION uses_dense(n, nprow, npcol) BIND(C, name="cp_fm_cusolver_uses_dense")
          IMPORT :: C_INT
@@ -43,7 +44,7 @@ MODULE cp_fm_cusolver_api
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Driver routine to diagonalize a FM matrix with the cuSOLVERMp library.
+!> \brief Diagonalize a real symmetric matrix with cuSOLVER.
 !> \param matrix the matrix that is diagonalized
 !> \param eigenvectors eigenvectors of the input matrix
 !> \param eigenvalues eigenvalues of the input matrix
@@ -65,7 +66,7 @@ CONTAINS
    END SUBROUTINE cp_fm_diag_cusolver
 
 ! **************************************************************************************************
-!> \brief Diagonalize a complex Hermitian matrix with cuSOLVERMp.
+!> \brief Diagonalize a complex Hermitian matrix with cuSOLVER.
 !> \param matrix Hermitian matrix (upper triangle)
 !> \param eigenvectors eigenvectors of the input matrix
 !> \param eigenvalues real eigenvalues in ascending order
@@ -103,7 +104,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       INTEGER(KIND=C_INT), INTENT(IN)                    :: is_complex
 
-#if defined(__CUSOLVERMP)
+#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+      INTEGER(KIND=C_INT)                                :: desc(9)
+
       INTERFACE
          SUBROUTINE cp_fm_diag_cusolver_c(cusolver_context, fortran_comm, matrix_desc, &
                                           nprow, npcol, myprow, mypcol, &
@@ -123,9 +126,15 @@ CONTAINS
          END SUBROUTINE cp_fm_diag_cusolver_c
       END INTERFACE
 
+      desc = INT(layout%descriptor, C_INT)
+#if !defined(__parallel)
+      ! Serial builds have local storage but no ScaLAPACK descriptor.
+      desc(3:9) = INT([layout%nrow_global, layout%ncol_global, layout%nrow_block, layout%ncol_block, &
+                       0, 0, layout%local_leading_dimension], C_INT)
+#endif
       CALL cp_fm_diag_cusolver_c( &
          cusolver_context=layout%context%cusolver_context, fortran_comm=INT(layout%para_env%get_handle(), C_INT), &
-         matrix_desc=INT(layout%descriptor, C_INT), nprow=INT(layout%context%num_pe(1), C_INT), &
+         matrix_desc=desc, nprow=INT(layout%context%num_pe(1), C_INT), &
          npcol=INT(layout%context%num_pe(2), C_INT), myprow=INT(layout%context%mepos(1), C_INT), &
          mypcol=INT(layout%context%mepos(2), C_INT), matrix=matrix, overlap=overlap, ldb=INT(ldb, C_INT), &
          eigenvectors=eigenvectors, ldz=INT(ldz, C_INT), &
@@ -139,7 +148,7 @@ CONTAINS
       MARK_USED(ldz)
       MARK_USED(is_complex)
       eigenvalues = 0.0_dp
-      CPABORT("CP2K compiled without the cuSOLVERMp library.")
+      CPABORT("CP2K compiled without cuSOLVER.")
 #endif
    END SUBROUTINE solve_cusolver
 

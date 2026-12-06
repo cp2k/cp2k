@@ -1,4 +1,18 @@
-# cuSOLVERMp
+# cuSOLVERDn and cuSOLVERMp
+
+For matrices local to one rank, a CUDA build can use cuSOLVERDn from the CUDA Toolkit:
+
+```bash
+-DCP2K_USE_CUSOLVER_DN=ON
+```
+
+Select `PREFERRED_DIAG_LIBRARY CUSOLVER` in `&GLOBAL`. The local solver requires neither cuSOLVERMp
+nor its communication libraries. The minimum matrix order defaults to 512 and can be changed with
+`CUSOLVER_N_MIN`. Without cuSOLVERMp, distributed matrices and orders above 16384 use the CPU
+fallback. The upper limit reflects the 32-bit workspace sizes in the dense interface.
+
+Enabling only cuSOLVERDn leaves the default diagonalization library unchanged. Enabling cuSOLVERMp
+already includes the local solver and makes cuSOLVER the default.
 
 NVIDIA [cuSOLVERMp] is a high-performance, distributed-memory, GPU-accelerated library that provides
 tools for the solution of dense linear systems and eigenvalue problems.
@@ -30,8 +44,8 @@ cuSOLVERmp >= 0.7.
 
 The `DIRECT_GENERALIZED_DIAGONALIZATION` global input keyword enables direct generalized
 diagonalization paths that avoid a CP2K-side Cholesky reduction where the selected eigensolver
-supports them. With [cuSOLVERMp], this currently covers real symmetric and complex Hermitian
-generalized eigenproblems through `cusolverMpSygvd`.
+supports them. Both cuSOLVERDn and [cuSOLVERMp] support real symmetric and complex Hermitian
+generalized eigenproblems. cuSOLVERDn can also compute just the lowest requested eigenpairs.
 
 When [cuSOLVERMp] uses the NCCL backend, CP2K relies on the launcher or scheduler to bind MPI ranks
 to GPUs. For example, assigning one GPU per rank with `CUDA_VISIBLE_DEVICES` is supported. CP2K only
