@@ -82,9 +82,23 @@ MODULE machine
              m_getcwd, m_getexe, m_getlog, m_getpid, m_procrun, m_abort, &
              m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_energy, &
              m_cpuinfo, m_cpuid_static, m_cpuid, m_cpuid_name, &
-             m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues
+             m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues, m_affinity_size, m_get_affinity
 
    INTERFACE
+      ! Number of CPU mask entries, or zero where affinity queries are unavailable.
+      FUNCTION m_affinity_size() BIND(C)
+         IMPORT :: C_INT
+         INTEGER(C_INT) :: m_affinity_size
+      END FUNCTION m_affinity_size
+
+      ! Calling thread's mask and physical core ID; -2: multiple cores, -1: unknown.
+      FUNCTION m_get_affinity(mask, ncpu) BIND(C)
+         IMPORT :: C_INT
+         INTEGER(C_INT), VALUE :: ncpu
+         INTEGER(C_INT), INTENT(OUT) :: mask(ncpu)
+         INTEGER(C_INT) :: m_get_affinity
+      END FUNCTION m_get_affinity
+
       ! **********************************************************************************************
       !> \brief Target architecture or instruction set extension according to compiler target flags.
       !> \return cpuid according to MACHINE_* integer-parameter.

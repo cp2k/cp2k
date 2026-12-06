@@ -97,17 +97,7 @@ If your computing platform does not provide MPI, there are several freely availa
 When building MPICH with GCC 10, the `-fallow-argument-mismatch` compiler flag may be needed.
 ```
 
-```{note}
-Open MPI applies process binding by default. This can affect hybrid MPI+OpenMP runs because the
-launcher does not infer the number of OpenMP threads required by each MPI rank. A binding that is
-appropriate for an MPI-only calculation can therefore leave each rank with too few CPUs for its
-OpenMP threads.
-
-For hybrid runs, inspect the resulting mapping and binding, for example with
-`mpirun --display map,bind ...`. Depending on the scheduler allocation and node topology, either
-disable binding with `--bind-to none` or explicitly allocate the required number of cores per rank,
-for example with `--map-by slot:PE=<OMP_NUM_THREADS> --bind-to core`.
-```
+See [CPU affinity](../getting-started/parallel_run.md) for MPI/OpenMP process and thread binding.
 
 CP2K assumes that the MPI library implements MPI version 3; older versions of MPI (e.g., MPI 2.0)
 are not supported. CP2K can make use of the `mpi_f08` module; pass `-DCP2K_USE_MPI_F08=ON` to CMake
