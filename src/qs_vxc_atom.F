@@ -1021,16 +1021,12 @@ CONTAINS
                   my_rho_atom_set(iatom)%exc_s = 0.0_dp
 
                   rho_atom => my_rho_atom_set(iatom)
-                  rho_h = 0.0_dp
-                  rho_s = 0.0_dp
                   IF (gradient_f) THEN
                      NULLIFY (r_h, r_s, dr_h, dr_s, r_h_d, r_s_d)
                      CALL get_rho_atom(rho_atom=rho_atom, rho_rad_h=r_h, &
                                        rho_rad_s=r_s, drho_rad_h=dr_h, &
                                        drho_rad_s=dr_s, rho_rad_h_d=r_h_d, &
                                        rho_rad_s_d=r_s_d)
-                     drho_h = 0.0_dp
-                     drho_s = 0.0_dp
                   ELSE
                      NULLIFY (r_h, r_s)
                      CALL get_rho_atom(rho_atom=rho_atom, rho_rad_h=r_h, rho_rad_s=r_s)
@@ -1042,7 +1038,17 @@ CONTAINS
                      tau_d = 0.0_dp
                   END IF
 
+                  ! Each radial shell accumulates into a disjoint slice of the atom grid.
+!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF (na*nr >= 4096) &
+!$OMP SHARED(na, nr, grid_atom, harmonics, nspins, gradient_f, donlcc, rho_nlcc, &
+!$OMP        r_h, r_s, dr_h, dr_s, r_h_d, r_s_d, rho_h, rho_s, drho_h, drho_s)
                   DO ir = 1, nr
+                     rho_h(:, ir, :) = 0.0_dp
+                     rho_s(:, ir, :) = 0.0_dp
+                     IF (gradient_f) THEN
+                        drho_h(:, :, ir, :) = 0.0_dp
+                        drho_s(:, :, ir, :) = 0.0_dp
+                     END IF
                      CALL calc_rho_angular(grid_atom, harmonics, nspins, gradient_f, &
                                            ir, r_h, r_s, rho_h, rho_s, dr_h, dr_s, &
                                            r_h_d, r_s_d, drho_h, drho_s)
@@ -1052,6 +1058,7 @@ CONTAINS
                                            rho_nlcc(:, 2), drho_h, drho_s)
                      END IF
                   END DO
+!$OMP END PARALLEL DO
                END IF
 
                IF (atom_composite_active) THEN
