@@ -100,18 +100,17 @@ CONTAINS
 !> Translation, exchange of μ and ν and the space group of the crystal map every integral block
 !> (μ0 νS'|c T') onto a symmetry-unique block. Every
 !> symmetry-unique block is assigned to one rank, which computes its integrals once, rotates them
-!> into every block of its orbit and contracts each block at once with φ_μ(r_l) φ_ν(r_l);
-!> integrals are neither kept nor sent. The accumulator d_lp(p, c, l) in the reference RI basis p
-!> is held in full by a group of ranks, the smallest group whose share fits into memory (one rank
+!> into every block of its orbit, multiplies it by U_pP of its RI atom and contracts it at once with
+!> φ_μ(r_l) φ_ν(r_l); integrals are neither kept nor sent. The accumulator d_lP(P, c, l) in the
+!> contracted RI basis P is held in full by a group of ranks, the smallest group whose share fits into memory (one rank
 !> if the full accumulator fits). The flops of every symmetry-unique block are estimated
 !> (block_flops); the blocks are dealt to the groups with the same flops per group
-!> (blocks_of_group). Within a group, rank t holds all reference RI columns of a range of grid rows l
+!> (blocks_of_group). Within a group, rank t holds all RI columns of a range of grid rows l
 !> with an equal share of the estimated work (ranks_per_group_for_grid_rows): every group rank computes
 !> the integrals of all symmetry-unique blocks of the group and screens and contracts only its own
 !> rows, so only the integrals, a small part of the work, are repeated within the group. Pair data
 !> φ_μ(r_l) φ_ν(r_l) of all pairs are on every rank.
-!> Finally the groups are summed, the rows gathered onto the ranks of the l rows of d_lP and carried
-!> to the contracted RI basis, d_lP = Σ_p d_lp U_pP.
+!> Finally the groups are summed and the rows gathered onto the ranks of the l rows of d_lP.
 !> \param bs_env ...
 !> \param grid_points ...
 !> \param cells_R_d_lP Integer cell vectors T of d_lP^T, indexed (3,T).
@@ -131,29 +130,27 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_d_lP_R_analytic'
 
-      INTEGER :: block(9), cell_shift(3), first_l, first_P, handle, high, i, i_round, il, irank, &
-         it, k, last_l, low, members_max, members_min, mepos, n_cols, n_done, n_folded, n_kept, &
-         n_keys, n_l, n_own, n_owned, n_P, n_pairs_kept, n_RI, n_rounds, n_rows, n_slots, n_T, &
-         n_team, n_teams, next_progress, num_pe, own_rows(2), rows_per_reduction, rows_per_round, &
-         team, team_rank
+      INTEGER :: block(9), cell_shift(3), first_l, handle, high, i, i_round, il, irank, it, k, &
+         last_l, low, members_max, members_min, mepos, n_cols, n_done, n_folded, n_kept, n_keys, &
+         n_l, n_owned, n_pairs_kept, n_RI, n_rounds, n_rows, n_slots, n_T, n_team, n_teams, &
+         next_progress, num_pe, own_rows(2), rows_per_reduction, rows_per_round, team, team_rank
       INTEGER(int_8)                                     :: n_blocks, n_products, n_rows_kept, &
                                                             n_unique, n_used
       INTEGER(int_8), ALLOCATABLE                        :: codes(:), owned_code(:), pair_key(:)
       INTEGER(KIND=omp_lock_kind), ALLOCATABLE           :: locks(:)
-      INTEGER, ALLOCATABLE :: ao_first(:), cell_of_T(:, :, :), col_offset(:), final_rows(:, :), &
+      INTEGER, ALLOCATABLE :: ao_first(:), cell_of_T(:, :, :), final_rows(:, :), &
          image_of(:, :, :, :), kept_block(:, :), key_list(:, :), largest_first(:), node_index(:), &
-         node_leader_index(:), order(:), own_functions(:, :), own_sets(:, :), pair_index(:), &
-         recv_counts(:), recv_displ(:), ri_first(:), row_bounds(:), row_of(:, :), send_counts(:), &
-         send_displ(:)
+         node_leader_index(:), order(:), pair_index(:), recv_counts(:), recv_displ(:), &
+         ri_first(:), row_bounds(:), row_of(:, :), send_counts(:), send_displ(:)
       LOGICAL                                            :: fits
-      REAL(dp)                                           :: accuracy, pair_GB, phase_time(7), &
-                                                            start_time, t_loop, threshold
+      REAL(dp)                                           :: accuracy, buffer_GB, pair_GB, &
+                                                            phase_time(7), start_time, t_loop, &
+                                                            threshold
       REAL(dp), ALLOCATABLE :: accumulator(:, :), ao_envelope(:, :), ao_max(:, :), &
          atom_position(:, :), buffer_out(:), buffer_sel(:), buffer_unique(:), buffer_w(:), &
-         charge(:), charge_thread(:), contracted(:, :), cutoffs(:), flops(:), gathered(:), &
-         kept_amax(:), kind_flops(:), owned_position(:), phase_time_thread(:, :), ri_bound(:), &
-         ri_centers(:, :, :), ri_envelope(:, :), ri_scale(:), row_work(:), sent_rows(:), &
-         set_share(:, :), sum_over_cells(:, :, :), U_atom(:, :, :)
+         charge(:), charge_thread(:), cutoffs(:), flops(:), gathered(:), kept_amax(:), &
+         phase_time_thread(:, :), ri_bound(:), ri_centers(:, :, :), ri_envelope(:, :), &
+         ri_scale(:), row_work(:), sent_rows(:), sum_over_cells(:, :, :), U_atom(:, :, :)
       TYPE(analytic_pair_type), ALLOCATABLE              :: pairs(:)
       TYPE(ao_image_type), ALLOCATABLE                   :: images(:)
       TYPE(gw_3c_ctx_type)                               :: ctx
@@ -240,10 +237,8 @@ CONTAINS
       pair_index(1:n_pairs_kept) = pair_index(order)
       DEALLOCATE (order)
 
-      ! Symmetry-unique blocks with their estimated flops per reference RI function. The flops of the blocks
-      ! of every kind set the reference RI sets of each group rank and the smallest group of consecutive
-      ! ranks whose largest share of the accumulator fits into memory; the blocks are dealt to the groups
-      ! with the same flops per group.
+      ! Symmetry-unique blocks with their estimated flops per reference RI function; the blocks are dealt to
+      ! the groups with the same flops per group.
       CALL unique_blocks_of_rank(bs_env, group, pairs, codes)
       ALLOCATE (flops(SIZE(codes)))
       !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(DYNAMIC) &
@@ -262,24 +257,22 @@ CONTAINS
          END IF
       END DO
       !$OMP END PARALLEL DO
-      ! A group rank holds all reference RI sets (those of the only rank of a group of one).
-      ALLOCATE (kind_flops(SIZE(bs_env%basis_set_RI)), SOURCE=0.0_dp)
-      CALL reference_ri_sets_of_group_rank(bs_env, 1, 0, kind_flops, own_sets, own_functions, col_offset, set_share)
-      n_cols = col_offset(bs_env%n_atom + 1)
+      ! The accumulator holds the contracted RI functions of all atoms.
+      n_cols = n_RI
       ! Work of a grid row: the square of the number of AO images with values at the row (their pairs)
       ALLOCATE (row_work(n_l))
       DO il = 1, n_l
          row_work(il) = REAL(MAX(1, COUNT(row_of(il, :) /= 0)), dp)**2
       END DO
       ! The accumulator may take all memory up to the reserve: it is freed after the sum over the groups. Every
-      ! thread holds its own Σ_T d_lp (one cell of the accumulator) and three integral buffers of up to n_ao(a) n_ao(b)
-      ! columns of one RI atom (work, buffer_unique, buffer_sel).
+      ! thread holds its own Σ_T d_lP (one cell of the accumulator) and four integral buffers of up to n_ao(a) n_ao(b)
+      ! reference RI functions of one RI atom (work, buffer_unique, the rotated and the contracted integrals; buffer_sel
+      ! is not larger than the contracted integrals).
+      buffer_GB = 4.0_dp*8.0_dp*REAL(MAXVAL(bs_env%i_ao_end_from_atom - bs_env%i_ao_start_from_atom + 1), dp)**2* &
+                  REAL(MAXVAL([(nsgf_ri(bs_env, k), k=1, bs_env%n_atom)]), dp)/1.0E9_dp
       CALL ranks_per_group_for_grid_rows(bs_env, row_work, &
                                          8.0_dp*REAL(n_cols, dp)*REAL(n_folded + omp_get_max_threads(), dp)/1.0E9_dp, &
-                                         3.0_dp*8.0_dp*REAL(MAXVAL(bs_env%i_ao_end_from_atom - &
-                                                                   bs_env%i_ao_start_from_atom + 1), dp)**2* &
-                                         REAL(MAXVAL(col_offset(2:) - col_offset(:bs_env%n_atom)), dp)/1.0E9_dp, &
-                                         n_team, row_bounds, fits)
+                                         buffer_GB, n_team, row_bounds, fits)
       DEALLOCATE (row_work)
 
       IF (.NOT. fits) THEN
@@ -295,13 +288,10 @@ CONTAINS
       ! reference basis bounds the integrals of the contracted RI functions.
       ALLOCATE (ri_scale(bs_env%n_atom))
       DO k = 1, bs_env%n_atom
-         ri_scale(k) = 1.0_dp
-         IF (own_functions(1, k) > own_functions(2, k)) CYCLE
-         ri_scale(k) = MAXVAL(SUM(ABS(U_atom(own_functions(1, k):own_functions(2, k), &
-                                             1:bs_env%i_RI_end_from_atom(k) - bs_env%i_RI_start_from_atom(k) + 1, k)), &
+         ri_scale(k) = MAXVAL(SUM(ABS(U_atom(:, 1:bs_env%i_RI_end_from_atom(k) - bs_env%i_RI_start_from_atom(k) + 1, k)), &
                                   DIM=1))
       END DO
-      CALL blocks_of_group(bs_env, group, n_team, codes, flops, owned_code, owned_position, largest_first)
+      CALL blocks_of_group(bs_env, group, n_team, codes, flops, owned_code, largest_first)
       DEALLOCATE (codes, flops)
       n_owned = SIZE(owned_code)
       IF (bs_env%unit_nr > 0) THEN
@@ -312,9 +302,7 @@ CONTAINS
          WRITE (bs_env%unit_nr, '(T2,A,T72,F9.2)') 'd_lP analytic accumulator of rank 0 [GB]:', &
             8.0_dp*REAL(n_cols, dp)*REAL(n_folded, dp)*REAL(own_rows(2) - own_rows(1) + 1, dp)/1.0E9_dp
          WRITE (bs_env%unit_nr, '(T2,A,T72,F9.2)') 'd_lP analytic integral buffers of the threads of rank 0 [GB]:', &
-            REAL(omp_get_max_threads(), dp)*3.0_dp*8.0_dp*REAL(MAXVAL(bs_env%i_ao_end_from_atom - &
-                                                                      bs_env%i_ao_start_from_atom + 1), dp)**2* &
-            REAL(MAXVAL(col_offset(2:) - col_offset(:bs_env%n_atom)), dp)/1.0E9_dp
+            REAL(omp_get_max_threads(), dp)*buffer_GB
          WRITE (bs_env%unit_nr, '(T2,A,T72,I9)') 'd_lP analytic symmetry-unique blocks of rank 0:', n_owned
          FLUSH (bs_env%unit_nr)
       END IF
@@ -349,17 +337,17 @@ CONTAINS
       !$OMP SHARED(bs_env, ctx, ws, group, owned_code, pairs, pair_key, pair_index, n_pairs_kept, images, row_of, &
       !$OMP grid_points, cell_of_T, cell_shift, map, ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, &
       !$OMP atom_position, &
-      !$OMP threshold, own_sets, set_share, col_offset, ri_scale, own_rows, locks, accumulator, sum_over_cells, n_done, &
-      !$OMP n_owned, next_progress, t_loop, owned_position, largest_first, phase_time_thread) &
+      !$OMP threshold, U_atom, ri_scale, own_rows, locks, accumulator, sum_over_cells, n_done, &
+      !$OMP n_owned, next_progress, t_loop, largest_first, phase_time_thread) &
       !$OMP PRIVATE(i, buffer_unique, buffer_sel, buffer_w, buffer_out) &
       !$OMP REDUCTION(+:n_blocks, n_unique, n_used, n_products)
       DO k = 1, n_owned
          i = largest_first(k)
          CALL contract_orbit_of_unique_block(bs_env, ctx, ws(omp_get_thread_num()), group, owned_code(i), &
-                                             owned_position(i), pairs, pair_key(1:n_pairs_kept), &
+                                             pairs, pair_key(1:n_pairs_kept), &
                                              pair_index(1:n_pairs_kept), images, row_of, grid_points, cell_of_T, &
                                              cell_shift, map%slot, ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, &
-                                             atom_position, threshold, own_sets, set_share, col_offset, ri_scale, &
+                                             atom_position, threshold, U_atom, ri_scale, &
                                              own_rows, locks, accumulator, sum_over_cells(:, :, omp_get_thread_num()), &
                                              buffer_unique, buffer_sel, buffer_w, buffer_out, n_blocks, n_unique, &
                                              n_used, n_products, phase_time_thread(:, omp_get_thread_num()))
@@ -381,7 +369,7 @@ CONTAINS
          WRITE (bs_env%unit_nr, '(T2,A,T71,F10.1)') &
             'd_lP analytic, time per thread [s]: three-centre integrals', phase_time(1), &
             'd_lP analytic, time per thread [s]: blocks of the orbits', phase_time(2), &
-            'd_lP analytic, time per thread [s]: bounds of the unique block', phase_time(3), &
+            'd_lP analytic, time per thread [s]: rotated and contracted RI index', phase_time(3), &
             'd_lP analytic, time per thread [s]: grid rows of the blocks', phase_time(4), &
             'd_lP analytic, time per thread [s]: screening of AO products', phase_time(5), &
             'd_lP analytic, time per thread [s]: integrals times AO products', phase_time(6), &
@@ -395,7 +383,7 @@ CONTAINS
          CALL omp_destroy_lock(locks(it))
       END DO
       DEALLOCATE (pairs)
-      ! Σ_T d_lp of the threads into the last cell of the accumulator if the map keeps it separate
+      ! Σ_T d_lP of the threads into the last cell of the accumulator if the map keeps it separate
       IF (map%separate_gamma) accumulator((n_folded - 1)*n_cols + 1:n_folded*n_cols, :) = SUM(sum_over_cells, DIM=3)
       DEALLOCATE (sum_over_cells)
 
@@ -440,8 +428,7 @@ CONTAINS
       CALL cross_comm%free()
 
       ! Within the group, every rank receives its own l rows of d_lP from the group ranks holding them, in the order
-      ! of the rows, and carries them to the contracted RI basis, d_lP = Σ_p d_lp U_pP, in rounds of at most
-      ! rows_per_round own rows, so that no message exceeds message_chunk_GB.
+      ! of the rows, in rounds of at most rows_per_round own rows, so that no message exceeds message_chunk_GB.
       ALLOCATE (final_rows(2, 0:n_team - 1))
       DO irank = 0, n_team - 1
          CALL get_local_l_range(n_l, num_pe, team*n_team + irank, final_rows(1, irank), final_rows(2, irank))
@@ -450,8 +437,7 @@ CONTAINS
       n_rounds = (MAXVAL(final_rows(2, :) - final_rows(1, :)) + rows_per_round)/rows_per_round
       ALLOCATE (send_counts(n_team), send_displ(n_team), recv_displ(n_team), recv_counts(n_team), &
                 sent_rows(MAX(1, n_cols*n_folded*n_team*rows_per_round)), &
-                gathered(MAX(1, n_cols*n_folded*rows_per_round)), &
-                contracted(MAXVAL(bs_env%i_RI_end_from_atom - bs_env%i_RI_start_from_atom + 1), n_folded*rows_per_round))
+                gathered(MAX(1, n_cols*n_folded*rows_per_round)))
       ALLOCATE (d_lP_R(last_l - first_l + 1, n_RI, n_folded))
       DO i_round = 0, n_rounds - 1
          low = first_l + i_round*rows_per_round
@@ -474,18 +460,11 @@ CONTAINS
          END DO
          CALL team_comm%alltoall(sent_rows, send_counts, send_displ, gathered, recv_counts, recv_displ)
          IF (n_rows == 0) CYCLE
-         DO k = 1, bs_env%n_atom
-            n_own = col_offset(k + 1) - col_offset(k)
-            first_P = bs_env%i_RI_start_from_atom(k)
-            n_P = bs_env%i_RI_end_from_atom(k) - first_P + 1
-            ! gathered holds (column, T, l) of the rows of this round
-            CALL dgemm('T', 'N', n_P, n_folded*n_rows, n_own, 1.0_dp, U_atom(1, 1, k), SIZE(U_atom, 1), &
-                       gathered(col_offset(k) + 1), n_cols, 0.0_dp, contracted, SIZE(contracted, 1))
-            DO il = 1, n_rows
-               DO it = 1, n_folded
-                  d_lP_R(i_round*rows_per_round + il, first_P:first_P + n_P - 1, it) = &
-                     contracted(1:n_P, it + (il - 1)*n_folded)
-               END DO
+         ! gathered holds (P, T, l) of the rows of this round
+         DO il = 1, n_rows
+            DO it = 1, n_folded
+               d_lP_R(i_round*rows_per_round + il, :, it) = &
+                  gathered(((il - 1)*n_folded + it - 1)*n_cols + 1:((il - 1)*n_folded + it)*n_cols)
             END DO
          END DO
       END DO
@@ -795,15 +774,15 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief All blocks (a 0, b S'|c T') of the orbit of one symmetry-unique block that pass the screening
-!> (kept_blocks_of_orbit): the integrals of the unique block in the reference RI sets this group rank
-!> holds for the block (reference_ri_sets_of_block) are computed once, rotated into each of these blocks
-!> and contracted (contract_block).
+!> (kept_blocks_of_orbit): the integrals of the unique block in the reference RI basis are computed once; for each
+!> of these blocks their RI index is rotated, (μ' ν'|p) = Σ_p' D(p', p) (μ' ν'|p'), and carried to the contracted
+!> RI functions of the RI atom c of the block, (μ' ν'|P) = Σ_p (μ' ν'|p) U_pP(c), before the contraction with the
+!> AO values (contract_block).
 !> \param bs_env ...
 !> \param ctx ...
 !> \param ws Integral workspace of the calling thread.
 !> \param group ...
 !> \param code Code of the symmetry-unique block.
-!> \param position Position of the block in its group (blocks_of_group).
 !> \param pairs ...
 !> \param pair_key Sorted codes of the pairs (a, b, S') with segments.
 !> \param pair_index Index in pairs of each entry of pair_key.
@@ -820,14 +799,12 @@ CONTAINS
 !> \param ri_first ...
 !> \param atom_position ...
 !> \param threshold ...
-!> \param own_sets Reference RI sets of this group rank, (first, last set) of every atom.
-!> \param set_share Fractions of the blocks of the first and last own set of every atom.
-!> \param col_offset Accumulator columns of the sets of atom c start after col_offset(c).
-!> \param ri_scale Bound of Σ_p |U_pP| over the own sets of every atom.
+!> \param U_atom U_atom(reference function, contracted function, atom).
+!> \param ri_scale Bound of Σ_p |U_pP| over the contracted RI functions P of every atom.
 !> \param own_rows First and last grid row of the accumulator of this rank.
 !> \param locks ...
 !> \param accumulator ...
-!> \param sum_over_cells Σ_T d_lp(p, T, l) of the calling thread.
+!> \param sum_over_cells Σ_T d_lP(P, T, l) of the calling thread.
 !> \param buffer_unique Work buffer of the calling thread.
 !> \param buffer_sel Work buffer of the calling thread.
 !> \param buffer_w Work buffer of the calling thread.
@@ -838,20 +815,16 @@ CONTAINS
 !> \param n_products ...
 !> \param phase_time Wall time of the calling thread in the phases of the blocks.
 ! **************************************************************************************************
-   SUBROUTINE contract_orbit_of_unique_block(bs_env, ctx, ws, group, code, position, pairs, pair_key, pair_index, &
-                                             images, row_of, grid_points, cell_of_T, cell_shift, slot_of_T, &
-                                             ri_centers, cutoffs, ri_bound, ri_envelope, ri_first, atom_position, &
-                                             threshold, own_sets, &
-                                             set_share, col_offset, ri_scale, own_rows, locks, accumulator, &
-                                             sum_over_cells, &
-                                             buffer_unique, buffer_sel, buffer_w, buffer_out, n_blocks, n_unique, &
-                                             n_used, n_products, phase_time)
+   SUBROUTINE contract_orbit_of_unique_block(bs_env, ctx, ws, group, code, pairs, pair_key, pair_index, images, row_of, &
+                                             grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, &
+                                             ri_envelope, ri_first, atom_position, threshold, U_atom, ri_scale, own_rows, &
+                                             locks, accumulator, sum_over_cells, buffer_unique, buffer_sel, buffer_w, &
+                                             buffer_out, n_blocks, n_unique, n_used, n_products, phase_time)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(gw_3c_ctx_type), INTENT(IN)                   :: ctx
       TYPE(gw_3c_ws_type), INTENT(INOUT)                 :: ws
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER(int_8), INTENT(IN)                         :: code
-      REAL(dp), INTENT(IN)                               :: position
       TYPE(analytic_pair_type), INTENT(IN)               :: pairs(:)
       INTEGER(int_8), INTENT(IN)                         :: pair_key(:)
       INTEGER, INTENT(IN)                                :: pair_index(:)
@@ -863,11 +836,8 @@ CONTAINS
       REAL(dp), INTENT(IN)                               :: ri_centers(:, :, :), cutoffs(:), &
                                                             ri_bound(:), ri_envelope(:, :)
       INTEGER, INTENT(IN)                                :: ri_first(:)
-      REAL(dp), INTENT(IN)                               :: atom_position(:, :), threshold
-      INTEGER, INTENT(IN)                                :: own_sets(:, :)
-      REAL(dp), INTENT(IN)                               :: set_share(:, :)
-      INTEGER, INTENT(IN)                                :: col_offset(:)
-      REAL(dp), INTENT(IN)                               :: ri_scale(:)
+      REAL(dp), INTENT(IN)                               :: atom_position(:, :), threshold, &
+                                                            U_atom(:, :, :), ri_scale(:)
       INTEGER, INTENT(IN)                                :: own_rows(2)
       INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
       REAL(dp), INTENT(INOUT) :: accumulator(:, own_rows(1):), sum_over_cells(:, own_rows(1):)
@@ -876,21 +846,17 @@ CONTAINS
       INTEGER(int_8), INTENT(INOUT)                      :: n_blocks, n_unique, n_used, n_products
       REAL(dp), INTENT(INOUT)                            :: phase_time(7)
 
-      INTEGER :: block_functions(2), block_sets(2), first_a, first_b, first_c, first_column, i, &
-         i_set, i_shell, j_set, j_shell, k, k_set, k_shell, last_a, last_b, last_c, n_a, n_b, &
-         n_kept, op, unique(9)
+      INTEGER :: first_a, first_b, first_c, i, i_set, i_shell, j_set, j_shell, k, k_set, k_shell, &
+         last_a, last_b, last_c, n_ab, n_kept, n_P, n_ref, op, unique(9)
       INTEGER(int_8)                                     :: image_unique, n_rows
       INTEGER, ALLOCATABLE                               :: kept_block(:, :)
       LOGICAL                                            :: screened
       REAL(dp)                                           :: block_bound, t_start
-      REAL(dp), ALLOCATABLE                              :: kept_amax(:), pair_max(:), work(:, :, :)
+      REAL(dp), ALLOCATABLE                              :: contracted(:), kept_amax(:), rotated(:), &
+                                                            work(:, :, :)
+      TYPE(gto_basis_set_type), POINTER                  :: basis_a, basis_b, basis_c
 
       unique = decoded_block(group, code)
-      ! A space-group operation maps the RI atom onto an atom of the same kind, with the same sets of this rank.
-      CALL reference_ri_sets_of_block(bs_env%basis_set_RI(bs_env%ri_rs%particle_set(unique(6))%atomic_kind% &
-                                                          kind_number)%gto_basis_set, own_sets(:, unique(6)), &
-                                      set_share(:, unique(6)), position, block_sets, block_functions, first_column)
-      IF (block_sets(1) > block_sets(2)) RETURN
       t_start = m_walltime()
       CALL kept_blocks_of_orbit(bs_env, group, code, pairs, pair_key, pair_index, cell_of_T, cell_shift, ri_centers, &
                                 cutoffs, ri_bound, ri_envelope, ri_first, atom_position, threshold, n_kept, kept_block, &
@@ -898,70 +864,72 @@ CONTAINS
       phase_time(2) = phase_time(2) + m_walltime() - t_start
       IF (n_kept == 0) RETURN
 
-      ALLOCATE (work(nsgf_atom(bs_env, unique(1)), nsgf_atom(bs_env, unique(2)), &
-                     block_functions(2) - block_functions(1) + 1))
+      basis_a => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(unique(1))%atomic_kind%kind_number)%gto_basis_set
+      basis_b => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(unique(2))%atomic_kind%kind_number)%gto_basis_set
+      basis_c => bs_env%basis_set_RI(bs_env%ri_rs%particle_set(unique(6))%atomic_kind%kind_number)%gto_basis_set
+      ALLOCATE (work(basis_a%nsgf, basis_b%nsgf, basis_c%nsgf))
       work = 0.0_dp
       t_start = m_walltime()
       CALL build_3c_integral_block_ctx(work, ctx, ws, unique(1), unique(2), unique(6), cell_j=[0, 0, 0], &
-                                       cell_k=unique(3:5), cell_i=unique(7:9), i_offset=1 - block_functions(1), &
-                                       screened=screened, i_sets=block_sets)
+                                       cell_k=unique(3:5), cell_i=unique(7:9), screened=screened)
       phase_time(1) = phase_time(1) + m_walltime() - t_start
       n_unique = n_unique + 1
       IF (screened) RETURN
+      n_ab = basis_a%nsgf*basis_b%nsgf
+      n_ref = basis_c%nsgf
       CALL ensure_buffer_size(buffer_unique, SIZE(work))
       buffer_unique(1:SIZE(work)) = RESHAPE(work, [SIZE(work)])
 
-      ! The blocks of the orbit are the unique block rotated by the operations; contract_block rotates
-      ! the AO values and the RI columns instead of the integrals. Bounds: the largest integral of every product
-      ! φ_μ φ_ν of the unique block, for the products of the rotated AO values, and the largest norm of the integrals
-      ! of a triple of shells, which bounds every integral of every block of the orbit (the rotation of the real
-      ! solid harmonics of a shell is orthogonal).
+      ! The largest norm of the integrals of a triple of shells bounds every integral of every block of the orbit in
+      ! the reference RI basis (the rotation of the real solid harmonics of a shell is orthogonal).
       t_start = m_walltime()
-      n_a = SIZE(work, 1)
-      n_b = SIZE(work, 2)
-      ALLOCATE (pair_max(n_a*n_b))
-      pair_max(:) = RESHAPE(MAXVAL(ABS(work), DIM=3), [n_a*n_b])
       block_bound = 0.0_dp
-      ASSOCIATE (basis_a => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(unique(1))%atomic_kind%kind_number)% &
-                 gto_basis_set, &
-                 basis_b => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(unique(2))%atomic_kind%kind_number)% &
-                 gto_basis_set, &
-                 basis_c => bs_env%basis_set_RI(bs_env%ri_rs%particle_set(unique(6))%atomic_kind%kind_number)% &
-                 gto_basis_set)
-         DO k_set = block_sets(1), block_sets(2)
-            DO k_shell = 1, basis_c%nshell(k_set)
-               first_c = basis_c%first_sgf(k_shell, k_set) - basis_c%first_sgf(1, block_sets(1)) + 1
-               last_c = first_c + nso(basis_c%l(k_shell, k_set)) - 1
-               DO j_set = 1, basis_b%nset
-                  DO j_shell = 1, basis_b%nshell(j_set)
-                     first_b = basis_b%first_sgf(j_shell, j_set)
-                     last_b = first_b + nso(basis_b%l(j_shell, j_set)) - 1
-                     DO i_set = 1, basis_a%nset
-                        DO i_shell = 1, basis_a%nshell(i_set)
-                           first_a = basis_a%first_sgf(i_shell, i_set)
-                           last_a = first_a + nso(basis_a%l(i_shell, i_set)) - 1
-                           block_bound = MAX(block_bound, NORM2(work(first_a:last_a, first_b:last_b, first_c:last_c)))
-                        END DO
+      DO k_set = 1, basis_c%nset
+         DO k_shell = 1, basis_c%nshell(k_set)
+            first_c = basis_c%first_sgf(k_shell, k_set)
+            last_c = first_c + nso(basis_c%l(k_shell, k_set)) - 1
+            DO j_set = 1, basis_b%nset
+               DO j_shell = 1, basis_b%nshell(j_set)
+                  first_b = basis_b%first_sgf(j_shell, j_set)
+                  last_b = first_b + nso(basis_b%l(j_shell, j_set)) - 1
+                  DO i_set = 1, basis_a%nset
+                     DO i_shell = 1, basis_a%nshell(i_set)
+                        first_a = basis_a%first_sgf(i_shell, i_set)
+                        last_a = first_a + nso(basis_a%l(i_shell, i_set)) - 1
+                        block_bound = MAX(block_bound, NORM2(work(first_a:last_a, first_b:last_b, first_c:last_c)))
                      END DO
                   END DO
                END DO
             END DO
          END DO
-      END ASSOCIATE
+      END DO
       phase_time(3) = phase_time(3) + m_walltime() - t_start
 
+      ALLOCATE (rotated(n_ab*n_ref), contracted(n_ab*MAXVAL(bs_env%i_RI_end_from_atom - bs_env%i_RI_start_from_atom + 1)))
       DO i = 1, n_kept
          ASSOCIATE (b => kept_block(:, i))
             CALL unique_block(group, b, image_unique, op)
             CPASSERT(image_unique == code)
             n_blocks = n_blocks + 1
             IF (kept_amax(i)*ri_scale(b(6))*block_bound <= threshold) CYCLE
+            ! (μ' ν'|P) = Σ_pp' D(p', p) (μ' ν'|p') U_pP(c) for the RI atom c of the block
+            t_start = m_walltime()
+            n_P = bs_env%i_RI_end_from_atom(b(6)) - bs_env%i_RI_start_from_atom(b(6)) + 1
+            IF (ALL(group%frac_rot(:, :, ABS(op)) == RESHAPE([1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3]))) THEN
+               rotated(:) = buffer_unique(1:n_ab*n_ref)
+            ELSE
+               CALL rotate_solid_harmonic_index(basis_c, [1, basis_c%nset], group%sph_rot(:, :, :, ABS(op)), n_ab, &
+                                                n_ref, 1, buffer_unique, rotated)
+            END IF
+            CALL dgemm('N', 'N', n_ab, n_P, n_ref, 1.0_dp, rotated, n_ab, U_atom(:, :, b(6)), SIZE(U_atom, 1), &
+                       0.0_dp, contracted, n_ab)
+            phase_time(3) = phase_time(3) + m_walltime() - t_start
             k = pair_index(FINDLOC(pair_key, block_code(group, [b(1:5), 1, 0, 0, 0]), DIM=1))
-            CALL contract_block(bs_env, group, unique, op, block_sets, pairs(k), images, row_of, b(6), b(7:9), &
-                                col_offset(b(6)) + first_column, buffer_unique(1:SIZE(work)), pair_max, block_bound, &
-                                grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, &
-                                threshold, ri_scale(b(6)), own_rows, locks, accumulator, sum_over_cells, buffer_sel, &
-                                buffer_w, buffer_out, n_used, n_products, phase_time)
+            CALL contract_block(bs_env, group, unique, op, pairs(k), images, row_of, b(6), b(7:9), &
+                                bs_env%i_RI_start_from_atom(b(6)), contracted(1:n_ab*n_P), grid_points, cell_of_T, &
+                                cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, threshold, own_rows, locks, &
+                                accumulator, sum_over_cells, buffer_sel, buffer_w, buffer_out, n_used, n_products, &
+                                phase_time)
          END ASSOCIATE
       END DO
 
@@ -1055,13 +1023,13 @@ CONTAINS
    END SUBROUTINE shared_grid_rows
 
 ! **************************************************************************************************
-!> \brief Adds Σ_(μ ν) fac φ_μ(r_l) φ_ν(r_l) (μ0 νS'|p T') with T = T' + R, times s(T), to d_lp(p, c(T), l)
-!> (lock per cell c) and to Σ_T d_lp(p, T, l) of the calling thread, for the accumulator columns of a block of the
-!> orbit of a unique block, all segments R and all own points r_l inside the d_lP cutoff. The block is the unique block
-!> rotated by the operation op, (μ ν|p) = Σ_μ'ν'p' D(μ', μ) D(ν', ν) D(p', p) (μ' ν'|p') with the two AO indices
-!> exchanged for op < 0 and D the rotation of the real solid harmonics (group%sph_rot): instead of the integrals, the
-!> AO values of the rows are rotated into the frame of the unique block, φ'_μ' = Σ_μ D(μ', μ) φ_μ, and the result is
-!> rotated back, d_p = Σ_p' D(p', p) d'_p'.
+!> \brief Adds Σ_(μ ν) fac φ_μ(r_l) φ_ν(r_l) (μ0 νS'|P T') with T = T' + R, times s(T), to d_lP(P, c(T), l)
+!> (lock per cell c) and to Σ_T d_lP(P, T, l) of the calling thread, for the contracted RI functions P of the RI atom
+!> of a block of the orbit of a unique block, all segments R and all own points r_l inside the d_lP cutoff. The block
+!> is the unique block rotated by the operation op, (μ ν|P) = Σ_μ'ν' D(μ', μ) D(ν', ν) (μ' ν'|P) with the two AO
+!> indices exchanged for op < 0 and D the rotation of the real solid harmonics (group%sph_rot); its RI index is
+!> already rotated and contracted (contract_orbit_of_unique_block). Instead of the AO indices of the integrals, the AO
+!> values of the rows are rotated into the frame of the unique block, φ'_μ' = Σ_μ D(μ', μ) φ_μ.
 !> At every row of a segment the shell pairs (s1, s2) with fac |φ'_s1(r_l)| |φ'_s2(r_l)| times the bound of their
 !> integrals above the threshold are needed. The products are ordered by shell pairs, the pairs needed at most rows
 !> first, and the rows by the last product they need; one DGEMM per chunk of rows over the products its first row needs.
@@ -1069,16 +1037,13 @@ CONTAINS
 !> \param group ...
 !> \param unique The unique block (decoded_block).
 !> \param op Operation that maps the unique block onto this block (unique_block).
-!> \param ri_sets Reference RI sets of this group rank on the RI atom.
 !> \param pair The pair (a 0, b S') of this block.
 !> \param images ...
 !> \param row_of ...
 !> \param c RI atom of this block.
 !> \param block_cell T'
-!> \param first_col First accumulator column of the RI sets of the block.
-!> \param integrals Integrals of the unique block (μ' ν', p').
-!> \param pair_max Largest |(μ' ν'|p')| over p' of every product of the unique block.
-!> \param block_bound Bound of every integral of every block of the orbit.
+!> \param first_col First accumulator column, the first contracted RI function of the RI atom.
+!> \param integrals Integrals (μ' ν', P) of the block with the AO indices in the frame of the unique block.
 !> \param grid_points ...
 !> \param cell_of_T ...
 !> \param cell_shift cell_of_T(T - cell_shift) is the index of cell T.
@@ -1087,11 +1052,10 @@ CONTAINS
 !> \param cutoffs ...
 !> \param ri_bound ...
 !> \param threshold ...
-!> \param integral_scale Multiplies the integral bounds in the screening.
 !> \param own_rows First and last grid row of the accumulator of this rank.
 !> \param locks ...
 !> \param accumulator ...
-!> \param sum_over_cells Σ_T d_lp(p, T, l) of the calling thread, indexed (accumulator column, l).
+!> \param sum_over_cells Σ_T d_lP(P, T, l) of the calling thread, indexed (accumulator column, l).
 !> \param buffer_sel Work buffer of the calling thread.
 !> \param buffer_w Work buffer of the calling thread.
 !> \param buffer_out Work buffer of the calling thread.
@@ -1099,22 +1063,21 @@ CONTAINS
 !> \param n_products ...
 !> \param phase_time Wall time of the calling thread in the phases of the blocks.
 ! **************************************************************************************************
-   SUBROUTINE contract_block(bs_env, group, unique, op, ri_sets, pair, images, row_of, c, block_cell, first_col, &
-                             integrals, pair_max, block_bound, grid_points, cell_of_T, cell_shift, slot_of_T, &
-                             ri_centers, cutoffs, ri_bound, threshold, integral_scale, own_rows, locks, accumulator, &
-                             sum_over_cells, buffer_sel, buffer_w, buffer_out, n_used, n_products, phase_time)
+   SUBROUTINE contract_block(bs_env, group, unique, op, pair, images, row_of, c, block_cell, first_col, integrals, &
+                             grid_points, cell_of_T, cell_shift, slot_of_T, ri_centers, cutoffs, ri_bound, threshold, &
+                             own_rows, locks, accumulator, sum_over_cells, buffer_sel, buffer_w, buffer_out, n_used, &
+                             n_products, phase_time)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(space_group_type), INTENT(IN)                 :: group
-      INTEGER, INTENT(IN)                                :: unique(9), op, ri_sets(2)
+      INTEGER, INTENT(IN)                                :: unique(9), op
       TYPE(analytic_pair_type), INTENT(IN)               :: pair
       TYPE(ao_image_type), INTENT(IN)                    :: images(:)
       INTEGER, INTENT(IN)                                :: row_of(:, :), c, block_cell(3), first_col
-      REAL(dp), INTENT(IN)                               :: integrals(:), pair_max(:), block_bound, &
-                                                            grid_points(:, :)
+      REAL(dp), INTENT(IN)                               :: integrals(:), grid_points(:, :)
       INTEGER, INTENT(IN)                                :: cell_of_T(:, :, :), cell_shift(3), &
                                                             slot_of_T(:)
       REAL(dp), INTENT(IN)                               :: ri_centers(:, :, :), cutoffs(:), &
-                                                            ri_bound(:), threshold, integral_scale
+                                                            ri_bound(:), threshold
       INTEGER, INTENT(IN)                                :: own_rows(2)
       INTEGER(KIND=omp_lock_kind), INTENT(INOUT)         :: locks(:)
       REAL(dp), INTENT(INOUT) :: accumulator(:, own_rows(1):), sum_over_cells(:, own_rows(1):)
@@ -1131,11 +1094,10 @@ CONTAINS
          product_end(:), row_key(:), row_l(:), row_order(:), rows_a(:), rows_b(:), &
          rows_needing(:), sel_rows(:), shells_1(:, :), shells_2(:, :), valid_cell(:), valid_seg(:)
       LOGICAL                                            :: rotation, used
-      REAL(dp)                                           :: sign_of_T, t_start
-      REAL(dp), ALLOCATABLE :: norm_1(:, :), norm_2(:, :), shell_pair_bound(:), sph_rot(:, :, :), &
-         sph_rot_adjoint(:, :, :), values_1(:, :), values_2(:, :), values_a(:, :), values_b(:, :), &
-         work_out(:, :)
-      TYPE(gto_basis_set_type), POINTER                  :: basis_1, basis_2, basis_c
+      REAL(dp)                                           :: block_max, sign_of_T, t_start
+      REAL(dp), ALLOCATABLE :: norm_1(:, :), norm_2(:, :), pair_max(:), shell_pair_bound(:), &
+         sph_rot_adjoint(:, :, :), values_1(:, :), values_2(:, :), values_a(:, :), values_b(:, :)
+      TYPE(gto_basis_set_type), POINTER                  :: basis_1, basis_2
 
 ! Rows per DGEMM: at most max_rows, at least min_rows unless the segment has fewer
 
@@ -1148,15 +1110,16 @@ CONTAINS
       last_col = first_col + n_cols - 1
       basis_1 => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(unique(1))%atomic_kind%kind_number)%gto_basis_set
       basis_2 => bs_env%basis_set_AO(bs_env%ri_rs%particle_set(unique(2))%atomic_kind%kind_number)%gto_basis_set
-      basis_c => bs_env%basis_set_RI(bs_env%ri_rs%particle_set(unique(6))%atomic_kind%kind_number)%gto_basis_set
       rotation = .NOT. ALL(group%frac_rot(:, :, ABS(op)) == RESHAPE([1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3]))
-      IF (rotation) THEN
-         ALLOCATE (sph_rot, SOURCE=group%sph_rot(:, :, :, ABS(op)))
-         ALLOCATE (sph_rot_adjoint, SOURCE=RESHAPE(sph_rot, SHAPE(sph_rot), ORDER=[2, 1, 3]))
-      END IF
+      IF (rotation) ALLOCATE (sph_rot_adjoint, SOURCE=RESHAPE(group%sph_rot(:, :, :, ABS(op)), &
+                                                              SHAPE(group%sph_rot(:, :, :, ABS(op))), ORDER=[2, 1, 3]))
+      ! Largest |(μ' ν'|P)| over P of every product
+      ALLOCATE (pair_max(n_ab))
+      pair_max(:) = MAXVAL(ABS(RESHAPE(integrals, [n_ab, n_cols])), DIM=2)
+      block_max = MAXVAL(pair_max)
       CALL segments_needing_block(pair, c, block_cell, cell_of_T, cell_shift, ri_centers, cutoffs, ri_bound, &
                                   threshold, n_valid, valid_seg, valid_cell)
-      ! Bound fac |(μ' ν'|p')| of the integrals of every shell pair (s1, s2) of the unique block, index s1 + (s2 - 1) n_sh1
+      ! Bound fac |(μ' ν'|P)| of the integrals of every shell pair (s1, s2) of the unique block, index s1 + (s2 - 1) n_sh1
       CALL shell_function_ranges(basis_1, shells_1)
       CALL shell_function_ranges(basis_2, shells_2)
       n_sh1 = SIZE(shells_1, 2)
@@ -1171,8 +1134,8 @@ CONTAINS
             END DO
          END DO
       END DO
-      shell_pair_bound(:) = pair%fac*integral_scale*shell_pair_bound
-      ALLOCATE (keep_mu(n_ab), keep_nu(n_ab), work_out(n_cols, max_rows), rows_needing(n_sh1*n_sh2), &
+      shell_pair_bound(:) = pair%fac*shell_pair_bound
+      ALLOCATE (keep_mu(n_ab), keep_nu(n_ab), rows_needing(n_sh1*n_sh2), &
                 pair_key(n_sh1*n_sh2), pair_order(n_sh1*n_sh2), product_end(n_sh1*n_sh2))
       used = .FALSE.
       phase_time(4) = phase_time(4) + m_walltime() - t_start
@@ -1180,7 +1143,7 @@ CONTAINS
          t_start = m_walltime()
          iseg = valid_seg(iv)
          it = valid_cell(iv)
-         IF (pair%seg_amax(iseg)*integral_scale*block_bound <= threshold) CYCLE
+         IF (pair%seg_amax(iseg)*block_max <= threshold) CYCLE
          ! Own rows inside the d_lP cutoff of the RI center, as in the numerical quadrature
          CALL shared_grid_rows(images, row_of, pair%seg_image(1, iseg), pair%seg_image(2, iseg), n_rows, &
                                row_l, rows_a, rows_b)
@@ -1296,22 +1259,14 @@ CONTAINS
                IF (4*last_needed(row_order(first_row + n_chunk)) < 3*n_products_chunk .AND. n_chunk >= min_rows) EXIT
                n_chunk = n_chunk + 1
             END DO
-            ! w(keep, row) = fac φ'_μ(r_l) φ'_ν(r_l), d'(p', row) = Σ_keep integrals w
+            ! w(keep, row) = fac φ'_μ(r_l) φ'_ν(r_l), d(P, row) = Σ_keep integrals w
             DO ir = 1, n_chunk
                row = row_order(first_row + ir - 1)
                buffer_w((ir - 1)*n_products_chunk + 1:ir*n_products_chunk) = &
                   pair%fac*values_1(row, keep_mu(1:n_products_chunk))*values_2(row, keep_nu(1:n_products_chunk))
             END DO
             CALL dgemm('T', 'N', n_cols, n_chunk, n_products_chunk, 1.0_dp, buffer_sel, n_keep, buffer_w, &
-                       n_products_chunk, 0.0_dp, work_out, n_cols)
-            ! d_p = Σ_p' D(p', p) d'_p'
-            IF (rotation) THEN
-               CALL rotate_solid_harmonic_index(basis_c, ri_sets, sph_rot, 1, n_cols, n_chunk, work_out, &
-                                                buffer_out((first_row - 1)*n_cols + 1:(first_row + n_chunk - 1)*n_cols))
-            ELSE
-               buffer_out((first_row - 1)*n_cols + 1:(first_row + n_chunk - 1)*n_cols) = &
-                  RESHAPE(work_out(:, 1:n_chunk), [n_cols*n_chunk])
-            END IF
+                       n_products_chunk, 0.0_dp, buffer_out((first_row - 1)*n_cols + 1), n_cols)
             n_products = n_products + INT(n_cols, int_8)*INT(n_chunk, int_8)*INT(n_products_chunk, int_8)
             first_row = first_row + n_chunk
          END DO
@@ -2304,115 +2259,6 @@ CONTAINS
    END FUNCTION nsgf_ri
 
 ! **************************************************************************************************
-!> \brief Reference RI sets held by rank team_rank of a group of n_team ranks. The sets of all RI-atom kinds
-!> lie on one line, kind after kind and set after set; set s of kind K has the length nsgf(s) kind_flops(K),
-!> its estimated flops for all blocks with an RI atom of kind K. Rank t gets the part
-!> [t L/n_team, (t + 1) L/n_team) of the line of length L and holds every set that overlaps this part,
-!> the same sets on all atoms of the kind. A space-group operation maps an atom onto an atom of the same
-!> kind and rotates only within shells, so it maps the columns of a rank onto its own. A set held by two
-!> or more ranks is split by the blocks: the rank computes its first set for the blocks with a position
-!> (blocks_of_group) in [set_share(1), 1) and its last set for those in [0, set_share(2))
-!> (reference_ri_sets_of_block).
-!> \param bs_env ...
-!> \param n_team ...
-!> \param team_rank ...
-!> \param kind_flops Estimated flops per reference RI function of all blocks of every RI-atom kind.
-!> \param sets First and last set of every atom, sets(1, c) > sets(2, c) if none.
-!> \param functions First and last reference RI function of these sets within the atom, (1, 0) if none.
-!> \param col_offset Columns of atom c are col_offset(c) + 1, ..., col_offset(c + 1).
-!> \param set_share Fractions of the blocks of the first and last set of every atom.
-! **************************************************************************************************
-   SUBROUTINE reference_ri_sets_of_group_rank(bs_env, n_team, team_rank, kind_flops, sets, functions, col_offset, &
-                                              set_share)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      INTEGER, INTENT(IN)                                :: n_team, team_rank
-      REAL(dp), INTENT(IN)                               :: kind_flops(:)
-      INTEGER, ALLOCATABLE, INTENT(OUT)                  :: sets(:, :), functions(:, :), &
-                                                            col_offset(:)
-      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: set_share(:, :)
-
-      INTEGER                                            :: c, ikind, iset
-      REAL(dp)                                           :: first, last, length, lower, upper
-      REAL(dp), ALLOCATABLE                              :: kind_start(:)
-
-      ALLOCATE (kind_start(SIZE(kind_flops)))
-      length = 0.0_dp
-      DO ikind = 1, SIZE(kind_flops)
-         kind_start(ikind) = length
-         length = length + kind_flops(ikind)*REAL(bs_env%basis_set_RI(ikind)%gto_basis_set%nsgf, dp)
-      END DO
-      lower = length*REAL(team_rank, dp)/REAL(n_team, dp)
-      upper = length*REAL(team_rank + 1, dp)/REAL(n_team, dp)
-      IF (team_rank == n_team - 1) upper = length
-
-      ALLOCATE (sets(2, bs_env%n_atom), functions(2, bs_env%n_atom), col_offset(bs_env%n_atom + 1), &
-                set_share(2, bs_env%n_atom))
-      col_offset(1) = 0
-      DO c = 1, bs_env%n_atom
-         ikind = bs_env%ri_rs%particle_set(c)%atomic_kind%kind_number
-         ASSOCIATE (basis => bs_env%basis_set_RI(ikind)%gto_basis_set)
-            sets(:, c) = [basis%nset + 1, basis%nset]
-            set_share(:, c) = [0.0_dp, 1.0_dp]
-            DO iset = 1, basis%nset
-               first = kind_start(ikind) + kind_flops(ikind)*REAL(basis%first_sgf(1, iset) - 1, dp)
-               last = first + kind_flops(ikind)*REAL(basis%nsgf_set(iset), dp)
-               IF (last > first) THEN
-                  IF (MIN(last, upper) <= MAX(first, lower)) CYCLE
-               ELSE
-                  ! A set without flops goes to the rank whose part contains its position.
-                  IF (first < lower .OR. (first >= upper .AND. team_rank < n_team - 1)) CYCLE
-               END IF
-               IF (sets(1, c) > sets(2, c)) THEN
-                  sets(1, c) = iset
-                  IF (last > first) set_share(1, c) = (MAX(first, lower) - first)/(last - first)
-               END IF
-               sets(2, c) = iset
-               set_share(2, c) = 1.0_dp
-               IF (last > first) set_share(2, c) = (MIN(last, upper) - first)/(last - first)
-            END DO
-            functions(:, c) = [1, 0]
-            IF (sets(1, c) <= sets(2, c)) functions(:, c) = [basis%first_sgf(1, sets(1, c)), &
-                                                             basis%first_sgf(1, sets(2, c)) + basis%nsgf_set(sets(2, c)) - 1]
-         END ASSOCIATE
-         col_offset(c + 1) = col_offset(c) + functions(2, c) - functions(1, c) + 1
-      END DO
-
-   END SUBROUTINE reference_ri_sets_of_group_rank
-
-! **************************************************************************************************
-!> \brief Reference RI sets of a group rank for one symmetry-unique block: the sets held for its RI atom
-!> (reference_ri_sets_of_group_rank) without a first or last set whose share of the blocks does not
-!> contain the position of the block.
-!> \param basis Reference RI basis of the kind of the RI atom.
-!> \param sets First and last set held for the RI atom.
-!> \param set_share Fractions of the blocks of these two sets held.
-!> \param position Position of the block (blocks_of_group).
-!> \param block_sets First and last set for the block, block_sets(1) > block_sets(2) if none.
-!> \param block_functions First and last reference RI function of these sets within the atom.
-!> \param first_column Column of block_functions(1) among the columns of the RI atom held by the rank.
-! **************************************************************************************************
-   PURE SUBROUTINE reference_ri_sets_of_block(basis, sets, set_share, position, block_sets, block_functions, &
-                                              first_column)
-      TYPE(gto_basis_set_type), INTENT(IN)               :: basis
-      INTEGER, INTENT(IN)                                :: sets(2)
-      REAL(dp), INTENT(IN)                               :: set_share(2), position
-      INTEGER, INTENT(OUT)                               :: block_sets(2), block_functions(2), &
-                                                            first_column
-
-      block_sets(:) = sets(:)
-      block_functions(:) = [1, 0]
-      first_column = 1
-      IF (sets(1) > sets(2)) RETURN
-      IF (position < set_share(1)) block_sets(1) = block_sets(1) + 1
-      IF (position >= set_share(2)) block_sets(2) = block_sets(2) - 1
-      IF (block_sets(1) > block_sets(2)) RETURN
-      block_functions(:) = [basis%first_sgf(1, block_sets(1)), &
-                            basis%first_sgf(1, block_sets(2)) + basis%nsgf_set(block_sets(2)) - 1]
-      first_column = block_functions(1) - basis%first_sgf(1, sets(1)) + 1
-
-   END SUBROUTINE reference_ri_sets_of_block
-
-! **************************************************************************************************
 !> \brief Estimated flops of a block (a 0, b S'|c T') per reference RI function, in units of the flops of
 !> the contraction of one integral over one grid row: n_a n_b (f p_a p_b + n_rows), with n_a, n_b the AO
 !> functions of a and b, p_a, p_b their mean number of primitives, f = integral_rows_per_primitive_pair
@@ -2507,29 +2353,26 @@ CONTAINS
    END SUBROUTINE ranks_per_group_for_grid_rows
 
 ! **************************************************************************************************
-!> \brief Symmetry-unique blocks of the group of this rank and their positions in the group. Every rank
+!> \brief Symmetry-unique blocks of the group of this rank. Every rank
 !> deals its blocks of each RI-atom kind, sorted by decreasing flops, to the groups in the order
 !> 0, 1, ..., n - 1, n - 1, ..., 0, shifted by the rank, so every group gets the same flops of every kind up
 !> to one block per rank; blocks without flops are dropped. All ranks of a group receive the blocks of the
-!> group. The position of a block is the fraction of the flops of its kind in the group, in the order of the
-!> codes, up to the middle of the block (reference_ri_sets_of_block).
+!> group.
 !> \param bs_env ...
 !> \param group ...
 !> \param n_team Ranks per group, consecutive ranks.
 !> \param codes Symmetry-unique blocks of this rank (unique_blocks_of_rank).
 !> \param flops Estimated flops of these blocks (block_flops).
 !> \param owned_code Sorted codes of the blocks of the group of this rank.
-!> \param owned_position Position of every block, in [0, 1).
 !> \param largest_first Indices of the blocks in the order of decreasing flops, the order of the work loops.
 ! **************************************************************************************************
-   SUBROUTINE blocks_of_group(bs_env, group, n_team, codes, flops, owned_code, owned_position, largest_first)
+   SUBROUTINE blocks_of_group(bs_env, group, n_team, codes, flops, owned_code, largest_first)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(space_group_type), INTENT(IN)                 :: group
       INTEGER, INTENT(IN)                                :: n_team
       INTEGER(int_8), INTENT(IN)                         :: codes(:)
       REAL(dp), INTENT(IN)                               :: flops(:)
       INTEGER(int_8), ALLOCATABLE, INTENT(OUT)           :: owned_code(:)
-      REAL(dp), ALLOCATABLE, INTENT(OUT)                 :: owned_position(:)
       INTEGER, ALLOCATABLE, INTENT(OUT)                  :: largest_first(:)
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'blocks_of_group'
@@ -2542,7 +2385,6 @@ CONTAINS
                                                             send_count(:), send_displ(:), &
                                                             team_of(:)
       REAL(dp), ALLOCATABLE                              :: flops_received(:), flops_sent(:), &
-                                                            kind_flops(:), kind_partial(:), &
                                                             sorted(:)
 
       CALL timeset(routineN, handle)
@@ -2601,24 +2443,9 @@ CONTAINS
 
       n = SUM(recv_count)
       DEALLOCATE (order)
-      ALLOCATE (owned_code(n), owned_position(n), order(n), kind_flops(SIZE(bs_env%basis_set_RI)), &
-                kind_partial(SIZE(bs_env%basis_set_RI)))
+      ALLOCATE (owned_code(n), order(n))
       owned_code(:) = received(1:n)
       IF (n > 0) CALL sort(owned_code, n, order)
-      DEALLOCATE (kind_of_block)
-      ALLOCATE (kind_of_block(n))
-      kind_flops(:) = 0.0_dp
-      DO i = 1, n
-         block = decoded_block(group, owned_code(i))
-         kind_of_block(i) = bs_env%ri_rs%particle_set(block(6))%atomic_kind%kind_number
-         kind_flops(kind_of_block(i)) = kind_flops(kind_of_block(i)) + flops_received(order(i))
-      END DO
-      kind_partial(:) = 0.0_dp
-      DO i = 1, n
-         owned_position(i) = (kind_partial(kind_of_block(i)) + 0.5_dp*flops_received(order(i)))/ &
-                             kind_flops(kind_of_block(i))
-         kind_partial(kind_of_block(i)) = kind_partial(kind_of_block(i)) + flops_received(order(i))
-      END DO
       DEALLOCATE (sorted)
       ALLOCATE (sorted(n), largest_first(n))
       sorted(:) = -flops_received(order(1:n))
