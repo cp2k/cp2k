@@ -744,7 +744,7 @@ CONTAINS
 
       n_RI = bs_env%n_RI
 
-      ! metric_smooth_inverse: M⁻¹(0) = fm_Minv_Gamma = U diag(m_i/(m_i² + μ²)) Uᵀ, μ = ε Tr(M)/n,
+      ! metric_smooth_inverse: M⁻¹(0) = fm_Minv_Gamma = U diag(λ_i/(λ_i² + μ²)) Uᵀ, μ = ε Tr(M)/n,
       ! ε = REGULARIZATION_RI, the same metric as in the outer fold M⁺ W M⁺; no Tikhonov shift is added to M(k)
       at_gamma = ALL(ABS(bs_env%kpoints_chi_eps_W%xkp(:, ikp)) < eps_kp_gamma)
       shift = bs_env%regularization_RI

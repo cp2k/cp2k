@@ -2503,19 +2503,6 @@ CONTAINS
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
 
-      CALL keyword_create(keyword, __LOCATION__, name="REGULARIZATION_RI_CORRECTION", &
-                          description="Regularization of the RI metric applied only by "// &
-                          "the Gamma-point correction of W (Gamma-only RI-RS GW without AUTO_RI): "// &
-                          "the correction uses the smooth regularized inverse m/(m^2+mu^2) of the metric "// &
-                          "eigenvalues m with mu = this value times the mean eigenvalue, while the "// &
-                          "dielectric function, the fold of W and the exchange self-energy use "// &
-                          "REGULARIZATION_RI. A value at or below REGULARIZATION_RI makes the correction "// &
-                          "use the same inverse as the regular terms.", &
-                          usage="REGULARIZATION_RI_CORRECTION 1.0E-4", &
-                          default_r_val=1.0E-4_dp)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
       CALL keyword_create(keyword, __LOCATION__, name="MEMORY_PER_PROC", &
                           description="Specify the available memory per MPI process (in GB). The "// &
                           "default value -1 means that the available memory per MPI process is detected "// &

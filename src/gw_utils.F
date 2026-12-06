@@ -326,8 +326,6 @@ CONTAINS
       CALL section_vals_val_get(chi_sec, "NUM_TIME_FREQ_POINTS", i_val=bs_env%num_time_freq_points)
       CALL section_vals_val_get(chi_sec, "EPS_FILTER", r_val=bs_env%eps_filter)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_RI", r_val=bs_env%input_regularization_RI)
-      CALL section_vals_val_get(gw_sec, "REGULARIZATION_RI_CORRECTION", &
-                                r_val=bs_env%ri_rs%gamma_corr%regularization_RI_corr)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_MINIMAX", r_val=bs_env%input_regularization_minimax)
       CALL section_vals_val_get(chi_sec, "CUTOFF_RADIUS_RI", r_val=bs_env%ri_metric%cutoff_radius, &
                                 explicit=cutoff_ri_explicit)
@@ -930,6 +928,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
       REAL(KIND=dp), PARAMETER :: omega_ri_full_kp = 0.3_dp, omega_ri_gamma = 0.8_dp, &
+         regularization_ri_gamma_correction = 1.0E-4_dp, &
          regularization_ri_non_periodic_and_gamma = 1.0E-8_dp
 
       INTEGER                                            :: exchange_grid(3), handle, u
@@ -1030,6 +1029,8 @@ CONTAINS
          IF (.NOT. bs_env%do_periodic) bs_env%regularization_RI = 0.0_dp
 
       END IF
+      ! ε_c of the smooth inverse M⁺_c of the RI metric in the Γ-point correction of W (Γ-only RI-RS GW)
+      bs_env%ri_rs%gamma_corr%regularization_RI_corr = regularization_ri_gamma_correction
 
       ! Coulomb operator for the exchange self-energy. Periodic systems use the truncated
       ! operator described by Guidon, VandeVondele, and Hutter, JCTC 5, 3010 (2009).
@@ -2101,7 +2102,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Decide whether M^-1 is the smooth regularized inverse of the RI metric (bs_env%metric_smooth_inverse).
 !>
-!>        REGULARIZATION_RI is then ε of M⁺ = U diag(m_i/(m_i² + μ²)) Uᵀ, μ = ε Tr(M)/n, used for M^-1
+!>        REGULARIZATION_RI is then ε of M⁺ = U diag(λ_i/(λ_i² + μ²)) Uᵀ, μ = ε Tr(M)/n, used for M^-1
 !>        everywhere, with no diagonal shift; it damps near-linear dependences of the RI basis. Active for
 !>        Gamma-only and molecular RI-RS GW without AUTO_RI and for ε > 0.
 !> \param bs_env band-structure environment
@@ -2118,8 +2119,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Computes and stores the inverse RI metric at the Γ point.
 !>
-!>        With metric_smooth_inverse: M⁺ = U diag(f(m_i)) Uᵀ, f(m) = m/(m² + μ²), μ = ε Tr(M)/n,
-!>        ε = REGULARIZATION_RI. For a periodic cell and ε_c = REGULARIZATION_RI_CORRECTION > ε, the
+!>        With metric_smooth_inverse: M⁺ = U diag(f(λ_i)) Uᵀ, f(λ) = λ/(λ² + μ²), μ = ε Tr(M)/n,
+!>        ε = REGULARIZATION_RI. For a periodic cell and ε_c = 1.0E-4 > ε (set_heuristic_parameters), the
 !>        Γ-point correction gets its own inverse M⁺_c with ε_c, kept in bs_env%ri_rs%gamma_corr.
 !> \param qs_env ...
 !> \param bs_env ...

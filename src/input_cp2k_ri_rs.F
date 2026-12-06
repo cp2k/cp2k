@@ -116,7 +116,7 @@ CONTAINS
       CALL keyword_create(keyword, __LOCATION__, name="REGULARIZATION_RI", &
                           description="Regularization applied to the RI fitting matrix $M_{PQ}$ of RPA "// &
                           "and GW. RI-RS uses the smooth regularized inverse with the eigenvalues "// &
-                          "$m/(m^2+\mu^2)$ of $M^{-1}$, $\mu$ = this value times the mean eigenvalue $m$ of "// &
+                          "λ/(λ² + μ²) of M⁻¹, μ = this value times the mean eigenvalue λ of "// &
                           "$M$. A negative value selects the context-dependent default: "// &
                           "1.0E-8 for molecular and periodic Gamma-only RI-RS GW without AUTO_RI, "// &
                           "zero for other molecules, 1.0E-6 for periodic RI-RS RPA, 1.0E-4 for periodic RI-RS "// &

@@ -14,8 +14,8 @@
 !>          c_P   = ∫ dr ϕ_P0(r)                                     auxiliary charge
 !>          Π_PQ  = δ_PQ − c_P c_Q / Σ_S |c_S|²                      neutral projector
 !>          V_b   = Π V(0) Π                                          neutral body
-!>          M⁺    = Σ_i u_i u_iᵀ m_i/(m_i² + μ²),   μ = ε Tr(M)/n     smooth inverse of the RI metric
-!>          M⁺_c  = the same with ε_c = max(ε, REGULARIZATION_RI_CORRECTION)
+!>          M⁺    = Σ_i u_i u_iᵀ λ_i/(λ_i² + μ²),   μ = ε Tr(M)/n     smooth inverse of the RI metric
+!>          M⁺_c  = the same with ε_c = max(ε, 1.0E-4) (set_heuristic_parameters)
 !>
 !>        V(0) is the Ewald sum without its G = 0 term, (u_i, m_i) the eigenpairs of the RI metric,
 !>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode ϕ_0 = 1/√A,
@@ -2537,7 +2537,7 @@ CONTAINS
 !>                                   − (c_P (K_w,α + K^rem_w,α,A) − m_P K_w1,α) T_Qα ] ,
 !>
 !>        written as ΔW = E K Eᵀ with per-atom coefficient columns E = [E_a | E_T(iω)] and folded as
-!>        M⁺_c ΔW M⁺_c = F K Fᵀ, F = M⁺_c E, M⁺_c the smooth inverse with REGULARIZATION_RI_CORRECTION.
+!>        M⁺_c ΔW M⁺_c = F K Fᵀ, F = M⁺_c E, M⁺_c the smooth inverse with ε_c.
 !> \param bs_env band-structure environment; uses and releases the correction data of gc
 !> \param qs_env QS environment, for the atom positions and the z moments of the RI_AUX basis
 !> \param fm_W_folded_time M⁺ W(iτ_t) M⁺ per time point; the folded correction is added
