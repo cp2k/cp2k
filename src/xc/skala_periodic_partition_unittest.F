@@ -107,7 +107,7 @@ PROGRAM skala_periodic_partition_unittest
    IF (unity_error > 2.e-13_dp) ERROR STOP 'Periodic atom-image weights do not sum to one'
    IF (translation_error > 2.e-13_dp) ERROR STOP 'Moving an atom by a lattice vector changed its image family'
    IF (derivative_error > 3.e-8_dp) ERROR STOP 'Periodic partition derivatives fail finite differences'
-   DEALLOCATE (cell, perturbed)
+   DEALLOCATE (cell, perturbed, cutoff_radius)
    CALL cp2k_finalize()
 CONTAINS
 

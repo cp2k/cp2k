@@ -26,8 +26,8 @@ MODULE qs_upf_inverse_atom_grid
       INTEGER, ALLOCATABLE :: atoms(:)
       REAL(dp), ALLOCATABLE :: points(:, :), weights(:), base_weights(:)
       TYPE(skala_periodic_partition_type) :: layout
-      REAL(dp) :: inverse_cell(3, 3)
-      INTEGER :: natom
+      REAL(dp) :: inverse_cell(3, 3) = 0.0_dp
+      INTEGER :: natom = 0
    END TYPE qs_upf_inverse_atom_grid_type
 
    PUBLIC :: qs_upf_inverse_atom_grid_ref_type, qs_upf_inverse_atom_grid_type
