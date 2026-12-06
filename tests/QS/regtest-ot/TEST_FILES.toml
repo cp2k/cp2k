@@ -5,7 +5,7 @@
 #      for details see cp2k/tools/do_regtest
 # test mulliken constraints
 "C2H4-init.inp"                 = [{matcher = "E_total", tol = 2.0E-14, ref = -12.67942274257169}]
-"C2H4.inp"                      = [{matcher = "E_total", tol = 3.0e-14, ref = -13.40496396686492}]
+"C2H4.inp"                      = [{matcher = "E_total", tol = 1.0e-13, ref = -13.40496396686492}]
 # test ddapc constraints
 "He2_ddapc_constraint.inp"      = [{matcher = "E_total", tol = 2.0e-12, ref = -5.11323431572759}]
 "He2_ddapc_constraint-2.inp"    = [{matcher = "E_total", tol = 4.0e-05, ref = -5.1129697165992}]

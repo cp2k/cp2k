@@ -1640,6 +1640,7 @@ set(CP2K_FFT_SRCS_C fft/fft_api_F.c fft/fft_lib.c fft/fft_lib_fftw.c
 set(CP2K_GRID_SRCS_C
     grid/common/grid_basis_set.c
     grid/common/grid_library.c
+    grid/common/grid_omp_schedule.c
     grid/common/grid_sphere_cache.c
     grid/grid_task_list.c
     grid/ref/grid_ref_collocate.c

@@ -37,7 +37,6 @@ typedef struct {
       backend;   // Selectes the backend to be used by the grid library.
   bool validate; // When true the reference backend runs in shadow mode.
   int dump;      // number of collocate and integrate calls written to file each
-  bool deterministic; // collocate reproducibly for a given number of threads
 } grid_library_config;
 
 /*******************************************************************************
@@ -45,8 +44,7 @@ typedef struct {
  * \author Ole Schuett
  ******************************************************************************/
 void grid_library_set_config(const enum grid_backend backend,
-                             const bool validate, const int dump,
-                             const bool deterministic);
+                             const bool validate, const int dump);
 
 /*******************************************************************************
  * \brief Returns the library config.
@@ -78,16 +76,6 @@ enum grid_library_kernel {
  * \author Ole Schuett
  ******************************************************************************/
 grid_sphere_cache *grid_library_get_sphere_cache(void);
-
-/*******************************************************************************
- * \brief Assigns blocks to threads by estimated cost: largest block first, each
- *        to the least loaded thread. The assignment depends only on the costs
- *        and the number of threads, hence results are reproducible for a given
- *        number of threads. Thread t processes the blocks order[start[t]] up to
- *        order[start[t + 1] - 1] in ascending order.
- ******************************************************************************/
-void grid_library_schedule(const int nblocks, const double cost[],
-                           const int nthreads, int order[], int start[]);
 
 /*******************************************************************************
  * \brief Returns a pointer to a thread local scratch buffer with at least the

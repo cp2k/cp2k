@@ -1148,30 +1148,26 @@ CONTAINS
 !> \param backend : backend to be used for collocate/integrate, possible values are REF, CPU, GPU
 !> \param validate : if set to true, compare the results of all backend to the reference backend
 !> \param dump : number of collocate and integrate calls each written to file (task lists for the miniapp)
-!> \param deterministic : collocate reproducibly for a given number of threads
 !> \author Ole Schuett
 ! **************************************************************************************************
-   SUBROUTINE grid_library_set_config(backend, validate, dump, deterministic)
+   SUBROUTINE grid_library_set_config(backend, validate, dump)
       INTEGER, INTENT(IN)                                :: backend
       LOGICAL, INTENT(IN)                                :: validate
       INTEGER, INTENT(IN)                                :: dump
-      LOGICAL, INTENT(IN)                                :: deterministic
 
       INTERFACE
-         SUBROUTINE grid_library_set_config_c(backend, validate, dump, deterministic) &
+         SUBROUTINE grid_library_set_config_c(backend, validate, dump) &
             BIND(C, name="grid_library_set_config")
             IMPORT :: C_INT, C_BOOL
             INTEGER(KIND=C_INT), VALUE                :: backend
             LOGICAL(KIND=C_BOOL), VALUE               :: validate
             INTEGER(KIND=C_INT), VALUE                :: dump
-            LOGICAL(KIND=C_BOOL), VALUE               :: deterministic
          END SUBROUTINE grid_library_set_config_c
       END INTERFACE
 
       CALL grid_library_set_config_c(backend=backend, &
                                      validate=LOGICAL(validate, C_BOOL), &
-                                     dump=dump, &
-                                     deterministic=LOGICAL(deterministic, C_BOOL))
+                                     dump=dump)
 
    END SUBROUTINE grid_library_set_config
 

@@ -14,7 +14,7 @@
 #include <string.h>
 
 #include "../common/grid_common.h"
-#include "../common/grid_library.h"
+#include "../common/grid_omp_schedule.h"
 #include "grid_cpu_collocate.h"
 #include "grid_cpu_integrate.h"
 #include "grid_cpu_task_list.h"
@@ -287,20 +287,11 @@ static void collocate_one_grid_level(
 
   grid_cpu_task_list_internal *task_list = (grid_cpu_task_list_internal *)ptr;
 
-  // Blocks are assigned to threads dynamically, or by their estimated cost
-  // (points of the tasks times polynomial degree), which is reproducible.
-  const bool deterministic = grid_library_get_config().deterministic;
-  const int nblocks = task_list->nblocks;
-  const int nfixed = deterministic ? imax(nblocks, 1) : 1;
-  const int maxthreads = omp_get_max_threads();
-  double *cost = calloc(nfixed, sizeof(double));
-  int *order = malloc(nfixed * sizeof(int));
-  int *start = malloc((maxthreads + 1) * sizeof(int));
-  cp_assert(cost != NULL && order != NULL && start != NULL);
-  int next_block = 0; // dynamic assignment
-  const double h_inv =
-      fmax(fabs(dh_inv[0][0]), fmax(fabs(dh_inv[1][1]), fabs(dh_inv[2][2])));
-  for (int block_num = 0; deterministic && block_num < nblocks; block_num++) {
+  // Blocks are assigned to threads by their estimated cost, which is
+  // reproducible for a given number of threads.
+  grid_omp_schedule schedule;
+  grid_omp_schedule_create(task_list->nblocks, dh_inv, &schedule);
+  for (int block_num = 0; block_num < task_list->nblocks; block_num++) {
     for (int itask = first_block_task[block_num];
          itask <= last_block_task[block_num]; itask++) {
       const grid_cpu_task *task = &task_list->tasks[itask];
@@ -310,8 +301,7 @@ static void collocate_one_grid_level(
           task_list->basis_sets[task_list->atom_kinds[task->jatom - 1] - 1];
       const int lp =
           ibasis->lmax[task->iset - 1] + jbasis->lmax[task->jset - 1];
-      const double n = 1.0 + 2.0 * task->radius * h_inv;
-      cost[block_num] += n * n * n * (lp + 1);
+      grid_omp_schedule_cost(block_num, task->radius, lp, &schedule);
     }
   }
 
@@ -343,35 +333,14 @@ static void collocate_one_grid_level(
         nthreads == 1 ? grid->host_buffer : task_list->threadlocals[ithread];
     memset(my_grid, 0, grid_size);
 
-    // Parallelize over blocks to avoid unnecessary calls to load_pab. A fixed
-    // assignment makes the result reproducible for a given number of threads,
-    // otherwise chunks of consecutive blocks are fetched dynamically.
-    const int chunk_size = imax(1, nblocks / (nthreads * 50));
+    // Parallelize over blocks to avoid unnecessary calls to load_pab. The
+    // fixed assignment makes the result reproducible for a given number of
+    // threads (the single construct ends with a barrier).
 #pragma omp single
-    if (deterministic) {
-      grid_library_schedule(nblocks, cost, nthreads, order, start);
-    }
-    int k = deterministic ? start[ithread] : 0;
-    int kend = deterministic ? start[ithread + 1] : 0;
-    for (;;) {
-      if (k == kend) {
-        if (deterministic) {
-          break;
-        }
-        int chunk;
-#pragma omp atomic capture
-        {
-          chunk = next_block;
-          next_block += chunk_size;
-        }
-        if (nblocks <= chunk) {
-          break;
-        }
-        k = chunk;
-        kend = imin(chunk + chunk_size, nblocks);
-      }
-      const int block_num = deterministic ? order[k] : k;
-      k++;
+    grid_omp_schedule_assign(nthreads, &schedule);
+    for (int k = schedule.start[ithread]; k < schedule.start[ithread + 1];
+         k++) {
+      const int block_num = schedule.order[k];
       const int first_task = first_block_task[block_num];
       const int last_task = last_block_task[block_num];
 
@@ -439,8 +408,7 @@ static void collocate_one_grid_level(
       } // end of task loop
     } // end of block loop
 
-// While there should be an implicit barrier at the end of the block loop, this
-// explicit barrier eliminates occasional seg faults with icc compiled binaries.
+    // All thread-local grids are complete before they are merged.
 #pragma omp barrier
 
     // Merge thread-local grids via an efficient tree reduction.
@@ -481,9 +449,7 @@ static void collocate_one_grid_level(
 
   } // end of omp parallel region
 
-  free(start);
-  free(order);
-  free(cost);
+  grid_omp_schedule_free(&schedule);
 }
 
 /*******************************************************************************
