@@ -74,7 +74,7 @@ CONTAINS
       CPASSERT(ASSOCIATED(kpoints))
       CPASSERT(kpoints%nkp > 0)
       IF (kpoints%symmetry .OR. .NOT. kpoints%full_grid) THEN
-         CPABORT("USPP Bloch calculations require a full unreduced mesh")
+         CPABORT("USPP and PAW Bloch calculations require a full unreduced mesh")
       END IF
       CPASSERT(ASSOCIATED(kpoints%kp_env))
       CPASSERT(ASSOCIATED(kpoints%para_env_kp))
