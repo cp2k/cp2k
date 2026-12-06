@@ -1092,10 +1092,12 @@ CONTAINS
 #else
       MARK_USED(integrator)
       MARK_USED(density_scalar)
+      MARK_USED(res)
       MARK_USED(density_zeta)
       MARK_USED(nspins)
       MARK_USED(status)
       MARK_USED(model)
+      MARK_USED(energy_only)
       CPABORT(no_gauxc_message)
 #endif
    END SUBROUTINE gauxc_compute_xc
