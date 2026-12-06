@@ -73,6 +73,8 @@ MODULE skala_gpw_features
              periodic_atom_image_partition_from_layout, skala_periodic_partition_type, &
              smooth_partition_atomic_weight_scale, smooth_partition_atomic_weight_scale_derivative
 
+   PUBLIC :: skala_point_feature_build
+
    INTERFACE ensure_real_1d
       MODULE PROCEDURE ensure_real_1d_alloc, ensure_real_1d_ptr
    END INTERFACE ensure_real_1d
@@ -3489,4 +3491,117 @@ CONTAINS
 
    END SUBROUTINE ensure_real_3d
 
+! **************************************************************************************************
+!> \brief Build owned features for complete atom blocks on an arbitrary point set.
+!> \param features Feature bundle, independent of the regular-grid layout cache.
+!> \param points Cartesian point coordinates, shaped (3,number of points).
+!> \param energy_weights Weights multiplying the model energy density.
+!> \param descriptor_weights Weights defining each atom's nonlocal descriptor domain.
+!> \param atom_sizes Number of consecutive rows in each complete atom block.
+!> \param atom_coords Cartesian centres of the atom blocks.
+!> \param density Total density, two spin channels, or four scalar/z/x/y components.
+!> \param gradient Cartesian gradients, shaped (number of points,3,spin channels).
+!> \param kinetic Positive kinetic-energy density in the same spin convention.
+!> \param requires_geometry_grad Differentiate coordinates and both independent weight sets.
+! **************************************************************************************************
+   SUBROUTINE skala_point_feature_build(features, points, energy_weights, descriptor_weights, &
+                                        atom_sizes, atom_coords, density, gradient, kinetic, requires_geometry_grad)
+      TYPE(skala_gpw_feature_type), INTENT(INOUT)        :: features
+      REAL(KIND=dp), ALLOCATABLE, INTENT(IN)             :: points(:, :), energy_weights(:), &
+                                                            descriptor_weights(:)
+      INTEGER, INTENT(IN)                                :: atom_sizes(:)
+      REAL(KIND=dp), INTENT(IN)                          :: atom_coords(:, :), density(:, :), &
+                                                            gradient(:, :, :), kinetic(:, :)
+      LOGICAL, INTENT(IN), OPTIONAL                      :: requires_geometry_grad
+
+      INTEGER                                            :: npoint, nspin, s
+      LOGICAL                                            :: geometry_grad
+
+      CALL skala_gpw_feature_release(features)
+      npoint = SIZE(density, 1)
+      nspin = SIZE(density, 2)
+      CPASSERT(nspin == 1 .OR. nspin == 2 .OR. nspin == 4)
+      CPASSERT(ALL(SHAPE(points) == [3, npoint]))
+      CPASSERT(SIZE(energy_weights) == npoint .AND. SIZE(descriptor_weights) == npoint)
+      CPASSERT(ALL(SHAPE(atom_coords) == [3, SIZE(atom_sizes)]))
+      CPASSERT(ALL(SHAPE(kinetic) == SHAPE(density)))
+      CPASSERT(ALL(SHAPE(gradient) == [npoint, 3, nspin]))
+      CPASSERT(ALL(atom_sizes > 0))
+      CPASSERT(SUM(INT(atom_sizes, int_8)) == INT(npoint, int_8))
+      IF (npoint == 0) RETURN
+
+      features%nflat = npoint
+      features%nflat_local = npoint
+      features%chunk_feature_count = npoint
+      ALLOCATE (features%atomic_grid_sizes(SIZE(atom_sizes)), &
+                features%coarse_0_atomic_coords(3, SIZE(atom_sizes)))
+      features%atomic_grid_sizes(:) = INT(atom_sizes, int_8)
+      features%coarse_0_atomic_coords(:, :) = atom_coords
+      ALLOCATE (features%atomic_grid_size_bound_shape(0, MAXVAL(atom_sizes)))
+      ALLOCATE (features%chunk_density(npoint, MAX(2, nspin)), features%chunk_grad(npoint, 3, MAX(2, nspin)), &
+                features%chunk_kin(npoint, MAX(2, nspin)))
+      DO s = 1, MAX(2, nspin)
+         IF (nspin == 1) THEN
+            features%chunk_density(:, s) = 0.5_dp*density(:, 1)
+            features%chunk_grad(:, :, s) = 0.5_dp*gradient(:, :, 1)
+            features%chunk_kin(:, s) = 0.5_dp*kinetic(:, 1)
+         ELSE
+            features%chunk_density(:, s) = density(:, s)
+            features%chunk_grad(:, :, s) = gradient(:, :, s)
+            features%chunk_kin(:, s) = kinetic(:, s)
+         END IF
+      END DO
+      features%grid_weight_sum = SUM(energy_weights)
+      features%electron_count = SUM(SUM(features%chunk_density, DIM=2)*energy_weights)
+      features%spin_moment = SUM((features%chunk_density(:, 1) - features%chunk_density(:, 2))*energy_weights)
+      IF (nspin == 4) THEN
+         features%electron_count = SUM(features%chunk_density(:, 1)*energy_weights)
+         features%spin_moment = SUM(features%chunk_density(:, 2)*energy_weights)
+      END IF
+      geometry_grad = .FALSE.
+      IF (PRESENT(requires_geometry_grad)) geometry_grad = requires_geometry_grad
+
+      features%owns_coordinate_tensor = .FALSE.
+      features%owns_dynamic_tensors = .TRUE.
+      features%owns_inputs = .TRUE.
+      features%owns_static_tensors = .TRUE.
+
+      CALL torch_tensor_from_array(features%grid_coords_t, points)
+      CALL torch_tensor_to_device_leaf(features%grid_coords_t, geometry_grad)
+      CALL torch_tensor_from_array(features%grid_weights_t, energy_weights)
+      CALL torch_tensor_to_device_leaf(features%grid_weights_t, geometry_grad)
+      CALL torch_tensor_from_array(features%atomic_grid_weights_t, descriptor_weights)
+      CALL torch_tensor_to_device_leaf(features%atomic_grid_weights_t, geometry_grad)
+      CALL torch_tensor_from_array(features%atomic_grid_sizes_t, features%atomic_grid_sizes)
+      CALL torch_tensor_to_device_leaf(features%atomic_grid_sizes_t, .FALSE.)
+      CALL torch_tensor_from_array(features%coarse_0_atomic_coords_t, &
+                                   features%coarse_0_atomic_coords)
+      CALL torch_tensor_to_device_leaf(features%coarse_0_atomic_coords_t, geometry_grad)
+      CALL torch_tensor_from_array(features%atomic_grid_size_bound_shape_t, &
+                                   features%atomic_grid_size_bound_shape)
+      CALL torch_tensor_to_device_leaf(features%atomic_grid_size_bound_shape_t, .FALSE.)
+      CALL torch_tensor_from_array(features%density_t, features%chunk_density)
+      CALL torch_tensor_to_device_leaf(features%density_t, .TRUE.)
+      CALL torch_tensor_from_array(features%grad_t, features%chunk_grad)
+      CALL torch_tensor_to_device_leaf(features%grad_t, .TRUE.)
+      CALL torch_tensor_from_array(features%kin_t, features%chunk_kin)
+      CALL torch_tensor_to_device_leaf(features%kin_t, .TRUE.)
+
+      CALL torch_dict_create(features%inputs)
+      CALL torch_dict_insert(features%inputs, skala_key_grid_coords, features%grid_coords_t)
+      CALL torch_dict_insert(features%inputs, skala_key_grid_weights, features%grid_weights_t)
+      CALL torch_dict_insert(features%inputs, skala_key_atomic_grid_weights, &
+                             features%atomic_grid_weights_t)
+      CALL torch_dict_insert(features%inputs, skala_key_atomic_grid_sizes, &
+                             features%atomic_grid_sizes_t)
+      CALL torch_dict_insert(features%inputs, skala_key_atomic_grid_size_bound_shape, &
+                             features%atomic_grid_size_bound_shape_t)
+      CALL torch_dict_insert(features%inputs, skala_key_density, features%density_t)
+      CALL torch_dict_insert(features%inputs, skala_key_grad, features%grad_t)
+      CALL torch_dict_insert(features%inputs, skala_key_kin, features%kin_t)
+      CALL torch_dict_insert(features%inputs, skala_key_coarse_0_atomic_coords, &
+                             features%coarse_0_atomic_coords_t)
+
+      features%active = .TRUE.
+   END SUBROUTINE skala_point_feature_build
 END MODULE skala_gpw_features
