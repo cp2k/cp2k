@@ -35,7 +35,7 @@ MODULE ri_rs_types
       LOGICAL                                          :: enabled = .FALSE.
       LOGICAL                                          :: slab = .TRUE.
       LOGICAL                                          :: ready = .FALSE.
-      REAL(KIND=dp)                                    :: regularization_RI_corr = 1.0E-4_dp
+      REAL(KIND=dp)                                    :: regularization_RI_corr = 0.0_dp
       REAL(KIND=dp)                                    :: wall_time = 0.0_dp
       REAL(KIND=dp)                                    :: measure = 0.0_dp
       REAL(KIND=dp), DIMENSION(3, 3)                   :: b_recip = 0.0_dp
@@ -65,7 +65,7 @@ MODULE ri_rs_types
       LOGICAL                                          :: tail_3d = .TRUE.
       REAL(KIND=dp), ALLOCATABLE                       :: tail_factor(:)
       TYPE(cp_fm_type)                                 :: fm_K_tail = cp_fm_type()
-      ! M⁺_c, smooth inverse of the RI metric with ε = REGULARIZATION_RI_CORRECTION; only created if larger
+      ! M⁺_c, smooth inverse of the RI metric with ε_c = regularization_RI_corr; only created if larger
       ! than REGULARIZATION_RI, otherwise the correction uses M⁺ = fm_Minv_Gamma
       TYPE(cp_fm_type)                                 :: fm_Minv_corr = cp_fm_type()
       REAL(KIND=dp), ALLOCATABLE                       :: eigenval_dipole(:, :)

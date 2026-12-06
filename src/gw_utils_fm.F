@@ -406,8 +406,8 @@ CONTAINS
    END SUBROUTINE fm_contract_ABA_set
 
 ! **************************************************************************************************
-!> \brief Smoothly regularized inverse of the real symmetric RI metric M = U diag(m_i) Uᵀ, in place:
-!>          M⁺ = U diag(f(m_i)) Uᵀ,   f(m) = m/(m² + μ²),   μ = ε Tr(M)/n (regularized_inverse_eigenvalues).
+!> \brief Smoothly regularized inverse of the real symmetric RI metric M = U diag(λ_i) Uᵀ, in place:
+!>          M⁺ = U diag(f(λ_i)) Uᵀ,   f(λ) = λ/(λ² + μ²),   μ = ε Tr(M)/n (regularized_inverse_eigenvalues).
 !>        Optionally a second inverse M⁺_c with ε_c from the same eigenvectors.
 !> \param matrix symmetric matrix M on input, M⁺ on output
 !> \param relative_eps ε
@@ -433,7 +433,7 @@ CONTAINS
       CALL cp_fm_create(fm_U, matrix%matrix_struct)
       CALL cp_fm_create(fm_U_scaled, matrix%matrix_struct)
 
-      ! M = U diag(m_i) Uᵀ (cp_fm_syevd destroys M)
+      ! M = U diag(λ_i) Uᵀ (cp_fm_syevd destroys M)
       CALL cp_fm_syevd(matrix, fm_U, eigval)
       ! M⁺ = (U diag(f)) Uᵀ
       CALL cp_fm_to_fm(fm_U, fm_U_scaled)
