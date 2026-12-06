@@ -53,6 +53,7 @@ MODULE gw_auto_ri_generate_RI_basis
                                                   cp_fm_type
    USE generic_os_integrals,                ONLY: int_operators_r12_ab_os
    USE gw_ri_rs_small_cell_full_kp_lattice, ONLY: owned_mo_coefficients
+   USE gw_utils_fm,                         ONLY: regularized_inverse_eigenvalues
    USE ieee_arithmetic,                     ONLY: ieee_is_finite
    USE input_constants,                     ONLY: do_potential_coulomb,&
                                                   do_potential_short,&
@@ -89,9 +90,9 @@ MODULE gw_auto_ri_generate_RI_basis
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_auto_ri_generate_RI_basis'
 
-   ! Numerical cutoffs for the reference M_PQ eigenspace and final M_pq pseudoinverse.
+   ! Numerical cutoff for the reference M_PQ eigenspace and ε of the smooth inverse of the final M_pq.
    REAL(KIND=dp), PARAMETER :: reference_M_eigenval_threshold = 1.0E-10_dp
-   REAL(KIND=dp), PARAMETER :: optimized_M_eigenval_threshold = 1.0E-6_dp
+   REAL(KIND=dp), PARAMETER :: optimized_M_regularization = 1.0E-6_dp
    ! Discard null target directions and reject non-positive-semidefinite M_PQ or B_PQ spectra.
    REAL(KIND=dp), PARAMETER :: relative_target_eigenval_threshold = 1.0E-12_dp
    REAL(KIND=dp), PARAMETER :: negative_eigenval_tolerance = 1.0E-10_dp
@@ -821,9 +822,10 @@ CONTAINS
    END SUBROUTINE copy_M_pq_AA_blocks
 
 ! **************************************************************************************************
-!> \brief Forms f_i=1/sqrt(λ_i) for eigenvalues of the RI metric matrix M_PQ.
+!> \brief Forms f_i = sqrt(λ_i/(λ_i² + μ²)), μ = ε mean(λ), for the eigenvalues of the RI metric matrix M_PQ:
+!>        the square root of the smooth regularized inverse (regularized_inverse_eigenvalues).
 !> \param eigenval generalized metric eigenvalues
-!> \param factors inverse-square-root weights, or zero for discarded modes
+!> \param factors square roots of the regularized inverse eigenvalues
 ! **************************************************************************************************
    SUBROUTINE compute_optimized_M_pq_inv_factors(eigenval, factors)
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: eigenval
@@ -832,27 +834,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_optimized_M_pq_inv_factors'
 
-      INTEGER                                            :: handle, i, n_dependent
-      REAL(KIND=dp)                                      :: largest, threshold
+      INTEGER                                            :: handle
 
       CALL timeset(routineN, handle)
 
-      CPASSERT(SIZE(eigenval) > 0)
-
-      largest = MAXVAL(eigenval)
-      CPASSERT(largest > 0.0_dp)
-      threshold = optimized_M_eigenval_threshold*largest
-      ALLOCATE (factors(SIZE(eigenval)))
-      factors = 0.0_dp
-      n_dependent = 0
-      DO i = 1, SIZE(eigenval)
-         IF (eigenval(i) > 0.0_dp .AND. eigenval(i) >= threshold) THEN
-            factors(i) = 1.0_dp/SQRT(eigenval(i))
-         ELSE
-            n_dependent = n_dependent + 1
-         END IF
-      END DO
-      CPASSERT(n_dependent < SIZE(eigenval))
+      CPASSERT(MAXVAL(eigenval) > 0.0_dp)
+      ! the generalized eigenvalues of two positive definite matrices are positive; MAX removes round-off
+      factors = SQRT(MAX(regularized_inverse_eigenvalues(eigenval, optimized_M_regularization), 0.0_dp))
 
       CALL timestop(handle)
 
@@ -1799,10 +1787,10 @@ CONTAINS
    END SUBROUTINE compute_contracted_RI_matrix
 
 ! **************************************************************************************************
-!> \brief Computes the pseudoinverse of the optimized fitting metric M_opt.
+!> \brief Computes the smooth regularized inverse of the optimized fitting metric M_opt.
 !>
-!>        The generalized problem M_opt X=M_AA X λ separates linearly
-!>        dependent directions. The result is M_opt^+=X diag(1/λ) X^T.
+!>        The generalized problem M_opt X=M_AA X λ separates linearly dependent directions.
+!>        The result is M_opt^+ = X diag(λ/(λ² + μ²)) X^T, μ = ε mean(λ), ε = optimized_M_regularization.
 !> \param qs_env ...
 !> \param bs_env ...
 !> \param M_pq optimized RI fitting metric

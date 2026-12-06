@@ -1,14 +1,14 @@
 # RI-RS RPA total energy with k-points: even mesh without and odd mesh with q = 0.
 # E^EXX on even meshes needs at least 4 k points per direction.
 "01_RIRS_RPA_PBE_periodic_H2.inp"              = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8356607281},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472975654},
-  {matcher = "M011", tol = 1e-5, ref = -0.940349478225288}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8339548518},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472992370},
+  {matcher = "M011", tol = 1e-5, ref = -0.9386452736}
 ]
 "02_RIRS_RPA_PBE_periodic_H2_odd_k.inp"        = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8346899842},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471512398},
-  {matcher = "M011", tol = 1e-5, ref = -0.939234978968435}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8337215220},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471527421},
+  {matcher = "M011", tol = 1e-5, ref = -0.9382680191}
 ]
 # All-electron GAPW with a tabulated RI-RS grid, analytic d_lP, and an AO set with l_min = 1.
 "03_RIRS_RPA_PBE_periodic_H2_all_electron.inp" = [

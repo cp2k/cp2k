@@ -240,9 +240,9 @@ MODULE post_scf_bandstructure_types
                                                       eps_eigval_mat_RI = -1.0_dp, &
                                                       input_regularization_RI = -1.0_dp, &
                                                       regularization_RI = -1.0_dp
-      ! metric_pinv: periodic Gamma-only RI-RS GW inverts the RI metric M(0) as a pseudo-inverse
-      ! with relative eigenvalue cut regularization_RI (no Tikhonov shift); see compute_Minv_Gamma
-      LOGICAL                                      :: metric_pinv = .FALSE.
+      ! metric_smooth_inverse: Gamma-only and molecular RI-RS GW invert the RI metric M(0) as the smooth
+      ! regularized inverse with ε = regularization_RI (no Tikhonov shift); see compute_Minv_Gamma
+      LOGICAL                                      :: metric_smooth_inverse = .FALSE.
 
       ! global full cfm_1d used in GW
       TYPE(cp_fm_type)                             :: fm_s_Gamma = cp_fm_type(), &

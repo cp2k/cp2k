@@ -14,12 +14,12 @@
 !>          c_P   = ∫ dr ϕ_P0(r)                                     auxiliary charge
 !>          Π_PQ  = δ_PQ − c_P c_Q / Σ_S |c_S|²                      neutral projector
 !>          V_b   = Π V(0) Π                                          neutral body
-!>          M⁺    = Σ_{m_i ≥ x_g m_max} u_i u_iᵀ/m_i                 RI-metric pseudo-inverse
-!>          M⁺_c  = M⁺ − U_L diag(1/m_L) U_Lᵀ,   U_L: eigenvectors with x_g m_max ≤ m_i < x_c m_max
+!>          M⁺    = Σ_i u_i u_iᵀ m_i/(m_i² + μ²),   μ = ε Tr(M)/n     smooth inverse of the RI metric
+!>          M⁺_c  = the same with ε_c = max(ε, REGULARIZATION_RI_CORRECTION)
 !>
 !>        V(0) is the Ewald sum without its G = 0 term, (u_i, m_i) the eigenpairs of the RI metric,
-!>        x_g = REGULARIZATION_RI and x_c = REGULARIZATION_RI_CORRECTION; M⁺_c is used by the
-!>        correction. 2D: charge mode ϕ_0 = 1/√A, v(q) = 2π/q; ΔW is added to the folded W, M⁺ W M⁺.
+!>        ε = REGULARIZATION_RI; M⁺_c is used by the correction. 2D: charge mode ϕ_0 = 1/√A,
+!>        v(q) = 2π/q; ΔW is added to the folded W, M⁺ W M⁺.
 !>        3D: ϕ_0 = 1/√Ω, v(q) = 4π/q², Π = 1; the sphere-tail term is added to W, head and wings to
 !>        Σ^c in the orbital basis. Atomic units; P, Q: RI_AUX functions; i (a): occupied (empty)
 !>        states; α, β: x, y, z; ℓ, ℓ': RI-RS grid points r_ℓ.
@@ -1533,9 +1533,8 @@ CONTAINS
    END SUBROUTINE gamma_corr_fm_times_rep
 
 ! **************************************************************************************************
-!> \brief Y = M⁺_c X for a replicated X (n_RI x k), with the inverse metric of the correction
-!>        M⁺_c = M⁺ − U_L diag(1/m_L) U_Lᵀ; M⁺ = bs_env%fm_Minv_Gamma, and U_L, m_L are the modes
-!>        between the global cut and REGULARIZATION_RI_CORRECTION (compute_Minv_Gamma).
+!> \brief Y = M⁺_c X for a replicated X (n_RI x k), with the inverse metric of the correction:
+!>        gc%fm_Minv_corr if it exists, otherwise M⁺ = bs_env%fm_Minv_Gamma (compute_Minv_Gamma).
 !> \param bs_env band-structure environment
 !> \param X replicated right-hand side, n_RI x k
 !> \param Y replicated result, n_RI x k
@@ -1545,30 +1544,16 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:, :), INTENT(IN)         :: X
       REAL(KIND=dp), DIMENSION(:, :), INTENT(OUT)        :: Y
 
-      INTEGER                                            :: i_l
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: D, G
-      TYPE(gamma_corr_type), POINTER                     :: gc
-
-      gc => bs_env%ri_rs%gamma_corr
-      ! Y = M⁺ X
-      CALL gamma_corr_fm_times_rep('N', bs_env%fm_Minv_Gamma, X, Y)
-      IF (gc%n_low == 0) RETURN
-      ALLOCATE (G(gc%n_low, SIZE(X, 2)), D(SIZE(X, 1), SIZE(X, 2)))
-      ! G = diag(1/m_L) U_Lᵀ X
-      CALL gamma_corr_fm_times_rep('T', gc%fm_U_low, X, G)
-      DO i_l = 1, gc%n_low
-         G(i_l, :) = G(i_l, :)/gc%m_low(i_l)
-      END DO
-      ! Y −= U_L G
-      CALL gamma_corr_fm_times_rep('N', gc%fm_U_low, G, D)
-      Y(:, :) = Y - D
-      DEALLOCATE (G, D)
+      IF (ASSOCIATED(bs_env%ri_rs%gamma_corr%fm_Minv_corr%matrix_struct)) THEN
+         CALL gamma_corr_fm_times_rep('N', bs_env%ri_rs%gamma_corr%fm_Minv_corr, X, Y)
+      ELSE
+         CALL gamma_corr_fm_times_rep('N', bs_env%fm_Minv_Gamma, X, Y)
+      END IF
 
    END SUBROUTINE gamma_corr_minv_c_rep
 
 ! **************************************************************************************************
-!> \brief fm_Y = M⁺_c fm_X for a distributed n_RI x n_RI matrix X (see gamma_corr_minv_c_rep):
-!>        Y = M⁺ X − [U_L diag(1/m_L)] (U_Lᵀ X).
+!> \brief fm_Y = M⁺_c fm_X for a distributed n_RI x n_RI matrix X (see gamma_corr_minv_c_rep).
 !> \param bs_env band-structure environment
 !> \param fm_X distributed right-hand side (RI x RI structure)
 !> \param fm_Y distributed result, created by the caller
@@ -1578,34 +1563,14 @@ CONTAINS
       TYPE(cp_fm_type), INTENT(IN)                       :: fm_X, fm_Y
 
       INTEGER                                            :: n_RI
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: inv_m
-      TYPE(cp_fm_struct_type), POINTER                   :: struct_lr
-      TYPE(cp_fm_type)                                   :: fm_G, fm_Us
-      TYPE(gamma_corr_type), POINTER                     :: gc
 
-      gc => bs_env%ri_rs%gamma_corr
       n_RI = bs_env%n_RI
-      ! Y = M⁺ X
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, bs_env%fm_Minv_Gamma, fm_X, &
-                         0.0_dp, fm_Y)
-      IF (gc%n_low == 0) RETURN
-      ! G = U_Lᵀ X (n_low x n_RI)
-      NULLIFY (struct_lr)
-      CALL cp_fm_struct_create(struct_lr, template_fmstruct=fm_X%matrix_struct, &
-                               nrow_global=gc%n_low)
-      CALL cp_fm_create(fm_G, struct_lr)
-      CALL cp_fm_struct_release(struct_lr)
-      CALL parallel_gemm('T', 'N', gc%n_low, n_RI, n_RI, 1.0_dp, gc%fm_U_low, fm_X, 0.0_dp, fm_G)
-      ! U_s = U_L diag(1/m_L);  Y −= U_s G
-      CALL cp_fm_create(fm_Us, gc%fm_U_low%matrix_struct)
-      CALL cp_fm_to_fm(gc%fm_U_low, fm_Us)
-      ALLOCATE (inv_m(gc%n_low))
-      inv_m(:) = 1.0_dp/gc%m_low(:)
-      CALL cp_fm_column_scale(fm_Us, inv_m)
-      CALL parallel_gemm('N', 'N', n_RI, n_RI, gc%n_low, -1.0_dp, fm_Us, fm_G, 1.0_dp, fm_Y)
-      DEALLOCATE (inv_m)
-      CALL cp_fm_release(fm_G)
-      CALL cp_fm_release(fm_Us)
+      IF (ASSOCIATED(bs_env%ri_rs%gamma_corr%fm_Minv_corr%matrix_struct)) THEN
+         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, bs_env%ri_rs%gamma_corr%fm_Minv_corr, fm_X, &
+                            0.0_dp, fm_Y)
+      ELSE
+         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, bs_env%fm_Minv_Gamma, fm_X, 0.0_dp, fm_Y)
+      END IF
 
    END SUBROUTINE gamma_corr_minv_c_fm
 
@@ -2572,7 +2537,7 @@ CONTAINS
 !>                                   − (c_P (K_w,α + K^rem_w,α,A) − m_P K_w1,α) T_Qα ] ,
 !>
 !>        written as ΔW = E K Eᵀ with per-atom coefficient columns E = [E_a | E_T(iω)] and folded as
-!>        M⁺_c ΔW M⁺_c = F K Fᵀ, F = M⁺_c E, M⁺_c = M⁺ on the modes above REGULARIZATION_RI_CORRECTION.
+!>        M⁺_c ΔW M⁺_c = F K Fᵀ, F = M⁺_c E, M⁺_c the smooth inverse with REGULARIZATION_RI_CORRECTION.
 !> \param bs_env band-structure environment; uses and releases the correction data of gc
 !> \param qs_env QS environment, for the atom positions and the z moments of the RI_AUX basis
 !> \param fm_W_folded_time M⁺ W(iτ_t) M⁺ per time point; the folded correction is added
@@ -2897,9 +2862,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief F = M⁺_c E for a block-sparse E whose column (A, k) (index n_k(A−1) + k) holds coef(P, k)
-!>        on the rows P of atom A only; F must have the row layout of M⁺:
-!>          F = M⁺ E − [U_L diag(1/m_L)] (U_Lᵀ E),   (M⁺ E)(:, (A,k)) = Σ_{P∈A} M⁺(:, P) coef(P, k)
-!> \param bs_env band-structure environment, for M⁺ = fm_Minv_Gamma and U_L, m_L of gc
+!>        on the rows P of atom A only; F must have the row layout of M⁺_c:
+!>          F(:, (A,k)) = Σ_{P∈A} M⁺_c(:, P) coef(P, k)
+!> \param bs_env band-structure environment, for M⁺_c (see gamma_corr_minv_c_rep)
 !> \param coef per-function coefficients, (n_RI, n_k), replicated
 !> \param atom_of_RI atom of every RI function
 !> \param n_atom number of atoms
@@ -2915,23 +2880,22 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gamma_corr_minv_c_atom_columns'
       INTEGER, PARAMETER                                 :: chunk = 2048, row_blk = 256
 
-      INTEGER :: c0, c1, handle, i_blk, i_col, i_l, i_row, j_col, jc, k, n_blk, n_e, n_k, n_RI, &
-                 ncol_F, ncol_local, nrow_F, nrow_local, P, r0, r1
+      INTEGER :: c0, c1, handle, i_blk, i_col, j_col, jc, k, n_blk, n_e, n_k, ncol_F, ncol_local, &
+                 nrow_F, nrow_local, P, r0, r1
       INTEGER, DIMENSION(:), POINTER                     :: col_F, col_indices, row_F, row_indices
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: inv_m
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: buf, S
-      TYPE(cp_fm_struct_type), POINTER                   :: struct_S
-      TYPE(cp_fm_type)                                   :: fm_S, fm_Us
-      TYPE(gamma_corr_type), POINTER                     :: gc
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: buf
+      TYPE(cp_fm_type), POINTER                          :: fm_Minv_c
       TYPE(mp_comm_type)                                 :: comm_row
 
       CALL timeset(routineN, handle)
-      gc => bs_env%ri_rs%gamma_corr
-      n_RI = bs_env%n_RI
+      fm_Minv_c => bs_env%fm_Minv_Gamma
+      IF (ASSOCIATED(bs_env%ri_rs%gamma_corr%fm_Minv_corr%matrix_struct)) THEN
+         fm_Minv_c => bs_env%ri_rs%gamma_corr%fm_Minv_corr
+      END IF
       n_k = SIZE(coef, 2)
       n_e = n_k*n_atom
 
-      CALL cp_fm_get_info(bs_env%fm_Minv_Gamma, nrow_local=nrow_local, ncol_local=ncol_local, &
+      CALL cp_fm_get_info(fm_Minv_c, nrow_local=nrow_local, ncol_local=ncol_local, &
                           row_indices=row_indices, col_indices=col_indices)
       CALL cp_fm_get_info(fm_F, nrow_local=nrow_F, ncol_local=ncol_F, row_indices=row_F, &
                           col_indices=col_F)
@@ -2939,9 +2903,9 @@ CONTAINS
       CPASSERT(ALL(row_F(1:nrow_local) == row_indices(1:nrow_local)))
 
       ! ranks sharing a process row hold the same rows of M⁺ and of F
-      CALL comm_row%from_split(bs_env%fm_Minv_Gamma%matrix_struct%para_env, &
-                               bs_env%fm_Minv_Gamma%matrix_struct%context%mepos(1), &
-                               bs_env%fm_Minv_Gamma%matrix_struct%context%mepos(2))
+      CALL comm_row%from_split(fm_Minv_c%matrix_struct%para_env, &
+                               fm_Minv_c%matrix_struct%context%mepos(1), &
+                               fm_Minv_c%matrix_struct%context%mepos(2))
 
       ! (M⁺ E) by column chunks of F
       DO c0 = 1, n_e, chunk
@@ -2953,7 +2917,7 @@ CONTAINS
          n_blk = (nrow_local + row_blk - 1)/row_blk
 !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(static) PRIVATE(i_blk, r0, r1, i_col, P, k, jc) &
 !$OMP          SHARED(n_blk, nrow_local, ncol_local, col_indices, n_k, atom_of_RI, c0, c1, coef, &
-!$OMP                 buf, bs_env)
+!$OMP                 buf, fm_Minv_c)
          DO i_blk = 1, n_blk
             r0 = (i_blk - 1)*row_blk + 1
             r1 = MIN(i_blk*row_blk, nrow_local)
@@ -2964,7 +2928,7 @@ CONTAINS
                   IF (jc < c0 .OR. jc > c1) CYCLE
                   IF (coef(P, k) == 0.0_dp) CYCLE
                   buf(r0:r1, jc) = buf(r0:r1, jc) + &
-                                   coef(P, k)*bs_env%fm_Minv_Gamma%local_data(r0:r1, i_col)
+                                   coef(P, k)*fm_Minv_c%local_data(r0:r1, i_col)
                END DO
             END DO
          END DO
@@ -2978,51 +2942,6 @@ CONTAINS
          DEALLOCATE (buf)
       END DO
       CALL comm_row%free()
-
-      IF (gc%n_low > 0) THEN
-         ! S = U_Lᵀ E (n_low x n_e), replicated: local elements of U_L, summed over all ranks
-         ALLOCATE (S(gc%n_low, n_e))
-         S(:, :) = 0.0_dp
-         CALL cp_fm_get_info(gc%fm_U_low, nrow_local=nrow_F, ncol_local=ncol_F, row_indices=row_F, &
-                             col_indices=col_F)
-         ! every local column i_col is a different mode i_l, so the threads write disjoint rows of S
-!$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(static) PRIVATE(i_col, i_l, i_row, P, k, jc) &
-!$OMP          SHARED(ncol_F, nrow_F, col_F, row_F, n_k, atom_of_RI, S, gc, coef)
-         DO i_col = 1, ncol_F
-            i_l = col_F(i_col)
-            DO i_row = 1, nrow_F
-               P = row_F(i_row)
-               DO k = 1, n_k
-                  jc = n_k*(atom_of_RI(P) - 1) + k
-                  S(i_l, jc) = S(i_l, jc) + gc%fm_U_low%local_data(i_row, i_col)*coef(P, k)
-               END DO
-            END DO
-         END DO
-!$OMP END PARALLEL DO
-         CALL gc%fm_U_low%matrix_struct%para_env%sum(S)
-         ! F −= [U_L diag(1/m_L)] S
-         NULLIFY (struct_S)
-         CALL cp_fm_struct_create(struct_S, template_fmstruct=fm_F%matrix_struct, nrow_global=gc%n_low)
-         CALL cp_fm_create(fm_S, struct_S)
-         CALL cp_fm_struct_release(struct_S)
-         CALL cp_fm_get_info(fm_S, nrow_local=nrow_F, ncol_local=ncol_F, row_indices=row_F, &
-                             col_indices=col_F)
-         DO i_col = 1, ncol_F
-            DO i_row = 1, nrow_F
-               fm_S%local_data(i_row, i_col) = S(row_F(i_row), col_F(i_col))
-            END DO
-         END DO
-         DEALLOCATE (S)
-         CALL cp_fm_create(fm_Us, gc%fm_U_low%matrix_struct)
-         CALL cp_fm_to_fm(gc%fm_U_low, fm_Us)
-         ALLOCATE (inv_m(gc%n_low))
-         inv_m(:) = 1.0_dp/gc%m_low(:)
-         CALL cp_fm_column_scale(fm_Us, inv_m)
-         CALL parallel_gemm('N', 'N', n_RI, n_e, gc%n_low, -1.0_dp, fm_Us, fm_S, 1.0_dp, fm_F)
-         DEALLOCATE (inv_m)
-         CALL cp_fm_release(fm_S)
-         CALL cp_fm_release(fm_Us)
-      END IF
 
       CALL timestop(handle)
 
