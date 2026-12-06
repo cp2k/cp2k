@@ -3,11 +3,7 @@
 The resolution-of-the-identity (RI) technique is implemented for various methods in CP2K, each time
 in a slightly different flavor. Hartree-Fock exchange (HFX) has two distinct RI implementations: One
 for [$\Gamma$-point calculations](./ri_gamma), and one for k-point sampling, which is covered on
-this page.
-
-The implementation for RI-HFXk (with k-point sampling) is described in [](#Bussy2024). All files
-necessary to run the examples discussed below can be found
-[here](https://github.com/cp2k/cp2k-examples/tree/master/RI_HFX).
+this page. The implementation for RI-HFXk (with k-point sampling) is described in [](#Bussy2024).
 
 ## Application domain
 
@@ -63,6 +59,11 @@ method has a constant cost regardless of the k-point mesh. When the number of k-
 ADMM method can be seamlessly used with RI-HFXk.
 
 ## Simple example (graphene band structure)
+
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`RI_HFX/graphene`](https://github.com/cp2k/cp2k-examples/tree/master/RI_HFX/graphene)
+```
 
 In this example, the band structure of graphene at the ADMM-PBE0 level of theory is calculated. We
 use the `pob-TZVP-rev2` basis set because it is not diffuse, and therefore efficient. Note that more

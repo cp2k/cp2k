@@ -3,11 +3,7 @@
 The resolution-of-the-identity (RI) technique is implemented for various methods in CP2K, each time
 in a slightly different flavor. Hartree-Fock exchange (HFX) has two distinct RI implementations: One
 for [k-point sampling](./ri_kpoints) and one for $\Gamma$-point calculations, which is covered on
-this page.
-
-The implementations for standard RI-HFX is described in [](#Bussy2023). All files necessary to run
-the examples discussed below can be found
-[here](https://github.com/cp2k/cp2k-examples/tree/master/RI_HFX).
+this page. The implementations for standard RI-HFX is described in [](#Bussy2023).
 
 ## Application domain
 
@@ -46,7 +42,7 @@ approximation.
 
 When using RI-HFX, the computational bottleneck shifts from calculating 4-center 2-electron ERIs to
 sparse-tensor contraction. Typically, RI-HFX is less memory intensive and GPU accelerated. However,
-it's asymptotical scaling is $\sim\mathcal{O}(N^3)$, while 4-center HFX is linear. Therefore, RI-HFX
+its asymptotical scaling is $\sim\mathcal{O}(N^3)$ while 4-center HFX is linear. Therefore, RI-HFX
 is more suitable for smaller dense systems and molecules.
 
 ## Simple examples
@@ -57,11 +53,16 @@ with a large basis, and a small dense system. Different input options are shown 
 
 ### Molecule
 
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`RI_HFX/glycine`](https://github.com/cp2k/cp2k-examples/tree/master/RI_HFX/glycine)
+```
+
 In this example, a geometry optimization of the glycine molecule is calculated at the Hartree-Fock
-level of theory, with the cc-pVQZ basis set (taken from https://www.basissetexchange.org). The RI
-basis set, referred to as `RI_HFX` in the [KIND](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND) input section,
-is explicitly provided by the user in this example. It takes about 70 seconds to run on 16 CPUs, per
-geometry optimization step.
+level of theory with the cc-pVQZ-JKFIT basis set taken from [BSE](https://www.basissetexchange.org).
+It is explicitly provided in the [BASIS_SET](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.BASIS_SET) keyword
+as `BASIS_SET RI_HFX cc-pVQZ-JKFIT`. It takes about 70 seconds per geometry optimization step to run
+on 16 CPUs.
 
 There are a couple take home messages with this example:
 
@@ -172,6 +173,11 @@ commented out for a demonstration.
 
 ### Solid
 
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`RI_HFX/silicon`](https://github.com/cp2k/cp2k-examples/tree/master/RI_HFX/silicon)
+```
+
 In this example, the energy of a 64 atoms cell of bulk silicon is calculated at the ADMM-PBE0 level.
 Because there exists no pre-optimized RI basis set corresponding to `admm-dzp`, the RI basis is
 generated on the fly. Here, the 25% exact-exchange fraction of the PBE0 functional is calculated
@@ -227,36 +233,37 @@ There are a handful of take home messages with this example:
         &PBE
           SCALE_X 0.75
         &END PBE
-            &END XC_FUNCTIONAL
-            &HF
-                FRACTION 0.25
-                &INTERACTION_POTENTIAL
-                  !Important to use a limited range potential in periodic HFX
-                    POTENTIAL_TYPE TRUNCATED
-                    !5.4 < half cell dimension
-                    CUTOFF_RADIUS 5.4
-                &END
-                &RI
-                  !overlap metric for maximal efficiency
-                    RI_METRIC IDENTITY
-                &END RI
-            &END HF
-        &END XC
-    &END DFT
-    &SUBSYS
-        &CELL
-            ABC 10.861395 10.861395 10.861395
-        &END CELL
-        &TOPOLOGY
-            COORD_FILE_FORMAT XYZ
-            COORD_FILE_NAME ./Si64.xyz
-        &END TOPOLOGY
-        &KIND Si
-            BASIS_SET ccGRB-D-q4
-            BASIS_SET AUX_FIT admm-dzp-q4
-            POTENTIAL GTH-PBE0-q4
-        &END KIND
-    &END SUBSYS
+      &END XC_FUNCTIONAL
+      &HF
+        FRACTION 0.25
+        &INTERACTION_POTENTIAL
+          !Important to use a limited range potential in periodic HFX
+          POTENTIAL_TYPE TRUNCATED
+          !5.4 < half cell dimension
+          CUTOFF_RADIUS 5.4
+        &END INTERACTION_POTENTIAL
+        &RI
+          !overlap metric for maximal efficiency
+          RI_METRIC IDENTITY
+        &END RI
+      &END HF
+    &END XC
+  &END DFT
+
+  &SUBSYS
+    &CELL
+      ABC 10.861395 10.861395 10.861395
+    &END CELL
+    &TOPOLOGY
+      COORD_FILE_FORMAT XYZ
+      COORD_FILE_NAME ./Si64.xyz
+    &END TOPOLOGY
+    &KIND Si
+      BASIS_SET ccGRB-D-q4
+      BASIS_SET AUX_FIT admm-dzp-q4
+      POTENTIAL GTH-PBE0-q4
+    &END KIND
+  &END SUBSYS
 &END FORCE_EVAL
 ```
 

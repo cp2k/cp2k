@@ -23,12 +23,12 @@ needed in a number of applications. These include for example the following
 - parametrizing model Hamiltonians (e.g. the Heisenberg spin Hamiltonian)
 
 A more exhaustive list of potential applications has been presented in this
-[review article](https://dx.doi.org/10.1021/cr200148b).
+[review article](https://doi.org/10.1021/cr200148b).
 
 The charge and spin localized states are created by enforcing electron and spin density localization
 within atom centered regions of space. The relevant theory has been derived by Wu and Van Voorhis in
-a series of key papers: [paper 1](https://dx.doi.org/10.1103/PhysRevA.72.024502),
-[paper 2](https://dx.doi.org/10.1063/1.2360263), [paper 3](https://dx.doi.org/10.1063/1.2360263).
+a series of key papers: [paper 1](https://doi.org/10.1103/PhysRevA.72.024502),
+[paper 2](https://doi.org/10.1063/1.2360263), [paper 3](https://doi.org/10.1063/1.2360263).
 Further useful references can be found in the aforementioned review article. The CDFT implementation
 of CP2K has been throughly described in these two papers: [](#Holmberg2017) and [](#Holmberg2018).
 
@@ -367,6 +367,13 @@ The shape function keyword accepts two values: Gaussian or Density.
 
 #### Zn dimer cation
 
+```{admonition} Input example
+:class: seealso
+
+See directory available in the `cp2k-examples` repository:
+[`cdft/zn`](https://github.com/cp2k/cp2k-examples/tree/master/cdft/zn)
+```
+
 In this example, we will perform two CDFT simulations for the Zn dimer cation $\mathrm{Zn}_2^+$. As
 the distance $R$ between the two atoms is increased, the excess charge in the system should localize
 onto one of the Zn atoms forming $\mathrm{Zn}^+ + \mathrm{Zn}$. With standard GGA and hybrid
@@ -374,14 +381,12 @@ functionals, such as PBE, PBE0, BLYP or B3LYP, this is however not the case. The
 instead be equally shared among the two atoms $\mathrm{Zn}^{0.5+} + \mathrm{Zn}^{0.5+}$ regardless
 of separation. We can force the charge to localize onto one of these atoms with CDFT.
 
-You can download the input files from
-[here](https://github.com/cp2k/cp2k-examples/tree/master/cdft/zn). Unzip the folder and execute the
-file `energy.bash` (use flag `-h` for usage instructions) to run a standard DFT calculation,
-followed by two CDFT simulations where the first Zn atom is constrained to charges +1 and 0,
-respectively. The script will also run a mixed CDFT calculation, which will be analyzed in a
-[subsequent section](#example-coupling-zn-cation-dimer). Modify paths to basis sets and other CP2K
-data files in the file `dft-common-params.inc` in case they are in non-standard paths relative to
-the CP2K binary. The calculations will take a while to run. In the meanwhile, you can
+After downloading the files, execute `energy.bash` (use flag `-h` for usage instructions) to run a
+standard DFT calculation, followed by two CDFT simulations where the first Zn atom is constrained to
+charges +1 and 0, respectively. The script will also run a mixed CDFT calculation, which will be
+analyzed in a [subsequent section](#example-coupling-zn-cation-dimer). Modify paths to basis sets
+and other CP2K data files in the file `dft-common-params.inc` in case they are in non-standard paths
+relative to the CP2K binary. The calculations will take a while to run. In the meanwhile, you can
 
 - Check the calculated partial charges in the standard DFT output file
 - Study the script file to understand how it works
@@ -478,9 +483,16 @@ qs_ot_ref_poly  1: quick exit!
 
 #### Charge transfer energy in water dimer
 
+```{admonition} Input example
+:class: seealso
+
+See directory available in the `cp2k-examples` repository:
+[`cdft/water`](https://github.com/cp2k/cp2k-examples/tree/master/cdft/water)
+```
+
 In this example, we will calculate the charge transfer energy, $-\Delta E_\mathrm{CT}$, of water
 dimer. This quantity is conveniently defined in CDFT as (see
-[here](https://dx.doi.org/10.1039/C6CP07475H))
+[here](https://doi.org/10.1039/C6CP07475H))
 
 $$
 -\Delta E_\mathrm{CT} = E_\mathrm{CDFT}-E_\mathrm{DFT}
@@ -491,12 +503,13 @@ energy of the system when charge transfer between the two molecules is prevented
 
 We will calculate the charge transfer energy with four different constraints: default Becke
 constraint, Becke constraint with atomic size adjustments using covalent radii from
-[this publication](https://dx.doi.org/10.1002/chem.200800987), and a fragment based Becke constraint
-with and without the same atomic size adjustments. The input files can be downloaded from
-[here](https://github.com/cp2k/cp2k-examples/tree/master/cdft/water). Execute the file `energy.bash`
-to run all the simulations: standard DFT simulations for the full and two fragment systems, and the
-aforementioned CDFT simulations with different constraints. Modify the include (`.inc`) file if
-necessary as you would have before. Study the input files while the calculations are running.
+[this publication](https://doi.org/10.1002/chem.200800987), and a fragment based Becke constraint
+with and without the same atomic size adjustments.
+
+After downloading the files, execute `energy.bash` to run all the simulations including standard DFT
+simulations for the full and two fragment systems, and the aforementioned CDFT simulations with
+different constraints. Modify the include (`.inc`) file if necessary as you would have before. Study
+the input files while the calculations are running.
 
 After the calculations have finished, answer the following questions
 
@@ -509,17 +522,22 @@ After the calculations have finished, answer the following questions
   populations. Instead, each atomic charge is referenced to the number of electrons per atom in the
   system where the isolated densities are superimposed.
 - Compare the calculated charge transfer energies to the
-  [reference value 1.7 mHa](https://dx.doi.org/10.1039/C6CP07475H), calculated at the
+  [reference value 1.7 mHa](https://doi.org/10.1039/C6CP07475H), calculated at the
   PBE0/def-QZVP/CDFT level of theory using a different code and constraint. Which is closest to the
   reference value? Why? (Hint: Look at previous question)
 
 #### Zn dimer cation with Hirshfeld constraints
 
-<note important>This simulation requires CP2K version 7.0 or later.</note>
+```{admonition} Input example
+:class: seealso
 
-This tutorial is exactly the same as the Zn dimer example above but using Hirshfeld partitioning
-based constraints instead of Becke constraints. You can find the input files
-[here](https://github.com/cp2k/cp2k-examples/tree/master/cdft/hirshfeld).
+See directory available in the `cp2k-examples` repository:
+[`cdft/hirshfeld`](https://github.com/cp2k/cp2k-examples/tree/master/cdft/hirshfeld)
+```
+
+This tutorial is exactly the same as the [Zn dimer example](#zn-dimer-cation) above, but with
+Hirshfeld partitioning based constraints instead of Becke constraints. CP2K version 7.0 or later is
+required.
 
 It might be instructive to visualize how the Becke and Hirshfeld weight function schemes differ, in
 particular, how the methods assign a volume to each atom in the system. You can activate the section
@@ -570,7 +588,7 @@ $$
 where $\mathcal{H}$ is the many-electron Hamiltonian operator. The usefulness of the electronic
 coupling quantity is not limited to the Marcus rate equation, but it also a central quantity in
 other charge transfer theories as well as in CDFT based
-[configuration interaction](https://dx.doi.org/10.1063/1.2800022).
+[configuration interaction](https://doi.org/10.1063/1.2800022).
 
 The true, interacting many-electron wavefunctions or the Hamiltonian are not available in CDFT
 simulations. The electronic coupling is instead approximated using the CDFT surrogates
@@ -738,8 +756,8 @@ The mixed CDFT analysis is printed after the header lines `MIXED_CDFT|`. For eac
 permutation $\{i,j\}, i<j$, the constraint information is first summarized, the overlap and charge
 transfer energies are printed, and the calculated electronic coupling(s) (and possibly other
 quantities) are outputted. Here, both tested orthogonalization methods yield an electronic coupling
-of 5.67 mHa, in agreement with the [5.49 mHa estimate](https://dx.doi.org/10.1063/1.4867077) from
-the more expensive wavefunction based method CASSCF/MRCI+Q.
+of 5.67 mHa, in agreement with the [5.49 mHa estimate](https://doi.org/10.1063/1.4867077) from the
+more expensive wavefunction based method CASSCF/MRCI+Q.
 
 ```none
  MIXED_CDFT| Activating mixed CDFT calculation
@@ -790,6 +808,13 @@ distinguish. The content of the additional files was discussed in a
 
 ### Example: Configuration interaction calculations with CDFT (CDFT-CI): The case of $\mathrm{H}_2^+$
 
+```{admonition} Input example
+:class: seealso
+
+See directory available in the `cp2k-examples` repository:
+[`cdft/h2`](https://github.com/cp2k/cp2k-examples/tree/master/cdft/h2)
+```
+
 DFT exchange-correlation functionals suffer from varying degrees of self-interaction error (SIE). A
 pathological example of a system where SIE leads to unphysical results with DFT is the simple
 dissociation reaction
@@ -816,8 +841,7 @@ charge/spin density is constrained differently in different states. The CI expan
 and energies are then obtained by solving a generalized eigenvalue equation where the effective
 Hamiltonian matrix describes how the CDFT states interact with each other.
 
-In this tutorial, you will reproduce the DFT and CDFT results from the figure above. You can find
-the input files [here](https://github.com/cp2k/cp2k-examples/tree/master/cdft/h2). The reference
+In this tutorial, you will reproduce the DFT and CDFT results from the figure above. The reference
 data used to plot Figure 4 are also included in the zip-folder. Please note that the reference
 results were obtained with a larger basis set and planewave cutoff as well as tighter convergence
 criteria than the settings you will be using in this tutorial.

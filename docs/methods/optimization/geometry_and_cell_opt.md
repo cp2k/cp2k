@@ -49,11 +49,8 @@ The notion "optimization at 0 K" is really a misnomer in this regard.
 
 ## Basic setup
 
-```{admonition} Input example
----
-class: seealso
----
-See directory available in the `cp2k-examples` repository:
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
 [`geometry_optimisation`](https://github.com/cp2k/cp2k-examples/tree/master/geometry_optimisation)
 ```
 
