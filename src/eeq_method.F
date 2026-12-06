@@ -158,7 +158,7 @@ CONTAINS
          ! method 2 from paper on PBC seems not to work
          enshift_type = 1
          !IF (ALL(cell%perd == 0)) enshift_type = 1
-         CALL eeq_charges(qs_env, charges, eeq_sparam, 2, enshift_type)
+         CALL eeq_charges(qs_env, charges, eeq_sparam, 2, enshift_type, field_free=.FALSE.)
       END IF
 
       IF (iounit > 0) THEN
@@ -196,15 +196,17 @@ CONTAINS
 !> \param eeq_sparam ...
 !> \param eeq_model ...
 !> \param enshift_type ...
+!> \param field_free Ignore external fields when computing auxiliary charges for D4.
 !> \param exclude ...
 !> \param cn_max ...
 ! **************************************************************************************************
-   SUBROUTINE eeq_charges(qs_env, charges, eeq_sparam, eeq_model, enshift_type, exclude, cn_max)
+   SUBROUTINE eeq_charges(qs_env, charges, eeq_sparam, eeq_model, enshift_type, field_free, exclude, cn_max)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: charges
       TYPE(eeq_solver_type), INTENT(IN)                  :: eeq_sparam
       INTEGER, INTENT(IN)                                :: eeq_model, enshift_type
+      LOGICAL, INTENT(IN)                                :: field_free
       LOGICAL, DIMENSION(:), INTENT(IN), OPTIONAL        :: exclude
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: cn_max
 
@@ -320,9 +322,8 @@ CONTAINS
          END DO
       END IF
 
-      ! efield
-      IF (dft_control%apply_period_efield .OR. dft_control%apply_efield .OR. &
-          dft_control%apply_efield_field) THEN
+      IF (.NOT. field_free .AND. (dft_control%apply_period_efield .OR. &
+                                  dft_control%apply_efield .OR. dft_control%apply_efield_field)) THEN
          ALLOCATE (efr(natom))
          efr(1:natom) = 0.0_dp
          CALL eeq_efield_pot(qs_env, efr)
@@ -350,7 +351,7 @@ CONTAINS
          CALL eeq_solver(charges, lambda, eeq_energy, &
                          particle_set, kind_of, cell, chia, gam, gab, &
                          para_env, blacs_env, dft_control, eeq_sparam, &
-                         totalcharge=totalcharge, ewald=do_ewald, &
+                         totalcharge=totalcharge, field_free=field_free, ewald=do_ewald, &
                          ewald_env=ewald_env, ewald_pw=ewald_pw, iounit=iunit, qs_env=qs_env)
          !
          CALL ewald_env_release(ewald_env)
@@ -360,7 +361,7 @@ CONTAINS
          CALL eeq_solver(charges, lambda, eeq_energy, &
                          particle_set, kind_of, cell, chia, gam, gab, &
                          para_env, blacs_env, dft_control, eeq_sparam, &
-                         totalcharge=totalcharge, iounit=iunit, qs_env=qs_env)
+                         totalcharge=totalcharge, field_free=field_free, iounit=iunit, qs_env=qs_env)
       END IF
 
       DEALLOCATE (gab, gam, chia)
@@ -379,7 +380,7 @@ CONTAINS
 !> \param eeq_sparam ...
 !> \param eeq_model ...
 !> \param enshift_type ...
-!> \param response_only ...
+!> \param response_only Differentiate only the field-free auxiliary charges used by D4.
 !> \param exclude ...
 !> \param cn_max ...
 ! **************************************************************************************************
@@ -525,12 +526,13 @@ CONTAINS
          !
          CALL eeq_solver(qlag, qlam, elag, &
                          particle_set, kind_of, cell, -dcharges, gam, gab, &
-                         para_env, blacs_env, dft_control, eeq_sparam, &
+                         para_env, blacs_env, dft_control, eeq_sparam, field_free=response_only, &
                          ewald=do_ewald, ewald_env=ewald_env, ewald_pw=ewald_pw, iounit=iunit, qs_env=qs_env)
       ELSE
          CALL eeq_solver(qlag, qlam, elag, &
                          particle_set, kind_of, cell, -dcharges, gam, gab, &
-                         para_env, blacs_env, dft_control, eeq_sparam, iounit=iunit, qs_env=qs_env)
+                         para_env, blacs_env, dft_control, eeq_sparam, field_free=response_only, &
+                         iounit=iunit, qs_env=qs_env)
       END IF
 
       sgamma = 8.0_dp ! see D4 for periodic systems paper
@@ -558,13 +560,15 @@ CONTAINS
          END IF
       END DO
 
-      ! Efield
-      IF (dft_control%apply_period_efield) THEN
-         CALL eeq_efield_force_periodic(qs_env, charges, qlag)
-      ELSE IF (dft_control%apply_efield) THEN
-         CALL eeq_efield_force_loc(qs_env, charges, qlag)
-      ELSE IF (dft_control%apply_efield_field) THEN
-         CPABORT("apply field")
+      ! The D4 response contributes only to the dispersion gradient and stress.
+      IF (.NOT. response_only) THEN
+         IF (dft_control%apply_period_efield) THEN
+            CALL eeq_efield_force_periodic(qs_env, charges, qlag)
+         ELSE IF (dft_control%apply_efield) THEN
+            CALL eeq_efield_force_loc(qs_env, charges, qlag)
+         ELSE IF (dft_control%apply_efield_field) THEN
+            CPABORT("apply field")
+         END IF
       END IF
 
       ! Forces from q*X
@@ -827,10 +831,11 @@ CONTAINS
 !> \param ewald_pw ...
 !> \param iounit ...
 !> \param qs_env environment used to build the sparse real-space neighbor list
+!> \param field_free Ignore the displacement field for auxiliary EEQ solves.
 ! **************************************************************************************************
    SUBROUTINE eeq_solver(charges, lambda, eeq_energy, particle_set, kind_of, cell, &
                          chia, gam, gab, para_env, blacs_env, dft_control, eeq_sparam, &
-                         totalcharge, ewald, ewald_env, ewald_pw, iounit, qs_env)
+                         totalcharge, ewald, ewald_env, ewald_pw, iounit, qs_env, field_free)
 
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT)         :: charges
       REAL(KIND=dp), INTENT(INOUT)                       :: lambda, eeq_energy
@@ -850,6 +855,7 @@ CONTAINS
       TYPE(ewald_pw_type), OPTIONAL, POINTER             :: ewald_pw
       INTEGER, INTENT(IN), OPTIONAL                      :: iounit
       TYPE(qs_environment_type), OPTIONAL, POINTER       :: qs_env
+      LOGICAL, INTENT(IN), OPTIONAL                      :: field_free
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'eeq_solver'
 
@@ -878,6 +884,7 @@ CONTAINS
       IF (dft_control%apply_period_efield .AND. ASSOCIATED(dft_control%period_efield)) THEN
          do_displ = dft_control%period_efield%displacement_field
       END IF
+      IF (PRESENT(field_free)) do_displ = do_displ .AND. .NOT. field_free
       do_sparse_auto = eeq_sparam%sparse_threshold > 0 .AND. natom >= eeq_sparam%sparse_threshold
       ! An explicit request diagnoses unsupported displacement-field use below.
       ! Automatic selection must retain the historical dense path instead of
