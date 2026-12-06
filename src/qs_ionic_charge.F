@@ -39,7 +39,7 @@ CONTAINS
       INTEGER                                            :: ikind
 
       enabled = .FALSE.
-      IF (.NOT. control%gpw) RETURN
+      IF (.NOT. (control%gpw .OR. control%gapw_xc)) RETURN
       DO ikind = 1, SIZE(kinds)
          IF (kinds(ikind)%ghost) CYCLE
          IF (.NOT. ASSOCIATED(kinds(ikind)%sgp_potential)) CYCLE
