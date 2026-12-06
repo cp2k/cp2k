@@ -50,6 +50,7 @@ QS/regtest-ot
 QS/regtest-gpw-1                                            libint libvori
 SIRIUS/regtest-1                                            sirius
 SIRIUS/regtest-skala                                        sirius_point_xc skala
+SIRIUS/regtest-skala-lapw                                   sirius_point_xc sirius_xc_response skala
 QS/regtest-hfx                                              libint
 QS/regtest-skala-native-gapw-base                           skala
 Fist/regtest-7-2
