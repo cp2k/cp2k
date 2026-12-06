@@ -105,7 +105,7 @@ MODULE bibliography
                             Wong2026, Loring2015, EsteveParedes2023, Cerjan2023, Bairnsfather2026, Davidson1975, &
                             Olsen1988, Stratmann1998, Vecharynski2017, Stathopoulos1998, Bai2012, &
                             Fukaya2014, Schreder2024_3, Pizzi2020, Marzari1997, Souza2001, &
-                            Hummel2017, Cheng2015, Fei2021, Bitzek2006, Guenole2020
+                            Hummel2017, Cheng2015, Fei2021, Bitzek2006, Guenole2020, Kaltak2020
 
 CONTAINS
 
@@ -2568,6 +2568,13 @@ CONTAINS
                          title="Nevanlinna Analytical Continuation", &
                          source="Phys. Rev. Lett.", volume="126", pages="056402", &
                          year=2021, doi="10.1103/PhysRevLett.126.056402")
+
+      CALL add_reference(key=Kaltak2020, &
+                         authors=s2a("M. Kaltak", "G. Kresse"), &
+                         title="Minimax isometry method: A compressive sensing approach for Matsubara "// &
+                         "summation in many-body perturbation theory", &
+                         source="Phys. Rev. B", volume="101", pages="205145", &
+                         year=2020, doi="10.1103/PhysRevB.101.205145")
 
    END SUBROUTINE add_all_references
 

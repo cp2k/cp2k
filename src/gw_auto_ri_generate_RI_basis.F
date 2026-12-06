@@ -69,13 +69,17 @@ MODULE gw_auto_ri_generate_RI_basis
    USE local_gemm_api,                      ONLY: LOCAL_GEMM_PU_HOST,&
                                                   local_gemm_ctxt_type
    USE machine,                             ONLY: m_walltime
-   USE mathconstants,                       ONLY: z_zero
+   USE mathconstants,                       ONLY: pi,&
+                                                  z_zero
    USE mathlib,                             ONLY: diamat_all
    USE message_passing,                     ONLY: mp_para_env_type
    USE orbital_pointers,                    ONLY: init_orbital_pointers,&
                                                   ncoset
    USE orbital_transformation_matrices,     ONLY: init_spherical_harmonics
-   USE post_scf_bandstructure_types,        ONLY: post_scf_bandstructure_type
+   USE post_scf_bandstructure_types,        ONLY: finite_temperature,&
+                                                  post_scf_bandstructure_type,&
+                                                  zero_temperature
+   USE post_scf_bandstructure_utils,        ONLY: orbital_occupation
    USE qs_environment_types,                ONLY: get_qs_env,&
                                                   qs_environment_type
    USE qs_kind_types,                       ONLY: get_qs_kind,&
@@ -2245,7 +2249,8 @@ CONTAINS
                                                             transition_norm, VBM, weight
       REAL(KIND=dp), ALLOCATABLE                         :: B_exchange(:, :), B_spin(:, :), &
                                                             B_transition(:, :), &
-                                                            Int_3c_metric(:, :, :), weights(:)
+                                                            Int_3c_metric(:, :, :), occupation(:), &
+                                                            weights(:)
 
       CALL timeset(routineN, handle)
 
@@ -2271,25 +2276,38 @@ CONTAINS
          Int_3c_metric(:, :, :) = RESHAPE(MATMUL(RESHAPE(Int_3c, [n_ao*n_ao, n_ri]), X_Pi), [n_ao, n_ao, rank])
          ALLOCATE (B_ij(rank, rank), B_exchange(rank, rank), B_spin(rank, rank), B_transition(rank, rank), SOURCE=0.0_dp)
       END IF
-      ALLOCATE (density(n_ao, n_ao, 4), weights(nstates))
+      ALLOCATE (density(n_ao, n_ao, 4), occupation(nstates), weights(nstates))
       density_buffer(1:n_ao, 1:4*n_ao) => density
 
       DO ispin = 1, bs_env%n_spin
          density(:, :, :) = z_zero
-         VBM = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), 1:bs_env%nkp_scf_desymm, ispin))
-         CBM = MINVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin) + 1, 1:bs_env%nkp_scf_desymm, ispin))
-         IF (.NOT. ieee_is_finite(VBM) .OR. .NOT. ieee_is_finite(CBM) .OR. CBM <= VBM) THEN
-            CPABORT('Periodic AUTO_RI k-averaged training requires a finite positive gap')
-         END IF
-         E_F = 0.5_dp*(VBM + CBM)
+         SELECT CASE (bs_env%temperature)
+         CASE (zero_temperature)
+            VBM = MAXVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin), 1:bs_env%nkp_scf_desymm, ispin))
+            CBM = MINVAL(bs_env%eigenval_scf(bs_env%n_occ(ispin) + 1, 1:bs_env%nkp_scf_desymm, ispin))
+            IF (.NOT. ieee_is_finite(VBM) .OR. .NOT. ieee_is_finite(CBM) .OR. CBM <= VBM) THEN
+               CALL cp_abort(__LOCATION__, &
+                             "Periodic AUTO_RI k-averaged training requires a finite positive gap; "// &
+                             "metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC")
+            END IF
+            E_F = 0.5_dp*(VBM + CBM)
+         CASE (finite_temperature)
+            ! occupations f_nk at the chemical potential μ and energy denominators bounded by the lowest
+            ! fermionic Matsubara frequency πk_BT
+            E_F = bs_env%e_fermi(ispin)
+            VBM = E_F
+            CBM = E_F
+         END SELECT
 
          DO ikp_local = 1, SIZE(coefficients, 3)
             ikp = (ikp_local - 1)*n_rank + my_rank + 1
-            weights(:) = 1.0_dp/ABS(bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F)
+            occupation(:) = orbital_occupation(bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F, bs_env%kT, &
+                                               bs_env%temperature)
+            weights(:) = 1.0_dp/SQRT((bs_env%eigenval_scf(1:nstates, ikp, ispin) - E_F)**2 + (pi*bs_env%kT)**2)
             weight = bs_env%kpoints_scf_desymm%wkp(ikp)
             CALL accumulate_AA_density_matrices( &
                coefficients(first:last, :nstates, ikp_local, ispin), bs_env%eigenval_scf(1:nstates, ikp, ispin), &
-               weights, bs_env%n_occ(ispin), weight, VBM, CBM, bs_env%auto_ri%energy_window_below_homo, &
+               weights, occupation, weight, VBM, CBM, bs_env%auto_ri%energy_window_below_homo, &
                bs_env%auto_ri%energy_window_above_lumo, density(:, :, d_occ), density(:, :, d_empty), &
                density(:, :, d_occ_exchange), density(:, :, d_frontier))
          END DO
@@ -2319,7 +2337,8 @@ CONTAINS
 !> \param C_mu_n ...
 !> \param eigenval ...
 !> \param weights ...
-!> \param homo ...
+!> \param occupation occupation of each orbital, 0 <= f <= 1: the orbital enters the occupied density
+!>        matrices with f and the empty one with 1 - f
 !> \param wk ...
 !> \param VBM ...
 !> \param CBM ...
@@ -2330,13 +2349,12 @@ CONTAINS
 !> \param D_occ_exchange ...
 !> \param D_frontier ...
 ! **************************************************************************************************
-   SUBROUTINE accumulate_AA_density_matrices(C_mu_n, eigenval, weights, homo, wk, VBM, CBM, &
+   SUBROUTINE accumulate_AA_density_matrices(C_mu_n, eigenval, weights, occupation, wk, VBM, CBM, &
                                              energy_window_below_vbm, energy_window_above_cbm, D_occ, &
                                              D_empty, D_occ_exchange, D_frontier)
       COMPLEX(KIND=dp), INTENT(IN)                       :: C_mu_n(:, :)
-      REAL(KIND=dp), INTENT(IN)                          :: eigenval(:), weights(:)
-      INTEGER, INTENT(IN)                                :: homo
-      REAL(KIND=dp), INTENT(IN)                          :: wk, VBM, CBM, energy_window_below_vbm, &
+      REAL(KIND=dp), INTENT(IN)                          :: eigenval(:), weights(:), occupation(:), &
+                                                            wk, VBM, CBM, energy_window_below_vbm, &
                                                             energy_window_above_cbm
       COMPLEX(KIND=dp), INTENT(INOUT)                    :: D_occ(:, :), D_empty(:, :), &
                                                             D_occ_exchange(:, :), D_frontier(:, :)
@@ -2348,11 +2366,12 @@ CONTAINS
          DO inu = 1, SIZE(C_mu_n, 1)
             DO imu = 1, SIZE(C_mu_n, 1)
                product = wk*C_mu_n(imu, imode)*CONJG(C_mu_n(inu, imode))
-               IF (imode <= homo) THEN
-                  D_occ(imu, inu) = D_occ(imu, inu) + weights(imode)*product
-                  D_occ_exchange(imu, inu) = D_occ_exchange(imu, inu) + product
-               ELSE
-                  D_empty(imu, inu) = D_empty(imu, inu) + weights(imode)*product
+               IF (occupation(imode) > 0.0_dp) THEN
+                  D_occ(imu, inu) = D_occ(imu, inu) + occupation(imode)*weights(imode)*product
+                  D_occ_exchange(imu, inu) = D_occ_exchange(imu, inu) + occupation(imode)*product
+               END IF
+               IF (occupation(imode) < 1.0_dp) THEN
+                  D_empty(imu, inu) = D_empty(imu, inu) + (1.0_dp - occupation(imode))*weights(imode)*product
                END IF
                IF (eigenval(imode) >= VBM - energy_window_below_vbm .AND. &
                    eigenval(imode) <= CBM + energy_window_above_cbm) THEN

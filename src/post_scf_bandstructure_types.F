@@ -58,7 +58,12 @@ MODULE post_scf_bandstructure_types
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_types'
 
    PUBLIC :: post_scf_bandstructure_type, band_edges_type, bs_env_release, store_3c_release, &
-             store_3c_type
+             store_3c_type, zero_temperature, finite_temperature
+
+   ! electronic temperature of G, χ and the RPA energy: T = 0 (states below or above the Fermi level) or the
+   ! temperature k_B T of the Fermi-Dirac smearing of the SCF (Fermi-Dirac occupations of all states)
+   INTEGER, PARAMETER :: zero_temperature = 1, &
+                         finite_temperature = 2
 
    ! valence band maximum (VBM), conduction band minimum (CBM), direct band gap (DBG),
    ! indirect band gap (IDBG)
@@ -175,6 +180,8 @@ MODULE post_scf_bandstructure_types
       LOGICAL                                      :: do_smear = .FALSE.
       INTEGER                                      :: smear_method = -1
       REAL(KIND=dp)                                :: smear_width = 0.0_dp
+      INTEGER                                      :: temperature = zero_temperature
+      REAL(KIND=dp)                                :: kT = 0.0_dp
       REAL(KIND=dp)                                :: fixed_mag_mom = -1.0_dp
       REAL(KIND=dp)                                :: spin_degeneracy = -1.0_dp
       REAL(KIND=dp), DIMENSION(2)                  :: e_fermi = -1.0_dp

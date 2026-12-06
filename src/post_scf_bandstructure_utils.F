@@ -104,8 +104,10 @@ MODULE post_scf_bandstructure_utils
                                               evolt
    USE post_scf_bandstructure_types,    ONLY: band_edges_type,&
                                               eps_qp_gap,&
+                                              finite_temperature,&
                                               max_qp_gap,&
-                                              post_scf_bandstructure_type
+                                              post_scf_bandstructure_type,&
+                                              zero_temperature
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_pool_types,                   ONLY: pw_pool_type
@@ -150,7 +152,8 @@ MODULE post_scf_bandstructure_utils
              eval_bandstructure_properties, cfm_ikp_from_fm_Gamma, &
              MIC_contribution_from_ikp, compute_xkp, kpoint_init_cell_index_simple, &
              rsmat_to_kp, create_operator_kpoints, soc, get_VBM_CBM_bandgaps, &
-             get_all_VBM_CBM_bandgaps, diagonalize_ks_matrix, gw_flavour_label, write_band_edges
+             get_all_VBM_CBM_bandgaps, diagonalize_ks_matrix, gw_flavour_label, write_band_edges, &
+             orbital_occupation, occupied_and_empty_band_range
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'post_scf_bandstructure_utils'
 
@@ -4388,5 +4391,70 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE compute_and_write_spin_texture
+
+! **************************************************************************************************
+!> \brief Occupation f of a state with energy ε - μ: at T = 0 f = 1 below and f = 0 above the Fermi level,
+!>        at the electronic temperature k_B T the Fermi-Dirac occupation f = 1/(e^{(ε-μ)/k_BT} + 1).
+!>        The empty part is 1 - f(ε-μ) = f(μ-ε).
+!> \param energy ε - μ
+!> \param kT k_B T
+!> \param temperature zero_temperature or finite_temperature
+!> \return f
+! **************************************************************************************************
+   ELEMENTAL FUNCTION orbital_occupation(energy, kT, temperature) RESULT(occupation)
+      REAL(KIND=dp), INTENT(IN)                          :: energy, kT
+      INTEGER, INTENT(IN)                                :: temperature
+      REAL(KIND=dp)                                      :: occupation
+
+      SELECT CASE (temperature)
+      CASE (zero_temperature)
+         occupation = MERGE(1.0_dp, 0.0_dp, energy < 0.0_dp)
+      CASE (finite_temperature)
+         ! no overflow of e^{(ε-μ)/k_BT} for either sign of ε - μ
+         IF (energy <= 0.0_dp) THEN
+            occupation = 1.0_dp/(1.0_dp + EXP(energy/kT))
+         ELSE
+            occupation = EXP(-energy/kT)/(1.0_dp + EXP(-energy/kT))
+         END IF
+      END SELECT
+
+   END FUNCTION orbital_occupation
+
+! **************************************************************************************************
+!> \brief Last band with an occupation f > 0 and first band with an empty part 1 - f > 0 at any k point:
+!>        G(-iτ) is a sum over the bands 1, ..., last_occupied and G(+iτ) over first_empty, ..., n_ao.
+!>        At T = 0: last_occupied = n_occ, first_empty = n_occ + 1.
+!> \param bs_env ...
+!> \param eigenvalues ε_nk of spin ispin
+!> \param ispin ...
+!> \param last_occupied ...
+!> \param first_empty ...
+! **************************************************************************************************
+   SUBROUTINE occupied_and_empty_band_range(bs_env, eigenvalues, ispin, last_occupied, first_empty)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      REAL(KIND=dp), INTENT(IN)                          :: eigenvalues(:, :)
+      INTEGER, INTENT(IN)                                :: ispin
+      INTEGER, INTENT(OUT)                               :: last_occupied, first_empty
+
+      INTEGER                                            :: n
+
+      SELECT CASE (bs_env%temperature)
+      CASE (zero_temperature)
+         last_occupied = bs_env%n_occ(ispin)
+         first_empty = bs_env%n_occ(ispin) + 1
+      CASE (finite_temperature)
+         last_occupied = 0
+         first_empty = bs_env%n_ao + 1
+         DO n = 1, bs_env%n_ao
+            IF (ANY(orbital_occupation(eigenvalues(n, :) - bs_env%e_fermi(ispin), bs_env%kT, &
+                                       bs_env%temperature) > 0.0_dp)) last_occupied = n
+         END DO
+         DO n = bs_env%n_ao, 1, -1
+            IF (ANY(orbital_occupation(bs_env%e_fermi(ispin) - eigenvalues(n, :), bs_env%kT, &
+                                       bs_env%temperature) > 0.0_dp)) first_empty = n
+         END DO
+      END SELECT
+
+   END SUBROUTINE occupied_and_empty_band_range
 
 END MODULE post_scf_bandstructure_utils
