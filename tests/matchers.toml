@@ -1728,6 +1728,16 @@ column  = 6
 
 # EOF
 
+[Real_space_chern_marker]
+class   = "GenericMatcher"
+pattern = "REAL_SPACE_CHERN| Marker:"
+column  = 3
+
+[Real_space_chern_weight]
+class   = "GenericMatcher"
+pattern = "REAL_SPACE_CHERN| Window occupied weight:"
+column  = 5
+
 [SKALA_native_cuda_device]
 class   = 'TextMatcher'
 present = true

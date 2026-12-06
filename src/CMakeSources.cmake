@@ -667,6 +667,7 @@ list(
   qs_property_symmetry.F
   qs_spectral_localizer.F
   qs_localizer_torus.F
+  qs_real_space_chern.F
   spectral_localizer.F
   quadratic_pseudospectrum.F
   qs_finite_ao.F
@@ -806,6 +807,7 @@ list(
   qs_wf_history_methods.F
   qs_wf_history_types.F
   qs_wf_topology_curvature.F
+  qs_wf_topology_real_space.F
   qs_wf_topology_inversion.F
   qs_wf_topology_phason_analysis.F
   qs_wf_topology_snapshot.F
@@ -946,6 +948,7 @@ list(
   aobasis/ai_overlap_aabb.F
   aobasis/ai_overlap_debug.F
   aobasis/ai_overlap.F
+  aobasis/ai_gaussian_window.F
   aobasis/ai_overlap_ppl.F
   aobasis/ai_spin_orbit.F
   aobasis/ai_verfc.F
