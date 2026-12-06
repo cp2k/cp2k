@@ -46,7 +46,7 @@
   &END PROPERTIES
   &SUBSYS
     &CELL
-      ABC 4.0 4.0 4.0
+      ABC 4.0 4.4 4.0
     &END CELL
     &COORD
       O   0.000000    0.000000    0.542338
