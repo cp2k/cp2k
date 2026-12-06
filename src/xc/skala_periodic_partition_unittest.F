@@ -16,21 +16,29 @@ PROGRAM skala_periodic_partition_unittest
                                               skala_periodic_partition_type
 
    IMPLICIT NONE
-   TYPE(cell_type), POINTER :: cell, perturbed
+   TYPE(cell_type), POINTER :: cell, perturbed, basis_cell
    TYPE(skala_periodic_partition_type) :: layout
    REAL(dp) :: atoms(3, 2), trial(3, 2), hmat(3, 3), point(3), shifted(3)
    REAL(dp) :: value, plus, minus, direct, total, datom(3, 2), dstrain(3, 3), mu
-   REAL(dp) :: unity_error, derivative_error, translation_error
+   REAL(dp) :: unity_error, derivative_error, translation_error, atom_error, strain_error, &
+               invariance_error
    REAL(dp), PARAMETER :: h = 2.e-6_dp
-   INTEGER :: mask, periodicity(3), a, d, j, k, l, TARGET, sample
+   INTEGER :: mask, periodicity(3), a, d, j, k, l, TARGET, sample, variant
+   INTEGER :: unimodular(3, 3, 3)
 
    CALL cp2k_init()
-   ALLOCATE (cell, perturbed)
+   ALLOCATE (cell, perturbed, basis_cell)
    hmat = RESHAPE([4.0_dp, 0.1_dp, 0.2_dp, 0.7_dp, 5.0_dp, 0.3_dp, -0.2_dp, 0.4_dp, 6.0_dp], [3, 3])
    atoms(:, 1) = [0.2_dp, 0.3_dp, -0.1_dp]
    atoms(:, 2) = [1.8_dp, 2.2_dp, 1.3_dp]
    unity_error = 0.0_dp
    derivative_error = 0.0_dp
+   atom_error = 0.0_dp
+   strain_error = 0.0_dp
+   invariance_error = 0.0_dp
+   unimodular(:, :, 1) = RESHAPE([1, 0, 0, 0, 1, 1, 0, 0, 1], [3, 3])
+   unimodular(:, :, 2) = RESHAPE([1, 0, 0, 1, 1, 0, 0, 0, 1], [3, 3])
+   unimodular(:, :, 3) = RESHAPE([1, 1, 0, 0, 1, 0, 0, 0, 1], [3, 3])
    translation_error = 0.0_dp
    DO mask = 0, 7
       periodicity = [MERGE(1, 0, BTEST(mask, 0)), MERGE(1, 0, BTEST(mask, 1)), MERGE(1, 0, BTEST(mask, 2))]
@@ -78,7 +86,7 @@ PROGRAM skala_periodic_partition_unittest
                CALL periodic_atom_image_partition(point, trial, cell, 1, plus, image_periodicity=periodicity)
                trial(d, a) = atoms(d, a) - h
                CALL periodic_atom_image_partition(point, trial, cell, 1, minus, image_periodicity=periodicity)
-               derivative_error = MAX(derivative_error, ABS((plus - minus)/(2*h) - datom(d, a)))
+               atom_error = MAX(atom_error, ABS((plus - minus)/(2*h) - datom(d, a)))
             END DO
          END DO
          DO d = 1, 3
@@ -90,18 +98,40 @@ PROGRAM skala_periodic_partition_unittest
                perturbed%hmat(d, :) = hmat(d, :) - h*hmat(j, :)
                perturbed%h_inv = inv_3x3(perturbed%hmat)
                CALL periodic_atom_image_partition(point, atoms, perturbed, 1, minus, image_periodicity=periodicity)
-               derivative_error = MAX(derivative_error, ABS((plus - minus)/(2*h) - dstrain(d, j)))
+               strain_error = MAX(strain_error, ABS((plus - minus)/(2*h) - dstrain(d, j)))
             END DO
          END DO
       END DO
    END DO
+   ! A unimodular change of primitive vectors must not change the partition.
+   cell%hmat = hmat
+   cell%h_inv = inv_3x3(hmat)
+   cell%perd = [1, 1, 1]
+   basis_cell%perd = [1, 1, 1]
+   DO sample = 1, 3
+      point = [1.1_dp, 1.3_dp, 1.7_dp]
+      IF (sample == 2) point = MATMUL(hmat, [0.5_dp, 0.2_dp, 0.1_dp])
+      IF (sample == 3) point = MATMUL(hmat, [1.5_dp, 0.2_dp, 0.1_dp]) + atoms(:, 1)
+      CALL periodic_atom_image_partition(point, atoms, cell, 1, direct, image_periodicity=[1, 1, 1])
+      DO variant = 1, 3
+         basis_cell%hmat = MATMUL(hmat, REAL(unimodular(:, :, variant), dp))
+         basis_cell%h_inv = inv_3x3(basis_cell%hmat)
+         CALL periodic_atom_image_partition(point, atoms, basis_cell, 1, plus, &
+                                            image_periodicity=[1, 1, 1])
+         invariance_error = MAX(invariance_error, ABS(plus - direct))
+      END DO
+   END DO
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION UNITY ERROR ', unity_error
    WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION TRANSLATION ERROR ', translation_error
-   WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION ATOM/STRAIN ERROR ', derivative_error
+   WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION ATOM ERROR ', atom_error
+   WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION STRAIN ERROR ', strain_error
+   WRITE (*, '(A,ES16.7)') 'PERIODIC PARTITION BASIS INVARIANCE ERROR ', invariance_error
+   derivative_error = MAX(atom_error, strain_error)
    IF (unity_error > 2.e-13_dp) ERROR STOP 'Periodic atom-image weights do not sum to one'
    IF (translation_error > 2.e-13_dp) ERROR STOP 'Moving an atom by a lattice vector changed its image family'
    IF (derivative_error > 3.e-8_dp) ERROR STOP 'Periodic partition derivatives fail finite differences'
-   DEALLOCATE (cell, perturbed)
+   IF (invariance_error > 2.e-13_dp) ERROR STOP 'Periodic partition is not invariant under a change of primitive basis'
+   DEALLOCATE (cell, perturbed, basis_cell)
    CALL cp2k_finalize()
 CONTAINS
 

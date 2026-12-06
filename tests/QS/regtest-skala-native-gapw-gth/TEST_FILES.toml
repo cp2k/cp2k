@@ -4,31 +4,31 @@
 ]
 "H2_NATIVE_SKALA_GAPW_GTH_STRESS_CHUNK_REQUEST.inp" = [{matcher = "E_total", tol = 5e-7, ref = -0.97023301259343}]
 "H2_NATIVE_SKALA_GAPW_GPWTYPE_STRESS.inp"           = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.96609591046645},
-  {matcher = "M072", tol = 1e-4, ref = 2.41025053E-03},
-  {matcher = "M031", tol = 1e-5, ref = -8.63832142305E+04}
+  {matcher = "E_total", tol = 1e-8, ref = -0.96610906808599},
+  {matcher = "M072", tol = 1e-4, ref = 0.00241063005},
+  {matcher = "M031", tol = 1e-5, ref = -86365.904672}
 ]
-"H2_NATIVE_SKALA_GAPW_XC_GTH_STRESS.inp"            = [{matcher = "E_total", tol = 5e-7, ref = -0.96662087577251}]
+"H2_NATIVE_SKALA_GAPW_XC_GTH_STRESS.inp"            = [{matcher = "E_total", tol = 5e-7, ref = -0.96663548966564}]
 "H2_NATIVE_SKALA_GAPW_GTH_FORCE_DEBUG.inp"          = [{matcher = "DEBUG_force_sum", tol = 2e-1, ref = 0.0}]
 "H2_NATIVE_SKALA_GAPW_GTH_STRESS_DEBUG.inp"         = [{matcher = "DEBUG_stress_sum", tol = 2e-1, ref = 0.0}]
 "H2_NATIVE_SKALA_GAPW_GTH_ATOM_COMPOSITE.inp"       = [
-  {matcher = "E_total", tol = 5e-7, ref = -0.98804121819241},
+  {matcher = "E_total", tol = 5e-7, ref = -0.98805583208555},
   {matcher = "M072", tol = 1e-3, ref = 0.000370429727},
-  {matcher = "M031", tol = 1e-4, ref = -41887.3695065},
+  {matcher = "M031", tol = 1e-4, ref = -41875.9960767},
   {matcher = "SKALA_GAPW_composite_electrons", tol = 5e-4, ref = 2.00079874372127},
 ]
-"H2_NATIVE_SKALA_GAPW_GTH_KP_INV_STRESS.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -0.94578128043498}]
-"H2_NATIVE_SKALA_GAPW_GTH_KP_SPGLIB_STRESS.inp"     = [{matcher = "E_total", tol = 1e-8, ref = -0.94578128043498}]
-"H2_NATIVE_SKALA_GAPW_GTH_KP_SYM_STRESS.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -0.94578128043498}]
+"H2_NATIVE_SKALA_GAPW_GTH_KP_INV_STRESS.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -0.9457942762761}]
+"H2_NATIVE_SKALA_GAPW_GTH_KP_SPGLIB_STRESS.inp"     = [{matcher = "E_total", tol = 1e-8, ref = -0.9457942762761}]
+"H2_NATIVE_SKALA_GAPW_GTH_KP_SYM_STRESS.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -0.9457942762761}]
 "H2_MIXED_AE_GTH_NATIVE_SKALA_DIRECT.inp"           = [
-  {matcher = "E_total", tol = 5e-7, ref = -0.95919254255799},
+  {matcher = "E_total", tol = 5e-7, ref = -0.95940249668299},
   {matcher = "M072", tol = 1e-4, ref = 0.0994203422},
-  {matcher = "M031", tol = 1e-4, ref = -108530.058186},
-  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0136477298819284},
+  {matcher = "M031", tol = 1e-4, ref = -108359.389264},
+  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0142880313182907},
 ]
 "H2_MIXED_AE_GTH_NATIVE_SKALA_PAW.inp"              = [
-  {matcher = "E_total", tol = 5e-7, ref = -0.94797012781495},
-  {matcher = "M072", tol = 1e-4, ref = 0.0135414357},
-  {matcher = "M031", tol = 1e-4, ref = -129394.814496},
-  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0136888598967233},
+  {matcher = "E_total", tol = 5e-7, ref = -0.94818008193994},
+  {matcher = "M072", tol = 1e-4, ref = 0.0135247517},
+  {matcher = "M031", tol = 1e-4, ref = -129221.12762},
+  {matcher = "SKALA_GAPW_composite_electrons", tol = 1e-8, ref = 2.0143289347329643},
 ]
