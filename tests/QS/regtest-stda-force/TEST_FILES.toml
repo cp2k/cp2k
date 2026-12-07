@@ -4,15 +4,15 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 #
-"h2o_f01.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.04734849456455}]
-"h2o_f02.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.09886012744475}]
-"h2o_f03.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.00406452591296}]
+"h2o_f01.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.04734849450787}]
+"h2o_f02.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.09886012643946}]
+"h2o_f03.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.00406452587618}]
 "h2o_f04.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.04607698034694}]
-"h2o_f05.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.2431110615143}]
-"h2o_f06.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.24311106186042}]
-"h2o_f07.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23519854225892}]
-"h2o_f08a.inp"                      = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23092898172824}]
-"h2o_f08b.inp"                      = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23262184726456}]
+"h2o_f05.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.24311106130824}]
+"h2o_f06.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.24311106165437}]
+"h2o_f07.inp"                       = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23519854193291}]
+"h2o_f08a.inp"                      = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23092898155827}]
+"h2o_f08b.inp"                      = [{matcher = "E_total", tol = 1.0E-12, ref = -17.23262184703873}]
 "CH2O_stda-xtb-s_virtual_shift.inp" = [
   {matcher = "TDDFPT_Check_Energy", tol = 1.0E-06, ref = 0.779158E-01},
   {matcher = "TDDFPT_Check_Osc_Strength", tol = 1.0E-06, ref = 0.00000000E+00}

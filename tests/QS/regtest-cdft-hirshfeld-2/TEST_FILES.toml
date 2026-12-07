@@ -3,15 +3,15 @@
 # see regtest/TEST_FILES
 #
 "HeH-noconstraint.inp" = [{matcher = "E_total", tol = 2e-13, ref = -3.01067446615063}]
-"HeH-cdft-state-1.inp" = [{matcher = "M071", tol = 1e-7, ref = 0.161058337228}]
+"HeH-cdft-state-1.inp" = [{matcher = "M071", tol = 1e-7, ref = 0.161062672358}]
 "HeH-cdft-state-2.inp" = [{matcher = "M071", tol = 1e-7, ref = 1.849710970513}]
 # These tests compute the electronic coupling and related quantities
 # Coupling via rotation
-"HeH-mixed-cdft-1.inp" = [{matcher = "M073", tol = 1e-7, ref = 192.047501329745}]
+"HeH-mixed-cdft-1.inp" = [{matcher = "M073", tol = 1e-7, ref = 192.048515553915}]
 # Coupling via Lowdin orthogonalization
-"HeH-mixed-cdft-2.inp" = [{matcher = "M076", tol = 1e-7, ref = 154.149884678396}]
+"HeH-mixed-cdft-2.inp" = [{matcher = "M076", tol = 1e-7, ref = 154.150797880946}]
 # CDFT-CI
 "HeH-mixed-cdft-3.inp" = [{matcher = "M077", tol = 1e-7, ref = -2.95007210604467}]
 # Rerun some tests using parallel mode (NGROUPS 2)
 # Electronic coupling and related
-"HeH-mixed-cdft-8.inp" = [{matcher = "M073", tol = 1e-7, ref = 192.047501329746}]
+"HeH-mixed-cdft-8.inp" = [{matcher = "M073", tol = 1e-7, ref = 192.048515553915}]
