@@ -31,14 +31,6 @@ Therefore, they are only interesting for large to very large systems (hundreds o
 still consume a lot of resources. For smaller system, the standard MP2 and RPA implementations are
 recomended (they also have gradients implemented).
 
-```{youtube} Mi0hm54x9dA
----
-url_parameters: ?start=300
-align: center
-privacy_mode:
----
-```
-
 ## Simple examples
 
 We cover two simple examples of low-scaling post-HF calculations: SOS-MP2 water MD, and titania
@@ -349,3 +341,13 @@ There are a few importnat input parameters for low-scaling post-HF calculations:
   shorter ranged RI metric will generally be more efficient, while a longer ranged metric (e.g. TC
   with a cutoff radius of 1.5 Angstrom) can be more accurate. See [](#Bussy2023) for a full
   discussion.
+
+## Video
+
+```{youtube} Mi0hm54x9dA
+---
+url_parameters: ?start=300
+align: center
+privacy_mode:
+---
+```

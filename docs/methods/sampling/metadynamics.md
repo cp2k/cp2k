@@ -216,11 +216,11 @@ computed wrt CV2, instantaneous gradient wrt CV1 of wall potentials (if present)
 gradient wrt CV2 of wall potentials (if present), the instantaneous value of the bias potential,
 instantaneous values of the wall potentials (if present).
 
-Finally, by using this information, the FES can be reconstructed with the help of the graph script
-available with cp2k, in the *tools* directory. The command line, in this case, would look as
-follows:
+Finally, by using this information, the FES can be reconstructed with the help of the standalone
+`graph` program. It is installed together with the main `cp2k` binary executable and is available in
+the same directory. The command line, in this case, would look as follows:
 
-```
+```shell
 graph.psmp -i HILLS -stride 10 -ndim 2 -ndw 1 2 -cp2k -integrated_fes 
 ```
 

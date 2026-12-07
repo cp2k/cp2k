@@ -168,12 +168,15 @@ The following settings from DFT will also have an influence on *GW* quasiparticl
   As for `RI_AUX` basis set, we recommend the corresponding RIFIT basis sets, for example
   [`aug-cc-pVDZ-RIFIT`](https://www.basissetexchange.org/basis/aug-cc-pvdz-rifit/format/cp2k/?version=1&elements=1,6,8).
 
-### 3.1 Memory requirement
+### 3.1 Scaling
 
 ```{seealso}
 Materials are available in the `cp2k-examples` repository:
 [`gw/2_Nanographene_206_atoms_N^4_scaling`](https://github.com/cp2k/cp2k-examples/tree/master/gw/2_Nanographene_206_atoms_N%5E4_scaling)
 ```
+
+Input and output of a large-scale *GW* calculation on a nanographene with over 200 atoms is used as
+an example for the explanation of the scaling.
 
 The computational effort of the *GW* calculation increases with *N*<sup>4</sup> in system size *N*.
 The memory requirement increases with *N*<sup>3</sup>. For running large-scale calculations, we
@@ -188,8 +191,6 @@ larger molecules can then be estimated using the *N*<sup>4</sup> scaling for com
 ```
 
 When facing out-of-memory, please increase the number of nodes of your calculation.
-
-Input and output of a large-scale *GW* calculation on a nanographene with 200 atoms is available
 
 ## 4. *GW* band structures of solids with *k*-point sampling
 

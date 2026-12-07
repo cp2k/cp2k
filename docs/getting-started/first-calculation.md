@@ -91,9 +91,9 @@ for debug):
 | `cp2k.sdbg` |  serial/OpenMP debug build  |
 
 `cp2k.psmp` supports both MPI and OpenMP; in the `mpirun` command above, the `-np 2` argument starts
-2 MPI processes and the `OMP_NUM_THREADS=1` declaration (either as an environment variable or as the
-`-x` argument of `mpirun`) requests 1 OpenMP thread per process, thus requiring a total of 2x1=2
-logical cores. (How it maps or binds to physical cores depends on the MPI library and CPU hardware.)
+2 MPI processes and the `OMP_NUM_THREADS=1` declaration requests 1 OpenMP thread per process, thus
+requiring a total of 2x1=2 logical cores. `OMP_NUM_THREADS=1` can be set either as an exported
+environment variable or as the `-x`/`-env` argument of `mpirun` depending on the MPI library.
 
 Setting `OMP_NUM_THREADS=1` keeps this first example in a simple MPI-only layout. In practice, the
 number of MPI processes and OpenMP threads may be adjusted based on the CPU and RAM allocated for a
@@ -110,7 +110,8 @@ of `cp2k.popt -> cp2k.psmp` or `cp2k.sopt -> cp2k.ssmp`. If CP2K is launched wit
 
 The `-i` option of `cp2k.psmp` provides the input file name and `-o` provides the output file name.
 To see the output printed to screen while also saving it into a file, replace the `-o h2o.out` part
-with `| tee h2o.out` (i.e. piping the output to the linux `tee` command).
+with `| tee h2o.out` (i.e. piping the output to the linux `tee` command). A help message for the
+available options can be printed with `cp2k.psmp -h`.
 
 ## Overview of Input Syntax
 

@@ -9,14 +9,6 @@ In CP2K, the forces used for MD are provided by a selected `FORCE_EVAL` method. 
 can therefore be used with classical force fields, machine-learning potentials, QM/MM,
 semi-empirical methods, and Born-Oppenheimer ab-initio molecular dynamics (AIMD).
 
-```{youtube} cGDiVSWpXLc
----
-url_parameters: ?start=2
-align: center
-privacy_mode:
----
-```
-
 ## Basic setup
 
 Select an MD calculation with [`RUN_TYPE MD`](#CP2K_INPUT.GLOBAL.RUN_TYPE). The main MD controls are
@@ -406,3 +398,13 @@ Before running a long production trajectory, it is suggested to check that:
 - Thermostat and barostat time constants do not dominate the physical dynamics of interest;
 - NPT cell fluctuations are reasonable and not dominated by small-cell oscillations;
 - Output frequencies are sufficient for the target analysis but not so high that I/O dominates.
+
+## Video
+
+```{youtube} cGDiVSWpXLc
+---
+url_parameters: ?start=2
+align: center
+privacy_mode:
+---
+```
