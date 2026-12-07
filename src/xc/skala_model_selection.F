@@ -45,7 +45,7 @@ MODULE skala_model_selection
              skala_backend_descriptor_type, skala_backend_kind, &
              skala_backend_needs, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
-             describe_skala_functional_section, &
+             describe_skala_functional_section, skala_dispersion_reference, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
              xc_section_uses_skala_model
 
@@ -69,14 +69,19 @@ MODULE skala_model_selection
 !>        Single source for the needs contract consumed by skala_info and the DFT control.
 !>        \var rho whether the plain density is needed
 !>        \var drho whether the density gradient is needed
-!>        \var tau whether the kinetic-energy density is needed
+!>        \var tau whether the kinetic-energy density must be supplied to the XC evaluator
 !>        \var scalar_always set scalar needs flags also in spin-polarised (lsd) runs
+!>        \var kinetic_energy_density whether CP2K's tau machinery is enabled (may differ from tau)
 !>        \var max_deriv maximum supported derivative order
    TYPE, PUBLIC :: skala_backend_needs_type
       LOGICAL :: rho = .FALSE.
       LOGICAL :: drho = .FALSE.
       LOGICAL :: tau = .FALSE.
       LOGICAL :: scalar_always = .FALSE.
+      !> CP2K kinetic-energy-density machinery. Distinct from tau: GauXC models
+      !> build tau internally from the density matrix, so the XC evaluator needs no
+      !> tau even though CP2K's tau machinery is enabled.
+      LOGICAL :: kinetic_energy_density = .FALSE.
       INTEGER :: max_deriv = 0
    END TYPE skala_backend_needs_type
 
@@ -187,7 +192,13 @@ CONTAINS
 !> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
 !>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
 !>        available rather than the full XC section.
+!> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
+!>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
+!>        available rather than the full XC section.
 !> \param functional ...
+!> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
+!>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
+!>        available rather than the full XC section.
 !> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
 !>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
 !>        available rather than the full XC section.
@@ -254,6 +265,33 @@ CONTAINS
    END SUBROUTINE fill_skala_backend_descriptor
 
 ! **************************************************************************************************
+!> \brief Return the dispersion reference functional for the active SKALA/GauXC backend.
+!>        Any SKALA/OneDFT model (native or any active GauXC MODEL) uses SKALA; conventional
+!>        GauXC falls back to its base FUNCTIONAL. found is false when no backend is active.
+!> \param xc_section ...
+!> \param ref_name ...
+!> \param found ...
+! **************************************************************************************************
+   SUBROUTINE skala_dispersion_reference(xc_section, ref_name, found)
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
+      CHARACTER(LEN=*), INTENT(OUT)                      :: ref_name
+      LOGICAL, INTENT(OUT)                               :: found
+
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      desc = describe_skala_backend(xc_section)
+      found = (desc%kind /= skala_backend_none)
+      IF (.NOT. found) THEN
+         ref_name = ""
+      ELSE IF (desc%is_model) THEN
+         ref_name = "SKALA"
+      ELSE
+         ref_name = ADJUSTL(desc%base_functional)
+      END IF
+
+   END SUBROUTINE skala_dispersion_reference
+
+! **************************************************************************************************
 !> \brief Return the backend kind from describe_skala_backend.
 !> \param xc_section ...
 !> \return skala_backend_none/native/gauxc_conventional/gauxc_model
@@ -287,8 +325,14 @@ CONTAINS
          needs%drho = .TRUE.
          needs%tau = .TRUE.
          needs%scalar_always = .FALSE.
+         needs%kinetic_energy_density = .TRUE.
          needs%max_deriv = 1
-      CASE (skala_backend_gauxc_conventional, skala_backend_gauxc_model)
+      CASE (skala_backend_gauxc_model)
+         needs%rho = .TRUE.
+         needs%scalar_always = .TRUE.
+         needs%kinetic_energy_density = .TRUE.
+         needs%max_deriv = 1
+      CASE (skala_backend_gauxc_conventional)
          needs%rho = .TRUE.
          needs%scalar_always = .TRUE.
          needs%max_deriv = 1

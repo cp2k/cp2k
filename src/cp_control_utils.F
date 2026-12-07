@@ -86,7 +86,9 @@ MODULE cp_control_utils
    USE periodic_table,                  ONLY: get_ptable_info
    USE qs_cdft_utils,                   ONLY: read_cdft_control_section
    USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              skala_backend_descriptor_type
+                                              skala_backend_descriptor_type,&
+                                              skala_backend_needs,&
+                                              skala_backend_needs_type
    USE smeagol_control_types,           ONLY: read_smeagol_control
    USE string_utilities,                ONLY: uppercase
    USE util,                            ONLY: sort
@@ -144,6 +146,7 @@ CONTAINS
          kg_xc_section, maxwell_section, sccs_section, scf_section, tmp_section, xc_fun_section, &
          xc_gauxc_subsection, xc_section, xc_skala_native_subsection
       TYPE(skala_backend_descriptor_type)                :: backend_desc
+      TYPE(skala_backend_needs_type)                     :: backend_needs
 
       was_present = .FALSE.
 
@@ -233,7 +236,10 @@ CONTAINS
       dft_control%use_kinetic_energy_density = xc_uses_kinetic_energy_density(xc_fun_section, dft_control%lsd)
       IF (dft_control%use_model_backend) THEN
          backend_desc = describe_skala_backend(xc_section)
-         IF (backend_desc%is_model) dft_control%use_kinetic_energy_density = .TRUE.
+         backend_needs = skala_backend_needs(backend_desc%kind)
+         IF (backend_needs%kinetic_energy_density) THEN
+            dft_control%use_kinetic_energy_density = .TRUE.
+         END IF
       END IF
       tmp_section => section_vals_get_subs_vals(dft_section, "KG_METHOD")
       CALL section_vals_get(tmp_section, explicit=explicit)

@@ -35,9 +35,7 @@ MODULE qs_dispersion_utils
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE skala_model_selection,           ONLY: describe_skala_backend,&
-                                              skala_backend_descriptor_type,&
-                                              skala_backend_none
+   USE skala_model_selection,           ONLY: skala_dispersion_reference
    USE string_utilities,                ONLY: lowercase,&
                                               uppercase
 #include "./base/base_uses.f90"
@@ -100,41 +98,6 @@ CONTAINS
       END SELECT
 
    END SUBROUTINE xc_functional_to_d4_name_int
-
-! **************************************************************************************************
-!> \brief Detect the dispersion reference functional for a SKALA/GauXC subsection.
-!>
-!> The GAUXC and SKALA_NATIVE subsections are not regular XC functionals, so the
-!> generic expanded-functional detection would report their section names instead of
-!> a reference functional. Any SKALA/OneDFT model (native path or any active GauXC
-!> MODEL, including custom .fun paths) resolves to SKALA. Conventional GauXC
-!> (MODEL NONE or MODEL == FUNCTIONAL) resolves to its base FUNCTIONAL. Inactive
-!> subsections are ignored.
-!> \param xc_section ...
-!> \param xc_functional_name ...
-!> \param found ...
-! **************************************************************************************************
-   SUBROUTINE xc_functional_skala_reference(xc_section, xc_functional_name, found)
-      TYPE(section_vals_type), POINTER                   :: xc_section
-      CHARACTER(LEN=*), INTENT(OUT)                      :: xc_functional_name
-      LOGICAL, INTENT(OUT)                               :: found
-
-      TYPE(skala_backend_descriptor_type)                :: desc
-
-      desc = describe_skala_backend(xc_section)
-      found = (desc%kind /= skala_backend_none)
-      IF (.NOT. found) THEN
-         xc_functional_name = ""
-      ELSE IF (desc%is_model) THEN
-         ! Any SKALA/OneDFT model uses the SKALA dispersion reference (same
-         ! classification as the missing-dispersion warning).
-         xc_functional_name = "SKALA"
-      ELSE
-         ! Conventional GauXC falls back to its base functional.
-         xc_functional_name = ADJUSTL(desc%base_functional)
-      END IF
-
-   END SUBROUTINE xc_functional_skala_reference
 
 ! **************************************************************************************************
 !> \brief ...
@@ -245,7 +208,7 @@ CONTAINS
       xc_fun_section => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_fun_section, "_SECTION_PARAMETERS_", i_val=xc_functional_id)
       IF (xc_functional_id == xc_funct_no_shortcut .OR. xc_functional_id == xc_none) THEN
-         CALL xc_functional_skala_reference(xc_section, xc_functional_name, skala_reference)
+         CALL skala_dispersion_reference(xc_section, xc_functional_name, skala_reference)
          IF (.NOT. skala_reference) THEN
             CALL xc_functional_detect_expanded(xc_fun_section, xc_functional_name)
          END IF
