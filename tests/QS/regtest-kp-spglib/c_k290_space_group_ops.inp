@@ -25,6 +25,8 @@
     &END MGRID
     &QS
       EPS_DEFAULT 1.0E-8
+      ! Resolve the nonlocal projector terms for nearly dependent Bloch basis functions.
+      EPS_PPNL 1.0E-8
       EXTRAPOLATION USE_GUESS
       METHOD GPW
     &END QS
