@@ -40,7 +40,7 @@ MODULE skala_model_selection
 
    PUBLIC :: find_single_functional_subsection, &
              gauxc_model_none_selected, get_gauxc_section, get_skala_native_section, &
-             model_is_skala, model_key_is_none, require_skala_model_key, &
+             model_key_is_none, require_skala_model_key, &
              resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
              skala_backend_descriptor_type, skala_backend_kind, &
              skala_backend_needs, skala_backend_needs_type, &
@@ -52,8 +52,7 @@ MODULE skala_model_selection
 !>        All backend/model predicates derive from a descriptor of this type so the
 !>        native and GauXC classification rules live in one place.
 !>        \var kind one of skala_backend_none/native/gauxc_conventional/gauxc_model
-!>        \var is_model true when a model (not a conventional functional) is evaluated
-!>        \var is_skala_key true when the backend is classified as a SKALA model
+!>        \var is_model true when a SKALA/OneDFT model (not a conventional functional) is evaluated
 !>        \var model_name the raw MODEL keyword value
 !>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
 !>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
@@ -61,7 +60,6 @@ MODULE skala_model_selection
    TYPE, PUBLIC :: skala_backend_descriptor_type
       INTEGER :: kind = skala_backend_none
       LOGICAL :: is_model = .FALSE.
-      LOGICAL :: is_skala_key = .FALSE.
       LOGICAL :: model_key_explicit = .FALSE.
       CHARACTER(LEN=default_path_length) :: model_name = ""
       CHARACTER(LEN=default_string_length) :: base_functional = ""
@@ -182,7 +180,6 @@ CONTAINS
 
       desc%kind = skala_backend_none
       desc%is_model = .FALSE.
-      desc%is_skala_key = .FALSE.
       desc%model_name = ""
       desc%base_functional = ""
 
@@ -190,9 +187,7 @@ CONTAINS
       IF (ASSOCIATED(native_section)) THEN
          desc%kind = skala_backend_native
          desc%is_model = .TRUE.
-         ! The native backend always evaluates the SKALA model. Custom .fun paths
-         ! are still classified as SKALA for dispersion and warning selection.
-         desc%is_skala_key = .TRUE.
+         ! The native backend always evaluates a SKALA/OneDFT model.
          CALL section_vals_val_get(native_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(native_section, "USE_GPU", i_val=desc%gpu_mode)
          desc%model_key_explicit = model_key_is_explicit(desc%model_name)
@@ -207,7 +202,6 @@ CONTAINS
       CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
       desc%model_key_explicit = model_key_is_explicit(desc%model_name)
       desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
-      desc%is_skala_key = model_is_skala(desc%model_name)
       IF (desc%is_model) THEN
          desc%kind = skala_backend_gauxc_model
       ELSE
@@ -304,7 +298,10 @@ CONTAINS
    END FUNCTION xc_section_uses_gauxc_model
 
 ! **************************************************************************************************
-!> \brief Return true if the XC section requests a SKALA model (GauXC or native/FTorch).
+!> \brief Return true if the XC section requests a SKALA/OneDFT model.
+!>        This is true for the native backend (always a SKALA model) and for any active
+!>        GauXC MODEL (including custom .fun paths), but false for conventional GauXC
+!>        (MODEL NONE or MODEL == FUNCTIONAL).
 !> \param xc_section ...
 !> \return ...
 ! **************************************************************************************************
@@ -315,28 +312,9 @@ CONTAINS
       TYPE(skala_backend_descriptor_type)                :: desc
 
       desc = describe_skala_backend(xc_section)
-      uses_skala_model = desc%is_skala_key
+      uses_skala_model = desc%is_model
 
    END FUNCTION xc_section_uses_skala_model
-
-! **************************************************************************************************
-!> \brief Return true if a raw MODEL key is the literal built-in SKALA keyword.
-!>        This is a key-level test only; callers that need the backend-aware
-!>        classification (native always SKALA, GauXC only for a literal SKALA key)
-!>        should use describe_skala_backend / skala_backend_kind instead.
-!> \param model_name the MODEL keyword value
-!> \return ...
-! **************************************************************************************************
-   FUNCTION model_is_skala(model_name) RESULT(is_skala)
-      CHARACTER(LEN=*), INTENT(IN)                       :: model_name
-      LOGICAL                                            :: is_skala
-
-      CHARACTER(LEN=default_path_length)                 :: model_key
-
-      model_key = ADJUSTL(model_name)
-      CALL uppercase(model_key)
-      is_skala = (TRIM(model_key) == "SKALA")
-   END FUNCTION model_is_skala
 
 ! **************************************************************************************************
 !> \brief Return true when a model key selects NONE or the functional itself.

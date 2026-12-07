@@ -35,9 +35,11 @@ MODULE qs_dispersion_utils
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: get_qs_kind,&
                                               qs_kind_type
-   USE skala_model_selection,           ONLY: get_gauxc_section,&
-                                              get_skala_native_section,&
-                                              model_is_skala
+   USE skala_model_selection,           ONLY: describe_skala_backend,&
+                                              skala_backend_descriptor_type,&
+                                              skala_backend_gauxc_conventional,&
+                                              skala_backend_gauxc_model,&
+                                              skala_backend_native
    USE string_utilities,                ONLY: lowercase,&
                                               uppercase
 #include "./base/base_uses.f90"
@@ -106,8 +108,10 @@ CONTAINS
 !>
 !> The GAUXC and SKALA_NATIVE subsections are not regular XC functionals, so the
 !> generic expanded-functional detection would report their section names instead of
-!> a reference functional. Resolve them to SKALA (native path or GauXC SKALA model) or
-!> to the GauXC base FUNCTIONAL for conventional GauXC. Inactive subsections are ignored.
+!> a reference functional. Any SKALA/OneDFT model (native path or any active GauXC
+!> MODEL, including custom .fun paths) resolves to SKALA. Conventional GauXC
+!> (MODEL NONE or MODEL == FUNCTIONAL) resolves to its base FUNCTIONAL. Inactive
+!> subsections are ignored.
 !> \param xc_section ...
 !> \param xc_functional_name ...
 !> \param found ...
@@ -117,30 +121,21 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(OUT)                      :: xc_functional_name
       LOGICAL, INTENT(OUT)                               :: found
 
-      CHARACTER(LEN=default_string_length)               :: function_name, model_name
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+      TYPE(skala_backend_descriptor_type)                :: desc
 
-      found = .FALSE.
-      xc_functional_name = ""
-
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
+      desc = describe_skala_backend(xc_section)
+      found = .TRUE.
+      SELECT CASE (desc%kind)
+      CASE (skala_backend_native, skala_backend_gauxc_model)
+         ! Any SKALA/OneDFT model uses the SKALA dispersion reference.
          xc_functional_name = "SKALA"
-         found = .TRUE.
-         RETURN
-      END IF
-
-      gauxc_section => get_gauxc_section(xc_section)
-      IF (ASSOCIATED(gauxc_section)) THEN
-         CALL section_vals_val_get(gauxc_section, "MODEL", c_val=model_name)
-         IF (model_is_skala(model_name)) THEN
-            xc_functional_name = "SKALA"
-         ELSE
-            CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=function_name)
-            xc_functional_name = ADJUSTL(function_name)
-         END IF
-         found = .TRUE.
-      END IF
+      CASE (skala_backend_gauxc_conventional)
+         ! Conventional GauXC falls back to its base functional.
+         xc_functional_name = ADJUSTL(desc%base_functional)
+      CASE DEFAULT
+         xc_functional_name = ""
+         found = .FALSE.
+      END SELECT
 
    END SUBROUTINE xc_functional_skala_reference
 

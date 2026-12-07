@@ -137,11 +137,18 @@ system and model.
 ## Models and environment variables
 
 A non-`NONE` `MODEL` selects a Skala model for either section. The model can be a `.fun` file or an
-installed model name. Only the literal `MODEL SKALA` selects the built-in Skala model, resolved from
-`SKALA_MODEL`/`SKALA_CUDA_MODEL`; an explicit `.fun` path or custom model name is treated as a
-generic OneDFT model and therefore does not receive the built-in-Skala runtime, the Skala D3
-reference, or the missing-dispersion warning. In `GAUXC`, the underlying `FUNCTIONAL` is optional in
-this case and defaults to `PBE`.
+installed model name. Only the literal `MODEL SKALA` is resolved from
+`SKALA_MODEL`/`SKALA_CUDA_MODEL`; an explicit `.fun` path or custom model name is used directly. Any
+active `MODEL` is treated as a Skala/OneDFT model and uses the Skala runtime defaults
+(`GRID`/`PRUNING_SCHEME`, `LWD_KERNEL`, `SKALA_RUNTIME`). In `GAUXC`, the underlying `FUNCTIONAL` is
+optional for a model and defaults to `PBE`.
+
+Any Skala/OneDFT model - the native backend (which always runs a model), the literal `MODEL SKALA`,
+or a custom `.fun`/model name - uses `SKALA` as the default `D3(BJ)` reference functional and emits
+the "no dispersion correction is active" warning when no dispersion is set up. Conventional GauXC
+(`MODEL NONE`, or `MODEL` equal to `FUNCTIONAL`) instead uses that `FUNCTIONAL` as the D3 reference
+and emits no Skala warning. In all cases the dispersion correction must be requested explicitly via
+`VDW_POTENTIAL`; it is never enabled automatically.
 
 The `.fun` format and available model checkpoints are defined by GauXC rather than CP2K; `.fun`
 files use TorchScript serialization. The official Skala 1.1 Rev1 checkpoints can be downloaded
