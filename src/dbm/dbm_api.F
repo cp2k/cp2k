@@ -374,31 +374,40 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Copies content of matrix_b into matrix_a.
 !>        Matrices must have the same row/col block sizes and distribution.
+!>        If keep_sparsity is true, only existing blocks of matrix_a are updated (and blocks
+!>        absent from matrix_b are zeroed).
 !> \param matrix_a ...
 !> \param matrix_b ...
+!> \param keep_sparsity ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-   SUBROUTINE dbm_copy(matrix_a, matrix_b)
+   SUBROUTINE dbm_copy(matrix_a, matrix_b, keep_sparsity)
       TYPE(dbm_type), INTENT(INOUT)                      :: matrix_a
       TYPE(dbm_type), INTENT(IN)                         :: matrix_b
+      LOGICAL, INTENT(IN), OPTIONAL                      :: keep_sparsity
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_copy'
 
       INTEGER                                            :: handle
+      LOGICAL                                            :: my_keep_sparsity
       INTERFACE
-         SUBROUTINE dbm_copy_c(matrix_a, matrix_b) &
+         SUBROUTINE dbm_copy_c(matrix_a, matrix_b, keep_sparsity) &
             BIND(C, name="dbm_copy")
-            IMPORT :: C_PTR
+            IMPORT :: C_PTR, C_BOOL
             TYPE(C_PTR), VALUE                               :: matrix_a
             TYPE(C_PTR), VALUE                               :: matrix_b
+            LOGICAL(KIND=C_BOOL), VALUE                      :: keep_sparsity
          END SUBROUTINE dbm_copy_c
       END INTERFACE
 
       CALL timeset(routineN, handle)
-      CALL dbm_copy_c(matrix_a=matrix_a%c_ptr, matrix_b=matrix_b%c_ptr)
+      my_keep_sparsity = .FALSE.
+      IF (PRESENT(keep_sparsity)) my_keep_sparsity = keep_sparsity
+      CALL dbm_copy_c(matrix_a=matrix_a%c_ptr, matrix_b=matrix_b%c_ptr, &
+                      keep_sparsity=LOGICAL(my_keep_sparsity, C_BOOL))
 
 #if defined(DBM_VALIDATE_AGAINST_DBCSR)
-      CALL dbcsr_copy(matrix_a%dbcsr, matrix_b%dbcsr)
+      CALL dbcsr_copy(matrix_a%dbcsr, matrix_b%dbcsr, keep_sparsity=keep_sparsity)
       CALL validate(matrix_a)
 #endif
       CALL timestop(handle)

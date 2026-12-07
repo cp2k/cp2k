@@ -54,9 +54,12 @@ void dbm_release(dbm_matrix_t *matrix);
 /*******************************************************************************
  * \brief Copies content of matrix_b into matrix_a.
  *        Matrices must have the same row/col block sizes and distribution.
+ *        If keep_sparsity is true, only existing blocks of matrix_a are
+ *        updated (and blocks absent from matrix_b are zeroed).
  * \author Ole Schuett
  ******************************************************************************/
-void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b);
+void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
+              const bool keep_sparsity);
 
 /*******************************************************************************
  * \brief Copies content of matrix_b into matrix_a.

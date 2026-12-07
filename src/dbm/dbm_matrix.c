@@ -85,9 +85,12 @@ void dbm_release(dbm_matrix_t *matrix) {
 /*******************************************************************************
  * \brief Copies content of matrix_b into matrix_a.
  *        Matrices must have the same row/col block sizes and distribution.
+ *        If keep_sparsity is true, only existing blocks of matrix_a are
+ *        updated (and blocks absent from matrix_b are zeroed).
  * \author Ole Schuett
  ******************************************************************************/
-void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b) {
+void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
+              const bool keep_sparsity) {
   cp_assert(omp_get_num_threads() == 1);
 
   cp_assert(matrix_b->nrows == matrix_a->nrows);
@@ -98,13 +101,40 @@ void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b) {
   for (int i = 0; i < matrix_b->ncols; i++) {
     cp_assert(matrix_b->col_sizes[i] == matrix_a->col_sizes[i]);
   }
-
   cp_assert(matrix_a->dist == matrix_b->dist);
 
-  const int num_shards = dbm_get_num_shards(matrix_a);
+  if (matrix_a == matrix_b) {
+    return;
+  }
+
+  if (!keep_sparsity) {
 #pragma omp parallel for DBM_OMP_SCHEDULE
-  for (int ishard = 0; ishard < num_shards; ++ishard) {
-    dbm_shard_copy(&matrix_a->shards[ishard], &matrix_b->shards[ishard]);
+    for (int ishard = 0; ishard < dbm_get_num_shards(matrix_a); ++ishard) {
+      dbm_shard_copy(&matrix_a->shards[ishard], &matrix_b->shards[ishard]);
+    }
+
+  } else { // keep sparsity
+#pragma omp parallel for DBM_OMP_SCHEDULE
+    for (int ishard = 0; ishard < dbm_get_num_shards(matrix_a); ++ishard) {
+      dbm_shard_t *const shard_a = &matrix_a->shards[ishard];
+      const dbm_shard_t *const shard_b = &matrix_b->shards[ishard];
+      for (int iblock = 0; iblock < shard_a->nblocks; ++iblock) {
+        const dbm_block_t *const blk_a = &shard_a->blocks[iblock];
+        const int block_size =
+            matrix_a->row_sizes[blk_a->row] * matrix_a->col_sizes[blk_a->col];
+        if (block_size > 0) {
+          double *const data_a = &shard_a->data[blk_a->offset];
+          const dbm_block_t *const blk_b =
+              dbm_shard_lookup(shard_b, blk_a->row, blk_a->col);
+          if (blk_b != NULL) {
+            const double *const data_b = &shard_b->data[blk_b->offset];
+            memcpy(data_a, data_b, block_size * sizeof(double));
+          } else {
+            memset(data_a, 0, block_size * sizeof(double));
+          }
+        }
+      }
+    }
   }
 }
 

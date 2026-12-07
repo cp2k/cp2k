@@ -280,10 +280,10 @@ CONTAINS
          CALL dbcsr_copy_prv(matrix_b%dbcsr, matrix_a%dbcsr, name=name, &
                              keep_sparsity=keep_sparsity, keep_imaginary=keep_imaginary)
       ELSE
-         IF (PRESENT(name) .OR. PRESENT(keep_sparsity) .OR. PRESENT(keep_imaginary)) THEN
+         IF (PRESENT(name) .OR. PRESENT(keep_imaginary)) THEN
             CPABORT("Not yet implemented for DBM.")
          END IF
-         CALL dbm_copy(matrix_b%dbm, matrix_a%dbm)
+         CALL dbm_copy(matrix_b%dbm, matrix_a%dbm, keep_sparsity=keep_sparsity)
       END IF
    END SUBROUTINE dbcsr_copy
 
