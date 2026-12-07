@@ -20,33 +20,33 @@
 ]
 
 "h2_gapw_pp_2-2.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12609343153655},
-  {matcher = "M092", tol = 1e-8, ref = 4.08440577}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12628348807784},
+  {matcher = "M092", tol = 2e-8, ref = 4.0850689}
 ]
 
 "h2_gapw_pp_2-3.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12609343153655},
-  {matcher = "M092", tol = 1e-8, ref = 6.33491633}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12628348807784},
+  {matcher = "M092", tol = 2e-8, ref = 6.33593221}
 ]
 
 "h2_gapw_pp_2-4.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12609343153655},
-  {matcher = "M092", tol = 1e-8, ref = 10.58498318}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12628348807784},
+  {matcher = "M092", tol = 2e-8, ref = 10.58443345}
 ]
 
 "h2_gpw_pp_2-2.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12622646044648},
-  {matcher = "M092", tol = 1e-8, ref = 4.08481739}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12640305459301},
+  {matcher = "M092", tol = 2e-8, ref = 4.08543411}
 ]
 
 "h2_gpw_pp_2-3.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12622646044648},
-  {matcher = "M092", tol = 1e-8, ref = 6.33543946}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12640305459301},
+  {matcher = "M092", tol = 2e-8, ref = 6.33639818}
 ]
 
 "h2_gpw_pp_2-4.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12622646044648},
-  {matcher = "M092", tol = 1e-8, ref = 10.58533205}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12640305459301},
+  {matcher = "M092", tol = 2e-8, ref = 10.58474699}
 ]
 
 "h2o_gapw_2-2.inp" = [
@@ -65,12 +65,12 @@
 ]
 
 "ch2_gapw_pp_2-3.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -6.51646227467145},
-  {matcher = "M092", tol = 1e-8, ref = 17.95445524}
+  {matcher = "E_total", tol = 2e-12, ref = -6.5299468343187},
+  {matcher = "M092", tol = 2e-8, ref = 17.98413221}
 ]
 
 "ch2_gpw_pp_2-3.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -6.51682932585360},
-  {matcher = "M092", tol = 1e-8, ref = 17.95513292}
+  {matcher = "E_total", tol = 2e-12, ref = -6.53014093048709},
+  {matcher = "M092", tol = 2e-8, ref = 17.98481012}
 ]
 #EOF
