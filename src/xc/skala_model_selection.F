@@ -192,33 +192,23 @@ CONTAINS
 !> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
 !>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
 !>        available rather than the full XC section.
-!> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
-!>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
-!>        available rather than the full XC section.
-!> \param functional ...
-!> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
-!>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
-!>        available rather than the full XC section.
-!> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
-!>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
-!>        available rather than the full XC section.
-!> \param desc ...
-!> \return ...
+!> \param func_section ...
+!> \return backend descriptor
 ! **************************************************************************************************
-   FUNCTION describe_skala_functional_section(functional) RESULT(desc)
-      TYPE(section_vals_type), POINTER                   :: functional
+   FUNCTION describe_skala_functional_section(func_section) RESULT(desc)
+      TYPE(section_vals_type), POINTER                   :: func_section
       TYPE(skala_backend_descriptor_type)                :: desc
 
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
       NULLIFY (gauxc_section, native_section)
-      IF (ASSOCIATED(functional)) THEN
-         IF (section_is_active(functional)) THEN
-            SELECT CASE (TRIM(functional%section%name))
+      IF (ASSOCIATED(func_section)) THEN
+         IF (section_is_active(func_section)) THEN
+            SELECT CASE (TRIM(func_section%section%name))
             CASE ("SKALA_NATIVE")
-               native_section => functional
+               native_section => func_section
             CASE ("GAUXC")
-               gauxc_section => functional
+               gauxc_section => func_section
             END SELECT
          END IF
       END IF
