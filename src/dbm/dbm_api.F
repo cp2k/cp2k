@@ -50,7 +50,8 @@ MODULE dbm_api
                                dbcsr_maxabs, &
                                dbcsr_scale, &
                                dbcsr_zero
-   USE dbcsr_transformations, ONLY: dbcsr_redistribute
+   USE dbcsr_transformations, ONLY: dbcsr_redistribute, &
+                                    dbcsr_transposed
    USE dbcsr_types, ONLY: dbcsr_distribution_obj, &
                           dbcsr_iterator, &
                           dbcsr_mp_obj, &
@@ -101,6 +102,7 @@ MODULE dbm_api
    PUBLIC :: dbm_finalize
    PUBLIC :: dbm_multiply
    PUBLIC :: dbm_redistribute
+   PUBLIC :: dbm_transpose
    PUBLIC :: dbm_copy
    PUBLIC :: dbm_add
    PUBLIC :: dbm_maxabs
@@ -444,6 +446,45 @@ CONTAINS
 #endif
       CALL timestop(handle)
    END SUBROUTINE dbm_redistribute
+
+! **************************************************************************************************
+!> \brief Transposes content of matrix into transposed. Matrices may have different distributions.
+!> \param transposed ...
+!> \param matrix ...
+!> \author Ole Schuett
+! **************************************************************************************************
+   SUBROUTINE dbm_transpose(transposed, matrix)
+      TYPE(dbm_type), INTENT(INOUT)                      :: transposed
+      TYPE(dbm_type), INTENT(IN)                         :: matrix
+
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'dbm_transpose'
+
+      INTEGER                                            :: handle
+      TYPE(dbm_distribution_obj)                         :: dist_tr
+      INTERFACE
+         SUBROUTINE dbm_transpose_c(transposed, matrix) &
+            BIND(C, name="dbm_transpose")
+            IMPORT :: C_PTR
+            TYPE(C_PTR), VALUE                               :: transposed
+            TYPE(C_PTR), VALUE                               :: matrix
+         END SUBROUTINE dbm_transpose_c
+      END INTERFACE
+
+      CALL timeset(routineN, handle)
+      CALL dbm_transpose_c(transposed=transposed%c_ptr, matrix=matrix%c_ptr)
+
+#if defined(DBM_VALIDATE_AGAINST_DBCSR)
+      dist_tr = dbm_get_distribution(transposed)
+      CALL dbcsr_transposed(transposed%dbcsr, matrix%dbcsr, &
+                            shallow_data_copy=.FALSE., &
+                            transpose_distribution=.FALSE., &
+                            use_distribution=dist_tr%dbcsr)
+      CALL validate(transposed)
+#else
+      MARK_USED(dist_tr)
+#endif
+      CALL timestop(handle)
+   END SUBROUTINE dbm_transpose
 
 ! **************************************************************************************************
 !> \brief Looks up a block from given matrics. This routine is thread-safe.

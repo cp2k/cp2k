@@ -139,36 +139,50 @@ void dbm_copy(dbm_matrix_t *matrix_a, const dbm_matrix_t *matrix_b,
 }
 
 /*******************************************************************************
- * \brief Copies content of matrix_b into matrix_a.
- *        Matrices may have different distributions.
+ * \brief Private routine for redistributing (and optionally transposing)
+ *        content of src into dst. Matrices may have different distributions.
  * \author Ole Schuett
  ******************************************************************************/
-void dbm_redistribute(const dbm_matrix_t *matrix, dbm_matrix_t *redist) {
+static void dbm_redistribute_internal(const dbm_matrix_t *src,
+                                      dbm_matrix_t *dst, const bool transpose) {
   cp_assert(omp_get_num_threads() == 1);
-  cp_assert(matrix->nrows == redist->nrows);
-  for (int i = 0; i < matrix->nrows; i++) {
-    cp_assert(matrix->row_sizes[i] == redist->row_sizes[i]);
-  }
-  cp_assert(matrix->ncols == redist->ncols);
-  for (int i = 0; i < matrix->ncols; i++) {
-    cp_assert(matrix->col_sizes[i] == redist->col_sizes[i]);
+  if (transpose) {
+    cp_assert(src->nrows == dst->ncols);
+    for (int i = 0; i < src->nrows; i++) {
+      cp_assert(src->row_sizes[i] == dst->col_sizes[i]);
+    }
+    cp_assert(src->ncols == dst->nrows);
+    for (int i = 0; i < src->ncols; i++) {
+      cp_assert(src->col_sizes[i] == dst->row_sizes[i]);
+    }
+  } else {
+    cp_assert(src->nrows == dst->nrows);
+    for (int i = 0; i < src->nrows; i++) {
+      cp_assert(src->row_sizes[i] == dst->row_sizes[i]);
+    }
+    cp_assert(src->ncols == dst->ncols);
+    for (int i = 0; i < src->ncols; i++) {
+      cp_assert(src->col_sizes[i] == dst->col_sizes[i]);
+    }
   }
 
-  cp_assert(cp_mpi_comms_are_similar(matrix->dist->comm, redist->dist->comm));
-  const cp_mpi_comm_t comm = redist->dist->comm;
+  cp_assert(cp_mpi_comms_are_similar(src->dist->comm, dst->dist->comm));
+  const cp_mpi_comm_t comm = dst->dist->comm;
   const int nranks = cp_mpi_comm_size(comm);
 
   // 1st pass: Compute send_count.
   int send_count[nranks];
   memset(send_count, 0, nranks * sizeof(int));
-  for (int ishard = 0; ishard < dbm_get_num_shards(matrix); ishard++) {
-    const dbm_shard_t *const shard = &matrix->shards[ishard];
+  for (int ishard = 0; ishard < dbm_get_num_shards(src); ishard++) {
+    const dbm_shard_t *const shard = &src->shards[ishard];
     for (int iblock = 0; iblock < shard->nblocks; iblock++) {
       const dbm_block_t *const blk = &shard->blocks[iblock];
-      const int row_size = matrix->row_sizes[blk->row];
-      const int col_size = matrix->col_sizes[blk->col];
+      const int row_size = src->row_sizes[blk->row];
+      const int col_size = src->col_sizes[blk->col];
       const int block_size = row_size * col_size;
-      const int rank = dbm_get_stored_coordinates(redist, blk->row, blk->col);
+      const int dst_row = transpose ? blk->col : blk->row;
+      const int dst_col = transpose ? blk->row : blk->col;
+      const int rank = dbm_get_stored_coordinates(dst, dst_row, dst_col);
       cp_assert(0 <= rank && rank < nranks);
       send_count[rank] += 2 + block_size;
     }
@@ -193,19 +207,30 @@ void dbm_redistribute(const dbm_matrix_t *matrix, dbm_matrix_t *redist) {
   // 2nd pass: Fill send_data.
   int send_data_positions[nranks];
   memcpy(send_data_positions, send_displ, nranks * sizeof(int));
-  for (int ishard = 0; ishard < dbm_get_num_shards(matrix); ishard++) {
-    const dbm_shard_t *const shard = &matrix->shards[ishard];
+  for (int ishard = 0; ishard < dbm_get_num_shards(src); ishard++) {
+    const dbm_shard_t *const shard = &src->shards[ishard];
     for (int iblock = 0; iblock < shard->nblocks; iblock++) {
       const dbm_block_t *const blk = &shard->blocks[iblock];
       const double *const blk_data = &shard->data[blk->offset];
-      const int row_size = matrix->row_sizes[blk->row];
-      const int col_size = matrix->col_sizes[blk->col];
+      const int row_size = src->row_sizes[blk->row];
+      const int col_size = src->col_sizes[blk->col];
       const int block_size = row_size * col_size;
-      const int rank = dbm_get_stored_coordinates(redist, blk->row, blk->col);
+      const int dst_row = transpose ? blk->col : blk->row;
+      const int dst_col = transpose ? blk->row : blk->col;
+      const int rank = dbm_get_stored_coordinates(dst, dst_row, dst_col);
       const int pos = send_data_positions[rank];
-      data_send[pos + 0] = blk->row; // send integers as doubles
-      data_send[pos + 1] = blk->col;
-      memcpy(&data_send[pos + 2], blk_data, block_size * sizeof(double));
+      data_send[pos + 0] = dst_row; // send integers as doubles
+      data_send[pos + 1] = dst_col;
+      if (transpose) {
+        double *const dst_data = &data_send[pos + 2];
+        for (int i = 0; i < row_size; i++) {
+          for (int j = 0; j < col_size; j++) {
+            dst_data[i * col_size + j] = blk_data[j * row_size + i];
+          }
+        }
+      } else if (block_size != 0) {
+        memcpy(&data_send[pos + 2], blk_data, block_size * sizeof(double));
+      }
       send_data_positions[rank] += 2 + block_size;
     }
   }
@@ -219,21 +244,39 @@ void dbm_redistribute(const dbm_matrix_t *matrix, dbm_matrix_t *redist) {
   cp_mpi_free_mem(data_send);
 
   // 3rd pass: Unpack data.
-  dbm_clear(redist);
+  dbm_clear(dst);
   int recv_data_pos = 0;
   while (recv_data_pos < total_recv_count) {
     const int row = (int)data_recv[recv_data_pos + 0];
     const int col = (int)data_recv[recv_data_pos + 1];
     cp_assert(data_recv[recv_data_pos + 0] == (double)row);
     cp_assert(data_recv[recv_data_pos + 1] == (double)col);
-    dbm_put_block(redist, row, col, false, &data_recv[recv_data_pos + 2]);
-    const int row_size = matrix->row_sizes[row];
-    const int col_size = matrix->col_sizes[col];
+    dbm_put_block(dst, row, col, false, &data_recv[recv_data_pos + 2]);
+    const int row_size = dst->row_sizes[row];
+    const int col_size = dst->col_sizes[col];
     const int block_size = row_size * col_size;
     recv_data_pos += 2 + block_size;
   }
   cp_assert(recv_data_pos == total_recv_count);
   cp_mpi_free_mem(data_recv);
+}
+
+/*******************************************************************************
+ * \brief Copies content of matrix into redist.
+ *        Matrices may have different distributions.
+ * \author Ole Schuett
+ ******************************************************************************/
+void dbm_redistribute(const dbm_matrix_t *matrix, dbm_matrix_t *redist) {
+  dbm_redistribute_internal(matrix, redist, false);
+}
+
+/*******************************************************************************
+ * \brief Transposes content of matrix into transposed.
+ *        Matrices may have different distributions.
+ * \author Ole Schuett
+ ******************************************************************************/
+void dbm_transpose(dbm_matrix_t *transposed, const dbm_matrix_t *matrix) {
+  dbm_redistribute_internal(matrix, transposed, true);
 }
 
 /*******************************************************************************

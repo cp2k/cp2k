@@ -43,7 +43,7 @@ MODULE cp_dbcsr_api
         dbcsr_verify_matrix_prv => dbcsr_verify_matrix, dbcsr_work_create_prv => dbcsr_work_create
    USE dbm_api,                         ONLY: &
         dbm_add, dbm_clear, dbm_copy, dbm_create, dbm_distribution_new, dbm_distribution_obj, &
-        dbm_iterator, dbm_redistribute, dbm_scale, dbm_type, dbm_zero
+        dbm_iterator, dbm_redistribute, dbm_scale, dbm_transpose, dbm_type, dbm_zero
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE message_passing,                 ONLY: mp_comm_type
@@ -1078,7 +1078,7 @@ CONTAINS
       IF (USE_DBCSR_BACKEND) THEN
          CALL dbcsr_transposed_prv(transposed%dbcsr, normal%dbcsr)
       ELSE
-         CPABORT("Not yet implemented for DBM.")
+         CALL dbm_transpose(transposed%dbm, normal%dbm)
       END IF
    END SUBROUTINE dbcsr_transposed
 
