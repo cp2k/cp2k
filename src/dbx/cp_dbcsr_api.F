@@ -1070,29 +1070,13 @@ CONTAINS
 !> \brief ...
 !> \param transposed ...
 !> \param normal ...
-!> \param shallow_data_copy ...
-!> \param transpose_distribution ...
-!> \param use_distribution ...
 ! **************************************************************************************************
-   SUBROUTINE dbcsr_transposed(transposed, normal, shallow_data_copy, transpose_distribution, &
-                               use_distribution)
+   SUBROUTINE dbcsr_transposed(transposed, normal)
       TYPE(dbcsr_type), INTENT(INOUT)                    :: transposed
       TYPE(dbcsr_type), INTENT(IN)                       :: normal
-      LOGICAL, INTENT(IN), OPTIONAL                      :: shallow_data_copy, transpose_distribution
-      TYPE(dbcsr_distribution_type), INTENT(IN), &
-         OPTIONAL                                        :: use_distribution
 
       IF (USE_DBCSR_BACKEND) THEN
-         IF (PRESENT(use_distribution)) THEN
-            CALL dbcsr_transposed_prv(transposed%dbcsr, normal%dbcsr, &
-                                      shallow_data_copy=shallow_data_copy, &
-                                      transpose_distribution=transpose_distribution, &
-                                      use_distribution=use_distribution%dbcsr)
-         ELSE
-            CALL dbcsr_transposed_prv(transposed%dbcsr, normal%dbcsr, &
-                                      shallow_data_copy=shallow_data_copy, &
-                                      transpose_distribution=transpose_distribution)
-         END IF
+         CALL dbcsr_transposed_prv(transposed%dbcsr, normal%dbcsr)
       ELSE
          CPABORT("Not yet implemented for DBM.")
       END IF

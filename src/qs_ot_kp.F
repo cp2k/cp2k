@@ -2089,7 +2089,6 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'qs_ot_get_derivative_complex'
 
       INTEGER                                            :: handle
-      TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_type)                                   :: tmp_nk
       TYPE(dbcsr_type), POINTER                          :: hc_work_im, hc_work_re
       TYPE(dbcsr_type), TARGET                           :: hc_rot_im, hc_rot_re
@@ -2170,13 +2169,8 @@ CONTAINS
                                   qs_ot_env%matrix_r, qs_ot_env%matrix_r_im, &
                                   qs_ot_env%matrix_buf3, qs_ot_env%matrix_buf3_im, &
                                   qs_ot_env%matrix_buf2)
-      CALL dbcsr_get_info(qs_ot_env%matrix_buf3, distribution=dist)
-      CALL dbcsr_transposed(qs_ot_env%matrix_buf4, qs_ot_env%matrix_buf3, &
-                            shallow_data_copy=.FALSE., use_distribution=dist, &
-                            transpose_distribution=.FALSE.)
-      CALL dbcsr_transposed(qs_ot_env%matrix_buf4_im, qs_ot_env%matrix_buf3_im, &
-                            shallow_data_copy=.FALSE., use_distribution=dist, &
-                            transpose_distribution=.FALSE.)
+      CALL dbcsr_transposed(qs_ot_env%matrix_buf4, qs_ot_env%matrix_buf3)
+      CALL dbcsr_transposed(qs_ot_env%matrix_buf4_im, qs_ot_env%matrix_buf3_im)
       CALL dbcsr_add(qs_ot_env%matrix_buf3, qs_ot_env%matrix_buf4, &
                      alpha_scalar=1.0_dp, beta_scalar=1.0_dp)
       CALL dbcsr_add(qs_ot_env%matrix_buf3_im, qs_ot_env%matrix_buf4_im, &

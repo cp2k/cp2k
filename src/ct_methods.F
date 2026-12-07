@@ -624,14 +624,14 @@ CONTAINS
          SELECT CASE (tensor_type)
          CASE (tensor_up_down)
             ! pq=tr(qp)
-            CALL dbcsr_transposed(pq, qp, transpose_distribution=.FALSE.)
+            CALL dbcsr_transposed(pq, qp)
          CASE (tensor_orthogonal)
             ! pq=sig^.tr(qp)
             CALL dbcsr_multiply("N", "T", 1.0_dp, p_index_up, qp, 0.0_dp, pq, &
                                 filter_eps=eps_filter)
             library_fixed = .FALSE.
             IF (library_fixed) THEN
-               CALL dbcsr_transposed(qp, pq, transpose_distribution=.FALSE.)
+               CALL dbcsr_transposed(qp, pq)
             ELSE
                CALL dbcsr_create(no, template=qp, &
                                  matrix_type=dbcsr_type_no_symmetry)

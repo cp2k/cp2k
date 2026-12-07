@@ -175,7 +175,6 @@ CONTAINS
                                                             row_size
       REAL(dp), DIMENSION(:, :), POINTER                 :: block
       REAL(KIND=dp)                                      :: expfactor, f2, norm_fro, norm_gct, tmp
-      TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_type), POINTER                          :: C, Gp1, Gp2, GU, U
       TYPE(mp_comm_type)                                 :: group
@@ -216,10 +215,7 @@ CONTAINS
       CALL dbcsr_multiply('T', 'N', 1.0_dp, C, C_NEW, 0.0_dp, GU)
       !
       ! antisymetrize
-      CALL dbcsr_get_info(GU, distribution=dist)
-      CALL dbcsr_transposed(U, GU, shallow_data_copy=.FALSE., &
-                            use_distribution=dist, &
-                            transpose_distribution=.FALSE.)
+      CALL dbcsr_transposed(U, GU)
       CALL dbcsr_add(GU, U, alpha_scalar=-0.5_dp, beta_scalar=0.5_dp)
       !-------------------------------------------------------------------
       !
@@ -1325,7 +1321,6 @@ CONTAINS
       REAL(KIND=dp), PARAMETER                           :: rone = 1.0_dp, rzero = 0.0_dp
 
       INTEGER                                            :: handle, k, n
-      TYPE(dbcsr_distribution_type)                      :: dist
 
       CALL timeset(routineN, handle)
 
@@ -1367,10 +1362,7 @@ CONTAINS
                           rzero, qs_ot_env%matrix_buf1)
       CALL dbcsr_multiply('N', 'N', rone, qs_ot_env%matrix_r, qs_ot_env%matrix_buf1, &
                           rzero, qs_ot_env%matrix_buf3)
-      CALL dbcsr_get_info(qs_ot_env%matrix_buf3, distribution=dist)
-      CALL dbcsr_transposed(qs_ot_env%matrix_buf1, qs_ot_env%matrix_buf3, &
-                            shallow_data_copy=.FALSE., use_distribution=dist, &
-                            transpose_distribution=.FALSE.)
+      CALL dbcsr_transposed(qs_ot_env%matrix_buf1, qs_ot_env%matrix_buf3)
       CALL dbcsr_add(qs_ot_env%matrix_buf3, qs_ot_env%matrix_buf1, &
                      alpha_scalar=rone, beta_scalar=rone)
 
@@ -1400,7 +1392,6 @@ CONTAINS
 
       INTEGER                                            :: handle, i, k, n
       REAL(KIND=dp)                                      :: cosfactor, sinfactor
-      TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_type), POINTER                          :: matrix_left, matrix_right
 
       CALL timeset(routineN, handle)
@@ -1425,10 +1416,7 @@ CONTAINS
 
       ! overlap hc*x and add its transpose to matrix_left
       CALL dbcsr_multiply('T', 'N', rone, matrix_hc, matrix_x, rzero, matrix_left)
-      CALL dbcsr_get_info(matrix_left, distribution=dist)
-      CALL dbcsr_transposed(qs_ot_env%matrix_buf1, matrix_left, &
-                            shallow_data_copy=.FALSE., use_distribution=dist, &
-                            transpose_distribution=.FALSE.)
+      CALL dbcsr_transposed(qs_ot_env%matrix_buf1, matrix_left)
       CALL dbcsr_add(matrix_left, qs_ot_env%matrix_buf1, &
                      alpha_scalar=1.0_dp, beta_scalar=1.0_dp)
       CALL dbcsr_copy(matrix_right, matrix_left)
@@ -1455,10 +1443,7 @@ CONTAINS
 
       ! overlap hc*c0 and add its transpose to matrix_left
       CALL dbcsr_multiply('T', 'N', rone, matrix_hc, qs_ot_env%matrix_c0, rzero, matrix_left)
-      CALL dbcsr_get_info(matrix_left, distribution=dist)
-      CALL dbcsr_transposed(qs_ot_env%matrix_buf1, matrix_left, &
-                            shallow_data_copy=.FALSE., use_distribution=dist, &
-                            transpose_distribution=.FALSE.)
+      CALL dbcsr_transposed(qs_ot_env%matrix_buf1, matrix_left)
       CALL dbcsr_add(matrix_left, qs_ot_env%matrix_buf1, 1.0_dp, 1.0_dp)
       CALL dbcsr_copy(matrix_right, matrix_left)
 
