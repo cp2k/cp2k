@@ -442,7 +442,6 @@ CONTAINS
             CALL fft_gpu_sf(pw1, pbuf, scale)
 
             ! Exchange data ( transpose of matrix ) and sort
-            IF (pw1%pw_grid%grid_span /= FULLSPACE) qbuf = z_zero
             CALL yz_to_xz(pbuf, rs_group, r_dim, g_pos, p2p, pw1%pw_grid%para%yzp, nyzray, &
                           bo(:, :, :, 2), qbuf, fft_scratch)
 
