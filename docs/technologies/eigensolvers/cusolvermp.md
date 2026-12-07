@@ -1,19 +1,13 @@
 # cuSOLVER and cuSOLVERMp
 
-For matrices local to one rank, CP2K can use the dense interface (cuSOLVERDn) of the CUDA Toolkit's
-cuSOLVER library:
-
-```bash
--DCP2K_USE_CUSOLVER=ON
-```
-
-Select `PREFERRED_DIAG_LIBRARY CUSOLVER` in `&GLOBAL`. The local solver requires neither cuSOLVERMp
-nor its communication libraries. The minimum matrix order defaults to 512 and can be changed with
+CUDA builds automatically enable the local dense eigensolver (cuSOLVERDn) when cuSOLVER is found.
+Select `PREFERRED_DIAG_LIBRARY CUSOLVER` in `&GLOBAL` to use it for matrices local to one rank,
+including in builds without MPI. The minimum matrix order defaults to 512 and can be changed with
 `CUSOLVER_N_MIN`. Without cuSOLVERMp, distributed matrices and orders above 16384 use the CPU
 fallback. The upper limit reflects the 32-bit workspace sizes in the dense interface.
 
-Enabling only cuSOLVERDn leaves the default diagonalization library unchanged. Enabling cuSOLVERMp
-already includes the local solver and makes cuSOLVER the default.
+Detecting cuSOLVERDn leaves the default diagonalization library unchanged. Enabling cuSOLVERMp makes
+cuSOLVER the default.
 
 NVIDIA [cuSOLVERMp] is a high-performance, distributed-memory, GPU-accelerated library that provides
 tools for the solution of dense linear systems and eigenvalue problems.
@@ -31,7 +25,7 @@ tools for the solution of dense linear systems and eigenvalue problems.
 
 ## CMake
 
-[cuSOLVERMp] is enabled with the following CMake option:
+In CUDA builds with MPI, [cuSOLVERMp] is enabled with the following CMake option:
 
 ```bash
 -DCP2K_USE_CUSOLVER_MP=ON
