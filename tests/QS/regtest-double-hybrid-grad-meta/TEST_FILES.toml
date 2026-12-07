@@ -1,3 +1,4 @@
 "H2O_tpss_mp2.inp" = [{matcher = "M011", tol = 4e-09, ref = -17.159834333099774}]
-"CH_tpss_mp2.inp"  = [{matcher = "M011", tol = 4e-08, ref = -7.00909628732563}]
+# Energy after one GEO_OPT step: deviates by up to 4.5e-8 with four MPI ranks.
+"CH_tpss_mp2.inp"  = [{matcher = "M011", tol = 1e-07, ref = -7.00909628732563}]
 #EOF
