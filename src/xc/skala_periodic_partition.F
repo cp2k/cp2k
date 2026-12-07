@@ -46,8 +46,10 @@ CONTAINS
 !> \param image_periodicity Optional periodic directions, including auxiliary-grid periodicity.
 !> \param layout Periodized compact Becke geometry.
 !> \param target_image Reference-atom index in the layout.
-!> \param cutoff_radius Optional Cartesian support radius in bohr, fixed under strain.
-!> \param radius_scales Optional: scale the Cartesian radius with the cell volume (basis invariant).
+!> \param cutoff_radius Optional Cartesian support radius in bohr. Held fixed under strain unless
+!>        radius_scales is set.
+!> \param radius_scales Optional: treat cutoff_radius as a volume-derived radius that scales with
+!>        V^(1/3) under strain (basis invariant). Requires cutoff_radius.
 ! **************************************************************************************************
    SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, &
                                                layout, target_image, cutoff_radius, radius_scales)

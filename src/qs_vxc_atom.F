@@ -36,6 +36,7 @@ MODULE qs_vxc_atom
                                               init_lebedev_grids,&
                                               lebedev_grid
    USE mathconstants,                   ONLY: fourpi
+   USE mathlib,                         ONLY: det_3x3
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
@@ -4767,7 +4768,7 @@ CONTAINS
 
       IF (ALL(cell%perd == 1)) THEN
          ! inner = 1.5 r_WS, outer = 3 r_WS with r_WS = (3 V / 4 pi)^(1/3).
-         cutoff_radius = 3.0_dp*(3.0_dp*ABS(cell%deth)/fourpi)**(1.0_dp/3.0_dp)
+         cutoff_radius = 3.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
          CALL build_periodic_atom_image_layout(atom_coords, cell, 1, image_periodicity, &
                                                layout, target_image, cutoff_radius, &
                                                radius_scales=.TRUE.)
