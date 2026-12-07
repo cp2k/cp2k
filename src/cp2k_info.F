@@ -311,8 +311,8 @@ CONTAINS
 #if defined(__SPLA) && defined(__OFFLOAD_GEMM)
       flags = TRIM(flags)//" spla_gemm_offloading"
 #endif
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
-      flags = TRIM(flags)//" cusolverdn"
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
+      flags = TRIM(flags)//" cusolver"
 #endif
 #if defined(__CUSOLVERMP)
       flags = TRIM(flags)//" cusolvermp"

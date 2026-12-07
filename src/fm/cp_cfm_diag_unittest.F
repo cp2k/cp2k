@@ -15,7 +15,7 @@ PROGRAM cp_cfm_diag_unittest
    USE cp_fm_struct, ONLY: cp_fm_struct_create, cp_fm_struct_release, cp_fm_struct_type
    USE kinds, ONLY: dp
    USE message_passing, ONLY: cp2k_is_parallel, mp_para_env_type, mp_world_finalize, mp_world_init
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
    USE offload_api, ONLY: offload_get_device_count, offload_set_chosen_device
 #endif
 
@@ -28,7 +28,7 @@ PROGRAM cp_cfm_diag_unittest
    CALL mp_world_init(para_env)
    diag_type = FM_DIAG_TYPE_DEFAULT
    device_count = 0
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
    diag_type = FM_DIAG_TYPE_CUSOLVER
    device_count = offload_get_device_count()
    IF (device_count > 0) CALL offload_set_chosen_device(MOD(para_env%mepos, device_count))
@@ -141,7 +141,7 @@ CONTAINS
 
       expect_gpu = diag_type == FM_DIAG_TYPE_CUSOLVER .AND. n >= cusolver_n_min .AND. device_count > 0
       IF (expect_gpu .AND. para_env%num_pe > 1) expect_gpu = grid%cusolver_devices_ok == 1
-#if defined(__CUSOLVERDN) && !defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) && !defined(__CUSOLVERMP)
       IF (para_env%num_pe > 1) expect_gpu = .FALSE.
 #endif
       IF (PRESENT(selected_backend)) expect_gpu = selected_backend == FM_DIAG_TYPE_CUSOLVER

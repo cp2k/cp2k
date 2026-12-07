@@ -5,7 +5,7 @@
 /*  SPDX-License-Identifier: GPL-2.0-or-later                                 */
 /*----------------------------------------------------------------------------*/
 
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
 
 #include "../base/cp_assert.h"
 #include "../offload/offload_library.h"

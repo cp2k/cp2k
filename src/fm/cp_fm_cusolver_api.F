@@ -30,7 +30,7 @@ MODULE cp_fm_cusolver_api
    PUBLIC :: cp_cfm_general_cusolver
    PUBLIC :: cp_fm_general_cusolver
 
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
    PUBLIC :: uses_dense
    INTERFACE
       FUNCTION uses_dense(n, nprow, npcol) BIND(C, name="cp_fm_cusolver_uses_dense")
@@ -104,7 +104,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: eigenvalues
       INTEGER(KIND=C_INT), INTENT(IN)                    :: is_complex
 
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
       INTEGER(KIND=C_INT)                                :: desc(9)
 
       INTERFACE

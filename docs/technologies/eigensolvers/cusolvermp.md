@@ -1,9 +1,10 @@
-# cuSOLVERDn and cuSOLVERMp
+# cuSOLVER and cuSOLVERMp
 
-For matrices local to one rank, a CUDA build can use cuSOLVERDn from the CUDA Toolkit:
+For matrices local to one rank, CP2K can use the dense interface (cuSOLVERDn) of the CUDA Toolkit's
+cuSOLVER library:
 
 ```bash
--DCP2K_USE_CUSOLVER_DN=ON
+-DCP2K_USE_CUSOLVER=ON
 ```
 
 Select `PREFERRED_DIAG_LIBRARY CUSOLVER` in `&GLOBAL`. The local solver requires neither cuSOLVERMp

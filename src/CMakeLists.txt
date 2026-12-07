@@ -114,7 +114,7 @@ if(CP2K_USE_CUDA)
       cp2k_cuda_libs
       INTERFACE
         $<$<BOOL:${CP2K_USE_CUSOLVER_MP}>:cp2k::CUSOLVER_MP::cusolver_mp>
-        $<$<OR:$<BOOL:${CP2K_USE_CUSOLVER_DN}>,$<BOOL:${CP2K_USE_CUSOLVER_MP}>>:CUDA::cusolver>
+        $<$<OR:$<BOOL:${CP2K_USE_CUSOLVER}>,$<BOOL:${CP2K_USE_CUSOLVER_MP}>>:CUDA::cusolver>
         CUDA::cufft
         CUDA::cufftw
         CUDA::cublas
@@ -398,7 +398,7 @@ target_compile_definitions(
     $<$<BOOL:${CP2K_USE_MIMIC}>:__MIMIC>
     $<$<STREQUAL:"${CP2K_BLAS_VENDOR}","MKL">:__MKL>
     $<$<STREQUAL:"${CP2K_BLAS_VENDOR}","Apple">:__ACCELERATE>
-    $<$<BOOL:${CP2K_USE_CUSOLVER_DN}>:__CUSOLVERDN>
+    $<$<BOOL:${CP2K_USE_CUSOLVER}>:__CUSOLVER>
     $<$<BOOL:${CP2K_USE_CUSOLVER_MP}>:__CUSOLVERMP>
     $<$<AND:$<BOOL:${CP2K_USE_CUSOLVER_MP}>,$<BOOL:${CP2K_CUSOLVERMP_USE_NCCL}>>:__CUSOLVERMP_NCCL>
     $<$<AND:$<STREQUAL:"${CP2K_BLAS_VENDOR}","OpenBLAS">,$<STREQUAL:"${CP2K_BLAS_INTERFACE}","32bits">>:__OPENBLAS>

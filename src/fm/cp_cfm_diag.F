@@ -40,7 +40,7 @@ MODULE cp_cfm_diag
    USE cp_cfm_elpa, ONLY: cp_cfm_diag_elpa, &
                           is_elpa_c_broken
    USE cp_fm_cusolver_api, ONLY: cp_cfm_general_cusolver
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
    USE cp_fm_cusolver_api, ONLY: cp_cfm_diag_cusolver
 #endif
 #if defined(__DLAF)
@@ -104,7 +104,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
       IF (cusolver_selected(matrix%matrix_struct, eigenvectors%matrix_struct)) THEN
          CALL cp_cfm_diag_cusolver(matrix, eigenvectors, eigenvalues)
          CALL timestop(handle)

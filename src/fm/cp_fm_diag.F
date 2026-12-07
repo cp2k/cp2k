@@ -270,13 +270,13 @@ CONTAINS
 !> \return true if order, matrix layouts and rank-to-device placement are suitable
 ! **************************************************************************************************
    LOGICAL FUNCTION cusolver_selected(layout, vectors, overlap) RESULT(selected)
-#if defined(__CUSOLVERDN) && !defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) && !defined(__CUSOLVERMP)
       USE ISO_C_BINDING, ONLY: C_INT
       USE cp_fm_cusolver_api, ONLY: uses_dense
 #endif
       TYPE(cp_fm_struct_type), INTENT(IN)                :: layout
       TYPE(cp_fm_struct_type), OPTIONAL, INTENT(IN)      :: vectors, overlap
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
       INTERFACE
          FUNCTION devices_ok(comm) BIND(C, name="cp_fm_cusolver_devices_ok")
             USE ISO_C_BINDING, ONLY: C_INT
@@ -287,7 +287,7 @@ CONTAINS
 #endif
 
       selected = .FALSE.
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
       IF (diag_type /= FM_DIAG_TYPE_CUSOLVER .OR. layout%nrow_global < cusolver_min_order(layout%para_env%num_pe)) RETURN
 #if !defined(__CUSOLVERMP)
       IF (layout%para_env%num_pe /= 1) RETURN
@@ -370,7 +370,7 @@ CONTAINS
          fallback_applied = .TRUE.
 #endif
       ELSE IF (diag_lib == "cuSOLVER") THEN
-#if defined(__CUSOLVERDN) || defined(__CUSOLVERMP)
+#if defined(__CUSOLVER) || defined(__CUSOLVERMP)
          diag_type = FM_DIAG_TYPE_CUSOLVER
 #else
          diag_type = FM_DIAG_TYPE_SCALAPACK
