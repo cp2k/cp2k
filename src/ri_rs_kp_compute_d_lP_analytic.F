@@ -440,7 +440,8 @@ CONTAINS
       REAL(dp), INTENT(INOUT)                            :: charge(:)
 
       INTEGER :: block_cell(3), c, i, index_3d(3), iseg, it, j, k, lower_T(3), mu, n_a, n_b, &
-         n_candidate, n_pair, n_rows, n_seg, nu, shift(3), upper(3), upper_T(3)
+         n_candidate, n_pair, n_rows, n_seg, nu, seg_high(3), seg_low(3), shift(3), upper(3), &
+         upper_T(3)
       INTEGER, ALLOCATABLE                               :: block_of(:, :, :, :), grown(:, :), &
                                                             kept_cell(:, :), kept_image(:, :), &
                                                             row_l(:), rows_a(:), rows_b(:)
@@ -524,8 +525,10 @@ CONTAINS
       END DO
 
       ! Blocks (c, T') with T' = T - R whose RI center T lies within the d_lP cutoff of a segment.
-      lower_T = MINVAL(cells_R_d_lP, DIM=2) - MAXVAL(pair%seg_cell, DIM=2)
-      upper_T = MAXVAL(cells_R_d_lP, DIM=2) - MINVAL(pair%seg_cell, DIM=2)
+      CALL cell_bounds(cells_R_d_lP, lower_T, upper_T)
+      CALL cell_bounds(pair%seg_cell, seg_low, seg_high)
+      lower_T = lower_T - seg_high
+      upper_T = upper_T - seg_low
       ALLOCATE (block_of(bs_env%n_atom, lower_T(1):upper_T(1), lower_T(2):upper_T(2), lower_T(3):upper_T(3)))
       block_of = 0
       n_candidate = 0
@@ -1498,6 +1501,25 @@ CONTAINS
    END SUBROUTINE rotate_solid_harmonic_index
 
 ! **************************************************************************************************
+!> \brief Bounds of the integer cell coordinates along each lattice axis.
+!> \param cells Cell coordinates, one column per cell.
+!> \param low Minimum coordinates.
+!> \param up Maximum coordinates.
+! **************************************************************************************************
+   PURE SUBROUTINE cell_bounds(cells, low, up)
+      INTEGER, INTENT(IN)                                :: cells(:, :)
+      INTEGER, INTENT(OUT)                               :: low(3), up(3)
+
+      INTEGER                                            :: i
+
+      ! ifx 2025.2 miscompiles the DIM=2 reductions used for these allocation bounds.
+      DO i = 1, 3
+         low(i) = MINVAL(cells(i, :))
+         up(i) = MAXVAL(cells(i, :))
+      END DO
+   END SUBROUTINE cell_bounds
+
+! **************************************************************************************************
 !> \brief Lookup tables: image index of (atom, cell), packed AO row of (l, image), index of cell T.
 !> \param bs_env ...
 !> \param images ...
@@ -1519,8 +1541,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      low = MINVAL(bs_env%index_to_cell_3c, DIM=2)
-      up = MAXVAL(bs_env%index_to_cell_3c, DIM=2)
+      CALL cell_bounds(bs_env%index_to_cell_3c, low, up)
       ALLOCATE (image_of(bs_env%n_atom, low(1):up(1), low(2):up(2), low(3):up(3)))
       ALLOCATE (row_of(bs_env%ri_rs%n_grid_points, SIZE(images)))
       image_of = 0
@@ -1539,8 +1560,7 @@ CONTAINS
             END DO
          END IF
       END DO
-      low = MINVAL(cells_R_d_lP, DIM=2)
-      up = MAXVAL(cells_R_d_lP, DIM=2)
+      CALL cell_bounds(cells_R_d_lP, low, up)
       ALLOCATE (cell_of_T(low(1):up(1), low(2):up(2), low(3):up(3)))
       cell_of_T = 0
       DO it = 1, SIZE(cells_R_d_lP, 2)
