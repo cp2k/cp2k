@@ -5,36 +5,36 @@
 #!   SPDX-License-Identifier: GPL-2.0-or-later                                                     !
 #!-------------------------------------------------------------------------------------------------!
 
-   #! Cartesian and Hermite indices use the same order as orbital_pointers and prepare_hermite_workspace.
-   #:for shape in projection_pair_ranges
-      #:set name = shape_name(shape)
-      #:set _, packed, top, nodes, outputs = projection_plans[shape][:5]
-      #:set a, b = top
-      #:if packed
-         #:set packed_columns = [nodes[i-1] if i>0 else ((i,1,()),) for i in outputs]
-         #:set counts = [len(column) for column in packed_columns]
-         #:set offsets = [1+sum(counts[:i]) for i in range(len(counts))]
-         #:set npacked = sum(counts)
+#! Cartesian and Hermite indices use the same order as orbital_pointers and prepare_hermite_workspace.
+#:for shape in projection_pair_ranges
+   #:set name = shape_name(shape)
+   #:set _, packed, top, nodes, outputs = projection_plans[shape][:5]
+   #:set a, b = top
+   #:if packed
+      #:set packed_columns = [nodes[i-1] if i>0 else ((i,1,()),) for i in outputs]
+      #:set counts = [len(column) for column in packed_columns]
+      #:set offsets = [1+sum(counts[:i]) for i in range(len(counts))]
+      #:set npacked = sum(counts)
 ! **************************************************************************************************
 !> \brief Pack only the structurally nonzero Hermite coefficients of a shell pair.
 !> \param exponents Gaussian exponents on the two centers
 !> \param displacement signed separation of the two centers
 !> \param packed packed expansion coefficients in Cartesian pair order
 ! **************************************************************************************************
-         SUBROUTINE pack_hermite_pair_${name}$(exponents, displacement, packed)
-            REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3)
-            REAL(dp), INTENT(OUT)                              :: packed(${npacked}$)
+      SUBROUTINE pack_hermite_pair_${name}$ (exponents, displacement, packed)
+         REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3)
+         REAL(dp), INTENT(OUT)                              :: packed(${npacked}$)
 
-            REAL(dp) :: coeff(-1:${a+b+1}$, -1:${a}$, -1:${b}$, 3), u
+         REAL(dp) :: coeff(-1:${a+b+1}$, -1:${a}$, -1:${b}$, 3), u
 
-            u = 1.0_dp/SUM(exponents)
-            CALL pair_axis_coefficients([${a}$, ${b}$], exponents*u, u, displacement, coeff)
-$:'\n'.join(f"               packed({j}) = {signed_value(sign,'*'.join(factors) or '1.0_dp')}" &
-   & for j,(child,sign,factors) in enumerate((edge for column in packed_columns for edge in column),1))
-         END SUBROUTINE pack_hermite_pair_${name}$
-      #:endif
+         u = 1.0_dp/SUM(exponents)
+         CALL pair_axis_coefficients([${a}$, ${b}$], exponents*u, u, displacement, coeff)
+         $:'\n'.join(f"               packed({j}) = {signed_value(sign,'*'.join(factors) or '1.0_dp')}" &
+            & for j,(child,sign,factors) in enumerate((edge for column in packed_columns for edge in column),1))
+      END SUBROUTINE pack_hermite_pair_${name}$
+   #:endif
 
-      #:for stage in ('first','second')
+   #:for stage in ('first','second')
 ! **************************************************************************************************
 !> \brief Project one pair with shared axial dots and horizontal recurrence.
 !> \param exponents Gaussian exponents on the two centers
@@ -45,73 +45,73 @@ $:'\n'.join(f"               packed({j}) = {signed_value(sign,'*'.join(factors) 
 !> \param input matrix to project
 !> \param output projected matrix
 ! **************************************************************************************************
-         SUBROUTINE project_${stage}$_${name}$(exponents, displacement, nvec, ld_in, ld_out, input, output)
-            INTEGER, INTENT(IN)                                :: nvec, ld_in, ld_out
-            REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3), &
-                                                                  input(ld_in, *)
+      SUBROUTINE project_${stage}$_${name}$ (exponents, displacement, nvec, ld_in, ld_out, input, output)
+         INTEGER, INTENT(IN)                                :: nvec, ld_in, ld_out
+         REAL(dp), INTENT(IN)                               :: exponents(2), displacement(3), &
+                                                               input(ld_in, *)
+         #:if stage == 'first'
+            REAL(dp), INTENT(OUT)                              :: output(ld_out, *)
+         #:else
+            REAL(dp), INTENT(INOUT)                            :: output(ld_out, *)
+         #:endif
+
+         #:if packed
+            INTEGER                                            :: lane
+            REAL(dp)                                           :: packed(${npacked}$)
+
+            CALL pack_hermite_pair_${name}$ (exponents, displacement, packed)
             #:if stage == 'first'
-               REAL(dp), INTENT(OUT)                              :: output(ld_out, *)
+               #:for col, entry in enumerate(zip(packed_columns,offsets),1)
+                  #:set column, offset = entry
+!$OMP SIMD
+                  DO lane = 1, nvec
+                     output(lane, ${col}$) = &
+                  ${' + &\n            '.join(f'packed({j})*input(lane, {-i})' for j,(i,sign,factors) in enumerate(column,offset))}$
+                  END DO
+               #:endfor
             #:else
-               REAL(dp), INTENT(INOUT)                            :: output(ld_out, *)
-            #:endif
-
-            #:if packed
-               INTEGER                                            :: lane
-               REAL(dp)                                           :: packed(${npacked}$)
-
-               CALL pack_hermite_pair_${name}$(exponents, displacement, packed)
-               #:if stage == 'first'
+               DO lane = 1, nvec
                   #:for col, entry in enumerate(zip(packed_columns,offsets),1)
                      #:set column, offset = entry
-!$OMP SIMD
-                     DO lane = 1, nvec
-                        output(lane, ${col}$) = &
-                  ${' + &\n            '.join(f'packed({j})*input(lane, {-i})' for j,(i,sign,factors) in enumerate(column,offset))}$
-                     END DO
-                  #:endfor
-               #:else
-                  DO lane = 1, nvec
-                     #:for col, entry in enumerate(zip(packed_columns,offsets),1)
-                        #:set column, offset = entry
-                        output(${col}$, lane) = output(${col}$, lane) + ( &
+                     output(${col}$, lane) = output(${col}$, lane) + ( &
                  ${' + &\n            '.join(f'packed({j})*input({-i}, lane)' for j,(i,sign,factors) in enumerate(column,offset))}$)
-                     #:endfor
-                  END DO
-               #:endif
-            #:else
-               #:set used = {value for edges in nodes for value,sign,factors in edges}
-               #:set targets = {value:i for i,value in enumerate(outputs,1) if value>0 and value not in used and outputs.count(value)==1}
-               #:set slots = {value:i for i,value in enumerate((j for j in range(1,len(nodes)+1) if j not in targets),1)}
-               #:set ref = lambda i: f'tmp({slots[i]})' if i>0 else (f'input(lane, {-i})' if stage=='first' else f'input({-i}, lane)')
-               #:set out = lambda i: f'output(lane, {i})' if stage=='first' else f'output({i}, lane)'
-               INTEGER                                            :: lane
-               REAL(dp)                                           :: coeff(-1:${a+b+1}$, -1:${a}$, -1:${b}$, 3), u
-               #:if slots
-                  REAL(dp)                                           :: tmp(${len(slots)}$)
-               #:endif
-
-               u = 1.0_dp/SUM(exponents)
-               CALL pair_axis_coefficients([${a}$, ${b}$], exponents*u, u, displacement, coeff)
-               #:if stage == 'first'
-!$OMP SIMD${' PRIVATE(tmp)' if slots else ''}$
-               #:endif
-               DO lane = 1, nvec
-                  #:set lhs = [out(targets[i]) if i in targets else ref(i) for i in range(1,len(nodes)+1)]
-                  #:set terms = [['*'.join((*weight,ref(child))) for child,sign,weight in node] for node in nodes]
-                  #:set rhs = [signed_value(node[0][1],parts[0])+''.join( &
-                     & (' +' if sign>0 else ' -')+(' &\n            ' if node[0][2] else ' ')+term &
-                     & for (child,sign,weight),term in zip(node[1:],parts[1:])) for node,parts in zip(nodes,terms)]
-                  #:set rhs = [f'{left} + ({right})' if i in targets and stage=='second' else right &
-                     & for i,(left,right) in enumerate(zip(lhs,rhs),1)]
-                  #:if nodes
-$:'\n'.join(f'                     {left} = {right}' for left,right in zip(lhs,rhs))
-                  #:endif
-                  #:if any(value not in targets for value in outputs)
-$:'\n'.join(f"                        {out(i)} = {out(i)+' + ' if stage=='second' else ''}{ref(value)}" &
-   & for i,value in enumerate(outputs,1) if value not in targets)
-                  #:endif
+                  #:endfor
                END DO
             #:endif
-         END SUBROUTINE project_${stage}$_${name}$
-      #:endfor
+         #:else
+            #:set used = {value for edges in nodes for value,sign,factors in edges}
+            #:set targets = {value:i for i,value in enumerate(outputs,1) if value>0 and value not in used and outputs.count(value)==1}
+            #:set slots = {value:i for i,value in enumerate((j for j in range(1,len(nodes)+1) if j not in targets),1)}
+            #:set ref = lambda i: f'tmp({slots[i]})' if i>0 else (f'input(lane, {-i})' if stage=='first' else f'input({-i}, lane)')
+            #:set out = lambda i: f'output(lane, {i})' if stage=='first' else f'output({i}, lane)'
+            INTEGER                                            :: lane
+            REAL(dp)                                           :: coeff(-1:${a+b+1}$, -1:${a}$, -1:${b}$, 3), u
+            #:if slots
+               REAL(dp)                                           :: tmp(${len(slots)}$)
+            #:endif
+
+            u = 1.0_dp/SUM(exponents)
+            CALL pair_axis_coefficients([${a}$, ${b}$], exponents*u, u, displacement, coeff)
+            #:if stage == 'first'
+!$OMP SIMD${' PRIVATE(tmp)' if slots else ''}$
+            #:endif
+            DO lane = 1, nvec
+               #:set lhs = [out(targets[i]) if i in targets else ref(i) for i in range(1,len(nodes)+1)]
+               #:set terms = [['*'.join((*weight,ref(child))) for child,sign,weight in node] for node in nodes]
+               #:set rhs = [signed_value(node[0][1],parts[0])+''.join( &
+                  & (' +' if sign>0 else ' -')+(' &\n            ' if node[0][2] else ' ')+term &
+                  & for (child,sign,weight),term in zip(node[1:],parts[1:])) for node,parts in zip(nodes,terms)]
+               #:set rhs = [f'{left} + ({right})' if i in targets and stage=='second' else right &
+                  & for i,(left,right) in enumerate(zip(lhs,rhs),1)]
+               #:if nodes
+                  $:'\n'.join(f'                     {left} = {right}' for left,right in zip(lhs,rhs))
+               #:endif
+               #:if any(value not in targets for value in outputs)
+                  $:'\n'.join(f"                        {out(i)} = {out(i)+' + ' if stage=='second' else ''}{ref(value)}" &
+                     & for i,value in enumerate(outputs,1) if value not in targets)
+               #:endif
+            END DO
+         #:endif
+      END SUBROUTINE project_${stage}$_${name}$
    #:endfor
+#:endfor

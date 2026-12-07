@@ -179,11 +179,13 @@ set(CP2K_GPU_DFLAGS
 # set properties for the cp2k target.
 # ##############################################################################
 
-# Shared Hermite templates are dependencies of the independently generated sources.
-set(hermite_shapes "${CMAKE_CURRENT_SOURCE_DIR}/four_center_hermite_shapes.fypp")
+# Shared Hermite templates are dependencies of the independently generated
+# sources.
+set(hermite_shapes
+    "${CMAKE_CURRENT_SOURCE_DIR}/four_center_hermite_shapes.fypp")
 set(hermite_plans "${CMAKE_CURRENT_SOURCE_DIR}/four_center_hermite_plans.fypp")
 set(fypp_depends_four_center_integral_derivatives.F "${hermite_shapes}"
-    "${hermite_plans}")
+                                                    "${hermite_plans}")
 set(fypp_depends_four_center_hermite_common.F "${hermite_shapes}")
 foreach(mode IN ITEMS forward reverse)
   foreach(group IN ITEMS 0 1 2 3)
