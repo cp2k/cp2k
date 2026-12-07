@@ -51,7 +51,7 @@ MODULE skala_gpw_functional
    USE skala_model_selection,           ONLY: &
         describe_skala_backend, get_gauxc_section, get_skala_native_section, &
         require_skala_model_key, resolve_skala_execution_target, resolve_skala_model_path, &
-        skala_backend_descriptor_type, skala_backend_none, xc_section_uses_gauxc_model
+        skala_backend_descriptor_type, skala_backend_none, xc_section_uses_skala_model
    USE skala_torch_api,                 ONLY: skala_torch_model_get_exc,&
                                               skala_torch_model_get_exc_device,&
                                               skala_torch_model_get_exc_segments,&
@@ -187,7 +187,7 @@ CONTAINS
          CALL section_vals_val_get(native_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &
                                    i_val=representation)
       ELSE
-         IF (.NOT. xc_section_uses_gauxc_model(xc_section)) RETURN
+         IF (.NOT. xc_section_uses_skala_model(xc_section)) RETURN
          gauxc_section => get_gauxc_section(xc_section)
          IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
          CALL section_vals_val_get(gauxc_section, "PSEUDOPOTENTIAL_GAPW_REPRESENTATION", &

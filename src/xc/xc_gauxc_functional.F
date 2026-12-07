@@ -1416,8 +1416,7 @@ CONTAINS
          grid_explicit, has_paw_pseudopotentials, has_pseudopotentials, have_zeta, &
          int_space_explicit, is_periodic, lb_space_explicit, low_spin_scope, molecular_virial, &
          molecular_virial_debug, need_xc_gradient, periodic_reference, pruning_explicit, &
-         replicated, replicated_scalar, replicated_zeta, reuse_kind, use_cuda, use_model_runtime, &
-         write_hdf5_output
+         replicated, replicated_scalar, replicated_zeta, reuse_kind, use_cuda, write_hdf5_output
       REAL(KIND=dp)                                      :: exc_value, force_numerical_gradient_dx, &
                                                             molecular_virial_debug_dx
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
@@ -1673,13 +1672,12 @@ CONTAINS
       int_exec_space_key = ADJUSTL(params%int_exec_space)
       CALL uppercase(int_exec_space_key)
       params%use_gauxc_model = backend_desc%is_model
-      use_model_runtime = backend_desc%is_model
       lwd_kernel_key = ADJUSTL(params%lwd_kernel)
       CALL uppercase(lwd_kernel_key)
       IF (TRIM(lwd_kernel_key) == "AUTO") THEN
          params%lwd_kernel = "DEFAULT"
 #if defined(GAUXC_HAS_CUTLASS)
-         IF (use_model_runtime .AND. TRIM(int_exec_space_key) == "DEVICE") THEN
+         IF (params%use_gauxc_model .AND. TRIM(int_exec_space_key) == "DEVICE") THEN
             params%lwd_kernel = "SCHEME1-CUTLASS"
          END IF
 #endif
@@ -1732,7 +1730,7 @@ CONTAINS
          IF (TRIM(int_exec_space_key) /= "HOST" .OR. TRIM(lb_exec_space_key) /= "HOST") THEN
             CPABORT("GAPW low spin ROKS GauXC currently requires HOST execution.")
          END IF
-         IF (use_model_runtime .AND. TRIM(skala_runtime_key) == "MPI") THEN
+         IF (params%use_gauxc_model .AND. TRIM(skala_runtime_key) == "MPI") THEN
             CPABORT("GAPW low spin ROKS Skala requires SKALA_RUNTIME AUTO or SELF.")
          END IF
       END IF
@@ -1762,14 +1760,14 @@ CONTAINS
          pruning_key = ADJUSTL(params%pruning_scheme)
          CALL uppercase(grid_key)
          CALL uppercase(pruning_key)
-         IF (use_model_runtime .AND. need_xc_gradient .AND. &
+         IF (params%use_gauxc_model .AND. need_xc_gradient .AND. &
              (TRIM(grid_key) /= "SUPERFINE" .OR. TRIM(pruning_key) /= "UNPRUNED")) THEN
             CALL cp_warn( &
                __LOCATION__, &
                "GauXC Skala nuclear gradients are sensitive to the GauXC molecular grid. "// &
                "Use GRID SUPERFINE and PRUNING_SCHEME UNPRUNED for quantitative force checks.")
          END IF
-         IF (use_model_runtime) THEN
+         IF (params%use_gauxc_model) THEN
             CALL resolve_skala_model_path(model_name, TRIM(params%int_exec_space) == "DEVICE", &
                                           resolved_model)
             params%model_eval_name = resolved_model
@@ -1777,15 +1775,15 @@ CONTAINS
       END IF
       SELECT CASE (TRIM(skala_runtime_key))
       CASE ("AUTO")
-         params%use_self_runtime = use_model_runtime .AND. para_env%num_pe > 1 .AND. params%nspins > 1
+         params%use_self_runtime = params%use_gauxc_model .AND. para_env%num_pe > 1 .AND. params%nspins > 1
       CASE ("MPI")
          params%use_self_runtime = .FALSE.
       CASE ("SELF")
-         params%use_self_runtime = use_model_runtime .AND. para_env%num_pe > 1
+         params%use_self_runtime = params%use_gauxc_model .AND. para_env%num_pe > 1
       CASE DEFAULT
          CALL cp_abort(__LOCATION__, "Unknown GAUXC%SKALA_RUNTIME value.")
       END SELECT
-      IF (.NOT. use_model_runtime) params%use_self_runtime = .FALSE.
+      IF (.NOT. params%use_gauxc_model) params%use_self_runtime = .FALSE.
       params%gradient_runtime = gradient_runtime_key
       params%gapw_method = gapw_method
       params%need_xc_gradient = need_xc_gradient

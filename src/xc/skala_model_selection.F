@@ -45,8 +45,8 @@ MODULE skala_model_selection
              skala_backend_descriptor_type, skala_backend_kind, &
              skala_backend_needs, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
-             xc_section_uses_gauxc, xc_section_uses_gauxc_model, &
-             xc_section_uses_native_skala_grid, xc_section_uses_skala_model
+             xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
+             xc_section_uses_skala_model
 
 !> \brief Single identification of the active SKALA/GauXC backend and selected model.
 !>        All backend/model predicates derive from a descriptor of this type so the
@@ -56,11 +56,9 @@ MODULE skala_model_selection
 !>        \var model_name the raw MODEL keyword value
 !>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
 !>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
-!>        \var model_key_explicit true when MODEL is set to something other than empty/NONE
    TYPE, PUBLIC :: skala_backend_descriptor_type
       INTEGER :: kind = skala_backend_none
       LOGICAL :: is_model = .FALSE.
-      LOGICAL :: model_key_explicit = .FALSE.
       CHARACTER(LEN=default_path_length) :: model_name = ""
       CHARACTER(LEN=default_string_length) :: base_functional = ""
       INTEGER :: gpu_mode = do_gpu_auto
@@ -190,7 +188,6 @@ CONTAINS
          ! The native backend always evaluates a SKALA/OneDFT model.
          CALL section_vals_val_get(native_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(native_section, "USE_GPU", i_val=desc%gpu_mode)
-         desc%model_key_explicit = model_key_is_explicit(desc%model_name)
          RETURN
       END IF
 
@@ -200,7 +197,6 @@ CONTAINS
       CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional)
       CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
       CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
-      desc%model_key_explicit = model_key_is_explicit(desc%model_name)
       desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
       IF (desc%is_model) THEN
          desc%kind = skala_backend_gauxc_model
@@ -282,22 +278,6 @@ CONTAINS
    END FUNCTION xc_section_uses_native_skala_grid
 
 ! **************************************************************************************************
-!> \brief Return true if an active GAUXC or SKALA_NATIVE subsection requests a model evaluation.
-!> \param xc_section ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION xc_section_uses_gauxc_model(xc_section) RESULT(uses_gauxc_model)
-      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
-      LOGICAL                                            :: uses_gauxc_model
-
-      INTEGER                                            :: kind
-
-      kind = skala_backend_kind(xc_section)
-      uses_gauxc_model = (kind == skala_backend_native .OR. kind == skala_backend_gauxc_model)
-
-   END FUNCTION xc_section_uses_gauxc_model
-
-! **************************************************************************************************
 !> \brief Return true if the XC section requests a SKALA/OneDFT model.
 !>        This is true for the native backend (always a SKALA model) and for any active
 !>        GauXC MODEL (including custom .fun paths), but false for conventional GauXC
@@ -336,25 +316,6 @@ CONTAINS
                        TRIM(model_key) == TRIM(xc_key))
 
    END FUNCTION model_key_is_none
-
-! **************************************************************************************************
-!> \brief Return true when a raw MODEL key selects an actual model (not empty/NONE).
-!>        Unlike model_key_is_none this does not treat MODEL == FUNCTIONAL as NONE; it mirrors
-!>        the historical DFT-control decision that a non-trivial MODEL requests a model.
-!> \param model_name ...
-!> \return ...
-! **************************************************************************************************
-   FUNCTION model_key_is_explicit(model_name) RESULT(explicit)
-      CHARACTER(LEN=*), INTENT(IN)                       :: model_name
-      LOGICAL                                            :: explicit
-
-      CHARACTER(LEN=default_path_length)                 :: model_key
-
-      model_key = ADJUSTL(model_name)
-      CALL uppercase(model_key)
-      explicit = (LEN_TRIM(model_key) > 0 .AND. TRIM(model_key) /= "NONE")
-
-   END FUNCTION model_key_is_explicit
 
 ! **************************************************************************************************
 !> \brief Abort when a SKALA MODEL key does not select a model or a TorchScript path.

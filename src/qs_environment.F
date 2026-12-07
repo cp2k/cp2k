@@ -2023,11 +2023,11 @@ CONTAINS
          IF (dispersion_env%type == xc_vdw_fun_none .AND. &
              xc_section_uses_skala_model(xc_section)) THEN
             CALL cp_warn(__LOCATION__, &
-                         "SKALA versions 1.0 and 1.1 were optimized together with a D3(BJ) "// &
-                         "dispersion correction, but no dispersion correction is active. "// &
-                         "Add one, e.g. VDW_POTENTIAL/POTENTIAL_TYPE PAIR_POTENTIAL with "// &
-                         "PAIR_POTENTIAL/TYPE DFTD3(BJ), REFERENCE_FUNCTIONAL SKALA, and "// &
-                         "PARAMETER_FILE_NAME dftd3.dat.")
+                         "SKALA/OneDFT models were optimized with a D3(BJ) dispersion "// &
+                         "correction, but no dispersion correction is active. SKALA requires "// &
+                         "DFTD3(BJ) (zero-damping DFTD3 is not supported). Add VDW_POTENTIAL "// &
+                         "with PAIR_POTENTIAL/TYPE DFTD3(BJ) and PARAMETER_FILE_NAME "// &
+                         "dftd3.dat; REFERENCE_FUNCTIONAL defaults to SKALA.")
          END IF
          CALL set_qs_env(qs_env, dispersion_env=dispersion_env)
       ELSE IF (dft_control%qs_control%method_id == do_method_dftb) THEN

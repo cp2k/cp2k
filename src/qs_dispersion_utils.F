@@ -671,6 +671,8 @@ CONTAINS
       ! alternatively see the parameter file for the s-dftd3 program:
       ! https://github.com/dftd3/simple-dftd3/blob/main/assets/parameters.toml
       SELECT CASE (TRIM(functional))
+      CASE ("SKALA", "SKALA-1.1", "SKALA1.1")
+         CPABORT("SKALA requires D3(BJ); use TYPE DFTD3(BJ), not zero damping.")
       CASE DEFAULT
          CPABORT("No DFT-D3 values available for this functional:"//TRIM(ref_functional))
       CASE ("B1B95")

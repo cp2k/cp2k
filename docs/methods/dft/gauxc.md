@@ -148,7 +148,9 @@ or a custom `.fun`/model name - uses `SKALA` as the default `D3(BJ)` reference f
 the "no dispersion correction is active" warning when no dispersion is set up. Conventional GauXC
 (`MODEL NONE`, or `MODEL` equal to `FUNCTIONAL`) instead uses that `FUNCTIONAL` as the D3 reference
 and emits no Skala warning. In all cases the dispersion correction must be requested explicitly via
-`VDW_POTENTIAL`; it is never enabled automatically.
+`VDW_POTENTIAL`; it is never enabled automatically. SKALA is only defined for `D3(BJ)`: use
+`PAIR_POTENTIAL/TYPE DFTD3(BJ)` with `PARAMETER_FILE_NAME dftd3.dat` (zero-damping `DFTD3` is not
+supported and aborts).
 
 The `.fun` format and available model checkpoints are defined by GauXC rather than CP2K; `.fun`
 files use TorchScript serialization. The official Skala 1.1 Rev1 checkpoints can be downloaded
