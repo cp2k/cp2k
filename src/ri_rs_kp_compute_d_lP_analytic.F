@@ -2548,12 +2548,12 @@ CONTAINS
                 rows_most_products_first(n_rows))
 
       DO i_l_block_1 = 1, n_l_blocks_1
-         norm_1(:, i_l_block_1) = SQRT(SUM(ao_values_unique_1(:, l_block_range_1(1, i_l_block_1): &
-                                                              l_block_range_1(2, i_l_block_1))**2, DIM=2))
+         norm_1(:, i_l_block_1) = NORM2(ao_values_unique_1(:, l_block_range_1(1, i_l_block_1): &
+                                                           l_block_range_1(2, i_l_block_1)), DIM=2)
       END DO
       DO i_l_block_2 = 1, n_l_blocks_2
-         norm_2(:, i_l_block_2) = SQRT(SUM(ao_values_unique_2(:, l_block_range_2(1, i_l_block_2): &
-                                                              l_block_range_2(2, i_l_block_2))**2, DIM=2))
+         norm_2(:, i_l_block_2) = NORM2(ao_values_unique_2(:, l_block_range_2(1, i_l_block_2): &
+                                                           l_block_range_2(2, i_l_block_2)), DIM=2)
       END DO
       DO i_l_block_2 = 1, n_l_blocks_2
          DO i_l_block_1 = 1, n_l_blocks_1
