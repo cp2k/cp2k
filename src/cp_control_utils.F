@@ -85,6 +85,9 @@ MODULE cp_control_utils
    USE pair_potential_types,            ONLY: pair_potential_reallocate
    USE periodic_table,                  ONLY: get_ptable_info
    USE qs_cdft_utils,                   ONLY: read_cdft_control_section
+   USE skala_model_selection,           ONLY: describe_skala_backend,&
+                                              skala_backend_descriptor_type,&
+                                              skala_backend_native
    USE smeagol_control_types,           ONLY: read_smeagol_control
    USE string_utilities,                ONLY: uppercase
    USE util,                            ONLY: sort
@@ -123,7 +126,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: dft_section
       TYPE(cell_type), OPTIONAL, POINTER                 :: cell
 
-      CHARACTER(LEN=default_path_length)                 :: basis_set_file_name, gauxc_model_name, &
+      CHARACTER(LEN=default_path_length)                 :: basis_set_file_name, &
                                                             intensities_file_name, &
                                                             potential_file_name
       CHARACTER(LEN=default_string_length)               :: line
@@ -141,6 +144,7 @@ CONTAINS
       TYPE(section_vals_type), POINTER :: hairy_probes_section, hfx_section, kg_xc_fun_section, &
          kg_xc_section, maxwell_section, sccs_section, scf_section, tmp_section, xc_fun_section, &
          xc_gauxc_subsection, xc_section, xc_skala_native_subsection
+      TYPE(skala_backend_descriptor_type)                :: backend_desc
 
       was_present = .FALSE.
 
@@ -229,15 +233,9 @@ CONTAINS
       dft_control%lsd = (dft_control%nspins > 1)
       dft_control%use_kinetic_energy_density = xc_uses_kinetic_energy_density(xc_fun_section, dft_control%lsd)
       IF (dft_control%use_gauxc) THEN
-         IF (native_skala_grid) THEN
+         backend_desc = describe_skala_backend(xc_section)
+         IF (backend_desc%kind == skala_backend_native .OR. backend_desc%model_key_explicit) THEN
             dft_control%use_kinetic_energy_density = .TRUE.
-         ELSE
-            CALL section_vals_val_get(xc_gauxc_subsection, "MODEL", c_val=gauxc_model_name)
-            gauxc_model_name = ADJUSTL(gauxc_model_name)
-            CALL uppercase(gauxc_model_name)
-            IF (TRIM(gauxc_model_name) /= "" .AND. TRIM(gauxc_model_name) /= "NONE") THEN
-               dft_control%use_kinetic_energy_density = .TRUE.
-            END IF
          END IF
       END IF
       tmp_section => section_vals_get_subs_vals(dft_section, "KG_METHOD")

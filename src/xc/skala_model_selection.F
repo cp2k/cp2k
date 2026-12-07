@@ -43,6 +43,7 @@ MODULE skala_model_selection
              model_is_skala, model_key_is_none, &
              resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
              skala_backend_descriptor_type, skala_backend_kind, &
+             skala_backend_needs, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
              xc_section_uses_gauxc, xc_section_uses_gauxc_model, &
              xc_section_uses_native_skala_grid, xc_section_uses_skala_model
@@ -56,14 +57,31 @@ MODULE skala_model_selection
 !>        \var model_name the raw MODEL keyword value
 !>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
 !>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
+!>        \var model_key_explicit true when MODEL is set to something other than empty/NONE
    TYPE, PUBLIC :: skala_backend_descriptor_type
       INTEGER :: kind = skala_backend_none
       LOGICAL :: is_model = .FALSE.
       LOGICAL :: is_skala_key = .FALSE.
+      LOGICAL :: model_key_explicit = .FALSE.
       CHARACTER(LEN=default_path_length) :: model_name = ""
       CHARACTER(LEN=default_string_length) :: base_functional = ""
       INTEGER :: gpu_mode = do_gpu_auto
    END TYPE skala_backend_descriptor_type
+
+!> \brief Density/derivative requirements and capabilities of a backend kind.
+!>        Single source for the needs contract consumed by skala_info and the DFT control.
+!>        \var rho whether the plain density is needed
+!>        \var drho whether the density gradient is needed
+!>        \var tau whether the kinetic-energy density is needed
+!>        \var scalar_always set scalar needs flags also in spin-polarised (lsd) runs
+!>        \var max_deriv maximum supported derivative order
+   TYPE, PUBLIC :: skala_backend_needs_type
+      LOGICAL :: rho = .FALSE.
+      LOGICAL :: drho = .FALSE.
+      LOGICAL :: tau = .FALSE.
+      LOGICAL :: scalar_always = .FALSE.
+      INTEGER :: max_deriv = 0
+   END TYPE skala_backend_needs_type
 
 CONTAINS
 
@@ -177,6 +195,7 @@ CONTAINS
          desc%is_skala_key = .TRUE.
          CALL section_vals_val_get(native_section, "MODEL", c_val=desc%model_name)
          CALL section_vals_val_get(native_section, "USE_GPU", i_val=desc%gpu_mode)
+         desc%model_key_explicit = model_key_is_explicit(desc%model_name)
          RETURN
       END IF
 
@@ -186,6 +205,7 @@ CONTAINS
       CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional)
       CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
       CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
+      desc%model_key_explicit = model_key_is_explicit(desc%model_name)
       desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
       desc%is_skala_key = model_is_skala(desc%model_name)
       IF (desc%is_model) THEN
@@ -211,6 +231,35 @@ CONTAINS
       kind = desc%kind
 
    END FUNCTION skala_backend_kind
+
+! **************************************************************************************************
+!> \brief Return the density/derivative needs for a backend kind.
+!>        Native evaluates an MGGA-like feature model (rho, gradient, tau) and fills only the
+!>        spin-typed needs in lsd runs. GauXC consumes the density matrix (rho) and always sets
+!>        the scalar needs in addition to the spin-typed ones.
+!> \param kind backend kind from describe_skala_backend
+!> \return needs descriptor
+! **************************************************************************************************
+   FUNCTION skala_backend_needs(kind) RESULT(needs)
+      INTEGER, INTENT(IN)                                :: kind
+      TYPE(skala_backend_needs_type)                     :: needs
+
+      SELECT CASE (kind)
+      CASE (skala_backend_native)
+         needs%rho = .TRUE.
+         needs%drho = .TRUE.
+         needs%tau = .TRUE.
+         needs%scalar_always = .FALSE.
+         needs%max_deriv = 1
+      CASE (skala_backend_gauxc_conventional, skala_backend_gauxc_model)
+         needs%rho = .TRUE.
+         needs%scalar_always = .TRUE.
+         needs%max_deriv = 1
+      CASE DEFAULT
+         ! no backend: leave everything unset
+      END SELECT
+
+   END FUNCTION skala_backend_needs
 
 ! **************************************************************************************************
 !> \brief Return true if an active GAUXC or SKALA_NATIVE subsection is present.
@@ -309,6 +358,25 @@ CONTAINS
                        TRIM(model_key) == TRIM(xc_key))
 
    END FUNCTION model_key_is_none
+
+! **************************************************************************************************
+!> \brief Return true when a raw MODEL key selects an actual model (not empty/NONE).
+!>        Unlike model_key_is_none this does not treat MODEL == FUNCTIONAL as NONE; it mirrors
+!>        the historical DFT-control decision that a non-trivial MODEL requests a model.
+!> \param model_name ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION model_key_is_explicit(model_name) RESULT(explicit)
+      CHARACTER(LEN=*), INTENT(IN)                       :: model_name
+      LOGICAL                                            :: explicit
+
+      CHARACTER(LEN=default_path_length)                 :: model_key
+
+      model_key = ADJUSTL(model_name)
+      CALL uppercase(model_key)
+      explicit = (LEN_TRIM(model_key) > 0 .AND. TRIM(model_key) /= "NONE")
+
+   END FUNCTION model_key_is_explicit
 
 ! **************************************************************************************************
 !> \brief Return true when MODEL NONE (or no model distinct from FUNCTIONAL) is selected.

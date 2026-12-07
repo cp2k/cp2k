@@ -47,7 +47,8 @@ MODULE xc_gauxc_functional
    USE skala_model_selection,           ONLY: &
         describe_skala_backend, find_single_functional_subsection, model_key_is_none, &
         resolve_skala_execution_target, resolve_skala_model_path, skala_backend_descriptor_type, &
-        skala_backend_gauxc_conventional, skala_backend_gauxc_model, skala_execution_target_type
+        skala_backend_gauxc_conventional, skala_backend_gauxc_model, skala_backend_native, &
+        skala_backend_needs, skala_backend_needs_type, skala_execution_target_type
    USE string_utilities,                ONLY: uppercase
    USE xc_gauxc_cache,                  ONLY: cp_gauxc_cache_params,&
                                               cp_gauxc_cache_type,&
@@ -1318,52 +1319,59 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: model_name
       CHARACTER(LEN=default_string_length)               :: xc_fun_name
+      INTEGER                                            :: kind
       LOGICAL                                            :: model_is_none
+      TYPE(skala_backend_needs_type)                     :: backend_needs
 
+      model_is_none = .FALSE.
       IF (functional%section%name == "SKALA_NATIVE") THEN
          CALL section_vals_val_get(functional, "MODEL", c_val=model_name)
+         kind = skala_backend_native
          IF (PRESENT(reference)) reference = "CP2K-native SKALA TorchScript model "//TRIM(model_name)
          IF (PRESENT(shortform)) shortform = "SKALA (native)"
-         IF (PRESENT(needs)) THEN
-            IF (lsd) THEN
-               needs%rho_spin = .TRUE.
-               needs%drho_spin = .TRUE.
-               needs%tau_spin = .TRUE.
+      ELSE
+         CALL section_vals_val_get(functional, "FUNCTIONAL", c_val=xc_fun_name)
+         CALL section_vals_val_get(functional, "MODEL", c_val=model_name)
+         model_is_none = model_key_is_none(model_name, xc_fun_name)
+         IF (model_is_none) THEN
+            kind = skala_backend_gauxc_conventional
+         ELSE
+            kind = skala_backend_gauxc_model
+         END IF
+         IF (PRESENT(reference)) THEN
+            IF (model_is_none) THEN
+               reference = "Functional computed by GauXC (underlying: "//TRIM(xc_fun_name)//")"
             ELSE
-               needs%rho = .TRUE.
-               needs%drho = .TRUE.
-               needs%tau = .TRUE.
+               reference = "Functional computed by GauXC Skala model "//TRIM(model_name)
             END IF
          END IF
-         IF (PRESENT(max_deriv)) max_deriv = 1
-         RETURN
-      END IF
-
-      CALL section_vals_val_get(functional, "FUNCTIONAL", c_val=xc_fun_name)
-      CALL section_vals_val_get(functional, "MODEL", c_val=model_name)
-      model_is_none = model_key_is_none(model_name, xc_fun_name)
-
-      IF (PRESENT(reference)) THEN
-         IF (model_is_none) THEN
-            reference = "Functional computed by GauXC (underlying: "//TRIM(xc_fun_name)//")"
-         ELSE
-            reference = "Functional computed by GauXC Skala model "//TRIM(model_name)
+         IF (PRESENT(shortform)) THEN
+            IF (model_is_none) THEN
+               shortform = "GAUXC ("//TRIM(xc_fun_name)//")"
+            ELSE
+               shortform = "GAUXC Skala"
+            END IF
          END IF
       END IF
-      IF (PRESENT(shortform)) THEN
-         IF (model_is_none) THEN
-            shortform = "GAUXC ("//TRIM(xc_fun_name)//")"
-         ELSE
-            shortform = "GAUXC Skala"
-         END IF
-      END IF
+
+      backend_needs = skala_backend_needs(kind)
       IF (PRESENT(needs)) THEN
-         needs%rho = .TRUE.
          IF (lsd) THEN
-            needs%rho_spin = .TRUE.
+            IF (backend_needs%rho) needs%rho_spin = .TRUE.
+            IF (backend_needs%drho) needs%drho_spin = .TRUE.
+            IF (backend_needs%tau) needs%tau_spin = .TRUE.
+            IF (backend_needs%scalar_always) THEN
+               IF (backend_needs%rho) needs%rho = .TRUE.
+               IF (backend_needs%drho) needs%drho = .TRUE.
+               IF (backend_needs%tau) needs%tau = .TRUE.
+            END IF
+         ELSE
+            IF (backend_needs%rho) needs%rho = .TRUE.
+            IF (backend_needs%drho) needs%drho = .TRUE.
+            IF (backend_needs%tau) needs%tau = .TRUE.
          END IF
       END IF
-      IF (PRESENT(max_deriv)) max_deriv = 1
+      IF (PRESENT(max_deriv)) max_deriv = backend_needs%max_deriv
 
    END SUBROUTINE skala_info
 
