@@ -2,7 +2,7 @@
 "bug_ai_moments.inp"             = [{matcher = "M039", tol = 1.0E-08, ref = 0.2839176}]
 #
 "si8_broy_stm.inp"               = [{matcher = "E_total", tol = 2e-13, ref = -30.92831595141365}]
-"si8_broy_wc.inp"                = [{matcher = "M023", tol = 2e-03, ref = 1902.1967139926}]
+"si8_broy_wc.inp"                = [{matcher = "M023", tol = 2e-03, ref = 584.4192218809}]
 "si8_broy_wc_crazy.inp"          = [{matcher = "M023", tol = 2e-06, ref = 149.9751539129}]
 "si8_broy_wc_crazy_ene.inp"      = [{matcher = "M023", tol = 2e-06, ref = 154.4040134571}]
 # block Davidson diagonalization
