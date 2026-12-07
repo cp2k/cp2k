@@ -127,9 +127,9 @@ CONTAINS
       SUBROUTINE local_${prefix}$gemm(opA, opB, m, n, k, alpha, A, lda, B, ldb, beta, C, ldc, ctx)
          CHARACTER, INTENT(IN)                              :: opA, opB
          INTEGER, INTENT(IN)                                :: m, n, k, lda, ldb, ldc
-         ${scalar}$(KIND=dp), INTENT(IN)                    :: alpha, beta
-         ${scalar}$(KIND=dp), INTENT(IN), TARGET            :: A(lda, *), B(ldb, *)
-         ${scalar}$(KIND=dp), INTENT(INOUT), TARGET         :: C(ldc, *)
+         ${scalar}$ (KIND=dp), INTENT(IN)                    :: alpha, beta
+         ${scalar}$ (KIND=dp), INTENT(IN), TARGET            :: A(lda, *), B(ldb, *)
+         ${scalar}$ (KIND=dp), INTENT(INOUT), TARGET         :: C(ldc, *)
          CLASS(local_gemm_ctxt_type), INTENT(INOUT)         :: ctx
 
          INTEGER                                            :: handle

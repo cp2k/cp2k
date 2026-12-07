@@ -54,9 +54,9 @@
       RECURSIVE SUBROUTINE ${prefix}$_sort_low(arr, indices, tmp_arr, tmp_idx)
          ${type}$, DIMENSION(:), INTENT(INOUT)              :: arr
          INTEGER, DIMENSION(SIZE(arr)), INTENT(INOUT)       :: indices
-         ${type}$, DIMENSION((SIZE(arr)+1)/2), &
+         ${type}$, DIMENSION((SIZE(arr) + 1)/2), &
             INTENT(INOUT)                                   :: tmp_arr
-         INTEGER, DIMENSION((SIZE(arr)+1)/2), INTENT(INOUT) :: tmp_idx
+         INTEGER, DIMENSION((SIZE(arr) + 1)/2), INTENT(INOUT) :: tmp_idx
 
          ${type}$                                           :: a
          INTEGER                                            :: i, j, k, m, t

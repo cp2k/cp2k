@@ -125,7 +125,7 @@ CONTAINS
             LOGICAL                                            :: my_req_grad
 
             INTERFACE
-               SUBROUTINE torch_c_tensor_from_array_${typename}$(tensor, req_grad, ndims, sizes, source) &
+               SUBROUTINE torch_c_tensor_from_array_${typename}$ (tensor, req_grad, ndims, sizes, source) &
                   BIND(C, name="torch_c_tensor_from_array_${typename}$")
                   IMPORT :: C_PTR, C_INT, C_INT32_T, C_INT64_T, C_FLOAT, C_DOUBLE, C_BOOL
                   TYPE(C_PTR)                                  :: tensor
@@ -144,11 +144,11 @@ CONTAINS
             #:endfor
 
             CPASSERT(.NOT. C_ASSOCIATED(tensor%c_ptr))
-            CALL torch_c_tensor_from_array_${typename}$(tensor=tensor%c_ptr, &
-                                                        req_grad=LOGICAL(my_req_grad, C_BOOL), &
-                                                        ndims=${ndims}$, &
-                                                        sizes=sizes_c, &
-                                                        source=source)
+            CALL torch_c_tensor_from_array_${typename}$ (tensor=tensor%c_ptr, &
+                                                         req_grad=LOGICAL(my_req_grad, C_BOOL), &
+                                                         ndims=${ndims}$, &
+                                                         sizes=sizes_c, &
+                                                         source=source)
             CPASSERT(C_ASSOCIATED(tensor%c_ptr))
 #else
             CPABORT("CP2K compiled without the Torch library.")
@@ -173,7 +173,7 @@ CONTAINS
             TYPE(C_PTR)                                        :: data_ptr_c
 
             INTERFACE
-               SUBROUTINE torch_c_tensor_data_ptr_${typename}$(tensor, ndims, sizes, data_ptr) &
+               SUBROUTINE torch_c_tensor_data_ptr_${typename}$ (tensor, ndims, sizes, data_ptr) &
                   BIND(C, name="torch_c_tensor_data_ptr_${typename}$")
                   IMPORT :: C_CHAR, C_PTR, C_INT, C_INT32_T, C_INT64_T
                   TYPE(C_PTR), VALUE                           :: tensor
@@ -187,10 +187,10 @@ CONTAINS
             data_ptr_c = C_NULL_PTR
             CPASSERT(C_ASSOCIATED(tensor%c_ptr))
             CPASSERT(.NOT. ASSOCIATED(data_ptr))
-            CALL torch_c_tensor_data_ptr_${typename}$(tensor=tensor%c_ptr, &
-                                                      ndims=${ndims}$, &
-                                                      sizes=sizes_c, &
-                                                      data_ptr=data_ptr_c)
+            CALL torch_c_tensor_data_ptr_${typename}$ (tensor=tensor%c_ptr, &
+                                                       ndims=${ndims}$, &
+                                                       sizes=sizes_c, &
+                                                       data_ptr=data_ptr_c)
 
             #:for axis in range(ndims)
                sizes_f(${axis + 1}$) = sizes_c(${ndims - axis}$) ! C arrays are stored row-major.
@@ -1819,7 +1819,7 @@ CONTAINS
 !> \brief Retrieves an attribute from a Torch model. Must be called before torch_model_freeze.
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE torch_model_get_attr_${typename}$(model, key, dest)
+      SUBROUTINE torch_model_get_attr_${typename}$ (model, key, dest)
          TYPE(torch_model_type), INTENT(IN)                 :: model
          CHARACTER(LEN=*), INTENT(IN)                       :: key
          ${type_f}$, INTENT(OUT)                            :: dest
@@ -1828,9 +1828,9 @@ CONTAINS
 
          INTERFACE
             #:if typename == 'string'
-               SUBROUTINE torch_c_model_get_attr_${typename}$(model, key, dest, dest_len) &
+               SUBROUTINE torch_c_model_get_attr_${typename}$ (model, key, dest, dest_len) &
 #:else
-                  SUBROUTINE torch_c_model_get_attr_${typename}$(model, key, dest) &
+                  SUBROUTINE torch_c_model_get_attr_${typename}$ (model, key, dest) &
 #:endif
                   BIND(C, name="torch_c_model_get_attr_${typename}$")
                IMPORT :: C_PTR, C_CHAR, C_INT64_T, C_DOUBLE, C_INT
@@ -1844,13 +1844,13 @@ CONTAINS
             END INTERFACE
 
             #:if typename == 'string'
-               CALL torch_c_model_get_attr_${typename}$(model=model%c_ptr, &
-                                                        key=TRIM(key)//C_NULL_CHAR, &
-                                                        dest=dest, dest_len=INT(LEN(dest), C_INT))
+               CALL torch_c_model_get_attr_${typename}$ (model=model%c_ptr, &
+                                                         key=TRIM(key)//C_NULL_CHAR, &
+                                                         dest=dest, dest_len=INT(LEN(dest), C_INT))
             #:else
-               CALL torch_c_model_get_attr_${typename}$(model=model%c_ptr, &
-                                                        key=TRIM(key)//C_NULL_CHAR, &
-                                                        dest=dest)
+               CALL torch_c_model_get_attr_${typename}$ (model=model%c_ptr, &
+                                                         key=TRIM(key)//C_NULL_CHAR, &
+                                                         dest=dest)
             #:endif
 #else
             dest = ${zero_f}$

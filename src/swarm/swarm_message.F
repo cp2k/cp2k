@@ -863,7 +863,7 @@ CONTAINS
 !> \param value ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE swarm_message_add_${label}$(msg, key, value)
+      SUBROUTINE swarm_message_add_${label}$ (msg, key, value)
          TYPE(swarm_message_type), INTENT(INOUT)            :: msg
          CHARACTER(LEN=*), INTENT(IN)                       :: key
          ${type}$, INTENT(IN)                               :: value
@@ -878,7 +878,7 @@ CONTAINS
          new_entry%key = key
 
          #:if label.startswith("1d_")
-            ALLOCATE (new_entry%value_${label}$(SIZE(value)))
+            ALLOCATE (new_entry%value_${label}$ (SIZE(value)))
          #:else
             ALLOCATE (new_entry%value_${label}$)
          #:endif
@@ -903,7 +903,7 @@ CONTAINS
 !> \param value ...
 !> \author Ole Schuett
 ! **************************************************************************************************
-      SUBROUTINE swarm_message_get_${label}$(msg, key, value)
+      SUBROUTINE swarm_message_get_${label}$ (msg, key, value)
          TYPE(swarm_message_type), INTENT(IN)               :: msg
          CHARACTER(LEN=*), INTENT(IN)                       :: key
 

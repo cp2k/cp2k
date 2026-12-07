@@ -53,7 +53,7 @@ CONTAINS
 !> \param ub${i}$_new new upper bound for dimension ${i}$
       #:endfor
 ! **************************************************************************************************
-      SUBROUTINE reallocate_${suffix}$${rank}$(p, ${bounds_vars}$)
+      SUBROUTINE reallocate_${suffix}$${rank}$ (p, ${bounds_vars}$)
          ${type}$, &
             DIMENSION(${arr_exp}$), &
             POINTER, INTENT(INOUT) :: p

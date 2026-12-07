@@ -44,7 +44,7 @@ CONTAINS
       SELECT CASE (Nbits)
          #:for nb in range(1, 65)
             CASE (${nb}$)
-            CALL ints2bits_${nb}$(Ndata, packed_data, full_data)
+            CALL ints2bits_${nb}$ (Ndata, packed_data, full_data)
          #:endfor
       CASE DEFAULT
          CPABORT("Invalid number of bits")
@@ -66,7 +66,7 @@ CONTAINS
       SELECT CASE (Nbits)
          #:for nb in range(1, 65)
             CASE (${nb}$)
-            CALL bits2ints_${nb}$(Ndata, packed_data, full_data)
+            CALL bits2ints_${nb}$ (Ndata, packed_data, full_data)
          #:endfor
       CASE DEFAULT
          CPABORT("Invalid number of bits")
@@ -81,7 +81,7 @@ CONTAINS
 !> \param packed_data ...
 !> \param full_data ...
 ! **************************************************************************************************
-      SUBROUTINE ints2bits_${nb}$(Ndata, packed_data, full_data)
+      SUBROUTINE ints2bits_${nb}$ (Ndata, packed_data, full_data)
          INTEGER, INTENT(IN)                                :: Ndata
          INTEGER(KIND=int_8), INTENT(OUT)                   :: packed_data(*)
          INTEGER(KIND=int_8), INTENT(IN)                    :: full_data(*)
@@ -112,7 +112,7 @@ CONTAINS
 !> \param packed_data ...
 !> \param full_data ...
 ! **************************************************************************************************
-      SUBROUTINE bits2ints_${nb}$(Ndata, packed_data, full_data)
+      SUBROUTINE bits2ints_${nb}$ (Ndata, packed_data, full_data)
          INTEGER, INTENT(IN)                                :: Ndata
          INTEGER(KIND=int_8), INTENT(IN)                    :: packed_data(*)
          INTEGER(KIND=int_8), INTENT(OUT)                   :: full_data(*)
