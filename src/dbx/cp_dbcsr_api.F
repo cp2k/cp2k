@@ -11,8 +11,8 @@ MODULE cp_dbcsr_api
         dbcsr_complete_redistribute_prv => dbcsr_complete_redistribute, &
         dbcsr_convert_offsets_to_sizes, dbcsr_convert_sizes_to_offsets, &
         dbcsr_copy_prv => dbcsr_copy, dbcsr_create_prv => dbcsr_create, &
-        dbcsr_desymmetrize_prv => dbcsr_desymmetrize, dbcsr_distribute_prv => dbcsr_distribute, &
-        dbcsr_distribution_get_num_images, dbcsr_distribution_get_prv => dbcsr_distribution_get, &
+        dbcsr_desymmetrize_prv => dbcsr_desymmetrize, dbcsr_distribution_get_num_images, &
+        dbcsr_distribution_get_prv => dbcsr_distribution_get, &
         dbcsr_distribution_hold_prv => dbcsr_distribution_hold, &
         dbcsr_distribution_new_prv => dbcsr_distribution_new, &
         dbcsr_distribution_release_prv => dbcsr_distribution_release, &
@@ -33,13 +33,12 @@ MODULE cp_dbcsr_api
         dbcsr_mp_grid_setup_prv => dbcsr_mp_grid_setup, dbcsr_multiply_prv => dbcsr_multiply, &
         dbcsr_no_transpose, dbcsr_print_config, dbcsr_print_statistics, &
         dbcsr_put_block_prv => dbcsr_put_block, dbcsr_release_prv => dbcsr_release, &
-        dbcsr_replicate_all_prv => dbcsr_replicate_all, &
         dbcsr_reserve_blocks_prv => dbcsr_reserve_blocks, dbcsr_reset_randmat_seed, &
         dbcsr_run_tests, dbcsr_scale_prv => dbcsr_scale, dbcsr_set_config, &
-        dbcsr_set_prv => dbcsr_set, dbcsr_sum_replicated_prv => dbcsr_sum_replicated, &
-        dbcsr_test_mm, dbcsr_transpose, dbcsr_transposed_prv => dbcsr_transposed, &
-        dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, dbcsr_type_prv => dbcsr_type, &
-        dbcsr_type_real_8, dbcsr_type_symmetric, dbcsr_valid_index_prv => dbcsr_valid_index, &
+        dbcsr_set_prv => dbcsr_set, dbcsr_test_mm, dbcsr_transpose, &
+        dbcsr_transposed_prv => dbcsr_transposed, dbcsr_type_antisymmetric, &
+        dbcsr_type_no_symmetry, dbcsr_type_prv => dbcsr_type, dbcsr_type_real_8, &
+        dbcsr_type_symmetric, dbcsr_valid_index_prv => dbcsr_valid_index, &
         dbcsr_verify_matrix_prv => dbcsr_verify_matrix, dbcsr_work_create_prv => dbcsr_work_create
    USE dbm_api,                         ONLY: &
         dbm_add, dbm_clear, dbm_copy, dbm_create, dbm_distribution_new, dbm_distribution_obj, &
@@ -124,11 +123,6 @@ MODULE cp_dbcsr_api
    PUBLIC :: dbcsr_work_create
    PUBLIC :: dbcsr_verify_matrix
    PUBLIC :: dbcsr_finalize
-
-   ! replication
-   PUBLIC :: dbcsr_replicate_all
-   PUBLIC :: dbcsr_sum_replicated
-   PUBLIC :: dbcsr_distribute
 
    ! misc
    PUBLIC :: dbcsr_distribution_get_num_images
@@ -380,20 +374,6 @@ CONTAINS
          CPABORT("Not yet implemented for DBM.")
       END IF
    END SUBROUTINE dbcsr_desymmetrize
-
-! **************************************************************************************************
-!> \brief ...
-!> \param matrix ...
-! **************************************************************************************************
-   SUBROUTINE dbcsr_distribute(matrix)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-
-      IF (USE_DBCSR_BACKEND) THEN
-         CALL dbcsr_distribute_prv(matrix%dbcsr)
-      ELSE
-         CPABORT("Not yet implemented for DBM.")
-      END IF
-   END SUBROUTINE dbcsr_distribute
 
 ! **************************************************************************************************
 !> \brief ...
@@ -988,20 +968,6 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief ...
 !> \param matrix ...
-! **************************************************************************************************
-   SUBROUTINE dbcsr_replicate_all(matrix)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-
-      IF (USE_DBCSR_BACKEND) THEN
-         CALL dbcsr_replicate_all_prv(matrix%dbcsr)
-      ELSE
-         CPABORT("Not yet implemented for DBM.")
-      END IF
-   END SUBROUTINE dbcsr_replicate_all
-
-! **************************************************************************************************
-!> \brief ...
-!> \param matrix ...
 !> \param rows ...
 !> \param cols ...
 ! **************************************************************************************************
@@ -1051,20 +1017,6 @@ CONTAINS
          END IF
       END IF
    END SUBROUTINE dbcsr_set
-
-! **************************************************************************************************
-!> \brief ...
-!> \param matrix ...
-! **************************************************************************************************
-   SUBROUTINE dbcsr_sum_replicated(matrix)
-      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
-
-      IF (USE_DBCSR_BACKEND) THEN
-         CALL dbcsr_sum_replicated_prv(matrix%dbcsr)
-      ELSE
-         CPABORT("Not yet implemented for DBM.")
-      END IF
-   END SUBROUTINE dbcsr_sum_replicated
 
 ! **************************************************************************************************
 !> \brief ...

@@ -36,11 +36,23 @@ MODULE cp_dbcsr_contrib
    PUBLIC :: dbcsr_dot, dbcsr_dot_batch
    PUBLIC :: dbcsr_trace
    PUBLIC :: dbcsr_get_block_diag
+   PUBLIC :: dbcsr_block_diag_type, dbcsr_block_diag_create, dbcsr_block_diag_sum_add, &
+             dbcsr_block_diag_release
    PUBLIC :: dbcsr_scale_by_vector
    PUBLIC :: dbcsr_get_diag
    PUBLIC :: dbcsr_set_diag
    PUBLIC :: dbcsr_checksum
    PUBLIC :: dbcsr_print
+
+   TYPE dbcsr_diag_block_type
+      REAL(KIND=dp), DIMENSION(:, :), POINTER :: block => NULL()
+   END TYPE dbcsr_diag_block_type
+
+   TYPE dbcsr_block_diag_type
+      TYPE(dbcsr_diag_block_type), ALLOCATABLE, DIMENSION(:) :: blocks
+      REAL(KIND=dp), CONTIGUOUS, DIMENSION(:), POINTER       :: data => NULL()
+      TYPE(mp_comm_type)                                     :: group = mp_comm_type()
+   END TYPE dbcsr_block_diag_type
 
 CONTAINS
 
@@ -546,6 +558,113 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE dbcsr_get_block_diag
+
+! **************************************************************************************************
+!> \brief Creates a replicated array of all diagonal blocks of matrix.
+!> \param diag ...
+!> \param matrix ...
+!> \param copy_data If .TRUE. (default), copies and replicates matrix's diagonal blocks;
+!>                  if .FALSE., initializes all diagonal blocks to zero.
+! **************************************************************************************************
+   SUBROUTINE dbcsr_block_diag_create(diag, matrix, copy_data)
+      TYPE(dbcsr_block_diag_type), INTENT(OUT)           :: diag
+      TYPE(dbcsr_type), INTENT(IN)                       :: matrix
+      LOGICAL, INTENT(IN), OPTIONAL                      :: copy_data
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_block_diag_create'
+
+      INTEGER                                            :: col, handle, i, nblk, nze, off, row
+      INTEGER, DIMENSION(:), POINTER                     :: col_blk_size, row_blk_size
+      LOGICAL                                            :: my_copy_data
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      TYPE(dbcsr_iterator_type)                          :: iter
+
+      CALL timeset(routineN, handle)
+      CPASSERT(omp_get_num_threads() == 1)
+
+      my_copy_data = .TRUE.
+      IF (PRESENT(copy_data)) my_copy_data = copy_data
+
+      CALL dbcsr_get_info(matrix, row_blk_size=row_blk_size, col_blk_size=col_blk_size, &
+                          group=diag%group)
+      nblk = MIN(SIZE(row_blk_size), SIZE(col_blk_size))
+      nze = SUM(row_blk_size(1:nblk)*col_blk_size(1:nblk))
+
+      ALLOCATE (diag%data(MAX(1, nze)))
+      diag%data(:) = 0.0_dp
+      ALLOCATE (diag%blocks(nblk))
+      off = 0
+      DO i = 1, nblk
+         IF (row_blk_size(i) > 0 .AND. col_blk_size(i) > 0) THEN
+            diag%blocks(i)%block(1:row_blk_size(i), 1:col_blk_size(i)) => &
+               diag%data(off + 1:off + row_blk_size(i)*col_blk_size(i))
+            off = off + row_blk_size(i)*col_blk_size(i)
+         ELSE
+            diag%blocks(i)%block(1:row_blk_size(i), 1:col_blk_size(i)) => diag%data(1:0)
+         END IF
+      END DO
+
+      IF (my_copy_data) THEN
+!$OMP PARALLEL DEFAULT(NONE) SHARED(matrix, diag) PRIVATE(iter, row, col, block)
+         CALL dbcsr_iterator_readonly_start(iter, matrix)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, row, col, block)
+            IF (row == col) THEN
+               diag%blocks(row)%block(:, :) = block(:, :)
+            END IF
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+!$OMP END PARALLEL
+         IF (nze > 0) CALL diag%group%sum(diag%data(1:nze))
+      END IF
+
+      CALL timestop(handle)
+   END SUBROUTINE dbcsr_block_diag_create
+
+! **************************************************************************************************
+!> \brief Sums replicated diagonal blocks across ranks and adds them to matrix's diagonal blocks.
+!> \param diag ...
+!> \param matrix ...
+! **************************************************************************************************
+   SUBROUTINE dbcsr_block_diag_sum_add(diag, matrix)
+      TYPE(dbcsr_block_diag_type), INTENT(INOUT)         :: diag
+      TYPE(dbcsr_type), INTENT(INOUT)                    :: matrix
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'dbcsr_block_diag_sum_add'
+
+      INTEGER                                            :: col, handle, row
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
+      TYPE(dbcsr_iterator_type)                          :: iter
+
+      CALL timeset(routineN, handle)
+      CPASSERT(omp_get_num_threads() == 1)
+
+      CALL diag%group%sum(diag%data)
+
+!$OMP PARALLEL DEFAULT(NONE) SHARED(matrix, diag) PRIVATE(iter, row, col, block)
+      CALL dbcsr_iterator_start(iter, matrix)
+      DO WHILE (dbcsr_iterator_blocks_left(iter))
+         CALL dbcsr_iterator_next_block(iter, row, col, block)
+         IF (row == col) THEN
+            block(:, :) = block(:, :) + diag%blocks(row)%block(:, :)
+         END IF
+      END DO
+      CALL dbcsr_iterator_stop(iter)
+!$OMP END PARALLEL
+
+      CALL timestop(handle)
+   END SUBROUTINE dbcsr_block_diag_sum_add
+
+! **************************************************************************************************
+!> \brief Releases a replicated block-diagonal container.
+!> \param diag ...
+! **************************************************************************************************
+   SUBROUTINE dbcsr_block_diag_release(diag)
+      TYPE(dbcsr_block_diag_type), INTENT(INOUT)         :: diag
+
+      IF (ALLOCATED(diag%blocks)) DEALLOCATE (diag%blocks)
+      IF (ASSOCIATED(diag%data)) DEALLOCATE (diag%data)
+   END SUBROUTINE dbcsr_block_diag_release
 
 ! **************************************************************************************************
 !> \brief Scales the rows/columns of given matrix.

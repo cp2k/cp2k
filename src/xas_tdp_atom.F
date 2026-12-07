@@ -33,8 +33,8 @@ MODULE xas_tdp_atom
         dbcsr_get_block_p, dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, &
         dbcsr_iterator_next_block, dbcsr_iterator_readonly_start, dbcsr_iterator_start, &
         dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_put_block, dbcsr_release, &
-        dbcsr_replicate_all, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
-        dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, &
+        dbcsr_type_symmetric
    USE cp_dbcsr_cholesky,               ONLY: cp_dbcsr_cholesky_decompose,&
                                               cp_dbcsr_cholesky_invert
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
@@ -609,6 +609,7 @@ CONTAINS
 !> \brief Returns the RI inverse overlap for a subset of the RI_XAS matrix spaning a given
 !>        excited atom and its neighbors.
 !> \param ri_sinv the inverse overlap as a dbcsr matrix
+!> \param ri_sinv_offset starting index of each neighbor block in ri_sinv
 !> \param whole_s the whole RI overlap matrix
 !> \param neighbors the indeces of the excited atom and their neighbors
 !> \param idx_to_nb array telling where any atom can be found in neighbors (if there at all)
@@ -617,18 +618,23 @@ CONTAINS
 !> \note It is assumed that the neighbors are sorted, the output matrix is assumed to be small and
 !>       is replicated on all processors
 ! **************************************************************************************************
-   SUBROUTINE get_exat_ri_sinv(ri_sinv, whole_s, neighbors, idx_to_nb, basis_set_ri, qs_env)
+   SUBROUTINE get_exat_ri_sinv(ri_sinv, ri_sinv_offset, whole_s, neighbors, idx_to_nb, &
+                               basis_set_ri, qs_env)
 
-      TYPE(dbcsr_type)                                   :: ri_sinv, whole_s
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :), &
+         INTENT(OUT)                                     :: ri_sinv
+      INTEGER, ALLOCATABLE, DIMENSION(:), INTENT(OUT)    :: ri_sinv_offset
+      TYPE(dbcsr_type)                                   :: whole_s
       INTEGER, DIMENSION(:), INTENT(IN)                  :: neighbors, idx_to_nb
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: basis_set_ri
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_exat_ri_sinv'
 
-      INTEGER                                            :: blk, dest, group_handle, handle, iat, &
-                                                            ikind, inb, ir, is, jat, jnb, natom, &
-                                                            nnb, npcols, nprows, source, tag
+      INTEGER                                            :: blk, dest, group_handle, handle, i1, i2, &
+                                                            iat, ikind, inb, ir, is, j1, j2, jat, &
+                                                            jnb, natom, nnb, npcols, nprows, ntot, &
+                                                            source, tag
       INTEGER, CONTIGUOUS, DIMENSION(:), POINTER         :: col_dist, nsgf, row_dist
       INTEGER, DIMENSION(:, :), POINTER                  :: pgrid
       LOGICAL                                            :: found_risinv, found_whole
@@ -642,6 +648,7 @@ CONTAINS
       TYPE(dbcsr_distribution_type)                      :: sinv_dist
       TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
       TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(dbcsr_type)                                   :: ri_sinv_dbcsr
       TYPE(mp_comm_type)                                 :: group
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: recv_req, send_req
@@ -655,16 +662,19 @@ CONTAINS
       CALL get_qs_env(qs_env, dbcsr_dist=dbcsr_dist, particle_set=particle_set, natom=natom, &
                       para_env=para_env, blacs_env=blacs_env, cell=cell)
       nnb = SIZE(neighbors)
-      ALLOCATE (nsgf(nnb), is_neighbor(natom), radius(nnb))
+      ALLOCATE (nsgf(nnb), is_neighbor(natom), radius(nnb), ri_sinv_offset(nnb))
       is_neighbor = .FALSE.
+      ntot = 0
       DO inb = 1, nnb
          iat = neighbors(inb)
          ikind = particle_set(iat)%atomic_kind%kind_number
          CALL get_gto_basis_set(basis_set_ri(ikind)%gto_basis_set, nsgf=nsgf(inb), kind_radius=radius(inb))
          is_neighbor(iat) = .TRUE.
+         ri_sinv_offset(inb) = ntot + 1
+         ntot = ntot + nsgf(inb)
       END DO
 
-      !Create the ri_sinv matrix based on some arbitrary dbcsr_dist
+      !Create the ri_sinv_dbcsr matrix based on some arbitrary dbcsr_dist
       CALL dbcsr_distribution_get(dbcsr_dist, group=group_handle, pgrid=pgrid, nprows=nprows, npcols=npcols)
       CALL group%set_handle(group_handle)
 
@@ -677,7 +687,7 @@ CONTAINS
       CALL dbcsr_distribution_new(sinv_dist, group=group_handle, pgrid=pgrid, row_dist=row_dist, &
                                   col_dist=col_dist)
 
-      CALL dbcsr_create(matrix=ri_sinv, name="RI_SINV", matrix_type=dbcsr_type_symmetric, &
+      CALL dbcsr_create(matrix=ri_sinv_dbcsr, name="RI_SINV", matrix_type=dbcsr_type_symmetric, &
                         dist=sinv_dist, row_blk_size=nsgf, col_blk_size=nsgf)
       !reserving the blocks in the correct pattern
       DO inb = 1, nnb
@@ -689,16 +699,16 @@ CONTAINS
             rij = pbc(ri, rj, cell)
             IF (SUM(rij**2) > (radius(inb) + radius(jnb))**2) CYCLE
 
-            CALL dbcsr_get_stored_coordinates(ri_sinv, inb, jnb, blk)
+            CALL dbcsr_get_stored_coordinates(ri_sinv_dbcsr, inb, jnb, blk)
             IF (para_env%mepos == blk) THEN
                ALLOCATE (block_risinv(nsgf(inb), nsgf(jnb)))
                block_risinv = 0.0_dp
-               CALL dbcsr_put_block(ri_sinv, inb, jnb, block_risinv)
+               CALL dbcsr_put_block(ri_sinv_dbcsr, inb, jnb, block_risinv)
                DEALLOCATE (block_risinv)
             END IF
          END DO
       END DO
-      CALL dbcsr_finalize(ri_sinv)
+      CALL dbcsr_finalize(ri_sinv_dbcsr)
 
       CALL dbcsr_distribution_release(sinv_dist)
       DEALLOCATE (row_dist, col_dist)
@@ -725,13 +735,13 @@ CONTAINS
          jnb = idx_to_nb(jat)
 
          !If blocks are on the same proc for both matrices, simply copy
-         CALL dbcsr_get_block_p(ri_sinv, inb, jnb, block_risinv, found_risinv)
+         CALL dbcsr_get_block_p(ri_sinv_dbcsr, inb, jnb, block_risinv, found_risinv)
          IF (found_risinv) THEN
             CALL dcopy(nsgf(inb)*nsgf(jnb), block_whole, 1, block_risinv, 1)
          ELSE
 
-            !send the block with unique tag to the proc where inb,jnb is in ri_sinv
-            CALL dbcsr_get_stored_coordinates(ri_sinv, inb, jnb, dest)
+            !send the block with unique tag to the proc where inb,jnb is in ri_sinv_dbcsr
+            CALL dbcsr_get_stored_coordinates(ri_sinv_dbcsr, inb, jnb, dest)
             is = is + 1
             send_buff(is)%array => block_whole
             tag = natom*inb + jnb
@@ -742,12 +752,12 @@ CONTAINS
       END DO !dbcsr iter
       CALL dbcsr_iterator_stop(iter)
 
-      !Loop over ri_sinv and receive all those blocks
-      CALL dbcsr_iterator_start(iter, ri_sinv)
+      !Loop over ri_sinv_dbcsr and receive all those blocks
+      CALL dbcsr_iterator_start(iter, ri_sinv_dbcsr)
       DO WHILE (dbcsr_iterator_blocks_left(iter))
 
          CALL dbcsr_iterator_next_block(iter, row=inb, column=jnb)
-         CALL dbcsr_get_block_p(ri_sinv, inb, jnb, block_risinv, found_risinv)
+         CALL dbcsr_get_block_p(ri_sinv_dbcsr, inb, jnb, block_risinv, found_risinv)
 
          IF (.NOT. found_risinv) CYCLE
 
@@ -775,19 +785,35 @@ CONTAINS
       !avoid the whole fm to dbcsr to fm that is quite expensive
       IF (nnb == 1) THEN
 
-         CALL dbcsr_get_block_p(ri_sinv, 1, 1, block_risinv, found_risinv)
+         CALL dbcsr_get_block_p(ri_sinv_dbcsr, 1, 1, block_risinv, found_risinv)
          IF (found_risinv) THEN
             CALL invmat_symm(block_risinv)
          END IF
 
       ELSE
-         CALL cp_dbcsr_cholesky_decompose(ri_sinv, para_env=para_env, blacs_env=blacs_env)
-         CALL cp_dbcsr_cholesky_invert(ri_sinv, para_env=para_env, blacs_env=blacs_env, uplo_to_full=.TRUE.)
-         CALL dbcsr_filter(ri_sinv, 1.E-10_dp) !make sure ri_sinv is sparse coming out of fm routines
+         CALL cp_dbcsr_cholesky_decompose(ri_sinv_dbcsr, para_env=para_env, blacs_env=blacs_env)
+         CALL cp_dbcsr_cholesky_invert(ri_sinv_dbcsr, para_env=para_env, blacs_env=blacs_env, uplo_to_full=.TRUE.)
+         CALL dbcsr_filter(ri_sinv_dbcsr, 1.E-10_dp) !make sure ri_sinv_dbcsr is sparse coming out of fm routines
       END IF
-      CALL dbcsr_replicate_all(ri_sinv)
+
+      !Unpack the small symmetric inverse matrix into a dense replicated array
+      ALLOCATE (ri_sinv(ntot, ntot))
+      ri_sinv = 0.0_dp
+      CALL dbcsr_iterator_readonly_start(iter, ri_sinv_dbcsr)
+      DO WHILE (dbcsr_iterator_blocks_left(iter))
+         CALL dbcsr_iterator_next_block(iter, row=inb, column=jnb, block=block_risinv)
+         i1 = ri_sinv_offset(inb)
+         i2 = i1 + nsgf(inb) - 1
+         j1 = ri_sinv_offset(jnb)
+         j2 = j1 + nsgf(jnb) - 1
+         ri_sinv(i1:i2, j1:j2) = block_risinv(:, :)
+         IF (inb /= jnb) ri_sinv(j1:j2, i1:i2) = TRANSPOSE(block_risinv(:, :))
+      END DO
+      CALL dbcsr_iterator_stop(iter)
+      CALL group%sum(ri_sinv)
 
       !clean-up
+      CALL dbcsr_release(ri_sinv_dbcsr)
       DEALLOCATE (nsgf)
 
       CALL timestop(handle)
@@ -812,26 +838,24 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_density_coeffs'
 
-      INTEGER                                            :: exat, handle, i, iat, iatom, iex, inb, &
-                                                            ind(3), ispin, jatom, jnb, katom, &
-                                                            natom, nex, nkind, nnb, nspins, &
-                                                            output_unit, ri_at
+      INTEGER                                            :: exat, handle, i, i1, iat, iatom, iex, &
+                                                            inb, ind(3), ispin, j1, j2, jatom, &
+                                                            jnb, katom, natom, nex, nkind, nnb, &
+                                                            nspins, output_unit, ri_at
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: blk_size_orb, blk_size_ri, idx_to_nb, &
-                                                            neighbors
+                                                            neighbors, ri_sinv_offset
       INTEGER, DIMENSION(:), POINTER                     :: all_ri_atoms
-      LOGICAL                                            :: pmat_found, pmat_foundt, sinv_found, &
-                                                            sinv_foundt, tensor_found, unique
+      LOGICAL                                            :: pmat_found, pmat_foundt, tensor_found, &
+                                                            unique
       REAL(dp)                                           :: factor, prefac
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: work2
-      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: work1
+      REAL(dp), ALLOCATABLE, DIMENSION(:, :)             :: ri_sinv, work1
       REAL(dp), ALLOCATABLE, DIMENSION(:, :, :)          :: t_block
-      REAL(dp), DIMENSION(:, :), POINTER                 :: pmat_block, pmat_blockt, sinv_block, &
-                                                            sinv_blockt
+      REAL(dp), DIMENSION(:, :), POINTER                 :: pmat_block, pmat_blockt
       TYPE(coulomb_operator_type)                        :: pot
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
       TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: overlap, rho_ao
-      TYPE(dbcsr_type)                                   :: ri_sinv
       TYPE(dbcsr_type), POINTER                          :: ri_mats
       TYPE(dbt_iterator_type)                            :: iter
       TYPE(dbt_type)                                     :: pqX
@@ -845,7 +869,7 @@ CONTAINS
 
       NULLIFY (qs_kind_set, basis_set_ri, basis_set_orb, ac_list, rho, rho_ao, sab_ri, ri_mats)
       NULLIFY (particle_set, para_env, all_ri_atoms, overlap, pmat_blockt)
-      NULLIFY (blacs_env, pmat_block, ab_list, dbcsr_dist, sinv_block, sinv_blockt)
+      NULLIFY (blacs_env, pmat_block, ab_list, dbcsr_dist)
 
       !Idea: We don't do a full RI here as it would be too expensive in many ways (inversion of a
       !      large matrix, many 3-center overlaps, density coefficients for all atoms, etc...)
@@ -952,16 +976,17 @@ CONTAINS
 
          !Compute the RI inverse overlap matrix on the reduced RI basis that spans the excited
          !atom and its neighbors, ri_sinv is replicated over all procs
-         CALL get_exat_ri_sinv(ri_sinv, ri_mats, neighbors, idx_to_nb, basis_set_ri, qs_env)
+         CALL get_exat_ri_sinv(ri_sinv, ri_sinv_offset, ri_mats, neighbors, idx_to_nb, &
+                               basis_set_ri, qs_env)
 
          !Do the actual contraction: coeff_y = sum_pq sum_x P_pq (phi_p phi_q xi_x) S_xy^-1
 
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(pqX,rho_ao,ri_sinv,xas_atom_env) &
+!$OMP SHARED(pqX,rho_ao,ri_sinv,ri_sinv_offset,xas_atom_env) &
 !$OMP SHARED(blk_size_ri,idx_to_nb,nspins,nnb,neighbors,iex,factor) &
 !$OMP PRIVATE(iter,ind,t_block,tensor_found,iatom,jatom,katom,inb,prefac,ispin) &
 !$OMP PRIVATE(pmat_block,pmat_found,pmat_blockt,pmat_foundt,work1,work2,jnb,ri_at) &
-!$OMP PRIVATE(sinv_block,sinv_found,sinv_blockt,sinv_foundt)
+!$OMP PRIVATE(i,i1,j1,j2)
          CALL dbt_iterator_start(iter, pqX)
          DO WHILE (dbt_iterator_blocks_left(iter))
             CALL dbt_iterator_next_block(iter, ind)
@@ -998,28 +1023,19 @@ CONTAINS
                END IF
 
                !loop over neighbors
+               i1 = ri_sinv_offset(inb)
                DO jnb = 1, nnb
 
                   ri_at = neighbors(jnb)
 
-                  !ri_sinv is a symmetric matrix => actual block is one of the two
-                  CALL dbcsr_get_block_p(ri_sinv, inb, jnb, sinv_block, sinv_found)
-                  CALL dbcsr_get_block_p(ri_sinv, jnb, inb, sinv_blockt, sinv_foundt)
-                  IF ((.NOT. sinv_found) .AND. (.NOT. sinv_foundt)) CYCLE
-
                   !second contraction with the inverse RI overlap
                   ALLOCATE (work2(SIZE(xas_atom_env%ri_dcoeff(ri_at, ispin, iex)%array)))
                   work2 = 0.0_dp
-
-                  IF (sinv_found) THEN
-                     DO i = 1, blk_size_ri(katom)
-                        work2(:) = work2(:) + factor*work1(i, 1)*sinv_block(i, :)
-                     END DO
-                  ELSE
-                     DO i = 1, blk_size_ri(katom)
-                        work2(:) = work2(:) + factor*work1(i, 1)*sinv_blockt(:, i)
-                     END DO
-                  END IF
+                  j1 = ri_sinv_offset(jnb)
+                  j2 = j1 + SIZE(work2) - 1
+                  DO i = 1, blk_size_ri(katom)
+                     work2(:) = work2(:) + factor*work1(i, 1)*ri_sinv(j1:j2, i1 + i - 1)
+                  END DO
                   DO i = 1, SIZE(work2)
 !$OMP ATOMIC
                      xas_atom_env%ri_dcoeff(ri_at, ispin, iex)%array(i) = &
@@ -1038,7 +1054,7 @@ CONTAINS
 !$OMP END PARALLEL
 
          !clean-up
-         CALL dbcsr_release(ri_sinv)
+         DEALLOCATE (ri_sinv, ri_sinv_offset)
          CALL dbt_destroy(pqX)
          CALL release_neighbor_list_sets(ab_list)
          CALL release_neighbor_list_sets(ac_list)

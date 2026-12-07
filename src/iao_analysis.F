@@ -34,8 +34,11 @@ MODULE iao_analysis
         dbcsr_copy, dbcsr_create, dbcsr_distribution_type, dbcsr_get_block_p, dbcsr_get_info, &
         dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_start, &
         dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_release, &
-        dbcsr_replicate_all, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_reserve_diag_blocks,&
+        dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_block_diag_create,&
+                                              dbcsr_block_diag_release,&
+                                              dbcsr_block_diag_type,&
+                                              dbcsr_reserve_diag_blocks,&
                                               dbcsr_trace
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               copy_fm_to_dbcsr,&
@@ -1429,6 +1432,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: amat, bmat, filter, oce_comp, prol, vec
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ablock
       TYPE(cp_2d_r_p_type), ALLOCATABLE, DIMENSION(:)    :: sinv_kind
+      TYPE(dbcsr_block_diag_type)                        :: sx_diag
       TYPE(dbcsr_distribution_type)                      :: dbcsr_dist
       TYPE(dbcsr_type)                                   :: iao_vec, sx_vec
       TYPE(gto_basis_set_type), POINTER                  :: oce_basis
@@ -1498,17 +1502,15 @@ CONTAINS
                DEALLOCATE (amat, bmat, ev, vec)
             END IF
          END DO
-         CALL dbcsr_replicate_all(sx_vec)
+         CALL dbcsr_block_diag_create(sx_diag, sx_vec)
          DO iatom = 1, natom
-            CALL get_atomic_kind(particle_set(iatom)%atomic_kind, kind_number=ikind)
-            CALL dbcsr_get_block_p(matrix=sx_vec, &
-                                   row=iatom, col=iatom, BLOCK=ablock, found=found)
-            CPASSERT(found)
+            ablock => sx_diag%blocks(iatom)%block
             n = SIZE(ablock, 1)
             m = SIZE(ablock, 2)
             ALLOCATE (oce_atom(iatom, ispin)%array(n, m))
             oce_atom(iatom, ispin)%array = ablock
          END DO
+         CALL dbcsr_block_diag_release(sx_diag)
       END DO
 
       CALL group%sum(oce_comp)

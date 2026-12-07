@@ -23,14 +23,17 @@ MODULE lri_environment_methods
    USE cell_types,                      ONLY: cell_type
    USE core_ppl,                        ONLY: build_core_ppl_ri
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_create,&
-                                              dbcsr_get_block_p,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_get_block_p,&
+                                              dbcsr_iterator_blocks_left,&
+                                              dbcsr_iterator_next_block,&
+                                              dbcsr_iterator_readonly_start,&
+                                              dbcsr_iterator_stop,&
+                                              dbcsr_iterator_type,&
                                               dbcsr_p_type,&
-                                              dbcsr_release,&
-                                              dbcsr_replicate_all,&
                                               dbcsr_type
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
-                                              dbcsr_get_block_diag
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_block_diag_create,&
+                                              dbcsr_block_diag_release,&
+                                              dbcsr_block_diag_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
@@ -348,7 +351,6 @@ CONTAINS
 
       INTEGER                                            :: handle, ispin, nspins
       REAL(KIND=dp), DIMENSION(:), POINTER               :: tot_rho_r
-      TYPE(dbcsr_type)                                   :: pmat_diag
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(mp_para_env_type), POINTER                    :: para_env
       TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
@@ -370,7 +372,7 @@ CONTAINS
       DO ispin = 1, nspins
          CALL calculate_lri_rho_elec(rho_g(ispin), rho_r(ispin), qs_env, &
                                      lri_density%lri_coefs(ispin)%lri_kinds, tot_rho_r(ispin), &
-                                     "LRI_AUX", lri_env%exact_1c_terms, pmat=pmat_diag, atomlist=atomlist)
+                                     "LRI_AUX", lri_env%exact_1c_terms, atomlist=atomlist)
       END DO
 
       CALL qs_rho_set(rho_struct, rho_r_valid=.TRUE., rho_g_valid=.TRUE.)
@@ -829,16 +831,18 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'distribute_lri_density_on_the_grid'
 
-      INTEGER                                            :: atom_a, atom_b, handle, iac, iatom, &
+      INTEGER                                            :: atom_a, atom_b, col, handle, iac, iatom, &
                                                             ikind, ilist, ispin, jatom, jkind, &
                                                             jneighbor, natom, nfa, nfb, nkind, &
-                                                            nspin
+                                                            nspin, row
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind
       REAL(KIND=dp)                                      :: dab, fw, rab(3), str
       REAL(KIND=dp), DIMENSION(:), POINTER               :: aci, acj, tot_rho_r
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block
       TYPE(atomic_kind_type), POINTER                    :: atomic_kind
+      TYPE(dbcsr_block_diag_type)                        :: pmat_diag
+      TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_p, matrix_s
-      TYPE(dbcsr_type)                                   :: pmat_diag
       TYPE(lri_int_type), POINTER                        :: lrii
       TYPE(lri_kind_type), DIMENSION(:), POINTER         :: lri_coef
       TYPE(lri_list_type), POINTER                       :: lri_rho
@@ -948,12 +952,18 @@ CONTAINS
                ! 1 center terms (if requested)
                CALL get_qs_env(qs_env, rho=rho, matrix_s_kp=matrix_s)
                CALL qs_rho_get(rho, rho_ao_kp=matrix_p)
-               CALL dbcsr_create(pmat_diag, name="Block diagonal density", template=matrix_p(1, 1)%matrix)
-               CALL dbcsr_get_block_diag(matrix_p(ispin, 1)%matrix, pmat_diag)
+               CALL dbcsr_block_diag_create(pmat_diag, matrix_p(ispin, 1)%matrix)
                str = 0.0_dp
-               CALL dbcsr_dot(matrix_s(1, 1)%matrix, pmat_diag, str)
+!$OMP PARALLEL DEFAULT(NONE) SHARED(matrix_s, pmat_diag) PRIVATE(iter, row, col, block) REDUCTION(+:str)
+               CALL dbcsr_iterator_readonly_start(iter, matrix_s(1, 1)%matrix)
+               DO WHILE (dbcsr_iterator_blocks_left(iter))
+                  CALL dbcsr_iterator_next_block(iter, row, col, block)
+                  IF (row == col) str = str + SUM(block*pmat_diag%blocks(row)%block)
+               END DO
+               CALL dbcsr_iterator_stop(iter)
+!$OMP END PARALLEL
+               CALL para_env%sum(str)
                lri_env%stat%rho_1c = lri_env%stat%rho_1c + str
-               CALL dbcsr_replicate_all(pmat_diag)
             END IF
             !
             IF (.NOT. response_density) THEN
@@ -969,7 +979,7 @@ CONTAINS
             END IF
             lri_env%stat%rho_tt = lri_env%stat%rho_tt + tot_rho_r(ispin)
             !
-            IF (lri_env%exact_1c_terms) CALL dbcsr_release(pmat_diag)
+            IF (lri_env%exact_1c_terms) CALL dbcsr_block_diag_release(pmat_diag)
          END DO
 
       END IF

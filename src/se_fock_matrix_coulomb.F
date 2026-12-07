@@ -23,16 +23,11 @@ MODULE se_fock_matrix_coulomb
    USE cell_types,                      ONLY: cell_type
    USE cp_control_types,                ONLY: dft_control_type,&
                                               semi_empirical_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
-                                              dbcsr_distribute,&
-                                              dbcsr_get_block_p,&
-                                              dbcsr_p_type,&
-                                              dbcsr_replicate_all,&
-                                              dbcsr_set,&
-                                              dbcsr_sum_replicated
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_get_block_diag
-   USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
-                                              dbcsr_deallocate_matrix_set
+   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_block_diag_create,&
+                                              dbcsr_block_diag_release,&
+                                              dbcsr_block_diag_sum_add,&
+                                              dbcsr_block_diag_type
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
@@ -129,8 +124,8 @@ CONTAINS
       INTEGER :: atom_a, atom_b, handle, iatom, ikind, inode, ispin, itype, jatom, jkind, &
          natorb_a, natorb_a2, natorb_b, natorb_b2, nkind, nspins
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, se_natorb
-      LOGICAL                                            :: anag, atener, check, defined, found, &
-                                                            switch, use_virial
+      LOGICAL                                            :: anag, atener, check, defined, switch, &
+                                                            use_virial
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: se_defined
       REAL(KIND=dp)                                      :: delta, dr1, ecore2, ecores
       REAL(KIND=dp), DIMENSION(2)                        :: ecab
@@ -143,7 +138,8 @@ CONTAINS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(atprop_type), POINTER                         :: atprop
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: diagmat_ks, diagmat_p
+      TYPE(dbcsr_block_diag_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: diagmat_ks, diagmat_p
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(ewald_environment_type), POINTER              :: ewald_env
       TYPE(ewald_pw_type), POINTER                       :: ewald_pw
@@ -164,7 +160,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (dft_control, cell, force, particle_set, diagmat_ks, diagmat_p, &
+      NULLIFY (dft_control, cell, force, particle_set, &
                se_control, se_taper, virial, atprop)
 
       CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, cell=cell, se_taper=se_taper, &
@@ -200,17 +196,11 @@ CONTAINS
          CALL get_atomic_kind_set(atomic_kind_set=atomic_kind_set, atom_of_kind=atom_of_kind)
       END IF
 
-      CALL dbcsr_allocate_matrix_set(diagmat_ks, nspins)
-      CALL dbcsr_allocate_matrix_set(diagmat_p, nspins)
+      ALLOCATE (diagmat_ks(nspins), diagmat_p(nspins))
 
       DO ispin = 1, nspins
-         ! Allocate diagonal block matrices
-         ALLOCATE (diagmat_p(ispin)%matrix, diagmat_ks(ispin)%matrix) !sm->dbcsr
-         CALL dbcsr_get_block_diag(matrix_p(ispin)%matrix, diagmat_p(ispin)%matrix)
-         CALL dbcsr_get_block_diag(ks_matrix(ispin)%matrix, diagmat_ks(ispin)%matrix)
-         CALL dbcsr_set(diagmat_ks(ispin)%matrix, 0.0_dp)
-         CALL dbcsr_replicate_all(diagmat_p(ispin)%matrix)
-         CALL dbcsr_replicate_all(diagmat_ks(ispin)%matrix)
+         CALL dbcsr_block_diag_create(diagmat_p(ispin), matrix_p(ispin)%matrix)
+         CALL dbcsr_block_diag_create(diagmat_ks(ispin), ks_matrix(ispin)%matrix, copy_data=.FALSE.)
       END DO
 
       ecore2 = 0.0_dp
@@ -237,24 +227,20 @@ CONTAINS
          natorb_b2 = natorb_b**2
 
          IF (inode == 1) THEN
-            CALL dbcsr_get_block_p(matrix=diagmat_p(1)%matrix, &
-                                   row=iatom, col=iatom, BLOCK=pa_block_a, found=found)
+            pa_block_a => diagmat_p(1)%blocks(iatom)%block
             CPASSERT(ASSOCIATED(pa_block_a))
             check = (SIZE(pa_block_a, 1) == natorb_a) .AND. (SIZE(pa_block_a, 2) == natorb_a)
             CPASSERT(check)
-            CALL dbcsr_get_block_p(matrix=diagmat_ks(1)%matrix, &
-                                   row=iatom, col=iatom, BLOCK=ksa_block_a, found=found)
+            ksa_block_a => diagmat_ks(1)%blocks(iatom)%block
             CPASSERT(ASSOCIATED(ksa_block_a))
             p_block_tot_a(1:natorb_a, 1:natorb_a) = 2.0_dp*pa_block_a
             pa_a(1:natorb_a2) = RESHAPE(pa_block_a, [natorb_a2])
             IF (nspins == 2) THEN
-               CALL dbcsr_get_block_p(matrix=diagmat_p(2)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=pa_block_b, found=found)
+               pa_block_b => diagmat_p(2)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(pa_block_b))
                check = (SIZE(pa_block_b, 1) == natorb_a) .AND. (SIZE(pa_block_b, 2) == natorb_a)
                CPASSERT(check)
-               CALL dbcsr_get_block_p(matrix=diagmat_ks(2)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=ksa_block_b, found=found)
+               ksa_block_b => diagmat_ks(2)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(ksa_block_b))
                p_block_tot_a(1:natorb_a, 1:natorb_a) = pa_block_a + pa_block_b
                pa_b(1:natorb_a2) = RESHAPE(pa_block_b, [natorb_a2])
@@ -271,25 +257,21 @@ CONTAINS
                switch = .TRUE.
             END IF
             ! Retrieve blocks for KS and P
-            CALL dbcsr_get_block_p(matrix=diagmat_p(1)%matrix, &
-                                   row=jatom, col=jatom, BLOCK=pb_block_a, found=found)
+            pb_block_a => diagmat_p(1)%blocks(jatom)%block
             CPASSERT(ASSOCIATED(pb_block_a))
             check = (SIZE(pb_block_a, 1) == natorb_b) .AND. (SIZE(pb_block_a, 2) == natorb_b)
             CPASSERT(check)
-            CALL dbcsr_get_block_p(matrix=diagmat_ks(1)%matrix, &
-                                   row=jatom, col=jatom, BLOCK=ksb_block_a, found=found)
+            ksb_block_a => diagmat_ks(1)%blocks(jatom)%block
             CPASSERT(ASSOCIATED(ksb_block_a))
             p_block_tot_b(1:natorb_b, 1:natorb_b) = 2.0_dp*pb_block_a
             pb_a(1:natorb_b2) = RESHAPE(pb_block_a, [natorb_b2])
             ! Handle more than one configuration
             IF (nspins == 2) THEN
-               CALL dbcsr_get_block_p(matrix=diagmat_p(2)%matrix, &
-                                      row=jatom, col=jatom, BLOCK=pb_block_b, found=found)
+               pb_block_b => diagmat_p(2)%blocks(jatom)%block
                CPASSERT(ASSOCIATED(pb_block_b))
                check = (SIZE(pb_block_b, 1) == natorb_b) .AND. (SIZE(pb_block_b, 2) == natorb_b)
                CPASSERT(check)
-               CALL dbcsr_get_block_p(matrix=diagmat_ks(2)%matrix, &
-                                      row=jatom, col=jatom, BLOCK=ksb_block_b, found=found)
+               ksb_block_b => diagmat_ks(2)%blocks(jatom)%block
                CPASSERT(ASSOCIATED(ksb_block_b))
                check = (SIZE(pb_block_a, 1) == SIZE(pb_block_b, 1)) .AND. (SIZE(pb_block_a, 2) == SIZE(pb_block_b, 2))
                CPASSERT(check)
@@ -442,13 +424,11 @@ CONTAINS
       DEALLOCATE (se_kind_list, se_defined, se_natorb)
 
       DO ispin = 1, nspins
-         CALL dbcsr_sum_replicated(diagmat_ks(ispin)%matrix)
-         CALL dbcsr_distribute(diagmat_ks(ispin)%matrix)
-         CALL dbcsr_add(ks_matrix(ispin)%matrix, diagmat_ks(ispin)%matrix, &
-                        1.0_dp, 1.0_dp)
+         CALL dbcsr_block_diag_sum_add(diagmat_ks(ispin), ks_matrix(ispin)%matrix)
+         CALL dbcsr_block_diag_release(diagmat_p(ispin))
+         CALL dbcsr_block_diag_release(diagmat_ks(ispin))
       END DO
-      CALL dbcsr_deallocate_matrix_set(diagmat_p)
-      CALL dbcsr_deallocate_matrix_set(diagmat_ks)
+      DEALLOCATE (diagmat_p, diagmat_ks)
 
       ! Two-centers one-electron terms
       CALL para_env%sum(ecore2)
@@ -486,7 +466,7 @@ CONTAINS
          ispin, itype, iw, jint, natoms, natorb_a, nkind, nlocal_particles, node, nparticle_local, &
          nspins, size_1c_int
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind
-      LOGICAL                                            :: anag, atener, defined, found, use_virial
+      LOGICAL                                            :: anag, atener, defined, use_virial
       LOGICAL, DIMENSION(3)                              :: task
       REAL(KIND=dp)                                      :: e_neut, e_self, energy_glob, &
                                                             energy_local, enuc, fac, tmp
@@ -499,7 +479,8 @@ CONTAINS
       TYPE(atprop_type), POINTER                         :: atprop
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: diagmat_ks, diagmat_p
+      TYPE(dbcsr_block_diag_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: diagmat_ks, diagmat_p
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_1d_type), POINTER                :: local_particles
       TYPE(ewald_environment_type), POINTER              :: ewald_env
@@ -518,7 +499,7 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (dft_control, cell, force, particle_set, diagmat_ks, diagmat_p, local_particles, &
+      NULLIFY (dft_control, cell, force, particle_set, local_particles, &
                se_control, ewald_env, ewald_pw, se_nddo_mpole, se_nonbond_env, se_section, mpole, &
                logger, virial, atprop)
 
@@ -550,18 +531,12 @@ CONTAINS
       CPASSERT(ASSOCIATED(matrix_p))
       CPASSERT(SIZE(ks_matrix) > 0)
 
-      CALL dbcsr_allocate_matrix_set(diagmat_ks, nspins)
-      CALL dbcsr_allocate_matrix_set(diagmat_p, nspins)
+      ALLOCATE (diagmat_ks(nspins), diagmat_p(nspins))
 
       nkind = SIZE(atomic_kind_set)
       DO ispin = 1, nspins
-         ! Allocate diagonal block matrices
-         ALLOCATE (diagmat_p(ispin)%matrix, diagmat_ks(ispin)%matrix) !sm->dbcsr
-         CALL dbcsr_get_block_diag(matrix_p(ispin)%matrix, diagmat_p(ispin)%matrix)
-         CALL dbcsr_get_block_diag(ks_matrix(ispin)%matrix, diagmat_ks(ispin)%matrix)
-         CALL dbcsr_set(diagmat_ks(ispin)%matrix, 0.0_dp)
-         CALL dbcsr_replicate_all(diagmat_p(ispin)%matrix)
-         CALL dbcsr_replicate_all(diagmat_ks(ispin)%matrix)
+         CALL dbcsr_block_diag_create(diagmat_p(ispin), matrix_p(ispin)%matrix)
+         CALL dbcsr_block_diag_create(diagmat_ks(ispin), ks_matrix(ispin)%matrix, copy_data=.FALSE.)
       END DO
 
       ! Check for implemented SE methods
@@ -614,8 +589,7 @@ CONTAINS
             nparticle_local = local_particles%n_el(ikind)
             DO ilist = 1, nparticle_local
                iatom = local_particles%list(ikind)%array(ilist)
-               CALL dbcsr_get_block_p(matrix=diagmat_p(ispin)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=pa_block_a, found=found)
+               pa_block_a => diagmat_p(ispin)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(pa_block_a))
                ! Nuclei
                IF (task(1) .AND. ispin == 1) se_nddo_mpole%charge(iatom) = se_kind_a%zeff
@@ -734,8 +708,7 @@ CONTAINS
             node = node + 1
             iatom = local_particles%list(ikind)%array(ilist)
             DO ispin = 1, nspins
-               CALL dbcsr_get_block_p(matrix=diagmat_ks(ispin)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=ksa_block_a, found=found)
+               ksa_block_a => diagmat_ks(ispin)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(ksa_block_a))
 
                ! Modify Hamiltonian Matrix accordingly potential, field and electric field gradient
@@ -790,13 +763,11 @@ CONTAINS
       END IF
 
       DO ispin = 1, nspins
-         CALL dbcsr_sum_replicated(diagmat_ks(ispin)%matrix)
-         CALL dbcsr_distribute(diagmat_ks(ispin)%matrix)
-         CALL dbcsr_add(ks_matrix(ispin)%matrix, diagmat_ks(ispin)%matrix, &
-                        1.0_dp, 1.0_dp)
+         CALL dbcsr_block_diag_sum_add(diagmat_ks(ispin), ks_matrix(ispin)%matrix)
+         CALL dbcsr_block_diag_release(diagmat_p(ispin))
+         CALL dbcsr_block_diag_release(diagmat_ks(ispin))
       END DO
-      CALL dbcsr_deallocate_matrix_set(diagmat_p)
-      CALL dbcsr_deallocate_matrix_set(diagmat_ks)
+      DEALLOCATE (diagmat_p, diagmat_ks)
 
       ! Set the Fock matrix contribution to SCP
       IF (calculate_forces) THEN
@@ -836,7 +807,8 @@ CONTAINS
       TYPE(semi_empirical_si_type), POINTER              :: store_int_env
       TYPE(nddo_mpole_type), POINTER                     :: se_nddo_mpole
       LOGICAL, DIMENSION(3), INTENT(IN)                  :: task
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: diagmat_p, diagmat_ks
+      TYPE(dbcsr_block_diag_type), DIMENSION(:), &
+         INTENT(INOUT)                                   :: diagmat_p, diagmat_ks
       TYPE(virial_type), POINTER                         :: virial
       REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT)      :: pv_glob
 
@@ -845,8 +817,8 @@ CONTAINS
       INTEGER :: atom_a, atom_b, handle, iatom, ikind, inode, itype, jatom, jkind, natorb_a, &
          natorb_a2, natorb_b, natorb_b2, nkind, nspins, size1, size2
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, se_natorb
-      LOGICAL                                            :: anag, atener, check, defined, found, &
-                                                            switch, use_virial
+      LOGICAL                                            :: anag, atener, check, defined, switch, &
+                                                            use_virial
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: se_defined
       REAL(KIND=dp)                                      :: delta, dr1, ecore2, enuc, enuclear, &
                                                             ptens11, ptens12, ptens13, ptens21, &
@@ -900,8 +872,8 @@ CONTAINS
       nspins = dft_control%nspins
       CPASSERT(ASSOCIATED(matrix_p))
       CPASSERT(SIZE(ks_matrix) > 0)
-      CPASSERT(ASSOCIATED(diagmat_p))
-      CPASSERT(ASSOCIATED(diagmat_ks))
+      CPASSERT(SIZE(diagmat_p) > 0)
+      CPASSERT(SIZE(diagmat_ks) > 0)
       MARK_USED(ks_matrix)
       MARK_USED(matrix_p)
 
@@ -959,24 +931,20 @@ CONTAINS
          natorb_b2 = natorb_b**2
 
          IF (inode == 1) THEN
-            CALL dbcsr_get_block_p(matrix=diagmat_p(1)%matrix, &
-                                   row=iatom, col=iatom, BLOCK=pa_block_a, found=found)
+            pa_block_a => diagmat_p(1)%blocks(iatom)%block
             CPASSERT(ASSOCIATED(pa_block_a))
             check = (SIZE(pa_block_a, 1) == natorb_a) .AND. (SIZE(pa_block_a, 2) == natorb_a)
             CPASSERT(check)
-            CALL dbcsr_get_block_p(matrix=diagmat_ks(1)%matrix, &
-                                   row=iatom, col=iatom, BLOCK=ksa_block_a, found=found)
+            ksa_block_a => diagmat_ks(1)%blocks(iatom)%block
             CPASSERT(ASSOCIATED(ksa_block_a))
             p_block_tot_a(1:natorb_a, 1:natorb_a) = 2.0_dp*pa_block_a
             pa_a(1:natorb_a2) = RESHAPE(pa_block_a, [natorb_a2])
             IF (nspins == 2) THEN
-               CALL dbcsr_get_block_p(matrix=diagmat_p(2)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=pa_block_b, found=found)
+               pa_block_b => diagmat_p(2)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(pa_block_b))
                check = (SIZE(pa_block_b, 1) == natorb_a) .AND. (SIZE(pa_block_b, 2) == natorb_a)
                CPASSERT(check)
-               CALL dbcsr_get_block_p(matrix=diagmat_ks(2)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=ksa_block_b, found=found)
+               ksa_block_b => diagmat_ks(2)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(ksa_block_b))
                p_block_tot_a(1:natorb_a, 1:natorb_a) = pa_block_a + pa_block_b
                pa_b(1:natorb_a2) = RESHAPE(pa_block_b, [natorb_a2])
@@ -1003,25 +971,21 @@ CONTAINS
                                            ptens32=ptens32, ptens33=ptens33)
 
             ! Retrieve blocks for KS and P
-            CALL dbcsr_get_block_p(matrix=diagmat_p(1)%matrix, &
-                                   row=jatom, col=jatom, BLOCK=pb_block_a, found=found)
+            pb_block_a => diagmat_p(1)%blocks(jatom)%block
             CPASSERT(ASSOCIATED(pb_block_a))
             check = (SIZE(pb_block_a, 1) == natorb_b) .AND. (SIZE(pb_block_a, 2) == natorb_b)
             CPASSERT(check)
-            CALL dbcsr_get_block_p(matrix=diagmat_ks(1)%matrix, &
-                                   row=jatom, col=jatom, BLOCK=ksb_block_a, found=found)
+            ksb_block_a => diagmat_ks(1)%blocks(jatom)%block
             CPASSERT(ASSOCIATED(ksb_block_a))
             p_block_tot_b(1:natorb_b, 1:natorb_b) = 2.0_dp*pb_block_a
             pb_a(1:natorb_b2) = RESHAPE(pb_block_a, [natorb_b2])
             ! Handle more than one configuration
             IF (nspins == 2) THEN
-               CALL dbcsr_get_block_p(matrix=diagmat_p(2)%matrix, &
-                                      row=jatom, col=jatom, BLOCK=pb_block_b, found=found)
+               pb_block_b => diagmat_p(2)%blocks(jatom)%block
                CPASSERT(ASSOCIATED(pb_block_b))
                check = (SIZE(pb_block_b, 1) == natorb_b) .AND. (SIZE(pb_block_b, 2) == natorb_b)
                CPASSERT(check)
-               CALL dbcsr_get_block_p(matrix=diagmat_ks(2)%matrix, &
-                                      row=jatom, col=jatom, BLOCK=ksb_block_b, found=found)
+               ksb_block_b => diagmat_ks(2)%blocks(jatom)%block
                CPASSERT(ASSOCIATED(ksb_block_b))
                check = (SIZE(pb_block_a, 1) == SIZE(pb_block_b, 1)) .AND. (SIZE(pb_block_a, 2) == SIZE(pb_block_b, 2))
                CPASSERT(check)
@@ -1204,8 +1168,7 @@ CONTAINS
       INTEGER :: atom_a, atom_b, ewald_type, handle, iatom, ikind, inode, ispin, itype, jatom, &
          jkind, natoms, natorb_a, natorb_a2, natorb_b, natorb_b2, nkind, nlocal_particles, nspins
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, se_natorb
-      LOGICAL                                            :: anag, atener, check, defined, found, &
-                                                            switch
+      LOGICAL                                            :: anag, atener, check, defined, switch
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: se_defined
       REAL(KIND=dp)                                      :: dr1, ecore2, r2inv, r3inv, rinv
       REAL(KIND=dp), DIMENSION(2)                        :: ecab
@@ -1219,7 +1182,8 @@ CONTAINS
       TYPE(atprop_type), POINTER                         :: atprop
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: diagmat_ks, diagmat_p
+      TYPE(dbcsr_block_diag_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: diagmat_ks, diagmat_p
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(distribution_1d_type), POINTER                :: local_particles
       TYPE(ewald_environment_type), POINTER              :: ewald_env
@@ -1243,8 +1207,8 @@ CONTAINS
 
       CALL get_qs_env(qs_env=qs_env) !sm->dbcsr
 
-      NULLIFY (dft_control, cell, force, particle_set, diagmat_ks, &
-               diagmat_p, local_particles, se_control, ewald_env, ewald_pw, &
+      NULLIFY (dft_control, cell, force, particle_set, &
+               local_particles, se_control, ewald_env, ewald_pw, &
                se_nddo_mpole, se_nonbond_env, se_section, sab_orb, logger, atprop)
 
       logger => cp_get_default_logger()
@@ -1274,18 +1238,12 @@ CONTAINS
       CPASSERT(ASSOCIATED(matrix_p))
       CPASSERT(SIZE(ks_matrix) > 0)
 
-      CALL dbcsr_allocate_matrix_set(diagmat_ks, nspins)
-      CALL dbcsr_allocate_matrix_set(diagmat_p, nspins)
+      ALLOCATE (diagmat_ks(nspins), diagmat_p(nspins))
 
       nkind = SIZE(atomic_kind_set)
       DO ispin = 1, nspins
-         ! Allocate diagonal block matrices
-         ALLOCATE (diagmat_p(ispin)%matrix, diagmat_ks(ispin)%matrix) !sm->dbcsr
-         CALL dbcsr_get_block_diag(matrix_p(ispin)%matrix, diagmat_p(ispin)%matrix)
-         CALL dbcsr_get_block_diag(ks_matrix(ispin)%matrix, diagmat_ks(ispin)%matrix)
-         CALL dbcsr_set(diagmat_ks(ispin)%matrix, 0.0_dp)
-         CALL dbcsr_replicate_all(diagmat_p(ispin)%matrix)
-         CALL dbcsr_replicate_all(diagmat_ks(ispin)%matrix)
+         CALL dbcsr_block_diag_create(diagmat_p(ispin), matrix_p(ispin)%matrix)
+         CALL dbcsr_block_diag_create(diagmat_ks(ispin), ks_matrix(ispin)%matrix, copy_data=.FALSE.)
       END DO
 
       ! Possibly compute forces
@@ -1319,24 +1277,20 @@ CONTAINS
          natorb_b2 = natorb_b**2
 
          IF (inode == 1) THEN
-            CALL dbcsr_get_block_p(matrix=diagmat_p(1)%matrix, &
-                                   row=iatom, col=iatom, BLOCK=pa_block_a, found=found)
+            pa_block_a => diagmat_p(1)%blocks(iatom)%block
             CPASSERT(ASSOCIATED(pa_block_a))
             check = (SIZE(pa_block_a, 1) == natorb_a) .AND. (SIZE(pa_block_a, 2) == natorb_a)
             CPASSERT(check)
-            CALL dbcsr_get_block_p(matrix=diagmat_ks(1)%matrix, &
-                                   row=iatom, col=iatom, BLOCK=ksa_block_a, found=found)
+            ksa_block_a => diagmat_ks(1)%blocks(iatom)%block
             CPASSERT(ASSOCIATED(ksa_block_a))
             p_block_tot_a(1:natorb_a, 1:natorb_a) = 2.0_dp*pa_block_a
             pa_a(1:natorb_a2) = RESHAPE(pa_block_a, [natorb_a2])
             IF (nspins == 2) THEN
-               CALL dbcsr_get_block_p(matrix=diagmat_p(2)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=pa_block_b, found=found)
+               pa_block_b => diagmat_p(2)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(pa_block_b))
                check = (SIZE(pa_block_b, 1) == natorb_a) .AND. (SIZE(pa_block_b, 2) == natorb_a)
                CPASSERT(check)
-               CALL dbcsr_get_block_p(matrix=diagmat_ks(2)%matrix, &
-                                      row=iatom, col=iatom, BLOCK=ksa_block_b, found=found)
+               ksa_block_b => diagmat_ks(2)%blocks(iatom)%block
                CPASSERT(ASSOCIATED(ksa_block_b))
                p_block_tot_a(1:natorb_a, 1:natorb_a) = pa_block_a + pa_block_b
                pa_b(1:natorb_a2) = RESHAPE(pa_block_b, [natorb_a2])
@@ -1352,25 +1306,21 @@ CONTAINS
                switch = .TRUE.
             END IF
             ! Retrieve blocks for KS and P
-            CALL dbcsr_get_block_p(matrix=diagmat_p(1)%matrix, &
-                                   row=jatom, col=jatom, BLOCK=pb_block_a, found=found)
+            pb_block_a => diagmat_p(1)%blocks(jatom)%block
             CPASSERT(ASSOCIATED(pb_block_a))
             check = (SIZE(pb_block_a, 1) == natorb_b) .AND. (SIZE(pb_block_a, 2) == natorb_b)
             CPASSERT(check)
-            CALL dbcsr_get_block_p(matrix=diagmat_ks(1)%matrix, &
-                                   row=jatom, col=jatom, BLOCK=ksb_block_a, found=found)
+            ksb_block_a => diagmat_ks(1)%blocks(jatom)%block
             CPASSERT(ASSOCIATED(ksb_block_a))
             p_block_tot_b(1:natorb_b, 1:natorb_b) = 2.0_dp*pb_block_a
             pb_a(1:natorb_b2) = RESHAPE(pb_block_a, [natorb_b2])
             ! Handle more than one configuration
             IF (nspins == 2) THEN
-               CALL dbcsr_get_block_p(matrix=diagmat_p(2)%matrix, &
-                                      row=jatom, col=jatom, BLOCK=pb_block_b, found=found)
+               pb_block_b => diagmat_p(2)%blocks(jatom)%block
                CPASSERT(ASSOCIATED(pb_block_b))
                check = (SIZE(pb_block_b, 1) == natorb_b) .AND. (SIZE(pb_block_b, 2) == natorb_b)
                CPASSERT(check)
-               CALL dbcsr_get_block_p(matrix=diagmat_ks(2)%matrix, &
-                                      row=jatom, col=jatom, BLOCK=ksb_block_b, found=found)
+               ksb_block_b => diagmat_ks(2)%blocks(jatom)%block
                CPASSERT(ASSOCIATED(ksb_block_b))
                check = (SIZE(pb_block_a, 1) == SIZE(pb_block_b, 1)) .AND. (SIZE(pb_block_a, 2) == SIZE(pb_block_b, 2))
                CPASSERT(check)
@@ -1483,13 +1433,11 @@ CONTAINS
       DEALLOCATE (se_kind_list, se_defined, se_natorb)
 
       DO ispin = 1, nspins
-         CALL dbcsr_sum_replicated(diagmat_ks(ispin)%matrix)
-         CALL dbcsr_distribute(diagmat_ks(ispin)%matrix)
-         CALL dbcsr_add(ks_matrix(ispin)%matrix, diagmat_ks(ispin)%matrix, &
-                        1.0_dp, 1.0_dp)
+         CALL dbcsr_block_diag_sum_add(diagmat_ks(ispin), ks_matrix(ispin)%matrix)
+         CALL dbcsr_block_diag_release(diagmat_p(ispin))
+         CALL dbcsr_block_diag_release(diagmat_ks(ispin))
       END DO
-      CALL dbcsr_deallocate_matrix_set(diagmat_p)
-      CALL dbcsr_deallocate_matrix_set(diagmat_ks)
+      DEALLOCATE (diagmat_p, diagmat_ks)
 
       ! Two-centers one-electron terms
       CALL para_env%sum(ecore2)
