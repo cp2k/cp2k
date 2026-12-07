@@ -1158,7 +1158,7 @@ CONTAINS
          END IF
          DO i = 1, nspins
             CALL out_pw_pool%create_pw(rho_g_out(i))
-            CALL pw_transfer(rho_g_in(i), rho_g_out(i))
+            CALL pw_copy(rho_g_in(i), rho_g_out(i))
             IF (ASSOCIATED(rho_r_in)) THEN
                CALL out_pw_pool%create_pw(rho_r_out(i))
                CALL pw_transfer(rho_g_out(i), rho_r_out(i))
@@ -1175,7 +1175,7 @@ CONTAINS
                CALL in_pw_pool%create_pw(grho_in)
                CALL out_pw_pool%create_pw(grho_out)
                CALL pw_transfer(rho_r_in(i), grho_in)
-               CALL pw_transfer(grho_in, grho_out)
+               CALL pw_copy(grho_in, grho_out)
                CALL pw_transfer(grho_out, rho_r_out(i))
                CALL out_pw_pool%give_back_pw(grho_out)
                CALL in_pw_pool%give_back_pw(grho_in)
@@ -1192,7 +1192,7 @@ CONTAINS
             CALL in_pw_pool%create_pw(grho_in)
             CALL out_pw_pool%create_pw(grho_out)
             CALL pw_transfer(rho_r_sccs_in, grho_in)
-            CALL pw_transfer(grho_in, grho_out)
+            CALL pw_copy(grho_in, grho_out)
             CALL pw_transfer(grho_out, rho_r_sccs_out)
             CALL out_pw_pool%give_back_pw(grho_out)
             CALL in_pw_pool%give_back_pw(grho_in)
@@ -1211,7 +1211,7 @@ CONTAINS
          DO i = 1, nspins
             DO j = 1, 3
                CALL out_pw_pool%create_pw(drho_g_out(j, i))
-               CALL pw_transfer(drho_g_in(j, i), drho_g_out(j, i))
+               CALL pw_copy(drho_g_in(j, i), drho_g_out(j, i))
                IF (ASSOCIATED(drho_r_in)) THEN
                   CALL out_pw_pool%create_pw(drho_r_out(j, i))
                   CALL pw_transfer(drho_g_out(j, i), drho_r_out(j, i))
@@ -1230,7 +1230,7 @@ CONTAINS
                DO j = 1, 3
                   CALL out_pw_pool%create_pw(drho_r_out(j, i))
                   CALL pw_transfer(drho_r_in(j, i), grho_in)
-                  CALL pw_transfer(grho_in, grho_out)
+                  CALL pw_copy(grho_in, grho_out)
                   CALL pw_transfer(grho_out, drho_r_out(j, i))
                END DO
                CALL out_pw_pool%give_back_pw(grho_out)
@@ -1250,7 +1250,7 @@ CONTAINS
          END IF
          DO i = 1, nspins
             CALL out_pw_pool%create_pw(tau_g_out(i))
-            CALL pw_transfer(tau_g_in(i), tau_g_out(i))
+            CALL pw_copy(tau_g_in(i), tau_g_out(i))
             IF (ASSOCIATED(tau_r_in)) THEN
                CALL out_pw_pool%create_pw(tau_r_out(i))
                CALL pw_transfer(tau_g_out(i), tau_r_out(i))
@@ -1267,7 +1267,7 @@ CONTAINS
                CALL in_pw_pool%create_pw(gtau_in)
                CALL out_pw_pool%create_pw(gtau_out)
                CALL pw_transfer(tau_r_in(i), gtau_in)
-               CALL pw_transfer(gtau_in, gtau_out)
+               CALL pw_copy(gtau_in, gtau_out)
                CALL pw_transfer(gtau_out, tau_r_out(i))
                CALL out_pw_pool%give_back_pw(gtau_out)
                CALL in_pw_pool%give_back_pw(gtau_in)

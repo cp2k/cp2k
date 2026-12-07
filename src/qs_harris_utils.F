@@ -606,10 +606,10 @@ CONTAINS
       END DO
 
       ! copy potentials
-      CALL pw_transfer(vh_rspace, harris_env%vh_rspace)
+      CALL pw_copy(vh_rspace, harris_env%vh_rspace)
       IF (ASSOCIATED(vxc_rspace)) THEN
          DO ispin = 1, nspins
-            CALL pw_transfer(vxc_rspace(ispin), harris_env%vxc_rspace(ispin))
+            CALL pw_copy(vxc_rspace(ispin), harris_env%vxc_rspace(ispin))
             CALL pw_scale(harris_env%vxc_rspace(ispin), vxc_rspace(ispin)%pw_grid%dvol)
          END DO
       ELSE

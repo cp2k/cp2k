@@ -44,8 +44,7 @@ MODULE cp_ddapc_util
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_axpy,&
-                                              pw_copy,&
-                                              pw_transfer
+                                              pw_copy
    USE pw_pool_types,                   ONLY: pw_pool_type
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
                                               pw_r3d_rs_type
@@ -278,7 +277,7 @@ CONTAINS
       CALL auxbas_pool%create_pw(rho_tot_g)
       IF (PRESENT(ext_rho_tot_g)) THEN
          ! If provided use the input density in g-space
-         CALL pw_transfer(ext_rho_tot_g, rho_tot_g)
+         CALL pw_copy(ext_rho_tot_g, rho_tot_g)
          type_of_density = Itype_of_density
       ELSE
          IF (PRESENT(density_type)) THEN
@@ -294,12 +293,12 @@ CONTAINS
                IF (ASSOCIATED(rhoz_cneo_s_gs)) THEN
                   CALL pw_axpy(rhoz_cneo_s_gs, rho0_s_gs)
                END IF
-               CALL pw_transfer(rho0_s_gs, rho_tot_g)
+               CALL pw_copy(rho0_s_gs, rho_tot_g)
                IF (ASSOCIATED(rhoz_cneo_s_gs)) THEN
                   CALL pw_axpy(rhoz_cneo_s_gs, rho0_s_gs, -1.0_dp)
                END IF
             ELSE
-               CALL pw_transfer(rho_core, rho_tot_g)
+               CALL pw_copy(rho_core, rho_tot_g)
             END IF
             DO ispin = 1, SIZE(rho_g)
                CALL pw_axpy(rho_g(ispin), rho_tot_g)

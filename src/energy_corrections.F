@@ -1094,7 +1094,7 @@ CONTAINS
       ! v_rspace_in = v_H[n_in] + v_xc[n_in] calculated in ks_ref_potential
       DO ispin = 1, nspins
          ! v_xc[n_in]_GS
-         CALL pw_transfer(ec_env%vxc_rspace(ispin), v_rspace_in(ispin))
+         CALL pw_copy(ec_env%vxc_rspace(ispin), v_rspace_in(ispin))
          IF (.NOT. gapw_xc) THEN
             ! add v_H[n_in] this is not really needed, see further down
             !               but we do it for historical reasons
@@ -2200,7 +2200,7 @@ CONTAINS
       CALL auxbas_pw_pool%create_pw(rhodn_tot_gspace)
       CALL auxbas_pw_pool%create_pw(v_hartree_rspace)
 
-      CALL pw_transfer(ec_env%vh_rspace, v_hartree_rspace)
+      CALL pw_copy(ec_env%vh_rspace, v_hartree_rspace)
 
       ! calculate output density on grid
       ! rho_in(R):   CALL qs_rho_get(rho, rho_r=rho_r)
@@ -2374,7 +2374,7 @@ CONTAINS
       CALL pw_scale(dv_hartree_rspace, dv_hartree_rspace%pw_grid%dvol)
       ! Getting nuclear force contribution from the core charge density
       ! Vh(rho_in + rho_c) + Vh(rho_out - rho_in)
-      CALL pw_transfer(v_hartree_rspace, vtot_rspace)
+      CALL pw_copy(v_hartree_rspace, vtot_rspace)
       CALL pw_axpy(dv_hartree_rspace, vtot_rspace)
       IF (debug_forces) fodeb(1:3) = force(1)%rho_core(1:3, 1)
       IF (debug_stress .AND. use_virial) stdeb = virial%pv_ehartree

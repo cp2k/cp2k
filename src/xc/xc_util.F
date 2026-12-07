@@ -180,14 +180,22 @@ CONTAINS
                owns_tmp_g = .TRUE.
             END IF
             CALL pw_zero(my_tmp_g)
-            CALL pw_transfer(pw, my_tmp_g)
+            #:if kind == "c1d_gs"
+               CALL pw_copy(pw, my_tmp_g)
+            #:else
+               CALL pw_transfer(pw, my_tmp_g)
+            #:endif
 
             CALL pw_laplace(my_tmp_g)
 
             IF (PRESENT(pw_out)) THEN
                CALL pw_transfer(my_tmp_g, pw_out)
             ELSE
-               CALL pw_transfer(my_tmp_g, pw)
+               #:if kind == "c1d_gs"
+                  CALL pw_copy(my_tmp_g, pw)
+               #:else
+                  CALL pw_transfer(my_tmp_g, pw)
+               #:endif
             END IF
             IF (owns_tmp_g) THEN
                CALL pw_pool%give_back_pw(my_tmp_g)
@@ -291,10 +299,18 @@ CONTAINS
                IF (ASSOCIATED(pw_g%pw_grid)) THEN
                   CALL pw_copy(pw_g, tmp_g)
                ELSE
-                  CALL pw_transfer(pw, tmp_g)
+                  #:if kind == "c1d_gs"
+                     CALL pw_copy(pw, tmp_g)
+                  #:else
+                     CALL pw_transfer(pw, tmp_g)
+                  #:endif
                END IF
             ELSE
-               CALL pw_transfer(pw, tmp_g)
+               #:if kind == "c1d_gs"
+                  CALL pw_copy(pw, tmp_g)
+               #:else
+                  CALL pw_transfer(pw, tmp_g)
+               #:endif
             END IF
 
             SELECT CASE (xc_deriv_method_id)

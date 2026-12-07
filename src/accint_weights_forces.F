@@ -33,6 +33,7 @@ MODULE accint_weights_forces
                                               pw_env_type
    USE pw_grids,                        ONLY: pw_grid_compare
    USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
                                               pw_multiply_with,&
                                               pw_scale,&
                                               pw_transfer,&
@@ -180,7 +181,7 @@ CONTAINS
                CALL xc_pw_pool%create_pw(e_g_xc)
                CALL auxbas_pw_pool%create_pw(e_g_aux)
                CALL pw_transfer(e_rspace, e_g_xc)
-               CALL pw_transfer(e_g_xc, e_g_aux)
+               CALL pw_copy(e_g_xc, e_g_aux)
                CALL pw_transfer(e_g_aux, e_force_rspace)
                CALL auxbas_pw_pool%give_back_pw(e_g_aux)
                CALL xc_pw_pool%give_back_pw(e_g_xc)
@@ -517,7 +518,7 @@ CONTAINS
 
       CALL transfer_rs2pw(rs_rho, rhoc_r)
 
-      CALL pw_transfer(rhoc_r, rho_core)
+      CALL pw_copy(rhoc_r, rho_core)
 
       CALL auxbas_pw_pool%give_back_pw(rhoc_r)
 
@@ -813,7 +814,7 @@ CONTAINS
       DO ispin = 1, nspins
          CALL pw_pool%create_pw(rho_g_out(ispin))
          CALL pw_pool%create_pw(rho_r_out(ispin))
-         CALL pw_transfer(rho_g_in(ispin), rho_g_out(ispin))
+         CALL pw_copy(rho_g_in(ispin), rho_g_out(ispin))
          CALL pw_transfer(rho_g_out(ispin), rho_r_out(ispin))
       END DO
 
@@ -848,7 +849,7 @@ CONTAINS
             CALL target_pw_pool%create_pw(rho_g_out(ispin))
             CALL target_pw_pool%create_pw(rho_r_out(ispin))
             CALL pw_transfer(rho_r_in(ispin), rho_g_in)
-            CALL pw_transfer(rho_g_in, rho_g_out(ispin))
+            CALL pw_copy(rho_g_in, rho_g_out(ispin))
             CALL pw_transfer(rho_g_out(ispin), rho_r_out(ispin))
             CALL source_pw_pool%give_back_pw(rho_g_in)
          END DO
@@ -859,7 +860,7 @@ CONTAINS
             CALL target_pw_pool%create_pw(rho_g_aux)
             CALL target_pw_pool%create_pw(rho_r_out(ispin))
             CALL pw_transfer(rho_r_in(ispin), rho_g_in)
-            CALL pw_transfer(rho_g_in, rho_g_aux)
+            CALL pw_copy(rho_g_in, rho_g_aux)
             CALL pw_transfer(rho_g_aux, rho_r_out(ispin))
             CALL source_pw_pool%give_back_pw(rho_g_in)
             CALL source_pw_pool%give_back_pw(rho_g_aux)

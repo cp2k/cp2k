@@ -1391,7 +1391,7 @@ CONTAINS
                   CALL auxbas_pw_pool%create_pw(pw=vhartree)
                   udvol = 1.0_dp/rho_tot_rspace%pw_grid%dvol
                   DO id = 1, 3
-                     CALL pw_transfer(rho_tot_gspace, vhartree)
+                     CALL pw_copy(rho_tot_gspace, vhartree)
                      nd = 0
                      nd(id) = 1
                      CALL pw_derive(vhartree, nd)

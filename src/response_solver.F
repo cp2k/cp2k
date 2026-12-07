@@ -1250,9 +1250,9 @@ CONTAINS
          DO ispin = 1, nspins
             CALL pw_zero(vhxc_rspace)
             IF (gapw) THEN
-               CALL pw_transfer(v_hartree_rspace_gs, vhxc_rspace)
+               CALL pw_copy(v_hartree_rspace_gs, vhxc_rspace)
             ELSE IF (gapw_xc) THEN
-               CALL pw_transfer(vh_rspace, vhxc_rspace)
+               CALL pw_copy(vh_rspace, vhxc_rspace)
             END IF
             CALL integrate_v_rspace(v_rspace=vhxc_rspace, &
                                     hmat=scrm(ispin), pmat=mpa(ispin), &
@@ -1271,7 +1271,7 @@ CONTAINS
          END IF
       ELSE ! original GPW with Standard Hartree as Potential
          DO ispin = 1, nspins
-            CALL pw_transfer(vh_rspace, vhxc_rspace)
+            CALL pw_copy(vh_rspace, vhxc_rspace)
             CALL pw_axpy(vxc_rspace(ispin), vhxc_rspace)
             CALL integrate_v_rspace(v_rspace=vhxc_rspace, &
                                     hmat=scrm(ispin), pmat=mpa(ispin), &

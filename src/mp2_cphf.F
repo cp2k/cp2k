@@ -1429,7 +1429,7 @@ CONTAINS
       END IF
       IF (do_exx) THEN
          DO ispin = 1, nspins
-            CALL pw_transfer(vh_rspace, vhxc_rspace)
+            CALL pw_copy(vh_rspace, vhxc_rspace)
             CALL dbcsr_add(rho_ao(ispin)%matrix, matrix_p_mp2(ispin)%matrix, 1.0_dp, -1.0_dp)
             CALL integrate_v_rspace(v_rspace=vhxc_rspace, &
                                     hmat=matrix_ks(ispin), pmat=rho_ao(ispin), &
@@ -1447,7 +1447,7 @@ CONTAINS
          END DO
       ELSE
          DO ispin = 1, nspins
-            CALL pw_transfer(vh_rspace, vhxc_rspace)
+            CALL pw_copy(vh_rspace, vhxc_rspace)
             CALL pw_axpy(vxc_rspace(ispin), vhxc_rspace)
             CALL integrate_v_rspace(v_rspace=vhxc_rspace, &
                                     hmat=matrix_ks(ispin), pmat=rho_ao(ispin), &

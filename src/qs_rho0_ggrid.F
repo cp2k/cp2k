@@ -260,7 +260,7 @@ CONTAINS
             CALL pw_pool%create_pw(coeff_rspace)
             CALL transfer_rs2pw(rs_grid, coeff_rspace)
             tot_rs_int = pw_integrate_function(coeff_rspace, isign=-1)
-            CALL pw_transfer(coeff_rspace, rho0_s_rs)
+            CALL pw_copy(coeff_rspace, rho0_s_rs)
             CALL pw_pool%give_back_pw(coeff_rspace)
          END IF
 
