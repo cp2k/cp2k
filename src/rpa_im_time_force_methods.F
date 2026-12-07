@@ -3296,8 +3296,7 @@ CONTAINS
          END DO
       ELSE
          DO ispin = 1, nspins
-            CALL pw_copy(vh_rspace, vhxc_rspace)
-            CALL pw_axpy(vxc_rspace(ispin), vhxc_rspace)
+            CALL pw_axpy(vhxc_rspace, vh_rspace, vxc_rspace(ispin))
             CALL integrate_v_rspace(v_rspace=vhxc_rspace, &
                                     hmat=scrm(ispin), pmat=rho_ao(ispin), &
                                     qs_env=qs_env, calculate_forces=.TRUE.)

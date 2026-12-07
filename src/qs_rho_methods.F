@@ -35,7 +35,6 @@ MODULE qs_rho_methods
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_axpy,&
                                               pw_copy,&
-                                              pw_scale,&
                                               pw_transfer,&
                                               pw_zero
    USE pw_pool_types,                   ONLY: pw_pool_type
@@ -888,8 +887,7 @@ CONTAINS
          IF (mspin > nspins) THEN
             DO i = 1, mspin
                CALL auxbas_pw_pool%create_pw(rho_r_out(i))
-               CALL pw_copy(rho_r_in(1), rho_r_out(i))
-               CALL pw_scale(rho_r_out(i), ospin)
+               CALL pw_axpy(rho_r_in(1), rho_r_out(i), alpha=ospin, beta=0.0_dp)
             END DO
          ELSE
             DO i = 1, nspins
@@ -908,8 +906,7 @@ CONTAINS
          IF (mspin > nspins) THEN
             DO i = 1, mspin
                CALL auxbas_pw_pool%create_pw(rho_g_out(i))
-               CALL pw_copy(rho_g_in(1), rho_g_out(i))
-               CALL pw_scale(rho_g_out(i), ospin)
+               CALL pw_axpy(rho_g_in(1), rho_g_out(i), alpha=ospin, beta=0.0_dp)
             END DO
          ELSE
             DO i = 1, nspins
@@ -936,8 +933,7 @@ CONTAINS
             DO j = 1, mspin
                DO i = 1, 3
                   CALL auxbas_pw_pool%create_pw(drho_r_out(i, j))
-                  CALL pw_copy(drho_r_in(i, 1), drho_r_out(i, j))
-                  CALL pw_scale(drho_r_out(i, j), ospin)
+                  CALL pw_axpy(drho_r_in(i, 1), drho_r_out(i, j), alpha=ospin, beta=0.0_dp)
                END DO
             END DO
          ELSE
@@ -960,8 +956,7 @@ CONTAINS
             DO j = 1, mspin
                DO i = 1, 3
                   CALL auxbas_pw_pool%create_pw(drho_g_out(i, j))
-                  CALL pw_copy(drho_g_in(i, 1), drho_g_out(i, j))
-                  CALL pw_scale(drho_g_out(i, j), ospin)
+                  CALL pw_axpy(drho_g_in(i, 1), drho_g_out(i, j), alpha=ospin, beta=0.0_dp)
                END DO
             END DO
          ELSE
@@ -983,8 +978,7 @@ CONTAINS
          IF (mspin > nspins) THEN
             DO i = 1, mspin
                CALL auxbas_pw_pool%create_pw(tau_r_out(i))
-               CALL pw_copy(tau_r_in(1), tau_r_out(i))
-               CALL pw_scale(tau_r_out(i), ospin)
+               CALL pw_axpy(tau_r_in(1), tau_r_out(i), alpha=ospin, beta=0.0_dp)
             END DO
          ELSE
             DO i = 1, nspins
@@ -1003,8 +997,7 @@ CONTAINS
          IF (mspin > nspins) THEN
             DO i = 1, mspin
                CALL auxbas_pw_pool%create_pw(tau_g_out(i))
-               CALL pw_copy(tau_g_in(1), tau_g_out(i))
-               CALL pw_scale(tau_g_out(i), ospin)
+               CALL pw_axpy(tau_g_in(1), tau_g_out(i), alpha=ospin, beta=0.0_dp)
             END DO
          ELSE
             DO i = 1, nspins

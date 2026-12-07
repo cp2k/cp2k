@@ -115,7 +115,6 @@ MODULE rpa_gw
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_axpy,&
-                                              pw_copy,&
                                               pw_scale,&
                                               pw_zero
    USE pw_pool_types,                   ONLY: pw_pool_type
@@ -2361,8 +2360,7 @@ CONTAINS
       CALL pw_scale(E_VBM_rspace, evolt)
       CALL pw_scale(E_CBM_rspace, evolt)
 
-      CALL pw_copy(E_CBM_rspace, E_gap_rspace)
-      CALL pw_axpy(E_VBM_rspace, E_gap_rspace, -1.0_dp)
+      CALL pw_axpy(E_gap_rspace, E_CBM_rspace, E_VBM_rspace, -1.0_dp)
 
       gw_section => section_vals_get_subs_vals(qs_env%input, "DFT%XC%WF_CORRELATION%RI_RPA%GW")
       CALL qs_subsys_get(subsys, particles=particles)

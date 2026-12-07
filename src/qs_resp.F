@@ -65,7 +65,7 @@ MODULE qs_resp
    USE periodic_table,                  ONLY: get_ptable_info
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
-   USE pw_methods,                      ONLY: pw_copy,&
+   USE pw_methods,                      ONLY: pw_axpy,&
                                               pw_scale,&
                                               pw_transfer,&
                                               pw_zero
@@ -1749,8 +1749,7 @@ CONTAINS
                                         file_position=my_pos_cube, &
                                         mpi_io=mpi_io)
          udvol = 1.0_dp/dvol
-         CALL pw_copy(v_resp_rspace, aux_r)
-         CALL pw_scale(aux_r, udvol)
+         CALL pw_axpy(v_resp_rspace, aux_r, alpha=udvol, beta=0.0_dp)
          CALL cp_pw_to_cube(aux_r, unit_nr, "RESP POTENTIAL", particles=particles, &
                             stride=section_get_ivals(resp_section, &
                                                      "PRINT%V_RESP_CUBE%STRIDE"), &

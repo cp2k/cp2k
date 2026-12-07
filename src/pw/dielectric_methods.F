@@ -870,8 +870,7 @@ CONTAINS
       DO i = 1, 3
          nd(:) = 0
          nd(i) = 1
-         CALL pw_copy(work_gs(1), work_gs(2))
-         CALL pw_derive(work_gs(2), nd(:))
+         CALL pw_derive(work_gs(2), work_gs(1), nd(:))
          CALL pw_transfer(work_gs(2), df(i))
       END DO
 

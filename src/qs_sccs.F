@@ -682,8 +682,7 @@ CONTAINS
 
          ! Initialise the total charge density in r-space rho_tot with rho_tot_zero + rho_iter_zero
          CALL auxbas_pw_pool%create_pw(rho_tot)
-         CALL pw_copy(rho_tot_zero, rho_tot)
-         CALL pw_axpy(rho_pw_r_sccs, rho_tot)
+         CALL pw_axpy(rho_tot, rho_tot_zero, rho_pw_r_sccs)
 
          CALL auxbas_pw_pool%create_pw(phi_tot)
          CALL pw_zero(phi_tot)
@@ -1338,8 +1337,7 @@ CONTAINS
          DO i = 1, 3
             n(:) = 0
             n(i) = 1
-            CALL pw_copy(work_g1d(1), work_g1d(2))
-            CALL pw_derive(work_g1d(2), n(:))
+            CALL pw_derive(work_g1d(2), work_g1d(1), n(:))
             CALL pw_transfer(work_g1d(2), df(i))
          END DO
       CASE DEFAULT

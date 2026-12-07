@@ -586,8 +586,7 @@ CONTAINS
       END DO
 !$OMP END PARALLEL DO
       DO idir = 1, 3
-         CALL pw_copy(rho_tot_g, tmp_g)
-         CALL pw_derive(tmp_g, nd(:, idir))
+         CALL pw_derive(tmp_g, rho_tot_g, nd(:, idir))
          CALL pw_transfer(tmp_g, tmp_r)
 !$OMP PARALLEL DO DEFAULT(NONE) &
 !$OMP             SHARED(idir, n, lo, drho, tmp_r) PRIVATE(s) COLLAPSE(3)

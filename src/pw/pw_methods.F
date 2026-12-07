@@ -116,6 +116,11 @@ MODULE pw_methods
       #:endfor
    END INTERFACE
 
+   INTERFACE pw_derive
+      MODULE PROCEDURE pw_derive_inplace
+      MODULE PROCEDURE pw_derive_out
+   END INTERFACE
+
    INTERFACE pw_copy
       #:for space in pw_spaces
          #:for kind, kind2 in pw_kinds2_sameD
@@ -128,6 +133,7 @@ MODULE pw_methods
       #:for space in pw_spaces
          #:for kind, kind2 in pw_kinds2_sameD
             MODULE PROCEDURE pw_axpy_${kind}$_${kind2}$_${space}$
+            MODULE PROCEDURE pw_axpy_out_${kind}$_${kind2}$_${space}$
          #:endfor
       #:endfor
    END INTERFACE
@@ -941,6 +947,70 @@ CONTAINS
                   CALL timestop(handle)
 
                   END SUBROUTINE pw_axpy_${kind}$_${kind2}$_${space}$
+
+! **************************************************************************************************
+!> \brief pw_out = beta*pw1 + alpha*pw2
+!>      alpha and beta default to 1
+!> \param pw_out ...
+!> \param pw1 ...
+!> \param pw2 ...
+!> \param alpha ...
+!> \param beta ...
+!> \param allow_noncompatible_grids ...
+! **************************************************************************************************
+                  SUBROUTINE pw_axpy_out_${kind}$_${kind2}$_${space}$ (pw_out, pw1, pw2, alpha, beta, allow_noncompatible_grids)
+
+                     TYPE(pw_${kind}$_${space}$_type), INTENT(INOUT)    :: pw_out
+                     TYPE(pw_${kind}$_${space}$_type), INTENT(IN)       :: pw1
+                     TYPE(pw_${kind2}$_${space}$_type), INTENT(IN)      :: pw2
+                     REAL(KIND=dp), INTENT(IN), OPTIONAL                :: alpha, beta
+                     LOGICAL, INTENT(IN), OPTIONAL                      :: allow_noncompatible_grids
+
+                     CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_axpy'
+
+                     INTEGER                                            :: handle
+                     LOGICAL                                            :: my_allow_noncompatible_grids
+                     REAL(KIND=dp)                                      :: my_alpha, my_beta
+
+                     CALL timeset(routineN, handle)
+
+                     my_alpha = 1.0_dp
+                     IF (PRESENT(alpha)) my_alpha = alpha
+
+                     my_beta = 1.0_dp
+                     IF (PRESENT(beta)) my_beta = beta
+
+                     my_allow_noncompatible_grids = .FALSE.
+                     IF (PRESENT(allow_noncompatible_grids)) my_allow_noncompatible_grids = allow_noncompatible_grids
+
+                     IF (ASSOCIATED(pw_out%pw_grid, pw1%pw_grid) .AND. &
+                         ASSOCIATED(pw_out%pw_grid, pw2%pw_grid)) THEN
+
+                        IF (my_beta == 0.0_dp) THEN
+!$OMP PARALLEL WORKSHARE DEFAULT(NONE) SHARED(pw_out, pw2, my_alpha)
+                           pw_out%array = my_alpha*${type2type("pw2%array", kind2, kind)}$
+!$OMP END PARALLEL WORKSHARE
+                        ELSE IF (my_alpha == 0.0_dp) THEN
+!$OMP PARALLEL WORKSHARE DEFAULT(NONE) SHARED(pw_out, pw1, my_beta)
+                           pw_out%array = my_beta*pw1%array
+!$OMP END PARALLEL WORKSHARE
+                        ELSE
+!$OMP PARALLEL WORKSHARE DEFAULT(NONE) SHARED(pw_out, pw1, pw2, my_alpha, my_beta)
+                           pw_out%array = my_beta*pw1%array + &
+                                          my_alpha*${type2type("pw2%array", kind2, kind)}$
+!$OMP END PARALLEL WORKSHARE
+                        END IF
+
+                     ELSE
+
+                        CALL pw_copy(pw1, pw_out)
+                        CALL pw_axpy(pw2, pw_out, my_alpha, my_beta, my_allow_noncompatible_grids)
+
+                     END IF
+
+                     CALL timestop(handle)
+
+                  END SUBROUTINE pw_axpy_out_${kind}$_${kind2}$_${space}$
 
 ! **************************************************************************************************
 !> \brief pw_out = pw_out + alpha * pw1 * pw2
@@ -1961,7 +2031,7 @@ CONTAINS
 !> \note
 !>      Calculate the derivative dx^n(1) dy^n(2) dz^n(3) PW
 ! **************************************************************************************************
-                  SUBROUTINE pw_derive(pw, n)
+                  SUBROUTINE pw_derive_inplace(pw, n)
 
                      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw
                      INTEGER, DIMENSION(3), INTENT(IN)                  :: n
@@ -2005,7 +2075,71 @@ CONTAINS
 
                      CALL timestop(handle)
 
-                  END SUBROUTINE pw_derive
+                  END SUBROUTINE pw_derive_inplace
+
+! **************************************************************************************************
+!> \brief Calculate the derivative of a plane wave vector into a separate output
+!> \param pw_out ...
+!> \param pw_in ...
+!> \param n ...
+! **************************************************************************************************
+                  SUBROUTINE pw_derive_out(pw_out, pw_in, n)
+
+                     TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: pw_out
+                     TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw_in
+                     INTEGER, DIMENSION(3), INTENT(IN)                  :: n
+
+                     CHARACTER(LEN=*), PARAMETER                        :: routineN = 'pw_derive'
+
+                     COMPLEX(KIND=dp)                                   :: im
+                     INTEGER                                            :: handle, idir, idx, m
+
+                     CALL timeset(routineN, handle)
+
+                     IF (ANY(n < 0)) &
+                        CPABORT("Nonnegative exponents are not supported!")
+
+                     IF (.NOT. ASSOCIATED(pw_out%pw_grid, pw_in%pw_grid)) THEN
+                        CALL pw_copy(pw_in, pw_out)
+                        CALL pw_derive_inplace(pw_out, n)
+                        CALL timestop(handle)
+                        RETURN
+                     END IF
+
+                     m = SUM(n)
+                     im = gaussi**m
+
+                     DO idir = 1, 3
+                        IF (n(idir) == 1) THEN
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(pw_out,pw_in,idir) PRIVATE(idx)
+                           DO idx = 1, SIZE(pw_out%array)
+                              pw_out%array(idx) = pw_in%array(idx)*pw_out%pw_grid%g(idir, idx)
+                           END DO
+!$OMP END PARALLEL DO
+                        ELSE IF (n(idir) > 1) THEN
+!$OMP PARALLEL DO DEFAULT(NONE) SHARED(n, pw_out,pw_in,idir) PRIVATE(idx)
+                           DO idx = 1, SIZE(pw_out%array)
+                              pw_out%array(idx) = pw_in%array(idx)*pw_out%pw_grid%g(idir, idx)**n(idir)
+                           END DO
+!$OMP END PARALLEL DO
+                        ELSE IF (idir == 1) THEN
+!$OMP PARALLEL WORKSHARE DEFAULT(NONE) SHARED(pw_out, pw_in)
+                           pw_out%array(:) = pw_in%array(:)
+!$OMP END PARALLEL WORKSHARE
+                        END IF
+                     END DO
+
+                     ! im can take the values 1, -1, i, -i
+                     ! skip this if im == 1
+                     IF (ABS(REAL(im, KIND=dp) - 1.0_dp) > 1.0E-10_dp) THEN
+!$OMP PARALLEL WORKSHARE DEFAULT(NONE) SHARED(im, pw_out)
+                        pw_out%array(:) = im*pw_out%array(:)
+!$OMP END PARALLEL WORKSHARE
+                     END IF
+
+                     CALL timestop(handle)
+
+                  END SUBROUTINE pw_derive_out
 
 ! **************************************************************************************************
 !> \brief Calculate the Laplacian of a plane wave vector

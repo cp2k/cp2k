@@ -2374,8 +2374,7 @@ CONTAINS
       CALL pw_scale(dv_hartree_rspace, dv_hartree_rspace%pw_grid%dvol)
       ! Getting nuclear force contribution from the core charge density
       ! Vh(rho_in + rho_c) + Vh(rho_out - rho_in)
-      CALL pw_copy(v_hartree_rspace, vtot_rspace)
-      CALL pw_axpy(dv_hartree_rspace, vtot_rspace)
+      CALL pw_axpy(vtot_rspace, v_hartree_rspace, dv_hartree_rspace)
       IF (debug_forces) fodeb(1:3) = force(1)%rho_core(1:3, 1)
       IF (debug_stress .AND. use_virial) stdeb = virial%pv_ehartree
       CALL integrate_v_core_rspace(vtot_rspace, qs_env)
@@ -3568,16 +3567,14 @@ CONTAINS
          IF (dft_control%nspins > 1) THEN
 
             ! add Pout and Pz
-            CALL pw_copy(ec_env%rhoout_r(1), rho_elec_rspace)
-            CALL pw_axpy(ec_env%rhoout_r(2), rho_elec_rspace)
+            CALL pw_axpy(rho_elec_rspace, ec_env%rhoout_r(1), ec_env%rhoout_r(2))
 
             CALL pw_axpy(ec_env%rhoz_r(1), rho_elec_rspace)
             CALL pw_axpy(ec_env%rhoz_r(2), rho_elec_rspace)
          ELSE
 
             ! add Pout and Pz
-            CALL pw_copy(ec_env%rhoout_r(1), rho_elec_rspace)
-            CALL pw_axpy(ec_env%rhoz_r(1), rho_elec_rspace)
+            CALL pw_axpy(rho_elec_rspace, ec_env%rhoout_r(1), ec_env%rhoz_r(1))
          END IF ! nspins
 
          IF (should_print_voro /= 0) THEN

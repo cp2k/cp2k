@@ -1179,8 +1179,8 @@ CONTAINS
                BLOCK
                   TYPE(pw_r3d_rs_type) :: v_minus_veps
                   CALL auxbas_pw_pool%create_pw(v_minus_veps)
-                  CALL pw_copy(v_hartree_rspace, v_minus_veps)
-                  CALL pw_axpy(poisson_env%implicit_env%v_eps, v_minus_veps, -v_hartree_rspace%pw_grid%dvol)
+                  CALL pw_axpy(v_minus_veps, v_hartree_rspace, poisson_env%implicit_env%v_eps, &
+                               alpha=-v_hartree_rspace%pw_grid%dvol)
                   CALL integrate_v_core_rspace(v_minus_veps, qs_env)
                   CALL auxbas_pw_pool%give_back_pw(v_minus_veps)
                END BLOCK
@@ -1198,8 +1198,7 @@ CONTAINS
                      TYPE(pw_r3d_rs_type)                               :: v_minus_vsccs
                      CALL sccs_core_fill_coefficients(qs_env, calpha, ccore)
                      CALL auxbas_pw_pool%create_pw(v_minus_vsccs)
-                     CALL pw_copy(v_sccs_rspace, v_minus_vsccs)
-                     CALL pw_scale(v_minus_vsccs, -1.0_dp)
+                     CALL pw_axpy(v_sccs_rspace, v_minus_vsccs, alpha=-1.0_dp, beta=0.0_dp)
                      CALL integrate_v_core_rspace(v_minus_vsccs, qs_env, calpha=calpha, ccore=ccore)
                      CALL auxbas_pw_pool%give_back_pw(v_minus_vsccs)
                      DEALLOCATE (calpha, ccore)

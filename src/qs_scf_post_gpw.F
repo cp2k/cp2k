@@ -2609,8 +2609,7 @@ CONTAINS
          CALL pw_env_get(pw_env, auxbas_pw_pool=auxbas_pw_pool, &
                          pw_pools=pw_pools)
          CALL auxbas_pw_pool%create_pw(wf_r)
-         CALL pw_copy(rho_r(1), wf_r)
-         CALL pw_axpy(rho_r(2), wf_r, alpha=-1._dp)
+         CALL pw_axpy(wf_r, rho_r(1), rho_r(2), alpha=-1._dp)
          total_spin_dens = total_spin_dens + pw_integrate_function(wf_r)
          IF (output_unit > 0) WRITE (UNIT=output_unit, FMT='(/,(T3,A,T61,F20.10))') &
             "Integrated spin density: ", total_spin_dens
@@ -3065,8 +3064,7 @@ CONTAINS
                                auxbas_pw_pool=auxbas_pw_pool, &
                                pw_pools=pw_pools)
                CALL auxbas_pw_pool%create_pw(pw=rho_elec_rspace)
-               CALL pw_copy(rho_r(1), rho_elec_rspace)
-               CALL pw_axpy(rho_r(2), rho_elec_rspace)
+               CALL pw_axpy(rho_elec_rspace, rho_r(1), rho_r(2))
                filename = "ELECTRON_DENSITY"
                mpi_io = .TRUE.
                unit_nr = e_density_section%print_key_unit_nr( &
@@ -3097,8 +3095,7 @@ CONTAINS
                                                mpi_io=mpi_io)
                CALL e_density_section%print_key_finished_output(unit_nr, logger, input, &
                                                                 e_density_section%absolute_section_key, mpi_io=mpi_io)
-               CALL pw_copy(rho_r(1), rho_elec_rspace)
-               CALL pw_axpy(rho_r(2), rho_elec_rspace, alpha=-1.0_dp)
+               CALL pw_axpy(rho_elec_rspace, rho_r(1), rho_r(2), alpha=-1.0_dp)
                filename = "SPIN_DENSITY"
                mpi_io = .TRUE.
                unit_nr = e_density_section%print_key_unit_nr( &
@@ -3310,8 +3307,7 @@ CONTAINS
                                         extension=".cube", middle_name="v_hartree", file_position=my_pos_cube, mpi_io=mpi_io)
          udvol = 1.0_dp/v_hartree_rspace%pw_grid%dvol
 
-         CALL pw_copy(v_hartree_rspace, aux_r)
-         CALL pw_scale(aux_r, udvol)
+         CALL pw_axpy(v_hartree_rspace, aux_r, alpha=udvol, beta=0.0_dp)
 
          CALL cp_pw_to_cube(aux_r, unit_nr, "HARTREE POTENTIAL", particles=particles, zeff=zcharge, &
                             stride=section_get_ivals(dft_section, "PRINT%V_HARTREE_CUBE%STRIDE"), &
@@ -3602,8 +3598,7 @@ CONTAINS
                NULLIFY (mb_rho)
                ALLOCATE (mb_rho)
                CALL auxbas_pw_pool%create_pw(pw=mb_rho)
-               CALL pw_copy(rho_r(1), mb_rho)
-               CALL pw_axpy(rho_r(2), mb_rho)
+               CALL pw_axpy(mb_rho, rho_r(1), rho_r(2))
                !CALL voronoi_analysis(qs_env, rho_elec_rspace, print_key, unit_nr)
             ELSE
                mb_rho => rho_r(1)

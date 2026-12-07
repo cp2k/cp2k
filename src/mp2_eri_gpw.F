@@ -735,8 +735,7 @@ CONTAINS
       DO alpha = 1, 3
          comp = 0
          comp(alpha) = 1
-         CALL pw_copy(pot_g, rho_g)
-         CALL pw_derive(rho_g, comp)
+         CALL pw_derive(rho_g, pot_g, comp)
          CALL factor_virial_gpw(rho_g, potential_parameter)
          h_stress(alpha, alpha) = h_stress(alpha, alpha) - e_hartree/REAL(para_env_sub%num_pe, dp)
          DO beta = alpha, 3

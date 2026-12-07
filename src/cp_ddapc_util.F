@@ -305,8 +305,7 @@ CONTAINS
             END DO
             type_of_density = "FULL DENSITY"
          CASE (do_spin_density)
-            CALL pw_copy(rho_g(1), rho_tot_g)
-            CALL pw_axpy(rho_g(2), rho_tot_g, alpha=-1._dp)
+            CALL pw_axpy(rho_tot_g, rho_g(1), rho_g(2), alpha=-1._dp)
             type_of_density = "SPIN DENSITY"
          END SELECT
       END IF

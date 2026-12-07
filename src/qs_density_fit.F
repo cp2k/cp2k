@@ -833,8 +833,7 @@ CONTAINS
 
       CALL calculate_rho_elec(matrix_p=rho_ao(1)%matrix, rho=rho_r(1), &
                               rho_gspace=rho_g(1), total_rho=tot_rho_r(1), ks_env=ks_env)
-      CALL pw_copy(rho_r(1), residual_rspace)
-      CALL pw_axpy(target_rspace, residual_rspace, alpha=-1.0_dp, beta=1.0_dp)
+      CALL pw_axpy(residual_rspace, rho_r(1), target_rspace, alpha=-1.0_dp, beta=1.0_dp)
       objective = 0.5_dp*pw_integral_ab(residual_rspace, residual_rspace)
       rms = SQRT(2.0_dp*objective/rho_r(1)%pw_grid%vol)
 

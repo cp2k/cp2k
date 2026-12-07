@@ -436,18 +436,15 @@ CONTAINS
 
       END IF ! gapw
 
-      CALL pw_copy(v_hartree_gspace, v_hartree_gtemp)
-      CALL pw_derive(v_hartree_gtemp, [1, 0, 0])
+      CALL pw_derive(v_hartree_gtemp, v_hartree_gspace, [1, 0, 0])
       CALL pw_transfer(v_hartree_gtemp, v_hartree_rtemp)
       CALL pw_copy(v_hartree_rtemp, pwx)
 
-      CALL pw_copy(v_hartree_gspace, v_hartree_gtemp)
-      CALL pw_derive(v_hartree_gtemp, [0, 1, 0])
+      CALL pw_derive(v_hartree_gtemp, v_hartree_gspace, [0, 1, 0])
       CALL pw_transfer(v_hartree_gtemp, v_hartree_rtemp)
       CALL pw_copy(v_hartree_rtemp, pwy)
 
-      CALL pw_copy(v_hartree_gspace, v_hartree_gtemp)
-      CALL pw_derive(v_hartree_gtemp, [0, 0, 1])
+      CALL pw_derive(v_hartree_gtemp, v_hartree_gspace, [0, 0, 1])
       CALL pw_transfer(v_hartree_gtemp, v_hartree_rtemp)
       CALL pw_copy(v_hartree_rtemp, pwz)
 
@@ -584,18 +581,15 @@ CONTAINS
 
                END DO
 
-               CALL pw_copy(v_coulomb_gspace, v_coulomb_gtemp)
-               CALL pw_derive(v_coulomb_gtemp, [1, 0, 0])
+               CALL pw_derive(v_coulomb_gtemp, v_coulomb_gspace, [1, 0, 0])
                CALL pw_transfer(v_coulomb_gtemp, v_coulomb_rtemp)
                CALL pw_axpy(v_coulomb_rtemp, pwx)
 
-               CALL pw_copy(v_coulomb_gspace, v_coulomb_gtemp)
-               CALL pw_derive(v_coulomb_gtemp, [0, 1, 0])
+               CALL pw_derive(v_coulomb_gtemp, v_coulomb_gspace, [0, 1, 0])
                CALL pw_transfer(v_coulomb_gtemp, v_coulomb_rtemp)
                CALL pw_axpy(v_coulomb_rtemp, pwy)
 
-               CALL pw_copy(v_coulomb_gspace, v_coulomb_gtemp)
-               CALL pw_derive(v_coulomb_gtemp, [0, 0, 1])
+               CALL pw_derive(v_coulomb_gtemp, v_coulomb_gspace, [0, 0, 1])
                CALL pw_transfer(v_coulomb_gtemp, v_coulomb_rtemp)
                CALL pw_axpy(v_coulomb_rtemp, pwz)
 

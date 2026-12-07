@@ -1271,8 +1271,7 @@ CONTAINS
          END IF
       ELSE ! original GPW with Standard Hartree as Potential
          DO ispin = 1, nspins
-            CALL pw_copy(vh_rspace, vhxc_rspace)
-            CALL pw_axpy(vxc_rspace(ispin), vhxc_rspace)
+            CALL pw_axpy(vhxc_rspace, vh_rspace, vxc_rspace(ispin))
             CALL integrate_v_rspace(v_rspace=vhxc_rspace, &
                                     hmat=scrm(ispin), pmat=mpa(ispin), &
                                     qs_env=qs_env, gapw=gapw, calculate_forces=.TRUE.)

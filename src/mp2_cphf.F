@@ -1447,8 +1447,7 @@ CONTAINS
          END DO
       ELSE
          DO ispin = 1, nspins
-            CALL pw_copy(vh_rspace, vhxc_rspace)
-            CALL pw_axpy(vxc_rspace(ispin), vhxc_rspace)
+            CALL pw_axpy(vhxc_rspace, vh_rspace, vxc_rspace(ispin))
             CALL integrate_v_rspace(v_rspace=vhxc_rspace, &
                                     hmat=matrix_ks(ispin), pmat=rho_ao(ispin), &
                                     qs_env=qs_env, calculate_forces=.TRUE.)
@@ -1556,8 +1555,11 @@ CONTAINS
          CALL pw_copy(rho_tot_g, temp_pw_g)
 
          ! calculate total SCF density and potential
-         CALL pw_copy(rho_g(1), rho_tot_g)
-         IF (nspins == 2) CALL pw_axpy(rho_g(2), rho_tot_g)
+         IF (nspins == 2) THEN
+            CALL pw_axpy(rho_tot_g, rho_g(1), rho_g(2))
+         ELSE
+            CALL pw_copy(rho_g(1), rho_tot_g)
+         END IF
          CALL pw_axpy(rho_core, rho_tot_g)
          CALL pw_poisson_solve(poisson_env, rho_tot_g, vhartree=pot_g)
 
@@ -1569,8 +1571,7 @@ CONTAINS
          DO alpha = 1, 3
             comp = 0
             comp(alpha) = 1
-            CALL pw_copy(pot_g, rho_tot_g)
-            CALL pw_derive(rho_tot_g, comp)
+            CALL pw_derive(rho_tot_g, pot_g, comp)
             h_stress(alpha, alpha) = -e_hartree
             DO beta = alpha, 3
                h_stress(alpha, beta) = h_stress(alpha, beta) &

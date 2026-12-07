@@ -214,8 +214,7 @@ CONTAINS
       CALL calculate_ptrace(matrix_ks, rho_ao_kp, eband, nspins, .TRUE.)
 
       ! get full density
-      CALL pw_copy(band_density, energy_density)
-      CALL pw_axpy(hartree_density, energy_density)
+      CALL pw_axpy(energy_density, band_density, hartree_density)
       CALL pw_axpy(xc_density, energy_density)
 
       IF (iounit > 0) THEN
