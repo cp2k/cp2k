@@ -41,6 +41,11 @@
   {matcher = "SCF_raw_map_delta", tol = 1e-12, ref = 0.0},
 ]
 
+# Mixed Fe PAW and H USPP with atom-centered XC on the same initial density.
+"FeH2_PAW_GAPW_XC.inp" = [
+  {matcher = "M011", tol = 1e-10, ref = -1258.289325293258},
+]
+
 # The atomic guess accepts PAW and the GPW energy includes its one-center terms.
 "FeH2_PAW_GPW.inp" = [
   {matcher = "M011", tol = 1e-10, ref = -1258.675343202854},

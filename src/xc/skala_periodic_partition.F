@@ -18,11 +18,11 @@ MODULE skala_periodic_partition
    INTEGER, PARAMETER :: image_shell = 1
    TYPE, PUBLIC :: skala_periodic_partition_type
       PRIVATE
-      INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0
-      REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp
+      INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0, extent(3) = 0
+      REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp, cutoff_radius = 0.0_dp
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
       REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
-      INTEGER, ALLOCATABLE :: owner(:, :), self(:)
+      INTEGER, ALLOCATABLE :: owner(:, :), active_neighbors(:)
    END TYPE skala_periodic_partition_type
    PUBLIC :: build_periodic_atom_image_layout
    PUBLIC :: periodic_atom_image_partition_from_layout
@@ -36,19 +36,22 @@ CONTAINS
 !> \param image_periodicity Optional periodic directions, including auxiliary-grid periodicity.
 !> \param layout Periodized compact Becke geometry.
 !> \param target_image Reference-atom index in the layout.
+!> \param cutoff_radius Optional Cartesian support radius in bohr, fixed under strain.
 ! **************************************************************************************************
    SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, &
-                                               layout, target_image)
+                                               layout, target_image, cutoff_radius)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: target_atom
       INTEGER, INTENT(IN), OPTIONAL                      :: image_periodicity(3)
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
+      REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
 
       INTEGER                                            :: a, b, base(3), extent(3), i, j, k, n, &
                                                             shift(3)
-      REAL(dp)                                           :: delta(3), distance
+      REAL(dp)                                           :: cutoff, delta(3), distance, gradient(3), &
+                                                            offset(3)
 
       CPASSERT(ASSOCIATED(cell))
       layout%natom = SIZE(atom_coords, 2)
@@ -62,12 +65,19 @@ CONTAINS
       ALLOCATE (layout%atoms(3, layout%natom))
       layout%atoms(:, :) = atom_coords
       extent = (image_shell + 1)*layout%periodicity
+      IF (PRESENT(cutoff_radius)) THEN
+         CPASSERT(cutoff_radius > 0.0_dp .AND. cutoff_radius < SQRT(HUGE(1.0_dp)))
+         layout%cutoff_radius = cutoff_radius
+         ! Bound the fractional components of a Cartesian ball around the nearest integer image.
+         extent = FLOOR(cutoff_radius*SQRT(SUM(layout%inverse**2, DIM=2)) + 0.5_dp)*layout%periodicity
+      END IF
+      layout%extent = extent
       layout%nneighbor = layout%natom*PRODUCT(2*extent + 1)
       ALLOCATE (layout%offset(3, layout%nneighbor, layout%natom), &
                 layout%inverse_distance(layout%nneighbor, layout%natom), &
                 layout%cutoff(layout%nneighbor, layout%natom), &
                 layout%cutoff_gradient(3, layout%nneighbor, layout%natom), &
-                layout%owner(layout%nneighbor, layout%natom), layout%self(layout%natom))
+                layout%owner(layout%nneighbor, layout%natom), layout%active_neighbors(layout%natom))
       DO a = 1, layout%natom
          n = 0
          DO b = 1, layout%natom
@@ -76,25 +86,25 @@ CONTAINS
             DO k = -extent(3), extent(3)
                DO j = -extent(2), extent(2)
                   DO i = -extent(1), extent(1)
-                     n = n + 1
                      shift = base + [i, j, k]
+                     IF (a == b .AND. ALL(shift == 0)) CYCLE
+                     offset = atom_coords(:, b) - atom_coords(:, a) + MATMUL(layout%cell, REAL(shift, dp))
+                     distance = NORM2(offset)
+                     CPASSERT(distance > 1.e-10_dp)
+                     CALL compact_window(layout, offset, cutoff, gradient)
+                     ! Outside the compact support the pair factor is one with zero derivative.
+                     IF (cutoff == 0.0_dp) CYCLE
+                     n = n + 1
                      layout%owner(n, a) = b
-                     layout%offset(:, n, a) = atom_coords(:, b) - atom_coords(:, a) + &
-                                              MATMUL(layout%cell, REAL(shift, dp))
-                     CALL compact_window(layout, layout%offset(:, n, a), &
-                                         layout%cutoff(n, a), layout%cutoff_gradient(:, n, a))
-                     IF (a == b .AND. ALL(shift == 0)) THEN
-                        layout%self(a) = n
-                        layout%inverse_distance(n, a) = 0.0_dp
-                     ELSE
-                        distance = NORM2(layout%offset(:, n, a))
-                        CPASSERT(distance > 1.e-10_dp)
-                        layout%inverse_distance(n, a) = 1.0_dp/distance
-                     END IF
+                     layout%offset(:, n, a) = offset
+                     layout%cutoff(n, a) = cutoff
+                     layout%cutoff_gradient(:, n, a) = gradient
+                     layout%inverse_distance(n, a) = 1.0_dp/distance
                   END DO
                END DO
             END DO
          END DO
+         layout%active_neighbors(a) = n
       END DO
       target_image = target_atom
    END SUBROUTINE build_periodic_atom_image_layout
@@ -139,7 +149,7 @@ CONTAINS
       weight = 0.0_dp
       CALL seed_value(layout, target_image, grid_point - layout%atoms(:, target_image), weight, zero, .FALSE.)
       IF (zero) RETURN
-      extent = (image_shell + 1)*layout%periodicity
+      extent = layout%extent
       n = 0
       TARGET = 0
       DO a = 1, layout%natom
@@ -189,7 +199,7 @@ CONTAINS
    END SUBROUTINE periodic_atom_image_partition_from_layout
 
 ! **************************************************************************************************
-!> \brief Compact quintic window in fractional coordinates.
+!> \brief Compact quintic window in fractional or Cartesian coordinates.
 !> \param layout Cell geometry and periodic directions.
 !> \param x Cartesian displacement from the window center.
 !> \param value Window value.
@@ -203,9 +213,23 @@ CONTAINS
 
       INTEGER                                            :: d, j
       LOGICAL                                            :: want_gradient
-      REAL(dp)                                           :: dh(3), f(3), h(3), z
+      REAL(dp)                                           :: dh(3), distance, f(3), h(3), z
 
       want_gradient = PRESENT(gradient)
+      IF (layout%cutoff_radius > 0.0_dp) THEN
+         distance = NORM2(x)
+         z = 2.0_dp*distance/layout%cutoff_radius - 1.0_dp
+         IF (want_gradient) gradient = 0.0_dp
+         IF (z >= 1.0_dp) THEN
+            value = 0.0_dp
+         ELSE IF (z <= 0.0_dp) THEN
+            value = 1.0_dp
+         ELSE
+            value = (1.0_dp - z)**3*(1.0_dp + 3.0_dp*z + 6.0_dp*z**2)
+            IF (want_gradient) gradient = -60.0_dp*z**2*(1.0_dp - z)**2*(x/distance)/layout%cutoff_radius
+         END IF
+         RETURN
+      END IF
       f = MATMUL(layout%inverse, x)
       h = 1.0_dp
       IF (want_gradient) dh = 0.0_dp
@@ -288,8 +312,7 @@ CONTAINS
       q = c
       IF (logarithmic) q = LOG(c)
       ri = NORM2(x)
-      DO k = 1, layout%nneighbor
-         IF (k == layout%self(atom) .OR. layout%cutoff(k, atom) == 0.0_dp) CYCLE
+      DO k = 1, layout%active_neighbors(atom)
          rj = NORM2(x - layout%offset(:, k, atom))
          mu = (ri - rj)*layout%inverse_distance(k, atom)
          CALL pair_switch(mu, s)
@@ -333,14 +356,19 @@ CONTAINS
       IF (c <= 0.0_dp .OR. coefficient == 0.0_dp) RETURN
       gi = -coefficient*dc/c
       datom(:, atom) = datom(:, atom) + gi
-      ! Include the explicit inverse-cell response of the compact window.
-      DO d = 1, 3
-         moment(:, d) = moment(:, d) + gi*point(d)
-      END DO
+      IF (layout%cutoff_radius > 0.0_dp) THEN
+         DO d = 1, 3
+            moment(:, d) = moment(:, d) + gi*center(d)
+         END DO
+      ELSE
+         ! Include the explicit inverse-cell response of the fractional window.
+         DO d = 1, 3
+            moment(:, d) = moment(:, d) + gi*point(d)
+         END DO
+      END IF
       ri = NORM2(x)
       u = x/MAX(ri, 1.e-30_dp)
-      DO k = 1, layout%nneighbor
-         IF (k == layout%self(atom) .OR. layout%cutoff(k, atom) == 0.0_dp) CYCLE
+      DO k = 1, layout%active_neighbors(atom)
          b = layout%owner(k, atom)
          y = x - layout%offset(:, k, atom)
          rj = NORM2(y)
@@ -349,10 +377,15 @@ CONTAINS
          CALL pair_switch(mu, s, ds)
          pair = (1.0_dp - layout%cutoff(k, atom)) + layout%cutoff(k, atom)*s
          IF (pair <= 0.0_dp) CYCLE
-         ! The neighbor taper's affine cell response cancels its center moment.
          gi = coefficient*(s - 1.0_dp)/pair*layout%cutoff_gradient(:, k, atom)
          datom(:, atom) = datom(:, atom) - gi
          datom(:, b) = datom(:, b) + gi
+         ! Only the fractional taper cancels its center moment under affine strain.
+         IF (layout%cutoff_radius > 0.0_dp) THEN
+            DO d = 1, 3
+               moment(:, d) = moment(:, d) + gi*layout%offset(d, k, atom)
+            END DO
+         END IF
          factor = coefficient*layout%cutoff(k, atom)*ds/pair*layout%inverse_distance(k, atom)
          e = -layout%offset(:, k, atom)*layout%inverse_distance(k, atom)
          gi = factor*(-u - mu*e)

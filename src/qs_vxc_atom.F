@@ -76,6 +76,7 @@ MODULE qs_vxc_atom
                                               native_grid_interpolation_stencil_type,&
                                               prepare_native_grid_cache,&
                                               store_native_grid_stencil
+   USE qs_native_grid_interpolation,    ONLY: native_grid_lagrange_weights
    USE qs_rho_atom_methods,             ONLY: replicate_rho_atom_radial
    USE qs_rho_atom_types,               ONLY: get_rho_atom,&
                                               rho_atom_coeff,&
@@ -3968,54 +3969,6 @@ CONTAINS
       stencil%active = .TRUE.
 
    END SUBROUTINE create_native_grid_interpolation_stencil
-
-! **************************************************************************************************
-!> \brief Build the value and optional derivative weights for the native-grid interpolation.
-!> \param fraction fractional coordinate between two grid points
-!> \param weights interpolation weights
-!> \param derivative_weights optional derivatives with respect to fraction
-! **************************************************************************************************
-   SUBROUTINE native_grid_lagrange_weights(fraction, weights, derivative_weights)
-      REAL(KIND=dp), INTENT(IN)                          :: fraction
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT)           :: weights
-      REAL(KIND=dp), DIMENSION(:), INTENT(OUT), OPTIONAL :: derivative_weights
-
-      INTEGER                                            :: inode, jnode, knode, npoints
-      REAL(KIND=dp)                                      :: denominator, derivative, numerator
-      REAL(KIND=dp), DIMENSION(SIZE(weights))            :: nodes
-
-      npoints = SIZE(weights)
-      IF (PRESENT(derivative_weights)) THEN
-         CPASSERT(SIZE(derivative_weights) == npoints)
-      END IF
-      DO inode = 1, npoints
-         nodes(inode) = REAL(native_grid_interp_offset_min + inode - 1, dp)
-      END DO
-      DO inode = 1, npoints
-         denominator = 1.0_dp
-         numerator = 1.0_dp
-         DO jnode = 1, npoints
-            IF (jnode == inode) CYCLE
-            denominator = denominator*(nodes(inode) - nodes(jnode))
-            numerator = numerator*(fraction - nodes(jnode))
-         END DO
-         weights(inode) = numerator/denominator
-         IF (PRESENT(derivative_weights)) THEN
-            derivative = 0.0_dp
-            DO knode = 1, npoints
-               IF (knode == inode) CYCLE
-               numerator = 1.0_dp
-               DO jnode = 1, npoints
-                  IF (jnode == inode .OR. jnode == knode) CYCLE
-                  numerator = numerator*(fraction - nodes(jnode))
-               END DO
-               derivative = derivative + numerator/denominator
-            END DO
-            derivative_weights(inode) = derivative
-         END IF
-      END DO
-
-   END SUBROUTINE native_grid_lagrange_weights
 
 ! **************************************************************************************************
 !> \brief Conservatively bound periodic images that can intersect a Cartesian support sphere.
