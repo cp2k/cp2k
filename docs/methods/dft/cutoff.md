@@ -17,9 +17,10 @@ This tutorial assumes the reader already has some knowledge of how to perform a 
 calculation using `QUICKSTEP` (this can be found in tutorial:
 [Calculating Energy and Forces using Quickstep](https://www.cp2k.org/howto:static_calculation)).
 
-A completed example from an earlier calculation can be obtained from
-[here](https://github.com/cp2k/cp2k-examples/tree/master/converging_grid). The calculations were
-carried out using CP2K version 2.4.
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`converging_grid`](https://github.com/cp2k/cp2k-examples/tree/master/converging_grid)
+```
 
 ## "QUICKSTEP" Multi-Grid
 
@@ -69,7 +70,7 @@ integration grid for the calculation may still be too coarse.
 ## Example: Bulk Si with 8 atoms in a cubic cell
 
 We demonstrate the process using an example based on Bulk Si with 8 atoms in a face centred cubic
-unit cell.
+unit cell. The calculations were carried out using CP2K version 2.4.
 
 ### Template Input File
 

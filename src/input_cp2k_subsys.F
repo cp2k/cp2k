@@ -17,6 +17,7 @@ MODULE input_cp2k_subsys
                                               Guidon2010,&
                                               Hartwigsen1998,&
                                               Krack2005,&
+                                              McGrath2005,&
                                               VandeVondele2005a,&
                                               VandeVondele2007
    USE cell_types,                      ONLY: &
@@ -103,7 +104,8 @@ CONTAINS
                           description="Input parameters needed to set up the reference cell for "// &
                           "FORCE_EVAL/SUBSYS/CELL. This option can be used to keep the FFT grid "// &
                           "fixed while running a cell optimization or NpT molecular dynamics. "// &
-                          "Check the &CELL section for further details.")
+                          "Check the &CELL section for further details.", &
+                          citations=[McGrath2005])
       CALL create_cell_section_low(subsection, periodic)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)

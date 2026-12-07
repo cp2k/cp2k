@@ -15,6 +15,7 @@ MODULE simpar_methods
    USE bibliography,                    ONLY: Evans1983,&
                                               Kuhne2007,&
                                               Minary2003,&
+                                              Reed2003,&
                                               Rengaraj2020,&
                                               Ricci2003,&
                                               cite_reference
@@ -224,6 +225,7 @@ CONTAINS
 
          IF ((simpar%ensemble == nph_uniaxial_ensemble) .OR. &
              (simpar%ensemble == nph_uniaxial_damped_ensemble)) THEN
+            CALL cite_reference(Reed2003)
             WRITE (iw, '(T2,A)') 'SHOCK| Uniaxial shock parameters: '
             tmp_r1 = cp_unit_from_cp2k(simpar%v_shock, "m*s^-1")
             WRITE (iw, '(T2,A,T61,F20.6)') &

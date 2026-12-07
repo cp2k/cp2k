@@ -1,6 +1,6 @@
 # Python interface
 
-![pycp2k](../_static/pycp2k_logo_400.png)
+![pycp2k](../_static/pycp2k_logo_400.png){align=center}
 
 This package calls the C API of `libcp2k` in the Python process using `ctypes`. It does not start
 `cp2k` or `cp2k_shell`, parse energy/force output, or require Cython. NumPy is the only required

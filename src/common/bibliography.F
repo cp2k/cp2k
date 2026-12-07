@@ -39,7 +39,7 @@ MODULE bibliography
                             Iannuzzi2006, Iannuzzi2007, Toukmaji1996, Martyna1999, &
                             VandeVondele2005b, Perdew1981, Avezac2005, Porezag1995, &
                             Seifert1996, Elstner1998, Zhechkov2005, Henkelman1999, Henkelman2014, Xiao2014, &
-                            Frigo2005, Nose1984a, Nose1984b, Brelaz1979, Bussi2007, &
+                            Frigo2005, McGrath2005, Nose1984a, Nose1984b, Brelaz1979, Bussi2007, &
                             Genovese2006, Genovese2007, Evans1983, Minary2003, Byrd1995, &
                             VandeVondele2007, Ortiz1994, Becke1988, Perdew1996, Zhang1998, &
                             Perdew2008, Lee1988, Heyd2006, Vydrov2006, Heyd2003, Heyd2004, &
@@ -71,7 +71,7 @@ MODULE bibliography
                             Luber2014, Berghold2011, DelBen2015b, Campana2009, &
                             Schiffmann2015, Bruck2014, Rappe1992, Witt2009, Ceriotti2012, &
                             Ceriotti2010, Walewski2014, Monkhorst1976, MacDonald1978, Worlton1972, &
-                            Quan2026, &
+                            Quan2026, Reed2003, &
                             Gilbert2008, Schonherr2014, Ceriotti2014, BaniHashemian2016, &
                             Kapil2016, Heinzmann1976, Ehrhardt1985, Rybkin2016, West2006, &
                             Bates2013, Andermatt2016, Zhu2016, Schuett2016, Lu2004, &
@@ -422,6 +422,14 @@ CONTAINS
                          title="Optimization and parallelization of a force field for silicon using OpenMP", &
                          source="Comput. Phys. Commun.", volume="148", pages="124-135", &
                          year=2002, doi="10.1016/S0010-4655(02)00466-6")
+
+      CALL add_reference(key=McGrath2005, &
+                         authors=s2a("M. J. McGrath", "J. I. Siepmann", "I-F. W. Kuo", "C. J. Mundy", &
+                                     "J. VandeVondele", "J. Hutter", "F. Mohamed", "M. Krack"), &
+                         title="Isobaric–Isothermal Monte Carlo Simulations from First Principles: "// &
+                         "Application to Liquid Water at Ambient Conditions", &
+                         source="ChemPhysChem", volume="6", pages="1894-1901", &
+                         year=2005, doi="10.1002/cphc.200400580")
 
       CALL add_reference(key=Siepmann1995, &
                          authors=s2a("J. I. Siepmann", "M. Sprik"), &
@@ -1688,6 +1696,13 @@ CONTAINS
                          "Concept, implementation, and benchmarks", &
                          source="Phys. Rev. B", volume="88", pages="035120", &
                          year=2013, doi="10.1103/PhysRevB.88.035120")
+
+      CALL add_reference(key=Reed2003, &
+                         authors=s2a("E. J. Reed", "L. E. Fried", "J. D. Joannopoulos"), &
+                         title="A Method for Tractable Dynamical Studies "// &
+                         "of Single and Double Shock Compression", &
+                         source="Phys. Rev. Lett.", volume="90", pages="235503", &
+                         year=2003, doi="10.1103/PhysRevLett.90.235503")
 
       CALL add_reference(key=Martin2003, &
                          authors=s2a("R. L. Martin"), &
