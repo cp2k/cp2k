@@ -63,6 +63,13 @@ load_config() {
   done
 }
 
+# Print the number of available CPU cores. The CPU affinity (e.g. of a container or a batch job)
+# is respected, but not the OpenMP settings, since OMP_NUM_THREADS and OMP_THREAD_LIMIT would
+# otherwise limit the result of nproc and thus the number of parallel build processes
+get_num_cores() {
+  env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc
+}
+
 # Activate the Spack environment with the CP2K dependencies
 activate_spack_env() {
   # shellcheck source=/dev/null

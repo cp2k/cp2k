@@ -273,8 +273,7 @@ Flags:
  --gpu_model           : Select GPU model (default: none)
  --install_path        : Define the CP2K installation path (default: ./install)
  -j                    : Maximum number of processes (CPU cores) used in parallel
-                         If the variable OMP_NUM_THREADS is set and the -j flag is not supplied, then
-                         the maximum number of processes is defined by OMP_NUM_THREADS
+                         (default: number of available CPU cores independent of OMP_NUM_THREADS)
  --mpi_mode            : Set preferred MPI mode (default: "mpich")
  --num_packages        : Maximum number of packages built by spack in parallel (default: 4)
  -opencl               : Enable the use of the Open Computing Language (OpenCL)
@@ -313,8 +312,8 @@ Features: cray_pm_accel_energy | cusolver_mp | dbm_gpu | elpa_gpu | grid_gpu | l
 </details><br>
 
 ```{note}
-If the variable `OMP_NUM_THREADS` is set and the `-j` flag is not supplied, then the maximum number of processes
-is defined by `OMP_NUM_THREADS`
+If the `-j` flag is not supplied, then the maximum number of processes is given by the number of available CPU
+cores (e.g. limited by a container or a batch job), whereas the variable `OMP_NUM_THREADS` is ignored
 ```
 
 `make_cp2k.sh` creates and reuses a `spack/` directory under the `CP2K_ROOT`. It contains the local
