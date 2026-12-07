@@ -27,7 +27,7 @@ MODULE skala_periodic_partition
       REAL(dp) :: window_inner = 0.0_dp, window_outer = 0.0_dp, condition_bound = 0.0_dp
       LOGICAL :: spherical_window = .FALSE.
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
-      REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
+      REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :), cutoff_radius_deriv(:, :)
       INTEGER, ALLOCATABLE :: owner(:, :), self(:), atom_count(:)
    END TYPE skala_periodic_partition_type
 
@@ -112,6 +112,7 @@ CONTAINS
                 layout%inverse_distance(nneighbor, layout%natom), &
                 layout%cutoff(nneighbor, layout%natom), &
                 layout%cutoff_gradient(3, nneighbor, layout%natom), &
+                layout%cutoff_radius_deriv(nneighbor, layout%natom), &
                 layout%owner(nneighbor, layout%natom), layout%self(layout%natom))
       DO a = 1, layout%natom
          n = 0
@@ -141,10 +142,17 @@ CONTAINS
                      IF (a == b .AND. ALL(shift == 0)) THEN
                         layout%self(a) = n
                         layout%inverse_distance(n, a) = 0.0_dp
+                        layout%cutoff_radius_deriv(n, a) = 0.0_dp
                      ELSE
                         distance = NORM2(layout%offset(:, n, a))
                         CPASSERT(distance > 1.e-10_dp)
                         layout%inverse_distance(n, a) = 1.0_dp/distance
+                        IF (layout%spherical_window) THEN
+                           layout%cutoff_radius_deriv(n, a) = &
+                              window_radius_log_derivative(layout, distance)
+                        ELSE
+                           layout%cutoff_radius_deriv(n, a) = 0.0_dp
+                        END IF
                      END IF
                   END DO
                END DO
@@ -156,6 +164,7 @@ CONTAINS
             layout%offset(:, m, a) = 0.0_dp
             layout%cutoff(m, a) = 0.0_dp
             layout%cutoff_gradient(:, m, a) = 0.0_dp
+            layout%cutoff_radius_deriv(m, a) = 0.0_dp
             layout%inverse_distance(m, a) = 0.0_dp
          END DO
       END DO
@@ -480,9 +489,8 @@ CONTAINS
 
       INTEGER                                            :: b, d, k
       REAL(dp)                                           :: c, dc(3), ds, e(3), factor, gi(3), &
-                                                            gj(3), iso, mu, neighbor(3), pair, &
-                                                            r_cut, ri, rj, s, u(3), v(3), x(3), &
-                                                            y(3)
+                                                            gj(3), iso, mu, neighbor(3), pair, ri, &
+                                                            rj, s, u(3), v(3), x(3), y(3)
 
       x = point - center
       CALL compact_window(layout, x, c, dc)
@@ -521,9 +529,8 @@ CONTAINS
             DO d = 1, 3
                moment(:, d) = moment(:, d) + gi*layout%offset(d, k, atom)
             END DO
-            r_cut = NORM2(layout%offset(:, k, atom))
             iso = coefficient*(s - 1.0_dp)/pair*layout%cutoff(k, atom)* &
-                  window_radius_log_derivative(layout, r_cut)
+                  layout%cutoff_radius_deriv(k, atom)
             DO d = 1, 3
                moment(d, d) = moment(d, d) + iso
             END DO
