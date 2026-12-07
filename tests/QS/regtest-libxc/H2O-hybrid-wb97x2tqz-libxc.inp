@@ -14,10 +14,6 @@
     &QS
       METHOD GPW
     &END QS
-    &POISSON
-      PERIODIC NONE
-      PSOLVER MT
-    &END POISSON
     &SCF
       EPS_SCF 1.0E-6
       MAX_SCF 100
@@ -27,7 +23,7 @@
   &END DFT
   &SUBSYS
     &CELL
-      ABC 4.0 4.0 4.0
+      ABC 8.0 8.0 8.0
       PERIODIC XYZ
     &END CELL
     &COORD
