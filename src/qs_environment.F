@@ -323,7 +323,7 @@ CONTAINS
       IF (option == xc_vdw_fun_nonloc) THEN
          CALL cp_abort(__LOCATION__, "GAPW low spin ROKS does not support nonlocal vdW functionals.")
       END IF
-      IF (dft_control%use_gauxc) THEN
+      IF (dft_control%use_model_backend) THEN
          IF (xc_section_uses_native_skala_grid(xc_section)) THEN
             CALL cp_abort(__LOCATION__, &
                           "GAPW low spin ROKS requires the molecular GauXC grid, not native Skala grids.")

@@ -40,7 +40,7 @@ MODULE skala_model_selection
 
    PUBLIC :: find_single_functional_subsection, &
              gauxc_model_none_selected, get_gauxc_section, get_skala_native_section, &
-             model_is_skala, model_key_is_none, &
+             model_is_skala, model_key_is_none, require_skala_model_key, &
              resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
              skala_backend_descriptor_type, skala_backend_kind, &
              skala_backend_needs, skala_backend_needs_type, &
@@ -379,6 +379,26 @@ CONTAINS
    END FUNCTION model_key_is_explicit
 
 ! **************************************************************************************************
+!> \brief Abort when a SKALA MODEL key does not select a model or a TorchScript path.
+!>        Shared by the model-path resolver and the native scope check so the condition and
+!>        message live in one place.
+!> \param model_name ...
+!> \param context diagnostic prefix (e.g. SKALA or SKALA_NATIVE)
+! **************************************************************************************************
+   SUBROUTINE require_skala_model_key(model_name, context)
+      CHARACTER(LEN=*), INTENT(IN)                       :: model_name, context
+
+      CHARACTER(LEN=default_path_length)                 :: model_key
+
+      model_key = ADJUSTL(model_name)
+      CALL uppercase(model_key)
+      IF (LEN_TRIM(model_key) == 0 .OR. TRIM(model_key) == "NONE") THEN
+         CPABORT(TRIM(context)//" requires MODEL SKALA or a TorchScript model path")
+      END IF
+
+   END SUBROUTINE require_skala_model_key
+
+! **************************************************************************************************
 !> \brief Return true when MODEL NONE (or no model distinct from FUNCTIONAL) is selected.
 !> \param functional the GAUXC section
 !> \return true when no distinct model is selected
@@ -475,6 +495,7 @@ CONTAINS
          CPABORT(TRIM(msg))
       END IF
       device_count = torch_cuda_device_count()
+      exec_target%device_count = device_count
       IF (PRESENT(n_devices)) n_devices = device_count
       IF (device_count <= 0) THEN
          msg = TRIM(backend_name)//": GPU execution is the default for this CUDA "// &
@@ -513,9 +534,8 @@ CONTAINS
 
       model_key = ADJUSTL(model_name)
       CALL uppercase(model_key)
-      IF (TRIM(model_key) == "NONE" .OR. TRIM(model_key) == "") THEN
-         CPABORT("SKALA requires MODEL SKALA or a TorchScript model path")
-      ELSE IF (TRIM(model_key) == "SKALA") THEN
+      CALL require_skala_model_key(model_name, "SKALA")
+      IF (TRIM(model_key) == "SKALA") THEN
          IF (use_cuda) THEN
             CALL GET_ENVIRONMENT_VARIABLE("SKALA_CUDA_MODEL", model_path, STATUS=env_status)
             IF (env_status /= 0 .OR. LEN_TRIM(model_path) == 0) THEN

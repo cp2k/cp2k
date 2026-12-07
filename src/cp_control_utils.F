@@ -202,23 +202,23 @@ CONTAINS
          CPABORT("XC_FUNCTIONAL section missing.")
       END IF
 
-      dft_control%use_gauxc = .FALSE.
+      dft_control%use_model_backend = .FALSE.
       native_skala_grid = .FALSE.
       IF (is_present) THEN
          xc_gauxc_subsection => section_vals_get_subs_vals(xc_fun_section, "GAUXC")
          IF (ASSOCIATED(xc_gauxc_subsection)) THEN
             CALL section_vals_val_get(xc_gauxc_subsection, "_SECTION_PARAMETERS_", &
-                                      l_val=dft_control%use_gauxc)
+                                      l_val=dft_control%use_model_backend)
          END IF
          xc_skala_native_subsection => section_vals_get_subs_vals(xc_fun_section, "SKALA_NATIVE")
          IF (ASSOCIATED(xc_skala_native_subsection)) THEN
             CALL section_vals_val_get(xc_skala_native_subsection, "_SECTION_PARAMETERS_", &
                                       l_val=native_skala_grid)
          END IF
-         IF (dft_control%use_gauxc .AND. native_skala_grid) THEN
+         IF (dft_control%use_model_backend .AND. native_skala_grid) THEN
             CPABORT("GAUXC and SKALA_NATIVE are mutually exclusive XC functionals.")
          END IF
-         dft_control%use_gauxc = dft_control%use_gauxc .OR. native_skala_grid
+         dft_control%use_model_backend = dft_control%use_model_backend .OR. native_skala_grid
       END IF
 
       scf_section => section_vals_get_subs_vals(dft_section, "SCF")
@@ -232,7 +232,7 @@ CONTAINS
 
       dft_control%lsd = (dft_control%nspins > 1)
       dft_control%use_kinetic_energy_density = xc_uses_kinetic_energy_density(xc_fun_section, dft_control%lsd)
-      IF (dft_control%use_gauxc) THEN
+      IF (dft_control%use_model_backend) THEN
          backend_desc = describe_skala_backend(xc_section)
          IF (backend_desc%kind == skala_backend_native .OR. backend_desc%model_key_explicit) THEN
             dft_control%use_kinetic_energy_density = .TRUE.

@@ -686,7 +686,7 @@ CONTAINS
          IF (PRESENT(ext_xc_section)) xc_section => ext_xc_section
       END IF
 
-      IF (dft_control%use_gauxc .AND. .NOT. xc_section_uses_native_skala_grid(xc_section) .AND. &
+      IF (dft_control%use_model_backend .AND. .NOT. xc_section_uses_native_skala_grid(xc_section) .AND. &
           use_virial .AND. calculate_forces) THEN
          CALL cp_abort(__LOCATION__, &
                        "Analytical stress is not supported for GauXC. GauXC uses a molecular "// &
@@ -723,7 +723,7 @@ CONTAINS
                                            skala_gapw_representation(xc_section) == skala_gapw_paw_one_center .AND. &
                                            gauxc_gapw_has_paw_pseudopotentials(qs_kind_set)
          END IF
-         IF (dft_control%use_gauxc) THEN
+         IF (dft_control%use_model_backend) THEN
             IF (native_skala_evaluator) THEN
                IF (gapw .AND. dft_control%low_spin_roks) THEN
                   CALL cp_abort(__LOCATION__, &
@@ -1265,7 +1265,7 @@ CONTAINS
                   CALL get_qs_env(qs_env=qs_env, rho=rho_struct)
                END IF
                NULLIFY (rho1)
-               IF (dft_control%use_gauxc .AND. (gapw .OR. gapw_xc) .AND. &
+               IF (dft_control%use_model_backend .AND. (gapw .OR. gapw_xc) .AND. &
                    .NOT. native_skala_evaluator) THEN
                   gauxc_model_none = .FALSE.
                   gauxc_section => get_gauxc_section(xc_section)

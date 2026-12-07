@@ -50,14 +50,13 @@ MODULE skala_gpw_functional
         smooth_partition_weights, sort_chunks_by_padded_rows
    USE skala_model_selection,           ONLY: &
         describe_skala_backend, get_gauxc_section, get_skala_native_section, &
-        resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
+        require_skala_model_key, resolve_skala_execution_target, resolve_skala_model_path, &
         skala_backend_descriptor_type, skala_backend_none, xc_section_uses_gauxc_model
    USE skala_torch_api,                 ONLY: skala_torch_model_get_exc,&
                                               skala_torch_model_get_exc_device,&
                                               skala_torch_model_get_exc_segments,&
                                               skala_torch_model_load,&
                                               skala_torch_model_release
-   USE string_utilities,                ONLY: uppercase
    USE torch_api,                       ONLY: &
         staged_upload, torch_dict_create, torch_dict_release, torch_dict_set, torch_dict_type, &
         torch_file_stamp, torch_get_num_threads, torch_grad_pool_clear, &
@@ -335,7 +334,7 @@ CONTAINS
    SUBROUTINE ensure_native_skala_grid_scope(xc_section)
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
 
-      CHARACTER(LEN=default_path_length)                 :: model_key, model_name
+      CHARACTER(LEN=default_path_length)                 :: model_name
       INTEGER                                            :: ifun, nfun
       TYPE(section_vals_type), POINTER                   :: functionals, native_section, xc_fun
 
@@ -367,11 +366,7 @@ CONTAINS
       END IF
 
       CALL section_vals_val_get(native_section, "MODEL", c_val=model_name)
-      model_key = ADJUSTL(model_name)
-      CALL uppercase(model_key)
-      IF (TRIM(model_key) == "NONE" .OR. TRIM(model_key) == "") THEN
-         CPABORT("SKALA_NATIVE requires MODEL SKALA or a TorchScript model path")
-      END IF
+      CALL require_skala_model_key(model_name, "SKALA_NATIVE")
 
    END SUBROUTINE ensure_native_skala_grid_scope
 
@@ -4056,14 +4051,13 @@ CONTAINS
       INTEGER                                            :: selected_device
 
       INTEGER                                            :: cuda_device_count, iw
-      TYPE(skala_execution_target_type)                  :: target
 
       selected_device = -1
 
       IF (.NOT. use_cuda) RETURN
 
-      CALL select_cuda_target("SKALA", TARGET, cuda_device_count)
-      selected_device = target%device
+      selected_device = skala_state%execution_target%device
+      cuda_device_count = skala_state%execution_target%device_count
 
       IF (group%mepos /= 0) RETURN
       IF (selected_device == skala_state%logged_cuda_device .AND. &

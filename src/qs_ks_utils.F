@@ -215,7 +215,7 @@ CONTAINS
 
       NULLIFY (ks_env, rho_ao, rho_atom_set)
       gapw = dft_control%qs_control%gapw
-      use_gauxc = gapw .AND. dft_control%use_gauxc
+      use_gauxc = gapw .AND. dft_control%use_model_backend
       compute_tau = .FALSE.
 
       ! Test for not compatible options

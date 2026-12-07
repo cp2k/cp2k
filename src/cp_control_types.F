@@ -878,7 +878,8 @@ MODULE cp_control_types
                                               do_pcc = .FALSE., &
                                               do_fde = .FALSE., &
                                               ! If true, then no other XC functionals are allowed
-                                              use_gauxc = .FALSE., &
+                                              ! (set for both the GauXC and native SKALA backends)
+                                              use_model_backend = .FALSE., &
                                               mtlr_dft_with_perturbation = .FALSE.
    END TYPE dft_control_type
 
