@@ -13,12 +13,15 @@
 #    After the installation, the environment of the CP2K binaries is set up
 #    (launch and run_tests scripts) and the settings provided by the CP2K build
 #    are written to CONFIG_PATH/build.conf.
-#  - Without configuration files, CP2K is only configured, built, and installed
-#    with the settings given by the flags, e.g. for a toolchain build:
+#  - Without configuration files, CP2K is configured, built, and installed with
+#    the settings given by the flags. After the installation, the launch and
+#    run_tests scripts are created which source the setup file, e.g. for a
+#    toolchain build:
 #
 #      build_cp2k.sh --setup /opt/cp2k-toolchain/install/setup \
 #                    --preset native-gnu-x86_64 --install_prefix /opt/cp2k \
 #                    --cmake_args "-DCP2K_USE_EVERYTHING=ON -DCP2K_USE_DLAF=OFF"
+#      /opt/cp2k/bin/launch run_tests
 #
 # The flags cannot be combined with configuration files.
 
@@ -36,18 +39,22 @@ print_usage() {
   echo "       $(basename "${0}") [OPTIONS]"
   echo ""
   echo "Options (only without configuration files):"
-  echo " -s, --setup FILE          : Source FILE to set up the environment, e.g. the toolchain setup file"
-  echo " -p, --preset NAME         : CMake configure preset (default: none)"
+  echo " -b, --build_dir DIR       : CMake build folder (default: ${CP2K_ROOT_DIR}/build)"
   echo " -c, --cmake_args ARGS     : Further CMake arguments as one string, e.g. \"-DCP2K_USE_MPI=OFF -DCP2K_USE_LIBXC=ON\""
   echo "                             (\${VAR} references are expanded after sourcing the setup file)"
-  echo " -b, --build_dir DIR       : CMake build folder (default: ${CP2K_ROOT_DIR}/build)"
   echo " -i, --install_prefix DIR  : CMake installation prefix (default: ${CP2K_ROOT_DIR}/install)"
-  echo " -j, --jobs N              : Number of parallel build jobs (default: $(nproc))"
+  echo " -j, --jobs N              : Number of parallel build jobs (default: $(get_num_cores))"
+  echo "                             which is also the number of parallel regression test tasks used by run_tests"
+  echo " -p, --preset NAME         : CMake configure preset (default: none)"
+  echo " -s, --setup FILE          : Source FILE to set up the environment, e.g. the toolchain setup file"
+  echo " -t, --test_opts OPTS      : Further options for tests/do_regtest.py as one string used by the script"
+  echo "                             <install_prefix>/bin/run_tests, e.g. \"--keepalive --timeout 400\""
   echo " -cr, --ci_report          : Report failures with Summary: and Status: lines and copy the build log"
   echo "                             <build_dir>/ninja.log to /workspace/artifacts if the build fails (for the CP2K CI)"
   echo " -fow, --fail_on_warnings  : Fail if the CMake configuration step issues any warning"
   echo " -ni, --no_install         : Skip the installation step and only link the data folder to"
-  echo "                             <install_prefix>/share/cp2k/data (binaries remain in <build_dir>/bin)"
+  echo "                             <install_prefix>/share/cp2k/data (binaries remain in <build_dir>/bin"
+  echo "                             and the scripts launch and run_tests are not created)"
   echo " -nwd, --no_werror_dev     : Do not treat CMake developer warnings as errors (default: -Werror=dev)"
   echo " -q, --quiet               : Write the build output only to <build_dir>/ninja.log and print only"
   echo "                             the end of the log if the build fails"
@@ -62,35 +69,37 @@ if (($# == 0)); then
 fi
 
 # Parse the flags
-SETUP_FILE=""
-CMAKE_PRESET_FLAG=""
-CMAKE_ARGS=""
 BUILD_DIR=""
+CI_REPORT="no"
+CMAKE_ARGS=""
+CMAKE_PRESET_FLAG=""
+CONFIG_FILES=()
+FAIL_ON_WARNINGS="no"
+FLAGS_FOUND="no"
 INSTALL_DIR=""
 JOBS=""
-CI_REPORT="no"
-FAIL_ON_WARNINGS="no"
 NO_INSTALL="no"
-WERROR_DEV="yes"
 QUIET="no"
+SETUP_FILE=""
+TEST_OPTS=""
 VERBOSE_BUILD="no"
-FLAGS_FOUND="no"
-CONFIG_FILES=()
+WERROR_DEV="yes"
 while (($# > 0)); do
   case "${1}" in
-    -s | --setup | -p | --preset | -c | --cmake_args | -b | --build_dir | -i | --install_prefix | \
-      -j | --jobs)
+    -b | --build_dir | -c | --cmake_args | -i | --install_prefix | -j | --jobs | -p | --preset | \
+      -s | --setup | -t | --test_opts)
       if (($# < 2)) || [[ -z "${2}" ]]; then
         echo "ERROR: No argument found for flag \"${1}\""
         exit 1
       fi
       case "${1}" in
-        -s | --setup) SETUP_FILE="${2}" ;;
-        -p | --preset) CMAKE_PRESET_FLAG="${2}" ;;
-        -c | --cmake_args) CMAKE_ARGS="${2}" ;;
         -b | --build_dir) BUILD_DIR="${2}" ;;
+        -c | --cmake_args) CMAKE_ARGS="${2}" ;;
         -i | --install_prefix) INSTALL_DIR="${2}" ;;
         -j | --jobs) JOBS="${2}" ;;
+        -p | --preset) CMAKE_PRESET_FLAG="${2}" ;;
+        -s | --setup) SETUP_FILE="${2}" ;;
+        -t | --test_opts) TEST_OPTS="${2}" ;;
       esac
       FLAGS_FOUND="yes"
       shift 2
@@ -188,7 +197,7 @@ else
   CP2K_ROOT="${CP2K_ROOT_DIR}"
   CMAKE_BUILD_PATH="${BUILD_DIR:-${CP2K_ROOT_DIR}/build}"
   INSTALL_PREFIX="${INSTALL_DIR:-${CP2K_ROOT_DIR}/install}"
-  NUM_PROCS="${JOBS:-$(nproc)}"
+  NUM_PROCS="${JOBS:-$(get_num_cores)}"
   if [[ "${VERBOSE_BUILD}" == "yes" ]]; then
     NINJA_OUTPUT_FLAG="--verbose"
   else
@@ -202,10 +211,16 @@ fi
 
 ### Build CP2K ###
 
+# This file records the CMake arguments of the last successful configuration step of a build with
+# configuration files (make_cp2k.sh) and allows to decide if that configuration can be reused
+CMAKE_CONFIG_STAMP="${CMAKE_BUILD_PATH}/make_cp2k_cmake_args.txt"
+
 if ((${#CONFIG_FILES[@]} == 0)); then
   # CMake configuration step from scratch for a build without configuration files
   echo -e "\n*** Configuring CP2K ***\n"
   mkdir -p "${CMAKE_BUILD_PATH}"
+  # Invalidate a CMake configuration from a build with configuration files (see below)
+  rm -f "${CMAKE_CONFIG_STAMP}"
   cmake -S "${CP2K_ROOT}" -B "${CMAKE_BUILD_PATH}" --fresh \
     -GNinja \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
@@ -221,26 +236,24 @@ if ((${#CONFIG_FILES[@]} == 0)); then
     report_failure "The CMake configuration step issued warnings" "Found CMake warnings"
     exit 1
   fi
-elif [[ ! -d "${CMAKE_BUILD_PATH}" ]]; then
-  mkdir -p "${CMAKE_BUILD_PATH}"
+else
+  # Assemble the CMake configuration arguments for a build with configuration files
   case "${CP2K_VERSION}" in
     pdbg | psmp | sdbg | ssmp)
-      # shellcheck disable=SC2086
-      cmake -S "${CP2K_ROOT}" -B "${CMAKE_BUILD_PATH}" --preset "${CMAKE_PRESET}" \
-        -GNinja \
-        -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS} \
-        -DCMAKE_BUILD_TYPE="${CP2K_BUILD_TYPE}" \
-        -DCMAKE_Fortran_COMPILER_LAUNCHER="${Fortran_COMPILER_LAUNCHER}" \
-        -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
-        -DCMAKE_INSTALL_LIBDIR="lib" \
-        -DCMAKE_INSTALL_MESSAGE="${INSTALL_MESSAGE}" \
-        -DCMAKE_SKIP_RPATH="ON" \
-        -DCMAKE_VERBOSE_MAKEFILE="${VERBOSE_MAKEFILE}" \
-        ${CMAKE_FEATURE_FLAGS} \
-        ${CMAKE_CUDA_FLAGS} \
-        "${CMAKE_WERROR_FLAGS[@]}" |&
-        tee "${CMAKE_BUILD_PATH}/cmake.log"
-      EXIT_CODE=$?
+      # shellcheck disable=SC2206 # word splitting of the feature flags is intended
+      CMAKE_CONFIG_ARGS=(--preset "${CMAKE_PRESET}"
+        -GNinja
+        -DBUILD_SHARED_LIBS="${BUILD_SHARED_LIBS}"
+        -DCMAKE_BUILD_TYPE="${CP2K_BUILD_TYPE}"
+        -DCMAKE_Fortran_COMPILER_LAUNCHER="${Fortran_COMPILER_LAUNCHER}"
+        -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}"
+        -DCMAKE_INSTALL_LIBDIR="lib"
+        -DCMAKE_INSTALL_MESSAGE="${INSTALL_MESSAGE}"
+        -DCMAKE_SKIP_RPATH="ON"
+        -DCMAKE_VERBOSE_MAKEFILE="${VERBOSE_MAKEFILE}"
+        ${CMAKE_FEATURE_FLAGS}
+        ${CMAKE_CUDA_FLAGS}
+        "${CMAKE_WERROR_FLAGS[@]}")
       ;;
     ssmp-static)
       # Find some static libraries in advance
@@ -249,52 +262,70 @@ elif [[ ! -d "${CMAKE_BUILD_PATH}" ]]; then
         dirname "$(find -L "${SPACK_ROOT}"/opt/spack/view -name cblas.h -print -quit)"
       )"
       LIBM="$(find /usr -name libm.a 2> /dev/null)"
-      # shellcheck disable=SC2086
-      cmake -S "${CP2K_ROOT}" -B "${CMAKE_BUILD_PATH}" --preset "${CMAKE_PRESET}" \
-        -GNinja \
-        -DBUILD_SHARED_LIBS="OFF" \
-        -DCMAKE_BUILD_TYPE="${CP2K_BUILD_TYPE}" \
-        -DCMAKE_EXE_LINKER_FLAGS="-static" \
-        -DCMAKE_FIND_LIBRARY_SUFFIXES=".a" \
-        -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}" \
-        -DCMAKE_INSTALL_LIBDIR="lib" \
-        -DCMAKE_INSTALL_MESSAGE="${INSTALL_MESSAGE}" \
-        -DCMAKE_SKIP_RPATH="ON" \
-        -DCMAKE_VERBOSE_MAKEFILE="${VERBOSE_MAKEFILE}" \
-        -DCP2K_BLAS_VENDOR="OpenBLAS" \
-        -DCP2K_BLAS_INCLUDE_DIRS="${OPENBLAS_INCLUDE_DIR}" \
-        -DCP2K_BLAS_LINK_LIBRARIES="${LIBOPENBLAS};${LIBM}" \
-        -DCP2K_LAPACK_LINK_LIBRARIES="${LIBOPENBLAS};${LIBM}" \
-        ${CMAKE_FEATURE_FLAGS} \
-        "${CMAKE_WERROR_FLAGS[@]}" |&
-        tee "${CMAKE_BUILD_PATH}/cmake.log"
-      EXIT_CODE=$?
-      # It is almost impossible to avoid that shared libraries are pulled in
-      # when the CP2K dependencies are built and thus just change all shared
-      # to static libraries hoping that these are also available
-      if ((EXIT_CODE == 0)); then
-        sed -E -e "s/\.so/.a/g" -i "${CMAKE_BUILD_PATH}"/build.ninja
-      fi
+      # shellcheck disable=SC2206 # word splitting of the feature flags is intended
+      CMAKE_CONFIG_ARGS=(--preset "${CMAKE_PRESET}"
+        -GNinja
+        -DBUILD_SHARED_LIBS="OFF"
+        -DCMAKE_BUILD_TYPE="${CP2K_BUILD_TYPE}"
+        -DCMAKE_EXE_LINKER_FLAGS="-static"
+        -DCMAKE_FIND_LIBRARY_SUFFIXES=".a"
+        -DCMAKE_INSTALL_PREFIX="${INSTALL_PREFIX}"
+        -DCMAKE_INSTALL_LIBDIR="lib"
+        -DCMAKE_INSTALL_MESSAGE="${INSTALL_MESSAGE}"
+        -DCMAKE_SKIP_RPATH="ON"
+        -DCMAKE_VERBOSE_MAKEFILE="${VERBOSE_MAKEFILE}"
+        -DCP2K_BLAS_VENDOR="OpenBLAS"
+        -DCP2K_BLAS_INCLUDE_DIRS="${OPENBLAS_INCLUDE_DIR}"
+        -DCP2K_BLAS_LINK_LIBRARIES="${LIBOPENBLAS};${LIBM}"
+        -DCP2K_LAPACK_LINK_LIBRARIES="${LIBOPENBLAS};${LIBM}"
+        ${CMAKE_FEATURE_FLAGS}
+        "${CMAKE_WERROR_FLAGS[@]}")
       ;;
     *)
       echo "ERROR: Unknown CP2K version ${CP2K_VERSION} specified"
       exit 1
       ;;
   esac
-  if ((EXIT_CODE != 0)); then
-    echo "ERROR: The CMake configuration step failed with the error code ${EXIT_CODE}"
-    echo "       You can try to remove the build folder with 'rm -rf build' and re-run"
-    echo "       or even start the whole CP2K installation from scratch with the \"-bd\" flag"
-    exit "${EXIT_CODE}"
+  # Reuse an existing CMake configuration only if it was successfully generated with the same arguments.
+  # Otherwise, e.g. after a failed configuration step or a build without configuration files like a
+  # toolchain build, the CMake configuration step is performed from scratch.
+  if [[ -f "${CMAKE_BUILD_PATH}/build.ninja" ]] && [[ -f "${CMAKE_CONFIG_STAMP}" ]] &&
+    [[ "$(< "${CMAKE_CONFIG_STAMP}")" == "$(printf "%s\n" "${CMAKE_CONFIG_ARGS[@]}")" ]]; then
+    echo -e "\n*** Reusing the CMake configuration in ${CMAKE_BUILD_PATH} ***"
+  else
+    if [[ -d "${CMAKE_BUILD_PATH}" ]]; then
+      echo -e "\nINFO: The CMake configuration in ${CMAKE_BUILD_PATH} is missing, incomplete, or outdated"
+      echo -e "      and will be regenerated from scratch"
+    fi
+    echo -e "\n*** Configuring CP2K ***\n"
+    mkdir -p "${CMAKE_BUILD_PATH}"
+    rm -f "${CMAKE_CONFIG_STAMP}"
+    cmake -S "${CP2K_ROOT}" -B "${CMAKE_BUILD_PATH}" --fresh "${CMAKE_CONFIG_ARGS[@]}" |&
+      tee "${CMAKE_BUILD_PATH}/cmake.log"
+    EXIT_CODE=${PIPESTATUS[0]}
+    if ((EXIT_CODE != 0)); then
+      echo "ERROR: The CMake configuration step failed with the error code ${EXIT_CODE}"
+      echo "       You can try to remove the build folder with 'rm -rf build' and re-run"
+      echo "       or even start the whole CP2K installation from scratch with the \"-bd\" flag"
+      exit "${EXIT_CODE}"
+    fi
+    # It is almost impossible to avoid that shared libraries are pulled in
+    # when the CP2K dependencies are built and thus just change all shared
+    # to static libraries hoping that these are also available
+    if [[ "${CP2K_VERSION}" == "ssmp-static" ]]; then
+      sed -E -e "s/\.so/.a/g" -i "${CMAKE_BUILD_PATH}"/build.ninja
+    fi
+    printf "%s\n" "${CMAKE_CONFIG_ARGS[@]}" > "${CMAKE_CONFIG_STAMP}"
   fi
 fi
 
-# CMake build step
+# CMake build step (VERBOSE is removed from the environment, since cmake --build switches
+# to verbose mode if the environment variable VERBOSE is defined independent of its value)
 echo -e "\n*** Compiling CP2K ***\n"
 if [[ "${QUIET}" == "yes" ]]; then
-  cmake --build "${CMAKE_BUILD_PATH}" --parallel "${NUM_PROCS}" -- "${NINJA_OUTPUT_FLAG}" &> "${CMAKE_BUILD_PATH}"/ninja.log
+  env -u VERBOSE cmake --build "${CMAKE_BUILD_PATH}" --parallel "${NUM_PROCS}" -- "${NINJA_OUTPUT_FLAG}" &> "${CMAKE_BUILD_PATH}"/ninja.log
 else
-  cmake --build "${CMAKE_BUILD_PATH}" --parallel "${NUM_PROCS}" -- "${NINJA_OUTPUT_FLAG}" |& tee "${CMAKE_BUILD_PATH}"/ninja.log
+  env -u VERBOSE cmake --build "${CMAKE_BUILD_PATH}" --parallel "${NUM_PROCS}" -- "${NINJA_OUTPUT_FLAG}" |& tee "${CMAKE_BUILD_PATH}"/ninja.log
 fi
 EXIT_CODE=${PIPESTATUS[0]}
 if ((EXIT_CODE != 0)); then
@@ -329,122 +360,155 @@ if ((EXIT_CODE != 0)); then
   exit "${EXIT_CODE}"
 fi
 
-# The following set-up of the environment for the CP2K binaries requires the configuration files
+### Set up the environment for the CP2K binaries ###
+
 if ((${#CONFIG_FILES[@]} == 0)); then
-  echo -e "\n*** CP2K was installed in ${INSTALL_PREFIX} ***\n"
-  exit 0
-fi
-
-# Install Skala resource files if needed
-export SKALA_MODEL="(not available)"
-unset SKALA_CUDA_MODEL
-if spack location -i gauxc &> /dev/null; then
-  GAUXC_PATH="share/gauxc/onedft_models"
-  GAUXC_PREFIX="$(spack location -i gauxc)"
-  GAUXC_MODEL_SOURCE_PATH="${GAUXC_PREFIX%/}/${GAUXC_PATH}"
-  if [[ -d "${GAUXC_MODEL_SOURCE_PATH}" ]]; then
-    GAUXC_MODEL_TARGET_PATH="${INSTALL_PREFIX%/}/${GAUXC_PATH}"
-    mkdir -p "${GAUXC_MODEL_TARGET_PATH}"
-    if compgen -G "${GAUXC_MODEL_SOURCE_PATH}/*.fun" > /dev/null; then
-      cp "${GAUXC_MODEL_SOURCE_PATH}"/*.fun "${GAUXC_MODEL_TARGET_PATH}/"
-    else
-      echo -e "\nERROR: No GauXC model files found in source folder ${GAUXC_MODEL_SOURCE_PATH}"
-      exit 1
+  # Retrieve the settings for a build without configuration files from the installation and the environment
+  VERSION=""
+  for version in psmp pdbg ssmp sdbg; do
+    if [[ -f "${INSTALL_PREFIX}/bin/cp2k.${version}" ]] && [[ ! -L "${INSTALL_PREFIX}/bin/cp2k.${version}" ]]; then
+      VERSION="${version}"
+      break
     fi
-    # Distinguish the CPU model (skala*.fun) from the CUDA model (skala*-cuda.fun).
-    # Both match a plain skala* glob, so assign them to the dedicated variables
-    # that CP2K expects: SKALA_MODEL for host and SKALA_CUDA_MODEL for device runs.
-    shopt -s nullglob
-    SKALA_MODEL_FILES=("${GAUXC_MODEL_TARGET_PATH}"/skala*.fun)
-    shopt -u nullglob
-    for skala_file in "${SKALA_MODEL_FILES[@]}"; do
-      case "$(basename "${skala_file}")" in
-        *-cuda.fun)
-          export SKALA_CUDA_MODEL="${skala_file}"
-          ;;
-        *)
-          export SKALA_MODEL="${skala_file}"
-          ;;
-      esac
-    done
-    if [[ "${SKALA_MODEL}" == "(not available)" ]]; then
-      echo -e "\nERROR: Failed to resolve SKALA_MODEL in target path ${GAUXC_MODEL_TARGET_PATH}"
-      exit 1
-    fi
-    if ((CUDA_SM_CODE > 0)) && [[ -z "${SKALA_CUDA_MODEL:-}" ]]; then
-      echo -e "\nERROR: CUDA support is enabled but no SKALA_CUDA_MODEL file was found in ${GAUXC_MODEL_TARGET_PATH}"
-      exit 1
-    fi
-  fi
-fi
-echo -e "\nSKALA_MODEL = ${SKALA_MODEL}"
-echo -e "SKALA_CUDA_MODEL = ${SKALA_CUDA_MODEL:-not available}"
-
-# Emit the Skala model exports for the generated environment scripts
-write_skala_model_exports() {
-  echo "export SKALA_MODEL=\"${SKALA_MODEL}\""
-  if [[ -n "${SKALA_CUDA_MODEL:-}" ]]; then
-    echo "export SKALA_CUDA_MODEL=\"${SKALA_CUDA_MODEL}\""
-  fi
-}
-
-# Collect and compress all log files when building within a container
-if [[ "${IN_CONTAINER}" == "yes" ]]; then
-  if ! cat "${CMAKE_BUILD_PATH}"/cmake.log \
-    "${CMAKE_BUILD_PATH}"/ninja.log \
-    "${CMAKE_BUILD_PATH}"/install.log |
-    gzip > "${CP2K_ROOT}"/build_cp2k.log.gz; then
-    echo -e "\nERROR: The compressed log file generation failed"
+  done
+  if [[ -z "${VERSION}" ]]; then
+    report_failure "No CP2K binary cp2k.(psmp|pdbg|ssmp|sdbg) found in ${INSTALL_PREFIX}/bin" "Installation failed"
     exit 1
   fi
+  if [[ "${VERSION}" =~ ^p ]] && mpiexec --version 2> /dev/null | grep -qE "Open MPI|OpenRTE"; then
+    MPI_MODE="openmpi"
+  else
+    MPI_MODE="other"
+  fi
+  [[ -f /.dockerenv || -f /run/.containerenv ]] && IN_CONTAINER="yes" || IN_CONTAINER="no"
+  CMAKE_PRESET="${CMAKE_PRESET_FLAG}"
+  TESTOPTS="${TEST_OPTS}"
+  RUN_TEST="no"
+  # The launch script sources the setup file which provides PATH, LD_LIBRARY_PATH, and SKALA_MODEL
+  if [[ -n "${SETUP_FILE}" ]]; then
+    SETUP_LINE="source \"$(realpath "${SETUP_FILE}")\""
+  else
+    SETUP_LINE=""
+  fi
 fi
 
-# Add CP2K lib folder to the LD_LIBRARY_PATH
-export LD_LIBRARY_PATH="${INSTALL_PREFIX}/lib:${LD_LIBRARY_PATH}"
-
-# Assemble search paths for libraries
-search_paths="${SPACK_ROOT}/opt/spack/view ${INSTALL_PREFIX}/lib"
-
-# Retrieve paths to all libraries needed by the CP2k binary
-for library in $(readelf -d "${INSTALL_PREFIX}/bin/cp2k.${VERSION}" "${INSTALL_PREFIX}"/lib/libcp2k.* | awk '/NEEDED/{print $5}' | tr -d '[]' | sort | uniq); do
-  # Search for missing library path
-  if ! ldconfig -p | grep -qE "/${library}$"; then
-    # shellcheck disable=SC2086
-    library_with_path=$(find -L ${search_paths} -name "${library}" | tail -n 1)
-    if [[ -n "${library_with_path}" ]]; then
-      library_path="$(dirname "${library_with_path}")"
-      case ":${LD_LIBRARY_PATH}:" in
-        *":${library_path}:"*)
-          ((VERBOSE > 1)) && echo "The library path ${library_path} is already present ... skipping"
-          ;;
-        *)
-          LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${library_path}"
-          ((VERBOSE > 0)) && echo "The library path ${library_path} was appended to LD_LIBRARY_PATH"
-          ;;
-      esac
+# The following settings for the CP2K binaries are only needed for a build with configuration files
+if ((${#CONFIG_FILES[@]} > 0)); then
+  # Install Skala resource files if needed
+  export SKALA_MODEL="(not available)"
+  unset SKALA_CUDA_MODEL
+  if spack location -i gauxc &> /dev/null; then
+    GAUXC_PATH="share/gauxc/onedft_models"
+    GAUXC_PREFIX="$(spack location -i gauxc)"
+    GAUXC_MODEL_SOURCE_PATH="${GAUXC_PREFIX%/}/${GAUXC_PATH}"
+    if [[ -d "${GAUXC_MODEL_SOURCE_PATH}" ]]; then
+      GAUXC_MODEL_TARGET_PATH="${INSTALL_PREFIX%/}/${GAUXC_PATH}"
+      mkdir -p "${GAUXC_MODEL_TARGET_PATH}"
+      if compgen -G "${GAUXC_MODEL_SOURCE_PATH}/*.fun" > /dev/null; then
+        cp "${GAUXC_MODEL_SOURCE_PATH}"/*.fun "${GAUXC_MODEL_TARGET_PATH}/"
+      else
+        echo -e "\nERROR: No GauXC model files found in source folder ${GAUXC_MODEL_SOURCE_PATH}"
+        exit 1
+      fi
+      # Distinguish the CPU model (skala*.fun) from the CUDA model (skala*-cuda.fun).
+      # Both match a plain skala* glob, so assign them to the dedicated variables
+      # that CP2K expects: SKALA_MODEL for host and SKALA_CUDA_MODEL for device runs.
+      shopt -s nullglob
+      SKALA_MODEL_FILES=("${GAUXC_MODEL_TARGET_PATH}"/skala*.fun)
+      shopt -u nullglob
+      for skala_file in "${SKALA_MODEL_FILES[@]}"; do
+        case "$(basename "${skala_file}")" in
+          *-cuda.fun)
+            export SKALA_CUDA_MODEL="${skala_file}"
+            ;;
+          *)
+            export SKALA_MODEL="${skala_file}"
+            ;;
+        esac
+      done
+      if [[ "${SKALA_MODEL}" == "(not available)" ]]; then
+        echo -e "\nERROR: Failed to resolve SKALA_MODEL in target path ${GAUXC_MODEL_TARGET_PATH}"
+        exit 1
+      fi
+      if ((CUDA_SM_CODE > 0)) && [[ -z "${SKALA_CUDA_MODEL:-}" ]]; then
+        echo -e "\nERROR: CUDA support is enabled but no SKALA_CUDA_MODEL file was found in ${GAUXC_MODEL_TARGET_PATH}"
+        exit 1
+      fi
     fi
   fi
-done
-export LD_LIBRARY_PATH
-echo -e "\nLD_LIBRARY_PATH = \"${LD_LIBRARY_PATH}\""
+  echo -e "\nSKALA_MODEL = ${SKALA_MODEL}"
+  echo -e "SKALA_CUDA_MODEL = ${SKALA_CUDA_MODEL:-not available}"
 
-# Create an ld configuration file for CP2K because LD_LIBRARY_PATH is fragile
-if [[ "${IN_CONTAINER}" == "yes" ]]; then
-  CP2K_LD_CONF_FILE="/etc/ld.so.conf.d/cp2k.conf"
+  # Emit the Skala model exports for the generated environment scripts
+  write_skala_model_exports() {
+    echo "export SKALA_MODEL=\"${SKALA_MODEL}\""
+    if [[ -n "${SKALA_CUDA_MODEL:-}" ]]; then
+      echo "export SKALA_CUDA_MODEL=\"${SKALA_CUDA_MODEL}\""
+    fi
+  }
+
+  # Collect and compress all log files when building within a container
+  if [[ "${IN_CONTAINER}" == "yes" ]]; then
+    if ! cat "${CMAKE_BUILD_PATH}"/cmake.log \
+      "${CMAKE_BUILD_PATH}"/ninja.log \
+      "${CMAKE_BUILD_PATH}"/install.log |
+      gzip > "${CP2K_ROOT}"/build_cp2k.log.gz; then
+      echo -e "\nERROR: The compressed log file generation failed"
+      exit 1
+    fi
+  fi
+
+  # Add CP2K lib folder to the LD_LIBRARY_PATH
+  export LD_LIBRARY_PATH="${INSTALL_PREFIX}/lib:${LD_LIBRARY_PATH}"
+
+  # Assemble search paths for libraries
+  search_paths="${SPACK_ROOT}/opt/spack/view ${INSTALL_PREFIX}/lib"
+
+  # Retrieve paths to all libraries needed by the CP2k binary
+  for library in $(readelf -d "${INSTALL_PREFIX}/bin/cp2k.${VERSION}" "${INSTALL_PREFIX}"/lib/libcp2k.* | awk '/NEEDED/{print $5}' | tr -d '[]' | sort | uniq); do
+    # Search for missing library path
+    if ! ldconfig -p | grep -qE "/${library}$"; then
+      # shellcheck disable=SC2086
+      library_with_path=$(find -L ${search_paths} -name "${library}" | tail -n 1)
+      if [[ -n "${library_with_path}" ]]; then
+        library_path="$(dirname "${library_with_path}")"
+        case ":${LD_LIBRARY_PATH}:" in
+          *":${library_path}:"*)
+            ((VERBOSE > 1)) && echo "The library path ${library_path} is already present ... skipping"
+            ;;
+          *)
+            LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+${LD_LIBRARY_PATH}:}${library_path}"
+            ((VERBOSE > 0)) && echo "The library path ${library_path} was appended to LD_LIBRARY_PATH"
+            ;;
+        esac
+      fi
+    fi
+  done
+  export LD_LIBRARY_PATH
+  echo -e "\nLD_LIBRARY_PATH = \"${LD_LIBRARY_PATH}\""
+
+  # Create an ld configuration file for CP2K because LD_LIBRARY_PATH is fragile
+  if [[ "${IN_CONTAINER}" == "yes" ]]; then
+    CP2K_LD_CONF_FILE="/etc/ld.so.conf.d/cp2k.conf"
+  else
+    CP2K_LD_CONF_FILE="${INSTALL_PREFIX}/bin/cp2k.conf"
+  fi
+
+  # Either read LD_LIBRARY_PATH from an existing configuration file or write a new one
+  if [[ -f "${CP2K_LD_CONF_FILE}" ]]; then
+    # Load LD_LIBRARY_PATH from an existing configuration file
+    LD_LIBRARY_PATH="$(grep -E '^/' "${CP2K_LD_CONF_FILE}" | paste -sd ':' -)"
+  else
+    # Write LD_LIBRARY_PATH to a new configuration file
+    echo "${LD_LIBRARY_PATH}" | tr ':' '\n' | grep '^/' > "${CP2K_LD_CONF_FILE}"
+  fi
+
+  export LD_LIBRARY_PATH
+  SETUP_LINE="export LD_LIBRARY_PATH=\"${LD_LIBRARY_PATH}\""
 else
-  CP2K_LD_CONF_FILE="${INSTALL_PREFIX}/bin/cp2k.conf"
+  # The Skala model files are provided by the setup file
+  write_skala_model_exports() { :; }
 fi
-
-# Either read LD_LIBRARY_PATH from an existing configuration file or write a new one
-if [[ -f "${CP2K_LD_CONF_FILE}" ]]; then
-  # Load LD_LIBRARY_PATH from an existing configuration file
-  LD_LIBRARY_PATH="$(grep -E '^/' "${CP2K_LD_CONF_FILE}" | paste -sd ':' -)"
-else
-  # Write LD_LIBRARY_PATH to a new configuration file
-  echo "${LD_LIBRARY_PATH}" | tr ':' '\n' | grep '^/' > "${CP2K_LD_CONF_FILE}"
-fi
-
-export LD_LIBRARY_PATH
 
 # Create links to CP2K binaries
 cd "${INSTALL_PREFIX}"/bin || exit 1
@@ -493,8 +557,8 @@ export LAUNCH_SCRIPT
 ulimit -c 0 -s unlimited
 export ASAN_OPTIONS="detect_leaks=1"
 export LSAN_OPTIONS="suppressions=${INSTALL_PREFIX}/bin/lsan.supp"
+${SETUP_LINE}
 export PATH="${INSTALL_PREFIX}/bin:${INSTALL_PREFIX}/ase/bin:${PATH}"
-export LD_LIBRARY_PATH="${LD_LIBRARY_PATH}"
 export OMP_NUM_THREADS=\${OMP_NUM_THREADS:-2}
 export OMP_STACKSIZE=256M
 [[ -f ${INSTALL_PREFIX}/ase/config.ini ]] && export ASE_CONFIG_PATH="${INSTALL_PREFIX}/ase/config.ini"
@@ -526,11 +590,13 @@ ${CP2K_ROOT}/tests/do_regtest.py ${TESTOPTS} \$* ${INSTALL_PREFIX}/bin ${VERSION
 chmod 750 "${INSTALL_PREFIX}"/bin/run_tests
 
 # Write the settings provided by the CP2K build
-write_config LAUNCH_SCRIPT LD_LIBRARY_PATH SKALA_MODEL SKALA_CUDA_MODEL > "${CONFIG_PATH}/build.conf"
+if ((${#CONFIG_FILES[@]} > 0)); then
+  write_config LAUNCH_SCRIPT LD_LIBRARY_PATH SKALA_MODEL SKALA_CUDA_MODEL > "${CONFIG_PATH}/build.conf"
+fi
 
 # Print usage examples if no regression test run is requested
 if [[ "${RUN_TEST}" != "yes" ]]; then
-  if [[ "${IN_CONTAINER}" == "yes" ]]; then
+  if [[ "${IN_CONTAINER}" == "yes" ]] && ((${#CONFIG_FILES[@]} > 0)); then
     if ((CUDA_SM_CODE > 0)); then
       DEVICE_FLAG=" --device nvidia.com/gpu=all"
     else

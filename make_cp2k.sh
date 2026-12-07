@@ -227,7 +227,7 @@ HELP="no"
 INSTALL_MESSAGE="NEVER"
 MPI_MODE="mpich"
 if command -v nproc &> /dev/null; then
-  MAX_PROCS=$(nproc)
+  MAX_PROCS=$(get_num_cores)
   NUM_PROCS=${NUM_PROCS:-${MAX_PROCS}}
 else
   MAX_PROCS=-1
@@ -954,8 +954,7 @@ if [[ "${HELP}" == "yes" ]]; then
   echo " --gpu_model           : Select GPU model (default: none)"
   echo " --install_path        : Define the CP2K installation path (default: ./install)"
   echo " -j                    : Maximum number of processes (CPU cores) used in parallel"
-  echo "                         If the variable OMP_NUM_THREADS is set and the -j flag is not supplied, then"
-  echo "                         the maximum number of processes is defined by OMP_NUM_THREADS"
+  echo "                         (default: number of available CPU cores independent of OMP_NUM_THREADS)"
   echo " --mpi_mode            : Set preferred MPI mode (default: \"mpich\")"
   echo " --num_packages        : Maximum number of packages built by spack in parallel (default: 2)"
   echo " -opencl               : Enable the use of the Open Computing Language (OpenCL)"
@@ -1270,6 +1269,25 @@ if [[ "${PRINT_CONFIG}" == "yes" ]]; then
   exit 0
 fi
 
+# Quit if a CP2K toolchain environment is loaded, e.g. by sourcing the toolchain setup file,
+# because its <PACKAGE>_ROOT variables interfere with the CMake configuration of the Spack-based
+# build. A toolchain installation folder is recognized by its file toolchain.conf or, if it
+# was removed in the meantime, by its default location tools/toolchain/install.
+TOOLCHAIN_VARS=()
+for name in $(compgen -e); do
+  if [[ "${name}" == *_ROOT ]] && [[ -n "${!name}" ]]; then
+    if [[ -f "$(dirname "${!name}")/toolchain.conf" ]] || [[ "${!name}" == */tools/toolchain/install/* ]]; then
+      TOOLCHAIN_VARS+=("${name}=${!name}")
+    fi
+  fi
+done
+if ((${#TOOLCHAIN_VARS[@]} > 0)); then
+  echo "ERROR: A CP2K toolchain environment was found which interferes with the Spack-based build:"
+  printf "         %s\n" "${TOOLCHAIN_VARS[@]}"
+  echo "       Run ${SCRIPT_NAME} in a new shell without sourcing the toolchain setup file"
+  exit 1
+fi
+
 # Retrieve and print available resources
 free -h
 echo ""
@@ -1295,6 +1313,14 @@ if [[ "${REBUILD_CP2K}" == "yes" ]]; then
       rm -rf "${folder}"
     fi
   done
+fi
+
+# Warn if the installation folder contains a CP2K installation from a toolchain build
+if [[ -f "${INSTALL_PREFIX}/cp2k_env" ]]; then
+  echo "WARNING: The installation folder ${INSTALL_PREFIX} contains files from a toolchain build"
+  echo "         (e.g. cp2k_env) which are not removed by the Spack-based build. Use the flag -rc"
+  echo "         to remove the build and installation folders before (re)building CP2K"
+  echo ""
 fi
 
 # Write the resolved configuration for the step scripts
