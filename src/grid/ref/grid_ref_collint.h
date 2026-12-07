@@ -330,14 +330,14 @@ ortho_cxyz_to_grid(const int lp, const double zetp, const double dh[3][3],
  * \brief Collocates coefficients C_i onto the grid for general case.
  * \author Ole Schuett
  ******************************************************************************/
-static inline void
-general_ci_to_grid(const int lp, const int jg, const int kg, const int ismin,
-                   const int ismax, const int npts_local[3],
-                   const int index_min[3], const int index_max[3],
-                   const int map_i[], const double gp[3], const int k,
-                   const int j, const double exp_ij[], const double exp_jk[],
-                   const double exp_ki[], GRID_CONST_WHEN_COLLOCATE double *ci,
-                   GRID_CONST_WHEN_INTEGRATE double *grid) {
+static inline void general_ci_to_grid(const int lp, const int jg, const int kg,
+                                      const int ismin, const int ismax,
+                                      const int npts_local[3],
+                                      const int index_min[3], const int map_i[],
+                                      const double gp[3], const double dh[3][3],
+                                      const double r_jk[3], const double zetp,
+                                      GRID_CONST_WHEN_COLLOCATE double *ci,
+                                      GRID_CONST_WHEN_INTEGRATE double *grid) {
 
   const int base = kg * npts_local[1] * npts_local[0] + jg * npts_local[0];
 
@@ -348,23 +348,18 @@ general_ci_to_grid(const int lp, const int jg, const int kg, const int ismin,
     }
     const double di = i - gp[0];
 
-    const int stride_i = index_max[0] - index_min[0] + 1;
-    const int stride_j = index_max[1] - index_min[1] + 1;
-    const int stride_k = index_max[2] - index_min[2] + 1;
-    const int idx_ij = (j - index_min[1]) * stride_i + i - index_min[0];
-    const int idx_jk = (k - index_min[2]) * stride_j + j - index_min[1];
-    const int idx_ki = (i - index_min[0]) * stride_k + k - index_min[2];
-
-    // Mathieu's trick: Calculate 3D Gaussian from three precomputed 2D tables
+    // r = (i-gp[0])*dh[0,:] + (j-gp[1])*dh[1,:] + (k-gp[2])*dh[2,:]
+    //   = di*dh[0,:] + r_jk
     //
-    // r   =  (i-gp[0])*dh[0,:] + (j-gp[1])*dh[1,:] + (k-gp[2])*dh[2,:]
-    //     =  a                 + b                 + c
-    //
-    // r**2  =  (a + b + c)**2  =  a**2 + b**2 + c**2 + 2ab + 2bc + 2ca
-    //
-    // exp(-r**2)  =  exp(-a(a+2b)) * exp(-b*(b+2c)) * exp(-c*(c+2a))
-    //
-    const double gaussian = exp_ij[idx_ij] * exp_jk[idx_jk] * exp_ki[idx_ki];
+    // The gaussian is evaluated directly at every grid point. A product of
+    // tables of pair forms (Mathieu's trick, see the CPU backend) overflows
+    // to Inf for strongly skewed cells.
+    double r2 = 0.0;
+    for (int idir = 0; idir < 3; idir++) {
+      const double r = di * dh[0][idir] + r_jk[idir];
+      r2 += r * r;
+    }
+    const double gaussian = exp(-zetp * r2);
 
     const int grid_index = base + ig; // [kg, jg, ig]
     double dip = gaussian;
@@ -413,13 +408,14 @@ static inline void general_cij_to_ci(const int lp, const double dj,
  * \brief Collocates coefficients C_ij onto the grid for general case.
  * \author Ole Schuett
  ******************************************************************************/
-static inline void general_cij_to_grid(
-    const int lp, const int k, const int kg, const int npts_local[3],
-    const int index_min[3], const int index_max[3], const int map_i[],
-    const int map_j[], const double dh[3][3], const double gp[3],
-    const double radius, const double exp_ij[], const double exp_jk[],
-    const double exp_ki[], GRID_CONST_WHEN_COLLOCATE double *cij,
-    GRID_CONST_WHEN_INTEGRATE double *grid) {
+static inline void
+general_cij_to_grid(const int lp, const int k, const int kg,
+                    const int npts_local[3], const int index_min[3],
+                    const int index_max[3], const int map_i[],
+                    const int map_j[], const double dh[3][3],
+                    const double gp[3], const double radius, const double zetp,
+                    GRID_CONST_WHEN_COLLOCATE double *cij,
+                    GRID_CONST_WHEN_INTEGRATE double *grid) {
 
   for (int j = index_min[1]; j <= index_max[1]; j++) {
     const int jg = map_j[j - index_min[1]];
@@ -462,20 +458,23 @@ static inline void general_cij_to_grid(
       const int ismin = (int)ceil((-b - sqrt_d) * inv_2a);
       const int ismax = (int)floor((-b + sqrt_d) * inv_2a);
 
+      double r_jk[3];
+      for (int idir = 0; idir < 3; idir++) {
+        r_jk[idir] = dj * dh[1][idir] + (k - gp[2]) * dh[2][idir];
+      }
+
       double ci[lp + 1];
       memset(ci, 0, sizeof(ci));
 
 #if (GRID_DO_COLLOCATE)
       // collocate
       general_cij_to_ci(lp, dj, cij, ci);
-      general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min,
-                         index_max, map_i, gp, k, j, exp_ij, exp_jk, exp_ki, ci,
-                         grid);
+      general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min, map_i,
+                         gp, dh, r_jk, zetp, ci, grid);
 #else
       // integrate
-      general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min,
-                         index_max, map_i, gp, k, j, exp_ij, exp_jk, exp_ki, ci,
-                         grid);
+      general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min, map_i,
+                         gp, dh, r_jk, zetp, ci, grid);
       general_cij_to_ci(lp, dj, cij, ci);
 #endif
     }
@@ -524,53 +523,6 @@ static inline void general_precompute_mapping(const int index_min,
       map[k - index_min] = kg;
     } else {
       map[k - index_min] = INT_MIN; // out of bounds - not mapped
-    }
-  }
-}
-
-/*******************************************************************************
- * \brief Fill one of the 2D tables that speedup 3D Gaussian (Mathieu's trick).
- * \author Ole Schuett
- ******************************************************************************/
-static inline void
-general_fill_exp_table(const int idir, const int jdir, const int index_min[3],
-                       const int index_max[3], const double zetp,
-                       const double dh[3][3], const double gp[3],
-                       double exp_table[]) {
-
-  const int stride_i = index_max[idir] - index_min[idir] + 1;
-  const double h_ii = dh[idir][0] * dh[idir][0] + dh[idir][1] * dh[idir][1] +
-                      dh[idir][2] * dh[idir][2];
-  const double h_ij = dh[idir][0] * dh[jdir][0] + dh[idir][1] * dh[jdir][1] +
-                      dh[idir][2] * dh[jdir][2];
-
-  for (int i = index_min[idir]; i <= index_max[idir]; i++) {
-    const double di = i - gp[idir];
-    const double rii = di * di * h_ii;
-    const double rij_unit = di * h_ij;
-    const double exp_ij_unit = exp(-zetp * 2.0 * rij_unit);
-
-    // compute exponentials symmetrically around cube center
-    const int j_center = (int)gp[jdir];
-    const double dj_center = j_center - gp[jdir];
-    const double rij_center = dj_center * rij_unit;
-    const double exp_ij_center = exp(-zetp * (rii + 2.0 * rij_center));
-
-    // above center
-    double exp_ij = exp_ij_center;
-    for (int j = j_center; j <= index_max[jdir]; j++) {
-      const int idx = (j - index_min[jdir]) * stride_i + i - index_min[idir];
-      exp_table[idx] = exp_ij; // exp(-zetp * (di*di*h_ii + 2*di*dj*h_ij));
-      exp_ij *= exp_ij_unit;
-    }
-
-    // below center
-    const double exp_ij_unit_inv = 1.0 / exp_ij_unit;
-    exp_ij = exp_ij_center * exp_ij_unit_inv;
-    for (int j = j_center - 1; j >= index_min[jdir]; j--) {
-      const int idx = (j - index_min[jdir]) * stride_i + i - index_min[idir];
-      exp_table[idx] = exp_ij; // exp(-zetp * (di*di*h_ii + 2*di*dj*h_ij));
-      exp_ij *= exp_ij_unit_inv;
     }
   }
 }
@@ -653,14 +605,6 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
   general_precompute_mapping(index_min[2], index_max[2], shift_local[2],
                              npts_global[2], bounds_k, map_k);
 
-  // Precompute exponentials
-  double exp_ij[range_i * range_j];
-  general_fill_exp_table(0, 1, index_min, index_max, zetp, dh, gp, exp_ij);
-  double exp_jk[range_j * range_k];
-  general_fill_exp_table(1, 2, index_min, index_max, zetp, dh, gp, exp_jk);
-  double exp_ki[range_k * range_i];
-  general_fill_exp_table(2, 0, index_min, index_max, zetp, dh, gp, exp_ki);
-
   // go over the grid, but cycle if the point is not within the radius
   const int cij_size = (lp + 1) * (lp + 1);
   double cij[cij_size];
@@ -678,13 +622,11 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
     // collocate
     general_cijk_to_cij(lp, dk, cijk, cij);
     general_cij_to_grid(lp, k, kg, npts_local, index_min, index_max, map_i,
-                        map_j, dh, gp, radius, exp_ij, exp_jk, exp_ki, cij,
-                        grid);
+                        map_j, dh, gp, radius, zetp, cij, grid);
 #else
     // integrate
     general_cij_to_grid(lp, k, kg, npts_local, index_min, index_max, map_i,
-                        map_j, dh, gp, radius, exp_ij, exp_jk, exp_ki, cij,
-                        grid);
+                        map_j, dh, gp, radius, zetp, cij, grid);
     general_cijk_to_cij(lp, dk, cijk, cij);
 #endif
   }
