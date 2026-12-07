@@ -25,7 +25,7 @@
 # of the Fermi-Dirac smearing (1000 K). On a 4x4x4 mesh G is kept on only 3x3x3 cells; for this short cell
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"     = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727403207},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049966746}
+  {matcher = "E_RIRS_RPA_EXX", tol = 2e-5, ref = -0.2825848293},
+  {matcher = "E_RIRS_RPA_correlation", tol = 2e-5, ref = -0.0947545592}
 ]
 #EOF

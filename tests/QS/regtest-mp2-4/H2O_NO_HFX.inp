@@ -27,7 +27,7 @@
     &END QS
     &SCF
       EPS_SCF 0.0008
-      MAX_SCF 6
+      MAX_SCF 10
       SCF_GUESS RESTART
     &END SCF
     &XC

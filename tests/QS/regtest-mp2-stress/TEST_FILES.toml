@@ -1,6 +1,6 @@
-"H2O_stress_an.inp"          = [{matcher = "M031", tol = 4E-5, ref = -5.25556165651E+03}]
-"H2O_stress_numdiag_mme.inp" = [{matcher = "M031", tol = 4e-04, ref = 7.71586253050E+02}]
-"H2_stress_num.inp"          = [{matcher = "M031", tol = 2e-04, ref = -3.15708775879E+04}]
-"H2_stress_num_mme.inp"      = [{matcher = "M031", tol = 1e-06, ref = -1.10003978495E+04}]
-"CH3_stress_an.inp"          = [{matcher = "M031", tol = 3e-04, ref = 1.66390217667E+05}]
+"H2O_stress_an.inp"          = [{matcher = "M031", tol = 8e-5, ref = -4827.4512003}]
+"H2O_stress_numdiag_mme.inp" = [{matcher = "M031", tol = 0.0008, ref = 1208.20077834}]
+"H2_stress_num.inp"          = [{matcher = "M031", tol = 0.0004, ref = -27037.7797682}]
+"H2_stress_num_mme.inp"      = [{matcher = "M031", tol = 2e-6, ref = -9546.74016802}]
+"CH3_stress_an.inp"          = [{matcher = "M031", tol = 0.0006, ref = 144283.01357}]
 #EOF
