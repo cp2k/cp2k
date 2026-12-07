@@ -47,6 +47,9 @@
     &END SCF
     &XC
       &HF 1.0
+        &SCREENING
+          EPS_SCHWARZ_FORCES 1.0E-10
+        &END SCREENING
       &END HF
       &XC_FUNCTIONAL NONE
       &END XC_FUNCTIONAL
