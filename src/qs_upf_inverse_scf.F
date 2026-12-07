@@ -7,7 +7,7 @@
 
 ! **************************************************************************************************
 !> \brief Explicit inverse-orbital attachment to native Quickstep density and operator consumers.
-!>        Scalar semilocal GPW with USPP on full Bloch meshes and USPP or PAW at Gamma.
+!>        Scalar semilocal GPW with USPP and PAW at Gamma and on full Bloch meshes.
 ! **************************************************************************************************
 MODULE qs_upf_inverse_scf
    USE basis_set_types,                 ONLY: gto_basis_set_type
@@ -175,7 +175,6 @@ CONTAINS
          END IF
          has_paw = has_paw .OR. kinds(ikind)%sgp_potential%upf_data%is_paw
       END DO
-      IF (has_paw .AND. do_kpoints) CPABORT("PAW one-center terms require a Gamma-point calculation")
       ALLOCATE (state)
       IF (PRESENT(direct)) state%native_gaussian = direct
       IF (state%native_gaussian) THEN
@@ -277,8 +276,8 @@ CONTAINS
       TYPE(section_vals_type), POINTER                   :: xc_section
       REAL(dp), INTENT(OUT)                              :: energies(3)
 
-      COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :)
-      INTEGER                                            :: nao, ns, spin
+      COMPLEX(dp), ALLOCATABLE                           :: gamma(:, :), matrix(:, :, :)
+      INTEGER                                            :: nao, nk, ns, spin
       REAL(dp)                                           :: density_cutoff, gradient_cutoff
       TYPE(dbcsr_p_type), POINTER                        :: density(:, :)
       TYPE(dft_control_type), POINTER                    :: control
@@ -292,20 +291,36 @@ CONTAINS
       IF (.NOT. ALLOCATED(state%paw)) RETURN
       CALL check_geometry(ks_env, state)
       ns = control%nspins
-      nao = SIZE(state%frame%ao%coefficients, 2)
-      CALL qs_rho_get(rho, rho_ao_kp=density)
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         nk = SIZE(state%bloch%weights)
+         nao = state%bloch%nao
+      ELSE
+         nk = 1
+         nao = SIZE(state%frame%ao%coefficients, 2)
+         CALL qs_rho_get(rho, rho_ao_kp=density)
+      END IF
       IF (ALLOCATED(state%paw_density)) DEALLOCATE (state%paw_density, state%paw_operator)
-      ALLOCATE (state%paw_density(nao, nao, 1, ns), state%paw_operator(nao, nao, 1, ns))
-      DO spin = 1, ns
-         CALL qs_upf_inverse_matrix_gather(state%frame%ao, density(spin, 1)%matrix, gamma)
-         state%paw_density(:, :, 1, spin) = gamma
-      END DO
+      ALLOCATE (state%paw_density(nao, nao, nk, ns), state%paw_operator(nao, nao, nk, ns))
       functional => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
       CALL section_vals_val_get(xc_section, "DENSITY_CUTOFF", r_val=density_cutoff)
       CALL section_vals_val_get(xc_section, "GRADIENT_CUTOFF", r_val=gradient_cutoff)
-      CALL qs_upf_inverse_paw_evaluate(state%paw, [state%frame], state%paw_density, [1.0_dp], &
-                                       functional, density_cutoff, gradient_cutoff, energies, &
-                                       state%paw_operator, state%paw_potential)
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         DO spin = 1, ns
+            CALL qs_upf_inverse_kpoints_density(state%bloch, spin, matrix)
+            state%paw_density(:, :, :, spin) = matrix
+         END DO
+         CALL qs_upf_inverse_paw_evaluate(state%paw, state%bloch%frames, state%paw_density, state%bloch%weights, &
+                                          functional, density_cutoff, gradient_cutoff, energies, &
+                                          state%paw_operator, state%paw_potential)
+      ELSE
+         DO spin = 1, ns
+            CALL qs_upf_inverse_matrix_gather(state%frame%ao, density(spin, 1)%matrix, gamma)
+            state%paw_density(:, :, 1, spin) = gamma
+         END DO
+         CALL qs_upf_inverse_paw_evaluate(state%paw, [state%frame], state%paw_density, [1.0_dp], &
+                                          functional, density_cutoff, gradient_cutoff, energies, &
+                                          state%paw_operator, state%paw_potential)
+      END IF
       state%paw_density_evaluation = state%density_evaluations
    END SUBROUTINE qs_upf_inverse_scf_paw_evaluate
 
@@ -326,6 +341,11 @@ CONTAINS
       IF (.NOT. ALLOCATED(state%paw_operator)) RETURN
       CALL check_geometry(ks_env, state)
       CPASSERT(state%paw_density_evaluation == state%density_evaluations)
+      IF (ASSOCIATED(state%bloch%kpoints)) THEN
+         state%ks_k(:, :, :, :) = state%ks_k + state%paw_operator
+         CALL register_bloch_spin(state, source)
+         RETURN
+      END IF
       DO spin = 1, SIZE(source, 1)
          CALL qs_upf_inverse_matrix_scatter(state%frame%ao, state%paw_operator(:, :, 1, spin), &
                                             source(spin, 1)%matrix, real_part, imaginary)
@@ -741,8 +761,13 @@ CONTAINS
       END DO
       IF (ALLOCATED(state%paw_potential)) THEN
          CPASSERT(state%paw_density_evaluation == state%density_evaluations)
-         CALL qs_upf_inverse_paw_response([state%frame], state%paw_density, [1.0_dp], &
-                                          state%paw_potential, atom_response, cell_response, reduced_k_response, weight)
+         IF (ASSOCIATED(state%bloch%kpoints)) THEN
+            CALL qs_upf_inverse_paw_response(state%bloch%frames, state%paw_density, state%bloch%weights, &
+                                             state%paw_potential, atom_response, cell_response, reduced_k_response, weight)
+         ELSE
+            CALL qs_upf_inverse_paw_response([state%frame], state%paw_density, [1.0_dp], &
+                                             state%paw_potential, atom_response, cell_response, reduced_k_response, weight)
+         END IF
          response = response + weight
       END IF
       response = response + metric_response
