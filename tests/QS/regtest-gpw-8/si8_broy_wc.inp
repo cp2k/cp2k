@@ -56,7 +56,8 @@
   &END PRINT
   &SUBSYS
     &CELL
-      ABC 5.42858871335 5.42858871335 15.42858871335
+      ! Break the in-plane symmetry to give L1SD a reproducible localized solution.
+      ABC 5.42858871335 5.48 15.42858871335
     &END CELL
     &KIND Si
       BASIS_SET DZVP-GTH
