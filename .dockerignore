@@ -3,6 +3,8 @@ lib
 obj
 build
 regtesting
+# Old checkouts can retain the former DBCSR submodule.
+/exts/dbcsr
 tools/toolchain/install
 tools/toolchain/build
 docs/_build
