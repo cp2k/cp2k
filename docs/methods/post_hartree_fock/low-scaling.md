@@ -87,7 +87,7 @@ point is innapropriate, a warning is issued.
   &DFT
     !cc-TZ: RI-MP2 optimized basis sets
     BASIS_SET_FILE_NAME BASIS_RI_cc-TZ
-    POTENTIAL_FILE_NAME POTENTIAL
+    POTENTIAL_FILE_NAME HF_POTENTIALS
     SORT_BASIS EXP
 
     &MGRID

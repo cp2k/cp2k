@@ -110,7 +110,7 @@ input file of a RI-MP2 calculation using ADMM-accelerated HF is
     # This file contains basis sets for common elements (H, C, N, O; for F, Al, Cl, Si, P, S only TZ basis sets)
     BASIS_SET_FILE_NAME BASIS_RI_cc-TZ
     BASIS_SET_FILE_NAME BASIS_ADMM
-    POTENTIAL_FILE_NAME POTENTIAL
+    POTENTIAL_FILE_NAME HF_POTENTIALS
     # Plug in your preconverged wfn file here
     WFN_RESTART_FILE_NAME ./example_HF.wfn
     # Use if no RI basis set is available (possible values: SMALL, MEDIUM, LARGE, HUGE)

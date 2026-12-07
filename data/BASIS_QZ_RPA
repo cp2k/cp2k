@@ -8,13 +8,13 @@
 #   Periodic RPA calculations (RPA correlation energy plus exact exchange on a PBE reference),
 #   in CP2K the low-scaling RI-RS RPA with k-points, section DFT%XC%WF_CORRELATION%RI_RS_RPA.
 #   The basis sets are made for the Hartree-Fock GTH pseudopotentials of the file
-#   POTENTIAL_GTH_HF (one potential per element, name GTH-HF). Each basis set belongs to exactly
+#   HF_POTENTIALS (one potential per element, name GTH-HF). Each basis set belongs to exactly
 #   that potential and its number of valence electrons.
 #
 # Content: 75 basis sets for 71 elements (H-Rn without La-Lu)
 #   QZ-RPA        all elements except H, He, Li, Be
 #   QZ-RPA-AE     H, He, Li, Be: all-electron basis sets. Use METHOD GAPW and in the &KIND
-#                 section "POTENTIAL ALL GTH-HF".
+#                 section "POTENTIAL ALL GTH-HF-AE".
 #   QZ-RPA-METAL  Na, Mg, Rb, Cs: QZ-RPA plus diffuse functions (exponents in bohr^-2),
 #                   Na: s 0.050, d 0.30, 0.12, 0.08, f 0.50, 0.20      Mg: d 0.08, f 0.6
 #                   Rb: d 0.17, f 0.18                                 Cs: d 0.18, f 0.13
