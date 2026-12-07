@@ -71,7 +71,7 @@ MODULE gw_utils
    USE gw_utils_compute_integrals,          ONLY: build_3c_integral_block
    USE gw_utils_fm,                         ONLY: cfm_contract_ABA,&
                                                   fm_invert,&
-                                                  fm_pseudo_inverse_relative,&
+                                                  fm_regularized_metric_inverse,&
                                                   local_complex_power
    USE gw_utils_nevanlinna,                 ONLY: gw_qp_summary_type,&
                                                   nevanlinna_create_windows,&
@@ -326,8 +326,6 @@ CONTAINS
       CALL section_vals_val_get(chi_sec, "NUM_TIME_FREQ_POINTS", i_val=bs_env%num_time_freq_points)
       CALL section_vals_val_get(chi_sec, "EPS_FILTER", r_val=bs_env%eps_filter)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_RI", r_val=bs_env%input_regularization_RI)
-      CALL section_vals_val_get(gw_sec, "REGULARIZATION_RI_CORRECTION", &
-                                r_val=bs_env%ri_rs%gamma_corr%metric_cut)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_MINIMAX", r_val=bs_env%input_regularization_minimax)
       CALL section_vals_val_get(chi_sec, "CUTOFF_RADIUS_RI", r_val=bs_env%ri_metric%cutoff_radius, &
                                 explicit=cutoff_ri_explicit)
@@ -349,7 +347,8 @@ CONTAINS
       CALL read_rirs_input(bs_env%ri_rs, ri_rs_sec)
       IF (bs_env%ri_rs%tikhonov < 0.0_dp) THEN
          IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
-            bs_env%ri_rs%tikhonov = 1.0E-4_dp
+            ! k-point GW needs the larger value for its analytic continuation, RPA does not
+            bs_env%ri_rs%tikhonov = MERGE(1.0E-4_dp, 1.0E-6_dp, bs_env%do_gw)
          ELSE
             bs_env%ri_rs%tikhonov = 1.0E-8_dp
          END IF
@@ -937,6 +936,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_heuristic_parameters'
       REAL(KIND=dp), PARAMETER :: omega_ri_full_kp = 0.3_dp, omega_ri_gamma = 0.8_dp, &
+         regularization_ri_gamma_correction = 1.0E-4_dp, &
          regularization_ri_non_periodic_and_gamma = 1.0E-8_dp
 
       INTEGER                                            :: exchange_grid(3), handle, u
@@ -1019,12 +1019,13 @@ CONTAINS
       IF (bs_env%input_regularization_RI >= 0.0_dp) THEN
          bs_env%regularization_RI = bs_env%input_regularization_RI
       ELSE IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
-         ! periodic RI-RS: relative eigenvalue cutoff when inverting the RI metric M(q)
-         bs_env%regularization_RI = 1.0E-4_dp
+         ! periodic RI-RS: ε of the smooth inverse λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q);
+         ! k-point GW needs the larger value for its analytic continuation, RPA does not
+         bs_env%regularization_RI = MERGE(1.0E-4_dp, 1.0E-6_dp, bs_env%do_gw)
       ELSE IF ((bs_env%gw_implementation == ri_rs_large_cell_Gamma .OR. &
                 bs_env%gw_implementation == ri_rs_non_periodic) .AND. .NOT. bs_env%auto_ri%enabled) THEN
-         ! Gamma-only and molecular RI-RS: relative eigenvalue cut x_g of the metric pseudo-inverse
-         ! (set_metric_pseudo_inverse)
+         ! Gamma-only and molecular RI-RS: ε of the smooth regularized inverse of the metric
+         ! (set_metric_smooth_inverse)
          bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
       ELSE
          ! default case:
@@ -1036,6 +1037,8 @@ CONTAINS
          IF (.NOT. bs_env%do_periodic) bs_env%regularization_RI = 0.0_dp
 
       END IF
+      ! ε_c of the smooth inverse M⁺_c of the RI metric in the Γ-point correction of W (Γ-only RI-RS GW)
+      bs_env%ri_rs%gamma_corr%regularization_RI_corr = regularization_ri_gamma_correction
 
       ! Coulomb operator for the exchange self-energy. Periodic systems use the truncated
       ! operator described by Guidon, VandeVondele, and Hutter, JCTC 5, 3010 (2009).
@@ -1126,7 +1129,7 @@ CONTAINS
       CALL set_AO_RI_basis_function_indices(qs_env, bs_env)
       CALL setup_kpoints_chi_eps_W(bs_env, bs_env%kpoints_chi_eps_W)
       ! must precede compute_Minv_Gamma
-      CALL set_metric_pseudo_inverse(bs_env)
+      CALL set_metric_smooth_inverse(bs_env)
       IF (bs_env%gw_implementation == tensor_small_cell_full_kp .OR. &
           bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
          CALL setup_cells_3c(qs_env, bs_env)
@@ -2105,29 +2108,28 @@ CONTAINS
    END SUBROUTINE allocate_matrices
 
 ! **************************************************************************************************
-!> \brief Decide whether M^-1 is the relative-cut pseudo-inverse (bs_env%metric_pinv).
+!> \brief Decide whether M^-1 is the smooth regularized inverse of the RI metric (bs_env%metric_smooth_inverse).
 !>
-!>        REGULARIZATION_RI is then the relative cut x of M^+ = U diag(1/m_i, m_i >= x m_max) U^T,
-!>        used for M^-1 everywhere, with no diagonal shift; the cut removes near-linear dependences
-!>        of the RI basis. Active for Gamma-only and molecular RI-RS GW without AUTO_RI and for x > 0.
+!>        REGULARIZATION_RI is then ε of M⁺ = U diag(λ_i/(λ_i² + μ²)) Uᵀ, μ = ε Tr(M)/n, used for M^-1
+!>        everywhere, with no diagonal shift; it damps near-linear dependences of the RI basis. Active for
+!>        Gamma-only and molecular RI-RS GW without AUTO_RI and for ε > 0.
 !> \param bs_env band-structure environment
 ! **************************************************************************************************
-   SUBROUTINE set_metric_pseudo_inverse(bs_env)
+   SUBROUTINE set_metric_smooth_inverse(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      bs_env%metric_pinv = (bs_env%gw_implementation == ri_rs_large_cell_Gamma .OR. &
-                            bs_env%gw_implementation == ri_rs_non_periodic) .AND. &
-                           .NOT. bs_env%auto_ri%enabled .AND. bs_env%regularization_RI > 0.0_dp
+      bs_env%metric_smooth_inverse = (bs_env%gw_implementation == ri_rs_large_cell_Gamma .OR. &
+                                      bs_env%gw_implementation == ri_rs_non_periodic) .AND. &
+                                     .NOT. bs_env%auto_ri%enabled .AND. bs_env%regularization_RI > 0.0_dp
 
-   END SUBROUTINE set_metric_pseudo_inverse
+   END SUBROUTINE set_metric_smooth_inverse
 
 ! **************************************************************************************************
 !> \brief Computes and stores the inverse RI metric at the Γ point.
 !>
-!>        With metric_pinv: M⁺ = Σ_{i∈K} u_i u_iᵀ/m_i, K = {i : m_i ≥ x_g m_max},
-!>        x_g = REGULARIZATION_RI. For x_g < x_c = REGULARIZATION_RI_CORRECTION, the modes
-!>        L = {i ∈ K : m_i < x_c m_max} are kept as U_L, m_L in bs_env%ri_rs%gamma_corr for the
-!>        correction's own inverse M⁺_c = M⁺ − U_L diag(1/m_L) U_Lᵀ.
+!>        With metric_smooth_inverse: M⁺ = U diag(f(λ_i)) Uᵀ, f(λ) = λ/(λ² + μ²), μ = ε Tr(M)/n,
+!>        ε = REGULARIZATION_RI. For a periodic cell and ε_c = 1.0E-4 > ε (set_heuristic_parameters), the
+!>        Γ-point correction gets its own inverse M⁺_c with ε_c, kept in bs_env%ri_rs%gamma_corr.
 !> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
@@ -2137,9 +2139,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_Minv_Gamma'
 
-      INTEGER                                            :: handle, n_dropped
-      LOGICAL                                            :: corr_cut
-      REAL(KIND=dp)                                      :: eigenvalue_threshold, m_kept, m_max, &
+      INTEGER                                            :: handle
+      REAL(KIND=dp)                                      :: eigenvalue_threshold, &
                                                             metric_regularization
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :)     :: fm_M
       TYPE(gamma_corr_type), POINTER                     :: gc
@@ -2152,37 +2153,30 @@ CONTAINS
          CALL cp_fm_to_fm(bs_env%auto_ri%M_pq_inv, bs_env%fm_Minv_Gamma)
       ELSE
          ! M^-1(k=0), folded into W by compute_W_MIC: bare metric here, inverted below as the
-         ! relative-cut pseudo-inverse (metric_pinv) or plainly.
+         ! smooth regularized inverse (metric_smooth_inverse) or plainly.
          metric_regularization = 0.0_dp
          eigenvalue_threshold = 0.0_dp
          CALL RI_2c_integral_mat(qs_env, fm_M, bs_env%fm_struct_RI_RI, bs_env%n_RI, &
                                  bs_env%ri_metric, &
                                  regularization_RI=metric_regularization)
-         IF (bs_env%metric_pinv) THEN
-            ! Gamma-only and molecular RI-RS: M^+(0) = U diag(1/m_i, m_i >= x m_max) U^T of the bare
-            ! metric, x = REGULARIZATION_RI; also used for M^-1(0) inside ε (compute_MinvVsqrt_Vsqrt).
+         IF (bs_env%metric_smooth_inverse) THEN
+            ! Gamma-only and molecular RI-RS: M^+(0) of the bare metric, also used for M^-1(0) inside ε
+            ! (compute_MinvVsqrt_Vsqrt)
             gc => bs_env%ri_rs%gamma_corr
-            ! the Γ-point correction needs its separate set of modes only when its cut x_c lies above x_g
-            corr_cut = bs_env%do_periodic .AND. bs_env%regularization_RI < gc%metric_cut
-            IF (corr_cut) THEN
-               CALL fm_pseudo_inverse_relative(fm_M(1, 1), bs_env%regularization_RI, n_dropped, &
-                                               m_kept, m_max, rel_cut_low=gc%metric_cut, &
-                                               n_low=gc%n_low, fm_U_low=gc%fm_U_low, m_low=gc%m_low)
+            IF (bs_env%do_periodic .AND. bs_env%regularization_RI < gc%regularization_RI_corr) THEN
+               CALL fm_regularized_metric_inverse(fm_M(1, 1), bs_env%regularization_RI, &
+                                                  gc%regularization_RI_corr, gc%fm_Minv_corr)
             ELSE
-               CALL fm_pseudo_inverse_relative(fm_M(1, 1), bs_env%regularization_RI, n_dropped, &
-                                               m_kept, m_max)
+               CALL fm_regularized_metric_inverse(fm_M(1, 1), bs_env%regularization_RI)
             END IF
             IF (bs_env%unit_nr > 0) THEN
                WRITE (bs_env%unit_nr, '(A)') ' '
                WRITE (bs_env%unit_nr, '(T2,A,T71,ES10.2)') &
-                  'RI metric: relative eigenvalue cut of the pseudo-inverse', bs_env%regularization_RI
-               WRITE (bs_env%unit_nr, '(T2,A,T71,I10)') 'RI metric: removed auxiliary functions', &
-                  n_dropped
-               IF (corr_cut) THEN
+                  'RI metric: ε of the smooth regularized inverse', bs_env%regularization_RI
+               IF (ASSOCIATED(gc%fm_Minv_corr%matrix_struct)) THEN
                   WRITE (bs_env%unit_nr, '(T2,A,T72,ES10.2)') &
-                     'RI metric: relative eigenvalue cut of the Γ-point correction', gc%metric_cut
-                  WRITE (bs_env%unit_nr, '(T2,A,T72,I10)') &
-                     'RI metric: auxiliary functions not used by the Γ-point correction', gc%n_low
+                     'RI metric: ε of the smooth regularized inverse of the Γ-point correction', &
+                     gc%regularization_RI_corr
                END IF
             END IF
          ELSE

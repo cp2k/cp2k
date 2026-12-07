@@ -49,7 +49,8 @@ MODULE gw_ri_rs_small_cell_full_kp_utils
    USE gw_ri_rs_small_cell_full_kp_types,   ONLY: gwkp_type,&
                                                   ri_q_matrix_block_type,&
                                                   sigma_projection_type
-   USE gw_utils_fm,                         ONLY: local_complex_power
+   USE gw_utils_fm,                         ONLY: local_complex_power,&
+                                                  regularized_metric_inverse
    USE input_constants,                     ONLY: G0W0,&
                                                   evGW0
    USE kinds,                               ONLY: dp,&
@@ -1166,6 +1167,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Build K(q) = M(q)^-1 V(q)^1/2 from the Gaussian RI metric M and the Ewald Coulomb matrix V,
 !>        and the charge-neutralisation vectors e(q) = M(q) c/|c| and X(q,iω) = M(q) M(0)^-1 X0(iω).
+!>        M(q)^-1 is the smoothly regularized inverse of regularized_metric_inverse.
 !> The Gamma-cell head is corrected separately from these operators. M(q) and V(q) in the reference
 !> RI basis are formed for batches of the q points of each rank that fit into the free memory.
 !> \param bs_env ...
@@ -1180,8 +1182,8 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_metric_coulomb_factor'
 
       COMPLEX(KIND=dp), ALLOCATABLE :: bloch_phases(:, :), charge(:), charge_hat(:), M_inv(:, :), &
-         M_ref(:, :, :), M_zero(:, :), U_Pp(:, :), V_ref(:, :, :), V_sqrt(:, :), X0(:, :), &
-         X_coef(:, :)
+         M_metric(:, :), M_ref(:, :, :), M_zero(:, :), U_Pp(:, :), V_ref(:, :, :), V_sqrt(:, :), &
+         X0(:, :), X_coef(:, :)
       INTEGER                                            :: first_local, handle, i_batch_q, i_w, &
                                                             ikp, ilocal, n_batch_local, n_q_batch, &
                                                             n_ref, n_RI, nkp, nkp_local, &
@@ -1208,7 +1210,7 @@ CONTAINS
       CALL ri_function_bloch_phases(qs_env, bs_env, local_q, bloch_phases)
       ! Filled with zeros, so that the free memory read below already excludes K(q).
       ALLOCATE (gwkp_env%metric_coulomb_factor(n_RI, n_RI, nkp_local), SOURCE=z_zero)
-      ALLOCATE (M_inv(n_RI, n_RI), V_sqrt(n_RI, n_RI))
+      ALLOCATE (M_inv(n_RI, n_RI), M_metric(n_RI, n_RI), V_sqrt(n_RI, n_RI))
       CALL build_ri_2c_lattice(fm_metric, metric_cells, bs_env%ri_metric, &
                                0.0_dp, bs_env, qs_env, reference_basis=bs_env%auto_ri%enabled)
       ALLOCATE (M_zero(n_ref, n_ref), charge(n_ref), charge_hat(n_RI))
@@ -1224,7 +1226,8 @@ CONTAINS
       END IF
       DEALLOCATE (M_zero, charge)
       charge_hat(:) = charge_hat/SQRT(REAL(DOT_PRODUCT(charge_hat, charge_hat), dp))
-      CALL local_complex_power(M_inv, -1.0_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
+      M_metric(:, :) = M_inv
+      CALL regularized_metric_inverse(M_metric, bs_env%regularization_RI, M_inv)
       ! The pair densities enter χ as Z^H ρ = M d. Neutralise the fitted coefficients d, which are
       ! continuous in q: X0 = Σ (Z(0)^H ρ) m* becomes M(0)^-1 X0 = Σ d m*, and M(q) M(0)^-1 X0 at q.
       ! Carrying X0 itself to q would let M(q)^-1 amplify its O(q) mismatch in ill-conditioned metrics.
@@ -1276,7 +1279,8 @@ CONTAINS
             DO i_w = 1, SIZE(X_coef, 2)
                gwkp_env%leak_x(:, i_w, ilocal) = MATMUL(M_inv, bloch_phases(:, ilocal)*X_coef(:, i_w))
             END DO
-            CALL local_complex_power(M_inv, -1.0_dp, 0.0_dp, relative_eps=bs_env%regularization_RI)
+            M_metric(:, :) = M_inv
+            CALL regularized_metric_inverse(M_metric, bs_env%regularization_RI, M_inv)
             CALL local_complex_power(V_sqrt, 0.5_dp, 0.0_dp)
             gwkp_env%metric_coulomb_factor(:, :, ilocal) = MATMUL(M_inv, V_sqrt)
          END DO
@@ -1284,7 +1288,7 @@ CONTAINS
       END DO
       CALL cp_fm_release(fm_metric)
       DEALLOCATE (metric_cells, q_slot_batch)
-      DEALLOCATE (M_inv, V_sqrt, charge_hat, X_coef, bloch_phases)
+      DEALLOCATE (M_inv, M_metric, V_sqrt, charge_hat, X_coef, bloch_phases)
       IF (ALLOCATED(U_Pp)) DEALLOCATE (U_Pp)
 
       CALL timestop(handle)
