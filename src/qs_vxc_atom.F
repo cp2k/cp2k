@@ -826,7 +826,6 @@ CONTAINS
                composite_partition_layout_valid = .TRUE.
                partition_nthread = 1
 !$             partition_nthread = omp_get_max_threads()
-               IF (ALLOCATED(partition_ws)) DEALLOCATE (partition_ws)
                ALLOCATE (partition_ws(0:partition_nthread - 1))
 !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(NONE) &
 !$OMP PRIVATE(composite_local_atom, iatom, grid_atom, nr, na, &
@@ -1648,7 +1647,6 @@ CONTAINS
                END IF
                partition_nthread = 1
 !$             partition_nthread = omp_get_max_threads()
-               IF (ALLOCATED(partition_ws)) DEALLOCATE (partition_ws)
                ALLOCATE (partition_ws(0:partition_nthread - 1))
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP PRIVATE(composite_row, itask, &

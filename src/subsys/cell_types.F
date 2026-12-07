@@ -773,25 +773,31 @@ CONTAINS
 !> \param image_shell optional enclosing image shell; omit to skip clipping
 !> \param lower inclusive lower image indices
 !> \param upper inclusive upper image indices
+!> \param condition_bound optional precomputed cell condition bound
 ! **************************************************************************************************
    PURE SUBROUTINE image_bounds_from_matrices(hmat, h_inv, perd, fractional, cutoff, image_shell, &
-                                              lower, upper)
+                                              lower, upper, condition_bound)
       REAL(dp), INTENT(IN)                               :: hmat(3, 3), h_inv(3, 3)
       INTEGER, INTENT(IN)                                :: perd(3)
       REAL(dp), INTENT(IN)                               :: fractional(3), cutoff
       INTEGER, INTENT(IN), OPTIONAL                      :: image_shell(3)
       INTEGER, INTENT(OUT)                               :: lower(3), upper(3)
+      REAL(dp), INTENT(IN), OPTIONAL                     :: condition_bound
 
       INTEGER                                            :: center, idir
-      REAL(dp)                                           :: condition_bound, padding, radius
+      REAL(dp)                                           :: bound, padding, radius
 
-      condition_bound = MAX(1.0_dp, SUM(ABS(hmat))*SUM(ABS(h_inv)))
+      IF (PRESENT(condition_bound)) THEN
+         bound = condition_bound
+      ELSE
+         bound = MAX(1.0_dp, SUM(ABS(hmat))*SUM(ABS(h_inv)))
+      END IF
       lower = 0
       upper = 0
       DO idir = 1, 3
          IF (perd(idir) == 0) CYCLE
          radius = cutoff*NORM2(h_inv(idir, :))
-         padding = 128.0_dp*EPSILON(1.0_dp)*condition_bound* &
+         padding = 128.0_dp*EPSILON(1.0_dp)*bound* &
                    MAX(1.0_dp, MAXVAL(ABS(fractional)), radius)
          lower(idir) = CEILING(fractional(idir) - radius - padding)
          upper(idir) = FLOOR(fractional(idir) + radius + padding)

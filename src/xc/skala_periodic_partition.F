@@ -19,11 +19,12 @@ MODULE skala_periodic_partition
    IMPLICIT NONE
    PRIVATE
    INTEGER, PARAMETER :: image_shell = 1
+   REAL(dp), PARAMETER :: ws_window_scale = 1.5_dp
    TYPE, PUBLIC :: skala_periodic_partition_type
       PRIVATE
-      INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0
+      INTEGER :: natom = 0, periodicity(3) = 0
       REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp
-      REAL(dp) :: window_inner = 0.0_dp, window_outer = 0.0_dp
+      REAL(dp) :: window_inner = 0.0_dp, window_outer = 0.0_dp, condition_bound = 0.0_dp
       LOGICAL :: spherical_window = .FALSE.
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
       REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
@@ -58,8 +59,8 @@ CONTAINS
       INTEGER, INTENT(OUT), OPTIONAL                     :: target_image
 
       INTEGER                                            :: a, b, base(3), count, extent(3), i, j, &
-                                                            k, lower(3), m, n, shift(3), upper(3)
-      INTEGER, ALLOCATABLE                               :: pair_lower(:, :, :), pair_upper(:, :, :)
+                                                            k, lower(3), m, n, nneighbor, &
+                                                            shift(3), upper(3)
       REAL(dp)                                           :: delta(3), distance, fractional(3), &
                                                             r_plane
 
@@ -74,12 +75,13 @@ CONTAINS
       CPASSERT(ALL(layout%periodicity == 0 .OR. layout%periodicity == 1))
       layout%cell = cell%hmat
       layout%inverse = cell%h_inv
+      layout%condition_bound = MAX(1.0_dp, SUM(ABS(layout%cell))*SUM(ABS(layout%inverse)))
       ALLOCATE (layout%atoms(3, layout%natom))
       layout%atoms(:, :) = atom_coords
 
       layout%spherical_window = ALL(layout%periodicity == 1) .AND. ALL(cell%perd == 1)
       IF (layout%spherical_window) THEN
-         r_plane = 1.5_dp*(3.0_dp*ABS(det_3x3(layout%cell))/fourpi)**(1.0_dp/3.0_dp)
+         r_plane = ws_window_scale*(3.0_dp*ABS(det_3x3(layout%cell))/fourpi)**(1.0_dp/3.0_dp)
          layout%window_inner = REAL(image_shell, dp)*r_plane
          layout%window_outer = REAL(image_shell + 1, dp)*r_plane
       ELSE
@@ -88,39 +90,39 @@ CONTAINS
 
       ALLOCATE (layout%atom_count(layout%natom))
       IF (layout%spherical_window) THEN
-         ALLOCATE (pair_lower(3, layout%natom, layout%natom), &
-                   pair_upper(3, layout%natom, layout%natom))
          DO a = 1, layout%natom
             count = 0
             DO b = 1, layout%natom
                fractional = MATMUL(layout%inverse, atom_coords(:, a) - atom_coords(:, b))
                CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
                                                fractional, layout%window_outer, &
-                                               lower=lower, upper=upper)
-               pair_lower(:, b, a) = lower
-               pair_upper(:, b, a) = upper
+                                               lower=lower, upper=upper, &
+                                               condition_bound=layout%condition_bound)
                count = count + MAX(0, upper(1) - lower(1) + 1)* &
                        MAX(0, upper(2) - lower(2) + 1)*MAX(0, upper(3) - lower(3) + 1)
             END DO
             layout%atom_count(a) = count
          END DO
-         layout%nneighbor = MAXVAL(layout%atom_count)
+         nneighbor = MAXVAL(layout%atom_count)
       ELSE
-         layout%nneighbor = layout%natom*PRODUCT(2*extent + 1)
-         layout%atom_count(:) = layout%nneighbor
+         nneighbor = layout%natom*PRODUCT(2*extent + 1)
+         layout%atom_count(:) = nneighbor
       END IF
-      ALLOCATE (layout%offset(3, layout%nneighbor, layout%natom), &
-                layout%inverse_distance(layout%nneighbor, layout%natom), &
-                layout%cutoff(layout%nneighbor, layout%natom), &
-                layout%cutoff_gradient(3, layout%nneighbor, layout%natom), &
-                layout%owner(layout%nneighbor, layout%natom), layout%self(layout%natom))
+      ALLOCATE (layout%offset(3, nneighbor, layout%natom), &
+                layout%inverse_distance(nneighbor, layout%natom), &
+                layout%cutoff(nneighbor, layout%natom), &
+                layout%cutoff_gradient(3, nneighbor, layout%natom), &
+                layout%owner(nneighbor, layout%natom), layout%self(layout%natom))
       DO a = 1, layout%natom
          n = 0
          DO b = 1, layout%natom
             delta(:) = atom_coords(:, a) - atom_coords(:, b)
             IF (layout%spherical_window) THEN
-               lower = pair_lower(:, b, a)
-               upper = pair_upper(:, b, a)
+               fractional = MATMUL(layout%inverse, delta)
+               CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
+                                               fractional, layout%window_outer, &
+                                               lower=lower, upper=upper, &
+                                               condition_bound=layout%condition_bound)
             ELSE
                base = NINT(MATMUL(layout%inverse, delta))*layout%periodicity
                lower = base - extent
@@ -149,7 +151,7 @@ CONTAINS
             END DO
          END DO
          CPASSERT(n == layout%atom_count(a))
-         DO m = n + 1, layout%nneighbor
+         DO m = n + 1, nneighbor
             layout%owner(m, a) = 1
             layout%offset(:, m, a) = 0.0_dp
             layout%cutoff(m, a) = 0.0_dp
@@ -157,7 +159,6 @@ CONTAINS
             layout%inverse_distance(m, a) = 0.0_dp
          END DO
       END DO
-      IF (ALLOCATED(pair_lower)) DEALLOCATE (pair_lower, pair_upper)
       IF (PRESENT(target_image)) THEN
          CPASSERT(PRESENT(target_atom))
          target_image = target_atom
@@ -210,7 +211,8 @@ CONTAINS
             fractional = MATMUL(layout%inverse, grid_point - layout%atoms(:, a))
             CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
                                             fractional, layout%window_outer, &
-                                            lower=image_lower(:, a), upper=image_upper(:, a))
+                                            lower=image_lower(:, a), upper=image_upper(:, a), &
+                                            condition_bound=layout%condition_bound)
             total = total + MAX(0, image_upper(1, a) - image_lower(1, a) + 1)* &
                     MAX(0, image_upper(2, a) - image_lower(2, a) + 1)* &
                     MAX(0, image_upper(3, a) - image_lower(3, a) + 1)
