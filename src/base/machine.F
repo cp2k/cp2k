@@ -80,7 +80,7 @@ MODULE machine
 
    PUBLIC :: m_walltime, m_timestamp, m_hostnm, m_flush, &
              m_getcwd, m_getexe, m_getlog, m_getpid, m_procrun, m_abort, &
-             m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_energy, &
+             m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_memory_cgroup, m_energy, &
              m_cpuinfo, m_cpuid_static, m_cpuid, m_cpuid_name, &
              m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues
 
@@ -107,6 +107,18 @@ MODULE machine
          IMPORT :: C_INT
          INTEGER(C_INT) :: m_omp_trace_issues
       END FUNCTION m_omp_trace_issues
+
+      ! **********************************************************************************************
+      !> \brief Memory limit of the control group (cgroup) of this process or of one of its parents,
+      !>        e.g. the memory a batch system grants a job on a shared node (see base/machine_memory.c).
+      !> \param left bytes left below the limit, -1 if no cgroup limits the memory
+      !> \param used bytes the limiting cgroup occupies
+      !> \param id number identifying the limiting cgroup: processes with the same id share the limit
+      ! **********************************************************************************************
+      SUBROUTINE m_memory_cgroup(left, used, id) BIND(C, name="m_memory_cgroup")
+         IMPORT :: C_INT64_T
+         INTEGER(KIND=C_INT64_T), INTENT(OUT) :: left, used, id
+      END SUBROUTINE m_memory_cgroup
    END INTERFACE
 
    ! Flushing is enabled by default because without it crash reports can get lost.

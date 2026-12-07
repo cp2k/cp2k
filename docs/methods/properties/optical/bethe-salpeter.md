@@ -660,7 +660,6 @@ A minimal input:
     &GW
       NUM_TIME_FREQ_POINTS 30
       CUTOFF_RADIUS_RI 20.0
-      MEMORY_PER_PROC 2
     &END GW
   &END BANDSTRUCTURE
   &BSE
@@ -681,8 +680,7 @@ the excitation energies of `PROPERTIES%BSE` and of `RI_RPA%GW%BSE` remains, whic
 
 `PROPERTIES%BSE` transforms the three-center integrals to molecular orbitals in batches of RI atoms
 that fit the memory [MEMORY_PER_PROC](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE.MEMORY_PER_PROC) leaves
-per MPI rank after what the rank holds; by default the BSE detects that memory as the *GW* does for
-its own [MEMORY_PER_PROC](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.MEMORY_PER_PROC). The
+per MPI rank after what the rank holds; by default the BSE detects that memory as the *GW* does. The
 same remainder bounds the subspace of the iterative solver, and with `FULLDIAG` the memory of the
 diagonalization is estimated before the *GW* starts and the run stops when it does not fit. The
 output reports the memory per rank, what is left for each step, the largest batch and the number of

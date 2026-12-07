@@ -2503,18 +2503,6 @@ CONTAINS
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
 
-      CALL keyword_create(keyword, __LOCATION__, name="MEMORY_PER_PROC", &
-                          description="Specify the available memory per MPI process (in GB). The "// &
-                          "default value -1 means that the available memory per MPI process is detected "// &
-                          "automatically from the free memory of the node divided by the number "// &
-                          "of MPI processes running on that node; this is the recommended setting. "// &
-                          "Note: This keyword is not used for GW calculations with RI-RS, "// &
-                          "where the available memory is always detected automatically.", &
-                          usage="MEMORY_PER_PROC 16", &
-                          default_r_val=-1.0_dp)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
       CALL keyword_create(keyword, __LOCATION__, name="APPROX_KP_EXTRAPOL", &
                           description="If true, use only a 4x4 kpoint mesh for frequency "// &
                           "points $\omega_j, j \ge 2$ (instead of a 4x4 and 6x6 k-point mesh). "// &

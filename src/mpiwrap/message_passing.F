@@ -29,7 +29,7 @@ MODULE message_passing
    USE kinds, ONLY: &
       dp, int_4, int_4_size, int_8, int_8_size, real_4, real_4_size, real_8, &
       real_8_size, default_string_length
-   USE machine, ONLY: m_abort, m_memory, m_memory_details
+   USE machine, ONLY: m_abort, m_memory, m_memory_cgroup, m_memory_details
    USE mp_perf_env, ONLY: add_perf, add_mp_perf_env, rm_mp_perf_env
    USE OMP_LIB, ONLY: omp_get_level, omp_get_thread_num, omp_in_parallel
 #if defined(__MIMIC)
@@ -2600,11 +2600,14 @@ CONTAINS
 
       END SUBROUTINE mp_comm_split_type
 ! **************************************************************************************************
-!> \brief Memory that is currently free on the node, per MPI rank of that node, in GB.
+!> \brief Memory that is currently free for an MPI rank, in GB.
 !>
 !>        The operating system reports node-wide memory (/proc/meminfo on Linux), so every rank
 !>        of a node reads the same figure. It is divided by the number of ranks sharing that node,
-!>        which are identified by splitting comm with mp_comm_split_type_shared. The result is
+!>        which are identified by splitting comm with mp_comm_split_type_shared. On a node shared
+!>        with other jobs, a batch system grants the job less than the node has, as the memory
+!>        limit of a control group (cgroup); then the memory left below that limit, divided by the
+!>        ranks of the node in that cgroup, is returned if it is smaller. The result is
 !>        minimized over all ranks of comm, such that every rank ends up with the same, most
 !>        pessimistic figure.
 !>
@@ -2627,9 +2630,13 @@ CONTAINS
 !>        node: the free memory minimized and the occupied memory maximized over all ranks of comm.
 !>        Unlike the resident memory of a process, the occupied memory of the node also covers
 !>        memory that a driver holds (e.g., pinned host memory).
+!>        Where a control group (cgroup) limits the memory of the ranks, e.g. the memory limit of
+!>        a job on a node shared with other jobs, the free memory is at most the memory left below
+!>        that limit and the occupied memory is the one of that cgroup, each divided by the ranks
+!>        of the node in that cgroup.
 !> \param comm communicator whose ranks share the node(s)
 !> \param mem_avail_GB free memory per MPI rank in GB (0.0 if not exposed)
-!> \param mem_node_used_GB occupied memory of the node per MPI rank in GB
+!> \param mem_node_used_GB occupied memory of the node (of the cgroup) per MPI rank in GB
 ! **************************************************************************************************
       SUBROUTINE mp_mem_node_per_rank_GB(comm, mem_avail_GB, mem_node_used_GB)
          CLASS(mp_comm_type), INTENT(IN)                    :: comm
@@ -2637,10 +2644,14 @@ CONTAINS
 
          CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_mem_node_per_rank_GB'
 
-         INTEGER                                            :: handle, ranks_per_node
-         INTEGER(KIND=int_8)                                :: mem_buffers, mem_cached, mem_free, &
-                                                               mem_likely_free, mem_slab, &
-                                                               mem_sreclaimable, mem_total
+         INTEGER                                            :: handle, ranks_in_cgroup, &
+                                                               ranks_per_node
+         INTEGER(KIND=int_8)                                :: cgroup_id, mem_buffers, mem_cached, &
+                                                               mem_cgroup_left, mem_cgroup_used, &
+                                                               mem_free, mem_likely_free, &
+                                                               mem_slab, mem_sreclaimable, &
+                                                               mem_total
+         INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: cgroup_id_of_rank
          TYPE(mp_comm_type)                                 :: node_comm
 
          CALL mp_assert_outside_parallel(routineN)
@@ -2648,7 +2659,6 @@ CONTAINS
 
          CALL node_comm%from_split_type(comm, mp_comm_split_type_shared, key=comm%mepos)
          ranks_per_node = MAX(node_comm%num_pe, 1)
-         CALL node_comm%free()
 
          ! m_memory_details assigns all of its (optional) arguments, so all of them must be given
          CALL m_memory_details(MemTotal=mem_total, MemFree=mem_free, Buffers=mem_buffers, &
@@ -2657,6 +2667,19 @@ CONTAINS
          mem_avail_GB = REAL(mem_likely_free, dp)*1.0E-9_dp/REAL(ranks_per_node, dp)
          mem_node_used_GB = REAL(MAX(mem_total - mem_likely_free, 0_int_8), dp)*1.0E-9_dp/ &
                             REAL(ranks_per_node, dp)
+
+         ! memory limit of the job on a shared node: the ranks of the node with the same cgroup share it
+         CALL m_memory_cgroup(mem_cgroup_left, mem_cgroup_used, cgroup_id)
+         ALLOCATE (cgroup_id_of_rank(ranks_per_node))
+         CALL node_comm%allgather(cgroup_id, cgroup_id_of_rank)
+         CALL node_comm%free()
+         IF (mem_cgroup_left >= 0) THEN
+            ranks_in_cgroup = COUNT(cgroup_id_of_rank == cgroup_id)
+            mem_avail_GB = MIN(mem_avail_GB, &
+                               REAL(mem_cgroup_left, dp)*1.0E-9_dp/REAL(ranks_in_cgroup, dp))
+            mem_node_used_GB = REAL(mem_cgroup_used, dp)*1.0E-9_dp/REAL(ranks_in_cgroup, dp)
+         END IF
+
          CALL comm%min(mem_avail_GB)
          CALL comm%max(mem_node_used_GB)
 

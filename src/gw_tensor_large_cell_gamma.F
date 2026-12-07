@@ -585,10 +585,10 @@ CONTAINS
                   REAL(bs_env%n_atom, KIND=dp)/REAL(bs_env%para_env_tensor%num_pe, KIND=dp)
 
       ! a negative estimate is an unknown occupation (not kept)
-      IF (0.0_dp <= memory_GB .AND. memory_GB <= store_3c_share_compressed*bs_env%input_memory_per_proc_GB) THEN
+      IF (0.0_dp <= memory_GB .AND. memory_GB <= store_3c_share_compressed*bs_env%memory_per_proc_GB) THEN
          ALLOCATE (store%sets(n_intervals*bs_env%n_intervals_inner_loop_atoms))
          store%uncompressed = (memory_GB <= store_3c_share_uncompressed* &
-                               MIN(bs_env%input_memory_per_proc_GB, free_GB))
+                               MIN(bs_env%memory_per_proc_GB, free_GB))
       END IF
 
       CALL timestop(handle)

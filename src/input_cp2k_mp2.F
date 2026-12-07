@@ -1523,8 +1523,8 @@ CONTAINS
       CALL keyword_release(keyword)
 
       CALL keyword_create(keyword, __LOCATION__, name="MEMORY_PER_PROC", &
-                          description="Memory per MPI rank in GB available to the BSE, the counterpart of "// &
-                          "MEMORY_PER_PROC in the GW section. -1: detected when the BSE first needs it, as the "// &
+                          description="Memory per MPI rank in GB available to the BSE. "// &
+                          "-1: detected when the BSE first needs it, as the "// &
                           "memory the rank holds plus 80 percent of the free memory of the node divided by its "// &
                           "ranks. Every memory-heavy step takes what is left after the memory the rank holds "// &
                           "at that moment: under PROPERTIES the three-center integrals are transformed in "// &

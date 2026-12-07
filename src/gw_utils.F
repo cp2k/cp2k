@@ -351,7 +351,6 @@ CONTAINS
                       "metric is erfc(omega r)/r with omega = RI_CUTOFF_ATTENUATION")
       END IF
       CALL section_vals_val_get(chi_sec, "RI_CUTOFF_ATTENUATION", r_val=bs_env%ri_metric%omega)
-      CALL section_vals_val_get(gw_sec, "MEMORY_PER_PROC", r_val=bs_env%input_memory_per_proc_GB)
       CALL section_vals_val_get(gw_sec, "APPROX_KP_EXTRAPOL", l_val=bs_env%approx_kp_extrapol)
       CALL section_vals_val_get(gw_sec, "SIZE_LATTICE_SUM", i_val=bs_env%size_lattice_sum_V)
       CALL section_vals_val_get(gw_sec, "KPOINTS_W", i_vals=bs_env%nkp_grid_chi_eps_W_input)
@@ -650,11 +649,8 @@ CONTAINS
    END SUBROUTINE check_gw_input
 
 ! **************************************************************************************************
-!> \brief Determine memory per processor available for low-sclaing tensor GW routines.
-!>
-!>        MEMORY_PER_PROC = -1 (the default) : Automatically detect available memory from the system.
-!>        MEMORY_PER_PROC > 0.0 : Override with user-defined value (in GB).
-!>
+!> \brief Detect the memory per MPI process available for the low-scaling tensor GW routines:
+!>        the memory the process holds plus 80 percent of the free memory per MPI process.
 !> \param bs_env ...
 ! **************************************************************************************************
    SUBROUTINE resolve_memory_per_proc(bs_env)
@@ -669,34 +665,19 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      bs_env%auto_memory_per_proc = bs_env%input_memory_per_proc_GB <= 0.0_dp
+      CALL mp_mem_avail_per_rank_GB(bs_env%para_env, mem_free_per_proc_GB)
+      CALL mp_mem_used_per_rank_GB(bs_env%para_env, mem_occ_per_proc_GB)
 
-      IF (bs_env%auto_memory_per_proc) THEN
+      ! detected_memory_fraction is a safety net on the detected free memory
+      bs_env%memory_per_proc_GB = detected_memory_fraction*mem_free_per_proc_GB &
+                                  + mem_occ_per_proc_GB
 
-         CALL mp_mem_avail_per_rank_GB(bs_env%para_env, mem_free_per_proc_GB)
-         CALL mp_mem_used_per_rank_GB(bs_env%para_env, mem_occ_per_proc_GB)
-
-         ! detected_memory_fraction is a safety net on the detected free memory
-         bs_env%input_memory_per_proc_GB = detected_memory_fraction*mem_free_per_proc_GB &
-                                           + mem_occ_per_proc_GB
-
-         ! mp_mem_avail_per_rank_GB returns zero if the free memory cannot be detected
-         IF (mem_free_per_proc_GB <= 0.0_dp) THEN
-            bs_env%auto_memory_per_proc = .FALSE.
-            bs_env%input_memory_per_proc_GB = fallback_memory_per_proc_GB
-            CALL cp_warn(__LOCATION__, &
-                         "Could not detect the available memory per MPI process. Falling back "// &
-                         "to MEMORY_PER_PROC = 2 GB. Set MEMORY_PER_PROC in the GW section "// &
-                         "explicitly for good performance.")
-         END IF
-
-      ELSE IF (bs_env%do_gw_ri_rs) THEN
-
+      ! mp_mem_avail_per_rank_GB returns zero if the free memory cannot be detected
+      IF (mem_free_per_proc_GB <= 0.0_dp) THEN
+         bs_env%memory_per_proc_GB = fallback_memory_per_proc_GB
          CALL cp_warn(__LOCATION__, &
-                      "MEMORY_PER_PROC is set, but it is not used by this RI-RS GW code path, "// &
-                      "which detects the available memory per MPI process automatically. The "// &
-                      "keyword is ignored.")
-
+                      "Could not detect the available memory per MPI process. Assuming 2 GB "// &
+                      "per MPI process.")
       END IF
 
       CALL timestop(handle)
@@ -737,13 +718,8 @@ CONTAINS
          WRITE (u, '(T2,A,ES27.1)') 'Input: Filter threshold for sparse tensor operations', &
             bs_env%eps_filter
          WRITE (u, "(T2,A,L55)") 'Input: Apply Hedin shift', bs_env%do_hedin_shift
-         IF (bs_env%auto_memory_per_proc) THEN
-            WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
-               bs_env%input_memory_per_proc_GB, ' GB'
-         ELSE
-            WRITE (u, '(T2,A,F37.1,A)') 'Input: Available memory per MPI process', &
-               bs_env%input_memory_per_proc_GB, ' GB'
-         END IF
+         WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
+            bs_env%memory_per_proc_GB, ' GB'
          IF (bs_env%do_gw_ri_rs) CALL print_gw_rirs_input(bs_env)
          IF (bs_env%do_static_cohsex) THEN
             IF (bs_env%do_gw_ri_rs) WRITE (u, '(A)') ' '
@@ -1804,7 +1780,7 @@ CONTAINS
       CALL mp_mem_used_per_rank_GB(bs_env%para_env, mem_occ_per_proc_GB)
 
       ! number of processors per group that entirely stores the 3c integrals and does tensor ops
-      avail_mem_per_proc_GB = bs_env%input_memory_per_proc_GB - mem_occ_per_proc_GB
+      avail_mem_per_proc_GB = bs_env%memory_per_proc_GB - mem_occ_per_proc_GB
 
       ! careful: downconvering real to integer, 1.9 -> 1; thus add 1.0 for upconversion, 1.9 -> 2
       bs_env%group_size_tensor = MAX(INT(mem_3c_GB/avail_mem_per_proc_GB + 1.0_dp), 1)
@@ -1813,13 +1789,8 @@ CONTAINS
          WRITE (u, FMT="(T2,A,I47)") "Number of cells for 3c integrals", nimages_3c
          WRITE (u, FMT="(T2,A,I42)") "Number of cell pairs for 3c integrals", nimage_pairs_3c
          WRITE (u, '(T2,A)') ''
-         IF (bs_env%auto_memory_per_proc) THEN
-            WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
-               bs_env%input_memory_per_proc_GB, ' GB'
-         ELSE
-            WRITE (u, '(T2,A,F37.1,A)') 'Input: Available memory per MPI process', &
-               bs_env%input_memory_per_proc_GB, ' GB'
-         END IF
+         WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
+            bs_env%memory_per_proc_GB, ' GB'
          WRITE (u, '(T2,A,F35.1,A)') 'Used memory per MPI process before GW run', &
             mem_occ_per_proc_GB, ' GB'
          WRITE (u, '(T2,A,F44.1,A)') 'Memory of three-center integrals', mem_3c_GB, ' GB'
@@ -1907,7 +1878,6 @@ CONTAINS
          IF (bs_env%group_size_tensor > 1 .AND. bs_env%n_atom < 5) THEN
             WRITE (u, '(T2,A)') 'The requested group size is > 1 which can lead to bad performance.'
             WRITE (u, '(T2,A)') 'Using more memory per MPI process might improve performance.'
-            WRITE (u, '(T2,A)') '(Also increase MEMORY_PER_PROC when using more memory per process.)'
          END IF
       END IF
 
@@ -2854,20 +2824,20 @@ CONTAINS
 
       INTEGER :: handle, i_ivl, IL_ivl, j_ivl, n_atom_per_IL_ivl, n_atom_per_ivl, n_intervals_i, &
          n_intervals_inner_loop_atoms, n_intervals_j, u
-      INTEGER(KIND=int_8)                                :: input_memory_per_proc
+      INTEGER(KIND=int_8)                                :: memory_per_proc
 
       CALL timeset(routineN, handle)
 
       ! heuristic parameter to prevent out of memory
       bs_env%safety_factor_memory = 0.10_dp
 
-      input_memory_per_proc = INT(bs_env%input_memory_per_proc_GB*1.0E9_dp, KIND=int_8)
+      memory_per_proc = INT(bs_env%memory_per_proc_GB*1.0E9_dp, KIND=int_8)
 
       ! choose atomic range for λ ("i_atom"), ν ("j_atom") in
       ! M_λνP(iτ) = sum_µ (µν|P) G^occ_µλ(i|τ|,k=0)
       ! N_νλQ(iτ) = sum_σ (σλ|Q) G^vir_σν(i|τ|,k=0)
       ! such that M and N fit into the memory
-      n_atom_per_ivl = INT(SQRT(bs_env%safety_factor_memory*input_memory_per_proc &
+      n_atom_per_ivl = INT(SQRT(bs_env%safety_factor_memory*memory_per_proc &
                                 *bs_env%group_size_tensor/24/bs_env%n_RI &
                                 /SQRT(bs_env%occupation_3c_int)))/bs_env%max_AO_bf_per_atom
 
@@ -2905,7 +2875,7 @@ CONTAINS
       ! choose atomic range for µ and σ ("inner loop (IL) atom") in
       ! M_λνP(iτ) = sum_µ (µν|P) G^occ_µλ(i|τ|,k=0)
       ! N_νλQ(iτ) = sum_σ (σλ|Q) G^vir_σν(i|τ|,k=0)
-      n_atom_per_IL_ivl = MIN(INT(bs_env%safety_factor_memory*input_memory_per_proc &
+      n_atom_per_IL_ivl = MIN(INT(bs_env%safety_factor_memory*memory_per_proc &
                                   *bs_env%group_size_tensor/n_atom_per_ivl &
                                   /bs_env%max_AO_bf_per_atom &
                                   /bs_env%n_RI/8/SQRT(bs_env%occupation_3c_int) &

@@ -46,7 +46,6 @@
       &GW
         CUTOFF_RADIUS_RI 20.0
         FREQ_MAX_FIT 27.211
-        MEMORY_PER_PROC 2
         NUM_TIME_FREQ_POINTS 20
         &PRINT
           &RESTART OFF
