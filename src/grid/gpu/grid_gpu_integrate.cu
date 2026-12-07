@@ -574,7 +574,8 @@ __global__ __launch_bounds__(64) void compute_hab_forces_two_steps(
  *   B[a][b]  = sum_y A[y][a] py[b][y]              a + b <= lp (step B)
  *   acc[coset(a, b, c)] += B[a][b] pz[c]       c <= lp - a - b (step C)
  *
- * The reduction over z is a running sum in acc. The set of
+ * For unchunked tasks, B only lives in registers. The reduction over z is a
+ * running sum in acc. The set of
  * grid points visited is the same as for collocate_separable_kernel (window
  * masks, y / x trimming in the orthogonal case, sphere test).
  *
@@ -591,9 +592,9 @@ __global__ __launch_bounds__(64) void compute_hab_forces_two_steps(
  * Shared memory layout (doubles), ls = lp_max + 1:
  *   rx[mc], ex[mc], ez[mc], pz[ls], acc[ncoset(lp_max)], py[ls][yrows],
  *   A[yrows][ls], B[ls (ls + 1) / 2] (chunked_ only)
- * rx, ex and ez are only allocated for axis-aligned, unchunked tasks. pz only
- * holds the values of the current plane. py is filled once per task, or for
- * each chunk when chunked_.
+ * rx, ex and ez are only allocated for unchunked tasks in axis-aligned cells.
+ * pz only holds the values of the current plane. py is filled once per task, or
+ * for each chunk when chunked_.
  ******************************************************************************/
 
 template <bool distributed__, bool axis_aligned_, int lmax_, bool chunked_>

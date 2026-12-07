@@ -252,7 +252,8 @@ __global__ __launch_bounds__(64) void calculate_coefficients_two_steps(
  *
  * Dynamic shared memory layout (doubles), ls = lp_max + 1:
  *   rx[mc], ex[mc], ey[mc], ez[mc], D[ls][ls], C[ncoset(lp_max)], E[erows][ls]
- * The first four tables are only allocated for axis-aligned, unchunked tasks.
+ * The first four tables are only allocated for unchunked tasks in axis-aligned
+ * cells.
  ******************************************************************************/
 
 template <bool distributed__, bool axis_aligned_, bool chunked_>
@@ -453,7 +454,7 @@ __global__ __launch_bounds__(64) void collocate_separable_kernel(
 }
 
 // shared memory of collocate_separable_kernel, erows rows of E per chunk and
-// ntab entries in the one-dimensional tables
+// ntab entries in the 1D coordinate and Gaussian tables
 static size_t collocate_separable_smem_size(const int lp_max, const int erows,
                                             const int ntab) {
   const int ls = lp_max + 1;
