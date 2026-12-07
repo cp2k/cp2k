@@ -37,9 +37,7 @@ MODULE qs_dispersion_utils
                                               qs_kind_type
    USE skala_model_selection,           ONLY: describe_skala_backend,&
                                               skala_backend_descriptor_type,&
-                                              skala_backend_gauxc_conventional,&
-                                              skala_backend_gauxc_model,&
-                                              skala_backend_native
+                                              skala_backend_none
    USE string_utilities,                ONLY: lowercase,&
                                               uppercase
 #include "./base/base_uses.f90"
@@ -124,18 +122,17 @@ CONTAINS
       TYPE(skala_backend_descriptor_type)                :: desc
 
       desc = describe_skala_backend(xc_section)
-      found = .TRUE.
-      SELECT CASE (desc%kind)
-      CASE (skala_backend_native, skala_backend_gauxc_model)
-         ! Any SKALA/OneDFT model uses the SKALA dispersion reference.
+      found = (desc%kind /= skala_backend_none)
+      IF (.NOT. found) THEN
+         xc_functional_name = ""
+      ELSE IF (desc%is_model) THEN
+         ! Any SKALA/OneDFT model uses the SKALA dispersion reference (same
+         ! classification as the missing-dispersion warning).
          xc_functional_name = "SKALA"
-      CASE (skala_backend_gauxc_conventional)
+      ELSE
          ! Conventional GauXC falls back to its base functional.
          xc_functional_name = ADJUSTL(desc%base_functional)
-      CASE DEFAULT
-         xc_functional_name = ""
-         found = .FALSE.
-      END SELECT
+      END IF
 
    END SUBROUTINE xc_functional_skala_reference
 

@@ -959,7 +959,7 @@ CONTAINS
       LOGICAL, INTENT(IN), OPTIONAL                      :: energy_only
 
 #ifdef __GAUXC
-      LOGICAL                                            :: my_energy_only, use_gauxc_model
+      LOGICAL                                            :: my_energy_only, model_active
 #ifdef GAUXC_HAS_ONEDFT
 #if defined (__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: ieee_halt
@@ -968,7 +968,7 @@ CONTAINS
       LOGICAL                                            :: fresh_scratch
 #endif
 
-      use_gauxc_model = gauxc_model_active(model)
+      model_active = gauxc_model_active(model)
       my_energy_only = .FALSE.
       IF (PRESENT(energy_only)) my_energy_only = energy_only
 
@@ -976,7 +976,7 @@ CONTAINS
       IF (integrator%uses_device_runtime) CALL offload_activate_chosen_device()
 #endif
 
-      IF (my_energy_only .AND. .NOT. use_gauxc_model) THEN
+      IF (my_energy_only .AND. .NOT. model_active) THEN
          IF (nspins == 1) THEN
             CALL ensure_matrix_scratch(res%scratch_rks, density_scalar)
             res%scratch_rks(:, :) = 0.5_dp*density_scalar
@@ -1005,7 +1005,7 @@ CONTAINS
       END IF
       res%vxc_scalar = 0._dp
 
-      IF (use_gauxc_model) THEN
+      IF (model_active) THEN
 #ifndef GAUXC_HAS_ONEDFT
          CPABORT("GauXC lacks Skala support")
 #else
@@ -1134,7 +1134,7 @@ CONTAINS
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL             :: model
 
 #ifdef __GAUXC
-      LOGICAL                                            :: use_gauxc_model
+      LOGICAL                                            :: model_active
 #ifdef GAUXC_HAS_ONEDFT
 #if defined (__HAS_IEEE_EXCEPTIONS)
       LOGICAL, DIMENSION(5)                              :: ieee_halt
@@ -1153,13 +1153,13 @@ CONTAINS
       END IF
       res%exc_grad = 0._dp
 
-      use_gauxc_model = gauxc_model_active(model)
+      model_active = gauxc_model_active(model)
 
 #ifdef GAUXC_HAS_DEVICE
       IF (integrator%uses_device_runtime) CALL offload_activate_chosen_device()
 #endif
 
-      IF (use_gauxc_model) THEN
+      IF (model_active) THEN
 #ifndef GAUXC_HAS_ONEDFT
          CPABORT("GauXC lacks Skala support")
 #else

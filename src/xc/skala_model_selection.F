@@ -45,6 +45,7 @@ MODULE skala_model_selection
              skala_backend_descriptor_type, skala_backend_kind, &
              skala_backend_needs, skala_backend_needs_type, &
              skala_execution_target_type, describe_skala_backend, &
+             describe_skala_functional_section, &
              xc_section_uses_gauxc, xc_section_uses_native_skala_grid, &
              xc_section_uses_skala_model
 
@@ -176,12 +177,59 @@ CONTAINS
 
       TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
 
+      native_section => get_skala_native_section(xc_section)
+      gauxc_section => get_gauxc_section(xc_section)
+      CALL fill_skala_backend_descriptor(native_section, gauxc_section, desc)
+
+   END FUNCTION describe_skala_backend
+
+! **************************************************************************************************
+!> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
+!>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
+!>        available rather than the full XC section.
+!> \param functional ...
+!> \brief Identify the backend/model from a single XC_FUNCTIONAL subsection.
+!>        Used by XC info dispatch, where only the subsection (SKALA_NATIVE or GAUXC) is
+!>        available rather than the full XC section.
+!> \param desc ...
+!> \return ...
+! **************************************************************************************************
+   FUNCTION describe_skala_functional_section(functional) RESULT(desc)
+      TYPE(section_vals_type), POINTER                   :: functional
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+
+      NULLIFY (gauxc_section, native_section)
+      IF (ASSOCIATED(functional)) THEN
+         IF (section_is_active(functional)) THEN
+            SELECT CASE (TRIM(functional%section%name))
+            CASE ("SKALA_NATIVE")
+               native_section => functional
+            CASE ("GAUXC")
+               gauxc_section => functional
+            END SELECT
+         END IF
+      END IF
+      CALL fill_skala_backend_descriptor(native_section, gauxc_section, desc)
+
+   END FUNCTION describe_skala_functional_section
+
+! **************************************************************************************************
+!> \brief Fill a descriptor from already-resolved native and GauXC subsections.
+!> \param native_section ...
+!> \param gauxc_section ...
+!> \param desc ...
+! **************************************************************************************************
+   SUBROUTINE fill_skala_backend_descriptor(native_section, gauxc_section, desc)
+      TYPE(section_vals_type), POINTER                   :: native_section, gauxc_section
+      TYPE(skala_backend_descriptor_type), INTENT(OUT)   :: desc
+
       desc%kind = skala_backend_none
       desc%is_model = .FALSE.
       desc%model_name = ""
       desc%base_functional = ""
 
-      native_section => get_skala_native_section(xc_section)
       IF (ASSOCIATED(native_section)) THEN
          desc%kind = skala_backend_native
          desc%is_model = .TRUE.
@@ -191,7 +239,6 @@ CONTAINS
          RETURN
       END IF
 
-      gauxc_section => get_gauxc_section(xc_section)
       IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
 
       CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional)
@@ -204,7 +251,7 @@ CONTAINS
          desc%kind = skala_backend_gauxc_conventional
       END IF
 
-   END FUNCTION describe_skala_backend
+   END SUBROUTINE fill_skala_backend_descriptor
 
 ! **************************************************************************************************
 !> \brief Return the backend kind from describe_skala_backend.
