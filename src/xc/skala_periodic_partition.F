@@ -63,12 +63,12 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
       LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales
 
-      INTEGER                                            :: a, b, base(3), ncapacity, extent(3), i, i1, i2, &
-                                                            idir, j, k, lower(3), m, n, nneighbor, &
-                                                            nper, shift(3), upper(3)
-      REAL(dp)                                           :: cutoff, delta(3), distance, fractional(3), &
-                                                            gradient(3), normal(3), offset(3), &
-                                                            vec1(3), vec2(3)
+      INTEGER                                            :: a, b, base(3), extent(3), i, i1, i2, &
+                                                            idir, j, k, lower(3), m, n, ncapacity, &
+                                                            nneighbor, nper, shift(3), upper(3)
+      REAL(dp)                                           :: cutoff, delta(3), distance, &
+                                                            fractional(3), gradient(3), normal(3), &
+                                                            offset(3), vec1(3), vec2(3)
 
       CPASSERT(ASSOCIATED(cell))
       layout%natom = SIZE(atom_coords, 2)
@@ -146,7 +146,7 @@ CONTAINS
                                                lower=lower, upper=upper, &
                                                condition_bound=layout%condition_bound)
                ncapacity = ncapacity + MAX(0, upper(1) - lower(1) + 1)* &
-                       MAX(0, upper(2) - lower(2) + 1)*MAX(0, upper(3) - lower(3) + 1)
+                           MAX(0, upper(2) - lower(2) + 1)*MAX(0, upper(3) - lower(3) + 1)
             END DO
             layout%atom_count(a) = ncapacity
          END DO
@@ -236,16 +236,16 @@ CONTAINS
       TYPE(skala_partition_workspace_type), &
          INTENT(INOUT), OPTIONAL, TARGET                 :: workspace
 
-      INTEGER                                            :: a, base(3), capacity, extent(3), i, j, k, &
-                                                            n, shift(3), TARGET, total
-      INTEGER                                            :: image_lower(3, layout%natom), &
-                                                            image_upper(3, layout%natom)
+      INTEGER                                            :: a, base(3), capacity, extent(3), i, j, &
+                                                            k, n, shift(3), TARGET, total
       LOGICAL                                            :: zero
-      REAL(dp)                                           :: coefficient, fractional(3), moment(3, 3), &
-                                                            datom(3, layout%natom)
-      TYPE(skala_partition_workspace_type), ALLOCATABLE, &
-         TARGET                                          :: local_ws
+      REAL(dp)                                           :: coefficient, fractional(3), moment(3, 3)
+      TYPE(skala_partition_workspace_type), &
+         ALLOCATABLE, TARGET                             :: local_ws
       TYPE(skala_partition_workspace_type), POINTER      :: ws
+      REAL(dp)                                           :: datom(3, layout%natom)
+      INTEGER                                            :: image_upper(3, layout%natom), &
+                                                            image_lower(3, layout%natom)
 
       CPASSERT(target_image >= 1 .AND. target_image <= layout%natom)
       CPASSERT(PRESENT(dweight_datom) .EQV. PRESENT(dweight_dstrain))

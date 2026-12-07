@@ -35,7 +35,8 @@ MODULE qs_vxc_atom
                                               get_number_of_lebedev_grid,&
                                               init_lebedev_grids,&
                                               lebedev_grid
-   USE mathconstants,                   ONLY: fourpi, pi
+   USE mathconstants,                   ONLY: fourpi,&
+                                              pi
    USE mathlib,                         ONLY: det_3x3
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
@@ -823,9 +824,9 @@ CONTAINS
                          skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
                CALL build_skala_composite_partition(composite_atom_coords, cell, &
-                                                     composite_image_periodicity, &
-                                                     composite_partition_layout, &
-                                                     composite_partition_target_image)
+                                                    composite_image_periodicity, &
+                                                    composite_partition_layout, &
+                                                    composite_partition_target_image)
                composite_partition_layout_valid = .TRUE.
                partition_nthread = 1
 !$             partition_nthread = omp_get_max_threads()
@@ -1644,9 +1645,9 @@ CONTAINS
 !$OMP END PARALLEL DO
                IF (.NOT. composite_partition_layout_valid) THEN
                   CALL build_skala_composite_partition(composite_atom_coords, cell, &
-                                                        composite_image_periodicity, &
-                                                        composite_partition_layout, &
-                                                        local_partition_target_image)
+                                                       composite_image_periodicity, &
+                                                       composite_partition_layout, &
+                                                       local_partition_target_image)
                   composite_partition_layout_valid = .TRUE.
                END IF
                partition_nthread = 1
@@ -4765,8 +4766,9 @@ CONTAINS
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
 
-      INTEGER                                            :: idir, i1, i2, nper
-      REAL(dp)                                           :: cutoff_radius, normal(3), vec1(3), vec2(3)
+      INTEGER                                            :: i1, i2, idir, nper
+      REAL(dp)                                           :: cutoff_radius, normal(3), vec1(3), &
+                                                            vec2(3)
 
       nper = COUNT(cell%perd == 1)
       IF (nper >= 1) THEN
