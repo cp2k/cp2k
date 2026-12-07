@@ -27,7 +27,8 @@
 "h2op_2.inp"          = [{matcher = "M003", tol = 2.0e-10, ref = -329.25843400085944}]
 "h2po4.inp"           = [{matcher = "M003", tol = 1.0e-11, ref = -2630.34613336826851}]
 "geom.inp"            = [{matcher = "M003", tol = 3.0e-14, ref = -5484.981312755803}]
-"b2h6_pm6.inp"        = [{matcher = "M003", tol = 2.0e-14, ref = -191.269320509725}]
+# GEO_OPT: the final energy deviates by up to 2.5e-14 between compilers.
+"b2h6_pm6.inp"        = [{matcher = "M003", tol = 1.0e-13, ref = -191.269320509725}]
 "ch2o_pm6.inp"        = [{matcher = "M003", tol = 1.0E-14, ref = -440.2305128856075}]
 "hcn_pm6.inp"         = [{matcher = "M003", tol = 1.0e-09, ref = -314.52868313880845}]
 # MNDOd (non-d element)
