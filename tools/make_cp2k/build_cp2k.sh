@@ -581,6 +581,10 @@ if [[ "${VERSION}" =~ ^(s|p)dbg$ ]] || [[ "${CMAKE_PRESET}" == "asan" ]]; then
   echo "LSAN_OPTIONS = \${LSAN_OPTIONS}"
 fi
 ldd -- ${INSTALL_PREFIX}/bin/cp2k.${VERSION} 2>&1 | grep -E 'not ' | sort | uniq
+if [[ "${VERSION}" =~ ^p ]] && ((\$(df --output=avail -m /dev/shm 2> /dev/null | tail -n 1 || echo 0) < 1024)); then
+  echo "WARNING: Less than 1 GB shared memory is available for the MPI communication."
+  echo "         Use --shm-size=1g for a container run with docker or podman"
+fi
 ***
   write_skala_model_exports
   cat << ***
