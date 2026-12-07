@@ -2743,13 +2743,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'self_energy_pairs_to_Bloch'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: panel(:, :), received(:), work(:, :)
+      COMPLEX(KIND=dp), ALLOCATABLE                      :: received(:)
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: send_buffer(:, :)
-      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: psi(:, :), sent(:)
+      COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: sent(:)
       COMPLEX(KIND=dp), TARGET                           :: unused_send(1)
-      INTEGER :: first_col, handle, i_band, i_batch, i_first, i_job, i_kp, i_local, i_orbital, &
-         i_rank, i_slot, i_target, last_col, m, n_ao, n_batch, n_cols, n_done, n_grid, n_kp, &
-         n_local, n_recv, n_rhs, n_round, n_send
+      INTEGER                                            :: handle, i_first, i_rank, m, n_ao, &
+                                                            n_batch, n_done, n_grid, n_kp, &
+                                                            n_local, n_recv, n_round, n_send
       INTEGER, ALLOCATABLE                               :: jobs(:), recv_counts(:), recv_displs(:), &
                                                             send_counts(:), send_displs(:)
 
@@ -2793,63 +2793,76 @@ CONTAINS
          recv_displs(:) = fft%pair_displs*n_recv
          CALL env%alltoall(sent, send_counts, send_displs, received, recv_counts, recv_displs)
 
-         IF (n_recv > 0) THEN
-            BLOCK
-               REAL(KIND=dp), ALLOCATABLE :: diagonal(:, :, :)
-
-               ! ifort needs an allocatable here to preserve the array strides inside the parallel region.
-               ALLOCATE (diagonal(n_ao, 2, n_recv), SOURCE=0.0_dp)
-               !$OMP PARALLEL DEFAULT(NONE) REDUCTION(+:diagonal) &
-               !$OMP SHARED(env, fft, i_first, ispin, n_ao, n_batch, n_grid, n_recv, orbitals, plan, received, recv_displs) &
-               !$OMP PRIVATE(first_col, i_band, i_batch, i_job, i_kp, i_local, i_orbital, i_slot, &
-               !$OMP         i_target, last_col, n_cols, n_rhs, panel, psi, work)
-               ALLOCATE (panel(n_grid, MIN(n_grid, grid_pair_panel_cols)), &
-                         work(n_batch, MIN(n_grid, grid_pair_panel_cols)))
-               !$OMP DO COLLAPSE(2) SCHEDULE(STATIC, 1)
-               DO i_job = 1, n_recv
-                  DO first_col = fft%first_col, fft%last_col, grid_pair_panel_cols
-                     last_col = MIN(first_col + grid_pair_panel_cols - 1, fft%last_col)
-                     n_cols = last_col - first_col + 1
-                     CALL unpack_grid_pair_panel(fft, first_col, n_cols, i_job, received, recv_displs, panel)
-                     i_kp = plan%jobs(i_first + i_job - 1, env%mepos)
-                     i_local = (i_kp - 1)/env%num_pe + 1
-                     i_slot = plan%partner_slot(i_kp)
-                     ! Contract Psi^H U_panel first so the result has only one column per panel column.
-                     DO i_target = 1, MERGE(2, 1, i_slot > 0)
-                        IF (i_target == 1) THEN
-                           psi => orbitals(:, :, i_local, ispin)
-                        ELSE
-                           psi => plan%partner_orbitals(:, :, i_slot, ispin)
-                        END IF
-                        DO i_batch = 1, n_ao, n_batch
-                           n_rhs = MIN(n_batch, n_ao - i_batch + 1)
-                           CALL zgemm('C', 'N', n_rhs, n_cols, last_col, z_one, psi(:, i_batch:i_batch + n_rhs - 1), &
-                                      n_grid, panel, n_grid, z_zero, work, n_batch)
-                           DO i_band = 1, n_rhs
-                              i_orbital = i_batch + i_band - 1
-                              diagonal(i_orbital, i_target, i_job) = diagonal(i_orbital, i_target, i_job) + &
-                                                             REAL(SUM(work(i_band, :n_cols)*psi(first_col:last_col, i_orbital)), dp)
-                           END DO
-                        END DO
-                     END DO
-                  END DO
-               END DO
-               !$OMP END DO NOWAIT
-               DEALLOCATE (panel, work)
-               !$OMP END PARALLEL
-               DO i_job = 1, n_recv
-                  i_kp = plan%jobs(i_first + i_job - 1, env%mepos)
-                  sigma_band(:, i_kp) = 2.0_dp*diagonal(:, 1, i_job)
-                  IF (plan%partner(i_kp) > 0) sigma_band(:, plan%partner(i_kp)) = 2.0_dp*diagonal(:, 2, i_job)
-               END DO
-            END BLOCK
-         END IF
+         IF (n_recv > 0) CALL project_received_panels(n_ao, n_recv)
          n_done = n_round + COUNT(plan%partner(jobs(:n_round)) > 0)
          CALL count_time_loop_k_points(bs_env, INT(n_done, int_8))
       END DO
       CALL env%sum(sigma_band)
 
       CALL timestop(handle)
+
+   CONTAINS
+
+! **************************************************************************************************
+!> \brief Contract the received panels and store the band diagonals for this round.
+!> \param n_ao Number of orbitals.
+!> \param n_recv Number of local projection jobs in this round.
+! **************************************************************************************************
+      SUBROUTINE project_received_panels(n_ao, n_recv)
+         INTEGER, INTENT(IN)                                :: n_ao, n_recv
+
+         COMPLEX(KIND=dp), ALLOCATABLE                      :: panel(:, :), work(:, :)
+         COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: psi(:, :)
+         INTEGER                                            :: first_col, i_band, i_batch, i_job, &
+                                                               i_kp, i_local, i_orbital, i_slot, &
+                                                               i_target, last_col, n_cols, n_rhs
+         REAL(KIND=dp)                                      :: diagonal(n_ao, 2, n_recv)
+
+         diagonal(:, :, :) = 0.0_dp
+         !$OMP PARALLEL DEFAULT(NONE) REDUCTION(+:diagonal) &
+         !$OMP SHARED(env, fft, i_first, ispin, n_ao, n_batch, n_grid, n_recv, orbitals, plan, received, recv_displs) &
+         !$OMP PRIVATE(first_col, i_band, i_batch, i_job, i_kp, i_local, i_orbital, i_slot, &
+         !$OMP         i_target, last_col, n_cols, n_rhs, panel, psi, work)
+         ALLOCATE (panel(n_grid, MIN(n_grid, grid_pair_panel_cols)), &
+                   work(n_batch, MIN(n_grid, grid_pair_panel_cols)))
+         !$OMP DO COLLAPSE(2) SCHEDULE(STATIC, 1)
+         DO i_job = 1, n_recv
+            DO first_col = fft%first_col, fft%last_col, grid_pair_panel_cols
+               last_col = MIN(first_col + grid_pair_panel_cols - 1, fft%last_col)
+               n_cols = last_col - first_col + 1
+               CALL unpack_grid_pair_panel(fft, first_col, n_cols, i_job, received, recv_displs, panel)
+               i_kp = plan%jobs(i_first + i_job - 1, env%mepos)
+               i_local = (i_kp - 1)/env%num_pe + 1
+               i_slot = plan%partner_slot(i_kp)
+               ! Contract Psi^H U_panel first so the result has only one column per panel column.
+               DO i_target = 1, MERGE(2, 1, i_slot > 0)
+                  IF (i_target == 1) THEN
+                     psi => orbitals(:, :, i_local, ispin)
+                  ELSE
+                     psi => plan%partner_orbitals(:, :, i_slot, ispin)
+                  END IF
+                  DO i_batch = 1, n_ao, n_batch
+                     n_rhs = MIN(n_batch, n_ao - i_batch + 1)
+                     CALL zgemm('C', 'N', n_rhs, n_cols, last_col, z_one, psi(:, i_batch:i_batch + n_rhs - 1), &
+                                n_grid, panel, n_grid, z_zero, work, n_batch)
+                     DO i_band = 1, n_rhs
+                        i_orbital = i_batch + i_band - 1
+                        diagonal(i_orbital, i_target, i_job) = diagonal(i_orbital, i_target, i_job) + &
+                                                             REAL(SUM(work(i_band, :n_cols)*psi(first_col:last_col, i_orbital)), dp)
+                     END DO
+                  END DO
+               END DO
+            END DO
+         END DO
+         !$OMP END DO NOWAIT
+         DEALLOCATE (panel, work)
+         !$OMP END PARALLEL
+         DO i_job = 1, n_recv
+            i_kp = plan%jobs(i_first + i_job - 1, env%mepos)
+            sigma_band(:, i_kp) = 2.0_dp*diagonal(:, 1, i_job)
+            IF (plan%partner(i_kp) > 0) sigma_band(:, plan%partner(i_kp)) = 2.0_dp*diagonal(:, 2, i_job)
+         END DO
+      END SUBROUTINE project_received_panels
 
    END SUBROUTINE self_energy_pairs_to_Bloch
 
