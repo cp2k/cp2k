@@ -43,7 +43,7 @@
         ALGORITHM STANDARD
       &END DIAGONALIZATION
       &MIXING
-        ALPHA 0.30
+        ALPHA 0.60
         METHOD BROYDEN_MIXING
       &END MIXING
       &PRINT
