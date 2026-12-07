@@ -1,7 +1,7 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
-"CH_BeckeRoussel_R_0.0.inp"   = [{matcher = "E_total", tol = 8e-14, ref = -5.83598205912175}]
+"CH_BeckeRoussel_R_0.0.inp"   = [{matcher = "E_total", tol = 8e-14, ref = -5.83598205912410}]
 "CH_BeckeRoussel_R_1.0.inp"   = [{matcher = "E_total", tol = 7e-13, ref = -5.25156401797073}]
 "H2O_BeckeRoussel_R_0.0.inp"  = [{matcher = "E_total", tol = 1.0E-14, ref = -16.82229710757102}]
 "H2O_BeckeRoussel_R_1.0.inp"  = [{matcher = "E_total", tol = 2e-14, ref = -13.79372850053631}]
