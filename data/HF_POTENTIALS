@@ -1,38 +1,27 @@
 ################################################################################################
 #
-# HF_POTENTIALS: GTH pseudopotentials optimised for Hartree-Fock, for RPA calculations
+# HF_POTENTIALS: GTH pseudopotentials fitted to Hartree-Fock atoms, for MP2 and RPA
 #
 # One pseudopotential per element (H-Rn without La-Lu), names GTH-HF-q<n> (n = number of
-# valence electrons) and GTH-HF, to be used with the basis sets of the file BASIS_QZ_RPA.
-# This file replaces the earlier HF_POTENTIALS (M. Krack, 2014, H, C, N, O only).
+# valence electrons) and GTH-HF. The basis sets of the file BASIS_QZ_RPA belong to them.
+# The earlier entries of this file (M. Krack, 2014: H, C, N, O) are replaced.
 #
-# H, He, Li, Be: in addition all-electron entries GTH-HF-AE with the same widths of the core
-#   charge as the ALLELECTRON entries of data/ALL_POTENTIALS (H 0.20, He 0.20, Li 0.40,
-#   Be 0.325). They need METHOD GAPW and the basis sets QZ-RPA-AE, and are requested with two
-#   words in the &KIND section: "POTENTIAL ALL GTH-HF-AE".
+# H, He, Li, Be have in addition all-electron entries GTH-HF-AE for METHOD GAPW with the basis
+# sets QZ-RPA-AE, requested in the &KIND section with "POTENTIAL ALL GTH-HF-AE".
 #
 # Origin of the 71 pseudopotentials
 #   57 are taken unchanged from the file HF/POTENTIAL of J. Hutter's repository
-#   https://github.com/juerghutter/GTH (commit 30246874bfd51a628990b95fc97cd24e7e1cc191 of
-#   18 June 2019): GTH pseudopotentials fitted to atomic Hartree-Fock calculations with the
-#   scalar-relativistic DKH(3) Hamiltonian. All parameters are identical to that file and to
-#   pbc/gto/pseudo/gth-hf-rev.dat of PySCF.
-#   14 were refitted in this work (J. Wilhelm group, University of Regensburg, 2026, to be
-#   published): Ca q10, Cd q20, In q21, Sn q22, Sb q5, I q7, Cs q9, Ba q10, Ta q13, Hg q20,
-#   Bi q5, Po q6, At q7 (they replace Hutter's entries with the same number of valence
-#   electrons) and Al q11 (new; Hutter's file has Al only with 3 valence electrons).
-#   Reason: with Hutter's potentials of these elements the Hartree-Fock and RPA bond lengths of
-#   small molecules were wrong by 10-60 mA (1 mA = 0.001 Angstrom).
-#   Refit: all GTH parameters were fitted again with Hutter's atomic set-up (Hartree-Fock,
-#   DKH(3), CP2K ATOM code). The Hartree-Fock bond lengths of the molecules XH, XLi, XO, XF
-#   were added to the fit, with all-electron scalar-relativistic (sfX2C) Hartree-Fock in the
-#   same basis as reference. No error of an atomic eigenvalue or excitation energy was allowed
-#   to grow.
-#   - Ba: Hutter's q10 potential binds a spurious (ghost) 4f state; the refit has none.
-#   - Al q11 includes the 2s and 2p electrons. RPA bond lengths of AlH, AlLi, AlF are then
-#     within 0.5-2.6 mA of the reference, instead of 7-12 mA too short with 3 valence electrons.
-#   - Sb, I, Bi, Po, At keep the large core: potentials with the semicore electrons of these
-#     heavy elements gave 16-54 % too much semicore RPA correlation energy. Te is Hutter's q6.
+#   https://github.com/juerghutter/GTH (commit 30246874bfd51a628990b95fc97cd24e7e1cc191):
+#   fitted to the Hartree-Fock atom with the scalar-relativistic DKH(3) Hamiltonian (CP2K ATOM
+#   code). The same parameters are in pbc/gto/pseudo/gth-hf-rev.dat of PySCF.
+#   14 are from the J. Wilhelm group, University of Regensburg, 2026 (to be published):
+#   - Ca q10, Cd q20, In q21, Sn q22, Sb q5, I q7, Cs q9, Ba q10, Ta q13, Hg q20, Bi q5, Po q6,
+#     At q7: Hutter's potentials refitted, because they gave Hartree-Fock and RPA bond lengths
+#     of small molecules wrong by 10-60 mA (1 mA = 0.001 Angstrom). The fit is Hutter's fit of
+#     the atom plus the Hartree-Fock bond lengths of the molecules XH, XLi, XO, XF, with
+#     all-electron scalar-relativistic Hartree-Fock (sfX2C) in the same basis as reference.
+#     Hutter's Ba q10 also binds a spurious 4f state; the refitted one does not.
+#   - Al q11: new, with the 2s and 2p electrons as valence electrons.
 #
 # GTH form: S. Goedecker, M. Teter, J. Hutter, Phys. Rev. B 54, 1703 (1996);
 #           C. Hartwigsen, S. Goedecker, J. Hutter, Phys. Rev. B 58, 3641 (1998);

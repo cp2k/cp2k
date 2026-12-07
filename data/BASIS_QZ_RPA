@@ -35,18 +35,12 @@
 #
 # Accuracy
 #   RPA with these basis sets and the GTH-HF pseudopotentials reproduces experimental lattice
-#   constants (zero-point vibration and thermal expansion removed from the experiment) to about
-#   0.5 %: the mean absolute deviation is 0.49 % over 19 crystals and 0.43 % over 34 cubic
-#   crystals.
-#   Smaller basis sets are not enough for RPA. Triple-zeta basis sets built in the same way
-#   give a mean absolute deviation of 1.1-1.3 % (up to 3.5-4.8 % for single lattice parameters;
-#   rare-gas crystals fail completely). This is clearly worse than the best present van der
-#   Waals density functionals: r2SCAN+rVV10 has a mean absolute deviation of 0.69 % for cubic
-#   crystals and 1.0 % over all lattice parameters, including the stacking axis of layered
-#   crystals. According to this benchmark an RPA calculation with a triple-zeta basis makes no
-#   sense; r2SCAN+rVV10 is then the better choice, because it converges much faster with the
-#   basis set size. (There are always special cases in which a given approximation happens to
-#   fit poorly.)
+#   parameters (zero-point vibration and thermal expansion removed from the experiment) with a
+#   mean absolute deviation of 0.51 % (57 lattice parameters of 48 crystals; r2SCAN+rVV10:
+#   0.88 %). All inputs and outputs:
+#   https://github.com/JWilhelm/CP2K_QZ_RPA_basis_GTH_HF_benchmark
+#   Triple-zeta basis sets built in the same way are not enough for RPA: their mean absolute
+#   deviation is 1.1-1.3 %, worse than r2SCAN+rVV10.
 #
 # Practical notes
 #   - Na (9 valence electrons) and Mg (10 valence electrons) include the 2s and 2p electrons.
