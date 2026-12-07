@@ -37,6 +37,7 @@
       QUADRATURE GC_LOG
     &END QS
     &SCF
+      EPS_SCF 1.0E-10
       SCF_GUESS atomic
     &END SCF
     &XC

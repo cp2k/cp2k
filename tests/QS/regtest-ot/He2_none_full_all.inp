@@ -30,15 +30,14 @@
       EXTRAPOLATION_ORDER 3
     &END QS
     &SCF
-      EPS_SCF 1.0E-6
-      IGNORE_CONVERGENCE_FAILURE
-      MAX_SCF 3
-      SCF_GUESS ATOMIC
+      EPS_SCF 1.0E-9
+      MAX_SCF 40
+      SCF_GUESS CORE
       &OT
         PRECONDITIONER FULL_ALL
       &END OT
       &OUTER_SCF
-        EPS_SCF 1.0E-6
+        EPS_SCF 1.0E-9
         MAX_SCF 3
         OPTIMIZER NONE
         TYPE NONE

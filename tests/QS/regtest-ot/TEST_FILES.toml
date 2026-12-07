@@ -12,7 +12,7 @@
 "He2_ddapc_constraint-3.inp"    = [{matcher = "E_total", tol = 4.0e-09, ref = -7.96470106064961}]
 # outer scf loop none
 "He2_none.inp"                  = [{matcher = "E_total", tol = 3.0e-13, ref = -5.14307955352623}]
-"He2_none_full_all.inp"         = [{matcher = "E_total", tol = 7.0e-13, ref = -5.14635319173946}]
+"He2_none_full_all.inp"         = [{matcher = "E_total", tol = 7.0e-13, ref = -5.14635321698639}]
 "He2_none_full_single.inp"      = [{matcher = "E_total", tol = 5.0e-13, ref = -5.14635321718498}]
 "He2_none_full_inverse.inp"     = [{matcher = "E_total", tol = 2.0e-09, ref = -5.1463532149369504}]
 "He2_lumos.inp"                 = []
