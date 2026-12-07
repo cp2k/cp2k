@@ -356,7 +356,7 @@ CONTAINS
       END IF
       CALL read_rirs_grid_opt(bs_env%ri_rs, grid_opt_sec)
       CALL read_evgw0_input(bs_env, evgw0_sec, do_evgw0)
-      CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec)
+      CALL read_auto_ri_input(bs_env%auto_ri, auto_ri_sec, PRESENT(rpa_sec))
       ! AUTO_RI depends on a subsequent RT-BSE (checked in check_gw_input)
       CALL get_qs_env(qs_env, input=input)
       rtbse_sec => section_vals_get_subs_vals(input, "DFT%REAL_TIME_PROPAGATION%RTBSE")
@@ -453,10 +453,12 @@ CONTAINS
 !> \brief Reads the automatic RI input.
 !> \param auto_ri automatic RI basis optimization parameters
 !> \param auto_ri_sec AUTO_RI input section
+!> \param do_ri_rs_rpa RI-RS RPA from WF_CORRELATION instead of GW from BANDSTRUCTURE%GW
 ! **************************************************************************************************
-   SUBROUTINE read_auto_ri_input(auto_ri, auto_ri_sec)
+   SUBROUTINE read_auto_ri_input(auto_ri, auto_ri_sec, do_ri_rs_rpa)
       TYPE(auto_ri_type), INTENT(INOUT)                  :: auto_ri
       TYPE(section_vals_type), POINTER                   :: auto_ri_sec
+      LOGICAL, INTENT(IN)                                :: do_ri_rs_rpa
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'read_auto_ri_input'
 
@@ -474,6 +476,9 @@ CONTAINS
       CALL section_vals_val_get(auto_ri_sec, "OCC_EMPTY_FRONTIER_ORBITAL_WINDOW", &
                                 r_val=auto_ri%energy_window_below_homo)
       auto_ri%energy_window_above_lumo = auto_ri%energy_window_below_homo
+      ! RI-RS RPA: orbital n in Eq. (4) of gw_auto_ri_generate_RI_basis.F runs over all occupied
+      ! orbitals (exact-exchange energy E^EXX); GW: over the orbitals of the frontier window
+      auto_ri%fit_all_occ_occ_pairs = do_ri_rs_rpa
 
       CALL timestop(handle)
 
@@ -791,7 +796,10 @@ CONTAINS
             'Input: AUTO_RI basis optimization activated:', .TRUE.
          WRITE (unit_nr, '(T2,A,T69,F12.1)') &
             'Input: AUTO_RI number of RI functions per AO function:', bs_env%auto_ri%ri_ao_ratio
-         IF (.NOT. bs_env%auto_ri%include_empty_empty_products) THEN
+         IF (bs_env%auto_ri%fit_all_occ_occ_pairs) THEN
+            WRITE (unit_nr, '(T2,A,T60,A21)') &
+               'Input: AUTO_RI orbital pairs of E^EXX:', 'all occupied-occupied'
+         ELSE IF (.NOT. bs_env%auto_ri%include_empty_empty_products) THEN
             WRITE (unit_nr, '(T2,A,T74,F4.1,A)') &
                'Input: AUTO_RI frontier orbital window:', bs_env%auto_ri%energy_window_below_homo*evolt, ' eV'
          ELSE

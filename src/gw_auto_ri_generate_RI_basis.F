@@ -129,6 +129,10 @@ CONTAINS
 !                                                                                                  !
 ! W_occ = [ε_HOMO-E_occ, ε_LUMO+E_emp]. For GW, E_occ = E_emp = OCC_EMPTY_FRONTIER_ORBITAL_WINDOW. !
 !                                                                                                  !
+! RI-RS RPA with k-points: the total energy E^DFT - E^xc + E^EXX + E_c^RPA contains the            !
+! exact-exchange energy E^EXX, a sum over all pairs of occupied orbitals. In Eq. (4), n then runs  !
+! over all occupied orbitals instead of the orbitals of W_occ.                                     !
+!                                                                                                  !
 ! When an RT-BSE follows the GW, a third matrix mimics the products of two empty orbitals in       !
 ! the screened exchange -(ij|W|ab) of the BSE kernel; B^A in Eq. (6) then also contains it:        !
 !                                                                                                  !
@@ -2200,26 +2204,49 @@ CONTAINS
    END SUBROUTINE store_AA_basis
 
 ! **************************************************************************************************
-!> \brief Forms the periodic atom-local AA target from k-averaged density matrices.
+!> \brief Computes the matrix B_ij of atom A that is diagonalised in Eq. (6), with k-points.
 !>
-!> The separable transition weight w_ia(k,k') = a_i(k) b_a(k') permits the
-!> complete independent k,k' sum to be evaluated as
-!> J_μν,i = Σ_P (μν|P) X_Pi, with X^T M X = I.
-!> B_ij = Re Tr[J_i D_empty J_j D_occ]; exchange uses D_frontier and D_occ_exchange.
-!> Each target is normalized by its trace before adding both terms, Eqs. (3)-(6).
-!> Transforming the integrals first avoids cancellation in X^T B_PQ X.
-!> Occupied and empty density matrices use the full SCF k mesh, not the
-!> band-structure path. The same factorization applies to the frontier target.
-!> This is an atom-local training objective, not a q-resolved GW error norm.
+!> μ, ν: AOs of atom A; P, Q: reference RI functions of atom A; M_PQ = (P|Q): RI metric of Eq. (1).
+!> RI functions i, j with unit metric:  J_μν,i = Σ_P (μν|P) X_Pi,  X^T M X = I.
+!>
+!> Density matrices of atom A for each spin, from the orbitals C_μn(k) with energies ε_n(k) on the
+!> SCF k mesh (weights w_k, Σ_k w_k = 1), not on the band-structure path:
+!>   D_occ_energy_weighted   = Σ_k w_k Σ_i^occ   g_i(k) C_μi(k) C*_νi(k)
+!>   D_empty_energy_weighted = Σ_k w_k Σ_a^empty g_a(k) C_μa(k) C*_νa(k)
+!>   D_occ                   = Σ_k w_k Σ_i^occ   C_μi(k) C*_νi(k)
+!>   D_frontier              = Σ_k w_k Σ_{n: ε_n(k) ∈ W_occ} C_μn(k) C*_νn(k)
+!> Energy weight g_n(k) = 1/|ε_n(k)-E_F|, so that g_i(k) g_a(k') is the weight w_ia of Eq. (5);
+!> E_F = (VBM+CBM)/2 with VBM = max_k ε_HOMO(k), CBM = min_k ε_LUMO(k).
+!> D_occ has no energy weight: it is the k-averaged density matrix of the occupied orbitals.
+!> W_occ = [VBM-E_occ, CBM+E_emp] with E_occ = E_emp = OCC_EMPTY_FRONTIER_ORBITAL_WINDOW;
+!> D_frontier contains the occupied and the empty orbitals of W_occ.
+!>
+!> Occupied-empty orbital pairs as in χ, Eq. (3) (GW and RI-RS RPA):
+!>   B_transition_ij = Σ_spin Re Tr[J_i D_empty_energy_weighted J_j D_occ_energy_weighted]
+!> Orbital pairs of the exchange, Eq. (4):
+!>   GW:        B_exchange_ij = Σ_spin Re Tr[J_i D_frontier J_j D_occ]
+!>              orbitals of W_occ times all occupied orbitals, as in the exchange self-energy of
+!>              the levels in W_occ
+!>   RI-RS RPA: B_exchange_ij = Σ_spin Re Tr[J_i D_occ J_j D_occ]
+!>              all pairs of two occupied orbitals, as in the exact-exchange energy E^EXX of the
+!>              total energy E^DFT - E^xc + E^EXX + E_c^RPA
+!> Matrix that is diagonalised (GW and RI-RS RPA), each term divided by its trace:
+!>   B_ij = B_transition_ij / Σ_l B_transition_ll + B_exchange_ij / Σ_l B_exchange_ll
+!> A term with zero trace is left out; target_norm is the number of terms kept.
+!>
+!> Every trace runs over the AOs of atom A. Each density matrix is summed over k, so a trace
+!> with two density matrices contains the sum over all pairs k, k' of the two orbitals.
+!> Transforming the integrals to J first avoids cancellation in X^T B_PQ X.
+!> B_ij is fitted on atom A only; it is not a q-resolved GW error norm.
 !> \param bs_env ...
 !> \param iatom ...
 !> \param root_rank ...
 !> \param coefficients MO coefficients for the cyclically owned SCF k points
 !> \param Int_3c ...
 !> \param M_PQ ...
-!> \param B_ij ...
-!> \param target_norm ...
-!> \param X_Pi inverse metric factor defining the orthonormal RI coordinates
+!> \param B_ij matrix diagonalised in Eq. (6), in the RI functions i, j with unit metric
+!> \param target_norm number of terms in B_ij (1 or 2)
+!> \param X_Pi transformation to RI functions with unit metric, X^T M X = I
 ! **************************************************************************************************
    SUBROUTINE compute_B_ij_AA_kaveraged(bs_env, iatom, root_rank, coefficients, Int_3c, M_PQ, &
                                         B_ij, target_norm, X_Pi)
@@ -2232,8 +2259,9 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: X_Pi(:, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_B_ij_AA_kaveraged'
-      INTEGER, PARAMETER                                 :: d_empty = 2, d_frontier = 4, d_occ = 1, &
-                                                            d_occ_exchange = 3
+      INTEGER, PARAMETER                                 :: d_empty_energy_weighted = 2, &
+                                                            d_frontier = 4, d_occ = 3, &
+                                                            d_occ_energy_weighted = 1
 
       COMPLEX(KIND=dp), ALLOCATABLE, TARGET              :: density(:, :, :)
       COMPLEX(KIND=dp), CONTIGUOUS, POINTER              :: density_buffer(:, :)
@@ -2290,15 +2318,24 @@ CONTAINS
             CALL accumulate_AA_density_matrices( &
                coefficients(first:last, :nstates, ikp_local, ispin), bs_env%eigenval_scf(1:nstates, ikp, ispin), &
                weights, bs_env%n_occ(ispin), weight, VBM, CBM, bs_env%auto_ri%energy_window_below_homo, &
-               bs_env%auto_ri%energy_window_above_lumo, density(:, :, d_occ), density(:, :, d_empty), &
-               density(:, :, d_occ_exchange), density(:, :, d_frontier))
+               bs_env%auto_ri%energy_window_above_lumo, density(:, :, d_occ_energy_weighted), &
+               density(:, :, d_empty_energy_weighted), density(:, :, d_occ), density(:, :, d_frontier))
          END DO
-         ! Sum both densities over k before forming the bilinear target on the atom owner.
+         ! Complete the k sum of the four density matrices on the rank that owns atom A
          IF (n_rank > 1) CALL bs_env%para_env%sum(density_buffer, root_rank)
          IF (on_owner) THEN
-            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_empty), density(:, :, d_occ), B_spin)
+            ! GW and RI-RS RPA:
+            ! B_transition_ij = Σ_spin Re Tr[J_i D_empty_energy_weighted J_j D_occ_energy_weighted]
+            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_empty_energy_weighted), &
+                                       density(:, :, d_occ_energy_weighted), B_spin)
             B_transition(:, :) = B_transition + B_spin
-            CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_frontier), density(:, :, d_occ_exchange), B_spin)
+            IF (bs_env%auto_ri%fit_all_occ_occ_pairs) THEN
+               ! RI-RS RPA: B_exchange_ij = Σ_spin Re Tr[J_i D_occ J_j D_occ]
+               CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_occ), density(:, :, d_occ), B_spin)
+            ELSE
+               ! GW: B_exchange_ij = Σ_spin Re Tr[J_i D_frontier J_j D_occ]
+               CALL contract_B_PQ_density(Int_3c_metric, density(:, :, d_frontier), density(:, :, d_occ), B_spin)
+            END IF
             B_exchange(:, :) = B_exchange + B_spin
          END IF
       END DO
@@ -2306,6 +2343,7 @@ CONTAINS
       IF (on_owner) THEN
          transition_norm = SUM([(B_transition(i, i), i=1, rank)])
          exchange_norm = SUM([(B_exchange(i, i), i=1, rank)])
+         ! B_ij = B_transition_ij/transition_norm + B_exchange_ij/exchange_norm
          CALL normalize_transition_and_exchange_targets(B_transition, B_exchange, &
                                                         transition_norm, exchange_norm, target_norm)
          B_ij(:, :) = B_transition
@@ -2315,31 +2353,33 @@ CONTAINS
    END SUBROUTINE compute_B_ij_AA_kaveraged
 
 ! **************************************************************************************************
-!> \brief Accumulates occupied, empty and frontier AA density matrices on one atom.
-!> \param C_mu_n ...
-!> \param eigenval ...
-!> \param weights ...
-!> \param homo ...
-!> \param wk ...
-!> \param VBM ...
-!> \param CBM ...
-!> \param energy_window_below_vbm ...
-!> \param energy_window_above_cbm ...
-!> \param D_occ ...
-!> \param D_empty ...
-!> \param D_occ_exchange ...
-!> \param D_frontier ...
+!> \brief Adds one k-point to the four density matrices of one atom A (μ, ν: AOs of atom A).
+!> \param C_mu_n orbital coefficients C_μn(k) on the AOs of atom A
+!> \param eigenval orbital energies ε_n(k)
+!> \param weights energy weights g_n(k) = 1/|ε_n(k)-E_F|
+!> \param homo number of occupied orbitals
+!> \param wk k-point weight w_k
+!> \param VBM largest energy of the highest occupied orbital over all k
+!> \param CBM smallest energy of the lowest empty orbital over all k
+!> \param energy_window_below_vbm E_occ
+!> \param energy_window_above_cbm E_emp
+!> \param D_occ_energy_weighted Σ_k w_k Σ_i^occ g_i(k) C_μi(k) C*_νi(k)
+!> \param D_empty_energy_weighted Σ_k w_k Σ_a^empty g_a(k) C_μa(k) C*_νa(k)
+!> \param D_occ Σ_k w_k Σ_i^occ C_μi(k) C*_νi(k), without energy weight
+!> \param D_frontier Σ_k w_k Σ_n C_μn(k) C*_νn(k) over all n with VBM-E_occ <= ε_n(k) <= CBM+E_emp
 ! **************************************************************************************************
    SUBROUTINE accumulate_AA_density_matrices(C_mu_n, eigenval, weights, homo, wk, VBM, CBM, &
-                                             energy_window_below_vbm, energy_window_above_cbm, D_occ, &
-                                             D_empty, D_occ_exchange, D_frontier)
+                                             energy_window_below_vbm, energy_window_above_cbm, &
+                                             D_occ_energy_weighted, D_empty_energy_weighted, D_occ, &
+                                             D_frontier)
       COMPLEX(KIND=dp), INTENT(IN)                       :: C_mu_n(:, :)
       REAL(KIND=dp), INTENT(IN)                          :: eigenval(:), weights(:)
       INTEGER, INTENT(IN)                                :: homo
       REAL(KIND=dp), INTENT(IN)                          :: wk, VBM, CBM, energy_window_below_vbm, &
                                                             energy_window_above_cbm
-      COMPLEX(KIND=dp), INTENT(INOUT)                    :: D_occ(:, :), D_empty(:, :), &
-                                                            D_occ_exchange(:, :), D_frontier(:, :)
+      COMPLEX(KIND=dp), INTENT(INOUT)                    :: D_occ_energy_weighted(:, :), &
+                                                            D_empty_energy_weighted(:, :), &
+                                                            D_occ(:, :), D_frontier(:, :)
 
       COMPLEX(KIND=dp)                                   :: product
       INTEGER                                            :: imode, imu, inu
@@ -2349,10 +2389,10 @@ CONTAINS
             DO imu = 1, SIZE(C_mu_n, 1)
                product = wk*C_mu_n(imu, imode)*CONJG(C_mu_n(inu, imode))
                IF (imode <= homo) THEN
-                  D_occ(imu, inu) = D_occ(imu, inu) + weights(imode)*product
-                  D_occ_exchange(imu, inu) = D_occ_exchange(imu, inu) + product
+                  D_occ_energy_weighted(imu, inu) = D_occ_energy_weighted(imu, inu) + weights(imode)*product
+                  D_occ(imu, inu) = D_occ(imu, inu) + product
                ELSE
-                  D_empty(imu, inu) = D_empty(imu, inu) + weights(imode)*product
+                  D_empty_energy_weighted(imu, inu) = D_empty_energy_weighted(imu, inu) + weights(imode)*product
                END IF
                IF (eigenval(imode) >= VBM - energy_window_below_vbm .AND. &
                    eigenval(imode) <= CBM + energy_window_above_cbm) THEN
@@ -2365,10 +2405,10 @@ CONTAINS
    END SUBROUTINE accumulate_AA_density_matrices
 
 ! **************************************************************************************************
-!> \brief Contracts the factorized local AA density target over complex k-point orbitals.
-!> \param Int_3c ...
-!> \param D_right ...
-!> \param D_left ...
+!> \brief Computes B_PQ = Re Tr[J_P D_right J_Q D_left] with J_μν,P = Int_3c(μ,ν,P).
+!> \param Int_3c three-center integrals J_μν,P of one atom
+!> \param D_right density matrix between J_P and J_Q
+!> \param D_left density matrix after J_Q
 !> \param B_PQ ...
 ! **************************************************************************************************
    SUBROUTINE contract_B_PQ_density(Int_3c, D_right, D_left, B_PQ)
