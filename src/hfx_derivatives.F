@@ -272,8 +272,10 @@ CONTAINS
          my_adiabatic_rescale_factor = adiabatic_rescale_factor
       END IF
 
-      !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(qs_env,&
+      ! The basis is identical for all threads of the same HF replica and is read-only here.
+      basis_parameter => my_x_data(irep, 1)%basis_parameter
+!$OMP PARALLEL DEFAULT(NONE) &
+!$OMP SHARED(basis_parameter,qs_env,&
 !$OMP                                  rho_ao,&
 !$OMP                                  rho_ao_resp,&
 !$OMP                                  with_resp_density,&
@@ -322,7 +324,7 @@ CONTAINS
 !$OMP                                  nkimages,my_nspins,my_x_data)&
 !$OMP  PRIVATE(actual_x_data,atomic_kind_set,atomic_offset_ac,atomic_offset_ad,atomic_offset_bc,&
 !$OMP  atomic_offset_bd,atom_of_kind,basis_info,&
-!$OMP  basis_parameter,bin,bins_left,bintime_start,bintime_stop,bits_max_val,buffer_left,buffer_overflow,buffer_size,&
+!$OMP  bin,bins_left,bintime_start,bintime_stop,bits_max_val,buffer_left,buffer_overflow,buffer_size,&
 !$OMP  buffer_start,cache_size,cartesian_estimate,cartesian_estimate_virial,&
 !$OMP  coeffs_kind_max0,compression_factor,counter,current_counter,&
 !$OMP  distribution_forces,do_dynamic_load_balancing,do_it,do_periodic,ede_buffer1,ede_buffer2,&
@@ -367,7 +369,6 @@ CONTAINS
       basis_info => actual_x_data%basis_info
 
       load_balance_parameter => actual_x_data%load_balance_parameter
-      basis_parameter => actual_x_data%basis_parameter
 
       ! IF(with_resp_density) THEN
       !   ! here we also do a copy of the original load_balance_parameter

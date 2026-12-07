@@ -320,8 +320,10 @@ CONTAINS
       shm_neris_disk = 0
       shm_stor_count_max_val = 0
 
+      ! The basis is identical for all threads of the same HF replica and is read-only here.
+      basis_parameter => x_data(irep, 1)%basis_parameter
 !$OMP PARALLEL DEFAULT(NONE) &
-!$OMP SHARED(qs_env,&
+!$OMP SHARED(basis_parameter,qs_env,&
 !$OMP                                  x_data,&
 !$OMP                                  ks_matrix,&
 !$OMP                                  ehfx,&
@@ -381,7 +383,7 @@ CONTAINS
 !$OMP                                  my_nspins) &
 !$OMP PRIVATE(ln_10,i_thread,actual_x_data,do_periodic,screening_parameter,potential_parameter,&
 !$OMP         general_parameter,load_balance_parameter,memory_parameter,cache_size,bits_max_val,&
-!$OMP         basis_parameter,basis_info,treat_lsd_in_core,ncpu,n_processes,neris_total,neris_incore,&
+!$OMP         basis_info,treat_lsd_in_core,ncpu,n_processes,neris_total,neris_incore,&
 !$OMP         neris_disk,neris_onthefly,mem_eris,mem_eris_disk,mem_max_val,compression_factor,&
 !$OMP         compression_factor_disk,nprim_ints,neris_tmp,max_val_memory,max_am,do_p_screening,&
 !$OMP         max_set,particle_set,atomic_kind_set,natom,kind_of,ncos_max,nsgf_max,ikind,&
@@ -441,7 +443,6 @@ CONTAINS
       cache_size = memory_parameter%cache_size
       bits_max_val = memory_parameter%bits_max_val
 
-      basis_parameter => actual_x_data%basis_parameter
       basis_info => actual_x_data%basis_info
 
       treat_lsd_in_core = general_parameter%treat_lsd_in_core
