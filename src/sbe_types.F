@@ -63,8 +63,8 @@ MODULE sbe_types
       TYPE(kpoint_type), POINTER                         :: kpoints => NULL()
       INTEGER                                            :: local_nkp = 1, &
                                                             mepos = 0, &
-                                                            integrand_nkp, &
-                                                            kset_nkp
+                                                            integrand_nkp = 0, &
+                                                            kset_nkp = 9
       INTEGER, DIMENSION(:, :), ALLOCATABLE               :: integrand_dist, & ! distribution of integrable kpoints
                                                              kset_dist ! distribution of k-resolved kpoints
       REAL(KIND=dp), DIMENSION(:, :), POINTER             :: kset_xkp => null()
@@ -86,7 +86,7 @@ MODULE sbe_types
                                                             sim_start = 0, &
                                                             sim_start_orig = 0, &
                                                             sim_step = 0, &
-                                                            lwork
+                                                            lwork = 0
       INTEGER                                            :: propagator_method = sbe_propagator_rk4
       REAL(KIND=dp)                                      :: sim_dt = 1.0e-3_dp/femtoseconds, &
                                                             sim_time = 0.0_dp, &
@@ -98,7 +98,7 @@ MODULE sbe_types
                                                             field_next = 0.0_dp, &
                                                             vector_potential_next = 0.0_dp, &
                                                             xkp_shift = 0.0_dp ! In the units of b-vector
-      REAL(KIND=dp), DIMENSION(4, 3)                      :: vector_potential_ks ! for RK4 staging TODO : on-demand allocation?
+      REAL(KIND=dp), DIMENSION(4, 3)                      :: vector_potential_ks = 0.0_dp ! for RK4 staging
       INTEGER, DIMENSION(3)                              :: delta_pulse_direction = 0.0_dp
       LOGICAL                                            :: apply_delta_pulse = .FALSE.
       REAL(KIND=dp), DIMENSION(3, 3)                      :: hmat = 0.0_dp

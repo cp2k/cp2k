@@ -1,9 +1,9 @@
 # Real-time Semiconductor Bloch Equations
 
-A real-time propagation methods can also be applied to periodic materials, where the
-propagation of the density matrix is done via semiconductor Bloch equations
-\[[Wilhelm2021](https://doi.org/10.1103/PhysRevB.103.125419)\]. In CP2K, the implementation
-of SBEs propagates the one-particle density matrix resolved in the atomic bands basis
+A real-time propagation methods can also be applied to periodic materials, where the propagation of
+the density matrix is done via semiconductor Bloch equations
+\[[Wilhelm2021](https://doi.org/10.1103/PhysRevB.103.125419)\]. In CP2K, the implementation of SBEs
+propagates the one-particle density matrix resolved in the atomic bands basis
 
 $$ |\mu \vec{k}> = \sum _ {\vec R} \mathrm{e}^{i \vec{k} \cdot \vec{R}} |\mu \vec{R}> ,
 $$
@@ -11,58 +11,77 @@ $$
 where $\mu$ is the atomic basis index, $\vec{R}$ is the lattice vector of an image cell and
 $\vec{k}$ is the wavevector of the atomic band state.
 
-The movement of electrons in the material is excited by coupling to electric field, which
-is done through the vector potential, i.e. within the velocity gauge of the dipole approximation.
+The movement of electrons in the material is excited by coupling to electric field, which is done
+through the vector potential, i.e. within the velocity gauge of the dipole approximation.
 Furthermore, the static basis is transformed into a co-moving one
-\[[Thümmler2026](https://doi.org/10.1016/j.cpc.2025.109958)\], leading to decoupling of the
-separate $\vec{k}$ samples of the density matrix. Then, the equation of motion becomes the
-following matrix equation (in atomic units).
+\[[Thümmler2026](https://doi.org/10.1016/j.cpc.2025.109958)\], leading to decoupling of the separate
+$\vec{k}$ samples of the density matrix. Then, the equation of motion becomes the following matrix
+equation (in atomic units).
 
-$$ \frac{\partial}{\partial t} (\rho (\vec{k}, t))_{\mu \nu} = -\mathrm{i} \left (
+$$
+\frac{\partial}{\partial t} (\rho (\vec{k}, t))_{\mu \nu} = -\mathrm{i} \left (
     S^{-1} (\vec{k}_t) (H(\vec{k}_t, t) + \vec{E}(t) \cdot \vec{d}^\dagger (\vec{k}_t)) \rho(\vec{k}, t) \right . \\
     \left . -
     \rho(\vec{k}, t) (H(\vec{k}_t, t) + \vec{E}(t) \cdot \vec{d} (\vec{k}_t) ) S^{-1} (\vec{k}_t)
     \right ) _ {\mu \nu}
 $$
-where $\mu,\nu$ are atomic basis indices, $\vec{k}_t = \vec{k} + \vec{A}(t)$ is the shifted wavevector
-due to vector potential
-$$ \vec{A}(t) = - \int ^ t \mathrm{d}t' \vec{E} (t') ,
+
+where $\mu,\nu$ are atomic basis indices, $\vec{k}_t = \vec{k} + \vec{A}(t)$ is the shifted
+wavevector due to vector potential
+
 $$
-$\vec{E}(t)$ is the time-dependent electric field,
-$S^{-1}(\vec{k}_t)$ is the inverse overlap matrix at wavevector $\vec{k}_t$,
-$H(\vec{k}_t, t)$ is the Hamiltonian, which is here taken in an approximation as the equilibrium Hamiltonian
-$$ H(\vec{k}_t, t) = H^0 (\vec{k}_t) ,
-$$
-derived from the DFT SCF bands and band energies and $d(\vec{k}_t)$ is the atomic
-dipole matrix, which is in general not Hermitian with
-$$ d^*_{\nu \mu} (\vec{k}) = d_{\mu \nu} + \mathrm{i} \frac{\partial S_{\mu \nu}}{\partial \vec{k}}
+\vec{A}(t) = - \int ^ t \mathrm{d}t' \vec{E} (t') ,
 $$
 
-The interactions are included only on a simple phenomenological level via band 
-[dephasing time](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.DEPHASING_TIME)
-$T_2$, which adds a term in band basis
-$$ \frac{\partial \rho_\mathrm{deph} (\vec{k}, t)}{\partial t}_{m n} =
-    -\frac{1-\mathrm{e}^{-(\epsilon_m (\vec{k}_t) - \epsilon_n(\vec{k}_t))^2/w^2}}{T_2} \rho_{m n} (\vec{k}, t)
+where $\vec{E}(t)$ is the time-dependent electric field, $S^{-1}(\vec{k}_t)$ is the inverse overlap
+matrix at wavevector $\vec{k}_t$, $H(\vec{k}_t,t)$ is the Hamiltonian, which is here taken in an
+approximation as the equilibrium Hamiltonian
+
 $$
-where $m,n$ are band indices, $\epsilon_{m/n}(\vec{k}_t)$ are band energies and
-$w$ is the [soothing width](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.SOOTHING_WIDTH).
-The default parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$. The soothing width
-ensures that diagonal elements and elements from degenerate bands do not get damped -- otherwise,
-the number of electrons in the system might decrease. Note also that the inclusion
-of the dephasing time breaks the idempotency of the density matrix.
+H(\vec{k}_t, t) = H^0 (\vec{k}_t) ,
+$$
+
+derived from the DFT SCF bands and band energies and $d(\vec{k}_t)$ is the atomic dipole matrix,
+which is in general not Hermitian with
+
+$$
+d^*_{\nu \mu} (\vec{k}) = d_{\mu \nu} + \mathrm{i} \frac{\partial S_{\mu \nu}}{\partial \vec{k}}
+$$
+
+The interactions are included only on a simple phenomenological level via band
+[dephasing time](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.DEPHASING_TIME) $T_2$, which
+adds a term in band basis
+
+$$
+\frac{\partial \rho_\mathrm{deph} (\vec{k}, t)}{\partial t}_{m n} =
+-\frac{1-\mathrm{e}^{-(\epsilon_m (\vec{k}_t) - \epsilon_n(\vec{k}_t))^2/w^2}}{T_2} \rho_{m n} (\vec{k}, t)
+$$
+
+where $m,n$ are band indices, $\epsilon_{m/n}(\vec{k}_t)$ are band energies and $w$ is the
+[soothing width](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.SOOTHING_WIDTH). The default
+parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$. The soothing width ensures
+that diagonal elements and elements from degenerate bands do not get damped -- otherwise, the number
+of electrons in the system might decrease. Note also that the inclusion of the dephasing time breaks
+the idempotency of the density matrix.
 
 The propagation is tested at the RK4 level, which is the default value of the
-[PROPAGATOR](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.SOOTHING_WIDTH).
-The [KPOINT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS) at which the density matrix is sampled
-are setup independently of the grid used in the SCF. Currently, Monkhorst-Pack grids are available
-(via [GRID](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.GRID)) as well as high-symmetry lines
-definable via [KPOINT_SET](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.KPOINT_SET) or general listing
-of kpoints via [GENERAL](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.GENERAL).
+[PROPAGATOR](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.SOOTHING_WIDTH). The
+[KPOINT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS) at which the density matrix
+is sampled are setup independently of the grid used in the SCF. Currently, Monkhorst-Pack grids are
+available (via [GRID](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.GRID)) as well as
+high-symmetry lines definable via
+[KPOINT_SET](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.KPOINT_SET) or general
+listing of kpoints via general
+[KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.KPOINT).
 
 The output of the propagation is now done via time-dependent observables, namely
- - the time-dependent band occupations [OCCUPATIONS_MO](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_MO)
-    - these can also be printed per-kpoint via [OCCUPATIONS_KP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_KP)
- - the time-dependent integrated (polarisation) current [CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT)
+
+- the time-dependent band occupations
+  [OCCUPATIONS_MO](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_MO)
+  - these can also be printed per-kpoint via
+    [OCCUPATIONS_KP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_KP)
+- the time-dependent integrated (polarisation) current
+  [CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT)
 
 Most of these observables include summation over the MPI ranks, so setting higher (non-default)
 value of [MD](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT.EACH.MD) can help
