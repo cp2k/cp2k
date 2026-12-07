@@ -153,6 +153,7 @@ CONTAINS
       TYPE(qs_upf_inverse_gaussian_type), INTENT(INOUT)  :: map
 
       INTEGER                                            :: image
+      TYPE(qs_upf_inverse_gaussian_type)                 :: empty
 
       IF (ASSOCIATED(map%density)) THEN
          DO image = 1, SIZE(map%density)
@@ -161,7 +162,7 @@ CONTAINS
          END DO
          DEALLOCATE (map%density)
       END IF
-      map = qs_upf_inverse_gaussian_type()
+      map = empty
    END SUBROUTINE qs_upf_inverse_gaussian_release
 
 END MODULE qs_upf_inverse_types
