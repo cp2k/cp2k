@@ -44,8 +44,8 @@ MODULE input_cp2k_dft
         plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, real_time_propagation, &
         rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, rel_trans_atom, &
         rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, rtp_bse_ham_gw, &
-        rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, &
-        rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
+        rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, rtp_bse_header_ipa, &
+        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
         rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
         rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, rtp_method_tddft, rtp_method_sbe, &
         sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, &
