@@ -20,6 +20,7 @@ MODULE skala_periodic_partition
       PRIVATE
       INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0, extent(3) = 0
       REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp, cutoff_radius = 0.0_dp
+      LOGICAL :: radius_scales = .FALSE.
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
       REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
       INTEGER, ALLOCATABLE :: owner(:, :), active_neighbors(:)
@@ -37,9 +38,10 @@ CONTAINS
 !> \param layout Periodized compact Becke geometry.
 !> \param target_image Reference-atom index in the layout.
 !> \param cutoff_radius Optional Cartesian support radius in bohr, fixed under strain.
+!> \param radius_scales Optional: scale the Cartesian radius with the cell volume (basis invariant).
 ! **************************************************************************************************
    SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, &
-                                               layout, target_image, cutoff_radius)
+                                               layout, target_image, cutoff_radius, radius_scales)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: target_atom
@@ -47,6 +49,7 @@ CONTAINS
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
+      LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales
 
       INTEGER                                            :: a, b, base(3), extent(3), i, j, k, n, &
                                                             shift(3)
@@ -68,6 +71,7 @@ CONTAINS
       IF (PRESENT(cutoff_radius)) THEN
          CPASSERT(cutoff_radius > 0.0_dp .AND. cutoff_radius < SQRT(HUGE(1.0_dp)))
          layout%cutoff_radius = cutoff_radius
+         IF (PRESENT(radius_scales)) layout%radius_scales = radius_scales
          ! Bound the fractional components of a Cartesian ball around the nearest integer image.
          extent = FLOOR(cutoff_radius*SQRT(SUM(layout%inverse**2, DIM=2)) + 0.5_dp)*layout%periodicity
       END IF
@@ -257,6 +261,29 @@ CONTAINS
    END SUBROUTINE compact_window
 
 ! **************************************************************************************************
+!> \brief Logarithmic volume response of the Cartesian compact window radius.
+!> \param layout Cell geometry and periodic directions.
+!> \param r Cartesian distance from the window center.
+!> \return d(log window)/d(log radius) for a radius that scales with the cell volume.
+! **************************************************************************************************
+   PURE FUNCTION cutoff_window_log_derivative(layout, r) RESULT(value)
+      TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
+      REAL(dp), INTENT(IN)                               :: r
+      REAL(dp)                                           :: value
+
+      REAL(dp)                                           :: d, q, qp, z
+
+      value = 0.0_dp
+      IF (layout%cutoff_radius <= 0.0_dp) RETURN
+      d = 0.5_dp*layout%cutoff_radius
+      z = 2.0_dp*r/layout%cutoff_radius - 1.0_dp
+      IF (z <= 0.0_dp .OR. z >= 1.0_dp) RETURN
+      q = (1.0_dp - z)**3*(1.0_dp + 3.0_dp*z + 6.0_dp*z**2)
+      qp = -30.0_dp*z**2*(1.0_dp - z)**2
+      value = -qp*r/(3.0_dp*d*q)
+   END FUNCTION cutoff_window_log_derivative
+
+! **************************************************************************************************
 !> \brief Threefold Becke polynomial and its derivative.
 !> \param mu Normalized difference of distances to the two centers.
 !> \param value Pair weight.
@@ -348,8 +375,8 @@ CONTAINS
 
       INTEGER                                            :: b, d, k
       REAL(dp)                                           :: c, dc(3), ds, e(3), factor, gi(3), &
-                                                            gj(3), mu, neighbor(3), pair, ri, rj, &
-                                                            s, u(3), v(3), x(3), y(3)
+                                                            gj(3), iso, mu, neighbor(3), pair, ri, &
+                                                            rj, s, u(3), v(3), x(3), y(3)
 
       x = point - center
       CALL compact_window(layout, x, c, dc)
@@ -367,6 +394,12 @@ CONTAINS
          END DO
       END IF
       ri = NORM2(x)
+      IF (layout%radius_scales) THEN
+         iso = coefficient*cutoff_window_log_derivative(layout, ri)
+         DO d = 1, 3
+            moment(d, d) = moment(d, d) + iso
+         END DO
+      END IF
       u = x/MAX(ri, 1.e-30_dp)
       DO k = 1, layout%active_neighbors(atom)
          b = layout%owner(k, atom)
@@ -384,6 +417,13 @@ CONTAINS
          IF (layout%cutoff_radius > 0.0_dp) THEN
             DO d = 1, 3
                moment(:, d) = moment(:, d) + gi*layout%offset(d, k, atom)
+            END DO
+         END IF
+         IF (layout%radius_scales) THEN
+            iso = coefficient*(s - 1.0_dp)/pair*layout%cutoff(k, atom)* &
+                  cutoff_window_log_derivative(layout, NORM2(layout%offset(:, k, atom)))
+            DO d = 1, 3
+               moment(d, d) = moment(d, d) + iso
             END DO
          END IF
          factor = coefficient*layout%cutoff(k, atom)*ds/pair*layout%inverse_distance(k, atom)

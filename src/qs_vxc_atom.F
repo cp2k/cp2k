@@ -34,6 +34,7 @@ MODULE qs_vxc_atom
                                               get_number_of_lebedev_grid,&
                                               init_lebedev_grids,&
                                               lebedev_grid
+   USE mathconstants,                   ONLY: fourpi
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
@@ -357,6 +358,7 @@ CONTAINS
          use_atom_composite_gradient, use_atom_composite_tau, use_virial
       REAL(dp) :: agr, alpha, atom_composite_exc, atom_composite_nelec, coefficient, &
          composite_cross_cutoff_max, composite_cross_density_max, composite_cross_grad_max, &
+         composite_cutoff_radius, &
          composite_cross_kin_max, composite_density_max, composite_density_min, &
          composite_grad_max, composite_kin_max, composite_kin_min, composite_tau_integral, &
          cross_cutoff, cross_distance, damping, damping_derivative, density_cut, exc_h, exc_s, &
@@ -817,9 +819,18 @@ CONTAINS
                          skala_state%native_atom%native_comp_local_atoms(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
-               CALL build_periodic_atom_image_layout( &
-                  composite_atom_coords, cell, 1, composite_image_periodicity, &
-                  composite_partition_layout, composite_partition_target_image)
+               IF (ALL(cell%perd == 1)) THEN
+                  composite_cutoff_radius = &
+                     3.0_dp*(3.0_dp*ABS(cell%deth)/fourpi)**(1.0_dp/3.0_dp)
+                  CALL build_periodic_atom_image_layout( &
+                     composite_atom_coords, cell, 1, composite_image_periodicity, &
+                     composite_partition_layout, composite_partition_target_image, &
+                     composite_cutoff_radius, radius_scales=.TRUE.)
+               ELSE
+                  CALL build_periodic_atom_image_layout( &
+                     composite_atom_coords, cell, 1, composite_image_periodicity, &
+                     composite_partition_layout, composite_partition_target_image)
+               END IF
                composite_partition_layout_valid = .TRUE.
 !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(NONE) &
 !$OMP PRIVATE(composite_local_atom, iatom, grid_atom, nr, na, &
@@ -1629,9 +1640,21 @@ CONTAINS
                END DO
 !$OMP END PARALLEL DO
                IF (.NOT. composite_partition_layout_valid) THEN
-                  CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
-                                                        composite_image_periodicity, &
-                                                        composite_partition_layout, local_partition_target_image)
+                  IF (ALL(cell%perd == 1)) THEN
+                     composite_cutoff_radius = &
+                        3.0_dp*(3.0_dp*ABS(cell%deth)/fourpi)**(1.0_dp/3.0_dp)
+                     CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
+                                                           composite_image_periodicity, &
+                                                           composite_partition_layout, &
+                                                           local_partition_target_image, &
+                                                           composite_cutoff_radius, &
+                                                           radius_scales=.TRUE.)
+                  ELSE
+                     CALL build_periodic_atom_image_layout(composite_atom_coords, cell, 1, &
+                                                           composite_image_periodicity, &
+                                                           composite_partition_layout, &
+                                                           local_partition_target_image)
+                  END IF
                   composite_partition_layout_valid = .TRUE.
                END IF
 !$OMP PARALLEL DEFAULT(NONE) &

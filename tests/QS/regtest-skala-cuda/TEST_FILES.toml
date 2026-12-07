@@ -4,48 +4,48 @@
   {matcher = "TextPresent", text = "SKALA_GPW| Native grid Torch CUDA device 0 of"}
 ]
 "H2_NATIVE_SKALA_GPW_GTH_KP_INV_STRESS.inp"      = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.80886154056422},
-  {matcher = "M072", tol = 2e-6, ref = 2.11957112E-03},
-  {matcher = "M031", tol = 1e-5, ref = -2.06383170094E+04},
+  {matcher = "E_total", tol = 1e-8, ref = -0.80887636357791},
+  {matcher = "M072", tol = 2e-6, ref = 2.11952752E-03},
+  {matcher = "M031", tol = 1e-5, ref = -2.06538650433E+04},
   {matcher = "SKALA_native_cuda_device"}
 ]
 "H2_NATIVE_SKALA_GPW_GTH_KP_SYM_STRESS.inp"      = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.80886154056422},
-  {matcher = "M072", tol = 2e-6, ref = 2.11957593E-03},
-  {matcher = "M031", tol = 1e-5, ref = -2.06383170903E+04},
+  {matcher = "E_total", tol = 1e-8, ref = -0.80887636357791},
+  {matcher = "M072", tol = 2e-6, ref = 2.11953401E-03},
+  {matcher = "M031", tol = 1e-5, ref = -2.06538650434E+04},
   {matcher = "SKALA_native_cuda_device"}
 ]
 "H2_NATIVE_SKALA_GPW_KP_INV_STRESS.inp"          = [
-  {matcher = "E_total", tol = 1e-8, ref = -1.60762911078211},
+  {matcher = "E_total", tol = 1e-8, ref = -1.60764075928017},
   {matcher = "SKALA_native_cuda_device"}
 ]
 "H2_NATIVE_SKALA_GPW_KP_SYM_STRESS.inp"          = [
-  {matcher = "E_total", tol = 1e-8, ref = -1.60762911078211},
+  {matcher = "E_total", tol = 1e-8, ref = -1.60764075928017},
   {matcher = "SKALA_native_cuda_device"}
 ]
 "H2_NATIVE_SKALA_GPW_KP_SPGLIB_STRESS.inp"       = [
-  {matcher = "E_total", tol = 1e-8, ref = -1.60762911078211},
+  {matcher = "E_total", tol = 1e-8, ref = -1.60764075928017},
   {matcher = "SKALA_native_cuda_device"}
 ]
 "H2_NATIVE_SKALA_GAPW_AE_KP_INV_STRESS.inp"      = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.93422650323177},
-  {matcher = "M072", tol = 2e-6, ref = 7.89494589E-04},
-  {matcher = "M031", tol = 1e-5, ref = -6.16408404003E+03}
+  {matcher = "E_total", tol = 1e-8, ref = -0.93424019883174},
+  {matcher = "M072", tol = 2e-6, ref = 0.000789468093},
+  {matcher = "M031", tol = 1e-5, ref = -6176.27081929}
 ]
 "H2_NATIVE_SKALA_GAPW_AE_KP_SYM_STRESS.inp"      = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.93422650323177},
-  {matcher = "M072", tol = 2e-6, ref = 7.89494589E-04},
-  {matcher = "M031", tol = 1e-5, ref = -6.16408404003E+03}
+  {matcher = "E_total", tol = 1e-8, ref = -0.93424019883174},
+  {matcher = "M072", tol = 2e-6, ref = 0.000789468093},
+  {matcher = "M031", tol = 1e-5, ref = -6176.27081929}
 ]
 "H2_NATIVE_SKALA_GAPW_GPWTYPE_KP_INV_STRESS.inp" = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.80886154056422},
-  {matcher = "M072", tol = 2e-6, ref = 2.11956720E-03},
-  {matcher = "M031", tol = 1e-5, ref = -2.06383170158E+04},
+  {matcher = "E_total", tol = 1e-8, ref = -0.80887636357791},
+  {matcher = "M072", tol = 2e-6, ref = 2.11952752E-03},
+  {matcher = "M031", tol = 1e-5, ref = -2.06538650433E+04},
   {matcher = "SKALA_native_cuda_device"}
 ]
 "H2_NATIVE_SKALA_GAPW_GPWTYPE_KP_SYM_STRESS.inp" = [
-  {matcher = "E_total", tol = 1e-8, ref = -0.80886154056422},
-  {matcher = "M072", tol = 2e-6, ref = 2.11957580E-03},
-  {matcher = "M031", tol = 1e-5, ref = -2.06383171098E+04},
+  {matcher = "E_total", tol = 1e-8, ref = -0.80887636357791},
+  {matcher = "M072", tol = 2e-6, ref = 2.11953401E-03},
+  {matcher = "M031", tol = 1e-5, ref = -2.06538650434E+04},
   {matcher = "SKALA_native_cuda_device"}
 ]
