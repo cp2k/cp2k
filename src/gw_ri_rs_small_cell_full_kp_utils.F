@@ -2795,9 +2795,10 @@ CONTAINS
 
          IF (n_recv > 0) THEN
             BLOCK
-               REAL(KIND=dp) :: diagonal(n_ao, 2, n_recv)
+               REAL(KIND=dp), ALLOCATABLE :: diagonal(:, :, :)
 
-               diagonal(:, :, :) = 0.0_dp
+               ! ifort needs an allocatable here to preserve the array strides inside the parallel region.
+               ALLOCATE (diagonal(n_ao, 2, n_recv), SOURCE=0.0_dp)
                !$OMP PARALLEL DEFAULT(NONE) REDUCTION(+:diagonal) &
                !$OMP SHARED(env, fft, i_first, ispin, n_ao, n_batch, n_grid, n_recv, orbitals, plan, received, recv_displs) &
                !$OMP PRIVATE(first_col, i_band, i_batch, i_job, i_kp, i_local, i_orbital, i_slot, &
