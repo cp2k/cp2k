@@ -545,7 +545,6 @@ CONTAINS
 
          INTEGER                                            :: invalid
          REAL(KIND=dp), POINTER                             :: block(:, :)
-         TYPE(dbcsr_distribution_type)                      :: distribution
          TYPE(dbcsr_iterator_type)                          :: iterator
          TYPE(dbcsr_type)                                   :: difference
 
@@ -566,8 +565,7 @@ CONTAINS
          ok = .FALSE.
          IF (invalid /= 0) RETURN
          CALL para_env%max(norm)
-         CALL dbcsr_get_info(component, distribution=distribution)
-         CALL dbcsr_transposed(difference, component, shallow_data_copy=.FALSE., use_distribution=distribution)
+         CALL dbcsr_transposed(difference, component)
          CALL dbcsr_add(difference, component, sign, 1.0_dp)
          error = 0.0_dp
          CALL dbcsr_iterator_start(iterator, difference)
