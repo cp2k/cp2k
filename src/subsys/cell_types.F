@@ -785,14 +785,12 @@ CONTAINS
       INTEGER                                            :: center, idir
       REAL(dp)                                           :: condition_bound, padding, radius
 
-      ! |(H^-1 d)_i| <= cutoff ||(H^-1)_i|| also holds for triclinic cells.
-      ! Inflate the bounds for cancellation in fractional coordinates and the inverse cell.
       condition_bound = MAX(1.0_dp, SUM(ABS(hmat))*SUM(ABS(h_inv)))
       lower = 0
       upper = 0
       DO idir = 1, 3
          IF (perd(idir) == 0) CYCLE
-         radius = cutoff*SQRT(SUM(h_inv(idir, :)**2))
+         radius = cutoff*NORM2(h_inv(idir, :))
          padding = 128.0_dp*EPSILON(1.0_dp)*condition_bound* &
                    MAX(1.0_dp, MAXVAL(ABS(fractional)), radius)
          lower(idir) = CEILING(fractional(idir) - radius - padding)

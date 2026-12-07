@@ -105,7 +105,6 @@ PROGRAM skala_periodic_partition_unittest
          END DO
       END DO
    END DO
-   ! A unimodular change of primitive vectors must not change the partition.
    cell%hmat = hmat
    cell%h_inv = inv_3x3(hmat)
    cell%perd = [1, 1, 1]

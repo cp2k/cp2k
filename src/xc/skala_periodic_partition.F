@@ -30,7 +30,6 @@ MODULE skala_periodic_partition
       INTEGER, ALLOCATABLE :: owner(:, :), self(:), atom_count(:)
    END TYPE skala_periodic_partition_type
 
-   !> Reusable per-thread scratch for periodic_atom_image_partition_from_layout.
    TYPE, PUBLIC :: skala_partition_workspace_type
       INTEGER, ALLOCATABLE :: owner(:)
       LOGICAL, ALLOCATABLE :: active(:)
@@ -78,15 +77,8 @@ CONTAINS
       ALLOCATE (layout%atoms(3, layout%natom))
       layout%atoms(:, :) = atom_coords
 
-      ! The fractional parallelepiped and fixed fractional-index box are not invariant under a
-      ! change of primitive basis. For fully periodic cells use a Cartesian, basis-invariant
-      ! spherical compact support and enumerate images through atom_grid_image_bounds. Slabs and
-      ! isolated cells keep the previous fractional path (the auxiliary grid can still be treated
-      ! as index-periodic there, but the physical cell is not fully periodic).
       layout%spherical_window = ALL(layout%periodicity == 1) .AND. ALL(cell%perd == 1)
       IF (layout%spherical_window) THEN
-         ! Volume-based Wigner-Seitz radius scaled by 1.5, which closely matches the old
-         ! fractional-window extent for common cells while remaining smooth under strain.
          r_plane = 1.5_dp*(3.0_dp*ABS(det_3x3(layout%cell))/fourpi)**(1.0_dp/3.0_dp)
          layout%window_inner = REAL(image_shell, dp)*r_plane
          layout%window_outer = REAL(image_shell + 1, dp)*r_plane
@@ -94,8 +86,6 @@ CONTAINS
          extent = (image_shell + 1)*layout%periodicity
       END IF
 
-      ! Always use a complete image set for every base atom: the spherical support decides which
-      ! images actually contribute, independently of the chosen primitive basis.
       ALLOCATE (layout%atom_count(layout%natom))
       IF (layout%spherical_window) THEN
          ALLOCATE (pair_lower(3, layout%natom, layout%natom), &
@@ -214,8 +204,6 @@ CONTAINS
       CALL seed_value(layout, target_image, grid_point - layout%atoms(:, target_image), weight, zero, .FALSE.)
       IF (zero) RETURN
 
-      ! Bound the contributing images once per base atom. The same bounds size the local arrays
-      ! and drive the evaluation below.
       total = 0
       IF (layout%spherical_window) THEN
          DO a = 1, layout%natom
@@ -247,9 +235,9 @@ CONTAINS
          capacity = 0
          IF (ALLOCATED(workspace%owner)) capacity = SIZE(workspace%owner)
          IF (capacity < total) THEN
-            IF (ALLOCATED(workspace%owner)) then
-              DEALLOCATE (workspace%owner, workspace%active, workspace%q, workspace%centers)
-            end if
+            IF (ALLOCATED(workspace%owner)) THEN
+               DEALLOCATE (workspace%owner, workspace%active, workspace%q, workspace%centers)
+            END IF
             capacity = MAX(total, 2*capacity)
             ALLOCATE (workspace%owner(capacity), workspace%active(capacity), &
                       workspace%q(capacity), workspace%centers(3, capacity))
@@ -499,9 +487,6 @@ CONTAINS
       IF (c <= 0.0_dp .OR. coefficient == 0.0_dp) RETURN
       gi = -coefficient*dc/c
       datom(:, atom) = datom(:, atom) + gi
-      ! Include the explicit cell response of the compact window. The fractional window depends
-      ! explicitly on the inverse cell; the spherical window depends on the cell only through the
-      ! image center.
       DO d = 1, 3
          IF (layout%spherical_window) THEN
             moment(:, d) = moment(:, d) + gi*center(d)
@@ -527,8 +512,6 @@ CONTAINS
          CALL pair_switch(mu, s, ds)
          pair = (1.0_dp - layout%cutoff(k, atom)) + layout%cutoff(k, atom)*s
          IF (pair <= 0.0_dp) CYCLE
-         ! The fractional taper's affine cell response cancels its center moment. The spherical
-         ! taper instead responds through the image offset itself.
          gi = coefficient*(s - 1.0_dp)/pair*layout%cutoff_gradient(:, k, atom)
          datom(:, atom) = datom(:, atom) - gi
          datom(:, b) = datom(:, b) + gi
