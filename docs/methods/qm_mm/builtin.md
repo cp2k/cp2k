@@ -9,8 +9,9 @@ saving us the headache of setting up bonds across the QM/MM border. In the produ
 will simulate the substrate at the QM level (using the semi-empirical AM1 method), but we will first
 equilibrate our system with all components at the MM level.
 
-```{note}
-The input files can be downloaded [here](https://github.com/cp2k/cp2k-examples/tree/master/qm_mm).
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`qm_mm`](https://github.com/cp2k/cp2k-examples/tree/master/qm_mm)
 ```
 
 ![](qm_mm_substrate_in_protein.png){align=center}

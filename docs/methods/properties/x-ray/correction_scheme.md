@@ -57,6 +57,11 @@ and the XAS LR-TDDFT calculation is skipped.
 
 ## Simple examples
 
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`x-ray/gw2x`](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/gw2x)
+```
+
 ### OCS molecule (L-edge + SOC)
 
 This example covers GW2X corrected L-edge spectroscopy with spin-orbit coupling.
@@ -364,8 +369,7 @@ Again, the only difference with respect to a standard XAS-LRTDDFT input file is 
 [GW2X](#CP2K_INPUT.FORCE_EVAL.DFT.XAS_TDP.GW2X) subsection. This input file corresponds exactly to
 figure 3 a) of [](#Bussy2021b). In this case, the GW2X correction amounts to a blue shift of 3.7 eV,
 aligning the calculated spectrum to the experimental one remarkably well. The NH3 structure file as
-well as the necessary basis set file (also for the OCS example) are available
-[here](https://github.com/cp2k/cp2k-examples/tree/master/x-ray/gw2x).
+well as the necessary basis set file (also for the OCS example) are available in the link above.
 
 ## FAQ
 

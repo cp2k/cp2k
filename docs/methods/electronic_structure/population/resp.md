@@ -330,8 +330,8 @@ Use the keyword
 [AUTO_RMAX_SCALE](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.RESP.SPHERE_SAMPLING.AUTO_RMAX_SCALE) to scale
 the van der Waals radii as described above. Note that small numerical deviations compared to the
 *REPEAT code* are possible since the fitting is embedded in a GPW framwork as described in
-[Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015)](https://doi.org/10.1039/C4CP04638B) , whereas
-the *REPEAT code* uses Ewald summation.
+[Phys. Chem. Chem. Phys., 17 , 14307-14316 (2015)](https://doi.org/10.1039/C4CP04638B) , whereas the
+*REPEAT code* uses Ewald summation.
 
 ## Check the quality of the fit
 

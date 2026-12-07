@@ -16,7 +16,7 @@ atoms in the system will be performing NVT Langevin dynamics, while the rest wil
 Born-Oppenheimer dynamics.
 
 ```{seealso}
-Relevant files are available in the `cp2k-examples` repository:
+Materials are available in the `cp2k-examples` repository:
 [`langevin_regions`](https://github.com/cp2k/cp2k-examples/tree/master/langevin_regions)
 ```
 
