@@ -46,7 +46,7 @@
         &INTEGRALS
           &WFC_GPW
             CUTOFF 25
-            EPS_FILTER 1.0E-6
+            EPS_FILTER 1.0E-8
             EPS_GRID 1.0E-6
             REL_CUTOFF 10
           &END WFC_GPW
