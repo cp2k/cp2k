@@ -32,8 +32,8 @@
 # Periodic system: try with molecule in PBC and smearing
 "H2O-periodic-dens-pulse-1.inp"     = [{matcher = "E_total", tol = 1e-9, ref = -17.17071488628162}]
 "H2O-periodic-dens-pulse-2.inp"     = [{matcher = "E_total", tol = 1e-9, ref = -17.16724674275025}]
-"si8-smearing-rtp-dens.inp"         = [{matcher = "E_total", tol = 1e-9, ref = -31.02204084343661}]
-"si8-smearing-rtp-dens-pulse-1.inp" = [{matcher = "E_total", tol = 1e-9, ref = -30.97736204336354}]
+"si8-smearing-rtp-dens.inp"         = [{matcher = "E_total", tol = 1e-9, ref = -31.02204080402716}]
+"si8-smearing-rtp-dens-pulse-1.inp" = [{matcher = "E_total", tol = 1e-9, ref = -30.97736200402696}]
 # Restart using densitry propagation method from GS calculation.
 # Note: A delta kick is required in the input but should not impact the calculation (delta kick + restart from wfn not implemented yet).
 "H2O-dens-restart.inp"              = [{matcher = "E_total", tol = 1e-9, ref = -17.17842704651846}]

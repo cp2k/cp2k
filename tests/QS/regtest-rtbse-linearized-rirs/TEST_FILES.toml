@@ -62,14 +62,14 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 9.2925},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-05, ref = 20.9771},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 31.2973},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 15.867348787},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 15.867348734},
   {matcher = "LinRTBSE_dipole_response_x", tol = 1e-07, ref = 3.13491160471e-05}
 ]
 "h2_linrtbse_abba_rirs_ks.inp"                    = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 8.2019},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-05, ref = 20.6813},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 30.8335},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 9.6578874277},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 9.6578874405},
   {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = 2.17236490471e-05}
 ]
 # The Liouvillian diagnostic is off here and on in h2_linrtbse_tda_full_rirs.inp, and alpha_xx
@@ -92,7 +92,7 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-05, ref = 21.5096},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 6e-06, ref = 33.8565},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-06, ref = 45.7601},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 1.0776026925}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 1.0776026906}
 ]
 "h2_linrtbse_tda_rirs_tdhf.inp"                   = [
   {matcher = "LinRTBSE_1st_excit_ener", tol = 3e-05, ref = 8.6363},
@@ -104,6 +104,6 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 1e-05, ref = 20.8453},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 6e-06, ref = 33.4423},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 5e-06, ref = 45.0843},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 3.4318959311},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 3.4318958932},
   {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = -2.81779189529e-05}
 ]

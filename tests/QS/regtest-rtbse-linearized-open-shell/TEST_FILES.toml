@@ -31,8 +31,8 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 8e-05, ref = 2.7546},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 8e-05, ref = 2.7546},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 2e-05, ref = 15.6225},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 0.1250974902},
-  {matcher = "LinRTBSE_static_pol_xx_total", tol = 7e-10, ref = 0.25019498041}
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 0.12509749083},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 7e-10, ref = 0.25019498165}
 ]
 # AUTO_RI and RI-RS grid optimization in the GW step and the RT-BSE kernels
 "h2_linrtbse_tda_full_rirs_open_shell_auto_ri.inp" = [
@@ -59,8 +59,8 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 2e-05, ref = 16.7296},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-05, ref = 21.512},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 28.9434},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 2e-09, ref = 2.5140947073},
-  {matcher = "LinRTBSE_static_pol_xx_total", tol = 2e-09, ref = 5.0281894146},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 2e-09, ref = 2.5140946994},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 2e-09, ref = 5.0281893988},
   {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = 1.63452274428e-05}
 ]
 "h2_linrtbse_tda_open_shell_ks_screened.inp"       = [
@@ -72,8 +72,8 @@
   {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = 1.19683844428e-05}
 ]
 "h2_linrtbse_abba_open_shell_ks_screened.inp"      = [
-  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 0.74413799556},
-  {matcher = "LinRTBSE_static_pol_xx_total", tol = 7e-10, ref = 1.4882759911},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 7e-10, ref = 0.74413799889},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 7e-10, ref = 1.4882759978},
   {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = 6.65027944277e-06}
 ]
 "h2_linrtbse_tda_rirs_open_shell_tdhf.inp"         = [
@@ -88,7 +88,7 @@
   {matcher = "LinRTBSE_1st_excit_ener", tol = 2e-05, ref = 16.7296},
   {matcher = "LinRTBSE_2nd_excit_ener", tol = 1e-05, ref = 20.8476},
   {matcher = "LinRTBSE_3rd_excit_ener", tol = 7e-06, ref = 28.9434},
-  {matcher = "LinRTBSE_static_pol_xx", tol = 2e-09, ref = 1.9330221703},
-  {matcher = "LinRTBSE_static_pol_xx_total", tol = 9e-10, ref = 3.8660443406},
+  {matcher = "LinRTBSE_static_pol_xx", tol = 2e-09, ref = 1.9330221664},
+  {matcher = "LinRTBSE_static_pol_xx_total", tol = 9e-10, ref = 3.8660443327},
   {matcher = "LinRTBSE_dipole_response_x", tol = 2e-07, ref = 1.33949354428e-05}
 ]

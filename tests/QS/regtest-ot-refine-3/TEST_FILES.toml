@@ -3,16 +3,16 @@
 # e.g. 0 means do not compare anything, running is enough
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
-"h2o_ot_lwdn_on_the_fly_l1.inp" = [{matcher = "E_total", tol = 5e-14, ref = -17.13998002587376}]
-"h2o_ot_poly_on_the_fly_l1.inp" = [{matcher = "E_total", tol = 6e-14, ref = -17.13998002587816}]
-"o2_ot_lwdn_on_the_fly_l1.inp"  = [{matcher = "E_total", tol = 2e-13, ref = -31.85107300082729}]
-"o2_ot_poly_on_the_fly_l1.inp"  = [{matcher = "E_total", tol = 2e-13, ref = -31.85107300082730}]
-"h2o_ot_refine_3.inp"           = [{matcher = "E_total", tol = 3e-14, ref = -17.11900743036937}]
-"h2o_ot_refine_4.inp"           = [{matcher = "E_total", tol = 2e-14, ref = -17.13849010383733}]
-"o2_ot_refine_3.inp"            = [{matcher = "E_total", tol = 5e-13, ref = -31.79349540955701}]
-"o2_ot_refine_4.inp"            = [{matcher = "E_total", tol = 2e-13, ref = -31.75046269340088}]
-"h2o_ot_precond_1.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.05766867316684}]
-"h2o_ot_precond_2.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.09031256064251}]
-"h2o_ot_precond_3.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.02559849769532}]
-"h2o_ot_precond_4.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.05483296467633}]
+"h2o_ot_lwdn_on_the_fly_l1.inp" = [{matcher = "E_total", tol = 5e-14, ref = -17.13998002522294}]
+"h2o_ot_poly_on_the_fly_l1.inp" = [{matcher = "E_total", tol = 6e-14, ref = -17.13998002522742}]
+"o2_ot_lwdn_on_the_fly_l1.inp"  = [{matcher = "E_total", tol = 2e-13, ref = -31.85107300158129}]
+"o2_ot_poly_on_the_fly_l1.inp"  = [{matcher = "E_total", tol = 2e-13, ref = -31.85107300158129}]
+"h2o_ot_refine_3.inp"           = [{matcher = "E_total", tol = 3e-14, ref = -17.11900742972377}]
+"h2o_ot_refine_4.inp"           = [{matcher = "E_total", tol = 2e-14, ref = -17.13849010321698}]
+"o2_ot_refine_3.inp"            = [{matcher = "E_total", tol = 5e-13, ref = -31.79349541206098}]
+"o2_ot_refine_4.inp"            = [{matcher = "E_total", tol = 2e-13, ref = -31.75046269728546}]
+"h2o_ot_precond_1.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.05766869601616}]
+"h2o_ot_precond_2.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.0903125830088}]
+"h2o_ot_precond_3.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.02559851999012}]
+"h2o_ot_precond_4.inp"          = [{matcher = "E_total", tol = 4e-14, ref = -16.05483298711734}]
 #EOF

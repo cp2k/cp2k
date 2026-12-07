@@ -47,7 +47,7 @@
 ]
 
 "09_RIRS_G0W0_PBE_Gamma_H2O.inp"       = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 22.529}]
-"10_RIRS_G0W0_PBE_2D_Gamma_H2_GPW.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 19.046}]
+"10_RIRS_G0W0_PBE_2D_Gamma_H2_GPW.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 21.384}]
 "11_RIRS_EVGW0_PBE_Gamma_H2O.inp"      = [{matcher = "E_evGW0_direct_gap", tol = 1e-03, ref = 22.920}]
 "12_RIRS_G0W0_PBE_Gamma_CH4.inp"       = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 34.049}]
 

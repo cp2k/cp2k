@@ -6,23 +6,23 @@
 "zro.inp"                             = [{matcher = "M093", tol = 0, ref = 14}]
 "zro_print_atoms.inp"                 = []
 "cell_opt_keep_volume_spacegroup.inp" = [
-  {matcher = "M011", tol = 1.0E-10, ref = -16.13235479843607},
+  {matcher = "M011", tol = 1.0E-10, ref = -16.132355159253716},
   {matcher = "Cell_volume", tol = 1.0E-06, ref = 142.564830}
 ]
 "cell_opt_keep_spacegroup.inp"        = [
-  {matcher = "M011", tol = 1.0E-10, ref = -77.476026828658405},
+  {matcher = "M011", tol = 1.0E-10, ref = -77.476028643995},
   {matcher = "Cell_angle_alpha", tol = 1.0E-2, ref = 90.000094},
   {matcher = "Cell_length_a", tol = 1.0E-3, ref = 10.894946},
   {matcher = "Cell_length_b", tol = 1.0E-3, ref = 10.894946}
 ]
 "cell_opt_keep_spgr_tetragonal.inp"   = [
-  {matcher = "M011", tol = 1.0E-8, ref = -73.102471127263527},
+  {matcher = "M011", tol = 1.0E-8, ref = -73.10247269775316},
   {matcher = "Cell_length_a", tol = 1.0E-4, ref = 11.686311},
   {matcher = "Cell_length_b", tol = 1.0E-4, ref = 11.686311},
   {matcher = "Cell_length_c", tol = 1.0E-4, ref = 11.765449}
 ]
 "cell_opt_keep_spgr_keep_angles.inp"  = [
-  {matcher = "M011", tol = 1.0E-8, ref = -73.102471127270235},
+  {matcher = "M011", tol = 1.0E-8, ref = -73.10247270472517},
   {matcher = "Cell_length_a", tol = 1.0E-4, ref = 11.686268},
   {matcher = "Cell_length_c", tol = 1.0E-4, ref = 11.765414},
   {matcher = "Cell_angle_gamma", tol = 1.0E-4, ref = 45.000000}

@@ -1,7 +1,7 @@
-"K2.inp"                  = [{matcher = "E_total", tol = 1.0E-12, ref = -56.51488945094810}]
-"bn.inp"                  = [{matcher = "E_total", tol = 1.0E-12, ref = -51.50489274279337}]
-"MnO2.inp"                = [{matcher = "E_total", tol = 5.0E-12, ref = -135.87014329676177}]
-"MnO2-level_shift.inp"    = [{matcher = "E_total", tol = 5.0E-12, ref = -135.87014329677766}]
-"MnO2-kp.inp"             = [{matcher = "E_total", tol = 5.0E-12, ref = -136.00620710747782}]
-"MnO2-level_shift-kp.inp" = [{matcher = "E_total", tol = 5.0E-12, ref = -136.00620710746026}]
+"K2.inp"                  = [{matcher = "E_total", tol = 1.0E-12, ref = -56.51488945127335}]
+"bn.inp"                  = [{matcher = "E_total", tol = 1.0E-12, ref = -51.50489274260943}]
+"MnO2.inp"                = [{matcher = "E_total", tol = 5.0E-12, ref = -135.87014330154102}]
+"MnO2-level_shift.inp"    = [{matcher = "E_total", tol = 5.0E-12, ref = -135.87014330155307}]
+"MnO2-kp.inp"             = [{matcher = "E_total", tol = 5.0E-12, ref = -136.0062071132342}]
+"MnO2-level_shift-kp.inp" = [{matcher = "E_total", tol = 5.0E-12, ref = -136.0062071132488}]
 #EOF

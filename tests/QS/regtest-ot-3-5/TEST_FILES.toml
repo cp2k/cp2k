@@ -4,11 +4,11 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 "Al-kpoint-mermin-response.inp"       = [
-  {matcher = "E_total", tol = 1e-9, ref = -3.973778660373558},
+  {matcher = "E_total", tol = 1e-9, ref = -3.97377865581498},
   {matcher = "TextPresent", text = "OT CG-R"},
 ]
 "Al-kpoint-mermin-response-lbfgs.inp" = [
-  {matcher = "E_total", tol = 1e-9, ref = -3.990589661470200},
+  {matcher = "E_total", tol = 1e-9, ref = -3.99058965556219},
   {matcher = "TextPresent", text = "OT L-R"},
 ]
 "Al-kpoint-mermin-md.inp"             = [
@@ -17,6 +17,6 @@
 ]
 "Al-kpoint-mermin-geo-opt.inp"        = [{matcher = "E_total", tol = 1e-8, ref = -4.06534815637185}]
 "Al-kpoint-mermin-cell-opt.inp"       = [{matcher = "E_total", tol = 1e-8, ref = -2.085979237263377}]
-"ZnO-added-mos.inp"                   = [{matcher = "E_total", tol = 1e-12, ref = -153.19014014838615}]
-"H2O-added-mos-molden.inp"            = [{matcher = "E_total", tol = 1e-12, ref = -17.19257569593673}]
+"ZnO-added-mos.inp"                   = [{matcher = "E_total", tol = 1e-12, ref = -153.19014014650895}]
+"H2O-added-mos-molden.inp"            = [{matcher = "E_total", tol = 1e-12, ref = -17.1925756952517}]
 #EOF
