@@ -44,12 +44,10 @@ MODULE xc_gauxc_functional
    USE qs_rho_types,                    ONLY: qs_rho_get,&
                                               qs_rho_type
    USE qs_scf_types,                    ONLY: qs_scf_env_type
-   USE skala_model_selection,           ONLY: find_single_functional_subsection,&
-                                              model_is_skala,&
-                                              model_key_is_none,&
-                                              resolve_skala_execution_target,&
-                                              resolve_skala_model_path,&
-                                              skala_execution_target_type
+   USE skala_model_selection,           ONLY: &
+        describe_skala_backend, find_single_functional_subsection, model_key_is_none, &
+        resolve_skala_execution_target, resolve_skala_model_path, skala_backend_descriptor_type, &
+        skala_backend_gauxc_conventional, skala_backend_gauxc_model, skala_execution_target_type
    USE string_utilities,                ONLY: uppercase
    USE xc_gauxc_cache,                  ONLY: cp_gauxc_cache_params,&
                                               cp_gauxc_cache_type,&
@@ -1432,6 +1430,7 @@ CONTAINS
       TYPE(qs_rho_type), POINTER                         :: rho, rho_use, rho_xc
       TYPE(qs_scf_env_type), POINTER                     :: scf_env
       TYPE(section_vals_type), POINTER                   :: gauxc_functional_section
+      TYPE(skala_backend_descriptor_type)                :: backend_desc
       TYPE(skala_execution_target_type)                  :: execution_target
 
       external_density = PRESENT(rho_ao_external)
@@ -1548,14 +1547,13 @@ CONTAINS
       END IF
 
       gauxc_functional_section => get_gauxc_functional(xc_section)
-      CALL section_vals_val_get( &
-         gauxc_functional_section, &
-         "FUNCTIONAL", &
-         c_val=params%xc_fun_name)
-      CALL section_vals_val_get( &
-         gauxc_functional_section, &
-         "MODEL", &
-         c_val=model_name)
+      backend_desc = describe_skala_backend(xc_section)
+      IF (backend_desc%kind /= skala_backend_gauxc_model .AND. &
+          backend_desc%kind /= skala_backend_gauxc_conventional) THEN
+         CPABORT("GauXC requires an active XC_FUNCTIONAL%GAUXC section.")
+      END IF
+      params%xc_fun_name = backend_desc%base_functional
+      model_name = backend_desc%model_name
       CALL section_vals_val_get( &
          gauxc_functional_section, &
          "GRID", &
@@ -1666,8 +1664,8 @@ CONTAINS
       CALL uppercase(lb_exec_space_key)
       int_exec_space_key = ADJUSTL(params%int_exec_space)
       CALL uppercase(int_exec_space_key)
-      params%use_gauxc_model = .NOT. model_key_is_none(model_name, params%xc_fun_name)
-      use_skala_model = model_is_skala(model_name)
+      params%use_gauxc_model = backend_desc%is_model
+      use_skala_model = backend_desc%is_skala_key
       lwd_kernel_key = ADJUSTL(params%lwd_kernel)
       CALL uppercase(lwd_kernel_key)
       IF (TRIM(lwd_kernel_key) == "AUTO") THEN

@@ -14,7 +14,6 @@ MODULE skala_gpw_functional
                                               pbc
    USE cp_array_utils,                  ONLY: cp_3d_r_cp_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
-   USE input_constants,                 ONLY: do_gpu_auto
    USE input_section_types,             ONLY: section_get_ival,&
                                               section_get_rval,&
                                               section_vals_get_subs_vals,&
@@ -49,12 +48,10 @@ MODULE skala_gpw_functional
         skala_response_reference_invalidate_subchunks, skala_weight_grad_cache_type, &
         smooth_partition_atomic_weight_scale_derivative, smooth_partition_derivative_action, &
         smooth_partition_weights, sort_chunks_by_padded_rows
-   USE skala_model_selection,           ONLY: get_gauxc_section,&
-                                              get_skala_native_section,&
-                                              resolve_skala_execution_target,&
-                                              resolve_skala_model_path,&
-                                              select_cuda_target,&
-                                              xc_section_uses_gauxc_model
+   USE skala_model_selection,           ONLY: &
+        describe_skala_backend, get_gauxc_section, get_skala_native_section, &
+        resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
+        skala_backend_descriptor_type, skala_backend_none, xc_section_uses_gauxc_model
    USE skala_torch_api,                 ONLY: skala_torch_model_get_exc,&
                                               skala_torch_model_get_exc_device,&
                                               skala_torch_model_get_exc_segments,&
@@ -4029,28 +4026,18 @@ CONTAINS
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
       LOGICAL                                            :: use_cuda
 
-      INTEGER                                            :: gpu_mode
       LOGICAL                                            :: backend_has_gpu
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+      TYPE(skala_backend_descriptor_type)                :: desc
       TYPE(skala_execution_target_type)                  :: target
 
-      gpu_mode = do_gpu_auto
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "USE_GPU", i_val=gpu_mode)
-      ELSE
-         gauxc_section => get_gauxc_section(xc_section)
-         IF (ASSOCIATED(gauxc_section)) THEN
-            CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=gpu_mode)
-         END IF
-      END IF
+      desc = describe_skala_backend(xc_section)
 
       backend_has_gpu = .FALSE.
 #if defined(__LIBTORCH_CUDA)
       backend_has_gpu = .TRUE.
 #endif
       CALL ensure_skala_torch_threads(skala_state=skala_state)
-      CALL resolve_skala_execution_target(gpu_mode, backend_has_gpu, "SKALA", TARGET, skala_state)
+      CALL resolve_skala_execution_target(desc%gpu_mode, backend_has_gpu, "SKALA", TARGET, skala_state)
       use_cuda = target%use_cuda
 
    END FUNCTION skala_execution_use_cuda
@@ -4217,19 +4204,14 @@ CONTAINS
 
       CHARACTER(LEN=default_path_length)                 :: model_name
       LOGICAL                                            :: use_cuda
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+      TYPE(skala_backend_descriptor_type)                :: desc
 
       use_cuda = skala_execution_use_cuda(xc_section, skala_state=skala_state)
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         CALL section_vals_val_get(native_section, "MODEL", c_val=model_name)
-      ELSE
-         gauxc_section => get_gauxc_section(xc_section)
-         IF (.NOT. ASSOCIATED(gauxc_section)) THEN
-            CPABORT("Native SKALA GPW requires an XC_FUNCTIONAL%SKALA_NATIVE section")
-         END IF
-         CALL section_vals_val_get(gauxc_section, "MODEL", c_val=model_name)
+      desc = describe_skala_backend(xc_section)
+      IF (desc%kind == skala_backend_none) THEN
+         CPABORT("Native SKALA GPW requires an XC_FUNCTIONAL%SKALA_NATIVE section")
       END IF
+      model_name = desc%model_name
       CALL resolve_skala_model_path(model_name, use_cuda, model_path)
 
    END SUBROUTINE get_skala_model_path

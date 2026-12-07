@@ -17,7 +17,8 @@ MODULE skala_model_selection
                                               section_vals_get_subs_vals2,&
                                               section_vals_type,&
                                               section_vals_val_get
-   USE kinds,                           ONLY: default_path_length
+   USE kinds,                           ONLY: default_path_length,&
+                                              default_string_length
    USE offload_api,                     ONLY: offload_get_chosen_device,&
                                               offload_get_device_count
    USE skala_gpw_features,              ONLY: skala_execution_target_type,&
@@ -32,13 +33,37 @@ MODULE skala_model_selection
 
    PRIVATE
 
+   INTEGER, PARAMETER, PUBLIC :: skala_backend_none = 0, &
+                                 skala_backend_native = 1, &
+                                 skala_backend_gauxc_conventional = 2, &
+                                 skala_backend_gauxc_model = 3
+
    PUBLIC :: find_single_functional_subsection, &
              gauxc_model_none_selected, get_gauxc_section, get_skala_native_section, &
              model_is_skala, model_key_is_none, &
              resolve_skala_execution_target, resolve_skala_model_path, select_cuda_target, &
-             skala_execution_target_type, &
+             skala_backend_descriptor_type, skala_backend_kind, &
+             skala_execution_target_type, describe_skala_backend, &
              xc_section_uses_gauxc, xc_section_uses_gauxc_model, &
              xc_section_uses_native_skala_grid, xc_section_uses_skala_model
+
+!> \brief Single identification of the active SKALA/GauXC backend and selected model.
+!>        All backend/model predicates derive from a descriptor of this type so the
+!>        native and GauXC classification rules live in one place.
+!>        \var kind one of skala_backend_none/native/gauxc_conventional/gauxc_model
+!>        \var is_model true when a model (not a conventional functional) is evaluated
+!>        \var is_skala_key true when the backend is classified as a SKALA model
+!>        \var model_name the raw MODEL keyword value
+!>        \var base_functional the GauXC FUNCTIONAL value (empty for native)
+!>        \var gpu_mode the USE_GPU selection (do_gpu_auto/host/device)
+   TYPE, PUBLIC :: skala_backend_descriptor_type
+      INTEGER :: kind = skala_backend_none
+      LOGICAL :: is_model = .FALSE.
+      LOGICAL :: is_skala_key = .FALSE.
+      CHARACTER(LEN=default_path_length) :: model_name = ""
+      CHARACTER(LEN=default_string_length) :: base_functional = ""
+      INTEGER :: gpu_mode = do_gpu_auto
+   END TYPE skala_backend_descriptor_type
 
 CONTAINS
 
@@ -125,6 +150,69 @@ CONTAINS
    END FUNCTION get_gauxc_section
 
 ! **************************************************************************************************
+!> \brief Identify the active SKALA/GauXC backend and the selected model.
+!>        Native always evaluates the SKALA model; a GauXC section selects either a
+!>        conventional functional (MODEL NONE / MODEL == FUNCTIONAL) or a model.
+!> \param xc_section ...
+!> \return descriptor with backend kind, model identity and SKALA-key classification
+! **************************************************************************************************
+   FUNCTION describe_skala_backend(xc_section) RESULT(desc)
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+
+      desc%kind = skala_backend_none
+      desc%is_model = .FALSE.
+      desc%is_skala_key = .FALSE.
+      desc%model_name = ""
+      desc%base_functional = ""
+
+      native_section => get_skala_native_section(xc_section)
+      IF (ASSOCIATED(native_section)) THEN
+         desc%kind = skala_backend_native
+         desc%is_model = .TRUE.
+         ! The native backend always evaluates the SKALA model. Custom .fun paths
+         ! are still classified as SKALA for dispersion and warning selection.
+         desc%is_skala_key = .TRUE.
+         CALL section_vals_val_get(native_section, "MODEL", c_val=desc%model_name)
+         CALL section_vals_val_get(native_section, "USE_GPU", i_val=desc%gpu_mode)
+         RETURN
+      END IF
+
+      gauxc_section => get_gauxc_section(xc_section)
+      IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
+
+      CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=desc%base_functional)
+      CALL section_vals_val_get(gauxc_section, "MODEL", c_val=desc%model_name)
+      CALL section_vals_val_get(gauxc_section, "USE_GPU", i_val=desc%gpu_mode)
+      desc%is_model = .NOT. model_key_is_none(desc%model_name, desc%base_functional)
+      desc%is_skala_key = model_is_skala(desc%model_name)
+      IF (desc%is_model) THEN
+         desc%kind = skala_backend_gauxc_model
+      ELSE
+         desc%kind = skala_backend_gauxc_conventional
+      END IF
+
+   END FUNCTION describe_skala_backend
+
+! **************************************************************************************************
+!> \brief Return the backend kind from describe_skala_backend.
+!> \param xc_section ...
+!> \return skala_backend_none/native/gauxc_conventional/gauxc_model
+! **************************************************************************************************
+   FUNCTION skala_backend_kind(xc_section) RESULT(kind)
+      TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
+      INTEGER                                            :: kind
+
+      TYPE(skala_backend_descriptor_type)                :: desc
+
+      desc = describe_skala_backend(xc_section)
+      kind = desc%kind
+
+   END FUNCTION skala_backend_kind
+
+! **************************************************************************************************
 !> \brief Return true if an active GAUXC or SKALA_NATIVE subsection is present.
 !> \param xc_section ...
 !> \return ...
@@ -133,8 +221,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_gauxc
 
-      uses_gauxc = ASSOCIATED(get_gauxc_section(xc_section)) .OR. &
-                   ASSOCIATED(get_skala_native_section(xc_section))
+      uses_gauxc = skala_backend_kind(xc_section) /= skala_backend_none
 
    END FUNCTION xc_section_uses_gauxc
 
@@ -147,7 +234,7 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_native_grid
 
-      uses_native_grid = ASSOCIATED(get_skala_native_section(xc_section))
+      uses_native_grid = skala_backend_kind(xc_section) == skala_backend_native
 
    END FUNCTION xc_section_uses_native_skala_grid
 
@@ -160,21 +247,10 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_gauxc_model
 
-      CHARACTER(LEN=default_path_length)                 :: model_name, xc_name
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+      INTEGER                                            :: kind
 
-      uses_gauxc_model = .FALSE.
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         uses_gauxc_model = .TRUE.
-         RETURN
-      END IF
-      gauxc_section => get_gauxc_section(xc_section)
-      IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
-
-      CALL section_vals_val_get(gauxc_section, "MODEL", c_val=model_name)
-      CALL section_vals_val_get(gauxc_section, "FUNCTIONAL", c_val=xc_name)
-      uses_gauxc_model = .NOT. model_key_is_none(model_name, xc_name)
+      kind = skala_backend_kind(xc_section)
+      uses_gauxc_model = (kind == skala_backend_native .OR. kind == skala_backend_gauxc_model)
 
    END FUNCTION xc_section_uses_gauxc_model
 
@@ -187,29 +263,18 @@ CONTAINS
       TYPE(section_vals_type), INTENT(IN), POINTER       :: xc_section
       LOGICAL                                            :: uses_skala_model
 
-      CHARACTER(LEN=default_path_length)                 :: model_name
-      TYPE(section_vals_type), POINTER                   :: gauxc_section, native_section
+      TYPE(skala_backend_descriptor_type)                :: desc
 
-      uses_skala_model = .FALSE.
-      native_section => get_skala_native_section(xc_section)
-      IF (ASSOCIATED(native_section)) THEN
-         uses_skala_model = .TRUE.
-         RETURN
-      END IF
-
-      gauxc_section => get_gauxc_section(xc_section)
-      IF (.NOT. ASSOCIATED(gauxc_section)) RETURN
-
-      CALL section_vals_val_get(gauxc_section, "MODEL", c_val=model_name)
-      uses_skala_model = model_is_skala(model_name)
+      desc = describe_skala_backend(xc_section)
+      uses_skala_model = desc%is_skala_key
 
    END FUNCTION xc_section_uses_skala_model
 
 ! **************************************************************************************************
-!> \brief Return true if a GAUXC MODEL key is the built-in SKALA model keyword.
-!>        Only the literal "SKALA" selects the built-in Skala model; custom
-!>        TorchScript model paths are treated as generic OneDFT models by all
-!>        callers (runtime selection, dispersion reference and warnings).
+!> \brief Return true if a raw MODEL key is the literal built-in SKALA keyword.
+!>        This is a key-level test only; callers that need the backend-aware
+!>        classification (native always SKALA, GauXC only for a literal SKALA key)
+!>        should use describe_skala_backend / skala_backend_kind instead.
 !> \param model_name the MODEL keyword value
 !> \return ...
 ! **************************************************************************************************
