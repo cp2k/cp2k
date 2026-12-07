@@ -22,9 +22,10 @@
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0374838280}
 ]
 # Metallic hydrogen (one atom per simple-cubic cell): RPA grand potential at the electronic temperature
-# of the Fermi-Dirac smearing (1000 K).
+# of the Fermi-Dirac smearing (1000 K). On a 4x4x4 mesh G is kept on only 3x3x3 cells; for this short cell
+# the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
 "05_RIRS_RPA_PBE_H_finite_temperature.inp"     = [
-  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2863775342},
-  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0922040313}
+  {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727403207},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049966746}
 ]
 #EOF
