@@ -35,7 +35,7 @@ MODULE qs_vxc_atom
                                               get_number_of_lebedev_grid,&
                                               init_lebedev_grids,&
                                               lebedev_grid
-   USE mathconstants,                   ONLY: fourpi
+   USE mathconstants,                   ONLY: fourpi, pi
    USE mathlib,                         ONLY: det_3x3
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
@@ -4749,8 +4749,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Build the SKALA atom-composite partition layout.
-!>        Fully periodic cells use a basis-invariant Cartesian window whose radius scales with the
-!>        cell volume; slabs and isolated cells keep the fractional (auxiliary-index) window.
+!>        Periodically repeated cells use a basis-invariant Cartesian window whose radius scales
+!>        with the periodic-subspace Wigner-Seitz measure (volume, in-plane area, or length);
+!>        isolated cells keep the fractional (auxiliary-index) window.
 !> \param atom_coords Cartesian base-atom coordinates.
 !> \param cell Current cell.
 !> \param image_periodicity Auxiliary-grid image periodicity.
@@ -4764,15 +4765,46 @@ CONTAINS
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
 
-      REAL(dp)                                           :: cutoff_radius
+      INTEGER                                            :: idir, i1, i2, nper
+      REAL(dp)                                           :: cutoff_radius, normal(3), vec1(3), vec2(3)
 
-      IF (ALL(cell%perd == 1)) THEN
-         ! inner = 1.5 r_WS, outer = 3 r_WS with r_WS = (3 V / 4 pi)^(1/3).
-         cutoff_radius = 3.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
-         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, image_periodicity, &
+      nper = COUNT(cell%perd == 1)
+      IF (nper >= 1) THEN
+         ! Basis-invariant Cartesian window scaled by the periodic-subspace Wigner-Seitz radius:
+         ! 3D volume, 2D in-plane area, 1D periodic length.
+         SELECT CASE (nper)
+         CASE (3)
+            cutoff_radius = 3.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
+         CASE (2)
+            i1 = 0
+            i2 = 0
+            DO idir = 1, 3
+               IF (cell%perd(idir) == 1) THEN
+                  IF (i1 == 0) THEN
+                     i1 = idir
+                  ELSE
+                     i2 = idir
+                  END IF
+               END IF
+            END DO
+            vec1 = cell%hmat(:, i1)
+            vec2 = cell%hmat(:, i2)
+            normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
+            normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
+            normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
+            cutoff_radius = 3.0_dp*SQRT(NORM2(normal)/pi)
+         CASE (1)
+            i1 = 0
+            DO idir = 1, 3
+               IF (cell%perd(idir) == 1) i1 = idir
+            END DO
+            cutoff_radius = 3.0_dp*0.5_dp*NORM2(cell%hmat(:, i1))
+         END SELECT
+         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, cell%perd, &
                                                layout, target_image, cutoff_radius, &
                                                radius_scales=.TRUE.)
       ELSE
+         ! Isolated systems keep the auxiliary-index fractional window.
          CALL build_periodic_atom_image_layout(atom_coords, cell, 1, image_periodicity, &
                                                layout, target_image)
       END IF

@@ -22,6 +22,7 @@ MODULE skala_periodic_partition
       INTEGER :: natom = 0, periodicity(3) = 0, extent(3) = 0
       REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp, cutoff_radius = 0.0_dp
       REAL(dp) :: condition_bound = 0.0_dp
+      REAL(dp) :: radius_strain(3, 3) = 0.0_dp
       LOGICAL :: radius_scales = .FALSE.
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
       REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :), cutoff_radius_deriv(:, :)
@@ -62,11 +63,12 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
       LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales
 
-      INTEGER                                            :: a, b, base(3), count, extent(3), i, j, k, &
-                                                            lower(3), m, n, nneighbor, shift(3), &
-                                                            upper(3)
+      INTEGER                                            :: a, b, base(3), ncapacity, extent(3), i, i1, i2, &
+                                                            idir, j, k, lower(3), m, n, nneighbor, &
+                                                            nper, shift(3), upper(3)
       REAL(dp)                                           :: cutoff, delta(3), distance, fractional(3), &
-                                                            gradient(3), offset(3)
+                                                            gradient(3), normal(3), offset(3), &
+                                                            vec1(3), vec2(3)
 
       CPASSERT(ASSOCIATED(cell))
       layout%natom = SIZE(atom_coords, 2)
@@ -89,23 +91,69 @@ CONTAINS
          CPASSERT(cutoff_radius > 0.0_dp .AND. cutoff_radius < SQRT(HUGE(1.0_dp)))
          layout%cutoff_radius = cutoff_radius
          IF (PRESENT(radius_scales)) layout%radius_scales = radius_scales
+         IF (layout%radius_scales) THEN
+            ! d(log radius)/d(strain): isotropic in the periodic subspace.
+            layout%radius_strain = 0.0_dp
+            nper = COUNT(cell%perd == 1)
+            SELECT CASE (nper)
+            CASE (3)
+               DO idir = 1, 3
+                  layout%radius_strain(idir, idir) = 1.0_dp/3.0_dp
+               END DO
+            CASE (2)
+               i1 = 0
+               DO idir = 1, 3
+                  IF (cell%perd(idir) == 1) THEN
+                     IF (i1 == 0) THEN
+                        i1 = idir
+                     ELSE
+                        i2 = idir
+                     END IF
+                  END IF
+               END DO
+               vec1 = cell%hmat(:, i1)
+               vec2 = cell%hmat(:, i2)
+               normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
+               normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
+               normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
+               normal = normal/MAX(NORM2(normal), 1.e-30_dp)
+               DO j = 1, 3
+                  DO i = 1, 3
+                     layout%radius_strain(i, j) = 0.5_dp*(MERGE(1.0_dp, 0.0_dp, i == j) - &
+                                                          normal(i)*normal(j))
+                  END DO
+               END DO
+            CASE (1)
+               i1 = 0
+               DO idir = 1, 3
+                  IF (cell%perd(idir) == 1) i1 = idir
+               END DO
+               vec1 = cell%hmat(:, i1)
+               vec1 = vec1/MAX(NORM2(vec1), 1.e-30_dp)
+               DO j = 1, 3
+                  DO i = 1, 3
+                     layout%radius_strain(i, j) = vec1(i)*vec1(j)
+                  END DO
+               END DO
+            END SELECT
+         END IF
          DO a = 1, layout%natom
-            count = 0
+            ncapacity = 0
             DO b = 1, layout%natom
                fractional = MATMUL(layout%inverse, atom_coords(:, a) - atom_coords(:, b))
                CALL image_bounds_from_matrices(layout%cell, layout%inverse, layout%periodicity, &
                                                fractional, cutoff_radius, &
                                                lower=lower, upper=upper, &
                                                condition_bound=layout%condition_bound)
-               count = count + MAX(0, upper(1) - lower(1) + 1)* &
+               ncapacity = ncapacity + MAX(0, upper(1) - lower(1) + 1)* &
                        MAX(0, upper(2) - lower(2) + 1)*MAX(0, upper(3) - lower(3) + 1)
             END DO
-            layout%atom_count(a) = count
+            layout%atom_count(a) = ncapacity
          END DO
          extent = 0
       ELSE
-         count = layout%natom*PRODUCT(2*extent + 1)
-         layout%atom_count(:) = count
+         ncapacity = layout%natom*PRODUCT(2*extent + 1)
+         layout%atom_count(:) = ncapacity
       END IF
       layout%extent = extent
       nneighbor = MAXVAL(layout%atom_count)
@@ -358,10 +406,10 @@ CONTAINS
    END SUBROUTINE compact_window
 
 ! **************************************************************************************************
-!> \brief Logarithmic volume response of the Cartesian compact window radius.
+!> \brief Logarithmic radius response of the Cartesian compact window.
 !> \param layout Cell geometry and periodic directions.
 !> \param r Cartesian distance from the window center.
-!> \return d(log window)/d(log radius) for a radius that scales with the cell volume.
+!> \return d(log window)/d(log radius).
 ! **************************************************************************************************
    PURE FUNCTION cutoff_window_log_derivative(layout, r) RESULT(value)
       TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
@@ -377,7 +425,7 @@ CONTAINS
       IF (z <= 0.0_dp .OR. z >= 1.0_dp) RETURN
       q = (1.0_dp - z)**3*(1.0_dp + 3.0_dp*z + 6.0_dp*z**2)
       qp = -30.0_dp*z**2*(1.0_dp - z)**2
-      value = -qp*r/(3.0_dp*d*q)
+      value = -qp*r/(d*q)
    END FUNCTION cutoff_window_log_derivative
 
 ! **************************************************************************************************
@@ -493,9 +541,7 @@ CONTAINS
       ri = NORM2(x)
       IF (layout%radius_scales) THEN
          iso = coefficient*cutoff_window_log_derivative(layout, ri)
-         DO d = 1, 3
-            moment(d, d) = moment(d, d) + iso
-         END DO
+         moment = moment + iso*layout%radius_strain
       END IF
       u = x/MAX(ri, 1.e-30_dp)
       DO k = 1, layout%atom_count(atom)
@@ -519,9 +565,7 @@ CONTAINS
          IF (layout%radius_scales) THEN
             iso = coefficient*(s - 1.0_dp)/pair*layout%cutoff(k, atom)* &
                   layout%cutoff_radius_deriv(k, atom)
-            DO d = 1, 3
-               moment(d, d) = moment(d, d) + iso
-            END DO
+            moment = moment + iso*layout%radius_strain
          END IF
          factor = coefficient*layout%cutoff(k, atom)*ds/pair*layout%inverse_distance(k, atom)
          e = -layout%offset(:, k, atom)*layout%inverse_distance(k, atom)
