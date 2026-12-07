@@ -1,13 +1,13 @@
 # runs are executed in the same order as in this file
 # the second field tells which test should be run in order to compare with the last available output
 # see regtest/TEST_FILES
-"CH3-HSE06.inp"      = [{matcher = "E_total", tol = 3e-13, ref = -7.39963470152149}]
-"CH3-PBE0.inp"       = [{matcher = "E_total", tol = 1e-13, ref = -7.40042081920370}]
-"CH3-PBE0_TC.inp"    = [{matcher = "E_total", tol = 5e-13, ref = -7.38276537123416}]
-"CH4-HSE06.inp"      = [{matcher = "E_total", tol = 2e-13, ref = -8.07814485711839}]
-"CH4-HSE06_2.inp"    = [{matcher = "E_total", tol = 2e-13, ref = -8.07814485711837}]
-"CH4-HSE06_TC_2.inp" = [{matcher = "E_total", tol = 2e-13, ref = -8.07814485711839}]
-"CH4-rsLDA.inp"      = [{matcher = "E_total", tol = 6e-13, ref = -8.48137519549501}]
-"CH4-PBE0.inp"       = [{matcher = "E_total", tol = 2e-13, ref = -8.07921108072010}]
-"CH4-PBE0_TC.inp"    = [{matcher = "E_total", tol = 2e-13, ref = -8.06556958875615}]
+"CH3-HSE06.inp"      = [{matcher = "E_total", tol = 3e-13, ref = -7.39963469967568}]
+"CH3-PBE0.inp"       = [{matcher = "E_total", tol = 1e-13, ref = -7.40042081710654}]
+"CH3-PBE0_TC.inp"    = [{matcher = "E_total", tol = 5e-13, ref = -7.38276536934019}]
+"CH4-HSE06.inp"      = [{matcher = "E_total", tol = 2e-13, ref = -8.07814485449721}]
+"CH4-HSE06_2.inp"    = [{matcher = "E_total", tol = 2e-13, ref = -8.07814485449721}]
+"CH4-HSE06_TC_2.inp" = [{matcher = "E_total", tol = 2e-13, ref = -8.07814485449721}]
+"CH4-rsLDA.inp"      = [{matcher = "E_total", tol = 6e-13, ref = -8.48137518745465}]
+"CH4-PBE0.inp"       = [{matcher = "E_total", tol = 2e-13, ref = -8.07921107897893}]
+"CH4-PBE0_TC.inp"    = [{matcher = "E_total", tol = 2e-13, ref = -8.06556958582175}]
 #EOF

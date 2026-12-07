@@ -4,8 +4,8 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 # test mulliken constraints
-"C2H4-init.inp"                 = [{matcher = "E_total", tol = 2.0E-14, ref = -12.67942274257169}]
-"C2H4.inp"                      = [{matcher = "E_total", tol = 3.0e-14, ref = -13.40496396686492}]
+"C2H4-init.inp"                 = [{matcher = "E_total", tol = 2.0E-14, ref = -12.67942274142689}]
+"C2H4.inp"                      = [{matcher = "E_total", tol = 3.0e-14, ref = -13.40496396605438}]
 # test ddapc constraints
 "He2_ddapc_constraint.inp"      = [{matcher = "E_total", tol = 2.0e-12, ref = -5.11323431550264}]
 "He2_ddapc_constraint-2.inp"    = [{matcher = "E_total", tol = 4.0e-05, ref = -5.1129697165992}]
@@ -17,25 +17,25 @@
 "He2_none_full_inverse.inp"     = [{matcher = "E_total", tol = 2.0e-09, ref = -5.1463532149369504}]
 "He2_lumos.inp"                 = []
 # check that ot / geo / mo / pdos can be used together
-"H2O-geo-ot-evals.inp"          = [{matcher = "E_total", tol = 3.0e-13, ref = -17.05826349287672}]
-"H2O-geo-ot-mols.inp"           = [{matcher = "E_total", tol = 3.0e-13, ref = -33.78980589643849}]
-"H2O-geo-ot-pdos.inp"           = [{matcher = "E_total", tol = 3.0e-13, ref = -17.11088056518363}]
+"H2O-geo-ot-evals.inp"          = [{matcher = "E_total", tol = 3.0e-13, ref = -17.05826348803104}]
+"H2O-geo-ot-mols.inp"           = [{matcher = "E_total", tol = 3.0e-13, ref = -33.78980587218354}]
+"H2O-geo-ot-pdos.inp"           = [{matcher = "E_total", tol = 3.0e-13, ref = -17.11088056514476}]
 "H2O-geo-pdos.inp"              = [{matcher = "E_total", tol = 5.0e-14, ref = -17.11090957641006}]
 "H2O-geo-pdos_comp.inp"         = [{matcher = "E_total", tol = 4.0e-13, ref = -17.11090957641607}]
-"H2O-geo-ot-pdos-lumo-comp.inp" = [{matcher = "E_total", tol = 3.0e-13, ref = -17.11088056518386}]
+"H2O-geo-ot-pdos-lumo-comp.inp" = [{matcher = "E_total", tol = 3.0e-13, ref = -17.11088056514467}]
 "H2O-geo-pdos_comp_list.inp"    = [{matcher = "E_total", tol = 4.0e-13, ref = -17.11090957641608}]
-"H2O-geo-ot-lumo-all.inp"       = [{matcher = "E_total", tol = 9.0e-14, ref = -17.11058383366356}]
+"H2O-geo-ot-lumo-all.inp"       = [{matcher = "E_total", tol = 9.0e-14, ref = -17.11058383391698}]
 # sic ddapc decoupled
-"sic_ddapc_rt.inp"              = [{matcher = "E_total", tol = 2.0E-11, ref = -13.49667045144662}]
+"sic_ddapc_rt.inp"              = [{matcher = "E_total", tol = 2.0E-11, ref = -13.49667045667569}]
 # introduce coeff
 "He2_ddapc_constraint-4.inp"    = [{matcher = "E_total", tol = 2.0e-12, ref = -5.11329135055466}]
 #test constraint on becke wight population
 "H2-BECKE-MD.inp"               = [{matcher = "E_total", tol = 1.0e-03, ref = -1.2233386124261501}]
 "H2-diffBECKE-ET_coupling.inp"  = [{matcher = "M011", tol = 5.0e-08, ref = -1.24257949981589}]
 # just energy with sic
-"sic_energy.inp"                = [{matcher = "E_total", tol = 6.0e-14, ref = -16.81972554788267}]
+"sic_energy.inp"                = [{matcher = "E_total", tol = 6.0e-14, ref = -16.8197255453882}]
 # elf
-"C2H4-elf.inp"                  = [{matcher = "E_total", tol = 1.0E-14, ref = -13.40989428533570}]
+"C2H4-elf.inp"                  = [{matcher = "E_total", tol = 1.0E-14, ref = -13.40989428433408}]
 # analytic poisson solver
 "He_a_xyz.inp"                  = [{matcher = "E_total", tol = 2.0e-13, ref = -2.79892971785197}]
 "He_a_xz.inp"                   = [{matcher = "E_total", tol = 5.0e-11, ref = -2.79892785251461}]

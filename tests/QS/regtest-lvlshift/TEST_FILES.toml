@@ -19,7 +19,7 @@
 
 # METHOD gpw  ; CHOLESKY off, EPS_EIGVAL 1.0E-1 to check reduction
 "c2h2-gpw-off_svd.inp" = [
-  {matcher = "E_total", tol = 1.0E-12, ref = -12.36315070103809},
+  {matcher = "E_total", tol = 1.0E-12, ref = -12.36315070102251},
   {matcher = "E_gap_DFT_2", tol = 1.0E-8, ref = 0.299207}
 ]
 

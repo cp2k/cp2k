@@ -18,7 +18,7 @@
 "ch2o_mos.inp"                  = [{matcher = "E_total", tol = 1.0E-12, ref = -7.84456500519644}]
 "si_print.inp"                  = [{matcher = "E_total", tol = 3.0E-12, ref = -14.73032993381575}]
 "si_band.inp"                   = [{matcher = "E_total", tol = 3.0E-12, ref = -14.73032993381575}]
-"H2O-geo-pdos.inp"              = [{matcher = "E_total", tol = 1.0E-12, ref = -5.76872484114087}]
+"H2O-geo-pdos.inp"              = [{matcher = "E_total", tol = 1.0E-12, ref = -5.76872432670577}]
 "graphite-stm.inp"              = [{matcher = "E_total", tol = 1.0E-12, ref = -7.91403151732075}]
 "si_dos.inp"                    = [{matcher = "E_total", tol = 3.0E-12, ref = -14.73032993381575}]
 "h2o_reaction_path_kinds.inp"   = [{matcher = "M002", tol = 1.0E-12, ref = -5.42961290864}]

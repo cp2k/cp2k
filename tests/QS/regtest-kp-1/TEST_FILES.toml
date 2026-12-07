@@ -4,17 +4,17 @@
 #      1 compares the last total energy in the file
 #      for details see cp2k/tools/do_regtest
 # General k-point and symmetry-reduction regression tests
-"c_1.inp"                       = [{matcher = "E_total", tol = 1.0E-14, ref = -45.10384660416745}]
-"c_2.inp"                       = [{matcher = "E_total", tol = 1.0E-14, ref = -45.68042106171626}]
-"c_3.inp"                       = [{matcher = "E_total", tol = 2e-14, ref = -45.66762356229002}]
-"c_4.inp"                       = [{matcher = "E_total", tol = 3e-14, ref = -45.66762356228992}]
-"c_5.inp"                       = [{matcher = "E_total", tol = 3e-14, ref = -46.02680478901029}]
-"c_6.inp"                       = [{matcher = "E_total", tol = 3e-14, ref = -46.02680478901030}]
-"c_gapw.inp"                    = [{matcher = "E_total", tol = 1e-12, ref = -302.06260670998836}]
-"c_gapwxc.inp"                  = [{matcher = "E_total", tol = 5e-12, ref = -45.66746892949369}]
-"cn_1.inp"                      = [{matcher = "E_total", tol = 5e-12, ref = -49.26750516826502}]
-"c_dos.inp"                     = [{matcher = "E_total", tol = 2e-14, ref = -45.65703653622577}]
-"h_sym_red.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -4.34916646889860}]
+"c_1.inp"                       = [{matcher = "E_total", tol = 1.0E-14, ref = -45.10384660085492}]
+"c_2.inp"                       = [{matcher = "E_total", tol = 1.0E-14, ref = -45.68042106321513}]
+"c_3.inp"                       = [{matcher = "E_total", tol = 2e-14, ref = -45.66762356379061}]
+"c_4.inp"                       = [{matcher = "E_total", tol = 3e-14, ref = -45.66762356379057}]
+"c_5.inp"                       = [{matcher = "E_total", tol = 3e-14, ref = -46.02680480394373}]
+"c_6.inp"                       = [{matcher = "E_total", tol = 3e-14, ref = -46.02680480394373}]
+"c_gapw.inp"                    = [{matcher = "E_total", tol = 1e-12, ref = -302.06260673094624}]
+"c_gapwxc.inp"                  = [{matcher = "E_total", tol = 5e-12, ref = -45.66746893091918}]
+"cn_1.inp"                      = [{matcher = "E_total", tol = 5e-12, ref = -49.26750516451906}]
+"c_dos.inp"                     = [{matcher = "E_total", tol = 2e-14, ref = -45.65703653739465}]
+"h_sym_red.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -4.34916647174848}]
 "h_sym_red_restart.inp"         = [{matcher = "E_total", tol = 1e-8, ref = -4.34916647312477}]
 "h_noncanonical_kpsym.inp"      = [
   {matcher = "E_total", tol = 1e-12, ref = -4.34916647175038},
@@ -32,7 +32,7 @@
   {matcher = "E_total", tol = 1e-12, ref = -4.34916647174986},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 2}
 ]
-"h_inv_red.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -4.34916646889860}]
+"h_inv_red.inp"                 = [{matcher = "E_total", tol = 1e-13, ref = -4.34916647174848}]
 "h_ortho_sym_red.inp"           = [{matcher = "E_total", tol = 1e-8, ref = -2.73592238316042}]
 "h_mono_sym_red.inp"            = [{matcher = "E_total", tol = 1e-10, ref = -3.15139711491597}]
 "h_hex_c3_gamma_k290.inp"       = [

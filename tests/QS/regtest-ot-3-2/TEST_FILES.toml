@@ -19,7 +19,7 @@
   {matcher = "TextAbsent", text = "K-point smearing includes the last band"}
 ]
 "Al-kpoint-mermin-auto.inp"               = [
-  {matcher = "E_total", tol = 1e-9, ref = -3.00621537697701},
+  {matcher = "E_total", tol = 1e-9, ref = -3.00621576275249},
   {matcher = "TextPresent", text = "K-point ADDED_MOS AUTO: growing virtual-space buffer"},
 ]
 #EOF

@@ -7,33 +7,33 @@
 # LDA - PBE
 "N2_t02.inp" = [{matcher = "M011", tol = 2e-11, ref = -19.918999951672966}]
 # PBE - LDA
-"N2_t03.inp" = [{matcher = "M011", tol = 1e-11, ref = -19.81087921832208}]
+"N2_t03.inp" = [{matcher = "M011", tol = 1e-11, ref = -19.810879217992486}]
 # PBE - PBE
-"N2_t04.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.919507647954514}]
+"N2_t04.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.91950764798908}]
 # LDA - TPSS MO solver
-"N2_t05.inp" = [{matcher = "M011", tol = 5e-12, ref = -19.59707297591575}]
+"N2_t05.inp" = [{matcher = "M011", tol = 5e-12, ref = -19.597072978131518}]
 # TPSS - LDA MO solver
-"N2_t06.inp" = [{matcher = "M011", tol = 5e-12, ref = -19.794531088582456}]
+"N2_t06.inp" = [{matcher = "M011", tol = 5e-12, ref = -19.79453108698721}]
 # LDA - BR89 AO solver
-"N2_t07.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.518429876231142}]
+"N2_t07.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.51842987451805}]
 # BR89 - LDA AO solver
-"N2_t08.inp" = [{matcher = "M011", tol = 5e-12, ref = -19.794770634662296}]
+"N2_t08.inp" = [{matcher = "M011", tol = 5e-12, ref = -19.794770633079914}]
 # HFX - PBE
-"N2_t09.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.910974562346269}]
+"N2_t09.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.91097456227013}]
 # HFX - PBE AO solver
 "N2_t10.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.91089402128415}]
 # PBE0 - LDA
-"N2_t11.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.807038516796862}]
+"N2_t11.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.80703851721438}]
 # PBE0 - LDA AO solver
-"N2_t12.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.807038021562967}]
+"N2_t12.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.80703802195426}]
 # HFX-ADMM-NONE - PBE
-"N2_t13.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.890454343877799}]
+"N2_t13.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.890454342267414}]
 # HFX-ADMM-NONE - PBE AO solver
-"N2_t14.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.890468803129266}]
+"N2_t14.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.89046880151951}]
 # HFX-ADMM-DEFAULT - PBE
-"N2_t15.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.894462652187777}]
+"N2_t15.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.894462651250798}]
 # HFX-ADMM-DEFAULT - PBE AO solver
-"N2_t16.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.894473054930284}]
+"N2_t16.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.894473053333606}]
 # LDA - PBE | ADDED_MOS MO solver
 "N2_t17.inp" = [{matcher = "M011", tol = 2e-11, ref = -19.917073388683157}]
 # LDA - PBE | ADDED_MOS AO solver

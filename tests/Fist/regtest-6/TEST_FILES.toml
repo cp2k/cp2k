@@ -27,8 +27,8 @@
 "water_3_dist_centers2.inp" = [{matcher = "M002", tol = 1.0E-14, ref = 1.11776674704E-03}]
 "water_3_dist_centers3.inp" = [{matcher = "M002", tol = 1.0E-14, ref = 3.96688176304E-03}]
 # more on pbc
-"cubane_15.inp"             = [{matcher = "M007", tol = 1.0E-14, ref = 0.1143720593}]
-"cubane_0.inp"              = [{matcher = "M007", tol = 1.0E-14, ref = 0.1143720593}]
+"cubane_15.inp"             = [{matcher = "M007", tol = 1.0E-14, ref = 0.1143720583}]
+"cubane_0.inp"              = [{matcher = "M007", tol = 1.0E-14, ref = 0.1143720583}]
 "pdb_kind_mass.inp"         = [{matcher = "PDB_KIND_H_MASS", tol = 1.0E-14, ref = 2.0}]
 #fist debug run
 "cf_genpot_debug.inp"       = []

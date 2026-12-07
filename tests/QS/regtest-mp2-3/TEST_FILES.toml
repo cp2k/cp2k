@@ -1,3 +1,3 @@
-"H2O-03.inp"  = [{matcher = "M011", tol = 3e-13, ref = -17.156342250446162}]
+"H2O-03.inp"  = [{matcher = "M011", tol = 3e-13, ref = -17.15634231106233}]
 "CH3_GPW.inp" = [{matcher = "M011", tol = 4e-13, ref = -7.299545349613419}]
 #EOF

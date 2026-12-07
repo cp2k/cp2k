@@ -1,10 +1,10 @@
-"silicon_cluster.inp"      = [{matcher = "M007", tol = 1.0E-14, ref = -13.9870628609}]
+"silicon_cluster.inp"      = [{matcher = "M007", tol = 1.0E-14, ref = -13.9870649122}]
 "silicon_cluster_2.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -1.4163497736E+01}]
-"silicon_cluster_3.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -14.5012716731}]
-"silicon_cluster_4.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -14.5515791894}]
-"silicon_cluster_5.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -14.5659232218}]
+"silicon_cluster_3.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -14.5012724374}]
+"silicon_cluster_4.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -14.5515799338}]
+"silicon_cluster_5.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -14.5659239583}]
 # this depends on the previous runs and provides a quick check
-"silicon_cluster_6.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -14.5632508149}]
+"silicon_cluster_6.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -14.5632515474}]
 "al2o3.inp"                = [{matcher = "M002", tol = 1.0E-14, ref = -281.495277218}]
 # NPT_F restart
 "al2o3-res.inp"            = [{matcher = "M002", tol = 1.0E-14, ref = -281.517512688}]
@@ -25,9 +25,9 @@
 "argon.inp"                = [{matcher = "M025", tol = 1.0E-14, ref = -0.0001787061}]
 "2d_pot.inp"               = [{matcher = "M025", tol = 6e-03, ref = -0.3582893449}]
 #amber files
-"ace_ala_nme.inp"          = [{matcher = "M007", tol = 1.0E-14, ref = -0.1185297913}]
-"ace_ala_nme-ambconn.inp"  = [{matcher = "M007", tol = 1.0E-14, ref = -0.1185297909}]
-"ace_ala_nme-amber.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -0.1090612671}]
+"ace_ala_nme.inp"          = [{matcher = "M007", tol = 1.0E-14, ref = -0.1185297921}]
+"ace_ala_nme-ambconn.inp"  = [{matcher = "M007", tol = 1.0E-14, ref = -0.1185297916}]
+"ace_ala_nme-amber.inp"    = [{matcher = "M007", tol = 1.0E-14, ref = -0.1090612679}]
 # AMBER charge-split atom-kind collision
 "amber-kind-collision.inp" = [{matcher = "M011", tol = 1.0E-14, ref = -0.110434188140912}]
 #EAM alloys

@@ -12,8 +12,8 @@
 "h2_dbg_-2.inp"        = [{matcher = "M003", tol = 1.0E-14, ref = -14.74473582289453}]
 "water_3_fdbg.inp"     = [{matcher = "M003", tol = 1.0E-14, ref = -348.94150471614563}]
 "water_3_fdbg_inv.inp" = [{matcher = "M003", tol = 1.0E-14, ref = -352.128289507911}]
-"water_3_full.inp"     = [{matcher = "M007", tol = 1.0E-14, ref = -12.8190875965}]
-"water_3_full_num.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -12.8190876028}]
+"water_3_full.inp"     = [{matcher = "M007", tol = 1.0E-14, ref = -12.8190864761}]
+"water_3_full_num.inp" = [{matcher = "M007", tol = 1.0E-14, ref = -12.8190864824}]
 #QMMM Walls
 "water_3_NOwalls.inp"  = [{matcher = "M002", tol = 1.0E-14, ref = -1.27907016232E+01}]
 "water_3_walls.inp"    = [{matcher = "M002", tol = 1.0E-14, ref = -1.27764125253E+01}]

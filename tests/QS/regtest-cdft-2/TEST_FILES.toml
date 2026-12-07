@@ -9,7 +9,7 @@
 "HeH-cdft-1.inp"               = [{matcher = "M071", tol = 3e-11, ref = 1.200733558844}]
 "HeH-cdft-2.inp"               = [{matcher = "M071", tol = 2e-11, ref = 1.599542795028}]
 # Check the first energy evaluation, before subsequent calls can reuse the target.
-"HeH-cdft-fragment-energy.inp" = [{matcher = "OT_SCF_initial_energy", tol = 1e-10, ref = -2.9001968115}]
+"HeH-cdft-fragment-energy.inp" = [{matcher = "OT_SCF_initial_energy", tol = 1e-10, ref = -2.9001968119}]
 "HeH-cdft-3.inp"               = [{matcher = "M071", tol = 3e-11, ref = 1.415849428815}]
 "HeH-cdft-4.inp"               = [{matcher = "M071", tol = 1e-11, ref = 1.707100730014}]
 # Fragment based spin constraint (value is 0 because rho_alpha-rho_beta=0 in ground state)

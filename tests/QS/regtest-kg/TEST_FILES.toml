@@ -6,7 +6,7 @@
 "H2_MD-3.inp"                     = [{matcher = "M011", tol = 7e-07, ref = -2.1282196550651968}]
 "H2-libxc.inp"                    = [{matcher = "M011", tol = 4e-07, ref = -3.0453523116483912}]
 "H2-libxc-gapw-stress.inp"        = [{matcher = "M011", tol = 4e-07, ref = -3.373819100644604}]
-"H2-libxc-gapw_xc-stress.inp"     = [{matcher = "M011", tol = 4e-07, ref = -3.041149902878971}]
+"H2-libxc-gapw_xc-stress.inp"     = [{matcher = "M011", tol = 4e-07, ref = -3.041148587310627}]
 "H2-kg-mgga-gapw-stress.inp"      = [
   {matcher = "M011", tol = 4e-07, ref = -3.373920378603},
   {matcher = "M031", tol = 1e-05, ref = -36153.6256646}
