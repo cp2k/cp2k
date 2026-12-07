@@ -90,6 +90,7 @@ MODULE qs_vxc_atom
         release_tau_basis_cache, tau_basis_cache_type
    USE skala_gpw_features,              ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
+                                              skala_partition_workspace_type,&
                                               skala_periodic_partition_type
    USE skala_gpw_functional,            ONLY: build_vxc_from_feature_grads,&
                                               native_skala_gapw_density_partition,&
@@ -336,8 +337,9 @@ CONTAINS
          image_shell(3), image_shift(3), image_upper(3), inode_x, inode_y, inode_z, interp_handle, &
          ir, ispin, itask, iw, jdir
       INTEGER :: local_partition_target_image, myfun, na, natom, nchunks_per_atom, ngl, nr, &
-         nrows_chunk, nspins, ntasks, nthread, num_pe, on, owner_rank, pos, row, source_atom, &
-         target_atom, thread_id, xc_deriv_method_id, xc_rho_smooth_id, zatom
+         nrows_chunk, nspins, ntasks, nthread, num_pe, on, owner_rank, partition_nthread, &
+         partition_tid, pos, row, source_atom, target_atom, thread_id, xc_deriv_method_id, &
+         xc_rho_smooth_id, zatom
       INTEGER(int_8)                                     :: lin
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: composite_atomic_grid_sizes, &
                                                             composite_local_grid_sizes
@@ -447,6 +449,7 @@ CONTAINS
                                                             native_section, xc_fun_section
       TYPE(sgp_potential_type), POINTER                  :: sgp_potential
       TYPE(skala_gpw_state_type), POINTER                :: skala_state
+      TYPE(skala_partition_workspace_type), ALLOCATABLE  :: partition_ws(:)
       TYPE(skala_periodic_partition_type)                :: composite_partition_layout
       TYPE(tau_basis_cache_type)                         :: tau_basis_cache
       TYPE(virial_type), POINTER                         :: virial
@@ -821,15 +824,20 @@ CONTAINS
                   image_periodicity=composite_image_periodicity, &
                   layout=composite_partition_layout)
                composite_partition_layout_valid = .TRUE.
+               partition_nthread = 1
+!$             partition_nthread = omp_get_max_threads()
+               IF (ALLOCATED(partition_ws)) DEALLOCATE (partition_ws)
+               ALLOCATE (partition_ws(0:partition_nthread - 1))
 !$OMP PARALLEL DO SCHEDULE(DYNAMIC) DEFAULT(NONE) &
 !$OMP PRIVATE(composite_local_atom, iatom, grid_atom, nr, na, &
 !$OMP         composite_partition_target_image, ir, ia, composite_row, composite_point, &
-!$OMP         partition_weight) &
+!$OMP         partition_tid, partition_weight) &
 !$OMP SHARED(cell, composite_atom_coords, composite_atom_end, composite_atom_kind, &
 !$OMP        composite_atom_start, composite_atomic_grid_weights, composite_base_grid_weights, &
 !$OMP        composite_grid_coords, &
 !$OMP        composite_grid_weights, composite_image_periodicity, composite_local_atoms, &
-!$OMP        composite_local_natom, composite_partition_layout, my_kind_set, particle_set)
+!$OMP        composite_local_natom, composite_partition_layout, my_kind_set, particle_set, &
+!$OMP        partition_ws)
                DO composite_local_atom = 1, composite_local_natom
                   iatom = composite_local_atoms(composite_local_atom)
                   composite_partition_target_image = iatom
@@ -845,9 +853,12 @@ CONTAINS
                                              grid_atom%sin_pol(ia)*grid_atom%sin_azi(ia)
                         composite_point(3) = particle_set(iatom)%r(3) + &
                                              grid_atom%rad(ir)*grid_atom%cos_pol(ia)
+                        partition_tid = 0
+!$                      partition_tid = omp_get_thread_num()
                         CALL periodic_atom_image_partition_from_layout( &
                            composite_point, composite_partition_layout, &
-                           composite_partition_target_image, partition_weight)
+                           composite_partition_target_image, partition_weight, &
+                           partition_ws(partition_tid))
                         composite_grid_coords(:, composite_row) = composite_point
                         composite_base_grid_weights(composite_row) = grid_atom%weight(ia, ir)
                         composite_atomic_grid_weights(composite_row) = &
@@ -858,6 +869,7 @@ CONTAINS
                   END DO
                END DO
 !$OMP END PARALLEL DO
+               DEALLOCATE (partition_ws)
                skala_state%native_atom%native_comp_coords(:, :) = composite_grid_coords
                skala_state%native_atom%native_comp_base_w(:) = composite_base_grid_weights
                skala_state%native_atom%native_comp_grid_w(:) = composite_grid_weights
@@ -1634,6 +1646,10 @@ CONTAINS
                                                         layout=composite_partition_layout)
                   composite_partition_layout_valid = .TRUE.
                END IF
+               partition_nthread = 1
+!$             partition_nthread = omp_get_max_threads()
+               IF (ALLOCATED(partition_ws)) DEALLOCATE (partition_ws)
+               ALLOCATE (partition_ws(0:partition_nthread - 1))
 !$OMP PARALLEL DEFAULT(NONE) &
 !$OMP PRIVATE(composite_row, itask, &
 !$OMP         iatom, idir, ispin, jdir, &
@@ -1644,7 +1660,7 @@ CONTAINS
 !$OMP         local_partition_datom, local_partition_dstrain, &
 !$OMP         local_partition_target_image, local_partition_weight, source_atom, &
 !$OMP         spatial_derivative, composite_grad_batch, target_atom, target_partition_adjoint, &
-!$OMP         interpolation_stencil) &
+!$OMP         interpolation_stencil, partition_tid) &
 !$OMP REDUCTION(+:composite_interpolation_virial, composite_partition_strain_virial) &
 !$OMP SHARED(cell, chunk_atom, chunk_begin, chunk_end, composite_atom_coords, composite_atom_end, &
 !$OMP        composite_atom_kind, composite_atom_start, composite_atomic_grid_weight_grad, &
@@ -1655,7 +1671,7 @@ CONTAINS
 !$OMP        composite_moving_smooth_force, &
 !$OMP        composite_nlcc_center_force, composite_nlcc_target_force, composite_partition_force, &
 !$OMP        composite_partition_layout, lsd, my_kind_set, ntasks, skala_state, &
-!$OMP        nlcc, particle_set, qs_env, smooth_rho_r)
+!$OMP        nlcc, particle_set, qs_env, smooth_rho_r, partition_ws)
                ALLOCATE (composite_nlcc_center_force_local(3, SIZE(particle_set)), &
                          composite_partition_force_local(3, SIZE(particle_set)), &
                          composite_grid_coord_force_local(3, SIZE(particle_set)), &
@@ -1748,9 +1764,12 @@ CONTAINS
                               composite_nlcc_center_force_local(:, source_atom) - nlcc_spatial_derivative
                         END DO
                      END IF
+                     partition_tid = 0
+!$                   partition_tid = omp_get_thread_num()
                      CALL periodic_atom_image_partition_from_layout( &
                         composite_grid_coords(:, composite_row), composite_partition_layout, &
                         local_partition_target_image, local_partition_weight, &
+                        partition_ws(partition_tid), &
                         local_partition_datom, local_partition_dstrain)
                      target_partition_adjoint = composite_base_grid_weights(composite_row)* &
                                                 composite_grid_weight_grad(composite_row)
@@ -1784,6 +1803,7 @@ CONTAINS
                            composite_grid_coord_force_local, composite_moving_smooth_force_local, &
                            composite_nlcc_target_force_local, local_partition_datom)
 !$OMP END PARALLEL
+               DEALLOCATE (partition_ws)
                DEALLOCATE (chunk_atom, chunk_begin, chunk_end)
                CALL timestop(force_handle)
                ! The target atom grids can overlap augmentation regions of other atoms

@@ -13,11 +13,13 @@ PROGRAM skala_periodic_partition_unittest
    USE mathlib,                         ONLY: inv_3x3
    USE skala_periodic_partition,        ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
+                                              skala_partition_workspace_type,&
                                               skala_periodic_partition_type
 
    IMPLICIT NONE
    TYPE(cell_type), POINTER :: cell, perturbed, basis_cell
    TYPE(skala_periodic_partition_type) :: layout
+   TYPE(skala_partition_workspace_type) :: workspace
    REAL(dp) :: atoms(3, 2), trial(3, 2), hmat(3, 3), point(3), shifted(3)
    REAL(dp) :: value, plus, minus, direct, total, datom(3, 2), dstrain(3, 3), mu
    REAL(dp) :: unity_error, derivative_error, translation_error, atom_error, strain_error, &
@@ -51,7 +53,7 @@ PROGRAM skala_periodic_partition_unittest
          point = [1.1_dp, 1.3_dp, 1.7_dp]
          IF (sample == 2) point = MATMUL(hmat, [0.5_dp, 0.2_dp, 0.1_dp])
          IF (sample == 3) point = MATMUL(hmat, [1.5_dp, 0.2_dp, 0.1_dp]) + atoms(:, 1)
-         CALL periodic_atom_image_partition_from_layout(point, layout, TARGET, value, datom, dstrain)
+         CALL periodic_atom_image_partition_from_layout(point, layout, TARGET, value, workspace, datom, dstrain)
          CALL periodic_atom_image_partition(point, atoms, cell, 1, direct, image_periodicity=periodicity)
          IF (ABS(direct - value) > 2.e-14_dp) ERROR STOP 'Cached partition changed the value'
          IF (mask == 0) THEN
@@ -156,7 +158,7 @@ CONTAINS
       TYPE(skala_periodic_partition_type)                :: layout
 
       CALL build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, layout, TARGET)
-      CALL periodic_atom_image_partition_from_layout(grid_point, layout, TARGET, weight)
+      CALL periodic_atom_image_partition_from_layout(grid_point, layout, TARGET, weight, workspace)
    END SUBROUTINE periodic_atom_image_partition
 
 END PROGRAM skala_periodic_partition_unittest

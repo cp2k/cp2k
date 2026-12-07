@@ -29,6 +29,14 @@ MODULE skala_periodic_partition
       REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
       INTEGER, ALLOCATABLE :: owner(:, :), self(:), atom_count(:)
    END TYPE skala_periodic_partition_type
+
+   !> Reusable per-thread scratch for periodic_atom_image_partition_from_layout.
+   TYPE, PUBLIC :: skala_partition_workspace_type
+      INTEGER, ALLOCATABLE :: owner(:)
+      LOGICAL, ALLOCATABLE :: active(:)
+      REAL(dp), ALLOCATABLE :: q(:), centers(:, :)
+   END TYPE skala_partition_workspace_type
+
    PUBLIC :: build_periodic_atom_image_layout
    PUBLIC :: periodic_atom_image_partition_from_layout
 CONTAINS
@@ -172,15 +180,18 @@ CONTAINS
 !> \param layout Precomputed atom-image geometry.
 !> \param target_image Reference-atom index returned by the builder.
 !> \param weight Normalized reference-image weight.
+!> \param workspace Reusable per-thread scratch space.
 !> \param dweight_datom Optional base-atom derivative at fixed grid point and cell.
 !> \param dweight_dstrain Optional cell response at fixed grid point and base-atom coordinates.
 ! **************************************************************************************************
    SUBROUTINE periodic_atom_image_partition_from_layout(grid_point, layout, target_image, &
-                                                        weight, dweight_datom, dweight_dstrain)
+                                                        weight, workspace, dweight_datom, dweight_dstrain)
       REAL(dp), INTENT(IN)                               :: grid_point(3)
       TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
       INTEGER, INTENT(IN)                                :: target_image
       REAL(dp), INTENT(OUT)                              :: weight
+      TYPE(skala_partition_workspace_type), &
+         INTENT(INOUT)                                   :: workspace
       REAL(dp), INTENT(OUT), OPTIONAL                    :: dweight_datom(:, :), &
                                                             dweight_dstrain(:, :)
 
@@ -231,61 +242,73 @@ CONTAINS
       END IF
 
       BLOCK
-         INTEGER                                            :: owner(total)
-         LOGICAL                                            :: active(total)
-         REAL(dp)                                           :: centers(3, total), q(total)
+         INTEGER                                            :: capacity
 
-         n = 0
-         TARGET = 0
-         DO a = 1, layout%natom
-            DO k = image_lower(3, a), image_upper(3, a)
-               DO j = image_lower(2, a), image_upper(2, a)
-                  DO i = image_lower(1, a), image_upper(1, a)
-                     n = n + 1
-                     shift = [i, j, k]
-                     owner(n) = a
-                     centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
-                     CALL seed_value(layout, a, grid_point - centers(:, n), q(n), zero, .FALSE.)
-                     active(n) = .NOT. zero
-                     IF (a == target_image .AND. ALL(shift == 0)) TARGET = n
+         capacity = 0
+         IF (ALLOCATED(workspace%owner)) capacity = SIZE(workspace%owner)
+         IF (capacity < total) THEN
+            IF (ALLOCATED(workspace%owner)) then
+              DEALLOCATE (workspace%owner, workspace%active, workspace%q, workspace%centers)
+            end if
+            capacity = MAX(total, 2*capacity)
+            ALLOCATE (workspace%owner(capacity), workspace%active(capacity), &
+                      workspace%q(capacity), workspace%centers(3, capacity))
+         END IF
+
+         ASSOCIATE (owner => workspace%owner(1:total), active => workspace%active(1:total), &
+                    centers => workspace%centers(:, 1:total), q => workspace%q(1:total))
+            n = 0
+            TARGET = 0
+            DO a = 1, layout%natom
+               DO k = image_lower(3, a), image_upper(3, a)
+                  DO j = image_lower(2, a), image_upper(2, a)
+                     DO i = image_lower(1, a), image_upper(1, a)
+                        n = n + 1
+                        shift = [i, j, k]
+                        owner(n) = a
+                        centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
+                        CALL seed_value(layout, a, grid_point - centers(:, n), q(n), zero, .FALSE.)
+                        active(n) = .NOT. zero
+                        IF (a == target_image .AND. ALL(shift == 0)) TARGET = n
+                     END DO
                   END DO
                END DO
             END DO
-         END DO
-         CPASSERT(n == total)
-         CPASSERT(TARGET > 0)
-         IF (MAXVAL(q) < 1.e-200_dp) THEN
-            DO n = 1, total
-               q(n) = -HUGE(1.0_dp)
-               IF (.NOT. active(n)) CYCLE
-               CALL seed_value(layout, owner(n), grid_point - centers(:, n), q(n), zero, .TRUE.)
-            END DO
-            q = EXP(q - MAXVAL(q))
-         END IF
-         CPASSERT(SUM(q) > 0.0_dp)
-         q = q/SUM(q)
-         weight = q(TARGET)
-         IF (PRESENT(dweight_datom)) THEN
-            BLOCK
-               REAL(dp)                                           :: datom(3, layout%natom), moment(3, 3)
-
-               datom = 0.0_dp
-               moment = 0.0_dp
+            CPASSERT(n == total)
+            CPASSERT(TARGET > 0)
+            IF (MAXVAL(q) < 1.e-200_dp) THEN
                DO n = 1, total
-                  coefficient = -weight*q(n)
-                  IF (n == TARGET) coefficient = coefficient + weight
-                  IF (coefficient == 0.0_dp) CYCLE
-                  CALL seed_reverse(layout, owner(n), centers(:, n), grid_point, coefficient, datom, moment)
+                  q(n) = -HUGE(1.0_dp)
+                  IF (.NOT. active(n)) CYCLE
+                  CALL seed_value(layout, owner(n), grid_point - centers(:, n), q(n), zero, .TRUE.)
                END DO
-               DO a = 1, layout%natom
-                  DO j = 1, 3
-                     moment(:, j) = moment(:, j) - datom(:, a)*layout%atoms(j, a)
+               q = EXP(q - MAXVAL(q))
+            END IF
+            CPASSERT(SUM(q) > 0.0_dp)
+            q = q/SUM(q)
+            weight = q(TARGET)
+            IF (PRESENT(dweight_datom)) THEN
+               BLOCK
+                  REAL(dp)                                           :: datom(3, layout%natom), moment(3, 3)
+
+                  datom = 0.0_dp
+                  moment = 0.0_dp
+                  DO n = 1, total
+                     coefficient = -weight*q(n)
+                     IF (n == TARGET) coefficient = coefficient + weight
+                     IF (coefficient == 0.0_dp) CYCLE
+                     CALL seed_reverse(layout, owner(n), centers(:, n), grid_point, coefficient, datom, moment)
                   END DO
-               END DO
-               dweight_datom = datom
-               dweight_dstrain = moment
-            END BLOCK
-         END IF
+                  DO a = 1, layout%natom
+                     DO j = 1, 3
+                        moment(:, j) = moment(:, j) - datom(:, a)*layout%atoms(j, a)
+                     END DO
+                  END DO
+                  dweight_datom = datom
+                  dweight_dstrain = moment
+               END BLOCK
+            END IF
+         END ASSOCIATE
       END BLOCK
    END SUBROUTINE periodic_atom_image_partition_from_layout
 
