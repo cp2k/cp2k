@@ -31,6 +31,7 @@ MODULE skala_gpw_features
         skala_n_collapsed_dynamic_per_point, skala_n_dynamic_per_point
    USE skala_periodic_partition,        ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
+                                              skala_partition_workspace_type,&
                                               skala_periodic_partition_type
    USE torch_api,                       ONLY: &
         staged_upload, torch_dict_clone, torch_dict_create, torch_dict_insert, torch_dict_release, &
@@ -70,7 +71,8 @@ MODULE skala_gpw_features
              smooth_partition_derivative_action, &
              smooth_partition_weights, &
              build_periodic_atom_image_layout, &
-             periodic_atom_image_partition_from_layout, skala_periodic_partition_type, &
+             periodic_atom_image_partition_from_layout, skala_partition_workspace_type, &
+             skala_periodic_partition_type, &
              smooth_partition_atomic_weight_scale, smooth_partition_atomic_weight_scale_derivative
 
    INTERFACE ensure_real_1d

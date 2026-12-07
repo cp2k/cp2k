@@ -19,14 +19,21 @@ MODULE skala_periodic_partition
    INTEGER, PARAMETER :: image_shell = 1
    TYPE, PUBLIC :: skala_periodic_partition_type
       PRIVATE
-      INTEGER :: natom = 0, nneighbor = 0, periodicity(3) = 0, extent(3) = 0
+      INTEGER :: natom = 0, periodicity(3) = 0, extent(3) = 0
       REAL(dp) :: cell(3, 3) = 0.0_dp, inverse(3, 3) = 0.0_dp, cutoff_radius = 0.0_dp
       REAL(dp) :: condition_bound = 0.0_dp
       LOGICAL :: radius_scales = .FALSE.
       REAL(dp), ALLOCATABLE :: atoms(:, :), offset(:, :, :), inverse_distance(:, :)
-      REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :)
+      REAL(dp), ALLOCATABLE :: cutoff(:, :), cutoff_gradient(:, :, :), cutoff_radius_deriv(:, :)
       INTEGER, ALLOCATABLE :: owner(:, :), atom_count(:)
    END TYPE skala_periodic_partition_type
+
+   TYPE, PUBLIC :: skala_partition_workspace_type
+      INTEGER, ALLOCATABLE :: owner(:)
+      LOGICAL, ALLOCATABLE :: active(:)
+      REAL(dp), ALLOCATABLE :: q(:), centers(:, :)
+   END TYPE skala_partition_workspace_type
+
    PUBLIC :: build_periodic_atom_image_layout
    PUBLIC :: periodic_atom_image_partition_from_layout
 CONTAINS
@@ -63,6 +70,9 @@ CONTAINS
       layout%natom = SIZE(atom_coords, 2)
       CPASSERT(SIZE(atom_coords, 1) == 3 .AND. layout%natom > 0)
       CPASSERT(target_atom >= 1 .AND. target_atom <= layout%natom)
+      IF (PRESENT(radius_scales)) THEN
+         CPASSERT(PRESENT(cutoff_radius))
+      END IF
       layout%periodicity = cell%perd
       IF (PRESENT(image_periodicity)) layout%periodicity = image_periodicity
       CPASSERT(ALL(layout%periodicity == 0 .OR. layout%periodicity == 1))
@@ -97,11 +107,11 @@ CONTAINS
       END IF
       layout%extent = extent
       nneighbor = MAXVAL(layout%atom_count)
-      layout%nneighbor = nneighbor
       ALLOCATE (layout%offset(3, nneighbor, layout%natom), &
                 layout%inverse_distance(nneighbor, layout%natom), &
                 layout%cutoff(nneighbor, layout%natom), &
                 layout%cutoff_gradient(3, nneighbor, layout%natom), &
+                layout%cutoff_radius_deriv(nneighbor, layout%natom), &
                 layout%owner(nneighbor, layout%natom))
       DO a = 1, layout%natom
          n = 0
@@ -134,6 +144,8 @@ CONTAINS
                      layout%offset(:, n, a) = offset
                      layout%cutoff(n, a) = cutoff
                      layout%cutoff_gradient(:, n, a) = gradient
+                     layout%cutoff_radius_deriv(n, a) = &
+                        cutoff_window_log_derivative(layout, distance)
                      layout%inverse_distance(n, a) = 1.0_dp/distance
                   END DO
                END DO
@@ -145,6 +157,7 @@ CONTAINS
             layout%offset(:, m, a) = 0.0_dp
             layout%cutoff(m, a) = 0.0_dp
             layout%cutoff_gradient(:, m, a) = 0.0_dp
+            layout%cutoff_radius_deriv(m, a) = 0.0_dp
             layout%inverse_distance(m, a) = 0.0_dp
          END DO
       END DO
@@ -159,26 +172,30 @@ CONTAINS
 !> \param weight Normalized reference-image weight.
 !> \param dweight_datom Optional base-atom derivative at fixed grid point and cell.
 !> \param dweight_dstrain Optional cell response at fixed grid point and base-atom coordinates.
+!> \param workspace Optional reusable per-thread scratch space.
 ! **************************************************************************************************
    SUBROUTINE periodic_atom_image_partition_from_layout(grid_point, layout, target_image, &
-                                                        weight, dweight_datom, dweight_dstrain)
+                                                        weight, dweight_datom, dweight_dstrain, &
+                                                        workspace)
       REAL(dp), INTENT(IN)                               :: grid_point(3)
       TYPE(skala_periodic_partition_type), INTENT(IN)    :: layout
       INTEGER, INTENT(IN)                                :: target_image
       REAL(dp), INTENT(OUT)                              :: weight
       REAL(dp), INTENT(OUT), OPTIONAL                    :: dweight_datom(:, :), &
                                                             dweight_dstrain(:, :)
+      TYPE(skala_partition_workspace_type), &
+         INTENT(INOUT), OPTIONAL, TARGET                 :: workspace
 
-      INTEGER                                            :: a, base(3), extent(3), i, j, k, n, &
-                                                            shift(3), TARGET, total
+      INTEGER                                            :: a, base(3), capacity, extent(3), i, j, k, &
+                                                            n, shift(3), TARGET, total
       INTEGER                                            :: image_lower(3, layout%natom), &
                                                             image_upper(3, layout%natom)
       LOGICAL                                            :: zero
       REAL(dp)                                           :: coefficient, fractional(3), moment(3, 3), &
                                                             datom(3, layout%natom)
-      REAL(dp), ALLOCATABLE                              :: q(:), centers(:, :)
-      LOGICAL, ALLOCATABLE                               :: active(:)
-      INTEGER, ALLOCATABLE                               :: owner(:)
+      TYPE(skala_partition_workspace_type), ALLOCATABLE, &
+         TARGET                                          :: local_ws
+      TYPE(skala_partition_workspace_type), POINTER      :: ws
 
       CPASSERT(target_image >= 1 .AND. target_image <= layout%natom)
       CPASSERT(PRESENT(dweight_datom) .EQV. PRESENT(dweight_dstrain))
@@ -192,6 +209,13 @@ CONTAINS
       weight = 0.0_dp
       CALL seed_value(layout, target_image, grid_point - layout%atoms(:, target_image), weight, zero, .FALSE.)
       IF (zero) RETURN
+      NULLIFY (ws)
+      IF (PRESENT(workspace)) THEN
+         ws => workspace
+      ELSE
+         ALLOCATE (local_ws)
+         ws => local_ws
+      END IF
       total = 0
       IF (layout%cutoff_radius > 0.0_dp) THEN
          DO a = 1, layout%natom
@@ -213,7 +237,14 @@ CONTAINS
             total = total + PRODUCT(2*extent + 1)
          END DO
       END IF
-      ALLOCATE (q(total), centers(3, total), active(total), owner(total))
+      capacity = 0
+      IF (ALLOCATED(ws%owner)) capacity = SIZE(ws%owner)
+      IF (capacity < total) THEN
+         IF (ALLOCATED(ws%owner)) DEALLOCATE (ws%owner, ws%active, ws%q, ws%centers)
+         capacity = MAX(total, 2*capacity)
+         ALLOCATE (ws%owner(capacity), ws%active(capacity), ws%q(capacity), &
+                   ws%centers(3, capacity))
+      END IF
       n = 0
       TARGET = 0
       DO a = 1, layout%natom
@@ -222,10 +253,10 @@ CONTAINS
                DO i = image_lower(1, a), image_upper(1, a)
                   n = n + 1
                   shift = [i, j, k]
-                  owner(n) = a
-                  centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
-                  CALL seed_value(layout, a, grid_point - centers(:, n), q(n), zero, .FALSE.)
-                  active(n) = .NOT. zero
+                  ws%owner(n) = a
+                  ws%centers(:, n) = layout%atoms(:, a) + MATMUL(layout%cell, REAL(shift, dp))
+                  CALL seed_value(layout, a, grid_point - ws%centers(:, n), ws%q(n), zero, .FALSE.)
+                  ws%active(n) = .NOT. zero
                   IF (a == target_image .AND. ALL(shift == 0)) TARGET = n
                END DO
             END DO
@@ -233,28 +264,28 @@ CONTAINS
       END DO
       CPASSERT(n == total)
       CPASSERT(TARGET > 0)
-      IF (MAXVAL(q) < 1.e-200_dp) THEN
+      IF (MAXVAL(ws%q(1:total)) < 1.e-200_dp) THEN
          DO n = 1, total
-            q(n) = -HUGE(1.0_dp)
-            IF (.NOT. active(n)) CYCLE
-            CALL seed_value(layout, owner(n), grid_point - centers(:, n), q(n), zero, .TRUE.)
+            ws%q(n) = -HUGE(1.0_dp)
+            IF (.NOT. ws%active(n)) CYCLE
+            CALL seed_value(layout, ws%owner(n), grid_point - ws%centers(:, n), ws%q(n), zero, .TRUE.)
          END DO
-         q = EXP(q - MAXVAL(q))
+         ws%q(1:total) = EXP(ws%q(1:total) - MAXVAL(ws%q(1:total)))
       END IF
-      CPASSERT(SUM(q) > 0.0_dp)
-      q = q/SUM(q)
-      weight = q(TARGET)
+      CPASSERT(SUM(ws%q(1:total)) > 0.0_dp)
+      ws%q(1:total) = ws%q(1:total)/SUM(ws%q(1:total))
+      weight = ws%q(TARGET)
       IF (.NOT. PRESENT(dweight_datom)) THEN
-         DEALLOCATE (q, centers, active, owner)
+         IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
          RETURN
       END IF
       datom = 0.0_dp
       moment = 0.0_dp
       DO n = 1, total
-         coefficient = -weight*q(n)
+         coefficient = -weight*ws%q(n)
          IF (n == TARGET) coefficient = coefficient + weight
          IF (coefficient == 0.0_dp) CYCLE
-         CALL seed_reverse(layout, owner(n), centers(:, n), grid_point, coefficient, datom, moment)
+         CALL seed_reverse(layout, ws%owner(n), ws%centers(:, n), grid_point, coefficient, datom, moment)
       END DO
       dweight_datom = datom
       dweight_dstrain = moment
@@ -263,7 +294,7 @@ CONTAINS
             dweight_dstrain(:, j) = dweight_dstrain(:, j) - datom(:, a)*layout%atoms(j, a)
          END DO
       END DO
-      DEALLOCATE (q, centers, active, owner)
+      IF (.NOT. PRESENT(workspace)) DEALLOCATE (local_ws)
    END SUBROUTINE periodic_atom_image_partition_from_layout
 
 ! **************************************************************************************************
@@ -485,7 +516,7 @@ CONTAINS
          END IF
          IF (layout%radius_scales) THEN
             iso = coefficient*(s - 1.0_dp)/pair*layout%cutoff(k, atom)* &
-                  cutoff_window_log_derivative(layout, NORM2(layout%offset(:, k, atom)))
+                  layout%cutoff_radius_deriv(k, atom)
             DO d = 1, 3
                moment(d, d) = moment(d, d) + iso
             END DO
