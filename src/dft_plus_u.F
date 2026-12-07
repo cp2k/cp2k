@@ -267,8 +267,8 @@ CONTAINS
       CHARACTER(LEN=6), ALLOCATABLE, DIMENSION(:)        :: symbol
       CHARACTER(LEN=default_string_length)               :: atomic_kind_name
       INTEGER :: atom_a, handle, i, i0, iatom, ikind, iorb, isb, iset, isgf, ishell, ispin, j, &
-         jsb, jsgf, lu, m, max_scf, n, natom_of_kind, nkind, norb, nsb, nsbsize, nset, nsgf, &
-         nsgf_kind, nspin
+                 jsb, jsgf, lu, m, max_scf, n, natom_of_kind, nkind, norb, nsb, nsbsize, nset, nsgf, &
+                 nsgf_kind, nspin
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: shell_sgf
       INTEGER, DIMENSION(1)                              :: iloc
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, nshell, orbitals
@@ -277,7 +277,7 @@ CONTAINS
                                                             found, if_plus_j, just_energy, smear
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: orb_occ
       REAL(KIND=dp) :: eps_scf, eps_u_ramping, fspin, hund_j, occ, perturbation_strength, sij, &
-         trq, trq2, trqxq_hund_j, u_minus_j, u_minus_j_target, u_ramping
+                       trq, trq2, trqxq_hund_j, u_minus_j, u_minus_j_target, u_ramping
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: eigval, q_eigval
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: orbq, q_eigvec, q_matrix, q_opp_matrix, &
                                                             q_work, slam
@@ -1503,7 +1503,7 @@ CONTAINS
 !> \param q Packed on-site occupation blocks (one element per orbital for Lowdin).
 !> \param v Potential blocks in the same column-major order.
 ! **************************************************************************************************
-      SUBROUTINE hubbard_columns_${label}$(kp, b, work, q, v)
+      SUBROUTINE hubbard_columns_${label}$ (kp, b, work, q, v)
          TYPE(kpoint_env_type), INTENT(IN)                  :: kp
          TYPE(cp_${fm}$_type), INTENT(IN)                   :: b, work
          REAL(dp), INTENT(INOUT), OPTIONAL                  :: q(:)
@@ -1896,8 +1896,8 @@ CONTAINS
       CHARACTER(LEN=6), ALLOCATABLE, DIMENSION(:)        :: symbol
       CHARACTER(LEN=default_string_length)               :: atomic_kind_name
       INTEGER :: atom_a, handle, i, i0, iatom, ic, ikind, iorb, isb, iset, isgf, ishell, ispin, j, &
-         jsb, jset, jsgf, jshell, lu, m, max_scf, n, natom, natom_of_kind, nimg, nkind, norb, nsb, &
-         nsbsize, nset, nsgf_kind, nspin
+                 jsb, jset, jsgf, jshell, lu, m, max_scf, n, natom, natom_of_kind, nimg, nkind, norb, nsb, &
+                 nsbsize, nset, nsgf_kind, nspin
       INTEGER, DIMENSION(1)                              :: iloc
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, nshell, orbitals
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf, l, last_sgf
@@ -2535,7 +2535,7 @@ CONTAINS
       CHARACTER(LEN=6), ALLOCATABLE, DIMENSION(:)        :: symbol
       CHARACTER(LEN=default_string_length)               :: atomic_kind_name
       INTEGER :: atom_a, handle, i, iatom, ic, ikind, isb, iset, isgf, ishell, ispin, jatom, jsgf, &
-         lu, m, natom, natom_of_kind, nimg, nkind, nsb, nset, nsgf, nspin, sgf
+                 lu, m, natom, natom_of_kind, nimg, nkind, nsb, nset, nsgf, nspin, sgf
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_sgf_atom
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, nshell
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf, l, last_sgf
@@ -3031,9 +3031,9 @@ CONTAINS
       LOGICAL                                            :: active, build_h, found, mtlr_kind, &
                                                             print_occ, smear, target_atom
       REAL(KIND=dp) :: atom_energy, eps_scf, eps_u_ramping, error, fspin, hund_j, pair_force, &
-         shift, u_minus_j, u_minus_j_target, u_ramping, weight
+                       shift, u_minus_j, u_minus_j_target, u_ramping, weight
       REAL(KIND=dp), ALLOCATABLE :: diagonal(:), force_kernel(:, :), gradients(:, :), &
-         metric(:, :), metric_inv(:, :), q(:, :), q_opp(:, :), v(:, :), vhxc(:, :)
+                                    metric(:, :), metric_inv(:, :), q(:, :), q_opp(:, :), v(:, :), vhxc(:, :)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: ao_coef
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: ds_block, force_block, q_block, &
                                                             q_opp_block, s_block, v_block, &
