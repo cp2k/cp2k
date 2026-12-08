@@ -77,11 +77,14 @@ MODULE soc_total_energy
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
    USE input_constants,                 ONLY: diag_update_method_adiis,&
+                                              sic_none,&
                                               soc_method_none,&
                                               soc_method_perturbative,&
-                                              soc_method_self_consistent
+                                              soc_method_self_consistent,&
+                                              xc_vdw_fun_nonloc
    USE input_section_types,             ONLY: section_vals_get,&
-                                              section_vals_get_subs_vals
+                                              section_vals_get_subs_vals,&
+                                              section_vals_val_get
    USE kinds,                           ONLY: dp
    USE kpoint_methods,                  ONLY: kpoint_env_initialize,&
                                               kpoint_initialize_mo_set,&
@@ -105,6 +108,8 @@ MODULE soc_total_energy
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
+   USE pw_types,                        ONLY: pw_r3d_rs_type
+   USE qs_dispersion_types,             ONLY: qs_dispersion_type
    USE qs_energy_types,                 ONLY: qs_energy_type
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -217,6 +222,7 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
       LOGICAL, INTENT(IN)                                :: calc_forces
 
+      LOGICAL :: ignore_z_vector_convergence_failure, z_vector_converged
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :) :: energy_weighted_density_matrix, &
@@ -265,7 +271,22 @@ CONTAINS
                                                       unrelaxed_density_matrix, &
                                                       unrelaxed_energy_weighted_density_matrix, &
                                                       relaxed_density_matrix, &
-                                                      energy_weighted_density_matrix)
+                                                      energy_weighted_density_matrix, &
+                                                      z_vector_converged)
+         IF (.NOT. z_vector_converged) THEN
+            CALL section_vals_val_get(qs_env%input, &
+                                      "DFT%SOC%IGNORE_Z_VECTOR_CONVERGENCE_FAILURE", &
+                                      l_val=ignore_z_vector_convergence_failure)
+            IF (ignore_z_vector_convergence_failure) THEN
+               CALL cp_warn(__LOCATION__, "The Z-vector equation of DFT%SOC is not converged: "// &
+                            "forces and stress are not reliable.")
+            ELSE
+               CALL cp_abort(__LOCATION__, "The Z-vector equation of DFT%SOC is not converged, "// &
+                             "so forces and stress would be wrong. Check that the SCF is "// &
+                             "converged tightly and that the system has a band gap. "// &
+                             "DFT%SOC%IGNORE_Z_VECTOR_CONVERGENCE_FAILURE continues anyway.")
+            END IF
+         END IF
 
          ! 5. forces from the scalar-relativistic Kohn-Sham matrix H_μν(k) and the overlap S_μν(k)
          !
@@ -473,11 +494,14 @@ CONTAINS
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+      TYPE(pw_r3d_rs_type), POINTER                      :: rho_nlcc
+      TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
       TYPE(scf_control_type), POINTER                    :: scf_control
 
-      NULLIFY (dft_control, kpoints, mos, scf_control)
+      NULLIFY (dft_control, dispersion_env, kpoints, mos, rho_nlcc, scf_control)
       CALL get_qs_env(qs_env, dft_control=dft_control, scf_control=scf_control, mos=mos, &
-                      do_kpoints=do_kpoints, kpoints=kpoints)
+                      do_kpoints=do_kpoints, kpoints=kpoints, dispersion_env=dispersion_env, &
+                      rho_nlcc=rho_nlcc)
       CALL section_vals_get(section_vals_get_subs_vals(qs_env%input, "DFT%XC%HF"), explicit=do_hfx)
       IF (ASSOCIATED(qs_env%mp2_env)) THEN
          CPABORT("DFT%SOC is not implemented with DFT%XC%WF_CORRELATION")
@@ -494,6 +518,40 @@ CONTAINS
          CPABORT("DFT%SOC is implemented only with METHOD GPW")
       END IF
       IF (do_hfx) CPABORT("DFT%SOC is not implemented for hybrid functionals (DFT%XC%HF)")
+      ! energy terms and potentials for which the forces of DFT%SOC are neither implemented in
+      ! the Z-vector equation nor tested
+      IF (dft_control%dft_plus_u) CPABORT("DFT%SOC is not implemented with DFT+U")
+      IF (dft_control%do_admm) CPABORT("DFT%SOC is not implemented with ADMM")
+      IF (dft_control%do_sccs) CPABORT("DFT%SOC is not implemented with DFT%SCCS")
+      IF (dft_control%sic_method_id /= sic_none) CPABORT("DFT%SOC is not implemented with DFT%SIC")
+      IF (ASSOCIATED(dispersion_env)) THEN
+         IF (dispersion_env%type == xc_vdw_fun_nonloc) THEN
+            CALL cp_abort(__LOCATION__, "DFT%SOC is not implemented with non-local van der "// &
+                          "Waals functionals: use a pair potential (DFT-D3, DFT-D4).")
+         END IF
+      END IF
+      IF (ASSOCIATED(rho_nlcc)) THEN
+         CALL cp_abort(__LOCATION__, "DFT%SOC is not implemented for pseudopotentials with a "// &
+                       "non-linear core correction (NLCC).")
+      END IF
+      IF (dft_control%apply_efield .OR. dft_control%apply_efield_field .OR. &
+          dft_control%apply_vector_potential .OR. dft_control%apply_period_efield .OR. &
+          dft_control%apply_external_potential .OR. dft_control%apply_embed_pot) THEN
+         CPABORT("DFT%SOC is not implemented with external fields or potentials")
+      END IF
+      IF (dft_control%correct_surf_dip .OR. dft_control%correct_el_density_dip) THEN
+         CPABORT("DFT%SOC is not implemented with the surface dipole correction")
+      END IF
+      IF (dft_control%qs_control%cdft .OR. dft_control%qs_control%ddapc_restraint .OR. &
+          dft_control%qs_control%mulliken_restraint .OR. dft_control%qs_control%s2_restraint) THEN
+         CPABORT("DFT%SOC is not implemented with constraints or restraints on the density")
+      END IF
+      IF (dft_control%qs_control%semi_empirical .OR. dft_control%qs_control%dftb .OR. &
+          dft_control%qs_control%xtb .OR. dft_control%qs_control%ofgpw .OR. &
+          dft_control%qs_control%lrigpw .OR. dft_control%qs_control%rigpw .OR. &
+          dft_control%qs_control%do_kg) THEN
+         CPABORT("DFT%SOC is implemented only for Kohn-Sham DFT with METHOD GPW")
+      END IF
       IF (calc_forces .AND. dft_control%use_kinetic_energy_density) THEN
          CALL cp_abort(__LOCATION__, "Forces and stress of DFT%SOC are not implemented for "// &
                        "meta-GGA functionals: use an LDA or GGA functional.")

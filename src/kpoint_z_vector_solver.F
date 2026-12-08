@@ -174,12 +174,15 @@ CONTAINS
 !> \param unrelaxed_energy_weighted_density_matrix W⁰_pq(k) of the module header, same indices
 !> \param relaxed_density_matrix P_pq(k), same indices, created here
 !> \param energy_weighted_density_matrix W_pq(k), same indices, created here
+!> \param z_vector_converged whether the Z-vector equation reached the relative residual
+!>        eps_z_residual within max_z_iterations; the caller decides what happens if not
 ! **************************************************************************************************
    SUBROUTINE relaxed_density_matrix_kp_from_z_vector(qs_env, kpoints, kernel_env, &
                                                       unrelaxed_density_matrix, &
                                                       unrelaxed_energy_weighted_density_matrix, &
                                                       relaxed_density_matrix, &
-                                                      energy_weighted_density_matrix)
+                                                      energy_weighted_density_matrix, &
+                                                      z_vector_converged)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kernel_env
@@ -188,6 +191,7 @@ CONTAINS
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :), &
          INTENT(OUT)                                     :: relaxed_density_matrix, &
                                                             energy_weighted_density_matrix
+      LOGICAL, INTENT(OUT)                               :: z_vector_converged
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'relaxed_density_matrix_kp_from_z_vector'
 
@@ -220,7 +224,8 @@ CONTAINS
       !
       !    with Z_ia(k) = Z*_ai(k) and Z_ij(k) = Z_ab(k) = 0
       !
-      CALL solve_z_vector_equation(qs_env, kpoints, kernel_env, kernel_matrix, z_vector)
+      CALL solve_z_vector_equation(qs_env, kpoints, kernel_env, kernel_matrix, z_vector, &
+                                   z_vector_converged)
 
       ! 3. relaxed density matrix = unrelaxed density matrix + response Z of the SCF orbitals
       !
@@ -418,14 +423,17 @@ CONTAINS
 !> \param kernel_env xc kernel f_xc(r,r') of the SCF, kept between its applications
 !> \param kernel_unrelaxed_density_matrix K^Hxc_pq(k)[P⁰]
 !> \param z_vector Z_pq(k)
+!> \param z_vector_converged whether the relative residual eps_z_residual was reached
 ! **************************************************************************************************
    SUBROUTINE solve_z_vector_equation(qs_env, kpoints, kernel_env, &
-                                      kernel_unrelaxed_density_matrix, z_vector)
+                                      kernel_unrelaxed_density_matrix, z_vector, &
+                                      z_vector_converged)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kernel_env
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(IN) :: kernel_unrelaxed_density_matrix
       TYPE(cp_cfm_type), DIMENSION(:, :), INTENT(INOUT)  :: z_vector
+      LOGICAL, INTENT(OUT)                               :: z_vector_converged
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'solve_z_vector_equation'
 
@@ -486,7 +494,7 @@ CONTAINS
          ! d_ai(k) ← r_ai(k)/(ε_a(k) - ε_i(k)) + β d_ai(k)
          CALL add_scaled_matrices(1.0_dp, preconditioned, beta, direction)
       END DO
-      IF (i_iter > max_z_iterations) CPWARN("The Z-vector equation is not converged")
+      z_vector_converged = i_iter <= max_z_iterations
       CALL matrix_plus_adjoint(solution, z_vector)
 
       CALL orbital_basis_matrices_release(direction)

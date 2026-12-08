@@ -3075,8 +3075,12 @@ CONTAINS
                           "k point, the Kohn-Sham Hamiltonian plus the spin-orbit part of the GTH "// &
                           "pseudopotentials is diagonalised in the space of all Kohn-Sham orbitals times spin up "// &
                           "and spin down. The POTENTIAL file must contain the spin-orbit coefficients of every "// &
-                          "element. For spin-restricted, non-magnetic systems with a band gap.", &
-                          n_keywords=2, n_subsections=1, repeats=.FALSE., citations=[Hartwigsen1998])
+                          "element. For spin-restricted, non-magnetic systems with a band gap, "// &
+                          "Kohn-Sham DFT with METHOD GPW and LDA or GGA functionals (meta-GGA: energy only), "// &
+                          "with or without a pair-potential dispersion correction. All other settings "// &
+                          "(for example UKS, SMEAR, hybrid functionals, DFT+U, non-local van der Waals "// &
+                          "functionals, NLCC pseudopotentials, external fields) stop with an error message.", &
+                          n_keywords=3, n_subsections=1, repeats=.FALSE., citations=[Hartwigsen1998])
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
@@ -3102,6 +3106,18 @@ CONTAINS
                                         "expectation value of the spin-orbit operator. Needs "// &
                                         "SCF%DIAGONALIZATION with ALGORITHM STANDARD and density mixing."), &
                           default_i_val=soc_method_perturbative)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="IGNORE_Z_VECTOR_CONVERGENCE_FAILURE", &
+                          description="Forces and stress of METHOD PERTURBATIVE need the Z-vector equation, "// &
+                          "which is solved by conjugate gradients to a relative residual of 1E-10 in at most "// &
+                          "100 iterations. If it does not converge, the run stops, as forces and stress would "// &
+                          "be wrong. With this keyword, the run continues with a warning and the "// &
+                          "unconverged Z-vector.", &
+                          usage="IGNORE_Z_VECTOR_CONVERGENCE_FAILURE", &
+                          default_l_val=.FALSE., &
+                          lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
