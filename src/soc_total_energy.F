@@ -51,18 +51,15 @@ MODULE soc_total_energy
    USE cp_cfm_diag,                     ONLY: cp_cfm_heevd
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
                                               cp_cfm_get_info,&
-                                              cp_cfm_get_submatrix,&
                                               cp_cfm_release,&
                                               cp_cfm_to_cfm,&
                                               cp_cfm_type,&
                                               cp_fm_to_cfm
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
-                                              dbcsr_create,&
-                                              dbcsr_get_block_p,&
-                                              dbcsr_p_type,&
-                                              dbcsr_set,&
-                                              dbcsr_type_antisymmetric
+   USE cp_dbcsr_api,                    ONLY: &
+        dbcsr_copy, dbcsr_create, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, &
+        dbcsr_type_antisymmetric
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_dbcsr_to_fm,&
                                               dbcsr_allocate_matrix_set,&
@@ -102,12 +99,10 @@ MODULE soc_total_energy
                                               orbital_basis_matrices_release,&
                                               relaxed_density_matrix_kp_from_z_vector
    USE mathconstants,                   ONLY: gaussi,&
-                                              twopi,&
                                               z_one,&
                                               z_zero
    USE message_passing,                 ONLY: mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
-   USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt
    USE qs_energy_types,                 ONLY: qs_energy_type
@@ -119,13 +114,7 @@ MODULE soc_total_energy
                                               qs_kpp1_env_type
    USE qs_mo_types,                     ONLY: get_mo_set,&
                                               mo_set_type
-   USE qs_neighbor_list_types,          ONLY: get_iterator_info,&
-                                              get_neighbor_list_set_p,&
-                                              neighbor_list_iterate,&
-                                              neighbor_list_iterator_create,&
-                                              neighbor_list_iterator_p_type,&
-                                              neighbor_list_iterator_release,&
-                                              neighbor_list_set_p_type
+   USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
    USE qs_scf_types,                    ONLY: general_diag_method_nr,&
                                               qs_scf_env_type
    USE scf_control_types,               ONLY: scf_control_type
@@ -1067,17 +1056,15 @@ CONTAINS
 !>
 !>        for the stored blocks of L^α_μν(R):
 !>
-!>          p^α_μν(R)  = f Σ_k w_k [ cos(k·R) Im G^α_μν(k) - sin(k·R) Re G^α_μν(k) ],
-!>          G^α_μν(k)  = Σ_nn' C_μn(k) D^α_nn'(k) C*_νn'(k),
+!>          p^α_μν(R)  = f Σ_k w_k Re[ e^{-ik·R} (-i) Σ_nn' C_μn(k) D^α_nn'(k) C*_νn'(k) ],
 !>          D^x_nn'(k) = 𝐃_n↑,n'↓(k) + 𝐃_n↓,n'↑(k),
 !>          D^y_nn'(k) = i [ 𝐃_n↓,n'↑(k) - 𝐃_n↑,n'↓(k) ],
 !>          D^Z_nn'(k) = 𝐃_n↑,n'↑(k) - 𝐃_n↓,n'↓(k),
 !>          𝐃_nσ,n'σ'(k) = Σ_j^occ C_nσ,j(k) C*_n'σ',j(k),
 !>
 !>        f = 1 for μ, ν on two different atoms, f = 1/2 for μ, ν on the same atom (L^α_μν(R) is
-!>        stored for one of the pairs (μ, ν, R), (ν, μ, -R) with L^α_νμ(-R) = -L^α_μν(R)); the sign
-!>        of sin(k·R) changes for neighbour-list pairs that are stored transposed. This is the
-!>        adjoint of the transformation Σ_R e^{ik·R} L^α_μν(R) of an antisymmetric real matrix.
+!>        stored for one of the pairs (μ, ν, R), (ν, μ, -R) with L^α_νμ(-R) = -L^α_μν(R)). The
+!>        transformation to R is the distributed one of kpoint_density_transform.
 !>
 !> \param qs_env ...
 !> \param kpoints k points with the orbitals C_μn(k) of the SCF
@@ -1093,144 +1080,80 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'spin_orbit_density_matrix_rs'
 
-      COMPLEX(KIND=dp), ALLOCATABLE                      :: g_k(:, :, :)
-      INTEGER                                            :: handle, i_dim, i_img, iatom, icol, ikp, &
-                                                            ikp_local, irow, jatom, n_ao, natom, &
-                                                            nimages, nkp
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_sgf, last_sgf
+      COMPLEX(KIND=dp)                                   :: factor
+      INTEGER                                            :: handle, i_dim, i_img, icol, ikp_local, &
+                                                            irow, n_ao, nimages, nkp_local
       INTEGER, DIMENSION(2)                              :: kp_range
-      INTEGER, DIMENSION(3)                              :: cell
-      INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index
-      LOGICAL                                            :: do_kpoints, found, symmetric
-      REAL(KIND=dp)                                      :: arg, coskl, fac, sinkl
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block, xkp
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: p_block
       TYPE(cp_cfm_type)                                  :: density_matrix_spinor, down_down, &
-                                                            down_up, g_k_group, &
-                                                            spin_density_matrix, up_down, up_up, &
-                                                            work
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_s
+                                                            down_up, up_down, up_up
+      TYPE(cp_cfm_type), ALLOCATABLE                     :: spin_density_matrix(:, :)
+      TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: p_alpha
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_env_type), POINTER                     :: kp
-      TYPE(neighbor_list_iterator_p_type), &
-         DIMENSION(:), POINTER                           :: nl_iterator
-      TYPE(neighbor_list_set_p_type), DIMENSION(:), &
-         POINTER                                         :: sab_orb
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
 
-      CALL get_qs_env(qs_env, matrix_s_kp=matrix_s, particle_set=particle_set, &
-                      qs_kind_set=qs_kind_set, &
-                      natom=natom, sab_orb=sab_orb, dft_control=dft_control, &
-                      do_kpoints=do_kpoints)
-      CALL get_kpoint_info(kpoints, nkp=nkp, xkp=xkp, wkp=wkp, kp_range=kp_range, &
-                           cell_to_index=cell_to_index)
-      CALL get_neighbor_list_set_p(neighbor_list_sets=sab_orb, symmetric=symmetric)
+      CALL get_qs_env(qs_env, dft_control=dft_control)
+      CALL get_kpoint_info(kpoints, kp_range=kp_range)
       nimages = dft_control%nimages
-      n_ao = kpoints%kp_env(1)%kpoint_env%mos(1)%nao
-      ALLOCATE (first_sgf(natom), last_sgf(natom))
-      CALL get_particle_set(particle_set, qs_kind_set, first_sgf=first_sgf, last_sgf=last_sgf)
+      nkp_local = kp_range(2) - kp_range(1) + 1
+
+      ! -i D^α_nn'(k) / s, s the occupation of the SCF orbitals that density_matrix_rs_from_orbital_basis
+      ! multiplies with
+      ALLOCATE (spin_density_matrix(nkp_local, 3))
+      DO ikp_local = 1, nkp_local
+         kp => kpoints%kp_env(ikp_local)%kpoint_env
+         n_ao = kp%mos(1)%nao
+         factor = CMPLX(0.0_dp, -1.0_dp/kp%mos(1)%maxocc, KIND=dp)
+         CALL spinor_density_matrix(kp, spinor_coeff(ikp_local), density_matrix_spinor, &
+                                    kp_range(1) + ikp_local - 1)
+         CALL cp_cfm_create(up_up, kp%pmat(1, 1)%matrix_struct)
+         CALL cp_cfm_create(up_down, kp%pmat(1, 1)%matrix_struct)
+         CALL cp_cfm_create(down_up, kp%pmat(1, 1)%matrix_struct)
+         CALL cp_cfm_create(down_down, kp%pmat(1, 1)%matrix_struct)
+         CALL get_cfm_submat(up_up, density_matrix_spinor, 1, 1)
+         CALL get_cfm_submat(up_down, density_matrix_spinor, 1, n_ao + 1)
+         CALL get_cfm_submat(down_up, density_matrix_spinor, n_ao + 1, 1)
+         CALL get_cfm_submat(down_down, density_matrix_spinor, n_ao + 1, n_ao + 1)
+         DO i_dim = 1, 3
+            CALL cp_cfm_create(spin_density_matrix(ikp_local, i_dim), kp%pmat(1, 1)%matrix_struct)
+         END DO
+         spin_density_matrix(ikp_local, 1)%local_data(:, :) = &
+            factor*(up_down%local_data + down_up%local_data)
+         spin_density_matrix(ikp_local, 2)%local_data(:, :) = &
+            factor*gaussi*(down_up%local_data - up_down%local_data)
+         spin_density_matrix(ikp_local, 3)%local_data(:, :) = &
+            factor*(up_up%local_data - down_down%local_data)
+         CALL cp_cfm_release(density_matrix_spinor)
+         CALL cp_cfm_release(up_up)
+         CALL cp_cfm_release(up_down)
+         CALL cp_cfm_release(down_up)
+         CALL cp_cfm_release(down_down)
+      END DO
 
       NULLIFY (soc_density_matrix_rs)
       CALL dbcsr_allocate_matrix_set(soc_density_matrix_rs, 3, nimages)
       DO i_dim = 1, 3
+         CALL density_matrix_rs_from_orbital_basis(qs_env, kpoints, &
+                                                   spin_density_matrix(:, i_dim:i_dim), p_alpha)
          DO i_img = 1, nimages
-            ALLOCATE (soc_density_matrix_rs(i_dim, i_img)%matrix)
-            CALL dbcsr_create(soc_density_matrix_rs(i_dim, i_img)%matrix, &
-                              template=matrix_s(1, 1)%matrix, &
-                              matrix_type=dbcsr_type_antisymmetric)
-            CALL cp_dbcsr_alloc_block_from_nbl(soc_density_matrix_rs(i_dim, i_img)%matrix, sab_orb)
-            CALL dbcsr_set(soc_density_matrix_rs(i_dim, i_img)%matrix, 0.0_dp)
+            soc_density_matrix_rs(i_dim, i_img)%matrix => p_alpha(1, i_img)%matrix
+            ! f = 1/2 for μ, ν on the same atom
+            CALL dbcsr_iterator_start(iter, p_alpha(1, i_img)%matrix)
+            DO WHILE (dbcsr_iterator_blocks_left(iter))
+               CALL dbcsr_iterator_next_block(iter, irow, icol, p_block)
+               IF (irow == icol) p_block(:, :) = 0.5_dp*p_block
+            END DO
+            CALL dbcsr_iterator_stop(iter)
+         END DO
+         DEALLOCATE (p_alpha)
+         DO ikp_local = 1, nkp_local
+            CALL cp_cfm_release(spin_density_matrix(ikp_local, i_dim))
          END DO
       END DO
-
-      ALLOCATE (g_k(n_ao, n_ao, 3))
-      DO ikp = 1, nkp
-
-         ! G^α_μν(k) from the k-point group of k, given to all k-point groups
-         g_k(:, :, :) = z_zero
-         IF (ikp >= kp_range(1) .AND. ikp <= kp_range(2)) THEN
-            ikp_local = ikp - kp_range(1) + 1
-            kp => kpoints%kp_env(ikp_local)%kpoint_env
-            CALL spinor_density_matrix(kp, spinor_coeff(ikp_local), density_matrix_spinor, ikp)
-            CALL cp_cfm_create(up_up, kp%pmat(1, 1)%matrix_struct)
-            CALL cp_cfm_create(up_down, kp%pmat(1, 1)%matrix_struct)
-            CALL cp_cfm_create(down_up, kp%pmat(1, 1)%matrix_struct)
-            CALL cp_cfm_create(down_down, kp%pmat(1, 1)%matrix_struct)
-            CALL cp_cfm_create(spin_density_matrix, kp%pmat(1, 1)%matrix_struct)
-            CALL cp_cfm_create(work, kp%pmat(1, 1)%matrix_struct)
-            CALL cp_cfm_create(g_k_group, kp%pmat(1, 1)%matrix_struct)
-            CALL get_cfm_submat(up_up, density_matrix_spinor, 1, 1)
-            CALL get_cfm_submat(up_down, density_matrix_spinor, 1, n_ao + 1)
-            CALL get_cfm_submat(down_up, density_matrix_spinor, n_ao + 1, 1)
-            CALL get_cfm_submat(down_down, density_matrix_spinor, n_ao + 1, n_ao + 1)
-            DO i_dim = 1, 3
-               SELECT CASE (i_dim)
-               CASE (1)
-                  spin_density_matrix%local_data(:, :) = up_down%local_data + down_up%local_data
-               CASE (2)
-                  spin_density_matrix%local_data(:, :) = &
-                     gaussi*(down_up%local_data - up_down%local_data)
-               CASE (3)
-                  spin_density_matrix%local_data(:, :) = up_up%local_data - down_down%local_data
-               END SELECT
-               CALL parallel_gemm('N', 'N', n_ao, n_ao, n_ao, z_one, kp%mos(1)%cmo_coeff, &
-                                  spin_density_matrix, z_zero, work)
-               CALL parallel_gemm('N', 'C', n_ao, n_ao, n_ao, z_one, work, kp%mos(1)%cmo_coeff, &
-                                  z_zero, g_k_group)
-               CALL cp_cfm_get_submatrix(g_k_group, g_k(:, :, i_dim))
-            END DO
-            IF (kpoints%para_env_kp%mepos /= 0) g_k(:, :, :) = z_zero
-            CALL cp_cfm_release(density_matrix_spinor)
-            CALL cp_cfm_release(up_up)
-            CALL cp_cfm_release(up_down)
-            CALL cp_cfm_release(down_up)
-            CALL cp_cfm_release(down_down)
-            CALL cp_cfm_release(spin_density_matrix)
-            CALL cp_cfm_release(work)
-            CALL cp_cfm_release(g_k_group)
-         END IF
-         CALL kpoints%para_env%sum(g_k)
-
-         ! every rank adds k to its blocks of p^α_μν(R)
-         CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
-         DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-            CALL get_iterator_info(nl_iterator, iatom=iatom, jatom=jatom, cell=cell)
-            ! Γ-only SCF: one matrix holds p^α_μν of all cells R, at k = 0
-            i_img = 1
-            arg = 0.0_dp
-            IF (do_kpoints) THEN
-               i_img = cell_to_index(cell(1), cell(2), cell(3))
-               IF (i_img < 1 .OR. i_img > nimages) CYCLE
-               arg = twopi*SUM(REAL(cell, dp)*xkp(1:3, ikp))
-            END IF
-            coskl = COS(arg)
-            sinkl = SIN(arg)
-            irow = iatom
-            icol = jatom
-            IF (symmetric .AND. iatom > jatom) THEN
-               irow = jatom
-               icol = iatom
-               sinkl = -sinkl
-            END IF
-            fac = wkp(ikp)*MERGE(0.5_dp, 1.0_dp, irow == icol)
-            DO i_dim = 1, 3
-               CALL dbcsr_get_block_p(soc_density_matrix_rs(i_dim, i_img)%matrix, irow, icol, &
-                                      p_block, found)
-               IF (.NOT. found) CYCLE
-               IF (.NOT. do_kpoints) p_block(:, :) = 0.0_dp
-               p_block(:, :) = p_block + &
-                               fac*(coskl*AIMAG(g_k(first_sgf(irow):last_sgf(irow), &
-                                                    first_sgf(icol):last_sgf(icol), i_dim)) - &
-                                    sinkl*REAL(g_k(first_sgf(irow):last_sgf(irow), &
-                                                   first_sgf(icol):last_sgf(icol), i_dim), dp))
-            END DO
-         END DO
-         CALL neighbor_list_iterator_release(nl_iterator)
-      END DO
-      DEALLOCATE (g_k, first_sgf, last_sgf)
+      DEALLOCATE (spin_density_matrix)
 
       CALL timestop(handle)
 

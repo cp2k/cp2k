@@ -553,7 +553,7 @@ CONTAINS
 !>
 !>          D_μν(R) = s Σ_k w_k Re[ e^{-ik·R} Σ_pq C_μp(k) Y_pq(k) C*_νq(k) ],
 !>
-!>        of a Hermitian matrix Y_pq(k) in the basis of the SCF orbitals, with
+!>        of a Hermitian or anti-Hermitian matrix Y_pq(k) in the basis of the SCF orbitals, with
 !>        kpoint_density_transform.
 !>
 !> \param qs_env ...
