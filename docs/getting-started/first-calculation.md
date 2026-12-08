@@ -2,8 +2,8 @@
 
 This page walks through a small single-point energy calculation for a water molecule. It uses the
 {term}`Quickstep` module for the density functional theory ({term}`DFT`), the Gaussian and plane
-wave ({term}`GPW`) method, a molecular Gaussian basis set, and Goedecker-Teter-Hutter ({term}`GTH`)
-pseudopotentials.
+wave ({term}`GPW`) method, a molecular double-$\zeta$ basis set with Gaussian-type orbitals
+({term}`GTO`), and Goedecker-Teter-Hutter ({term}`GTH`) pseudopotentials.
 
 The example input demonstrates the syntax at near-minimum file length and still shows the typical
 parts that matter for larger CP2K calculations. It is intentionally lightweight enough to run in a
@@ -11,14 +11,17 @@ few seconds, and can be submitted to a cloud server like the [CP2K Lab](https://
 precompiled binary in the release for the very first experience prior to a local [](installation) on
 your machine.
 
+```{contents} Table of Contents
+```
+
 ## Input File
 
-The input file is available from [](h2o.inp) and is also included below for demonstration.
+The input file is available from [](h2o.inp) and is also included verbatim below for demonstration.
 
 ```{literalinclude} h2o.inp
 ```
 
-## Running CP2K in the command line
+## Running CP2K in the Command Line
 
 The following assumes a successful installation of CP2K and a proper environment configuration. Run
 the calculation with the installed CP2K binary as:
@@ -118,7 +121,7 @@ ordering, but the convention for top-level sections is to put [GLOBAL](#CP2K_INP
 
 ## What the Input Does
 
-The `h2o.inp` above starts with the [GLOBAL](#CP2K_INPUT.GLOBAL) section.
+The `h2o.inp` [input file](#input-file) starts with the [GLOBAL](#CP2K_INPUT.GLOBAL) section.
 
 - [PROJECT](#CP2K_INPUT.GLOBAL.PROJECT_NAME) specifies the name of the project. The full name of
   this keyword is actually `PROJECT_NAME`, but `PROJECT` is accepted as an alias. It is independent
@@ -163,13 +166,16 @@ system to evaluate the energy.
 - The [SUBSYS](#CP2K_INPUT.FORCE_EVAL.SUBSYS) section defines the system chemistry.
   - The [CELL](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL) section sets up the cell vectors; although no
     periodic boundary condition ({term}`PBC`) is in use, a cell is necessary for the definition of
-    integration grids. Here [PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC) is set to `NONE`
-    which is consistent with the Poisson solver above. [ABC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.ABC)
-    sets the lengths of three cell vectors; using the default values of three 90.0 degrees in the
-    omitted [ALPHA_BETA_GAMMA](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.ALPHA_BETA_GAMMA), the three cell
-    vectors are mutually orthogonal and aligned with the Cartesian axes. Alternatively, the three
-    cell vectors `A`, `B` and `C` can be set with [A](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.A),
-    [B](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.B), [C](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.C) directly.
+    integration grids and sufficient vacuum space needs to be included. Consistent with the Poisson
+    solver above, the keyword [PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC) is set to
+    `NONE`. The keyword [ABC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.ABC) sets the lengths of three cell
+    vectors `A`, `B`, `C` with default unit of angstrom; using the default values of three 90.0
+    degrees in the omitted [ALPHA_BETA_GAMMA](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.ALPHA_BETA_GAMMA),
+    they will be mutually orthogonal and aligned with the Cartesian axes. Alternatively, the cell
+    vectors can be provided directly in three keywords [A](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.A),
+    [B](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.B) and [C](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.C), or read
+    from an external file [CELL_FILE_NAME](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.CELL_FILE_NAME) with a
+    supported [CELL_FILE_FORMAT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.CELL_FILE_FORMAT).
   - The [COORD](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD) section gives the absolute Cartesian atomic
     coordinates with a default [UNIT](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD.UNIT) of angstrom, where
     each line has the format of `KIND X Y Z`. [SCALED](#CP2K_INPUT.FORCE_EVAL.SUBSYS.COORD.SCALED)
@@ -257,7 +263,8 @@ methods other than Quickstep DFT.
 
 The timing table printed at the end of every CP2K run is useful for a first performance check. For
 larger calculations, compare timings between MPI/OpenMP layouts and watch whether most of the time
-is spent in grid operations, sparse matrix operations, diagonalization, or communication.
+is spent in grid operations, sparse matrix operations, diagonalization, or communication. For those
+curious, see [explanation](../development/profiling.md#understanding-the-cp2k-timing-output).
 
 A list of [REFERENCES](#CP2K_INPUT.GLOBAL.REFERENCES) will also be printed at the end for the large
 number of relevant works of theoretical foundations and programming developments. Please acknowledge

@@ -10,6 +10,9 @@ expansion, but please read first and bear in mind the recommendations about aski
 computational task does not inherently guarantee scientifically meaningful, accurate, rigorous and
 publishable results.
 
+```{contents} Table of Contents
+```
+
 ## The Whereabouts of Input and Output
 
 Before diving into the CP2K problems and solutions, here is a quick recap of basics about

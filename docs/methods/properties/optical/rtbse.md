@@ -22,8 +22,8 @@ The equation of motion is solved in steps
 $$ \hat{\rho} (t + \Delta t) = \mathrm{e} ^ {- i \hat{H} (t+\Delta t) \Delta t/2} \mathrm{e} ^ {-i \hat{H}(t) \Delta t/2}
 \hat{\rho} (t) \mathrm{e} ^ {i \hat{H}(t) \Delta t/2} \mathrm{e} ^ {i \hat{H} (t + \Delta t) \Delta t/2}$$
 
-which is called the _enforced time reversal
-scheme_\[[Castro2004](https://doi.org/10.1063/1.1774980)\]. The effective Hamiltonian is given as
+which is called the *enforced time reversal scheme* in
+\[[Castro2004](https://doi.org/10.1063/1.1774980)\]. The effective Hamiltonian is given as
 
 $$ \hat{H}(t) = \hat{h}^{G0W0} + \hat{U} (t) +
 \hat{V}^{\mathrm{Hartree}} [\hat{\rho}(t)] - \hat{V}^{\mathrm{Hartree}} [\hat{\rho}_0] +
@@ -33,6 +33,12 @@ $$
 where $\hat{\rho}_0$ is the density matrix determined from the molecular orbitals used in
 [GW](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW) and $\hat{U}(t)$ is the external applied
 field.
+
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
 
 ## Excitation scheme
 

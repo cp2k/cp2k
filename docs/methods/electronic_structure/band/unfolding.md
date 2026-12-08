@@ -25,6 +25,12 @@ and later versions. It reuses the converged SCF density from either a `&KPOINTS`
 $\Gamma$-only calculation (including OT).
 ```
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## Basic CP2K input
 
 Unfolding is enabled by adding

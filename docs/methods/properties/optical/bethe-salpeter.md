@@ -8,6 +8,12 @@ in Sec. [1](#header-theory), in Sec. [2](#header-input) the BSE input keywords a
 further references on BSE, see \[[](#Blase2018), [](#Blase2020), [](#Bruneval2015),
 [](#Sander2015)\].
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 (header-theory)=
 
 ## 1. Theory and implementation of BSE

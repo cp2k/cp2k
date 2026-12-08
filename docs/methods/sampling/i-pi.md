@@ -27,8 +27,8 @@ CP2K_TEST_EXECUTABLE=/absolute/path/to/cp2k.psmp \
 Set `CP2K_TEST_IPI=1` as well to exercise an installed i-PI server. The existing Python tester
 executes the protocol checks; the dedicated i-PI tester also exercises upstream examples.
 
-Please cite [](#Kapil2016) and [Kapil2018](https://doi.org/10.1016/j.cpc.2018.09.020) if you use
-i-PI with CP2K.
+Please cite [](#Kapil2016) and [Kapil2018](https://doi.org/10.1016/j.cpc.2018.09.020) (i-PI 2.0) or
+[Litman2024](https://doi.org/10.1063/5.0215869) (i-PI 3.0) if you use i-PI with CP2K.
 
 Published work using i-PI with CP2K:
 
@@ -38,19 +38,19 @@ Published work using i-PI with CP2K:
 
 ## Download i-PI from Github
 
-```none
+```sh
 git clone https://github.com/i-pi/i-pi.git
 ```
 
 To run i-PI, one need to source the environment file from the i-PI directory
 
-```none
+```sh
 source ${PATH_TO_IPI}/env.sh
 ```
 
 Then one can run i-PI by using
 
-```none
+```sh
 i-pi input.xml > log &
 ```
 
@@ -78,7 +78,7 @@ file:
 
 In the `input.xml`, one need to use the same host_address and port to CP2K input.
 
-```none
+```xml
 <ffsocket mode='inet' name='driver'>
   <address>host_address</address>
   <port>port</port>
@@ -106,7 +106,7 @@ modification is necessary:
 
 In the **input.xml**, one to specify the mode=unix to enable the communication via UNIX socket.
 
-```none
+```xml
 <ffsocket mode='unix' name='driver'>
   <address>host_address</address>
   <port>port</port>
@@ -121,7 +121,7 @@ To run I-PI with CP2K on a supercomputer is also straightforward, one needs to g
 where the i-PI is executed, and then replace this variable in the CP2K input files. Here is an
 example script one can use to run I-PI with CP2K on the Daint machine (CSCS).
 
-```bash
+```sh
 HOST=$(hostname)
 
 source ~/i-pi/env.sh

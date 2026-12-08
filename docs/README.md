@@ -329,10 +329,14 @@ See also [MyST docs](https://myst-parser.readthedocs.io/en/latest/syntax/cross-r
 
 ## Table of Contents
 
-For a very long page with multiple headings, use `contents` to make a list of the headings.
+For a very long page with multiple headings, use `contents` to make a list of the headings if
+necessary. The `depth` option may need adjusting for different levels of headings.
 
 ````
 ```{contents} Table of Contents
+---
+depth: 3
+---
 ```
 ````
 

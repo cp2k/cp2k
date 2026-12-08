@@ -7,6 +7,12 @@ CP2K. We also provide input and output files of *GW* calculations performed with
 theory of this tutorial is taken from \[[](#Golze2019)\] and many useful details on *GW* can be
 found in this review.
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## 1. The band gap problem of DFT
 
 When considering a solid under periodic boundary conditions, the Kohn-Sham (KS) equations read

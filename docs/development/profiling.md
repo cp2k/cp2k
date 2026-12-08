@@ -16,7 +16,7 @@ much more precise, interesting, ...
 
 Total runtime can easily be obtained
 
-```
+```shell
 time ./cp2k.ssmp -i C.inp -o C.out
 real    0m6.689s
 user    0m6.486s
@@ -25,7 +25,7 @@ sys     0m0.186s
 
 This matches, apart from small program start-up overhead, the time that is measured by CP2K.
 
-```
+```shell
 grep -e "STARTED AT" -e "ENDED AT" -e " CP2K      " C.out 
   **** **** ******  **  PROGRAM STARTED AT               2013-07-01 19:59:53.408
  CP2K                                 1  1.0    0.007    0.007    6.590    6.590
@@ -155,13 +155,13 @@ without '-march=native' or optimized (e.g. mkl) libraries).
 
 Basic profiling is easy:
 
-```
+```shell
 valgrind --tool=callgrind ./cp2k.ssmp -i test.inp -o test.out
 ```
 
 or with MPI-parallelization
 
-```
+```shell
 mpiexec -np 4 valgrind --tool=callgrind ./cp2k.ssmp -i test.inp -o test.out
 ```
 
@@ -179,7 +179,7 @@ builds require linking against `-lroctx64 -lroctracer64`.
 
 For NVIDIA GPUs, a profiling trace can be collected using Nsight Systems:
 
-```bash
+```shell
 nsys profile --trace=cuda,nvtx -o cp2k-profile ./cp2k.ssmp -i test.inp -o test.out
 ```
 

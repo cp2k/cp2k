@@ -10,6 +10,12 @@ object from the SCF integration mesh; it is defined through
 [&DFT%PRINT%BAND_STRUCTURE](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.BAND_STRUCTURE), not through an
 arbitrary `SCHEME GENERAL` list.
 
+```{contents} Table of Contents
+---
+depth: 4
+---
+```
+
 ## Why k-points are needed
 
 ### Brillouin-zone integration
