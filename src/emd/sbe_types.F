@@ -598,7 +598,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mpack_wkp, kset_wkp
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: efficiency_opt
 
-      INTEGER :: current_rank, i, kset_i, kset_nkp, kset_per_rank, kset_rank_size, kset_remainder, &
+      INTEGER :: current_rank, i, irank, kset_i, kset_nkp, kset_per_rank, kset_rank_size, kset_remainder, &
          max_per_rank, mpack_i, mpack_nkp, mpack_per_rank, mpack_rank_size, mpack_remainder, &
          num_pe, prev_end, rank_size
 
@@ -664,9 +664,13 @@ CONTAINS
       kset_i = 1
       DO i = 1, kpoints%nkp
          ! If we are outside of current rank, increment
-         IF (i > kpoints%kp_dist(2, current_rank)) THEN
-            current_rank = current_rank + 1
-         END IF
+         DO irank = current_rank, num_pe
+            IF (i > kpoints%kp_dist(2, current_rank)) THEN
+               current_rank = current_rank + 1
+            ELSE
+               EXIT
+            END IF
+         END DO
          CPASSERT(current_rank <= num_pe)
          ! Determine whether this is mpack or kset part
          IF (ikp_in_dist(mpack_dist, i, current_rank)) THEN
