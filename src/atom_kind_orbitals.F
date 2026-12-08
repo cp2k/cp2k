@@ -9,7 +9,7 @@
 !> \brief calculate the orbitals for a given atomic kind type
 ! **************************************************************************************************
 MODULE atom_kind_orbitals
-   USE ai_onecenter,                    ONLY: sg_erfc
+   USE ai_onecenter,                    ONLY: sg_nuclear
    USE atom_electronic_structure,       ONLY: calculate_atom
    USE atom_fit,                        ONLY: atom_fit_density
    USE atom_operators,                  ONLY: atom_int_release,&
@@ -886,7 +886,7 @@ CONTAINS
       INTEGER, DIMENSION(0:lmat, 100)                    :: set_index, shell_index
       INTEGER, DIMENSION(:), POINTER                     :: lmax, lmin, npgf, nshell
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgf, last_sgf, ls
-      REAL(KIND=dp)                                      :: al, alpha, ear, prefac, rk, zeff
+      REAL(KIND=dp)                                      :: al, ear, prefac, rk, zeff
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: omat
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: zet
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: gcc
@@ -915,7 +915,6 @@ CONTAINS
          NULLIFY (atom%xc_section)
          NULLIFY (atom%orbitals)
          atom%z = z
-         alpha = SQRT(all_potential%alpha_core_charge)
 
          ! set the method flag
          SELECT CASE (rel_control%rel_method)
@@ -1124,25 +1123,26 @@ CONTAINS
          CALL atom_ppint_setup(integrals, basis, potential=atom%potential)
          ! relativistic correction terms
          NULLIFY (integrals%tzora, integrals%hdkh)
-         CALL atom_relint_setup(integrals, basis, atom%relativistic, zcore=REAL(atom%zcore, dp), &
-                                alpha=alpha)
+         CALL atom_relint_setup(integrals, basis, atom%relativistic, zcore=REAL(atom%zcore, dp))
          CALL set_atom(atom, integrals=integrals)
 
-         ! for DKH we need erfc integrals to correct non-relativistic
+         ! for DKH the non-relativistic attraction to the nucleus is subtracted from the transformed Hamiltonian
          integrals%core = 0.0_dp
          DO l = 0, lmat
             n = integrals%n(l)
             m = basis%nprim(l)
             ALLOCATE (omat(m, m))
 
-            CALL sg_erfc(omat(1:m, 1:m), l, alpha, basis%am(1:m, l), basis%am(1:m, l))
+            CALL sg_nuclear(omat(1:m, 1:m), l, basis%am(1:m, l), basis%am(1:m, l))
             integrals%core(1:n, 1:n, l) = MATMUL(TRANSPOSE(basis%cm(1:m, 1:n, l)), &
                                                  MATMUL(omat(1:m, 1:m), basis%cm(1:m, 1:n, l)))
 
             DEALLOCATE (omat)
          END DO
 
-         ! recover relativistic kinetic matrix in CP2K/GPW order and normalization
+         ! recover relativistic kinetic matrix in CP2K/GPW order and normalization;
+         ! the contracted functions of the atomic code are not normalized when the contraction
+         ! coefficients of the basis set file are not, the Quickstep basis functions always are
          IF (ASSOCIATED(rtmat)) THEN
             DEALLOCATE (rtmat)
          END IF
@@ -1159,12 +1159,14 @@ CONTAINS
                      CPABORT("Unknown relativistic type for calculate_atomic_relkin")
                   CASE (do_zoramp_atom, do_sczoramp_atom)
                      DO m = 0, ll
-                        rtmat(i + m, j + m) = integrals%tzora(k1, k2, l)
+                        rtmat(i + m, j + m) = integrals%tzora(k1, k2, l)/ &
+                                              SQRT(integrals%ovlp(k1, k1, l)*integrals%ovlp(k2, k2, l))
                      END DO
                   CASE (do_dkh0_atom, do_dkh1_atom, do_dkh2_atom, do_dkh3_atom)
                      DO m = 0, ll
-                        rtmat(i + m, j + m) = integrals%hdkh(k1, k2, l) - integrals%kin(k1, k2, l) + &
-                                              atom%zcore*integrals%core(k1, k2, l)
+                        rtmat(i + m, j + m) = (integrals%hdkh(k1, k2, l) - integrals%kin(k1, k2, l) + &
+                                               atom%zcore*integrals%core(k1, k2, l))/ &
+                                              SQRT(integrals%ovlp(k1, k1, l)*integrals%ovlp(k2, k2, l))
                      END DO
                   END SELECT
                END DO

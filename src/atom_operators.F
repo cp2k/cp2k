@@ -14,8 +14,8 @@
 ! **************************************************************************************************
 MODULE atom_operators
    USE ai_onecenter,                    ONLY: &
-        sg_coulomb, sg_erf, sg_erfc, sg_exchange, sg_gpot, sg_kinetic, sg_kinnuc, sg_nuclear, &
-        sg_overlap, sg_proj_ol, sto_kinetic, sto_nuclear, sto_overlap
+        sg_coulomb, sg_erf, sg_exchange, sg_gpot, sg_kinetic, sg_kinnuc, sg_nuclear, sg_overlap, &
+        sg_proj_ol, sto_kinetic, sto_nuclear, sto_overlap
    USE atom_types,                      ONLY: &
         atom_basis_gridrep, atom_basis_type, atom_compare_grids, atom_integrals, &
         atom_potential_type, atom_state, cgto_basis, ecp_pseudo, gth_pseudo, gto_basis, lmat, &
@@ -811,14 +811,12 @@ CONTAINS
 !> \param basis ...
 !> \param reltyp ...
 !> \param zcore ...
-!> \param alpha ...
 ! **************************************************************************************************
-   SUBROUTINE atom_relint_setup(integrals, basis, reltyp, zcore, alpha)
+   SUBROUTINE atom_relint_setup(integrals, basis, reltyp, zcore)
       TYPE(atom_integrals), INTENT(INOUT)                :: integrals
       TYPE(atom_basis_type), INTENT(INOUT)               :: basis
       INTEGER, INTENT(IN)                                :: reltyp
       REAL(dp), INTENT(IN)                               :: zcore
-      REAL(dp), INTENT(IN), OPTIONAL                     :: alpha
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'atom_relint_setup'
 
@@ -959,11 +957,7 @@ CONTAINS
                   IF (m > 0) THEN
                      CALL sg_kinetic(tp(1:m, 1:m, l), l, basis%am(1:m, l), basis%am(1:m, l))
                      CALL sg_overlap(sp(1:m, 1:m, l), l, basis%am(1:m, l), basis%am(1:m, l))
-                     IF (PRESENT(alpha)) THEN
-                        CALL sg_erfc(vp(1:m, 1:m, l), l, alpha, basis%am(1:m, l), basis%am(1:m, l))
-                     ELSE
-                        CALL sg_nuclear(vp(1:m, 1:m, l), l, basis%am(1:m, l), basis%am(1:m, l))
-                     END IF
+                     CALL sg_nuclear(vp(1:m, 1:m, l), l, basis%am(1:m, l), basis%am(1:m, l))
                      CALL sg_kinnuc(pvp(1:m, 1:m, l), l, basis%am(1:m, l), basis%am(1:m, l))
                      vp(1:m, 1:m, l) = -zcore*vp(1:m, 1:m, l)
                      pvp(1:m, 1:m, l) = -zcore*pvp(1:m, 1:m, l)
