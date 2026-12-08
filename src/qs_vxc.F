@@ -68,9 +68,9 @@ MODULE qs_vxc
                                               xc_section_uses_native_skala_grid
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: calc_xc_density,&
+                                              xc_exc_calc,&
                                               xc_try_gpu_fused_libxc_gspace,&
                                               xc_try_gpu_fused_libxc_uks_gspace,&
-                                              xc_exc_calc,&
                                               xc_vxc_pw_create
 #include "./base/base_uses.f90"
 
@@ -532,7 +532,7 @@ CONTAINS
 
          uf_grid = .NOT. pw_grid_compare(auxbas_pw_pool%pw_grid, xc_pw_pool%pw_grid)
 
-#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+#if defined(__LIBXC) && !defined(__NO_OFFLOAD_LIBXC) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
          IF (((uf_grid .AND. mspin == 1) .OR. (mspin == 2)) .AND. rho_g_valid .AND. .NOT. my_just_energy .AND. &
              .NOT. ASSOCIATED(weights) .AND. &
              ((.NOT. ASSOCIATED(rho_nlcc)) .OR. ASSOCIATED(rho_nlcc_g)) .AND. &
@@ -660,31 +660,31 @@ CONTAINS
                   IF (tau_r_valid) THEN
                      IF (tau_g_valid) THEN
                         fused_ok = xc_try_gpu_fused_libxc_uks_gspace( &
-                                      vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
-                                      compute_virial, virial%pv_xc, rho_struct_g(1:2), &
-                                      tau_struct_g(1:2), .TRUE., xc_section, &
-                                      xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
+                                   vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
+                                   compute_virial, virial%pv_xc, rho_struct_g(1:2), &
+                                   tau_struct_g(1:2), .TRUE., xc_section, &
+                                   xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
                      ELSE
                         DO isp_f = 1, 2
                            CALL auxbas_pw_pool%create_pw(tau_g_aux_u(isp_f))
                            CALL pw_transfer(tau_struct_r(isp_f), tau_g_aux_u(isp_f))
                         END DO
                         fused_ok = xc_try_gpu_fused_libxc_uks_gspace( &
-                                      vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
-                                      compute_virial, virial%pv_xc, rho_struct_g(1:2), &
-                                      tau_g_aux_u, .TRUE., xc_section, &
-                                      xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
+                                   vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
+                                   compute_virial, virial%pv_xc, rho_struct_g(1:2), &
+                                   tau_g_aux_u, .TRUE., xc_section, &
+                                   xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
                         DO isp_f = 1, 2
                            CALL auxbas_pw_pool%give_back_pw(tau_g_aux_u(isp_f))
                         END DO
                      END IF
                   ELSE
                      fused_ok = xc_try_gpu_fused_libxc_uks_gspace( &
-                                   vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
-                                   compute_virial, virial%pv_xc, rho_struct_g(1:2), &
-                                   tau_valid=.FALSE., xc_section=xc_section, &
-                                   fine_pw_pool=xc_pw_pool, io_pw_pool=auxbas_pw_pool, &
-                                   ng_coarse=ng_coarse_f, gidx_ptr=gidx_f)
+                                vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
+                                compute_virial, virial%pv_xc, rho_struct_g(1:2), &
+                                tau_valid=.FALSE., xc_section=xc_section, &
+                                fine_pw_pool=xc_pw_pool, io_pw_pool=auxbas_pw_pool, &
+                                ng_coarse=ng_coarse_f, gidx_ptr=gidx_f)
                   END IF
                   IF (fused_ok) THEN
                      ALLOCATE (vxc_rho(2))

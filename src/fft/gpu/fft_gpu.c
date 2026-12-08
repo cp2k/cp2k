@@ -2381,7 +2381,7 @@ void fft_gpu_xc_pw_gradient_200_c(
   }
 }
 
-#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(XC_FLAGS_ON_DEVICE)
+#if defined(__LIBXC) && !defined(__NO_OFFLOAD_LIBXC)
 typedef struct {
   int func_id;
   int fam; // 0=LDA, 1=GGA, 2=MGGA

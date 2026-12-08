@@ -547,7 +547,7 @@ CONTAINS
       bo = rho_r(1)%pw_grid%bounds_local
       npoints = (bo(2, 1) - bo(1, 1) + 1)*(bo(2, 2) - bo(1, 2) + 1)*(bo(2, 3) - bo(1, 3) + 1)
 
-#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+#if defined(__LIBXC) && !defined(__NO_OFFLOAD_LIBXC) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
       IF (.NOT. lsd .AND. .NOT. ASSOCIATED(weights) .AND. .NOT. PRESENT(exc_r)) THEN
          IF (xc_try_gpu_fused_libxc(vxc_rho, vxc_tau, exc, use_virial, virial_xc, rho_r, rho_g, tau, xc_section, pw_pool)) THEN
             CALL timestop(handle)
@@ -4466,7 +4466,7 @@ CONTAINS
    END SUBROUTINE check_for_derivatives
 
 
-#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+#if defined(__LIBXC) && !defined(__NO_OFFLOAD_LIBXC) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
 ! **************************************************************************************************
 !> \brief Try evaluating RKS pure-LibXC LDA/GGA/MGGA XC fully on GPU without PCIe bounce.
 ! **************************************************************************************************
@@ -4599,7 +4599,7 @@ CONTAINS
       has_vxc_tau = .FALSE.
       exc = 0.0_dp
       virial_xc = 0.0_dp
-#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+#if defined(__LIBXC) && !defined(__NO_OFFLOAD_LIBXC) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
       BLOCK
          INTEGER, PARAMETER                              :: max_funcs = 16
          CHARACTER(LEN=default_string_length)            :: fname, fname_clean, pname
@@ -4721,7 +4721,7 @@ CONTAINS
       has_vxc_tau = .FALSE.
       exc = 0.0_dp
       virial_xc = 0.0_dp
-#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+#if defined(__LIBXC) && !defined(__NO_OFFLOAD_LIBXC) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
       BLOCK
          INTEGER, PARAMETER                              :: max_funcs = 16
          CHARACTER(LEN=default_string_length)            :: fname, fname_clean, pname
@@ -4816,7 +4816,7 @@ CONTAINS
    END FUNCTION xc_try_gpu_fused_libxc_uks_gspace
 
 
-#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+#if defined(__LIBXC) && !defined(__NO_OFFLOAD_LIBXC) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
 ! **************************************************************************************************
 !> \brief Parse XC_FUNCTIONAL subsections (LibXC + built-in PBE/BECKE88/LYP/PW92) into LibXC IDs.
 ! **************************************************************************************************

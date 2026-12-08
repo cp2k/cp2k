@@ -12,9 +12,9 @@
 !> \author Frederick Stein
 ! **************************************************************************************************
 MODULE xc_util
-   USE mathconstants,                   ONLY: gaussi
-   USE fft_gpu,                         ONLY: fft_gpu_xc_pw_divergence_ps, &
+   USE fft_gpu,                         ONLY: fft_gpu_xc_pw_divergence_ps,&
                                               fft_gpu_xc_pw_gradient_ps
+   USE mathconstants,                   ONLY: gaussi
    USE pw_methods,                      ONLY: pw_axpy,&
                                               pw_copy,&
                                               pw_derive,&
