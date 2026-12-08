@@ -1,0 +1,44 @@
+# Rhombohedral cell with a cell angle of 20 degrees and EPS_DEFAULT 1.0E-24:
+# Gaussians with a large radius on the grid of a strongly skewed cell
+&GLOBAL
+  PRINT_LEVEL LOW
+  PROJECT Ar-rhombohedral-20deg
+  RUN_TYPE ENERGY
+&END GLOBAL
+
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME BASIS_MOLOPT
+    POTENTIAL_FILE_NAME GTH_POTENTIALS
+    &MGRID
+      CUTOFF 60
+      REL_CUTOFF 40
+    &END MGRID
+    &QS
+      EPS_DEFAULT 1.0E-24
+    &END QS
+    &SCF
+      EPS_SCF 1.0E-6
+      MAX_SCF 20
+      SCF_GUESS ATOMIC
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      ABC 10.0 10.0 10.0
+      ALPHA_BETA_GAMMA 20.0 20.0 20.0
+    &END CELL
+    &COORD
+      Ar 0.0 0.0 0.0
+    &END COORD
+    &KIND Ar
+      BASIS_SET SZV-MOLOPT-SR-GTH
+      POTENTIAL GTH-PBE-q8
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL

@@ -88,4 +88,6 @@
 # Spin-channel-specific mixing parameters
 "O2-UKS-mixing.inp"              = [{matcher = "E_total", tol = 5.0E-14, ref = -31.86512997641422}]
 "multiple_potential_files.inp"   = [{matcher = "E_total", tol = 1e-12, ref = -1.149208232056419}]
+# Gaussians with a large radius on the grid of a cell with angles of 20 degrees
+"Ar-rhombohedral-20deg.inp"      = [{matcher = "E_total", tol = 1e-12, ref = -21.00015566526908}]
 #EOF

@@ -7,6 +7,8 @@
 #ifndef GRID_COMMON_H
 #define GRID_COMMON_H
 
+#include <math.h>
+
 #define GRID_STRINGIFY(SYMBOL) #SYMBOL
 
 // GCC added the simd pragma with version 6. Clang defines __GNUC__ as 4 for
@@ -125,6 +127,40 @@ GRID_HOST_DEVICE static inline int imax(int x, int y) {
  ******************************************************************************/
 GRID_HOST_DEVICE static inline int modulo(int a, int m) {
   return ((a % m + m) % m);
+}
+
+/*******************************************************************************
+ * \brief In a non-orthorhombic cell exp(-zetp*r**2) is the product of three
+ *        table entries, which can overflow one by one. Returns the smallest n
+ *        for which the entries of the tables for exp(-zetp*r**2 / 2**n) do not.
+ * \author Jan Wilhelm
+ ******************************************************************************/
+static inline int exp_table_num_squarings(const int index_min[3],
+                                          const int index_max[3],
+                                          const double zetp,
+                                          const double dh[3][3],
+                                          const double gp[3]) {
+  // Largest distance (in grid points) and squared grid spacing per direction.
+  double d[3], h2[3];
+  for (int i = 0; i < 3; i++) {
+    d[i] = fmax(gp[i] - index_min[i], index_max[i] - gp[i]);
+    h2[i] = dh[i][0] * dh[i][0] + dh[i][1] * dh[i][1] + dh[i][2] * dh[i][2];
+  }
+  // Upper bound for |exponent| of the table of each pair of directions.
+  double max_exponent = 0.0;
+  for (int i = 0; i < 3; i++) {
+    const int j = (i + 1) % 3;
+    const double h_ij =
+        dh[i][0] * dh[j][0] + dh[i][1] * dh[j][1] + dh[i][2] * dh[j][2];
+    const double a2 = h2[i] * d[i] * d[i], b2 = h2[j] * d[j] * d[j];
+    const double ab = fabs(h_ij) * d[i] * d[j];
+    max_exponent = fmax(max_exponent, zetp * (fmax(a2, b2) + 2.0 * ab));
+  }
+  int n = 0;
+  while (max_exponent / (1 << n) > 230.0) { // exp(230) = 1e100
+    n++;
+  }
+  return n;
 }
 
 /*******************************************************************************

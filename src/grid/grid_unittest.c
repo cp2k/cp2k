@@ -53,11 +53,16 @@ static int run_test(const char cp2k_root_dir[], const char task_file[]) {
   int errors = 0;
   for (int icol = 0; icol < 2; icol++) {
     for (int ibatch = 0; ibatch < 2; ibatch++) {
-      const bool success =
-          grid_replay(filename, 1, icol == 1, ibatch == 1, 1, tolerance);
-      if (!success) {
-        printf("Max diff too high, test failed.\n\n");
-        errors++;
+      for (int ibackend = 0; ibackend < 2; ibackend++) {
+        const enum grid_backend backend =
+            (ibackend == 0) ? GRID_BACKEND_REF : GRID_BACKEND_AUTO;
+        grid_library_set_config(backend, false, false);
+        const bool success =
+            grid_replay(filename, 1, icol == 1, ibatch == 1, 1, tolerance);
+        if (!success) {
+          printf("Max diff too high, test failed.\n\n");
+          errors++;
+        }
       }
     }
   }
@@ -193,6 +198,8 @@ int main(int argc, char *argv[]) {
   errors += run_test(argv[1], "general_subpatch16.task");
   errors += run_test(argv[1], "general_overflow.task");
   errors += run_test(argv[1], "general_skewed.task");
+  // Cell vectors 24.7 degrees apart (Bi2Se3) with a large sphere.
+  errors += run_test(argv[1], "general_acute_cell.task");
   // Exercise shared-memory limits in GPU collocation and integration.
   errors += run_test(argv[1], "ortho_large_cube.task");
   errors += run_test(argv[1], "general_large_cube.task");
