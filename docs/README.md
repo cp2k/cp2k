@@ -95,7 +95,8 @@ ______________________________________________________________________
 # Syntax Cheat Sheet
 
 The CP2K manual uses Sphinx with the [MyST parser](https://myst-parser.readthedocs.io) for Markdown
-support. The following gives a quick overview of the syntax.
+support, and `mdformat` is used to format the source Markdown documents in the precommit check. The
+following gives a quick overview of the syntax.
 
 > [!CAUTION]
 >
@@ -163,8 +164,7 @@ For a all typography options see the
     for the section `&POTENTIAL` and `[POTENTIAL](#CP2K_INPUT.FORCE_EVAL.SUBSYS.KIND.POTENTIAL)` for
     the keyword `POTENTIAL`
 - External URL: `<https://www.gromacs.org>`
-- External URL with label:
-  `[click here](https://github.com/cp2k/cp2k-examples/blob/master/qm_mm/Protein.pdb)`
+- External URL with label: `[list of publications using CP2K](https://www.cp2k.org/science)`
 
 ## Lists
 
@@ -184,14 +184,13 @@ For a numbered list:
 > longer the need to track and edit the numbers manually. For more information, see `mdformat` docs
 > on [ordered lists](https://mdformat.readthedocs.io/en/stable/users/style.html#ordered-lists).
 
-For an unordered list:
+For an unordered list, the `mdformat` uses `-` as the bullet list marker.
 
 ```
 - A bullet point
 - Another bullet point
   - Indented bullet point
 - Yet another bullet point
-* An asterisk is also okay
 ```
 
 When nesting levels of lists, watch out for indentations and newlines.
@@ -263,6 +262,16 @@ A warning box.
 For all available admonitions see the
 [MyST documentation](https://myst-parser.readthedocs.io/en/latest/syntax/admonitions.html).
 
+For visibility and consistency, `seealso` is reserved to make a link to the corresponding material
+in the `cp2k-examples` repository.
+
+````
+```{seealso}
+Materials are available in the `cp2k-examples` repository:
+[`geometry_optimisation`](https://github.com/cp2k/cp2k-examples/tree/master/geometry_optimisation)
+```
+````
+
 ## Code Blocks
 
 ````
@@ -318,6 +327,32 @@ CP2K can be built and installed with [Spack]. [Spack] is a package manager desig
 
 See also [MyST docs](https://myst-parser.readthedocs.io/en/latest/syntax/cross-referencing.html).
 
+## Table of Contents
+
+For a very long page with multiple headings, use `contents` to make a list of the headings.
+
+````
+```{contents} Table of Contents
+```
+````
+
+For a gateway page that links multiple other pages in the same directory, use `toctree` with
+`titlesonly` option.
+
+````
+```{toctree}
+---
+titlesonly:
+maxdepth: 1
+---
+admm
+ri_gamma
+ri_kpoints
+```
+````
+
+See also [MyST docs](https://myst-parser.readthedocs.io/en/latest/syntax/organising_content.html).
+
 ## Diagrams
 
 ````
@@ -343,5 +378,5 @@ privacy_mode:
 ```
 ````
 
-The above example links to https://www.youtube.com/watch?v=teHVWKwBOTU at the 1500 seconds time
+The above example links to <https://www.youtube.com/watch?v=teHVWKwBOTU> at the 1500 seconds time
 mark.

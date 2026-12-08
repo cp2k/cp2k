@@ -1,5 +1,8 @@
 # Libraries
 
+```{contents} Table of Contents
+```
+
 ## BLAS and LAPACK (required, base functionality)
 
 BLAS and LAPACK should be installed. Using vendor-provided libraries can make a very significant

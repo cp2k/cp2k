@@ -9,6 +9,12 @@ In CP2K, the forces used for MD are provided by a selected `FORCE_EVAL` method. 
 can therefore be used with classical force fields, machine-learning potentials, QM/MM,
 semi-empirical methods, and Born-Oppenheimer ab-initio molecular dynamics (AIMD).
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## Basic setup
 
 Select an MD calculation with [`RUN_TYPE MD`](#CP2K_INPUT.GLOBAL.RUN_TYPE). The main MD controls are

@@ -19,6 +19,12 @@ As such, the following documentation applies to the current CP2K master branch a
 `2026.2` and newer.
 ```
 
+```{contents} Table of Contents
+---
+depth: 4
+---
+```
+
 ## Obtaining source code
 
 CP2K is available as a versioned release tarball or through the Git repository. The directory

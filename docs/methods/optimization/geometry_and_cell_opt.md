@@ -23,6 +23,12 @@ Some keywords, such as `OPTIMIZER`, `MAX_ITER`, `MAX_DR`, `RMS_DR`, `MAX_FORCE`,
 below unless the variable-cell case needs an additional setting.
 ```
 
+```{contents} Table of Contents
+---
+depth: 3
+---
+```
+
 ## GEO_OPT or CELL_OPT?
 
 Use fixed-cell `GEO_OPT` when the lattice vectors are known, intentionally fixed, or irrelevant to

@@ -13,56 +13,9 @@ your machine.
 
 ## Input File
 
-Save the following input as `h2o.inp`. The same file is also available as [](h2o.inp).
+The input file is available from [](h2o.inp) and is also included below for demonstration.
 
-```text
-&GLOBAL
-  PROJECT h2o
-  RUN_TYPE ENERGY
-&END GLOBAL
-
-&FORCE_EVAL
-  METHOD Quickstep
-  &DFT
-    BASIS_SET_FILE_NAME BASIS_MOLOPT
-    POTENTIAL_FILE_NAME GTH_POTENTIALS
-    &MGRID
-      CUTOFF 400
-      REL_CUTOFF 50
-    &END MGRID
-    &POISSON
-      PERIODIC NONE
-      PSOLVER MT
-    &END POISSON
-    &SCF
-      EPS_SCF 1.0E-6
-      MAX_SCF 50
-    &END SCF
-    &XC
-      &XC_FUNCTIONAL PBE
-      &END XC_FUNCTIONAL
-    &END XC
-  &END DFT
-  &SUBSYS
-    &CELL
-      ABC 10.0 10.0 10.0
-      PERIODIC NONE
-    &END CELL
-    &COORD
-      O  5.0000  5.0000  5.0000
-      H  5.7586  5.0000  5.5043
-      H  4.2414  5.0000  5.5043
-    &END COORD
-    &KIND O
-      BASIS_SET DZVP-MOLOPT-GTH
-      POTENTIAL GTH-PBE-q6
-    &END KIND
-    &KIND H
-      BASIS_SET DZVP-MOLOPT-GTH
-      POTENTIAL GTH-PBE-q1
-    &END KIND
-  &END SUBSYS
-&END FORCE_EVAL
+```{literalinclude} h2o.inp
 ```
 
 ## Running CP2K in the command line
@@ -234,7 +187,8 @@ system to evaluate the energy.
 
 In CP2K, the amount of output information is controlled by **printkeys**. A printkey is a special
 type of input section with several predefined keywords. The `h2o.inp` example above does not use any
-explicit printkeys for simplicity, so the printing behavior is controlled by default values.
+explicit printkeys for simplicity, so the printing behavior is controlled by default values and most
+of the output information is expected in the `h2o.out`.
 
 The [FORCE_EVAL/PRINT/PROGRAM_RUN_INFO](#CP2K_INPUT.FORCE_EVAL.PRINT.PROGRAM_RUN_INFO) section is an
 example of a printkey. Two of the keywords are discussed here:
@@ -254,7 +208,9 @@ example of a printkey. Two of the keywords are discussed here:
 Note that extra information may need extra input sections/keywords and take extra time to obtain.
 For instance, to request for a single-point force calculation in addition to the energy, two places
 in `h2o.inp` needs to be modified: the [RUN_TYPE](#CP2K_INPUT.GLOBAL.RUN_TYPE) keyword should be set
-to `ENERGY_FORCE`, and the following subsection should be inserted into the `FORCE_EVAL` section.
+to `ENERGY_FORCE`, and the [FORCE_EVAL/PRINT/FORCES](#CP2K_INPUT.FORCE_EVAL.PRINT.FORCES) section
+should be added. As the default of `FILENAME` in `__STD_OUT__` in said `FORCES` section, the result
+will be visible in `h2o.out`.
 
 ```text
   &PRINT
@@ -263,8 +219,8 @@ to `ENERGY_FORCE`, and the following subsection should be inserted into the `FOR
   &END PRINT
 ```
 
-The force on each atom is essentially the energy gradient with respect to displacement; because of
-the availability of analytical gradients for the PBE functional and the small size of the system,
+The force on each atom is essentially the energy gradient with respect to its displacement; because
+of the availability of analytical gradients for the PBE functional and the small size of the system,
 the additional time cost is minuscule. This does not necessarily hold for larger systems.
 
 It is worth mentioning that the `MEDIUM` level implicitly used in `h2o.inp` will also make the

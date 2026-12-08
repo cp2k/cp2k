@@ -14,6 +14,9 @@ implementations. The default `CP2K` class remains fully in-process.
 The optional AiiDA workflow helper described below is a separate job-management layer: it uses the
 existing AiiDA CP2K executable plugin, not the in-process calculator.
 
+```{contents} Table of Contents
+```
+
 ## Migrating from the original pycp2k
 
 Starting with version `0.3.0`, the PyPI distribution `pycp2k` provides these direct bindings,

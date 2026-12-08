@@ -10,6 +10,12 @@ highlighted. The CDFT implementation in CP2K will then be described in detail in
 with the aid of realistic example calculations. The last part of this tutorial covers how to
 calculate properties involving multiple CDFT states.
 
+```{contents} Table of Contents
+---
+depth: 4
+---
+```
+
 ______________________________________________________________________
 
 ## CDFT in summary
