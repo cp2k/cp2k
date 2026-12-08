@@ -390,6 +390,17 @@ if ((${#CONFIG_FILES[@]} == 0)); then
   else
     SETUP_LINE=""
   fi
+  # The installed CP2K binaries have no RPATH for the CP2K library folder
+  CP2K_LIB_PATH=""
+  for libdir in lib lib64; do
+    if compgen -G "${INSTALL_PREFIX}/${libdir}/libcp2k.*" > /dev/null; then
+      CP2K_LIB_PATH="${CP2K_LIB_PATH:+${CP2K_LIB_PATH}:}${INSTALL_PREFIX}/${libdir}"
+    fi
+  done
+  if [[ -n "${CP2K_LIB_PATH}" ]]; then
+    SETUP_LINE="${SETUP_LINE:+${SETUP_LINE}
+}export LD_LIBRARY_PATH=\"${CP2K_LIB_PATH}\${LD_LIBRARY_PATH:+:\${LD_LIBRARY_PATH}}\""
+  fi
 fi
 
 # The following settings for the CP2K binaries are only needed for a build with configuration files
@@ -581,6 +592,10 @@ if [[ "${VERSION}" =~ ^(s|p)dbg$ ]] || [[ "${CMAKE_PRESET}" == "asan" ]]; then
   echo "LSAN_OPTIONS = \${LSAN_OPTIONS}"
 fi
 ldd -- ${INSTALL_PREFIX}/bin/cp2k.${VERSION} 2>&1 | grep -E 'not ' | sort | uniq
+if [[ "${VERSION}" =~ ^p ]] && ((\$(df --output=avail -m /dev/shm 2> /dev/null | tail -n 1 || echo 0) < 1024)); then
+  echo "WARNING: Less than 1 GB shared memory is available for the MPI communication."
+  echo "         Use --shm-size=1g for a container run with docker or podman"
+fi
 ***
   write_skala_model_exports
   cat << ***

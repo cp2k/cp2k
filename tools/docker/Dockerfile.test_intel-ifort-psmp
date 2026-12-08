@@ -73,11 +73,12 @@ COPY ./CMakePresets.json .
 
 # Compile CP2K.
 COPY ./tools/make_cp2k/common.sh ./tools/make_cp2k/build_cp2k.sh ./tools/make_cp2k/
+COPY ./tools/spack/lsan.supp ./tools/spack/
 RUN ./tools/make_cp2k/build_cp2k.sh \
     --setup /opt/cp2k-toolchain/install/setup \
     --preset native-intel \
-    --install_prefix /opt/cp2k \
-    --no_install --ci_report --fail_on_warnings \
+    --install_prefix /opt/cp2k/install \
+    --ci_report --fail_on_warnings \
     --cmake_args ' \
       -DCP2K_USE_EVERYTHING=ON \
       -DCP2K_USE_LIBTORCH=OFF \
@@ -90,13 +91,13 @@ RUN ./tools/make_cp2k/build_cp2k.sh \
       -DCP2K_USE_DLAF=OFF'
 
 # Run regression tests.
+# The TESTOPTS are passed in addition to the test options of the run_tests script.
+# COSMA_DIM_THRESHOLD=0 improves the code coverage of COSMA.
 ARG TESTOPTS=""
 COPY ./tests ./tests
-COPY ./tools/docker/scripts/test_regtest.sh ./
-RUN /bin/bash -o pipefail -c " \
-    TESTOPTS='${TESTOPTS}' \
-    ./test_regtest.sh toolchain_intel psmp |& tee report.log && \
-    rm -rf regtesting"
+RUN COSMA_DIM_THRESHOLD=0 /opt/cp2k/install/bin/launch run_tests ${TESTOPTS} 2>&1 | tee report.log; \
+    grep -q '^Status:' report.log || printf "\nSummary: Regression test run failed\nStatus: FAILED\n" | tee -a report.log; \
+    rm -rf /opt/cp2k/install/regtesting
 
 # Output the report if the image is old and was therefore pulled from the build cache.
 CMD cat $(find ./report.log -mmin +10) | sed '/^Summary:/ s/$/ (cached)/'
