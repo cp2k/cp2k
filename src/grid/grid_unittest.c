@@ -49,23 +49,20 @@ static int run_test(const char cp2k_root_dir[], const char task_file[]) {
   strcat(filename, "src/grid/sample_tasks/");
   strcat(filename, task_file);
 
-  // The unbatched runs call the CPU kernel directly, the batched runs go
-  // through the task list of the REF backend and of the default backend.
-  const enum grid_backend batch_backends[2] = {GRID_BACKEND_REF,
-                                               GRID_BACKEND_AUTO};
   const double tolerance = 1e-12;
   int errors = 0;
   for (int icol = 0; icol < 2; icol++) {
-    for (int irun = 0; irun < 3; irun++) {
-      const bool batch = (irun > 0);
-      if (batch) {
-        grid_library_set_config(batch_backends[irun - 1], false, false);
-      }
-      const bool success =
-          grid_replay(filename, 1, icol == 1, batch, 1, tolerance);
-      if (!success) {
-        printf("Max diff too high, test failed.\n\n");
-        errors++;
+    for (int ibatch = 0; ibatch < 2; ibatch++) {
+      for (int ibackend = 0; ibackend < 2; ibackend++) {
+        const enum grid_backend backend =
+            (ibackend == 0) ? GRID_BACKEND_REF : GRID_BACKEND_AUTO;
+        grid_library_set_config(backend, false, false);
+        const bool success =
+            grid_replay(filename, 1, icol == 1, ibatch == 1, 1, tolerance);
+        if (!success) {
+          printf("Max diff too high, test failed.\n\n");
+          errors++;
+        }
       }
     }
   }
