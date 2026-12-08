@@ -27,19 +27,18 @@ MODULE sbe_types
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
-   USE kinds,                           ONLY: dp
-   USE kpoint_methods,                  ONLY: kpoint_init_cell_index,&
-                                              read_kpoint_set
+   USE kinds,                           ONLY: default_string_length, &
+                                              dp
+   USE kpoint_methods,                  ONLY: kpoint_init_cell_index
    USE kpoint_types,                    ONLY: kpoint_create,&
                                               kpoint_release,&
-                                              kpoint_set_release,&
-                                              kpoint_set_type,&
                                               kpoint_type
    USE message_passing,                 ONLY: mp_para_env_type
    USE moments_utils,                   ONLY: get_reference_point
    USE physcon,                         ONLY: evolt,&
                                               femtoseconds
    USE post_scf_bandstructure_utils,    ONLY: compute_xkp
+   USE qs_band_structure,               ONLY: bs_build_kpath
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_mo_types,                     ONLY: mo_set_type
@@ -384,14 +383,22 @@ CONTAINS
       TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
       TYPE(section_vals_type), INTENT(IN), POINTER       :: force_input
 
-      INTEGER                                            :: i, j, k, kp_scheme_i
+      INTEGER                                            :: i, kp_scheme_i
       INTEGER, DIMENSION(:), POINTER                     :: mpack_dim
       REAL(KIND=dp)                                      :: efficiency
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: kset_wkp, mpack_wkp
       REAL(KIND=dp), DIMENSION(:), POINTER               :: general_xwkp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mpack_xkp
-      TYPE(kpoint_set_type), ALLOCATABLE, DIMENSION(:)   :: kp_sets
-      TYPE(section_vals_type), POINTER                   :: kp_section
+      TYPE(section_vals_type), POINTER                   :: kp_section, &
+                                                            kp_set_section
+      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: single_kset_xkp, &
+                                                            kset_special_xkp
+      CHARACTER(len=default_string_length), &
+         DIMENSION(:), ALLOCATABLE                       :: kset_special_names
+      INTEGER                                            :: kset_num_special, &
+                                                            kset_per_line, &
+                                                            nsets, &
+                                                            kset_start
 
       ! Start by getting the info about kpoints
       kp_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%KPOINTS")
@@ -471,29 +478,40 @@ CONTAINS
       ! Kset -- can be done alongside or instead of mpack
       IF (IAND(kp_scheme_i, sbe_kpoints_kset) == sbe_kpoints_kset) THEN
          ! Get the definitions
-         CALL read_kpoint_set(section_vals_get_subs_vals(kp_section, "KPOINT_SET"), &
-                              kp_sets, sbe_env%hmat)
+         CALL section_vals_get(kp_section)
+         kp_set_section => section_vals_get_subs_vals(kp_section, "KPOINT_SET")
+         CALL section_vals_get(kp_set_section, n_repetition=nsets)
          sbe_env%kset_nkp = 0
-         DO i = 1, SIZE(kp_sets, 1)
-            sbe_env%kset_nkp = sbe_env%kset_nkp + &
-                               kp_sets(i)%n_segments*kp_sets(i)%nkp + 1
+         ! In order to allocate the storage correctly, have to probe the values a lot
+         ! For each set, determine the total number of points
+         DO i = 1, nsets
+            CALL section_vals_val_get(kp_set_section, "NPOINTS", i_rep_section=i, &
+               i_val=kset_per_line)
+            CALL section_vals_val_get(kp_set_section, "SPECIAL_POINT", i_rep_section=i, &
+               n_rep_val=kset_num_special)
+            sbe_env%kset_nkp = sbe_env%kset_nkp + (kset_num_special - 1) * kset_per_line + 1
          END DO
+         ! Now, we have total number of kpoints, so we can allocate the storage
          NULLIFY (sbe_env%kset_xkp)
          ALLOCATE (sbe_env%kset_xkp(3, sbe_env%kset_nkp), source=0.0_dp)
+         ! Proceed by reading the sets one-by-one
+         kset_start = 1
+         DO i = 1, nsets
+            ! Build the current kset
+            CALL bs_build_kpath(kp_set_section, i_rep=i, cart_hmat=sbe_env%hmat, &
+                                 unit_nr=sbe_env%unit_nr, kspecial=kset_special_xkp, &
+                                 spname=kset_special_names, kpgeneral=single_kset_xkp)
+            ! Copy it to correct location in union
+            sbe_env%kset_xkp(1:3,kset_start:kset_start+SIZE(single_kset_xkp, 2)-1) = &
+               single_kset_xkp(1:3,1:SIZE(single_kset_xkp, 2))
+            kset_start = kset_start + SIZE(single_kset_xkp, 2)
+            ! Deallocate for next kset
+            DEALLOCATE (single_kset_xkp)
+            DEALLOCATE (kset_special_xkp)
+            DEALLOCATE (kset_special_names)
+         END DO
          ! By default, no integration, so no kpoint weight
          ALLOCATE (kset_wkp(sbe_env%kset_nkp), source=0.0_dp)
-         ! Copy + union the segments
-         DO i = 1, SIZE(kp_sets, 1)
-            DO j = 1, kp_sets(i)%n_segments
-               IF (j == 1) sbe_env%kset_xkp(:, 1) = kp_sets(i)%xkp(:, 1, 1)
-               ! For all segments, we iterate up to last, which is nkp+1
-               DO k = 2, kp_sets(i)%nkp + 1
-                  sbe_env%kset_xkp(:, kp_sets(i)%nkp*(j - 1) + k) = &
-                     kp_sets(i)%xkp(:, k, j)
-               END DO
-            END DO
-         END DO
-         CALL kpoint_set_release(kp_sets)
       ELSE
          ! Empty kset
          sbe_env%kset_nkp = 0

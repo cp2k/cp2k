@@ -1059,10 +1059,6 @@ MODULE input_constants
                                                sbe_kpoints_kset_mpack = 3, & ! binary OR
                                                sbe_kpoints_general = 4
 
-   INTEGER, PARAMETER, PUBLIC               :: kpoint_units_bvec = 1, &
-                                               kpoint_units_angstrom = 2, &
-                                               kpoint_units_bohr = 3
-
    ! how to solve polarizable force fields
    INTEGER, PARAMETER, PUBLIC               :: do_fist_pol_none = 1, &
                                                do_fist_pol_sc = 2, &

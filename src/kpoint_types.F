@@ -79,8 +79,6 @@ MODULE kpoint_types
    PUBLIC :: kind_rotmat_type
    PUBLIC :: kpoint_sym_type
    PUBLIC :: kpoint_sym_create, find_kpoint_rotation_slot
-   PUBLIC :: kpoint_set_type
-   PUBLIC :: kpoint_set_release
 
    TYPE, PUBLIC :: tensorial_shell_type
       INTEGER :: atom = 0, KIND = 0, n = 0, offset = 0
@@ -283,22 +281,6 @@ MODULE kpoint_types
       LOGICAL :: hubbard_density_ready = .FALSE., hubbard_population_ready = .FALSE.
       TYPE(qs_matrix_pools_type), POINTER     :: mpools_aux_fit => Null()
    END TYPE kpoint_type
-
-! **************************************************************************************************
-!> \brief Holds information about path through the Brillouin zone
-!> \param n_segments     number of path segments, i.e. number of defined special points - 1
-!> \param nkp            number of kpoints per segment
-!> \param xkp            kpoint coordinates - (kx/ky/kz,index within segment,index of segment)
-!> \note So, the dimensions of the xkp array, which is allocated here, are (3,nkp,n_segments)
-!> \author Stepan Marek
-!> \date 08.2026
-! **************************************************************************************************
-   TYPE kpoint_set_type
-      INTEGER                                 :: n_segments = 1
-      INTEGER                                 :: nkp = 1
-      REAL(KIND=dp), DIMENSION(:, :, :), &
-         ALLOCATABLE                          :: xkp
-   END TYPE kpoint_set_type
 
 ! **************************************************************************************************
 
@@ -1377,24 +1359,6 @@ CONTAINS
       END IF
 
    END SUBROUTINE kpoint_sym_release
-! **************************************************************************************************
-!> \brief Release kpoint set type, array-wise
-!> \param kp_set ...
-!> \date 08.2026
-!> \author Stepan Marek
-! **************************************************************************************************
-   SUBROUTINE kpoint_set_release(kp_set)
-      TYPE(kpoint_set_type), ALLOCATABLE, DIMENSION(:)   :: kp_set
-
-      INTEGER                                            :: i
-
-      DO i = 1, SIZE(kp_set, 1)
-         ! Release allocated segments
-         IF (ALLOCATED(kp_set(i)%xkp)) DEALLOCATE (kp_set(i)%xkp)
-      END DO
-
-      DEALLOCATE (kp_set)
-   END SUBROUTINE kpoint_set_release
 
 ! **************************************************************************************************
 !> \brief Locate the basis-rotation slot corresponding to a signed k-point symmetry operation.

@@ -39,8 +39,7 @@ MODULE input_cp2k_dft
         do_admm_purify_mcweeny, do_admm_purify_mo_diag, do_admm_purify_mo_no_diag, &
         do_admm_purify_none, do_admm_purify_none_dm, do_arnoldi, do_bch, do_cn, do_em, do_etrs, &
         do_exact, do_pade, do_taylor, ehrenfest, gaussian, kg_color_dsatur, kg_color_greedy, &
-        kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, kpoint_units_angstrom, &
-        kpoint_units_bohr, kpoint_units_bvec, no_admm_type, numerical, plus_u_lowdin, &
+        kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, no_admm_type, numerical, plus_u_lowdin, &
         plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, real_time_propagation, &
         rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, rel_trans_atom, &
         rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, rtp_bse_ham_gw, &
@@ -2624,12 +2623,18 @@ CONTAINS
       ! KPOINTS for SBE
       NULLIFY (subsection)
       CALL section_create(subsection, __LOCATION__, name="KPOINTS", &
-                          description="Controls the KPOINT grid used in the SBE calculation.", &
+                          description="Controls the KPOINT grid used in the SBE calculation. "//&
+                          "Note that time-dependent current density and time-dependent band occupations are " //&
+                          "quantities integrated over all $\vec{k}$-points and converge slowly with "//&
+                          "the grid size. The typical grid required for converged results can be much "//&
+                          "denser than the grid used for SCF.", &
                           repeats=.FALSE.)
 
       ! Add grid dimensions
       CALL keyword_create(keyword, __LOCATION__, name="GRID", &
-                          description="Defines the grid dimensions for MONKHORST-PACK KPOINT scheme.", &
+                          description="Defines the grid dimensions for MONKHORST-PACK KPOINT scheme. "//&
+                          "Used for integrated observables, e.g. time-dependent current density and "//&
+                          "time-dependent band occupations.", &
                           usage="GRID 4 2 2", &
                           default_i_vals=[1, 1, 1], &
                           type_of_var=integer_t, &
@@ -2666,7 +2671,7 @@ CONTAINS
 
       ! Add the KPOINT_SET section(s)
       NULLIFY (set_section)
-      CALL create_sbe_kpoint_set_section(set_section)
+      CALL create_kpoint_set_section(set_section)
       CALL section_add_subsection(subsection, set_section)
       CALL section_release(set_section)
 
@@ -2735,55 +2740,6 @@ CONTAINS
       CALL section_release(print_key)
 
    END SUBROUTINE create_sbe_print_keys
-! **************************************************************************************************
-!> \brief Creates the KPOINT_SET section, primarily for use in SBE KPOINTS
-!> \param section Relevant SBE KPOINTS section
-!> \date 07.2026
-!> \author Stepan Marek
-! **************************************************************************************************
-   SUBROUTINE create_sbe_kpoint_set_section(section)
-      TYPE(section_type), POINTER                        :: section
-
-      TYPE(keyword_type), POINTER                        :: keyword
-
-      ! Create the section
-      CALL section_create(section, __LOCATION__, name="KPOINT_SET", &
-                          description="Describes a single line segment through the Brillouin zone. "// &
-                          "Repeated sections describe other line segments.", &
-                          repeats=.TRUE.)
-
-      NULLIFY (keyword)
-      ! Number of points for each sub-segment
-      CALL keyword_create(keyword, __LOCATION__, name="NPOINTS", &
-                          description="Number of points between each special point", &
-                          type_of_var=integer_t, &
-                          default_i_val=100)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      ! Units of the special point coordinates
-      CALL keyword_create(keyword, __LOCATION__, name="UNITS", &
-                          description="Units used for the special point coordinates", &
-                          enum_i_vals=[kpoint_units_bvec, kpoint_units_angstrom, kpoint_units_bohr], &
-                          default_i_val=kpoint_units_bvec, &
-                          enum_c_vals=s2a("B_VEC", "CART_ANGSTROM", "CART_BOHR"), &
-                          enum_desc=s2a("Coordinates given in units of the reciprocal cell vectors.", &
-                                        "Coordinates given in units of Cartesian k-vector basis, in 1/Angström.", &
-                                        "Coordinates given in units of Cartesian k-vector basis, in 1/Bohr"))
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      CALL keyword_create(keyword, __LOCATION__, name="SPECIAL_POINT", &
-                          description="Coordinates of a special point -- each two special points are "// &
-                          "connected by straight lines in the K-space.", &
-                          usage="SPECIAL_POINT GAMMA 0.0 0.0 0.0", &
-                          type_of_var=char_t, &
-                          n_var=4, &
-                          repeats=.TRUE.)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-   END SUBROUTINE create_sbe_kpoint_set_section
 ! **************************************************************************************************
 !> \brief      Create CP2K input section for the SCCS model
 !> \param section ...
