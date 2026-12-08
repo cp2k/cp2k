@@ -192,6 +192,8 @@ CONTAINS
          END IF
       END IF
 
+      CALL cp_print_key_finished_output(occ_unit, logger, occupation_print_section)
+
       DEALLOCATE (z_occ)
 
    END SUBROUTINE output_occupation_file
@@ -270,6 +272,8 @@ CONTAINS
       CASE DEFAULT
          CPABORT("Unknown flag in output_current")
       END SELECT
+
+      CALL cp_print_key_finished_output(unit_nr, logger, current_print_section)
 
       CALL timestop(handle)
    END SUBROUTINE output_current
@@ -444,6 +448,8 @@ CONTAINS
                                comp_opt=rt_file_comp_real)
          END IF
       END IF
+
+      CALL cp_print_key_finished_output(occ_unit, logger, sbe_env%occ_kp_section)
 
       DEALLOCATE (xvals)
       DEALLOCATE (yvals)
@@ -738,6 +744,8 @@ CONTAINS
       IF (unit_nr > 0) WRITE (unit_nr, "(A20,"//dformat//",A20,"//dformat//")") &
          " SBE| idempot. dev. ", max_nonidempot, &
          " herm. dev. ", max_herm
+
+      CALL cp_print_key_finished_output(unit_nr, logger, sbe_env%run_info_section)
 
       CALL timestop(handle)
    END SUBROUTINE output_run_info

@@ -597,7 +597,6 @@ CONTAINS
          ! ham_zero_kp is now manifestly Hermitian
          ! With moments in place, construct the effective Hamiltonian
          ! ham_kp already contains ham_zero_kp
-         ! TODO : Decide and test the sign convention
          DO j = 1, 3
             sbe_env%ham_kp(ispin, :, :) = sbe_env%ham_kp(ispin, :, :) + &
                                           field(j)*sbe_env%moments_kp(j, :, :)
