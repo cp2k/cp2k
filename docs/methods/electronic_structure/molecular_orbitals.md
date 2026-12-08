@@ -320,7 +320,7 @@ state.
 ```{important}
 Printing TREXIO file requires CP2K to be built with
 [TREXIO](../../technologies/libraries.md#trexio-unified-computational-chemistry-format) and
-[HDF5](../../technologies/libraries.md#hdf5) support.
+[HDF5](../../technologies/libraries.md#hdf5-file-format-and-data-model) support.
 ```
 
 [&TREXIO](#CP2K_INPUT.FORCE_EVAL.DFT.PRINT.TREXIO) writes orbital information in the

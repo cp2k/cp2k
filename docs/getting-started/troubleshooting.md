@@ -217,8 +217,8 @@ the latest version of CP2K are shown below, with excerpts for the preceding line
 
 The first example comes from the `topology_generate_util:topology_generate_bond` subroutine that is
 invoked to process the chemical structure from input after parsing the cell definition. It is active
-for every force method including Quickstep DFT; many quantum chemistry methods does not require
-theoretically any definition of bonding or connectivity, but neighbor lists are still widely used in
+for every force method including Quickstep DFT; many quantum chemistry methods do not theoretically
+require any definition of bonding or connectivity, but neighbor lists are still widely used in
 implementation. The value 0.18897261E-01 a.u., or 0.01 angstrom, is the default value of the keyword
 [BONDLENGTH_MIN](#CP2K_INPUT.FORCE_EVAL.SUBSYS.TOPOLOGY.GENERATE.BONDLENGTH_MIN) under the
 `FORCE_EVAL/SUBSYS/TOPOLOGY/GENERATE` section; no atom pair should occur within a shorter distance,
@@ -262,10 +262,13 @@ Again, visualizing the trajectory and locate the problematic atoms should help.
 
 `LSD` is an alias for [UKS](#CP2K_INPUT.FORCE_EVAL.DFT.UKS) in some error messages such as
 `Use the LSD option for an odd number of electrons` and `LSD: try to use a different multiplicity`.
-[CHARGE](#CP2K_INPUT.FORCE_EVAL.DFT.CHARGE) and
+In any Quickstep calculation, the [CHARGE](#CP2K_INPUT.FORCE_EVAL.DFT.CHARGE) and
 [MULTIPLICITY](#CP2K_INPUT.FORCE_EVAL.DFT.MULTIPLICITY) options should be set correctly based on the
-chemistry to be modelled. If the system is intended to be closed-shell, broken geometry like missing
-or duplicated hydrogen atoms may give rise to the errors.
+chemistry to be modelled. As the simplest sanity check, a system with an even number of electrons
+can only have 1, 3, 5, ... as its multiplicity while one with an odd number of electrons can only
+have 2, 4, 6, ... as its multiplicity, regardless of the initial magnetization guess or the use of
+smearing. If the system is intended to be closed-shell, broken geometry like missing or duplicated
+hydrogen atoms may give rise to the errors.
 
 ### SCF convergence trouble
 

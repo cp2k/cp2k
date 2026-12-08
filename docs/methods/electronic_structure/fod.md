@@ -47,6 +47,16 @@ different quantity.
 &END
 ```
 
+```{hint}
+In [](#Grimme2015), the electronic temperature $T_{el}$ suggested for the FOD analysis increases
+linearly with the fraction of Hartree-Fock exchange $a_x$ in the (pure or hybrid) functional as
+
+$$T_{el} = 20000 K \times a_x + 5000 K$$
+
+Thus, TPSS ($a_x=0$) uses 5000 K, B3LYP ($a_x=0.2$) uses 9000 K, PBE0 ($a_x=0.25$) uses 10000 K and
+M06-2X ($a_x=0.54$) uses 15800 K.
+```
+
 Choose a value of [ADDED_MOS](#CP2K_INPUT.FORCE_EVAL.DFT.SCF.ADDED_MOS) for the system and check
 convergence of `N_FOD` with the number of available orbitals. A still-occupied last orbital produces
 a warning. The reference molecular protocol uses TPSS/def2-TZVP and 5000 K. Changing the functional,
