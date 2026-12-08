@@ -2627,6 +2627,11 @@ CONTAINS
 !>        node: the free memory minimized and the occupied memory maximized over all ranks of comm.
 !>        Unlike the resident memory of a process, the occupied memory of the node also covers
 !>        memory that a driver holds (e.g., pinned host memory).
+!>
+!>        The free memory assumes that the job has the node for itself (node exclusive), as jobs
+!>        are usually executed in supercomputing centers. Other jobs on the same node and a
+!>        memory limit set by the scheduler (e.g., sbatch --mem of Slurm) are not taken into
+!>        account.
 !> \param comm communicator whose ranks share the node(s)
 !> \param mem_avail_GB free memory per MPI rank in GB (0.0 if not exposed)
 !> \param mem_node_used_GB occupied memory of the node per MPI rank in GB
