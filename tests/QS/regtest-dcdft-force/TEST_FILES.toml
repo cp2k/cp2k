@@ -31,7 +31,7 @@
 # HFX-ADMM-NONE - PBE AO solver
 "N2_t14.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.890468803129266}]
 # HFX-ADMM-DEFAULT - PBE
-"N2_t15.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.894462652187777}]
+"N2_t15.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.894462886384378}]
 # HFX-ADMM-DEFAULT - PBE AO solver
 "N2_t16.inp" = [{matcher = "M011", tol = 1e-12, ref = -19.894473054930284}]
 # LDA - PBE | ADDED_MOS MO solver

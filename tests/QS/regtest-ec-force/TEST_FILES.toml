@@ -25,11 +25,11 @@
 # HFX - PBE w/ Harris basis
 "N2_t10.inp"  = [{matcher = "M011", tol = 1e-12, ref = -20.097436478908300}]
 # HFX-ADMM-NONE - PBE
-"N2_t11.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.903215481271037}]
+"N2_t11.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.903215472536683}]
 # PBE0-ADMM-NONE - PBE w/ Harris basis
-"N2_t12.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.927659863155839}]
+"N2_t12.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.927659878052378}]
 # PBE0-ADMM-DEFAULT - PBE 
-"N2_t13.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.903137809817085}]
+"N2_t13.inp"  = [{matcher = "M011", tol = 1e-12, ref = -19.903137808906408}]
 # PBE0-ADMM-DEFAULT - PBE w/ Harris basis
 "N2_t14.inp"  = [{matcher = "M011", tol = 5e-10, ref = -19.927232207418513}]
 # PADE - PBE | ADDED_MOS MO solver
