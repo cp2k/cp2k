@@ -70,8 +70,8 @@
 - Band-structure Fermi levels and second-variational SOC windows
   ([#6205](https://github.com/cp2k/cp2k/pull/6205))
 - Extended dispersion support for the wB97X family ([#6236](https://github.com/cp2k/cp2k/pull/6236))
-- Low-spin ROKS with GAPW, including RI-HFX
-  ([#6257](https://github.com/cp2k/cp2k/pull/6257), [#6496](https://github.com/cp2k/cp2k/pull/6496))
+- Low-spin ROKS with GAPW, including RI-HFX ([#6257](https://github.com/cp2k/cp2k/pull/6257),
+  [#6496](https://github.com/cp2k/cp2k/pull/6496))
 - Chargemol WFX export with OT ([#6276](https://github.com/cp2k/cp2k/pull/6276))
 - SOC dipole ([#6285](https://github.com/cp2k/cp2k/pull/6285))
 - Generalized single Determinant S^2 Estimate ([#6327](https://github.com/cp2k/cp2k/pull/6327))
