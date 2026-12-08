@@ -556,7 +556,12 @@ export ENV_VAR_FLAG
 cp "${CP2K_ROOT}"/tools/spack/lsan.supp "${INSTALL_PREFIX}"/bin
 
 # Assemble flags for running the regression tests
-TESTOPTS="--cp2kdatadir ${INSTALL_PREFIX}/share/cp2k/data  --maxtasks ${NUM_PROCS} --workbasedir ${INSTALL_PREFIX}/regtesting ${TESTOPTS}"
+# Use the data folder of the CP2K binaries which is only installed for the default of CP2K_DATA_DIR
+CP2K_DATA_PATH="$(sed -n 's/^CP2K_DATA_DIR:[A-Z]*=//p' "${CMAKE_BUILD_PATH}/CMakeCache.txt" 2> /dev/null)"
+if [[ -z "${CP2K_DATA_PATH}" ]] || [[ "${CP2K_DATA_PATH}" == "default" ]]; then
+  CP2K_DATA_PATH="${INSTALL_PREFIX}/share/cp2k/data"
+fi
+TESTOPTS="--cp2kdatadir ${CP2K_DATA_PATH}  --maxtasks ${NUM_PROCS} --workbasedir ${INSTALL_PREFIX}/regtesting ${TESTOPTS}"
 export TESTOPTS
 
 # Create launch script for environment setup

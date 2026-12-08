@@ -1640,6 +1640,14 @@ watch out for the --preset option; with --target-cpu=native used here, it's
 strongly recommended to specify a corresponding "native-*" preset based on the
 compiler and architecture should be specified.
 EOF
+  if [ "${with_ninja}" = "__DONTUSE__" ] && ! command -v ninja > /dev/null 2>&1; then
+    cat << EOF
+
+Note: build_cp2k.sh requires Ninja, which was not found. Either re-run this
+script with the additional flag --with-ninja=install or install Ninja with the
+package manager of your system (e.g. package ninja-build).
+EOF
+  fi
 fi
 
 #EOF

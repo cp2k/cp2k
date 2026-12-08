@@ -133,6 +133,10 @@ default value. The `--preset` argument specifies a CMake preset, which will be e
 [](#cmake-configuration-options); here, the `install_cp2k_toolchain.sh` option `--target-cpu=native`
 (default if omitted) will suggest an appropriate preset based on the compiler and architecture.
 
+On Linux, `build_cp2k.sh` configures, builds, and installs CP2K with
+`tools/make_cp2k/build_cp2k.sh`, which requires [Ninja](https://ninja-build.org). If Ninja is not
+available on the system, add `--with-ninja=install` to the options of `install_cp2k_toolchain.sh`.
+
 Everything is under the `CP2K_ROOT` directory mentioned above by default: the CP2K build tree in
 `build/`, and the headers, modules, binary executables and a `cp2k_env` file in `install/`. Options
 are also available to make installed dependencies and program outside of the source tree.
@@ -178,6 +182,17 @@ The intended output is something like this, with the block of compiler options o
  compiler options:
    [...]
 ```
+
+On Linux, the script `install/bin/launch` alternatively runs a command within the CP2K environment
+without sourcing `cp2k_env` in the current shell, and the script `install/bin/run_tests` starts a
+regression test run, e.g.
+
+```shell
+/opt/cp2k/install/bin/launch cp2k.psmp -v
+/opt/cp2k/install/bin/launch run_tests
+```
+
+Further options for `tests/do_regtest.py` can be appended to `run_tests`, e.g. `run_tests --help`.
 
 #### Pros and Cons
 
