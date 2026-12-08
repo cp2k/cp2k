@@ -15,8 +15,10 @@ MODULE libGint_wrapper
 
    USE kinds, ONLY: dp
 #if(__LIBGINT)
-   USE input_constants, ONLY: do_potential_coulomb, do_potential_truncated
-   USE libGint, ONLY: libgint_init, libgint_set_Potential_Truncated, libgint_set_hf_fac, libgint_set_max_mem, &
+   USE input_constants, ONLY: do_potential_coulomb, do_potential_long, do_potential_short, do_potential_truncated
+   USE libGint, ONLY: libgint_init, libgint_set_Potential_Coulomb, libgint_set_Potential_Longrange, &
+                      libgint_set_Potential_Shortrange, libgint_set_Potential_Truncated, &
+                      libgint_set_hf_fac, libgint_set_max_mem, &
                       libgint_set_P, libgint_set_P_polarized, libgint_set_K, libgint_set_K_polarized, &
                       libgint_get_K, libgint_get_K_polarized, libgint_set_Atom, libgint_set_Atom_L, &
                       libgint_set_cell, libgint_set_neighs, &
@@ -81,6 +83,14 @@ CONTAINS
          CALL libgint_set_Potential_Truncated(libGint_handle, &
                                               actual_x_data%potential_parameter%cutoff_radius, &
                                               C0(:, :))
+      ELSE IF (actual_x_data%potential_parameter%potential_type == do_potential_coulomb) THEN
+         CALL libgint_set_Potential_Coulomb(libGint_handle)
+      ELSE IF (actual_x_data%potential_parameter%potential_type == do_potential_short) THEN
+         CALL libgint_set_Potential_Shortrange(libGint_handle, &
+                                               actual_x_data%potential_parameter%omega)
+      ELSE IF (actual_x_data%potential_parameter%potential_type == do_potential_long) THEN
+         CALL libgint_set_Potential_Longrange(libGint_handle, &
+                                              actual_x_data%potential_parameter%omega)
       ELSE
          CPABORT("The selected interaction potential type is not available with libGint")
       END IF

@@ -64,6 +64,7 @@ MODULE hfx_energy_potential
         hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
         pair_set_list_type
    USE input_constants,                 ONLY: do_potential_coulomb,&
+                                              do_potential_long,&
                                               do_potential_mix_cl_trunc,&
                                               do_potential_short,&
                                               do_potential_truncated,&
@@ -470,8 +471,17 @@ CONTAINS
          use_libGint = .FALSE.
       END IF
       IF (general_parameter%hfx_library == hfx_library_is_libGint) THEN
-         use_libint = .FALSE.
-         use_libGint = .TRUE.
+         IF (potential_parameter%potential_type == do_potential_coulomb .OR. &
+             potential_parameter%potential_type == do_potential_truncated .OR. &
+             potential_parameter%potential_type == do_potential_short .OR. &
+             potential_parameter%potential_type == do_potential_long) THEN
+            use_libint = .FALSE.
+            use_libGint = .TRUE.
+         ELSE
+            ! Safe automatic fallback to CPU libint for unsupported potentials (e.g. MIX_CL, GAUSSIAN)
+            use_libint = .TRUE.
+            use_libGint = .FALSE.
+         END IF
       END IF
       IF (general_parameter%hfx_library == hfx_library_is_both) THEN
          use_libint = .TRUE.
