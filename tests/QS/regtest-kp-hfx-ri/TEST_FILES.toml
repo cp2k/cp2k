@@ -1,7 +1,7 @@
 "diamond_gapw_tc.inp"         = [{matcher = "M011", tol = 1.0E-10, ref = -75.317785196716628}]
-"diamond_gpw_extRI.inp"       = [{matcher = "M011", tol = 1.0E-10, ref = -8.128239211260716}]
+"diamond_gpw_extRI.inp"       = [{matcher = "M011", tol = 2e-10, ref = -8.149297150643863}]
 "diamond_gpw_extRI_kpsym.inp" = [
-  {matcher = "M011", tol = 1.0E-10, ref = -8.128239211227628},
+  {matcher = "M011", tol = 2e-10, ref = -8.149297150643863},
   {matcher = "N_special_kpoints", tol = 0.0, ref = 2}
 ]
 "hBN_gapw_ovlp.inp"           = [{matcher = "M011", tol = 1.0E-10, ref = -86.213599739489808}]

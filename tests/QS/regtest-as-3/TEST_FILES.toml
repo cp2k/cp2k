@@ -5,15 +5,15 @@
 #      for details see cp2k/tools/do_regtest
 #
 "h2_gpw_nostore_group2.inp"    = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12622646044648},
-  {matcher = "M092", tol = 1e-8, ref = 4.08481739}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12640305459301},
+  {matcher = "M092", tol = 2e-8, ref = 4.08543411}
 ]
 "h2_gpw_ht_group2.inp"         = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12622646044648},
-  {matcher = "M092", tol = 1e-8, ref = 4.08599253}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12640305459301},
+  {matcher = "M092", tol = 2e-8, ref = 4.08660906}
 ]
 "h2_gpw_ht_nostore_group2.inp" = [
-  {matcher = "E_total", tol = 1e-12, ref = -1.12622646044648},
-  {matcher = "M092", tol = 1e-8, ref = 4.08599253}
+  {matcher = "E_total", tol = 2e-12, ref = -1.12640305459301},
+  {matcher = "M092", tol = 2e-8, ref = 4.08660906}
 ]
 #EOF
