@@ -27,7 +27,7 @@ MODULE sbe_types
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
-   USE kinds,                           ONLY: default_string_length, &
+   USE kinds,                           ONLY: default_string_length,&
                                               dp
    USE kpoint_methods,                  ONLY: kpoint_init_cell_index
    USE kpoint_types,                    ONLY: kpoint_create,&
@@ -44,7 +44,7 @@ MODULE sbe_types
    USE qs_mo_types,                     ONLY: mo_set_type
    USE qs_moments,                      ONLY: build_local_moment_matrix_rs_img
    USE qs_neighbor_list_types,          ONLY: neighbor_list_set_p_type
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
@@ -291,8 +291,9 @@ CONTAINS
       CALL section_vals_val_get(force_input, &
                                 "DFT%REAL_TIME_PROPAGATION%STRONG_FIELD_PROPAGATION_IN_SOLIDS%ENERGY_WINDOW_WITHOUT_DEPHASING", &
                                 r_val=sbe_env%energy_window_without_dephasing)
-      IF (sbe_env%energy_window_without_dephasing <= 0.0_dp) &
-         CPABORT("ENERGY_WINDOW_WITHOUT_DEPHASING must be greater than 0.0!")
+      IF (sbe_env%energy_window_without_dephasing <= 0.0_dp) then
+        CPABORT("ENERGY_WINDOW_WITHOUT_DEPHASING must be greater than 0.0!")
+      end if
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A20,E60.8E3)") &
          " SBE| Dephasing time", sbe_env%dephasing_time*femtoseconds
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A37,E43.8E3)") &
@@ -394,27 +395,21 @@ CONTAINS
       TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
       TYPE(section_vals_type), INTENT(IN), POINTER       :: force_input
 
-      INTEGER                                            :: i, kp_scheme_i
+      CHARACTER(LEN=default_string_length), &
+         ALLOCATABLE, DIMENSION(:)                       :: kset_special_names
+      INTEGER                                            :: i, kp_scheme_i, kset_num_special, &
+                                                            kset_per_line, kset_start, nsets
       INTEGER, DIMENSION(:), POINTER                     :: mpack_dim
-      REAL(KIND=dp)                                      :: efficiency, &
-                                                            norm_factor
+      REAL(KIND=dp)                                      :: efficiency, norm_factor
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: kset_wkp, mpack_wkp
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: kset_special_xkp, single_kset_xkp
       REAL(KIND=dp), DIMENSION(:), POINTER               :: general_xwkp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mpack_xkp
-      TYPE(section_vals_type), POINTER                   :: kp_section, &
-                                                            kp_set_section
-      REAL(KIND=dp), DIMENSION(:, :), ALLOCATABLE        :: single_kset_xkp, &
-                                                            kset_special_xkp
-      CHARACTER(len=default_string_length), &
-         DIMENSION(:), ALLOCATABLE                       :: kset_special_names
-      INTEGER                                            :: kset_num_special, &
-                                                            kset_per_line, &
-                                                            nsets, &
-                                                            kset_start
+      TYPE(section_vals_type), POINTER                   :: kp_section, kp_set_section
 
       ! Start by getting the info about kpoints
       kp_section => section_vals_get_subs_vals(force_input, &
-         "DFT%REAL_TIME_PROPAGATION%STRONG_FIELD_PROPAGATION_IN_SOLIDS%KPOINTS")
+                                               "DFT%REAL_TIME_PROPAGATION%STRONG_FIELD_PROPAGATION_IN_SOLIDS%KPOINTS")
       CALL section_vals_val_get(kp_section, "SCHEME", i_val=kp_scheme_i)
       ! The scheme uses binary flag system
       !  - mpack has number 1( = 2^0)
@@ -503,10 +498,10 @@ CONTAINS
          ! For each set, determine the total number of points
          DO i = 1, nsets
             CALL section_vals_val_get(kp_set_section, "NPOINTS", i_rep_section=i, &
-               i_val=kset_per_line)
+                                      i_val=kset_per_line)
             CALL section_vals_val_get(kp_set_section, "SPECIAL_POINT", i_rep_section=i, &
-               n_rep_val=kset_num_special)
-            sbe_env%kset_nkp = sbe_env%kset_nkp + (kset_num_special - 1) * kset_per_line + 1
+                                      n_rep_val=kset_num_special)
+            sbe_env%kset_nkp = sbe_env%kset_nkp + (kset_num_special - 1)*kset_per_line + 1
          END DO
          ! Now, we have total number of kpoints, so we can allocate the storage
          NULLIFY (sbe_env%kset_xkp)
@@ -516,11 +511,11 @@ CONTAINS
          DO i = 1, nsets
             ! Build the current kset
             CALL bs_build_kpath(kp_set_section, i_rep=i, cart_hmat=sbe_env%hmat, &
-                                 unit_nr=sbe_env%unit_nr, kspecial=kset_special_xkp, &
-                                 spname=kset_special_names, kpgeneral=single_kset_xkp)
+                                unit_nr=sbe_env%unit_nr, kspecial=kset_special_xkp, &
+                                spname=kset_special_names, kpgeneral=single_kset_xkp)
             ! Copy it to correct location in union
-            sbe_env%kset_xkp(1:3,kset_start:kset_start+SIZE(single_kset_xkp, 2)-1) = &
-               single_kset_xkp(1:3,1:SIZE(single_kset_xkp, 2))
+            sbe_env%kset_xkp(1:3, kset_start:kset_start + SIZE(single_kset_xkp, 2) - 1) = &
+               single_kset_xkp(1:3, 1:SIZE(single_kset_xkp, 2))
             kset_start = kset_start + SIZE(single_kset_xkp, 2)
             ! Deallocate for next kset
             DEALLOCATE (single_kset_xkp)
@@ -598,9 +593,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: mpack_wkp, kset_wkp
       REAL(KIND=dp), INTENT(OUT), OPTIONAL               :: efficiency_opt
 
-      INTEGER :: current_rank, i, irank, kset_i, kset_nkp, kset_per_rank, kset_rank_size, kset_remainder, &
-         max_per_rank, mpack_i, mpack_nkp, mpack_per_rank, mpack_rank_size, mpack_remainder, &
-         num_pe, prev_end, rank_size
+      INTEGER :: current_rank, i, irank, kset_i, kset_nkp, kset_per_rank, kset_rank_size, &
+         kset_remainder, max_per_rank, mpack_i, mpack_nkp, mpack_per_rank, mpack_rank_size, &
+         mpack_remainder, num_pe, prev_end, rank_size
 
       ! Get dimensions
       num_pe = kpoints%para_env%num_pe

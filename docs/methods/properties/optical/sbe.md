@@ -49,8 +49,8 @@ d^*_{\nu \mu} (\vec{k}) = d_{\mu \nu} + \mathrm{i} \frac{\partial S_{\mu \nu}}{\
 $$
 
 The interactions are included only on a simple phenomenological level via band
-[dephasing time](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.DEPHASING_TIME) $T_2$, which
-adds a term in band basis
+[dephasing time](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.STRONG_FIELD_PROPAGATION_IN_SOLIDS.DEPHASING_TIME)
+$T_2$, which adds a term in band basis
 
 $$
 \frac{\partial \rho_\mathrm{deph} (\vec{k}, t)}{\partial t}_{m n} =
@@ -58,23 +58,24 @@ $$
 $$
 
 where $m,n$ are band indices, $\epsilon_{m/n}(\vec{k}_t)$ are band energies and $w$ is the
-[energy window without dephasing](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.ENERGY_WINDOW_WITHOUT_DEPHASING).
-The default
-parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$. The energy window $w$ ensures
-that diagonal elements and elements from degenerate bands do not get damped -- otherwise, the number
-of electrons in the system might decrease. Note also that the inclusion of the dephasing time breaks
-the idempotency of the density matrix. The choice here should be such that numerically non-degenerate bands
-which are however physically degenerate (for example at band crossings) have numerical energy difference
-well below $w$, while energetically distinct bands have differences well above $w$.
+[energy window without dephasing](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.STRONG_FIELD_PROPAGATION_IN_SOLIDS.ENERGY_WINDOW_WITHOUT_DEPHASING).
+The default parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$. The energy window
+$w$ ensures that diagonal elements and elements from degenerate bands do not get damped --
+otherwise, the number of electrons in the system might decrease. Note also that the inclusion of the
+dephasing time breaks the idempotency of the density matrix. The choice here should be such that
+numerically non-degenerate bands which are however physically degenerate (for example at band
+crossings) have numerical energy difference well below $w$, while energetically distinct bands have
+differences well above $w$.
 
 The propagation is implemented at the RK4 level. The
-[KPOINT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS) at which the density matrix
-is sampled are setup independently of the grid used in the SCF. Currently, Monkhorst-Pack grids are
-available (via [GRID](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.GRID)) as well as
-high-symmetry lines definable via
-[KPOINT_SET](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.KPOINT_SET) or general
-listing of kpoints via general
-[KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.KPOINT).
+[KPOINT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.STRONG_FIELD_PROPAGATION_IN_SOLIDS.KPOINTS)
+at which the density matrix is sampled are setup independently of the grid used in the SCF.
+Currently, Monkhorst-Pack grids are available (via
+[GRID](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.STRONG_FIELD_PROPAGATION_IN_SOLIDS.KPOINTS.GRID))
+as well as high-symmetry lines definable via
+[KPOINT_SET](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.STRONG_FIELD_PROPAGATION_IN_SOLIDS.KPOINTS.KPOINT_SET)
+or general listing of kpoints via general
+[KPOINTS](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.STRONG_FIELD_PROPAGATION_IN_SOLIDS.KPOINTS.KPOINT).
 
 The output of the propagation is now done via time-dependent observables, namely
 

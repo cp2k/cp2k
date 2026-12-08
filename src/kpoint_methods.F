@@ -54,7 +54,6 @@ MODULE kpoint_methods
         cp_fm_get_diag, cp_fm_get_info, cp_fm_get_submatrix, cp_fm_p_type, cp_fm_release, &
         cp_fm_start_copy_general, cp_fm_to_fm, cp_fm_type
    USE cp_log_handling,                 ONLY: cp_logger_get_default_io_unit
-   USE cp_parser_methods,               ONLY: read_float_object
    USE cryssym,                         ONLY: crys_sym_gen,&
                                               csym_type,&
                                               kpoint_gen,&
@@ -63,15 +62,16 @@ MODULE kpoint_methods
                                               print_kp_symmetry,&
                                               release_csym_type
    USE hairy_probes,                    ONLY: probe_occupancy_kp
-   USE input_constants,                 ONLY: &
-        rskp_backend_fft, &
-        rskp_backend_gemm, smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv
+   USE input_constants,                 ONLY: rskp_backend_fft,&
+                                              rskp_backend_gemm,&
+                                              smear_fermi_dirac,&
+                                              smear_gaussian,&
+                                              smear_mp,&
+                                              smear_mv
    USE input_cp2k_kpoints,              ONLY: use_spglib_kpoint_backend,&
                                               use_spglib_kpoint_symmetry
-   USE kinds,                           ONLY: default_string_length,&
-                                              dp,&
-                                              int_8,&
-                                              max_line_length
+   USE kinds,                           ONLY: dp,&
+                                              int_8
    USE kpoint_lattice_fft,              ONLY: k_grid_to_cell_execute,&
                                               k_grid_to_cell_prepare,&
                                               k_grid_to_cell_release,&
@@ -88,8 +88,7 @@ MODULE kpoint_methods
                                               rskp_transform
    USE kpoint_types,                    ONLY: &
         find_kpoint_rotation_slot, get_kpoint_info, kind_rotmat_type, kpoint_env_create, &
-        kpoint_env_p_type, kpoint_env_type, kpoint_sym_create, kpoint_sym_type, &
-        kpoint_type
+        kpoint_env_p_type, kpoint_env_type, kpoint_sym_create, kpoint_sym_type, kpoint_type
    USE local_gemm_api,                  ONLY: LOCAL_GEMM_PU_GPU,&
                                               LOCAL_GEMM_PU_HOST,&
                                               local_gemm_ctxt_type

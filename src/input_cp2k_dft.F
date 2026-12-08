@@ -39,22 +39,21 @@ MODULE input_cp2k_dft
         do_admm_purify_mcweeny, do_admm_purify_mo_diag, do_admm_purify_mo_no_diag, &
         do_admm_purify_none, do_admm_purify_none_dm, do_arnoldi, do_bch, do_cn, do_em, do_etrs, &
         do_exact, do_pade, do_taylor, ehrenfest, gaussian, kg_color_dsatur, kg_color_greedy, &
-        kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, no_admm_type, numerical, plus_u_lowdin, &
-        plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, real_time_propagation, &
-        rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, rel_trans_atom, &
-        rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, rtp_bse_ham_gw, &
-        rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, rtp_bse_header_ipa, &
-        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
-        rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
-        rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, rtp_method_tddft, rtp_method_sbe, &
-        sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, &
-        sccs_derivative_fft, sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, &
-        sic_list_all, sic_list_unpaired, sic_mauri_spz, sic_mauri_us, sic_none, slater, &
-        soc_method_perturbative, soc_method_self_consistent, use_mom_ref_coac, use_mom_ref_com, &
-        use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, &
-        weight_type_mass, weight_type_unit, sbe_propagator_euler, sbe_propagator_rk4, &
-        sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, sbe_kpoints_general, &
-        kpoint_units_bvec, kpoint_units_angstrom, kpoint_units_bohr
+        kg_tnadd_atomic, kg_tnadd_embed, kg_tnadd_embed_ri, kg_tnadd_none, no_admm_type, &
+        numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
+        real_time_propagation, rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, &
+        rel_trans_atom, rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, &
+        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, &
+        rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, &
+        rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, &
+        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        rtp_method_bse, rtp_method_sbe, rtp_method_tddft, sbe_kpoints_general, sbe_kpoints_kset, &
+        sbe_kpoints_kset_mpack, sbe_kpoints_mpack, sccs_andreussi, sccs_derivative_cd3, &
+        sccs_derivative_cd5, sccs_derivative_cd7, sccs_derivative_fft, sccs_fattebert_gygi, &
+        sccs_saa_andreussi, sic_ad, sic_eo, sic_list_all, sic_list_unpaired, sic_mauri_spz, &
+        sic_mauri_us, sic_none, slater, use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, &
+        use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, weight_type_mass, &
+        weight_type_unit
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
@@ -1958,7 +1957,7 @@ CONTAINS
 
       CALL cp_print_key_section_create(print_key, __LOCATION__, "CURRENT_INT", &
                                        description="Print the integral of the current density (only if the"// &
-                                       " imaginary part of the density is NOT zero). " //&
+                                       " imaginary part of the density is NOT zero). "// &
                                        "For SBE, print current per unit cell, summed over spins.", &
                                        print_level=high_print_level, common_iter_levels=1, &
                                        each_iter_names=s2a("MD"), &
@@ -2579,16 +2578,16 @@ CONTAINS
 
       CALL section_create(section, __LOCATION__, &
                           name="STRONG_FIELD_PROPAGATION_IN_SOLIDS", &
-                          description="Define the specialized parameters for the real-time methods " //&
-                          "for strong field propagation in solids, e.g. SBE. " //&
-                          "Explicit presence is needed to trigger "//&
+                          description="Define the specialized parameters for the real-time methods "// &
+                          "for strong field propagation in solids, e.g. SBE. "// &
+                          "Explicit presence is needed to trigger "// &
                           "the strong field propagation methods.", &
                           repeats=.FALSE.)
 
       ! Marek : Handing over control to the sbe module
       CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
                           description="When set to SBE, uses semiconductor Bloch equations to propagate electron density "// &
-                          "only in time, without interacting terms. " //&
+                          "only in time, without interacting terms. "// &
                           "All other values are for future use and not yet implemented.", &
                           default_i_val=rtp_method_sbe, &
                           lone_keyword_i_val=rtp_method_sbe, &
@@ -2609,15 +2608,15 @@ CONTAINS
 
       ! Soothing width
       CALL keyword_create(keyword, __LOCATION__, name="ENERGY_WINDOW_WITHOUT_DEPHASING", &
-                          description="Defines energy window $w$, which sets energy scale at which the " //&
+                          description="Defines energy window $w$, which sets energy scale at which the "// &
                           "near degenerate bands are not dephased. This is necessary since the degenerate "// &
-                          "bands generally mix at random rotations when produced by eigensolvers " //&
-                          "and their dephasing would lead to loss of electrons in the system. " //&
-                          "Dephasing is turned off smoothly by term " //&
-                          "$\partial_t\rho^{\mathrm{deph}}_{mn}= " //&
-                          "-\frac{1-\mathrm{e}^{-(\epsilon_n-\epsilon_m)^2/w^2}}{T_2}\rho_{mn}$. "//&
-                          "Choose this value below the bandgap and above numerical splitting of degenerate bands -- " //&
-                          "too small value will lead to dephasing applied to arbitrary rotations of degenerate bands, "//&
+                          "bands generally mix at random rotations when produced by eigensolvers "// &
+                          "and their dephasing would lead to loss of electrons in the system. "// &
+                          "Dephasing is turned off smoothly by term "// &
+                          "$\partial_t\rho^{\mathrm{deph}}_{mn}= "// &
+                          "-\frac{1-\mathrm{e}^{-(\epsilon_n-\epsilon_m)^2/w^2}}{T_2}\rho_{mn}$. "// &
+                          "Choose this value below the bandgap and above numerical splitting of degenerate bands -- "// &
+                          "too small value will lead to dephasing applied to arbitrary rotations of degenerate bands, "// &
                           "while too large value will lead to no dephasing being applied.", &
                           type_of_var=real_t, &
                           unit_str="eV", &
@@ -2628,17 +2627,17 @@ CONTAINS
       ! KPOINTS for SBE
       NULLIFY (subsection)
       CALL section_create(subsection, __LOCATION__, name="KPOINTS", &
-                          description="Controls the KPOINT grid used in the SBE calculation. "//&
-                          "Note that time-dependent current density and time-dependent band occupations are " //&
-                          "quantities integrated over all $\vec{k}$-points and converge slowly with "//&
-                          "the grid size. The typical grid required for converged results can be much "//&
+                          description="Controls the KPOINT grid used in the SBE calculation. "// &
+                          "Note that time-dependent current density and time-dependent band occupations are "// &
+                          "quantities integrated over all $\vec{k}$-points and converge slowly with "// &
+                          "the grid size. The typical grid required for converged results can be much "// &
                           "denser than the grid used for SCF.", &
                           repeats=.FALSE.)
 
       ! Add grid dimensions
       CALL keyword_create(keyword, __LOCATION__, name="GRID", &
-                          description="Defines the grid dimensions for MONKHORST-PACK KPOINT scheme. "//&
-                          "Used for integrated observables, e.g. time-dependent current density and "//&
+                          description="Defines the grid dimensions for MONKHORST-PACK KPOINT scheme. "// &
+                          "Used for integrated observables, e.g. time-dependent current density and "// &
                           "time-dependent band occupations.", &
                           usage="GRID 4 2 2", &
                           default_i_vals=[1, 1, 1], &

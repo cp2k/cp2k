@@ -3526,19 +3526,19 @@ CONTAINS
                                 i_val=dft_control%rtp_control%rtp_method)
       CALL section_vals_get(section_vals_get_subs_vals(rtp_section, &
                                                        "STRONG_FIELD_PROPAGATION_IN_SOLIDS"), &
-                                explicit=is_present)
+                            explicit=is_present)
       CALL section_vals_val_get(rtp_section, "STRONG_FIELD_PROPAGATION_IN_SOLIDS%METHOD", &
                                 i_val=method_type)
       ! Check whether strong field propagation should be done
       IF (is_present) THEN
          SELECT CASE (method_type)
-            CASE (rtp_method_sbe)
-               IF (dft_control%rtp_control%rtp_method == rtp_method_bse) THEN
-                  CPABORT("Cannot use strong field propagation in solids and BSE yet")
-               END IF
-               dft_control%rtp_control%rtp_method = rtp_method_sbe
-            CASE default
-               CPABORT("Requested method for strong field propagation in solids not implemented")
+         CASE (rtp_method_sbe)
+            IF (dft_control%rtp_control%rtp_method == rtp_method_bse) THEN
+               CPABORT("Cannot use strong field propagation in solids and BSE yet")
+            END IF
+            dft_control%rtp_control%rtp_method = rtp_method_sbe
+         CASE default
+            CPABORT("Requested method for strong field propagation in solids not implemented")
          END SELECT
       END IF
       CALL section_vals_val_get(rtp_section, "RTBSE%RTBSE_HAMILTONIAN", &

@@ -50,7 +50,7 @@ MODULE sbe
                                               release_sbe_env,&
                                               sbe_env_type
    USE sbe_utils,                       ONLY: print_sbe_header_info
-#include "./base/base_uses.f90"
+#include "../base/base_uses.f90"
 
    IMPLICIT NONE
 
@@ -73,8 +73,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_sbe'
 
       COMPLEX(KIND=dp), DIMENSION(3)                     :: total_current
-      INTEGER                                            :: handle, i, i_local, i_step, j, &
-                                                            unit_nr
+      INTEGER                                            :: handle, i, i_local, i_step, j, unit_nr
       LOGICAL                                            :: do_band_occs, do_current_output, &
                                                             do_info, do_kp_occs
       REAL(KIND=dp)                                      :: max_buffer
@@ -258,7 +257,6 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Propagates the local kp group matrices and other observables to the next timestep
 !> \param sbe_env SBE environment
-!> \param info Success of the propagation, for implicit schemes
 !> \param max_nonidempot Maximum non-idempotency deviation within the local kpoint group
 !> \param total_current Current integrated over the local kpoint group
 !> \param do_info Whether to carry out calculations of observables for info printing
@@ -278,8 +276,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'propagate_local_kp'
 
-      INTEGER                                            :: handle, ikp, ikp_local, &
-                                                            ispin, k
+      INTEGER                                            :: handle, ikp, ikp_local, ispin, k
       REAL(KIND=dp)                                      :: buffer
 
       CALL timeset(routineN, handle)
@@ -368,7 +365,6 @@ CONTAINS
 !> \param densmat_new Explicit new density
 !> \param ispin ...
 !> \param ikp ...
-!> \param info Whether the propagation was successful, useful for self-consistent propagators
 !> \date 12.2025
 !> \author Stepan Marek
 !> \note Uses the previously calculated overlap, inverse overlap and hamiltonian in kspace
