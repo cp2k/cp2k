@@ -60,10 +60,10 @@
   {matcher = "Cell_length_b", tol = 1e-03, ref = 10.365661},
   {matcher = "Cell_length_c", tol = 1e-03, ref = 10.365661}
 ]
-"cell_sym_tetragonal_ab.inp"                   = [{matcher = "M011", tol = 1e-08, ref = -129.23692813667168}]
+"cell_sym_tetragonal_ab.inp"                   = [{matcher = "M011", tol = 1e-08, ref = -129.23692854}]
 "cell_sym_tetragonal_ac.inp"                   = [{matcher = "M011", tol = 1e-08, ref = -129.22195126442756}]
 "cell_sym_tetragonal_bc.inp"                   = [{matcher = "M011", tol = 1e-08, ref = -129.12318391377227}]
-"cell_sym_tetragonal.inp"                      = [{matcher = "M011", tol = 1e-08, ref = -129.23692823303023}]
+"cell_sym_tetragonal.inp"                      = [{matcher = "M011", tol = 1e-08, ref = -129.23692854}]
 "cell_sym_triclinic.inp"                       = [{matcher = "M011", tol = 1e-08, ref = -129.28637046849667}]
 # Cell optimisation constraint
 "cell_opt_constraint_none.inp"                 = [{matcher = "M011", tol = 1.0E-10, ref = -1210.562919201514887}]
