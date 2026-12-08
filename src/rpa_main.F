@@ -59,8 +59,7 @@ MODULE rpa_main
                                               rpa_exchange_sosex,&
                                               sigma_none,&
                                               wfc_mm_style_gemm
-   USE input_section_types,             ONLY: section_vals_type,&
-                                              section_vals_val_set
+   USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: dp,&
                                               int_8
    USE kpoint_types,                    ONLY: get_kpoint_info,&
@@ -125,6 +124,7 @@ MODULE rpa_main
                                               remove_scaling_factor_rpa
    USE time_frequency_grids,            ONLY: build_clenshaw_grid,&
                                               build_minimax_time_frequency_grid,&
+                                              minimax_energy_range_kept_in_input,&
                                               time_frequency_grid_release,&
                                               time_frequency_grid_type
    USE util,                            ONLY: get_limit
@@ -262,14 +262,15 @@ CONTAINS
          my_ij_comb_bse_end, my_ij_comb_bse_size, my_ij_comb_bse_start, virtual
       LOGICAL                                            :: do_kpoints_from_Gamma, do_minimax_quad, &
                                                             my_open_shell, skip_integ_group_opt
-      REAL(KIND=dp) :: allowed_memory, avail_mem, E_Range, Emax, Emin, mem_for_iaK, mem_for_QK, &
-         mem_min, mem_per_group, mem_per_rank, mem_per_repl, mem_real
+      REAL(KIND=dp) :: allowed_memory, avail_mem, E_Range, Emax, Emax_grid, Emin, Emin_grid, &
+         mem_for_iaK, mem_for_QK, mem_min, mem_per_group, mem_per_rank, mem_per_repl, mem_real
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :)     :: Eigenval_kp
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_mat_Q, fm_mat_Q_gemm, fm_mat_S, &
                                                             fm_mat_S_ab_bse, fm_mat_S_gw, &
                                                             fm_mat_S_ij_bse
       TYPE(cp_fm_type), DIMENSION(1)                     :: fm_mat_R_gw
       TYPE(mp_para_env_type), POINTER                    :: para_env_RPA
+      TYPE(section_vals_type), POINTER                   :: input
       TYPE(two_dim_real_array), ALLOCATABLE, &
          DIMENSION(:)                                    :: BIb_C_2D, BIb_C_2D_bse_ab, &
                                                             BIb_C_2D_bse_ij, BIb_C_2D_gw
@@ -317,18 +318,17 @@ CONTAINS
          input_num_integ_groups = mp2_env%ri_laplace%num_integ_groups
 
          ! check the range for the minimax approximation
-         E_Range = mp2_env%e_range
-         IF (mp2_env%e_range <= 1.0_dp .OR. mp2_env%e_gap <= 0.0_dp) THEN
-            Emin = HUGE(dp)
-            Emax = 0.0_dp
-            DO ispin = 1, nspins
-               IF (homo(ispin) > 0) THEN
-                  Emin = MIN(Emin, 2.0_dp*(Eigenval(homo(ispin) + 1, ispin) - Eigenval(homo(ispin), ispin)))
-                  Emax = MAX(Emax, 2.0_dp*(MAXVAL(Eigenval(:, ispin)) - MINVAL(Eigenval(:, ispin))))
-               END IF
-            END DO
-            E_Range = Emax/Emin
-         END IF
+         Emin = HUGE(dp)
+         Emax = 0.0_dp
+         DO ispin = 1, nspins
+            IF (homo(ispin) > 0) THEN
+               Emin = MIN(Emin, Eigenval(homo(ispin) + 1, ispin) - Eigenval(homo(ispin), ispin))
+               Emax = MAX(Emax, MAXVAL(Eigenval(:, ispin)) - MINVAL(Eigenval(:, ispin)))
+            END IF
+         END DO
+         CALL get_qs_env(qs_env, input=input)
+         CALL minimax_energy_range_kept_in_input(input, Emin, Emax, .TRUE., Emin_grid, Emax_grid, unit_nr)
+         E_Range = Emax_grid/Emin_grid
          IF (E_Range < 2.0_dp) E_Range = 2.0_dp
          ierr = 0
          CALL check_exp_minimax_range(num_integ_points, E_Range, ierr)
@@ -1281,7 +1281,8 @@ CONTAINS
          do_print = .NOT. do_ic_model
          CALL get_minimax_grid(para_env, unit_nr, homo, Eigenval, num_integ_points, do_im_time, &
                                do_ri_sos_laplace_mp2, do_print, &
-                               qs_env, do_gw_im_time, do_kpoints_cubic_RPA, e_fermi(1), time_frequency_grid)
+                               qs_env, do_gw_im_time, do_kpoints_cubic_RPA,.NOT. my_do_gw, e_fermi(1), &
+                               time_frequency_grid)
 
          !For sos_laplace_mp2 and low-scaling RPA, potentially need to store/retrieve the initial weights
          IF (qs_env%mp2_env%ri_rpa_im_time%keep_quad) THEN
@@ -1958,12 +1959,13 @@ CONTAINS
 !> \param qs_env ...
 !> \param do_gw_im_time ...
 !> \param do_kpoints_cubic_RPA ...
+!> \param apply_safety_factor false for GW: energy range of the grid without MINIMAX_ENERGY_SAFETY_FACTOR
 !> \param e_fermi ...
 !> \param grid ...
 ! **************************************************************************************************
    SUBROUTINE get_minimax_grid(para_env, unit_nr, homo, Eigenval, num_integ_points, &
                                do_im_time, do_ri_sos_laplace_mp2, do_print, qs_env, do_gw_im_time, &
-                               do_kpoints_cubic_RPA, e_fermi, grid)
+                               do_kpoints_cubic_RPA, apply_safety_factor, e_fermi, grid)
 
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       INTEGER, INTENT(IN)                                :: unit_nr
@@ -1973,7 +1975,8 @@ CONTAINS
       LOGICAL, INTENT(IN)                                :: do_im_time, do_ri_sos_laplace_mp2, &
                                                             do_print
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      LOGICAL, INTENT(IN)                                :: do_gw_im_time, do_kpoints_cubic_RPA
+      LOGICAL, INTENT(IN)                                :: do_gw_im_time, do_kpoints_cubic_RPA, &
+                                                            apply_safety_factor
       REAL(KIND=dp), INTENT(OUT)                         :: e_fermi
       TYPE(time_frequency_grid_type), INTENT(OUT)        :: grid
 
@@ -1987,7 +1990,8 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       CALL determine_energy_range(qs_env, para_env, homo, Eigenval, do_ri_sos_laplace_mp2, &
-                                  do_kpoints_cubic_RPA, Emin, Emax, e_range, e_fermi)
+                                  do_kpoints_cubic_RPA, apply_safety_factor, Emin, Emax, e_range, e_fermi, &
+                                  unit_nr)
 
       ! Open-shell uses ONE minimax grid for the combined [min gap, max span] over both spins (the
       ! superset covers each channel, so it is accurate; per-spin grids would only be more efficient).
@@ -2564,26 +2568,32 @@ CONTAINS
 !> \param Eigenval eigenvalues
 !> \param do_ri_sos_laplace_mp2 flag for SOS-MP2
 !> \param do_kpoints_cubic_RPA flag for cubic-scaling RPA with k-points
-!> \param Emin minimal eigenvalue difference (gap of the system)
-!> \param Emax maximal eigenvalue difference
-!> \param e_range ...
+!> \param apply_safety_factor false for GW: energy range of the grid without MINIMAX_ENERGY_SAFETY_FACTOR
+!> \param Emin lower end of the energy range of the minimax grid
+!> \param Emax upper end of the energy range of the minimax grid
+!> \param e_range Emax/Emin
 !> \param e_fermi Fermi level
+!> \param unit_nr output unit
 ! **************************************************************************************************
    SUBROUTINE determine_energy_range(qs_env, para_env, homo, Eigenval, do_ri_sos_laplace_mp2, &
-                                     do_kpoints_cubic_RPA, Emin, Emax, e_range, e_fermi)
+                                     do_kpoints_cubic_RPA, apply_safety_factor, Emin, Emax, e_range, &
+                                     e_fermi, unit_nr)
 
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(mp_para_env_type), INTENT(IN)                 :: para_env
       INTEGER, DIMENSION(:), INTENT(IN)                  :: homo
       REAL(KIND=dp), DIMENSION(:, :, :), INTENT(IN)      :: Eigenval
       LOGICAL, INTENT(IN)                                :: do_ri_sos_laplace_mp2, &
-                                                            do_kpoints_cubic_RPA
+                                                            do_kpoints_cubic_RPA, &
+                                                            apply_safety_factor
       REAL(KIND=dp), INTENT(OUT)                         :: Emin, Emax, e_range, e_fermi
+      INTEGER, INTENT(IN)                                :: unit_nr
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'determine_energy_range'
 
       INTEGER                                            :: handle, ispin, nspins
       LOGICAL                                            :: my_do_kpoints
+      REAL(KIND=dp)                                      :: Emax_scf, Emin_scf
       TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
@@ -2597,31 +2607,21 @@ CONTAINS
       END IF
 
       IF (my_do_kpoints) THEN
-         CALL gap_and_max_eig_diff_kpoints(qs_env, para_env, Emin, Emax, e_fermi)
-         E_Range = Emax/Emin
+         CALL gap_and_max_eig_diff_kpoints(qs_env, para_env, Emin_scf, Emax_scf, e_fermi)
       ELSE
-         IF (qs_env%mp2_env%E_range <= 1.0_dp .OR. qs_env%mp2_env%E_gap <= 0.0_dp) THEN
-            Emin = HUGE(dp)
-            Emax = 0.0_dp
-            DO ispin = 1, nspins
-               IF (homo(ispin) > 0) THEN
-                  Emin = MIN(Emin, Eigenval(homo(ispin) + 1, 1, ispin) - Eigenval(homo(ispin), 1, ispin))
-                  Emax = MAX(Emax, MAXVAL(Eigenval(:, :, ispin)) - MINVAL(Eigenval(:, :, ispin)))
-               END IF
-            END DO
-            E_Range = Emax/Emin
-            qs_env%mp2_env%e_range = e_range
-            qs_env%mp2_env%e_gap = Emin
-
-            CALL get_qs_env(qs_env, input=input)
-            CALL section_vals_val_set(input, "DFT%XC%WF_CORRELATION%E_RANGE", r_val=e_range)
-            CALL section_vals_val_set(input, "DFT%XC%WF_CORRELATION%E_GAP", r_val=emin)
-         ELSE
-            E_range = qs_env%mp2_env%E_range
-            Emin = qs_env%mp2_env%E_gap
-            Emax = Emin*E_range
-         END IF
+         Emin_scf = HUGE(dp)
+         Emax_scf = 0.0_dp
+         DO ispin = 1, nspins
+            IF (homo(ispin) > 0) THEN
+               Emin_scf = MIN(Emin_scf, Eigenval(homo(ispin) + 1, 1, ispin) - Eigenval(homo(ispin), 1, ispin))
+               Emax_scf = MAX(Emax_scf, MAXVAL(Eigenval(:, :, ispin)) - MINVAL(Eigenval(:, :, ispin)))
+            END IF
+         END DO
       END IF
+
+      CALL get_qs_env(qs_env, input=input)
+      CALL minimax_energy_range_kept_in_input(input, Emin_scf, Emax_scf, apply_safety_factor, Emin, Emax, unit_nr)
+      E_Range = Emax/Emin
 
       ! When we perform SOS-MP2, we need an additional factor of 2 for the energies (compare with mp2_laplace.F)
       ! We do not need weights etc. for the cosine transform

@@ -1,8 +1,8 @@
-"RI_RPA_grad_MP2_H2O.inp"             = [{matcher = "M011", tol = 1.6e-7, ref = -17.009215776376767}]
-"RI_RPA_grad_MP2_H2O_chol_off.inp"    = [{matcher = "M011", tol = 1.6e-7, ref = -17.000969666523186}]
-"RI_RPA_grad_MP2_CH3.inp"             = [{matcher = "M011", tol = 1.6e-7, ref = -7.531753574694168}]
-"RI_RPA_grad_MP2_CH3_SYRK.inp"        = [{matcher = "M011", tol = 1.6e-7, ref = -7.531753574694169}]
-"RI_RPA_grad_MP2_H2O_HF_PBE.inp"      = [{matcher = "M011", tol = 1.6e-7, ref = -17.075299585659515}]
+"RI_RPA_grad_MP2_H2O.inp"             = [{matcher = "M011", tol = 1.6e-7, ref = -17.00920206684038}]
+"RI_RPA_grad_MP2_H2O_chol_off.inp"    = [{matcher = "M011", tol = 1.6e-7, ref = -17.00094669117943}]
+"RI_RPA_grad_MP2_CH3.inp"             = [{matcher = "M011", tol = 1.6e-7, ref = -7.531760768844238}]
+"RI_RPA_grad_MP2_CH3_SYRK.inp"        = [{matcher = "M011", tol = 1.6e-7, ref = -7.531760768844238}]
+"RI_RPA_grad_MP2_H2O_HF_PBE.inp"      = [{matcher = "M011", tol = 1.6e-7, ref = -17.075567963888336}]
 # Energy after one GEO_OPT step: deviates by -1.1e-7 to +5e-8 between the dashboard builds.
-"RI_RPA_grad_MP2_H2O_HF_PBE_ADMM.inp" = [{matcher = "M011", tol = 6e-7, ref = -17.072276953117584}]
+"RI_RPA_grad_MP2_H2O_HF_PBE_ADMM.inp" = [{matcher = "M011", tol = 6e-7, ref = -17.07255052038058}]
 #EOF

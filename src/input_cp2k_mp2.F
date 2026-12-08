@@ -104,10 +104,9 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, &
          name="E_GAP", &
-         description="Gap energy for integration grids in Hartree. Defaults to -1.0 (automatic determination). "// &
-         "Recommended to set if several RPA or SOS-MP2 gradient calculations are requested or to be restarted. "// &
-         "In this way, differences of integration grids across different runs are removed as CP2K "// &
-         "does not include derivatives thereof.", &
+         description="Lower end of the energy range of the minimax grids in Hartree. "// &
+         "Defaults to -1.0: determined at the first geometry, see MINIMAX_ENERGY_SAFETY_FACTOR, and "// &
+         "written to the restart file. To be set only if separate calculations shall use the same grids.", &
          usage="E_GAP  0.5", &
          default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)
@@ -116,13 +115,32 @@ CONTAINS
       CALL keyword_create( &
          keyword, __LOCATION__, &
          name="E_RANGE", &
-         description="Energy range (ratio of largest and smallest) energy difference "// &
-         "of unoccupied and occupied orbitals for integration grids. Defaults to 0.0 (automatic determination). "// &
-         "Recommended to set if several RPA or SOS-MP2 gradient calculations are requested or to be restarted. "// &
-         "In this way, differences of integration grids across different runs are removed as CP2K "// &
-         "does not include derivatives thereof.", &
+         description="Ratio of the upper and the lower end of the energy range of the minimax grids. "// &
+         "Defaults to -1.0: determined at the first geometry, see MINIMAX_ENERGY_SAFETY_FACTOR, and "// &
+         "written to the restart file. To be set only if separate calculations shall use the same grids.", &
          usage="E_RANGE  10.0", &
          default_r_val=-1.0_dp)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create( &
+         keyword, __LOCATION__, &
+         name="MINIMAX_ENERGY_SAFETY_FACTOR", &
+         description="The minimax grids of RPA and SOS-MP2 are built for the energies between "// &
+         "$E_\text{min}$ and $E_\text{max}$, the smallest and the largest energy difference between "// &
+         "empty and occupied states. Forces and stress do not contain the derivative of the grids, so the "// &
+         "grids of the first geometry are kept for all later geometries of a geometry or cell optimisation "// &
+         "or molecular dynamics. They are built for $E_\text{min}$ divided by this factor and "// &
+         "$E_\text{max}$ multiplied by this factor and thus cover the energy differences of later "// &
+         "geometries as long as these change by less than this factor; E_RANGE is only increased / "// &
+         "E_GAP is only decreased if $E_\text{min}$ or $E_\text{max}$ of a later geometry lies outside of it. "// &
+         "The range is stored as E_GAP and E_RANGE, which are written to the restart file, and a run "// &
+         "started from the restart file continues with the same grids. "// &
+         "Separate calculations, e.g. the points of an equation of state, get the same grids if E_GAP and "// &
+         "E_RANGE of one of them are set in all of them. "// &
+         "Not used by GW and by RI_RS_RPA with Fermi-Dirac smearing.", &
+         usage="MINIMAX_ENERGY_SAFETY_FACTOR 1.5", &
+         default_r_val=1.2_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

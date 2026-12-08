@@ -13,6 +13,9 @@
 MODULE time_frequency_grids
    USE cp_log_handling,                 ONLY: cp_to_string
    USE greenx_interface,                ONLY: greenx_get_minimax_grid
+   USE input_section_types,             ONLY: section_vals_type,&
+                                              section_vals_val_get,&
+                                              section_vals_val_set
    USE kinds,                           ONLY: dp
    USE mathconstants,                   ONLY: pi,&
                                               z_zero
@@ -47,7 +50,8 @@ MODULE time_frequency_grids
    INTEGER, PARAMETER, PUBLIC :: positive_time = 1, negative_time = 2
 
    PUBLIC :: build_clenshaw_grid, build_finite_temperature_minimax_grid, &
-             build_minimax_time_frequency_grid, test_least_square_ft, time_frequency_grid_release, &
+             build_minimax_time_frequency_grid, minimax_energy_range_kept_in_input, &
+             test_least_square_ft, time_frequency_grid_release, &
              time_frequency_grid_type, transform_time_to_frequency
 
 CONTAINS
@@ -146,6 +150,64 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE build_clenshaw_grid
+
+! **************************************************************************************************
+!> \brief Energy range [E_min_grid, E_max_grid] of the minimax grids of RPA, SOS-MP2 and GW from WF_CORRELATION.
+!>        The grids have to be the same for all geometries of an optimisation or a trajectory, as forces
+!>        and stress do not contain their derivative. At the first geometry, the range is E_min divided by
+!>        MINIMAX_ENERGY_SAFETY_FACTOR to E_max multiplied by this factor, so that it covers E_min and E_max
+!>        of later geometries as long as they change by less than this factor. The range is stored in the
+!>        input as E_GAP and E_RANGE, which are written to the restart file. Later geometries and
+!>        restarts use the stored range; E_RANGE is only increased / E_GAP only decreased if E_min or
+!>        E_max of the present geometry lies outside of it.
+!> \param input FORCE_EVAL section
+!> \param E_min smallest energy difference between an empty and an occupied state of the present geometry
+!> \param E_max largest energy difference between an empty and an occupied state of the present geometry
+!> \param apply_safety_factor false for GW, which has no forces: range [E_min, E_max] of the first geometry
+!> \param E_min_grid lower end of the energy range of the minimax grids
+!> \param E_max_grid upper end of the energy range of the minimax grids
+!> \param unit_nr output unit
+! **************************************************************************************************
+   SUBROUTINE minimax_energy_range_kept_in_input(input, E_min, E_max, apply_safety_factor, &
+                                                 E_min_grid, E_max_grid, unit_nr)
+
+      TYPE(section_vals_type), POINTER                   :: input
+      REAL(KIND=dp), INTENT(IN)                          :: E_min, E_max
+      LOGICAL, INTENT(IN)                                :: apply_safety_factor
+      REAL(KIND=dp), INTENT(OUT)                         :: E_min_grid, E_max_grid
+      INTEGER, INTENT(IN)                                :: unit_nr
+
+      LOGICAL                                            :: first_geometry
+      REAL(KIND=dp)                                      :: E_range, safety_factor
+
+      safety_factor = 1.0_dp
+      IF (apply_safety_factor) THEN
+         CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%MINIMAX_ENERGY_SAFETY_FACTOR", &
+                                   r_val=safety_factor)
+         IF (safety_factor < 1.0_dp) THEN
+            CPABORT("WF_CORRELATION%MINIMAX_ENERGY_SAFETY_FACTOR must not be smaller than 1.0")
+         END IF
+      END IF
+      IF (E_min <= 0.0_dp) THEN
+         CALL cp_abort(__LOCATION__, "The energy gap between occupied and empty states is zero or negative, "// &
+                       "a minimax grid cannot be built. Metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC.")
+      END IF
+
+      CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%E_GAP", r_val=E_min_grid)
+      CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%E_RANGE", r_val=E_range)
+      E_max_grid = E_min_grid*E_range
+      first_geometry = E_min_grid <= 0.0_dp .OR. E_range <= 1.0_dp
+
+      IF (.NOT. first_geometry .AND. (E_min < E_min_grid .OR. E_max > E_max_grid) .AND. unit_nr > 0) THEN
+         WRITE (unit_nr, '(T2,A)') 'Minimax grids: E_GAP decreased / E_RANGE increased, geometry outside the range'
+      END IF
+      IF (first_geometry .OR. E_min < E_min_grid) E_min_grid = E_min/safety_factor
+      IF (first_geometry .OR. E_max > E_max_grid) E_max_grid = E_max*safety_factor
+
+      CALL section_vals_val_set(input, "DFT%XC%WF_CORRELATION%E_GAP", r_val=E_min_grid)
+      CALL section_vals_val_set(input, "DFT%XC%WF_CORRELATION%E_RANGE", r_val=E_max_grid/E_min_grid)
+
+   END SUBROUTINE minimax_energy_range_kept_in_input
 
 ! **************************************************************************************************
 !> \brief Build a minimax time/frequency grid through the common backend boundary.

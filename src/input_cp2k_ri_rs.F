@@ -440,22 +440,6 @@ CONTAINS
       CALL add_eps_filter_keyword(section)
       CALL add_ri_keywords(section)
 
-      CALL keyword_create(keyword, __LOCATION__, name="MINIMAX_RANGE_STEP", &
-                          description="The minimax grids are built for the energy range from the "// &
-                          "smallest to the largest transition energy between occupied and empty "// &
-                          "bands. This range is rounded outwards to integer powers of "// &
-                          "`MINIMAX_RANGE_STEP`, so that the grids, and with them "// &
-                          "$E_\text{c}^\text{RPA}$ as a function of the atomic positions and the "// &
-                          "cell, stay the same as long as the band edges move by less than this "// &
-                          "factor. A larger value keeps the grids over larger changes of the "// &
-                          "geometry, e.g. along a trajectory, but the grids then cover a wider "// &
-                          "energy range than needed, which may require more "// &
-                          "`NUM_TIME_FREQ_POINTS`. The value 1.0 switches the rounding off.", &
-                          usage="MINIMAX_RANGE_STEP 1.5", &
-                          default_r_val=1.1_dp)
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
       NULLIFY (subsection)
       CALL create_ri_rs_section(subsection)
       CALL section_add_subsection(section, subsection)

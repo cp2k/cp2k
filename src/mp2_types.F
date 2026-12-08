@@ -384,8 +384,6 @@ MODULE mp2_types
       REAL(KIND=dp)                                      :: eps_range = 0.0_dp
       TYPE(coulomb_operator_type)                        :: ri_metric = coulomb_operator_type()
       TYPE(local_gemm_ctxt_type)                         :: local_gemm_ctx = local_gemm_ctxt_type()
-      REAL(dp)                                           :: e_gap = 0.0_dp, &
-                                                            e_range = 0.0_dp
       LOGICAL                                            :: ri_aux_auto_generated = .FALSE.
    END TYPE mp2_type
 

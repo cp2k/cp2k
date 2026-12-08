@@ -129,11 +129,18 @@ The keywords and convergence parameters are:
   usually sufficient for semiconductors and insulators (the default of 30 is needed for *GW*; RPA
   usually needs much fewer points). For Si, $E_\text{c}^\text{RPA}$ is identical within 0.03 meV for
   12, 20 and 30 points.
-- [MINIMAX_RANGE_STEP](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.MINIMAX_RANGE_STEP):
-  The energy range of the minimax grids (smallest to largest transition energy) is rounded outwards
-  to integer powers of this factor (default: 1.1), so that the grids do not change when the band
-  edges move slightly with the atomic positions or the cell. Increase it when the band gap changes
-  strongly along a trajectory; 1.0 switches the rounding off.
+- [MINIMAX_ENERGY_SAFETY_FACTOR](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.MINIMAX_ENERGY_SAFETY_FACTOR):
+  The minimax grids are built for the energies between the smallest and the largest transition
+  energy, $E_\text{min}$ and $E_\text{max}$. Within one run (geometry or cell optimisation,
+  molecular dynamics), the grids of the first geometry are kept. They are built for $E_\text{min}$
+  divided by this factor and $E_\text{max}$ multiplied by this factor (default: 1.2) and E_RANGE is
+  only increased / E_GAP is only decreased if $E_\text{min}$ or $E_\text{max}$ of a later geometry
+  lies outside this energy range; this is printed in the output. The range is written to the output
+  and to the restart file as [E_GAP](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.E_GAP) and
+  [E_RANGE](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.E_RANGE), so a restarted run continues with
+  the same grids. For separate calculations that are compared with each other, e.g. the points of an
+  equation of state, copy `E_GAP` and `E_RANGE` of one calculation into the inputs of all of them;
+  they then use identical grids. Not used with Fermi-Dirac smearing.
 - [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.AUTO_RI) with
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.AUTO_RI.RI_AO_RATIO):
   Automatic RI basis. `RI_AO_RATIO` is the number of RI basis functions per Gaussian basis function

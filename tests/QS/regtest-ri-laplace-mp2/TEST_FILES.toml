@@ -1,4 +1,4 @@
-"RI_laplace_MP2_H2O.inp"     = [{matcher = "M011", tol = 2e-13, ref = -17.004054389877147}]
-"RI_laplace_MP2_CH3.inp"     = [{matcher = "M011", tol = 8e-13, ref = -7.278433268144735}]
-"RI_laplace_MP2_CH3_svd.inp" = [{matcher = "M011", tol = 8e-13, ref = -7.278433268144735}]
+"RI_laplace_MP2_H2O.inp"     = [{matcher = "M011", tol = 2e-13, ref = -17.00405452083375}]
+"RI_laplace_MP2_CH3.inp"     = [{matcher = "M011", tol = 8e-13, ref = -7.278433230148965}]
+"RI_laplace_MP2_CH3_svd.inp" = [{matcher = "M011", tol = 8e-13, ref = -7.278433230148963}]
 #EOF

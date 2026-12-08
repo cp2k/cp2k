@@ -154,7 +154,8 @@ MODULE gw_utils
    USE smearing_utils,                      ONLY: Smearkp,&
                                                   Smearkp2
    USE time_frequency_grids,                ONLY: build_finite_temperature_minimax_grid,&
-                                                  build_minimax_time_frequency_grid
+                                                  build_minimax_time_frequency_grid,&
+                                                  minimax_energy_range_kept_in_input
    USE util,                                ONLY: sort
 #include "base/base_uses.f90"
 
@@ -269,7 +270,7 @@ CONTAINS
 
       SELECT CASE (bs_env%temperature)
       CASE (zero_temperature)
-         CALL setup_time_and_frequency_minimax_grid(bs_env)
+         CALL setup_time_and_frequency_minimax_grid(qs_env, bs_env)
       CASE (finite_temperature)
          CALL setup_finite_temperature_rpa_grid(bs_env)
       END SELECT
@@ -332,7 +333,10 @@ CONTAINS
       NULLIFY (auto_ri_sec, chi_sec, cohsex_sec, evgw0_sec, grid_opt_sec, gw_sec, ri_rs_sec)
       gw_sec => section_vals_get_subs_vals(bs_sec, "GW")
       chi_sec => gw_sec
-      IF (PRESENT(rpa_sec)) chi_sec => rpa_sec
+      IF (PRESENT(rpa_sec)) THEN
+         chi_sec => rpa_sec
+         bs_env%minimax_energy_range_kept_in_input = .TRUE.
+      END IF
       auto_ri_sec => section_vals_get_subs_vals(chi_sec, "AUTO_RI")
       cohsex_sec => section_vals_get_subs_vals(gw_sec, "COHSEX")
       evgw0_sec => section_vals_get_subs_vals(gw_sec, "EVGW0")
@@ -627,11 +631,6 @@ CONTAINS
          IF (bs_env%ri_rs%cutoff_radius_v_w > 0.0_dp) THEN
             CALL cp_abort(__LOCATION__, "RI_RS_RPA: RI_RS%CUTOFF_RADIUS_RL_W is a GW keyword "// &
                           "and must stay -1")
-         END IF
-         CALL section_vals_val_get(rpa_sec, "MINIMAX_RANGE_STEP", r_val=bs_env%minimax_range_step)
-         IF (bs_env%minimax_range_step < 1.0_dp) THEN
-            CALL cp_abort(__LOCATION__, "RI_RS_RPA: MINIMAX_RANGE_STEP must be 1.0 (no rounding of the "// &
-                          "energy range of the minimax grid) or larger")
          END IF
       END IF
 
@@ -1113,10 +1112,6 @@ CONTAINS
          IF (bs_env%num_time_freq_points < 35) THEN
             WRITE (u, FMT="(T2,A,ES38.1)") "Regularization parameter of minimax grids", &
                bs_env%regularization_minimax
-         END IF
-         IF (bs_env%minimax_range_step > 1.0_dp) THEN
-            WRITE (u, FMT="(T2,A,T70,F11.3)") "Energy range of minimax grids rounded to powers of", &
-               bs_env%minimax_range_step
          END IF
          IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
             WRITE (u, FMT="(T2,A,ES31.1)") "SVD cutoff of minimax weights for Σ(iτ) -> Σ(iω)", &
@@ -3842,9 +3837,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ...
+!> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
-   SUBROUTINE setup_time_and_frequency_minimax_grid(bs_env)
+   SUBROUTINE setup_time_and_frequency_minimax_grid(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_time_and_frequency_minimax_grid'
@@ -3856,6 +3853,7 @@ CONTAINS
       REAL(KIND=dp)                                      :: E_max, E_max_grid, E_max_ispin, E_min, &
                                                             E_min_grid, E_min_ispin, E_range, &
                                                             max_error_min, max_error_sigma
+      TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
 
@@ -3898,13 +3896,13 @@ CONTAINS
                       "strongly spin-asymmetric systems.")
       END IF
 
-      ! RPA: energy range of the minimax grid rounded outwards to powers of MINIMAX_RANGE_STEP, so that the grid
-      ! and E_c^RPA stay the same when the band edges move slightly with the atomic positions or the cell
+      ! RPA: energy range with margin, the same for all geometries of a run and after a restart
       E_min_grid = E_min
       E_max_grid = E_max
-      IF (bs_env%minimax_range_step > 1.0_dp) THEN
-         E_min_grid = bs_env%minimax_range_step**FLOOR(LOG(E_min)/LOG(bs_env%minimax_range_step))
-         E_max_grid = bs_env%minimax_range_step**CEILING(LOG(E_max)/LOG(bs_env%minimax_range_step))
+      IF (bs_env%minimax_energy_range_kept_in_input) THEN
+         CALL get_qs_env(qs_env, input=input)
+         CALL minimax_energy_range_kept_in_input(input, E_min, E_max, .TRUE., E_min_grid, E_max_grid, &
+                                                 bs_env%unit_nr)
       END IF
 
       E_range = E_max_grid/E_min_grid
@@ -3979,6 +3977,10 @@ CONTAINS
          END IF
          WRITE (u, '(T2,A,F53.2)') 'Max. SCF eigval diff. (eV)', E_max*evolt
          WRITE (u, '(T2,A,F55.2)') 'E-Range for minimax grid', E_range
+         IF (bs_env%minimax_energy_range_kept_in_input) THEN
+            WRITE (u, '(T2,A,T56,ES25.16)') 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)', E_min_grid
+            WRITE (u, '(T2,A,T56,ES25.16)') 'Minimax grid: WF_CORRELATION%E_RANGE', E_range
+         END IF
          IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
             WRITE (u, '(T2,A,F37.2)') 'Max. energy of the fit Σ(iτ) -> Σ(iω) (eV)', &
                bs_env%nevanlinna%sigma_fit_scale*E_max*evolt
