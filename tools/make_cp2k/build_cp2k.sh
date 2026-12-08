@@ -390,6 +390,17 @@ if ((${#CONFIG_FILES[@]} == 0)); then
   else
     SETUP_LINE=""
   fi
+  # The installed CP2K binaries have no RPATH for the CP2K library folder
+  CP2K_LIB_PATH=""
+  for libdir in lib lib64; do
+    if compgen -G "${INSTALL_PREFIX}/${libdir}/libcp2k.*" > /dev/null; then
+      CP2K_LIB_PATH="${CP2K_LIB_PATH:+${CP2K_LIB_PATH}:}${INSTALL_PREFIX}/${libdir}"
+    fi
+  done
+  if [[ -n "${CP2K_LIB_PATH}" ]]; then
+    SETUP_LINE="${SETUP_LINE:+${SETUP_LINE}
+}export LD_LIBRARY_PATH=\"${CP2K_LIB_PATH}\${LD_LIBRARY_PATH:+:\${LD_LIBRARY_PATH}}\""
+  fi
 fi
 
 # The following settings for the CP2K binaries are only needed for a build with configuration files
