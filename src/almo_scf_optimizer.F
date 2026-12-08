@@ -39,12 +39,12 @@ MODULE almo_scf_optimizer
    USE cell_types,                      ONLY: cell_type
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_get, &
-        dbcsr_distribution_type, dbcsr_filter, dbcsr_finalize, dbcsr_get_block_p, dbcsr_get_info, &
-        dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, dbcsr_iterator_readonly_start, &
-        dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
-        dbcsr_p_type, dbcsr_put_block, dbcsr_release, dbcsr_scale, dbcsr_set, dbcsr_type, &
-        dbcsr_type_no_symmetry, dbcsr_work_create
+        dbcsr_add, dbcsr_clear, dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, &
+        dbcsr_distribution_get, dbcsr_distribution_type, dbcsr_filter, dbcsr_finalize, &
+        dbcsr_get_block_p, dbcsr_get_info, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_readonly_start, dbcsr_iterator_start, dbcsr_iterator_stop, &
+        dbcsr_iterator_type, dbcsr_multiply, dbcsr_p_type, dbcsr_put_block, dbcsr_release, &
+        dbcsr_scale, dbcsr_set, dbcsr_type, dbcsr_type_no_symmetry, dbcsr_work_create
    USE cp_dbcsr_cholesky,               ONLY: cp_dbcsr_cholesky_decompose,&
                                               cp_dbcsr_cholesky_invert,&
                                               cp_dbcsr_cholesky_restore
@@ -1865,9 +1865,9 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'almo_scf_construct_nlmos'
 
       CHARACTER(LEN=30)                                  :: iter_type, print_string
-      INTEGER :: cg_iteration, dim_op, handle, iatom, idim0, isgf, ispin, iteration, &
-         line_search_iteration, linear_search_type, max_iter, natom, ncol, nspins, &
-         outer_iteration, outer_max_iter, prec_type, reim, unit_nr
+      INTEGER :: cg_iteration, csize, dim_op, handle, i1, i2, iatom, icol, idim0, irow, isgf, &
+         ispin, iteration, line_search_iteration, linear_search_type, max_iter, natom, ncol, &
+         nspins, outer_iteration, outer_max_iter, prec_type, reim, roff, rsize, unit_nr
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: first_sgf, last_sgf, nocc, nsgf
       LOGICAL                                            :: converged, d_bfgs, just_started, l_bfgs, &
                                                             line_search, outer_prepare_to_exit, &
@@ -1880,10 +1880,14 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: diagonal, grad_norm_spin, &
                                                             penalty_vol_prefactor, &
                                                             suggested_vol_penalty, weights
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: block_tmp
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: block_p
       TYPE(cell_type), POINTER                           :: cell
       TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: qs_matrix_s
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: op_sm_set_almo, op_sm_set_qs
+      TYPE(dbcsr_type)                                   :: m_t_atom
       TYPE(dbcsr_type), ALLOCATABLE, DIMENSION(:) :: approx_inv_hessian, bfgs_s, bfgs_y, grad, &
          m_S0, m_sig_sqrti_ii, m_siginv, m_sigma, m_t_mo_local, m_theta, m_theta_normalized, &
          prev_grad, prev_m_theta, prev_minus_prec_grad, prev_step, step, tempNOcc1, tempOccOcc1, &
@@ -2176,39 +2180,45 @@ CONTAINS
 
          CASE (op_loc_pipek)
 
-            ! compute m_B0=T0^t.B.T0
+            ! compute m_B0 = 0.5 * (T0^t.P_A.S.T0 + (S.T0)^t.P_A.T0), where tempNOcc1 = S.T0
+            CALL dbcsr_create(m_t_atom, template=m_t_mo_local(ispin), &
+                              matrix_type=dbcsr_type_no_symmetry)
             DO iatom = 1, natom ! this loop is over "miller" ind
 
                isgf = first_sgf(iatom)
                ncol = nsgf(iatom)
 
-               CALL dbcsr_multiply("N", "N", 1.0_dp, &
-                                   matrix_s, &
-                                   m_t_mo_local(ispin), &
-                                   0.0_dp, tempNOcc1(ispin), &
-                                   filter_eps=eps_filter)
+               CALL dbcsr_clear(m_t_atom)
+               CALL dbcsr_iterator_readonly_start(iter, m_t_mo_local(ispin))
+               DO WHILE (dbcsr_iterator_blocks_left(iter))
+                  CALL dbcsr_iterator_next_block(iter, row=irow, column=icol, block=block_p, &
+                                                 row_size=rsize, col_size=csize, row_offset=roff)
+                  IF (roff + rsize - 1 < isgf .OR. roff > isgf + ncol - 1) CYCLE
+                  ALLOCATE (block_tmp(rsize, csize))
+                  block_tmp(:, :) = 0.0_dp
+                  i1 = MAX(1, isgf - roff + 1)
+                  i2 = MIN(rsize, isgf + ncol - roff)
+                  block_tmp(i1:i2, :) = block_p(i1:i2, :)
+                  CALL dbcsr_put_block(m_t_atom, irow, icol, block_tmp)
+                  DEALLOCATE (block_tmp)
+               END DO
+               CALL dbcsr_iterator_stop(iter)
+               CALL dbcsr_finalize(m_t_atom)
 
                CALL dbcsr_multiply("T", "N", 0.5_dp, &
-                                   m_t_mo_local(ispin), &
+                                   m_t_atom, &
                                    tempNOcc1(ispin), &
                                    0.0_dp, m_B0(1, iatom, ispin), &
-                                   first_k=isgf, last_k=isgf + ncol - 1, &
-                                   filter_eps=eps_filter)
-
-               CALL dbcsr_multiply("N", "N", 1.0_dp, &
-                                   matrix_s, &
-                                   m_t_mo_local(ispin), &
-                                   0.0_dp, tempNOcc1(ispin), &
-                                   first_k=isgf, last_k=isgf + ncol - 1, &
                                    filter_eps=eps_filter)
 
                CALL dbcsr_multiply("T", "N", 0.5_dp, &
-                                   m_t_mo_local(ispin), &
                                    tempNOcc1(ispin), &
+                                   m_t_atom, &
                                    1.0_dp, m_B0(1, iatom, ispin), &
                                    filter_eps=eps_filter)
 
             END DO ! end loop over iatom
+            CALL dbcsr_release(m_t_atom)
 
          END SELECT
 

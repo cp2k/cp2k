@@ -14,6 +14,7 @@
 MODULE qs_density_matrices
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
+                                              dbcsr_get_info,&
                                               dbcsr_multiply,&
                                               dbcsr_release,&
                                               dbcsr_set,&
@@ -85,9 +86,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_dm_sparse'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, nmo
       LOGICAL                                            :: my_retain_sparsity, my_use_dbcsr
       REAL(KIND=dp)                                      :: alpha
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: occ
       TYPE(cp_fm_type)                                   :: fm_tmp
       TYPE(dbcsr_type)                                   :: dbcsr_tmp
 
@@ -107,13 +109,16 @@ CONTAINS
 
       IF (.NOT. mo_set%uniform_occupation) THEN
          IF (my_use_dbcsr) THEN
+            CALL dbcsr_get_info(mo_set%mo_coeff_b, nfullcols_total=nmo)
+            ALLOCATE (occ(nmo))
+            occ(1:mo_set%homo) = mo_set%occupation_numbers(1:mo_set%homo)
+            occ(mo_set%homo + 1:nmo) = 0.0_dp
             CALL dbcsr_copy(dbcsr_tmp, mo_set%mo_coeff_b)
-            ! Scaling needs one occupation per stored column, including virtual orbitals.
-            CALL dbcsr_scale_by_vector(dbcsr_tmp, mo_set%occupation_numbers, side='right')
+            CALL dbcsr_scale_by_vector(dbcsr_tmp, occ, side='right')
             CALL dbcsr_multiply("N", "T", 1.0_dp, mo_set%mo_coeff_b, dbcsr_tmp, &
-                                1.0_dp, density_matrix, retain_sparsity=my_retain_sparsity, &
-                                last_k=mo_set%homo)
+                                1.0_dp, density_matrix, retain_sparsity=my_retain_sparsity)
             CALL dbcsr_release(dbcsr_tmp)
+            DEALLOCATE (occ)
          ELSE
             CALL cp_fm_create(fm_tmp, mo_set%mo_coeff%matrix_struct)
             CALL cp_fm_to_fm(mo_set%mo_coeff, fm_tmp)
@@ -128,9 +133,21 @@ CONTAINS
          END IF
       ELSE
          IF (my_use_dbcsr) THEN
-            CALL dbcsr_multiply("N", "T", mo_set%maxocc, mo_set%mo_coeff_b, mo_set%mo_coeff_b, &
-                                1.0_dp, density_matrix, retain_sparsity=my_retain_sparsity, &
-                                last_k=mo_set%homo)
+            CALL dbcsr_get_info(mo_set%mo_coeff_b, nfullcols_total=nmo)
+            IF (mo_set%homo == nmo) THEN
+               CALL dbcsr_multiply("N", "T", mo_set%maxocc, mo_set%mo_coeff_b, mo_set%mo_coeff_b, &
+                                   1.0_dp, density_matrix, retain_sparsity=my_retain_sparsity)
+            ELSE IF (mo_set%homo > 0) THEN
+               ALLOCATE (occ(nmo))
+               occ(1:mo_set%homo) = mo_set%maxocc
+               occ(mo_set%homo + 1:nmo) = 0.0_dp
+               CALL dbcsr_copy(dbcsr_tmp, mo_set%mo_coeff_b)
+               CALL dbcsr_scale_by_vector(dbcsr_tmp, occ, side='right')
+               CALL dbcsr_multiply("N", "T", 1.0_dp, mo_set%mo_coeff_b, dbcsr_tmp, &
+                                   1.0_dp, density_matrix, retain_sparsity=my_retain_sparsity)
+               CALL dbcsr_release(dbcsr_tmp)
+               DEALLOCATE (occ)
+            END IF
          ELSE
             alpha = mo_set%maxocc
             CALL cp_dbcsr_plus_fm_fm_t(sparse_matrix=density_matrix, &

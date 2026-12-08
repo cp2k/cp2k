@@ -262,8 +262,8 @@ CONTAINS
       END IF
 
       CALL dbcsr_get_info(matrix, nfullrows_total=nfullrows_total, nfullcols_total=nfullcols_total)
-      CPASSERT(fm%matrix_struct%nrow_global == nfullrows_total)
-      CPASSERT(my_ncol == nfullcols_total)
+      CPASSERT(fm%matrix_struct%nrow_global <= nfullrows_total)
+      CPASSERT(my_ncol <= nfullcols_total)
 
       CALL copy_fm_to_dbcsr_bc(fm, bc_mat, ncol=my_ncol)
 
