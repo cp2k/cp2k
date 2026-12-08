@@ -114,8 +114,7 @@ MODULE sbe_types
                                                               ham_zero_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
                                                               ham_kp, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
                                                               eigvectors, & ! dim 1 : spins, dim 2 : rows, dim 3 : cols
-                                                              moments_kp, & ! dim 1 : direction, dim 2 : rows, dim 3 : cols
-                                                              overlap_grad ! dim 1 : direction, dim 2 : rows, dim 3 : cols
+                                                              moments_kp ! dim 1 : direction, dim 2 : rows, dim 3 : cols
       TYPE(section_vals_type), POINTER                   :: field_section => null(), &
                                                             occ_kp_section => null(), &
                                                             ham_rs_restart_section => null(), &
@@ -240,7 +239,6 @@ CONTAINS
       ALLOCATE (sbe_env%ham_zero_kp(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ALLOCATE (sbe_env%ham_kp(sbe_env%n_spin, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ALLOCATE (sbe_env%moments_kp(3, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
-      ALLOCATE (sbe_env%overlap_grad(3, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ! Allocate density matrix
       ALLOCATE (sbe_env%densmat(sbe_env%n_spin, sbe_env%n_ao, &
                                 sbe_env%n_ao, sbe_env%local_nkp), source=CMPLX(0.0, 0.0, KIND=dp))
@@ -340,7 +338,6 @@ CONTAINS
       DEALLOCATE (sbe_env%overlap_rs)
       DEALLOCATE (sbe_env%overlap_kp)
       DEALLOCATE (sbe_env%inv_overlap_kp)
-      DEALLOCATE (sbe_env%overlap_grad)
 
       DEALLOCATE (sbe_env%ham_zero_rs)
       DEALLOCATE (sbe_env%ham_zero_kp)

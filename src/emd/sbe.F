@@ -566,10 +566,6 @@ CONTAINS
          ! Moments
          CALL rs_to_kp(sbe_env%moments_rs(j, :, :, :), sbe_env%moments_kp(j, :, :), &
                        sbe_env%kpoints%index_to_cell, xkp_current)
-         ! Overlap gradient -- TODO : Is this still needed?
-         CALL rs_to_kp(sbe_env%overlap_rs(1, :, :, :), sbe_env%overlap_grad(j, :, :), &
-                       sbe_env%kpoints%index_to_cell, xkp_current, &
-                       j, sbe_env%hmat)
       END DO
 
       ! Continue with spin dependent operators

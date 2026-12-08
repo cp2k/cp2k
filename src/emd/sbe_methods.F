@@ -30,7 +30,6 @@ MODULE sbe_methods
              nonherm_metric, &
              nonidempot_metric, &
              get_damping_term, &
-             get_convective_term, &
              diagonalize_ham_zero, &
              propagate_field, &
              add_occ_numbers_kp, &
@@ -207,44 +206,6 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE add_occ_numbers_kp
-! **************************************************************************************************
-!> \brief Calculates the convective term (including the sign). Spinless.
-!> \param sbe_env SBE environment with current kp overlap gradient and kp inverse overlap
-!> \param convective_term Complex value of the convective term
-!> \param densmat Current kp density matrix, which is needed to construct the convective term
-!> \param conv_workspace Complex matrix for intermediate term
-!> \param field_opt ...
-!> \date 01.2025
-!> \author Stepan Marek
-!> \note Currently not used, as Hermitian conjugate of dipole is identical
-! **************************************************************************************************
-   SUBROUTINE get_convective_term(sbe_env, convective_term, densmat, conv_workspace, field_opt)
-      TYPE(sbe_env_type), INTENT(IN), POINTER            :: sbe_env
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: convective_term
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: densmat
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: conv_workspace
-      REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: field_opt
-
-      INTEGER                                            :: k
-      REAL(KIND=dp), DIMENSION(3)                        :: field
-
-      IF (PRESENT(field_opt)) THEN
-         field(:) = field_opt(:)
-      ELSE
-         field(:) = sbe_env%field(:)
-      END IF
-
-      ! Start by multiplying field with grad of overlap
-      conv_workspace(:, :) = CMPLX(-field(1), 0.0, KIND=dp)*sbe_env%overlap_grad(1, :, :)
-      DO k = 2, 3
-         conv_workspace(:, :) = conv_workspace(:, :) + &
-                                CMPLX(-field(k), 0.0, KIND=dp)*sbe_env%overlap_grad(k, :, :)
-      END DO
-      ! Now, multiply by S^(-1) and rho to get
-      ! - S^(-1) (E dot grad(S)) rho
-      CALL gemm_square(sbe_env%inv_overlap_kp, 'N', conv_workspace, 'N', densmat, 'N', &
-                       convective_term)
-   END SUBROUTINE get_convective_term
 ! **************************************************************************************************
 !> \brief Calculates the current contributions from a given k-point as k-derivative of H
 !> \param sbe_env SBE environment with current RS Hamiltonian
