@@ -265,12 +265,22 @@ CONTAINS
 !! FFTW can do arbitrary(?) lengths, maybe you want to limit them to some
 !!    powers of small prime numbers though...
 
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT)
+      ! cuFFT native fast radices are {2, 3, 5, 7}; avoid prime 11 (slow Bluestein path)
+      maxn_twos = 15
+      maxn_threes = 4
+      maxn_fives = 3
+      maxn_sevens = 2
+      maxn_elevens = 0
+      maxn_thirteens = 0
+#else
       maxn_twos = 15
       maxn_threes = 3
       maxn_fives = 2
       maxn_sevens = 1
       maxn_elevens = 1
       maxn_thirteens = 0
+#endif
       maxn = 37748736
 
       ndata = 0

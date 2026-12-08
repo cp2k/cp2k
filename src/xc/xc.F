@@ -64,7 +64,20 @@ MODULE xc
                              xc_functionals_get_needs
    USE skala_model_selection, ONLY: xc_section_uses_gauxc
 #if defined(__LIBXC)
+   USE fft_gpu, ONLY: fft_gpu_xc_mgga_fused_ps, fft_gpu_xc_mgga_fused_gspace_ps, fft_gpu_xc_mgga_fused_uks_gspace_ps
+   USE input_constants, ONLY: do_libxc_cpu
+   USE input_section_types, ONLY: section_vals_get_subs_vals2
+   USE kinds, ONLY: default_string_length
+   USE xc_input_constants, ONLY: xc_deriv_pw, xc_pbe_orig, xc_pbe_rev, xc_pbe_sol, xc_rho_no_smooth
    USE xc_libxc, ONLY: libxc_set_backend
+   USE xc_f03_lib_m, ONLY: XC_FAMILY_GGA, XC_FAMILY_HYB_GGA, XC_FAMILY_HYB_LDA, &
+                           XC_FAMILY_HYB_MGGA, XC_FAMILY_LDA, XC_FAMILY_MGGA, &
+                           XC_FLAGS_HAVE_EXC, XC_FLAGS_HAVE_VXC, XC_FLAGS_NEEDS_LAPLACIAN, &
+                           XC_UNPOLARIZED, xc_f03_func_end, xc_f03_func_get_info, &
+                           xc_f03_func_info_get_ext_params_name, xc_f03_func_info_get_family, &
+                           xc_f03_func_info_get_flags, xc_f03_func_info_get_n_ext_params, &
+                           xc_f03_func_info_t, xc_f03_func_init, xc_f03_func_t, &
+                           xc_f03_functional_get_number
 #endif
    USE xc_rho_cflags_types, ONLY: xc_rho_cflags_type
    USE xc_rho_set_types, ONLY: xc_rho_set_create, &
@@ -82,6 +95,7 @@ MODULE xc
              xc_prep_2nd_deriv, xc_prep_3rd_deriv, divide_by_norm_drho, smooth_cutoff, &
              xc_uses_kinetic_energy_density, xc_uses_norm_drho
    PUBLIC :: calc_xc_density
+   PUBLIC :: xc_try_gpu_fused_libxc_gspace, xc_try_gpu_fused_libxc_uks_gspace
 
    LOGICAL, PRIVATE, PARAMETER :: debug_this_module = .TRUE.
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'xc'
@@ -532,6 +546,15 @@ CONTAINS
 
       bo = rho_r(1)%pw_grid%bounds_local
       npoints = (bo(2, 1) - bo(1, 1) + 1)*(bo(2, 2) - bo(1, 2) + 1)*(bo(2, 3) - bo(1, 3) + 1)
+
+#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+      IF (.NOT. lsd .AND. .NOT. ASSOCIATED(weights) .AND. .NOT. PRESENT(exc_r)) THEN
+         IF (xc_try_gpu_fused_libxc(vxc_rho, vxc_tau, exc, use_virial, virial_xc, rho_r, rho_g, tau, xc_section, pw_pool)) THEN
+            CALL timestop(handle)
+            RETURN
+         END IF
+      END IF
+#endif
 
       ! calculate the potential derivatives
       CALL xc_rho_set_and_dset_create(rho_set=rho_set, deriv_set=deriv_set, &
@@ -4441,5 +4464,518 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE check_for_derivatives
+
+
+#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+! **************************************************************************************************
+!> \brief Try evaluating RKS pure-LibXC LDA/GGA/MGGA XC fully on GPU without PCIe bounce.
+! **************************************************************************************************
+   FUNCTION xc_try_gpu_fused_libxc(vxc_rho, vxc_tau, exc, compute_virial, virial_xc, &
+                                   rho_r, rho_g, tau, xc_section, pw_pool) RESULT(handled)
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: vxc_rho, vxc_tau
+      REAL(KIND=dp), INTENT(OUT)                         :: exc
+      LOGICAL, INTENT(IN)                                :: compute_virial
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: virial_xc
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: rho_r
+      TYPE(pw_c1d_gs_type), DIMENSION(:), POINTER        :: rho_g
+      TYPE(pw_r3d_rs_type), DIMENSION(:), POINTER        :: tau
+      TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(pw_pool_type), POINTER                        :: pw_pool
+      LOGICAL                                            :: handled
+
+      INTEGER, PARAMETER                                 :: max_funcs = 16
+      CHARACTER(LEN=default_string_length)               :: fname, fname_clean, pname
+      INTEGER :: fam, fid, flags, func_fams(max_funcs), func_ids(max_funcs), ifun, ip, &
+                 n_ext, nf, xc_deriv_method_id, xc_rho_smooth_id
+      LOGICAL                                            :: has_grad, has_tau, is_active, p_exp
+      REAL(KIND=dp) :: density_smooth_cut_range, drho_cutoff, exc_local, fscale, &
+                       func_scales(max_funcs), rho_cutoff, tau_cutoff, vir6(6)
+      TYPE(pw_grid_type), POINTER                        :: pw_grid
+      TYPE(section_vals_type), POINTER                   :: xc_fun, xc_fun_sections
+      TYPE(xc_f03_func_info_t)                           :: xc_info
+      TYPE(xc_f03_func_t)                                :: xc_func
+
+      handled = .FALSE.
+      exc = 0.0_dp
+      virial_xc = 0.0_dp
+      pw_grid => rho_r(1)%pw_grid
+      IF (pw_grid%para%mode /= PW_MODE_DISTRIBUTED) RETURN
+      IF (pw_grid%spherical) RETURN
+      IF (section_get_ival(xc_section, "LIBXC_GPU_BACKEND") == do_libxc_cpu) RETURN
+
+      CALL section_vals_val_get(xc_section, "XC_GRID%XC_DERIV", i_val=xc_deriv_method_id)
+      CALL section_vals_val_get(xc_section, "XC_GRID%XC_SMOOTH_RHO", i_val=xc_rho_smooth_id)
+      CALL section_vals_val_get(xc_section, "DENSITY_SMOOTH_CUTOFF_RANGE", &
+                                r_val=density_smooth_cut_range)
+      IF (xc_deriv_method_id /= xc_deriv_pw) RETURN
+      IF (xc_rho_smooth_id /= xc_rho_no_smooth) RETURN
+      IF (density_smooth_cut_range > 0.0_dp) RETURN
+
+      xc_fun_sections => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
+
+
+      IF (.NOT. xc_parse_gpu_fused_funcs(xc_fun_sections, max_funcs, nf, func_ids, &
+
+
+                                         func_fams, func_scales, has_grad, has_tau)) RETURN
+      IF (.NOT. ASSOCIATED(rho_g)) RETURN
+      IF (has_tau .AND. .NOT. ASSOCIATED(tau)) RETURN
+
+      rho_cutoff = section_get_rval(xc_section, "density_cutoff")
+      drho_cutoff = section_get_rval(xc_section, "gradient_cutoff")
+      tau_cutoff = section_get_rval(xc_section, "tau_cutoff")
+
+      ALLOCATE (vxc_rho(1))
+      CALL pw_pool%create_pw(vxc_rho(1))
+      IF (has_tau) THEN
+         ALLOCATE (vxc_tau(1))
+         CALL pw_pool%create_pw(vxc_tau(1))
+         handled = fft_gpu_xc_mgga_fused_ps(rho_r(1), rho_g(1), ASSOCIATED(rho_g), &
+                                            tau_r=tau(1), has_tau=.TRUE., &
+                                            vxc_rho=vxc_rho(1), vxc_tau=vxc_tau(1), &
+                                            exc_local=exc_local, compute_virial=compute_virial, &
+                                            virial6_local=vir6, nfuncs=nf, &
+                                            func_ids=func_ids(1:nf), func_fams=func_fams(1:nf), &
+                                            func_scales=func_scales(1:nf), has_grad=has_grad, &
+                                            rho_cutoff=rho_cutoff, drho_cutoff=drho_cutoff, &
+                                            tau_cutoff=tau_cutoff)
+      ELSE
+         handled = fft_gpu_xc_mgga_fused_ps(rho_r(1), rho_g(1), ASSOCIATED(rho_g), &
+                                            has_tau=.FALSE., vxc_rho=vxc_rho(1), &
+                                            exc_local=exc_local, compute_virial=compute_virial, &
+                                            virial6_local=vir6, nfuncs=nf, &
+                                            func_ids=func_ids(1:nf), func_fams=func_fams(1:nf), &
+                                            func_scales=func_scales(1:nf), has_grad=has_grad, &
+                                            rho_cutoff=rho_cutoff, drho_cutoff=drho_cutoff, &
+                                            tau_cutoff=tau_cutoff)
+      END IF
+
+      IF (.NOT. handled) THEN
+         CALL pw_pool%give_back_pw(vxc_rho(1))
+         DEALLOCATE (vxc_rho)
+         NULLIFY (vxc_rho)
+         IF (has_tau) THEN
+            CALL pw_pool%give_back_pw(vxc_tau(1))
+            DEALLOCATE (vxc_tau)
+            NULLIFY (vxc_tau)
+         END IF
+         RETURN
+      END IF
+
+      exc = exc_local*pw_grid%dvol
+      CALL pw_grid%para%group%sum(exc)
+      IF (compute_virial .AND. has_grad) THEN
+         vir6(:) = vir6(:)*pw_grid%dvol
+         virial_xc(1, 1) = vir6(1); virial_xc(1, 2) = vir6(2); virial_xc(1, 3) = vir6(3)
+         virial_xc(2, 1) = vir6(2); virial_xc(2, 2) = vir6(4); virial_xc(2, 3) = vir6(5)
+         virial_xc(3, 1) = vir6(3); virial_xc(3, 2) = vir6(5); virial_xc(3, 3) = vir6(6)
+      END IF
+   END FUNCTION xc_try_gpu_fused_libxc
+#endif
+
+
+! **************************************************************************************************
+!> \brief Evaluate RKS pure-LibXC LDA/GGA/MGGA XC on fine grid directly from/to G-space on GPU.
+! **************************************************************************************************
+   FUNCTION xc_try_gpu_fused_libxc_gspace(vxc_rho_g, vxc_tau_g, has_vxc_tau, exc, &
+                                          compute_virial, virial_xc, &
+                                          rho_g, tau_g, tau_valid, xc_section, &
+                                          fine_pw_pool, io_pw_pool, ng_coarse, gidx_ptr) RESULT(handled)
+      TYPE(pw_c1d_gs_type), INTENT(INOUT)                :: vxc_rho_g, vxc_tau_g
+      LOGICAL, INTENT(OUT)                               :: has_vxc_tau
+      REAL(KIND=dp), INTENT(OUT)                         :: exc
+      LOGICAL, INTENT(IN)                                :: compute_virial
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: virial_xc
+      TYPE(pw_c1d_gs_type), INTENT(IN)                   :: rho_g
+      TYPE(pw_c1d_gs_type), INTENT(IN), OPTIONAL         :: tau_g
+      LOGICAL, INTENT(IN)                                :: tau_valid
+      TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(pw_pool_type), POINTER                        :: fine_pw_pool, io_pw_pool
+      INTEGER, INTENT(IN)                                :: ng_coarse
+      INTEGER, DIMENSION(:), POINTER                     :: gidx_ptr
+      LOGICAL                                            :: handled
+
+      handled = .FALSE.
+      has_vxc_tau = .FALSE.
+      exc = 0.0_dp
+      virial_xc = 0.0_dp
+#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+      BLOCK
+         INTEGER, PARAMETER                              :: max_funcs = 16
+         CHARACTER(LEN=default_string_length)            :: fname, fname_clean, pname
+         INTEGER :: fam, fid, flags, func_fams(max_funcs), func_ids(max_funcs), ifun, ip, &
+                    n_ext, nf, xc_deriv_method_id, xc_rho_smooth_id
+         LOGICAL                                         :: has_grad, has_tau, is_active, p_exp
+         REAL(KIND=dp) :: density_smooth_cut_range, drho_cutoff, exc_local, fscale, &
+                          func_scales(max_funcs), rho_cutoff, tau_cutoff, vir6(6)
+         TYPE(pw_grid_type), POINTER                     :: pw_grid
+         TYPE(section_vals_type), POINTER                :: xc_fun, xc_fun_sections
+         TYPE(xc_f03_func_info_t)                        :: xc_info
+         TYPE(xc_f03_func_t)                             :: xc_func
+
+         pw_grid => fine_pw_pool%pw_grid
+         IF (pw_grid%para%mode /= PW_MODE_DISTRIBUTED) RETURN
+         IF (pw_grid%spherical) RETURN
+         IF (section_get_ival(xc_section, "LIBXC_GPU_BACKEND") == do_libxc_cpu) RETURN
+
+         CALL section_vals_val_get(xc_section, "XC_GRID%XC_DERIV", i_val=xc_deriv_method_id)
+         CALL section_vals_val_get(xc_section, "XC_GRID%XC_SMOOTH_RHO", i_val=xc_rho_smooth_id)
+         CALL section_vals_val_get(xc_section, "DENSITY_SMOOTH_CUTOFF_RANGE", &
+                                   r_val=density_smooth_cut_range)
+         IF (xc_deriv_method_id /= xc_deriv_pw) RETURN
+         IF (xc_rho_smooth_id /= xc_rho_no_smooth) RETURN
+         IF (density_smooth_cut_range > 0.0_dp) RETURN
+
+         xc_fun_sections => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
+
+
+         IF (.NOT. xc_parse_gpu_fused_funcs(xc_fun_sections, max_funcs, nf, func_ids, &
+
+
+                                            func_fams, func_scales, has_grad, has_tau)) RETURN
+         IF (has_tau .AND. (.NOT. tau_valid .OR. .NOT. PRESENT(tau_g))) RETURN
+
+         rho_cutoff = section_get_rval(xc_section, "density_cutoff")
+         drho_cutoff = section_get_rval(xc_section, "gradient_cutoff")
+         tau_cutoff = section_get_rval(xc_section, "tau_cutoff")
+
+         CALL io_pw_pool%create_pw(vxc_rho_g)
+         IF (has_tau) THEN
+            CALL io_pw_pool%create_pw(vxc_tau_g)
+            handled = fft_gpu_xc_mgga_fused_gspace_ps(fine_grid=pw_grid, rho_g=rho_g, tau_g=tau_g, &
+                                                      has_tau=.TRUE., vxc_rho_g=vxc_rho_g, &
+                                                      vxc_tau_g=vxc_tau_g, exc_local=exc_local, &
+                                                      compute_virial=compute_virial, virial6_local=vir6, &
+                                                      ng_coarse=ng_coarse, gidx_ptr=gidx_ptr, &
+                                                      nfuncs=nf, func_ids=func_ids(1:nf), &
+                                                      func_fams=func_fams(1:nf), &
+                                                      func_scales=func_scales(1:nf), has_grad=has_grad, &
+                                                      rho_cutoff=rho_cutoff, drho_cutoff=drho_cutoff, &
+                                                      tau_cutoff=tau_cutoff)
+         ELSE
+            handled = fft_gpu_xc_mgga_fused_gspace_ps(fine_grid=pw_grid, rho_g=rho_g, has_tau=.FALSE., &
+                                                      vxc_rho_g=vxc_rho_g, exc_local=exc_local, &
+                                                      compute_virial=compute_virial, virial6_local=vir6, &
+                                                      ng_coarse=ng_coarse, gidx_ptr=gidx_ptr, &
+                                                      nfuncs=nf, func_ids=func_ids(1:nf), &
+                                                      func_fams=func_fams(1:nf), &
+                                                      func_scales=func_scales(1:nf), has_grad=has_grad, &
+                                                      rho_cutoff=rho_cutoff, drho_cutoff=drho_cutoff, &
+                                                      tau_cutoff=tau_cutoff)
+         END IF
+
+         IF (.NOT. handled) THEN
+            CALL io_pw_pool%give_back_pw(vxc_rho_g)
+            IF (has_tau) CALL io_pw_pool%give_back_pw(vxc_tau_g)
+            RETURN
+         END IF
+
+         has_vxc_tau = has_tau
+         exc = exc_local*pw_grid%dvol
+         CALL pw_grid%para%group%sum(exc)
+         IF (compute_virial .AND. has_grad) THEN
+            vir6(:) = vir6(:)*pw_grid%dvol
+               virial_xc(1, 1) = vir6(1); virial_xc(1, 2) = vir6(2); virial_xc(1, 3) = vir6(3)
+            virial_xc(2, 1) = vir6(2); virial_xc(2, 2) = vir6(4); virial_xc(2, 3) = vir6(5)
+            virial_xc(3, 1) = vir6(3); virial_xc(3, 2) = vir6(5); virial_xc(3, 3) = vir6(6)
+         END IF
+      END BLOCK
+#else
+      MARK_USED(vxc_rho_g)
+      MARK_USED(vxc_tau_g)
+      MARK_USED(compute_virial)
+      MARK_USED(rho_g)
+      MARK_USED(tau_g)
+      MARK_USED(tau_valid)
+      MARK_USED(xc_section)
+      MARK_USED(fine_pw_pool)
+      MARK_USED(io_pw_pool)
+      MARK_USED(ng_coarse)
+      MARK_USED(gidx_ptr)
+#endif
+   END FUNCTION xc_try_gpu_fused_libxc_gspace
+
+
+! **************************************************************************************************
+!> \brief Evaluate UKS (nspins=2) pure-LibXC LDA/GGA/MGGA XC directly from/to G-space on GPU.
+! **************************************************************************************************
+   FUNCTION xc_try_gpu_fused_libxc_uks_gspace(vxc_rho_g, vxc_tau_g, has_vxc_tau, exc, &
+                                              compute_virial, virial_xc, &
+                                              rho_g, tau_g, tau_valid, xc_section, &
+                                              fine_pw_pool, io_pw_pool, ng_coarse, gidx_ptr) RESULT(handled)
+      TYPE(pw_c1d_gs_type), DIMENSION(2), INTENT(INOUT)  :: vxc_rho_g, vxc_tau_g
+      LOGICAL, INTENT(OUT)                               :: has_vxc_tau
+      REAL(KIND=dp), INTENT(OUT)                         :: exc
+      LOGICAL, INTENT(IN)                                :: compute_virial
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(OUT)        :: virial_xc
+      TYPE(pw_c1d_gs_type), DIMENSION(2), INTENT(IN)     :: rho_g
+      TYPE(pw_c1d_gs_type), DIMENSION(2), INTENT(IN), OPTIONAL :: tau_g
+      LOGICAL, INTENT(IN)                                :: tau_valid
+      TYPE(section_vals_type), POINTER                   :: xc_section
+      TYPE(pw_pool_type), POINTER                        :: fine_pw_pool, io_pw_pool
+      INTEGER, INTENT(IN)                                :: ng_coarse
+      INTEGER, DIMENSION(:), POINTER                     :: gidx_ptr
+      LOGICAL                                            :: handled
+
+      handled = .FALSE.
+      has_vxc_tau = .FALSE.
+      exc = 0.0_dp
+      virial_xc = 0.0_dp
+#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+      BLOCK
+         INTEGER, PARAMETER                              :: max_funcs = 16
+         CHARACTER(LEN=default_string_length)            :: fname, fname_clean, pname
+         INTEGER :: fam, fid, flags, func_fams(max_funcs), func_ids(max_funcs), ifun, ip, &
+                    n_ext, nf, xc_deriv_method_id, xc_rho_smooth_id
+         LOGICAL                                         :: has_grad, has_tau, is_active, p_exp
+         REAL(KIND=dp) :: density_smooth_cut_range, drho_cutoff, exc_local, fscale, &
+                          func_scales(max_funcs), rho_cutoff, tau_cutoff, vir6(6)
+         TYPE(pw_grid_type), POINTER                     :: pw_grid
+         TYPE(section_vals_type), POINTER                :: xc_fun, xc_fun_sections
+         TYPE(xc_f03_func_info_t)                        :: xc_info
+         TYPE(xc_f03_func_t)                             :: xc_func
+
+         pw_grid => fine_pw_pool%pw_grid
+         IF (pw_grid%para%mode /= PW_MODE_DISTRIBUTED) RETURN
+         IF (pw_grid%spherical) RETURN
+         IF (section_get_ival(xc_section, "LIBXC_GPU_BACKEND") == do_libxc_cpu) RETURN
+
+         CALL section_vals_val_get(xc_section, "XC_GRID%XC_DERIV", i_val=xc_deriv_method_id)
+         CALL section_vals_val_get(xc_section, "XC_GRID%XC_SMOOTH_RHO", i_val=xc_rho_smooth_id)
+         CALL section_vals_val_get(xc_section, "DENSITY_SMOOTH_CUTOFF_RANGE", &
+                                   r_val=density_smooth_cut_range)
+         IF (xc_deriv_method_id /= xc_deriv_pw) RETURN
+         IF (xc_rho_smooth_id /= xc_rho_no_smooth) RETURN
+         IF (density_smooth_cut_range > 0.0_dp) RETURN
+
+         xc_fun_sections => section_vals_get_subs_vals(xc_section, "XC_FUNCTIONAL")
+
+
+         IF (.NOT. xc_parse_gpu_fused_funcs(xc_fun_sections, max_funcs, nf, func_ids, &
+
+
+                                            func_fams, func_scales, has_grad, has_tau)) RETURN
+         IF (has_tau .AND. (.NOT. tau_valid .OR. .NOT. PRESENT(tau_g))) RETURN
+
+         rho_cutoff = section_get_rval(xc_section, "density_cutoff")
+         drho_cutoff = section_get_rval(xc_section, "gradient_cutoff")
+         tau_cutoff = section_get_rval(xc_section, "tau_cutoff")
+
+         CALL io_pw_pool%create_pw(vxc_rho_g(1))
+         CALL io_pw_pool%create_pw(vxc_rho_g(2))
+         IF (has_tau) THEN
+            CALL io_pw_pool%create_pw(vxc_tau_g(1))
+            CALL io_pw_pool%create_pw(vxc_tau_g(2))
+            handled = fft_gpu_xc_mgga_fused_uks_gspace_ps( &
+                         fine_grid=pw_grid, rhoa_g=rho_g(1), rhob_g=rho_g(2), &
+                         taua_g=tau_g(1), taub_g=tau_g(2), has_tau=.TRUE., &
+                         vxc_rhoa_g=vxc_rho_g(1), vxc_rhob_g=vxc_rho_g(2), &
+                         vxc_taua_g=vxc_tau_g(1), vxc_taub_g=vxc_tau_g(2), &
+                         exc_local=exc_local, compute_virial=compute_virial, virial6_local=vir6, &
+                         ng_coarse=ng_coarse, gidx_ptr=gidx_ptr, nfuncs=nf, &
+                         func_ids=func_ids(1:nf), func_fams=func_fams(1:nf), &
+                         func_scales=func_scales(1:nf), has_grad=has_grad, &
+                         rho_cutoff=rho_cutoff, drho_cutoff=drho_cutoff, tau_cutoff=tau_cutoff)
+         ELSE
+            handled = fft_gpu_xc_mgga_fused_uks_gspace_ps( &
+                         fine_grid=pw_grid, rhoa_g=rho_g(1), rhob_g=rho_g(2), &
+                         has_tau=.FALSE., vxc_rhoa_g=vxc_rho_g(1), vxc_rhob_g=vxc_rho_g(2), &
+                         exc_local=exc_local, compute_virial=compute_virial, virial6_local=vir6, &
+                         ng_coarse=ng_coarse, gidx_ptr=gidx_ptr, nfuncs=nf, &
+                         func_ids=func_ids(1:nf), func_fams=func_fams(1:nf), &
+                         func_scales=func_scales(1:nf), has_grad=has_grad, &
+                         rho_cutoff=rho_cutoff, drho_cutoff=drho_cutoff, tau_cutoff=tau_cutoff)
+         END IF
+
+         IF (.NOT. handled) THEN
+            CALL io_pw_pool%give_back_pw(vxc_rho_g(1))
+            CALL io_pw_pool%give_back_pw(vxc_rho_g(2))
+            IF (has_tau) THEN
+               CALL io_pw_pool%give_back_pw(vxc_tau_g(1))
+               CALL io_pw_pool%give_back_pw(vxc_tau_g(2))
+            END IF
+            RETURN
+         END IF
+
+         has_vxc_tau = has_tau
+         exc = exc_local*pw_grid%dvol
+         CALL pw_grid%para%group%sum(exc)
+         IF (compute_virial .AND. has_grad) THEN
+            vir6(:) = vir6(:)*pw_grid%dvol
+               virial_xc(1, 1) = vir6(1); virial_xc(1, 2) = vir6(2); virial_xc(1, 3) = vir6(3)
+            virial_xc(2, 1) = vir6(2); virial_xc(2, 2) = vir6(4); virial_xc(2, 3) = vir6(5)
+            virial_xc(3, 1) = vir6(3); virial_xc(3, 2) = vir6(5); virial_xc(3, 3) = vir6(6)
+         END IF
+      END BLOCK
+#else
+      MARK_USED(vxc_rho_g); MARK_USED(vxc_tau_g); MARK_USED(compute_virial)
+      MARK_USED(rho_g); MARK_USED(tau_g); MARK_USED(tau_valid)
+      MARK_USED(xc_section); MARK_USED(fine_pw_pool); MARK_USED(io_pw_pool)
+      MARK_USED(ng_coarse); MARK_USED(gidx_ptr)
+#endif
+   END FUNCTION xc_try_gpu_fused_libxc_uks_gspace
+
+
+#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+! **************************************************************************************************
+!> \brief Parse XC_FUNCTIONAL subsections (LibXC + built-in PBE/BECKE88/LYP/PW92) into LibXC IDs.
+! **************************************************************************************************
+   FUNCTION xc_parse_gpu_fused_funcs(xc_fun_sections, max_funcs, nf, func_ids, func_fams, &
+                                     func_scales, has_grad, has_tau) RESULT(ok)
+      TYPE(section_vals_type), POINTER                   :: xc_fun_sections
+      INTEGER, INTENT(IN)                                :: max_funcs
+      INTEGER, INTENT(OUT)                               :: nf
+      INTEGER, DIMENSION(max_funcs), INTENT(OUT)         :: func_ids, func_fams
+      REAL(KIND=dp), DIMENSION(max_funcs), INTENT(OUT)   :: func_scales
+      LOGICAL, INTENT(OUT)                               :: has_grad, has_tau
+      LOGICAL                                            :: ok
+
+      CHARACTER(LEN=default_string_length)               :: fname, fname_clean, pname
+      INTEGER                                            :: fam, fid, flags, ifun, ip, n_ext, &
+                                                            pbe_param, fid_x, fid_c
+      LOGICAL                                            :: is_active, p_exp
+      REAL(KIND=dp)                                      :: fscale, sx, sc
+      TYPE(section_vals_type), POINTER                   :: xc_fun
+      TYPE(xc_f03_func_info_t)                           :: xc_info
+      TYPE(xc_f03_func_t)                                :: xc_func
+
+      ok = .FALSE.
+      nf = 0
+      has_grad = .FALSE.
+      has_tau = .FALSE.
+      ifun = 0
+      DO
+         ifun = ifun + 1
+         xc_fun => section_vals_get_subs_vals2(xc_fun_sections, i_section=ifun)
+         IF (.NOT. ASSOCIATED(xc_fun)) EXIT
+         CALL section_vals_val_get(xc_fun, "_SECTION_PARAMETERS_", l_val=is_active)
+         IF (.NOT. is_active) CYCLE
+         fname = TRIM(xc_fun%section%name)
+
+         IF (TRIM(fname) == "PBE") THEN
+            CALL section_vals_val_get(xc_fun, "parametrization", i_val=pbe_param)
+            CALL section_vals_val_get(xc_fun, "scale_x", r_val=sx)
+            CALL section_vals_val_get(xc_fun, "scale_c", r_val=sc)
+            SELECT CASE (pbe_param)
+            CASE (xc_pbe_orig)
+               fid_x = xc_f03_functional_get_number("GGA_X_PBE")
+               fid_c = xc_f03_functional_get_number("GGA_C_PBE")
+            CASE (xc_pbe_rev)
+               fid_x = xc_f03_functional_get_number("GGA_X_PBE_R")
+               fid_c = xc_f03_functional_get_number("GGA_C_PBE")
+            CASE (xc_pbe_sol)
+               fid_x = xc_f03_functional_get_number("GGA_X_PBE_SOL")
+               fid_c = xc_f03_functional_get_number("GGA_C_PBE_SOL")
+            CASE DEFAULT
+               RETURN
+            END SELECT
+            IF (fid_x <= 0 .OR. fid_c <= 0) RETURN
+            IF (ABS(sx) > 0.0_dp) THEN
+               nf = nf + 1
+               IF (nf > max_funcs) RETURN
+               func_ids(nf) = fid_x; func_fams(nf) = 1; func_scales(nf) = sx
+            END IF
+            IF (ABS(sc) > 0.0_dp) THEN
+               nf = nf + 1
+               IF (nf > max_funcs) RETURN
+               func_ids(nf) = fid_c; func_fams(nf) = 1; func_scales(nf) = sc
+            END IF
+            has_grad = .TRUE.
+            CYCLE
+         ELSE IF (TRIM(fname) == "BECKE88") THEN
+            CALL section_vals_val_get(xc_fun, "scale_x", r_val=sx)
+            fid_x = xc_f03_functional_get_number("GGA_X_B88")
+            IF (fid_x <= 0) RETURN
+            IF (ABS(sx) > 0.0_dp) THEN
+               nf = nf + 1
+               IF (nf > max_funcs) RETURN
+               func_ids(nf) = fid_x; func_fams(nf) = 1; func_scales(nf) = sx
+            END IF
+            has_grad = .TRUE.
+            CYCLE
+         ELSE IF (TRIM(fname) == "LYP") THEN
+            CALL section_vals_val_get(xc_fun, "scale_c", r_val=sc)
+            fid_c = xc_f03_functional_get_number("GGA_C_LYP")
+            IF (fid_c <= 0) RETURN
+            IF (ABS(sc) > 0.0_dp) THEN
+               nf = nf + 1
+               IF (nf > max_funcs) RETURN
+               func_ids(nf) = fid_c; func_fams(nf) = 1; func_scales(nf) = sc
+            END IF
+            has_grad = .TRUE.
+            CYCLE
+         ELSE IF (TRIM(fname) == "PW92") THEN
+            CALL section_vals_val_get(xc_fun, "scale", r_val=sc)
+            fid_c = xc_f03_functional_get_number("LDA_C_PW")
+            IF (fid_c <= 0) RETURN
+            IF (ABS(sc) > 0.0_dp) THEN
+               nf = nf + 1
+               IF (nf > max_funcs) RETURN
+               func_ids(nf) = fid_c; func_fams(nf) = 0; func_scales(nf) = sc
+            END IF
+            CYCLE
+         END IF
+
+         SELECT CASE (TRIM(fname))
+         CASE ("LDA_HOLE_T_C_LR", "PBE_HOLE_T_C_LR", "GV09", "XWPBE", &
+               "BECKE_ROUSSEL", "GAUXC", "SKALA_NATIVE", "BECKE97", &
+               "BECKE88_LR_ADIABATIC", "LYP_ADIABATIC", "BEEF", "BECKE88_LR", &
+               "PADE", "HCTH", "OPTX", "CS1", "XGGA", "KE_GGA", "P86C", &
+               "PZ81", "TFW", "TF", "VWN", "XALPHA", "TPSS")
+            RETURN
+         END SELECT
+         IF (LEN_TRIM(fname) > 3 .AND. fname(1:3) == "XC_") THEN
+            fname_clean = fname(4:LEN_TRIM(fname))
+         ELSE
+            fname_clean = TRIM(fname)
+         END IF
+         fid = xc_f03_functional_get_number(TRIM(fname_clean))
+         IF (fid <= 0) RETURN
+
+         CALL xc_f03_func_init(xc_func, fid, XC_UNPOLARIZED)
+         xc_info = xc_f03_func_get_info(xc_func)
+         flags = xc_f03_func_info_get_flags(xc_info)
+         IF (IAND(flags, XC_FLAGS_HAVE_EXC) /= XC_FLAGS_HAVE_EXC .OR. &
+             IAND(flags, XC_FLAGS_HAVE_VXC) /= XC_FLAGS_HAVE_VXC .OR. &
+             IAND(flags, XC_FLAGS_NEEDS_LAPLACIAN) == XC_FLAGS_NEEDS_LAPLACIAN) THEN
+            CALL xc_f03_func_end(xc_func)
+            RETURN
+         END IF
+         SELECT CASE (xc_f03_func_info_get_family(xc_info))
+         CASE (XC_FAMILY_LDA, XC_FAMILY_HYB_LDA)
+            fam = 0
+         CASE (XC_FAMILY_GGA, XC_FAMILY_HYB_GGA)
+            fam = 1
+         CASE (XC_FAMILY_MGGA, XC_FAMILY_HYB_MGGA)
+            fam = 2
+         CASE DEFAULT
+            CALL xc_f03_func_end(xc_func)
+            RETURN
+         END SELECT
+         n_ext = xc_f03_func_info_get_n_ext_params(xc_info)
+         DO ip = 0, n_ext - 1
+            pname = xc_f03_func_info_get_ext_params_name(xc_info, ip)
+            CALL section_vals_val_get(xc_fun, TRIM(pname), explicit=p_exp)
+            IF (p_exp) THEN
+               CALL xc_f03_func_end(xc_func)
+               RETURN
+            END IF
+         END DO
+         CALL xc_f03_func_end(xc_func)
+
+         nf = nf + 1
+         IF (nf > max_funcs) RETURN
+         CALL section_vals_val_get(xc_fun, "scale", r_val=fscale)
+         IF (ABS(fscale - 1.0_dp) < 1.0e-10_dp) fscale = 1.0_dp
+         func_ids(nf) = fid
+         func_fams(nf) = fam
+         func_scales(nf) = fscale
+         IF (fam >= 1) has_grad = .TRUE.
+         IF (fam == 2) has_tau = .TRUE.
+      END DO
+
+      IF (nf > 0) ok = .TRUE.
+   END FUNCTION xc_parse_gpu_fused_funcs
+#endif
 
 END MODULE xc

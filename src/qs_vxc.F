@@ -68,6 +68,8 @@ MODULE qs_vxc
                                               xc_section_uses_native_skala_grid
    USE virial_types,                    ONLY: virial_type
    USE xc,                              ONLY: calc_xc_density,&
+                                              xc_try_gpu_fused_libxc_gspace,&
+                                              xc_try_gpu_fused_libxc_uks_gspace,&
                                               xc_exc_calc,&
                                               xc_vxc_pw_create
 #include "./base/base_uses.f90"
@@ -529,6 +531,234 @@ CONTAINS
          END IF
 
          uf_grid = .NOT. pw_grid_compare(auxbas_pw_pool%pw_grid, xc_pw_pool%pw_grid)
+
+#if defined(__LIBXC) && defined(__LIBXC_GPU) && defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+         IF (((uf_grid .AND. mspin == 1) .OR. (mspin == 2)) .AND. rho_g_valid .AND. .NOT. my_just_energy .AND. &
+             .NOT. ASSOCIATED(weights) .AND. &
+             ((.NOT. ASSOCIATED(rho_nlcc)) .OR. ASSOCIATED(rho_nlcc_g)) .AND. &
+             dft_control%sic_method_id == sic_none .AND. &
+             .NOT. native_skala_grid .AND. .NOT. defer_native_skala_to_atom_composite .AND. &
+             .NOT. native_gapw_composite_reference) THEN
+            BLOCK
+               TYPE(pw_c1d_gs_type) :: rho_g_xc_f, tau_g_xc_f, tau_g_aux_f, &
+                                       vxc_rho_g_out_f, vxc_tau_g_out_f, tmp_g2_f
+               TYPE(pw_c1d_gs_type), DIMENSION(2) :: tau_g_aux_u, vxc_rho_g_u, vxc_tau_g_u
+               INTEGER, DIMENSION(:), POINTER :: gidx_f
+               INTEGER :: ng_coarse_f, isp_f
+               LOGICAL :: fused_ok, has_vxc_tau_f, direct_coarse_f
+               REAL(KIND=dp) :: total_scale_f
+
+               NULLIFY (gidx_f)
+               ng_coarse_f = 0
+               direct_coarse_f = .FALSE.
+               IF (uf_grid .AND. .NOT. auxbas_pw_pool%pw_grid%spherical .AND. &
+                   .NOT. xc_pw_pool%pw_grid%spherical) THEN
+                  IF (auxbas_pw_pool%pw_grid%id_nr == xc_pw_pool%pw_grid%reference .AND. &
+                      ASSOCIATED(xc_pw_pool%pw_grid%gidx)) THEN
+                     gidx_f => xc_pw_pool%pw_grid%gidx
+                     ng_coarse_f = SIZE(rho_struct_g(1)%array)
+                     IF (ng_coarse_f > 0 .AND. SIZE(gidx_f) >= ng_coarse_f .AND. &
+                         ng_coarse_f <= SIZE(xc_pw_pool%pw_grid%gsq)) direct_coarse_f = .TRUE.
+                  ELSE IF (xc_pw_pool%pw_grid%id_nr == auxbas_pw_pool%pw_grid%reference .AND. &
+                           ASSOCIATED(auxbas_pw_pool%pw_grid%gidx)) THEN
+                     gidx_f => auxbas_pw_pool%pw_grid%gidx
+                     ng_coarse_f = SIZE(rho_struct_g(1)%array)
+                     IF (ng_coarse_f > 0 .AND. SIZE(gidx_f) >= ng_coarse_f .AND. &
+                         ng_coarse_f <= SIZE(xc_pw_pool%pw_grid%gsq)) direct_coarse_f = .TRUE.
+                  END IF
+               END IF
+
+               ! Temporarily augment rho_struct_g with NLCC (tau stays valence-only)
+               IF (ASSOCIATED(rho_nlcc)) THEN
+                  DO isp_f = 1, mspin
+                     CALL pw_axpy(rho_nlcc_g, rho_struct_g(isp_f), 1.0_dp)
+                  END DO
+               END IF
+
+               fused_ok = .FALSE.
+               has_vxc_tau_f = .FALSE.
+
+               IF (mspin == 1 .AND. direct_coarse_f) THEN
+                  IF (tau_r_valid) THEN
+                     IF (tau_g_valid) THEN
+                        fused_ok = xc_try_gpu_fused_libxc_gspace(vxc_rho_g_out_f, vxc_tau_g_out_f, &
+                                                                 has_vxc_tau_f, exc, compute_virial, virial%pv_xc, &
+                                                                 rho_struct_g(1), tau_struct_g(1), .TRUE., xc_section, &
+                                                                 xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
+                     ELSE
+                        CALL auxbas_pw_pool%create_pw(tau_g_aux_f)
+                        CALL pw_transfer(tau_struct_r(1), tau_g_aux_f)
+                        fused_ok = xc_try_gpu_fused_libxc_gspace(vxc_rho_g_out_f, vxc_tau_g_out_f, &
+                                                                 has_vxc_tau_f, exc, compute_virial, virial%pv_xc, &
+                                                                 rho_struct_g(1), tau_g_aux_f, .TRUE., xc_section, &
+                                                                 xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
+                        CALL auxbas_pw_pool%give_back_pw(tau_g_aux_f)
+                     END IF
+                  ELSE
+                     fused_ok = xc_try_gpu_fused_libxc_gspace(vxc_rho_g_out_f, vxc_tau_g_out_f, &
+                                                              has_vxc_tau_f, exc, compute_virial, virial%pv_xc, &
+                                                              rho_struct_g(1), tau_valid=.FALSE., xc_section=xc_section, &
+                                                              fine_pw_pool=xc_pw_pool, io_pw_pool=auxbas_pw_pool, &
+                                                              ng_coarse=ng_coarse_f, gidx_ptr=gidx_f)
+                  END IF
+                  IF (fused_ok) THEN
+                     ALLOCATE (vxc_rho(1))
+                     CALL auxbas_pw_pool%create_pw(vxc_rho(1))
+                     CALL pw_transfer(vxc_rho_g_out_f, vxc_rho(1))
+                     CALL auxbas_pw_pool%give_back_pw(vxc_rho_g_out_f)
+                     IF (has_vxc_tau_f) THEN
+                        ALLOCATE (vxc_tau(1))
+                        CALL auxbas_pw_pool%create_pw(vxc_tau(1))
+                        CALL pw_transfer(vxc_tau_g_out_f, vxc_tau(1))
+                        CALL auxbas_pw_pool%give_back_pw(vxc_tau_g_out_f)
+                     END IF
+                  END IF
+               ELSE IF (mspin == 1 .AND. uf_grid) THEN
+                  NULLIFY (gidx_f)
+                  CALL xc_pw_pool%create_pw(rho_g_xc_f)
+                  CALL pw_transfer(rho_struct_g(1), rho_g_xc_f)
+                  IF (tau_r_valid) THEN
+                     CALL xc_pw_pool%create_pw(tau_g_xc_f)
+                     IF (tau_g_valid) THEN
+                        CALL pw_transfer(tau_struct_g(1), tau_g_xc_f)
+                     ELSE
+                        CALL auxbas_pw_pool%create_pw(tau_g_aux_f)
+                        CALL pw_transfer(tau_struct_r(1), tau_g_aux_f)
+                        CALL pw_transfer(tau_g_aux_f, tau_g_xc_f)
+                        CALL auxbas_pw_pool%give_back_pw(tau_g_aux_f)
+                     END IF
+                     fused_ok = xc_try_gpu_fused_libxc_gspace(vxc_rho_g_out_f, vxc_tau_g_out_f, &
+                                                              has_vxc_tau_f, exc, compute_virial, virial%pv_xc, &
+                                                              rho_g_xc_f, tau_g_xc_f, .TRUE., xc_section, &
+                                                              xc_pw_pool, xc_pw_pool, 0, gidx_f)
+                     CALL xc_pw_pool%give_back_pw(tau_g_xc_f)
+                  ELSE
+                     fused_ok = xc_try_gpu_fused_libxc_gspace(vxc_rho_g_out_f, vxc_tau_g_out_f, &
+                                                              has_vxc_tau_f, exc, compute_virial, virial%pv_xc, &
+                                                              rho_g_xc_f, tau_valid=.FALSE., xc_section=xc_section, &
+                                                              fine_pw_pool=xc_pw_pool, io_pw_pool=xc_pw_pool, &
+                                                              ng_coarse=0, gidx_ptr=gidx_f)
+                  END IF
+                  CALL xc_pw_pool%give_back_pw(rho_g_xc_f)
+                  IF (fused_ok) THEN
+                     CALL auxbas_pw_pool%create_pw(tmp_g2_f)
+                     ALLOCATE (vxc_rho(1))
+                     CALL auxbas_pw_pool%create_pw(vxc_rho(1))
+                     CALL pw_transfer(vxc_rho_g_out_f, tmp_g2_f)
+                     CALL pw_transfer(tmp_g2_f, vxc_rho(1))
+                     CALL xc_pw_pool%give_back_pw(vxc_rho_g_out_f)
+                     IF (has_vxc_tau_f) THEN
+                        ALLOCATE (vxc_tau(1))
+                        CALL auxbas_pw_pool%create_pw(vxc_tau(1))
+                        CALL pw_transfer(vxc_tau_g_out_f, tmp_g2_f)
+                        CALL pw_transfer(tmp_g2_f, vxc_tau(1))
+                        CALL xc_pw_pool%give_back_pw(vxc_tau_g_out_f)
+                     END IF
+                     CALL auxbas_pw_pool%give_back_pw(tmp_g2_f)
+                  END IF
+               ELSE IF (mspin == 2 .AND. ((.NOT. uf_grid) .OR. direct_coarse_f)) THEN
+                  IF (tau_r_valid) THEN
+                     IF (tau_g_valid) THEN
+                        fused_ok = xc_try_gpu_fused_libxc_uks_gspace( &
+                                      vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
+                                      compute_virial, virial%pv_xc, rho_struct_g(1:2), &
+                                      tau_struct_g(1:2), .TRUE., xc_section, &
+                                      xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
+                     ELSE
+                        DO isp_f = 1, 2
+                           CALL auxbas_pw_pool%create_pw(tau_g_aux_u(isp_f))
+                           CALL pw_transfer(tau_struct_r(isp_f), tau_g_aux_u(isp_f))
+                        END DO
+                        fused_ok = xc_try_gpu_fused_libxc_uks_gspace( &
+                                      vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
+                                      compute_virial, virial%pv_xc, rho_struct_g(1:2), &
+                                      tau_g_aux_u, .TRUE., xc_section, &
+                                      xc_pw_pool, auxbas_pw_pool, ng_coarse_f, gidx_f)
+                        DO isp_f = 1, 2
+                           CALL auxbas_pw_pool%give_back_pw(tau_g_aux_u(isp_f))
+                        END DO
+                     END IF
+                  ELSE
+                     fused_ok = xc_try_gpu_fused_libxc_uks_gspace( &
+                                   vxc_rho_g_u, vxc_tau_g_u, has_vxc_tau_f, exc, &
+                                   compute_virial, virial%pv_xc, rho_struct_g(1:2), &
+                                   tau_valid=.FALSE., xc_section=xc_section, &
+                                   fine_pw_pool=xc_pw_pool, io_pw_pool=auxbas_pw_pool, &
+                                   ng_coarse=ng_coarse_f, gidx_ptr=gidx_f)
+                  END IF
+                  IF (fused_ok) THEN
+                     ALLOCATE (vxc_rho(2))
+                     DO isp_f = 1, 2
+                        CALL auxbas_pw_pool%create_pw(vxc_rho(isp_f))
+                        CALL pw_transfer(vxc_rho_g_u(isp_f), vxc_rho(isp_f))
+                        CALL auxbas_pw_pool%give_back_pw(vxc_rho_g_u(isp_f))
+                     END DO
+                     IF (has_vxc_tau_f) THEN
+                        ALLOCATE (vxc_tau(2))
+                        DO isp_f = 1, 2
+                           CALL auxbas_pw_pool%create_pw(vxc_tau(isp_f))
+                           CALL pw_transfer(vxc_tau_g_u(isp_f), vxc_tau(isp_f))
+                           CALL auxbas_pw_pool%give_back_pw(vxc_tau_g_u(isp_f))
+                        END DO
+                     END IF
+                  END IF
+               END IF
+
+               ! Restore rho_struct_g if NLCC was added
+               IF (ASSOCIATED(rho_nlcc)) THEN
+                  DO isp_f = 1, mspin
+                     CALL pw_axpy(rho_nlcc_g, rho_struct_g(isp_f), -1.0_dp)
+                  END DO
+               END IF
+
+               IF (fused_ok) THEN
+                  ! Non-local vdW (rVV10 / DRSLL / LMKLL) on coarse vdw_pw_pool (uses GPU FFTs!)
+                  IF (vdW_nl) THEN
+                     CALL get_ks_env(ks_env=ks_env, para_env=para_env)
+                     CALL pw_env_get(pw_env, vdw_pw_pool=vdw_pw_pool)
+                     np = vdw_pw_pool%pw_grid%ngpts_local
+                     ALLOCATE (rhonl(np), drhonl(np, 3))
+                     IF (ASSOCIATED(rho_nlcc)) THEN
+                        DO isp_f = 1, mspin
+                           CALL pw_axpy(rho_nlcc, rho_struct_r(isp_f), 1.0_dp)
+                        END DO
+                     END IF
+                     CALL prepare_nlvdw_density(rho_struct_r, rhonl, drhonl, vdw_pw_pool, auxbas_pw_pool)
+                     IF (ASSOCIATED(rho_nlcc)) THEN
+                        DO isp_f = 1, mspin
+                           CALL pw_axpy(rho_nlcc, rho_struct_r(isp_f), -1.0_dp)
+                        END DO
+                     END IF
+                     CALL vdw_pw_pool%create_pw(vxcnl)
+                     CALL calculate_vxc_nlvdw(vxcnl, rhonl, drhonl, edisp, dispersion_env, &
+                                              .FALSE., vdw_pw_pool, para_env, virial=virial)
+                     CALL return_nlvdw_potential(vxc_rho, vxcnl, vdw_pw_pool, auxbas_pw_pool)
+                     CALL vdw_pw_pool%give_back_pw(vxcnl)
+                     DEALLOCATE (rhonl, drhonl)
+                  END IF
+
+                  total_scale_f = my_scaling
+                  IF (do_adiabatic_rescaling) total_scale_f = total_scale_f*my_adiabatic_rescale_factor
+                  IF (total_scale_f /= 1.0_dp) THEN
+                     DO isp_f = 1, mspin
+                        CALL pw_scale(vxc_rho(isp_f), total_scale_f)
+                     END DO
+                  END IF
+                  IF (has_vxc_tau_f .AND. my_scaling /= 1.0_dp) THEN
+                     DO isp_f = 1, mspin
+                        CALL pw_scale(vxc_tau(isp_f), my_scaling)
+                     END DO
+                  END IF
+                  IF (my_scaling /= 1.0_dp) THEN
+                     exc = exc*my_scaling
+                     IF (compute_virial) virial%pv_xc = virial%pv_xc*my_scaling
+                  END IF
+                  CALL timestop(handle)
+                  RETURN
+               END IF
+            END BLOCK
+         END IF
+#endif
 
          IF (.NOT. uf_grid) THEN
             rho_r => rho_struct_r

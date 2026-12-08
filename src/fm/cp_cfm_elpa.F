@@ -568,6 +568,9 @@ CONTAINS
          CPASSERT(success == ELPA_OK)
       END SELECT
 
+      success = elpa_obj%setup_gpu()
+      CPASSERT(success == ELPA_OK)
+
       IF (.NOT. one_stage) THEN
          ! Keep ELPA's configured default in case the requested kernel is unavailable.
          CALL elpa_obj%get("complex_kernel", fallback_kernel, success)

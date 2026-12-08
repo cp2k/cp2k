@@ -13,6 +13,8 @@
 ! **************************************************************************************************
 MODULE xc_util
    USE mathconstants,                   ONLY: gaussi
+   USE fft_gpu,                         ONLY: fft_gpu_xc_pw_divergence_ps, &
+                                              fft_gpu_xc_pw_gradient_ps
    USE pw_methods,                      ONLY: pw_axpy,&
                                               pw_copy,&
                                               pw_derive,&
@@ -129,6 +131,10 @@ CONTAINS
 
       INTEGER                                            :: idir, ig
 
+      IF (xc_deriv_method_id == xc_deriv_pw .AND. ASSOCIATED(pw_g%pw_grid, tmp_g%pw_grid)) THEN
+         IF (fft_gpu_xc_pw_gradient_ps(pw_g, gradient)) RETURN
+      END IF
+
       DO idir = 1, 3
          CALL pw_zero(gradient(idir))
          IF (xc_deriv_method_id == xc_deriv_pw .AND. ASSOCIATED(pw_g%pw_grid, tmp_g%pw_grid)) THEN
@@ -224,6 +230,14 @@ CONTAINS
       ! partial integration
       IF (xc_deriv_method_id /= xc_deriv_pw) THEN
          CALL pw_spline_scale_deriv(pw_to_deriv, transpose=.TRUE.)
+      END IF
+
+      IF (xc_deriv_method_id == xc_deriv_pw .AND. ASSOCIATED(tmp_g%pw_grid, vxc_g%pw_grid)) THEN
+         IF (fft_gpu_xc_pw_divergence_ps(pw_to_deriv, vxc_g, pw_to_deriv(1))) THEN
+            CALL pw_axpy(pw_to_deriv(1), vxc_r)
+            CALL timestop(handle)
+            RETURN
+         END IF
       END IF
 
       IF (ASSOCIATED(vxc_g%pw_grid)) CALL pw_zero(vxc_g)

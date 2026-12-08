@@ -28,7 +28,7 @@ MODULE fft_gpu
                                               C_DOUBLE,&
                                               C_INT,&
                                               C_LOC,&
-                                              C_PTR
+                                              C_NULL_PTR, C_PTR
    USE fft_tools,                       ONLY: &
         cube_transpose_1, cube_transpose_2, fft_scratch_sizes, fft_scratch_type, get_fft_scratch, &
         release_fft_scratch, x_to_yz, xz_to_yz, yz_to_x, yz_to_xz
@@ -40,6 +40,7 @@ MODULE fft_gpu
                                               pw_r3d_rs_type
 #include "../base/base_uses.f90"
 
+   USE pw_grid_types, ONLY: pw_grid_type
    IMPLICIT NONE
 
    PRIVATE
@@ -48,6 +49,9 @@ MODULE fft_gpu
    PUBLIC :: fft_gpu_c1dr3d_3d
    PUBLIC :: fft_gpu_r3dc1d_3d_ps
    PUBLIC :: fft_gpu_c1dr3d_3d_ps
+   PUBLIC :: fft_gpu_xc_pw_divergence_ps, fft_gpu_xc_pw_gradient_ps, &
+             fft_gpu_xc_mgga_fused_ps, fft_gpu_xc_mgga_fused_gspace_ps, &
+             fft_gpu_xc_mgga_fused_uks_gspace_ps
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'fft_gpu'
    LOGICAL, PARAMETER, PRIVATE :: debug_this_module = .FALSE.
@@ -186,7 +190,23 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: tbuf
       INTEGER                                            :: g_pos, handle, lg, lmax, mg, mmax, mx2, &
                                                             mz2, n1, n2, ngpts, nmax, numtask, rp
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: p2p
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: p2p, scount, sdispl, rcount, rdispl
+      INTEGER                                            :: ip, ix, l1, l2, l3, mpr, ngpts_gs, nm, nr, nx_loc
+      REAL(KIND=dp), POINTER                             :: ptr_din
+      COMPLEX(KIND=dp), POINTER                          :: ptr_zout
+      INTEGER, POINTER                                   :: ptr_ghatmap, ptr_yzp, ptr_nray
+      INTERFACE
+         SUBROUTINE fft_gpu_r3dc1d_200_c(din, zout, ghatmap, npts_loc, npts_glob, mmax, ngpts, scale, &
+                                         yzp, nray, nm, np, scount, sdispl, rcount, rdispl, fcomm) &
+            BIND(C, name="fft_gpu_r3dc1d_200_c")
+            IMPORT
+            TYPE(C_PTR), INTENT(IN), VALUE               :: din, ghatmap, yzp, nray
+            TYPE(C_PTR), VALUE                           :: zout
+            INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts_loc, npts_glob, scount, sdispl, rcount, rdispl
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: mmax, ngpts, nm, np, fcomm
+            REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: scale
+         END SUBROUTINE fft_gpu_r3dc1d_200_c
+      END INTERFACE
       INTEGER, DIMENSION(2)                              :: r_dim, r_pos
       INTEGER, DIMENSION(:), POINTER                     :: n, nloc, nyzray
       INTEGER, DIMENSION(:, :, :, :), POINTER            :: bo
@@ -303,23 +323,44 @@ CONTAINS
             ! direction x
             !
 
+            ! GPU-resident distributed 3D forward FFT (NVLink CUDA-aware MPI_Alltoallv)
+            ALLOCATE (scount(0:numtask - 1), sdispl(0:numtask - 1), rcount(0:numtask - 1), rdispl(0:numtask - 1))
+            mpr = p2p(g_pos)
+            nm = MAXVAL(nyzray(0:numtask - 1))
+            nr = nyzray(g_pos)
+            nx_loc = bo(2, 1, mpr, 2) - bo(1, 1, mpr, 2) + 1
+            DO ip = 0, numtask - 1
+               scount(ip) = nyzray(ip)*nx_loc
+               sdispl(ip) = nm*nx_loc*ip
+               ix = p2p(ip)
+               rcount(ip) = nr*(bo(2, 1, ix, 2) - bo(1, 1, ix, 2) + 1)
+               rdispl(ip) = nr*(bo(1, 1, ix, 2) - 1)
+            END DO
+            l1 = LBOUND(pw1%array, 1)
+            l2 = LBOUND(pw1%array, 2)
+            l3 = LBOUND(pw1%array, 3)
+            ptr_din => pw1%array(l1, l2, l3)
+            ngpts_gs = SIZE(pw2%pw_grid%gsq)
+            ptr_zout => pw2%array(1)
+            ptr_ghatmap => pw2%pw_grid%g_hatmap(1, 1)
+            ptr_yzp => pw1%pw_grid%para%yzp(1, 1, 0)
+            ptr_nray => nyzray(0)
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+            CALL fft_gpu_r3dc1d_200_c(c_loc(ptr_din), c_loc(ptr_zout), c_loc(ptr_ghatmap), &
+                                      nloc, n, mmax, ngpts_gs, scale, &
+                                      c_loc(ptr_yzp), c_loc(ptr_nray), nm, numtask, &
+                                      scount, sdispl, rcount, rdispl, rs_group%get_handle())
+#else
             CALL get_fft_scratch(fft_scratch, tf_type=200, n=n, fft_sizes=fft_scratch_size)
-
-            ! assign buffers
             tbuf => fft_scratch%tbuf
             sbuf => fft_scratch%r1buf
-
-            ! FFT along y and z
             CALL fft_gpu_cff(pw1, tbuf)
-
-            ! Exchange data ( transpose of matrix ) and sort
             CALL yz_to_x(tbuf, rs_group, g_pos, p2p, pw1%pw_grid%para%yzp, nyzray, &
                          bo(:, :, :, 2), sbuf, fft_scratch)
-
-            ! FFT along x
             CALL fft_gpu_fg(sbuf, pw2, scale)
-
             CALL release_fft_scratch(fft_scratch)
+#endif
+            DEALLOCATE (scount, sdispl, rcount, rdispl)
 
          END IF
 
@@ -349,7 +390,23 @@ CONTAINS
       COMPLEX(KIND=dp), DIMENSION(:, :, :), POINTER      :: tbuf
       INTEGER                                            :: g_pos, handle, lg, lmax, mg, mmax, mx2, &
                                                             mz2, n1, n2, ngpts, nmax, numtask, rp
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: p2p
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: p2p, scount, sdispl, rcount, rdispl
+      INTEGER                                            :: ip, ix, l1, l2, l3, mpr, ngpts_gs, nm, nmaps, nr, nx_loc
+      COMPLEX(KIND=dp), POINTER                          :: ptr_zin
+      REAL(KIND=dp), POINTER                             :: ptr_dout
+      INTEGER, POINTER                                   :: ptr_ghatmap, ptr_yzp, ptr_nray
+      INTERFACE
+         SUBROUTINE fft_gpu_c1dr3d_200_c(zin, dout, ghatmap, npts_loc, npts_glob, mmax, ngpts, nmaps, scale, &
+                                         yzp, nray, nm, np, scount, sdispl, rcount, rdispl, fcomm) &
+            BIND(C, name="fft_gpu_c1dr3d_200_c")
+            IMPORT
+            TYPE(C_PTR), INTENT(IN), VALUE               :: zin, ghatmap, yzp, nray
+            TYPE(C_PTR), VALUE                           :: dout
+            INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts_loc, npts_glob, scount, sdispl, rcount, rdispl
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: mmax, ngpts, nmaps, nm, np, fcomm
+            REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: scale
+         END SUBROUTINE fft_gpu_c1dr3d_200_c
+      END INTERFACE
       INTEGER, DIMENSION(2)                              :: r_dim, r_pos
       INTEGER, DIMENSION(:), POINTER                     :: n, nloc, nyzray
       INTEGER, DIMENSION(:, :, :, :), POINTER            :: bo
@@ -468,24 +525,46 @@ CONTAINS
             ! direction x
             !
 
+            ! GPU-resident distributed 3D backward FFT (NVLink CUDA-aware MPI_Alltoallv)
+            ALLOCATE (scount(0:numtask - 1), sdispl(0:numtask - 1), rcount(0:numtask - 1), rdispl(0:numtask - 1))
+            mpr = p2p(g_pos)
+            nm = MAXVAL(nyzray(0:numtask - 1))
+            nr = nyzray(g_pos)
+            nx_loc = bo(2, 1, mpr, 2) - bo(1, 1, mpr, 2) + 1
+            DO ip = 0, numtask - 1
+               ix = p2p(ip)
+               scount(ip) = nr*(bo(2, 1, ix, 2) - bo(1, 1, ix, 2) + 1)
+               sdispl(ip) = nr*(bo(1, 1, ix, 2) - 1)
+               rcount(ip) = nyzray(ip)*nx_loc
+               rdispl(ip) = nm*nx_loc*ip
+            END DO
+            l1 = LBOUND(pw2%array, 1)
+            l2 = LBOUND(pw2%array, 2)
+            l3 = LBOUND(pw2%array, 3)
+            ptr_dout => pw2%array(l1, l2, l3)
+            ngpts_gs = SIZE(pw1%pw_grid%gsq)
+            nmaps = SIZE(pw1%pw_grid%g_hatmap, 2)
+            ptr_zin => pw1%array(1)
+            ptr_ghatmap => pw1%pw_grid%g_hatmap(1, 1)
+            ptr_yzp => pw1%pw_grid%para%yzp(1, 1, 0)
+            ptr_nray => nyzray(0)
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+            CALL fft_gpu_c1dr3d_200_c(c_loc(ptr_zin), c_loc(ptr_dout), c_loc(ptr_ghatmap), &
+                                      nloc, n, mmax, ngpts_gs, nmaps, scale, &
+                                      c_loc(ptr_yzp), c_loc(ptr_nray), nm, numtask, &
+                                      scount, sdispl, rcount, rdispl, rs_group%get_handle())
+#else
             CALL get_fft_scratch(fft_scratch, tf_type=200, n=n, fft_sizes=fft_scratch_size)
-
-            ! assign buffers
             sbuf => fft_scratch%r1buf
             tbuf => fft_scratch%tbuf
-
-            ! FFT along x
             CALL fft_gpu_sf(pw1, sbuf, scale)
-
-            ! Exchange data ( transpose of matrix ) and sort
             IF (pw1%pw_grid%grid_span /= FULLSPACE) tbuf = z_zero
             CALL x_to_yz(sbuf, rs_group, g_pos, p2p, pw1%pw_grid%para%yzp, nyzray, &
                          bo(:, :, :, 2), tbuf, fft_scratch)
-
-            ! FFT along y and z
             CALL fft_gpu_ffc(tbuf, pw2)
-
             CALL release_fft_scratch(fft_scratch)
+#endif
+            DEALLOCATE (scount, sdispl, rcount, rdispl)
 
          END IF
 
@@ -873,5 +952,816 @@ CONTAINS
 
       CALL timestop(handle)
    END SUBROUTINE fft_gpu_sf
+
+
+! **************************************************************************************************
+!> rief GPU-resident xc_pw_divergence for 1D slab distributed grids (tf_type=200)
+! **************************************************************************************************
+   FUNCTION fft_gpu_xc_pw_divergence_ps(pw_to_deriv, vxc_g, out_r) RESULT(handled)
+      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(IN)     :: pw_to_deriv
+      TYPE(pw_c1d_gs_type), INTENT(IN)                   :: vxc_g
+      TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: out_r
+      LOGICAL                                            :: handled
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = "fft_gpu_xc_pw_divergence_ps"
+
+      INTEGER                                            :: g_pos, handle, ip, ix, l1, l2, l3, mg, &
+                                                            mmax, mpr, ngpts_gs, nm, nmaps, nr, &
+                                                            numtask, nx_loc
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: b_rcount, b_rdispl, b_scount, b_sdispl, &
+                                                            f_rcount, f_rdispl, f_scount, &
+                                                            f_sdispl, p2p
+      INTEGER, DIMENSION(2)                              :: r_dim
+      INTEGER, DIMENSION(:), POINTER                     :: n, nloc, nyzray
+      INTEGER, DIMENSION(:, :, :, :), POINTER            :: bo
+      INTEGER, POINTER                                   :: ptr_ghatmap, ptr_nray, ptr_yzp
+      REAL(KIND=dp)                                      :: fwd_scale
+      REAL(KIND=dp), POINTER                             :: ptr_d0, ptr_d1, ptr_d2, ptr_dout, ptr_gvec
+      TYPE(mp_cart_type)                                 :: rs_group
+
+      INTERFACE
+         SUBROUTINE fft_gpu_xc_pw_divergence_200_c(din0, din1, din2, dout, g_vec, ghatmap, &
+                                                   npts_loc, npts_glob, mmax, ngpts, nmaps, fwd_scale, &
+                                                   yzp, nray, nm, np, f_scount, f_sdispl, f_rcount, f_rdispl, &
+                                                   b_scount, b_sdispl, b_rcount, b_rdispl, fcomm) &
+            BIND(C, name="fft_gpu_xc_pw_divergence_200_c")
+            IMPORT
+            TYPE(C_PTR), INTENT(IN), VALUE               :: din0, din1, din2, g_vec, ghatmap, yzp, nray
+            TYPE(C_PTR), VALUE                           :: dout
+            INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts_loc, npts_glob, f_scount, f_sdispl, &
+                                                            f_rcount, f_rdispl, b_scount, b_sdispl, &
+                                                            b_rcount, b_rdispl
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: mmax, ngpts, nmaps, nm, np, fcomm
+            REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: fwd_scale
+         END SUBROUTINE fft_gpu_xc_pw_divergence_200_c
+      END INTERFACE
+
+      handled = .FALSE.
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+      IF (.NOT. pw_to_deriv(1)%pw_grid%para%ray_distribution) RETURN
+      rs_group = pw_to_deriv(1)%pw_grid%para%group
+      r_dim = rs_group%num_pe_cart
+      IF (r_dim(2) /= 1) RETURN
+
+      CALL timeset(routineN, handle)
+      n => pw_to_deriv(1)%pw_grid%npts
+      nloc => pw_to_deriv(1)%pw_grid%npts_local
+      nyzray => pw_to_deriv(1)%pw_grid%para%nyzray
+      bo => pw_to_deriv(1)%pw_grid%para%bo
+      g_pos = rs_group%mepos
+      numtask = rs_group%num_pe
+      mg = SIZE(pw_to_deriv(1)%pw_grid%grays, 2)
+      mmax = MAX(mg, 1)
+      fwd_scale = 1.0_dp/REAL(pw_to_deriv(1)%pw_grid%ngpts, KIND=dp)
+
+      ALLOCATE (p2p(0:numtask - 1))
+      CALL rs_group%rank_compare(rs_group, p2p)
+      ALLOCATE (f_scount(0:numtask - 1), f_sdispl(0:numtask - 1), f_rcount(0:numtask - 1), f_rdispl(0:numtask - 1))
+      ALLOCATE (b_scount(0:numtask - 1), b_sdispl(0:numtask - 1), b_rcount(0:numtask - 1), b_rdispl(0:numtask - 1))
+      mpr = p2p(g_pos)
+      nm = MAXVAL(nyzray(0:numtask - 1))
+      nr = nyzray(g_pos)
+      nx_loc = bo(2, 1, mpr, 2) - bo(1, 1, mpr, 2) + 1
+      DO ip = 0, numtask - 1
+         ix = p2p(ip)
+         f_scount(ip) = nyzray(ip)*nx_loc
+         f_sdispl(ip) = nm*nx_loc*ip
+         f_rcount(ip) = nr*(bo(2, 1, ix, 2) - bo(1, 1, ix, 2) + 1)
+         f_rdispl(ip) = nr*(bo(1, 1, ix, 2) - 1)
+         b_scount(ip) = f_rcount(ip)
+         b_sdispl(ip) = f_rdispl(ip)
+         b_rcount(ip) = f_scount(ip)
+         b_rdispl(ip) = f_sdispl(ip)
+      END DO
+
+      l1 = LBOUND(pw_to_deriv(1)%array, 1)
+      l2 = LBOUND(pw_to_deriv(1)%array, 2)
+      l3 = LBOUND(pw_to_deriv(1)%array, 3)
+      ptr_d0 => pw_to_deriv(1)%array(l1, l2, l3)
+      ptr_d1 => pw_to_deriv(2)%array(l1, l2, l3)
+      ptr_d2 => pw_to_deriv(3)%array(l1, l2, l3)
+      ptr_dout => out_r%array(LBOUND(out_r%array, 1), LBOUND(out_r%array, 2), LBOUND(out_r%array, 3))
+      ngpts_gs = SIZE(vxc_g%pw_grid%gsq)
+      nmaps = SIZE(vxc_g%pw_grid%g_hatmap, 2)
+      ptr_gvec => vxc_g%pw_grid%g(1, 1)
+      ptr_ghatmap => vxc_g%pw_grid%g_hatmap(1, 1)
+      ptr_yzp => pw_to_deriv(1)%pw_grid%para%yzp(1, 1, 0)
+      ptr_nray => nyzray(0)
+
+      CALL fft_gpu_xc_pw_divergence_200_c(c_loc(ptr_d0), c_loc(ptr_d1), c_loc(ptr_d2), c_loc(ptr_dout), &
+                                          c_loc(ptr_gvec), c_loc(ptr_ghatmap), nloc, n, mmax, ngpts_gs, &
+                                          nmaps, fwd_scale, c_loc(ptr_yzp), c_loc(ptr_nray), nm, numtask, &
+                                          f_scount, f_sdispl, f_rcount, f_rdispl, &
+                                          b_scount, b_sdispl, b_rcount, b_rdispl, rs_group%get_handle())
+
+      DEALLOCATE (p2p, f_scount, f_sdispl, f_rcount, f_rdispl, b_scount, b_sdispl, b_rcount, b_rdispl)
+      handled = .TRUE.
+      CALL timestop(handle)
+#else
+      MARK_USED(pw_to_deriv)
+      MARK_USED(vxc_g)
+      MARK_USED(out_r)
+#endif
+   END FUNCTION fft_gpu_xc_pw_divergence_ps
+
+! **************************************************************************************************
+!> rief GPU-resident xc_pw_gradient for 1D slab distributed grids (tf_type=200)
+! **************************************************************************************************
+   FUNCTION fft_gpu_xc_pw_gradient_ps(pw_g, gradient) RESULT(handled)
+      TYPE(pw_c1d_gs_type), INTENT(IN)                   :: pw_g
+      TYPE(pw_r3d_rs_type), DIMENSION(3), INTENT(INOUT)  :: gradient
+      LOGICAL                                            :: handled
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = "fft_gpu_xc_pw_gradient_ps"
+
+      COMPLEX(KIND=dp), POINTER                          :: ptr_zin
+      INTEGER                                            :: g_pos, handle, ip, ix, l1, l2, l3, mg, &
+                                                            mmax, mpr, ngpts_gs, nm, nmaps, nr, &
+                                                            numtask, nx_loc
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: b_rcount, b_rdispl, b_scount, b_sdispl, p2p
+      INTEGER, DIMENSION(2)                              :: r_dim
+      INTEGER, DIMENSION(:), POINTER                     :: n, nloc, nyzray
+      INTEGER, DIMENSION(:, :, :, :), POINTER            :: bo
+      INTEGER, POINTER                                   :: ptr_ghatmap, ptr_nray, ptr_yzp
+      REAL(KIND=dp), POINTER                             :: ptr_d0, ptr_d1, ptr_d2, ptr_gvec
+      TYPE(mp_cart_type)                                 :: rs_group
+
+      INTERFACE
+         SUBROUTINE fft_gpu_xc_pw_gradient_200_c(zin, dout0, dout1, dout2, g_vec, ghatmap, &
+                                                 npts_loc, npts_glob, mmax, ngpts, nmaps, &
+                                                 yzp, nray, nm, np, b_scount, b_sdispl, &
+                                                 b_rcount, b_rdispl, fcomm) &
+            BIND(C, name="fft_gpu_xc_pw_gradient_200_c")
+            IMPORT
+            TYPE(C_PTR), INTENT(IN), VALUE               :: zin, g_vec, ghatmap, yzp, nray
+            TYPE(C_PTR), VALUE                           :: dout0, dout1, dout2
+            INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: npts_loc, npts_glob, b_scount, b_sdispl, &
+                                                            b_rcount, b_rdispl
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: mmax, ngpts, nmaps, nm, np, fcomm
+         END SUBROUTINE fft_gpu_xc_pw_gradient_200_c
+      END INTERFACE
+
+      handled = .FALSE.
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel)
+      IF (.NOT. pw_g%pw_grid%para%ray_distribution) RETURN
+      rs_group = pw_g%pw_grid%para%group
+      r_dim = rs_group%num_pe_cart
+      IF (r_dim(2) /= 1) RETURN
+
+      CALL timeset(routineN, handle)
+      n => pw_g%pw_grid%npts
+      nloc => pw_g%pw_grid%npts_local
+      nyzray => pw_g%pw_grid%para%nyzray
+      bo => pw_g%pw_grid%para%bo
+      g_pos = rs_group%mepos
+      numtask = rs_group%num_pe
+      mg = SIZE(pw_g%pw_grid%grays, 2)
+      mmax = MAX(mg, 1)
+
+      ALLOCATE (p2p(0:numtask - 1))
+      CALL rs_group%rank_compare(rs_group, p2p)
+      ALLOCATE (b_scount(0:numtask - 1), b_sdispl(0:numtask - 1), b_rcount(0:numtask - 1), b_rdispl(0:numtask - 1))
+      mpr = p2p(g_pos)
+      nm = MAXVAL(nyzray(0:numtask - 1))
+      nr = nyzray(g_pos)
+      nx_loc = bo(2, 1, mpr, 2) - bo(1, 1, mpr, 2) + 1
+      DO ip = 0, numtask - 1
+         ix = p2p(ip)
+         b_scount(ip) = nr*(bo(2, 1, ix, 2) - bo(1, 1, ix, 2) + 1)
+         b_sdispl(ip) = nr*(bo(1, 1, ix, 2) - 1)
+         b_rcount(ip) = nyzray(ip)*nx_loc
+         b_rdispl(ip) = nm*nx_loc*ip
+      END DO
+
+      l1 = LBOUND(gradient(1)%array, 1)
+      l2 = LBOUND(gradient(1)%array, 2)
+      l3 = LBOUND(gradient(1)%array, 3)
+      ptr_zin => pw_g%array(1)
+      ptr_d0 => gradient(1)%array(l1, l2, l3)
+      ptr_d1 => gradient(2)%array(l1, l2, l3)
+      ptr_d2 => gradient(3)%array(l1, l2, l3)
+      ngpts_gs = SIZE(pw_g%pw_grid%gsq)
+      nmaps = SIZE(pw_g%pw_grid%g_hatmap, 2)
+      ptr_gvec => pw_g%pw_grid%g(1, 1)
+      ptr_ghatmap => pw_g%pw_grid%g_hatmap(1, 1)
+      ptr_yzp => pw_g%pw_grid%para%yzp(1, 1, 0)
+      ptr_nray => nyzray(0)
+
+      CALL fft_gpu_xc_pw_gradient_200_c(c_loc(ptr_zin), c_loc(ptr_d0), c_loc(ptr_d1), c_loc(ptr_d2), &
+                                        c_loc(ptr_gvec), c_loc(ptr_ghatmap), nloc, n, mmax, ngpts_gs, &
+                                        nmaps, c_loc(ptr_yzp), c_loc(ptr_nray), nm, numtask, &
+                                        b_scount, b_sdispl, b_rcount, b_rdispl, rs_group%get_handle())
+
+      DEALLOCATE (p2p, b_scount, b_sdispl, b_rcount, b_rdispl)
+      handled = .TRUE.
+      CALL timestop(handle)
+#else
+      MARK_USED(pw_g)
+      MARK_USED(gradient)
+#endif
+   END FUNCTION fft_gpu_xc_pw_gradient_ps
+
+
+! **************************************************************************************************
+!> \brief GPU-resident fused LDA/GGA/MGGA XC pipeline for RKS ray-distributed grids.
+! **************************************************************************************************
+   FUNCTION fft_gpu_xc_mgga_fused_ps(rho_r, rho_g, has_rho_g, tau_r, has_tau, &
+                                     vxc_rho, vxc_tau, exc_local, compute_virial, virial6_local, &
+                                     nfuncs, func_ids, func_fams, func_scales, &
+                                     has_grad, rho_cutoff, drho_cutoff, tau_cutoff) RESULT(handled)
+      TYPE(pw_r3d_rs_type), INTENT(IN), TARGET           :: rho_r
+      TYPE(pw_c1d_gs_type), INTENT(IN), TARGET           :: rho_g
+      LOGICAL, INTENT(IN)                                :: has_rho_g
+      TYPE(pw_r3d_rs_type), INTENT(IN), TARGET, OPTIONAL :: tau_r
+      LOGICAL, INTENT(IN)                                :: has_tau
+      TYPE(pw_r3d_rs_type), INTENT(INOUT), TARGET        :: vxc_rho
+      TYPE(pw_r3d_rs_type), INTENT(INOUT), TARGET, OPTIONAL :: vxc_tau
+      REAL(KIND=dp), INTENT(OUT)                         :: exc_local
+      LOGICAL, INTENT(IN)                                :: compute_virial
+      REAL(KIND=dp), DIMENSION(6), INTENT(OUT)           :: virial6_local
+      INTEGER, INTENT(IN)                                :: nfuncs
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: func_ids, func_fams
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: func_scales
+      LOGICAL, INTENT(IN)                                :: has_grad
+      REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff, drho_cutoff, tau_cutoff
+      LOGICAL                                            :: handled
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = "fft_gpu_xc_mgga_fused_ps"
+
+      INTEGER                                            :: g_pos, handle, ip, ix, l1, l2, l3, &
+                                                            mg, mmax, mpr, ngpts_gs, nm, nmaps, &
+                                                            nr, numtask, nx_loc
+      INTEGER, DIMENSION(2)                              :: r_dim
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: b_rcount, b_rdispl, b_scount, b_sdispl, &
+                                                            f_rcount, f_rdispl, f_scount, f_sdispl, &
+                                                            p2p
+      INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE, TARGET :: c_ids, c_fams
+      REAL(KIND=C_DOUBLE), DIMENSION(:), ALLOCATABLE, TARGET :: c_scales
+      INTEGER, DIMENSION(:), POINTER                     :: n, nloc, nyzray
+      INTEGER, DIMENSION(:, :, :, :), POINTER            :: bo
+      INTEGER, POINTER                                   :: ptr_ghatmap, ptr_nray, ptr_yzp
+      REAL(KIND=dp)                                      :: scale_fwd
+      REAL(KIND=dp), POINTER                             :: ptr_gvec, ptr_rho, ptr_tau, &
+                                                            ptr_vrho, ptr_vtau
+      COMPLEX(KIND=dp), POINTER                          :: ptr_rhog
+      TYPE(C_PTR)                                        :: c_rho, c_rhog, c_tau, c_vrho, c_vtau, &
+                                                            c_gvec, c_ghatmap, c_yzp, c_nray
+      TYPE(mp_cart_type)                                 :: rs_group
+
+      INTERFACE
+         SUBROUTINE fft_gpu_xc_mgga_fused_200_c(rho_r, rho_g, tau_r, vxc_rho_out, vxc_tau_out, &
+                                                exc_local_out, compute_virial, virial6_out, &
+                                                nfuncs, func_ids, func_fams, &
+                                                func_scales, has_grad, has_tau, rho_cutoff, &
+                                                drho_cutoff, tau_cutoff, scale_fwd, npts_loc, &
+                                                npts_glob, nm, mmax, np, ngpts, nmaps, ghatmap, &
+                                                g_vec, yzp, nray, f_scount, f_sdispl, f_rcount, &
+                                                f_rdispl, b_scount, b_sdispl, b_rcount, b_rdispl, &
+                                                fcomm) &
+            BIND(C, name="fft_gpu_xc_mgga_fused_200_c")
+            IMPORT
+            TYPE(C_PTR), INTENT(IN), VALUE               :: rho_r, rho_g, tau_r, ghatmap, g_vec, &
+                                                            yzp, nray
+            TYPE(C_PTR), VALUE                           :: vxc_rho_out, vxc_tau_out
+            REAL(KIND=C_DOUBLE), INTENT(OUT)             :: exc_local_out
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: compute_virial
+            REAL(KIND=C_DOUBLE), DIMENSION(6), INTENT(OUT) :: virial6_out
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: nfuncs, has_grad, has_tau, nm, mmax, &
+                                                            np, ngpts, nmaps, fcomm
+            INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: func_ids, func_fams, npts_loc, &
+                                                            npts_glob, f_scount, f_sdispl, &
+                                                            f_rcount, f_rdispl, b_scount, &
+                                                            b_sdispl, b_rcount, b_rdispl
+            REAL(KIND=C_DOUBLE), DIMENSION(*), INTENT(IN):: func_scales
+            REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: rho_cutoff, drho_cutoff, tau_cutoff, &
+                                                            scale_fwd
+         END SUBROUTINE fft_gpu_xc_mgga_fused_200_c
+      END INTERFACE
+
+      handled = .FALSE.
+      exc_local = 0.0_dp
+      virial6_local = 0.0_dp
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel) && defined(__LIBXC) && defined(__LIBXC_GPU)
+      IF (.NOT. rho_r%pw_grid%para%ray_distribution) RETURN
+      rs_group = rho_r%pw_grid%para%group
+      r_dim = rs_group%num_pe_cart
+      IF (r_dim(2) /= 1) RETURN
+
+      CALL timeset(routineN, handle)
+      n => rho_r%pw_grid%npts
+      nloc => rho_r%pw_grid%npts_local
+      nyzray => rho_r%pw_grid%para%nyzray
+      bo => rho_r%pw_grid%para%bo
+      g_pos = rs_group%mepos
+      numtask = rs_group%num_pe
+      mg = SIZE(rho_r%pw_grid%grays, 2)
+      mmax = MAX(mg, 1)
+
+      ALLOCATE (p2p(0:numtask - 1))
+      CALL rs_group%rank_compare(rs_group, p2p)
+      ALLOCATE (f_scount(0:numtask - 1), f_sdispl(0:numtask - 1), f_rcount(0:numtask - 1), f_rdispl(0:numtask - 1))
+      ALLOCATE (b_scount(0:numtask - 1), b_sdispl(0:numtask - 1), b_rcount(0:numtask - 1), b_rdispl(0:numtask - 1))
+      mpr = p2p(g_pos)
+      nm = MAXVAL(nyzray(0:numtask - 1))
+      nr = nyzray(g_pos)
+      nx_loc = bo(2, 1, mpr, 2) - bo(1, 1, mpr, 2) + 1
+      DO ip = 0, numtask - 1
+         ix = p2p(ip)
+         f_scount(ip) = nyzray(ip)*nx_loc
+         f_sdispl(ip) = nm*nx_loc*ip
+         f_rcount(ip) = nr*(bo(2, 1, ix, 2) - bo(1, 1, ix, 2) + 1)
+         f_rdispl(ip) = nr*(bo(1, 1, ix, 2) - 1)
+         b_scount(ip) = f_rcount(ip)
+         b_sdispl(ip) = f_rdispl(ip)
+         b_rcount(ip) = f_scount(ip)
+         b_rdispl(ip) = f_sdispl(ip)
+      END DO
+
+      IF (SIZE(rho_r%array) > 0) THEN
+         l1 = LBOUND(rho_r%array, 1)
+         l2 = LBOUND(rho_r%array, 2)
+         l3 = LBOUND(rho_r%array, 3)
+         ptr_rho => rho_r%array(l1, l2, l3)
+         ptr_vrho => vxc_rho%array(l1, l2, l3)
+         c_rho = c_loc(ptr_rho)
+         c_vrho = c_loc(ptr_vrho)
+         IF (has_tau) THEN
+            ptr_tau => tau_r%array(l1, l2, l3)
+            ptr_vtau => vxc_tau%array(l1, l2, l3)
+            c_tau = c_loc(ptr_tau)
+            c_vtau = c_loc(ptr_vtau)
+         ELSE
+            c_tau = C_NULL_PTR
+            c_vtau = C_NULL_PTR
+         END IF
+      ELSE
+         c_rho = C_NULL_PTR
+         c_vrho = C_NULL_PTR
+         c_tau = C_NULL_PTR
+         c_vtau = C_NULL_PTR
+      END IF
+
+      ngpts_gs = SIZE(rho_r%pw_grid%gsq)
+      nmaps = SIZE(rho_r%pw_grid%g_hatmap, 2)
+      IF (has_rho_g .AND. ngpts_gs > 0) THEN
+         ptr_rhog => rho_g%array(1)
+         c_rhog = c_loc(ptr_rhog)
+         ptr_gvec => rho_r%pw_grid%g(1, 1)
+         c_gvec = c_loc(ptr_gvec)
+         ptr_ghatmap => rho_r%pw_grid%g_hatmap(1, 1)
+         c_ghatmap = c_loc(ptr_ghatmap)
+      ELSE
+         c_rhog = C_NULL_PTR
+         c_gvec = C_NULL_PTR
+         c_ghatmap = C_NULL_PTR
+      END IF
+
+      ptr_yzp => rho_r%pw_grid%para%yzp(1, 1, 0)
+      ptr_nray => nyzray(0)
+      c_yzp = c_loc(ptr_yzp)
+      c_nray = c_loc(ptr_nray)
+
+      ALLOCATE (c_ids(nfuncs), c_fams(nfuncs), c_scales(nfuncs))
+      c_ids(:) = INT(func_ids(1:nfuncs), KIND=C_INT)
+      c_fams(:) = INT(func_fams(1:nfuncs), KIND=C_INT)
+      c_scales(:) = REAL(func_scales(1:nfuncs), KIND=C_DOUBLE)
+      scale_fwd = 1.0_dp/(REAL(n(1), dp)*REAL(n(2), dp)*REAL(n(3), dp))
+
+      CALL fft_gpu_xc_mgga_fused_200_c(c_rho, c_rhog, c_tau, c_vrho, c_vtau, exc_local, &
+                                       MERGE(1_C_INT, 0_C_INT, compute_virial), virial6_local, &
+                                       INT(nfuncs, C_INT), c_ids, c_fams, c_scales, &
+                                       MERGE(1_C_INT, 0_C_INT, has_grad), &
+                                       MERGE(1_C_INT, 0_C_INT, has_tau), &
+                                       REAL(rho_cutoff, C_DOUBLE), &
+                                       REAL(drho_cutoff, C_DOUBLE), &
+                                       REAL(tau_cutoff, C_DOUBLE), &
+                                       REAL(scale_fwd, C_DOUBLE), &
+                                       nloc, n, INT(nm, C_INT), INT(mmax, C_INT), &
+                                       INT(numtask, C_INT), INT(ngpts_gs, C_INT), &
+                                       INT(nmaps, C_INT), c_ghatmap, c_gvec, c_yzp, c_nray, &
+                                       f_scount, f_sdispl, f_rcount, f_rdispl, &
+                                       b_scount, b_sdispl, b_rcount, b_rdispl, &
+                                       rs_group%get_handle())
+
+      DEALLOCATE (p2p, f_scount, f_sdispl, f_rcount, f_rdispl, &
+                  b_scount, b_sdispl, b_rcount, b_rdispl, c_ids, c_fams, c_scales)
+      handled = .TRUE.
+      CALL timestop(handle)
+#else
+      MARK_USED(rho_r)
+      MARK_USED(rho_g)
+      MARK_USED(has_rho_g)
+      MARK_USED(tau_r)
+      MARK_USED(has_tau)
+      MARK_USED(vxc_rho)
+      MARK_USED(vxc_tau)
+      MARK_USED(nfuncs)
+      MARK_USED(func_ids)
+      MARK_USED(func_fams)
+      MARK_USED(func_scales)
+      MARK_USED(has_grad)
+      MARK_USED(rho_cutoff)
+      MARK_USED(drho_cutoff)
+      MARK_USED(tau_cutoff)
+#endif
+   END FUNCTION fft_gpu_xc_mgga_fused_ps
+
+
+! **************************************************************************************************
+!> \brief GPU-resident fused LDA/GGA/MGGA XC pipeline with G-space I/O (zero fine-grid PCIe bounce).
+! **************************************************************************************************
+   FUNCTION fft_gpu_xc_mgga_fused_gspace_ps(fine_grid, rho_g, tau_g, has_tau, &
+                                            vxc_rho_g, vxc_tau_g, exc_local, &
+                                            compute_virial, virial6_local, &
+                                            ng_coarse, gidx_ptr, &
+                                            nfuncs, func_ids, func_fams, func_scales, &
+                                            has_grad, rho_cutoff, drho_cutoff, tau_cutoff) RESULT(handled)
+      TYPE(pw_grid_type), INTENT(IN), TARGET             :: fine_grid
+      TYPE(pw_c1d_gs_type), INTENT(IN), TARGET           :: rho_g
+      TYPE(pw_c1d_gs_type), INTENT(IN), TARGET, OPTIONAL :: tau_g
+      LOGICAL, INTENT(IN)                                :: has_tau
+      TYPE(pw_c1d_gs_type), INTENT(INOUT), TARGET        :: vxc_rho_g
+      TYPE(pw_c1d_gs_type), INTENT(INOUT), TARGET, OPTIONAL :: vxc_tau_g
+      REAL(KIND=dp), INTENT(OUT)                         :: exc_local
+      LOGICAL, INTENT(IN)                                :: compute_virial
+      REAL(KIND=dp), DIMENSION(6), INTENT(OUT)           :: virial6_local
+      INTEGER, INTENT(IN)                                :: ng_coarse
+      INTEGER, DIMENSION(:), POINTER                     :: gidx_ptr
+      INTEGER, INTENT(IN)                                :: nfuncs
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: func_ids, func_fams
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: func_scales
+      LOGICAL, INTENT(IN)                                :: has_grad
+      REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff, drho_cutoff, tau_cutoff
+      LOGICAL                                            :: handled
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = "fft_gpu_xc_mgga_fused_gspace_ps"
+
+      INTEGER                                            :: g_pos, handle, ip, ix, &
+                                                            mg, mmax, mpr, ngpts_gs, nm, nmaps, &
+                                                            nr, numtask, nx_loc
+      INTEGER, DIMENSION(2)                              :: r_dim
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: b_rcount, b_rdispl, b_scount, b_sdispl, &
+                                                            f_rcount, f_rdispl, f_scount, f_sdispl, &
+                                                            p2p
+      INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE, TARGET :: c_ids, c_fams
+      REAL(KIND=C_DOUBLE), DIMENSION(:), ALLOCATABLE, TARGET :: c_scales
+      INTEGER, DIMENSION(:), POINTER                     :: n, nloc, nyzray
+      INTEGER, DIMENSION(:, :, :, :), POINTER            :: bo
+      INTEGER, POINTER                                   :: ptr_ghatmap, ptr_nray, ptr_yzp, ptr_gidx
+      REAL(KIND=dp)                                      :: scale_fwd
+      REAL(KIND=dp), POINTER                             :: ptr_gvec
+      COMPLEX(KIND=dp), POINTER                          :: ptr_rhog, ptr_taug, ptr_vrhog, ptr_vtaug
+      TYPE(C_PTR)                                        :: c_rhog, c_taug, c_vrhog, c_vtaug, &
+                                                            c_gvec, c_ghatmap, c_yzp, c_nray, c_gidx
+      TYPE(mp_cart_type)                                 :: rs_group
+
+      INTERFACE
+         SUBROUTINE fft_gpu_xc_mgga_fused_gspace_200_c(rho_g, tau_g, vxc_rho_g_out, vxc_tau_g_out, &
+                                                       exc_local_out, compute_virial, virial6_out, &
+                                                       ng_coarse, gidx, nfuncs, func_ids, func_fams, &
+                                                       func_scales, has_grad, has_tau, rho_cutoff, &
+                                                       drho_cutoff, tau_cutoff, scale_fwd, npts_loc, &
+                                                       npts_glob, nm, mmax, np, ngpts, nmaps, ghatmap, &
+                                                       g_vec, yzp, nray, f_scount, f_sdispl, f_rcount, &
+                                                       f_rdispl, b_scount, b_sdispl, b_rcount, b_rdispl, &
+                                                       fcomm) &
+            BIND(C, name="fft_gpu_xc_mgga_fused_gspace_200_c")
+            IMPORT
+            TYPE(C_PTR), INTENT(IN), VALUE               :: rho_g, tau_g, gidx, ghatmap, g_vec, &
+                                                            yzp, nray
+            TYPE(C_PTR), VALUE                           :: vxc_rho_g_out, vxc_tau_g_out
+            REAL(KIND=C_DOUBLE), INTENT(OUT)             :: exc_local_out
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: compute_virial, ng_coarse
+            REAL(KIND=C_DOUBLE), DIMENSION(6), INTENT(OUT) :: virial6_out
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: nfuncs, has_grad, has_tau, nm, mmax, &
+                                                            np, ngpts, nmaps, fcomm
+            INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: func_ids, func_fams, npts_loc, &
+                                                            npts_glob, f_scount, f_sdispl, &
+                                                            f_rcount, f_rdispl, b_scount, &
+                                                            b_sdispl, b_rcount, b_rdispl
+            REAL(KIND=C_DOUBLE), DIMENSION(*), INTENT(IN):: func_scales
+            REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: rho_cutoff, drho_cutoff, tau_cutoff, &
+                                                            scale_fwd
+         END SUBROUTINE fft_gpu_xc_mgga_fused_gspace_200_c
+      END INTERFACE
+
+      handled = .FALSE.
+      exc_local = 0.0_dp
+      virial6_local = 0.0_dp
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel) && defined(__LIBXC) && defined(__LIBXC_GPU)
+      IF (.NOT. fine_grid%para%ray_distribution) RETURN
+      rs_group = fine_grid%para%group
+      r_dim = rs_group%num_pe_cart
+      IF (r_dim(2) /= 1) RETURN
+
+      CALL timeset(routineN, handle)
+      n => fine_grid%npts
+      nloc => fine_grid%npts_local
+      nyzray => fine_grid%para%nyzray
+      bo => fine_grid%para%bo
+      g_pos = rs_group%mepos
+      numtask = rs_group%num_pe
+      mg = SIZE(fine_grid%grays, 2)
+      mmax = MAX(mg, 1)
+
+      ALLOCATE (p2p(0:numtask - 1))
+      CALL rs_group%rank_compare(rs_group, p2p)
+      ALLOCATE (f_scount(0:numtask - 1), f_sdispl(0:numtask - 1), f_rcount(0:numtask - 1), f_rdispl(0:numtask - 1))
+      ALLOCATE (b_scount(0:numtask - 1), b_sdispl(0:numtask - 1), b_rcount(0:numtask - 1), b_rdispl(0:numtask - 1))
+      mpr = p2p(g_pos)
+      nm = MAXVAL(nyzray(0:numtask - 1))
+      nr = nyzray(g_pos)
+      nx_loc = bo(2, 1, mpr, 2) - bo(1, 1, mpr, 2) + 1
+      DO ip = 0, numtask - 1
+         ix = p2p(ip)
+         f_scount(ip) = nyzray(ip)*nx_loc
+         f_sdispl(ip) = nm*nx_loc*ip
+         f_rcount(ip) = nr*(bo(2, 1, ix, 2) - bo(1, 1, ix, 2) + 1)
+         f_rdispl(ip) = nr*(bo(1, 1, ix, 2) - 1)
+         b_scount(ip) = f_rcount(ip)
+         b_sdispl(ip) = f_rdispl(ip)
+         b_rcount(ip) = f_scount(ip)
+         b_rdispl(ip) = f_sdispl(ip)
+      END DO
+
+      ngpts_gs = SIZE(fine_grid%gsq)
+      nmaps = SIZE(fine_grid%g_hatmap, 2)
+      IF (SIZE(rho_g%array) > 0) THEN
+         ptr_rhog => rho_g%array(1)
+         ptr_vrhog => vxc_rho_g%array(1)
+         c_rhog = c_loc(ptr_rhog)
+         c_vrhog = c_loc(ptr_vrhog)
+         IF (has_tau) THEN
+            ptr_taug => tau_g%array(1)
+            ptr_vtaug => vxc_tau_g%array(1)
+            c_taug = c_loc(ptr_taug)
+            c_vtaug = c_loc(ptr_vtaug)
+         ELSE
+            c_taug = C_NULL_PTR
+            c_vtaug = C_NULL_PTR
+         END IF
+      ELSE
+         c_rhog = C_NULL_PTR
+         c_vrhog = C_NULL_PTR
+         c_taug = C_NULL_PTR
+         c_vtaug = C_NULL_PTR
+      END IF
+      IF (ngpts_gs > 0) THEN
+         ptr_gvec => fine_grid%g(1, 1)
+         c_gvec = c_loc(ptr_gvec)
+         ptr_ghatmap => fine_grid%g_hatmap(1, 1)
+         c_ghatmap = c_loc(ptr_ghatmap)
+      ELSE
+         c_gvec = C_NULL_PTR
+         c_ghatmap = C_NULL_PTR
+      END IF
+      IF (ng_coarse > 0 .AND. ASSOCIATED(gidx_ptr)) THEN
+         ptr_gidx => gidx_ptr(1)
+         c_gidx = c_loc(ptr_gidx)
+      ELSE
+         c_gidx = C_NULL_PTR
+      END IF
+
+      ptr_yzp => fine_grid%para%yzp(1, 1, 0)
+      ptr_nray => nyzray(0)
+      c_yzp = c_loc(ptr_yzp)
+      c_nray = c_loc(ptr_nray)
+
+      ALLOCATE (c_ids(nfuncs), c_fams(nfuncs), c_scales(nfuncs))
+      c_ids(:) = INT(func_ids(1:nfuncs), KIND=C_INT)
+      c_fams(:) = INT(func_fams(1:nfuncs), KIND=C_INT)
+      c_scales(:) = REAL(func_scales(1:nfuncs), KIND=C_DOUBLE)
+      scale_fwd = 1.0_dp/(REAL(n(1), dp)*REAL(n(2), dp)*REAL(n(3), dp))
+
+      CALL fft_gpu_xc_mgga_fused_gspace_200_c(c_rhog, c_taug, c_vrhog, c_vtaug, exc_local, &
+                                              MERGE(1_C_INT, 0_C_INT, compute_virial), virial6_local, &
+                                              INT(ng_coarse, C_INT), c_gidx, &
+                                              INT(nfuncs, C_INT), c_ids, c_fams, c_scales, &
+                                              MERGE(1_C_INT, 0_C_INT, has_grad), &
+                                              MERGE(1_C_INT, 0_C_INT, has_tau), &
+                                              REAL(rho_cutoff, C_DOUBLE), &
+                                              REAL(drho_cutoff, C_DOUBLE), &
+                                              REAL(tau_cutoff, C_DOUBLE), &
+                                              REAL(scale_fwd, C_DOUBLE), &
+                                              nloc, n, INT(nm, C_INT), INT(mmax, C_INT), &
+                                              INT(numtask, C_INT), INT(ngpts_gs, C_INT), &
+                                              INT(nmaps, C_INT), c_ghatmap, c_gvec, c_yzp, c_nray, &
+                                              f_scount, f_sdispl, f_rcount, f_rdispl, &
+                                              b_scount, b_sdispl, b_rcount, b_rdispl, &
+                                              rs_group%get_handle())
+
+      DEALLOCATE (p2p, f_scount, f_sdispl, f_rcount, f_rdispl, &
+                  b_scount, b_sdispl, b_rcount, b_rdispl, c_ids, c_fams, c_scales)
+      handled = .TRUE.
+      CALL timestop(handle)
+#else
+      MARK_USED(fine_grid)
+      MARK_USED(rho_g)
+      MARK_USED(tau_g)
+      MARK_USED(has_tau)
+      MARK_USED(vxc_rho_g)
+      MARK_USED(vxc_tau_g)
+      MARK_USED(compute_virial)
+      MARK_USED(ng_coarse)
+      MARK_USED(gidx_ptr)
+      MARK_USED(nfuncs)
+      MARK_USED(func_ids)
+      MARK_USED(func_fams)
+      MARK_USED(func_scales)
+      MARK_USED(has_grad)
+      MARK_USED(rho_cutoff)
+      MARK_USED(drho_cutoff)
+      MARK_USED(tau_cutoff)
+#endif
+   END FUNCTION fft_gpu_xc_mgga_fused_gspace_ps
+
+
+! **************************************************************************************************
+!> \brief GPU-resident fused UKS (nspins=2) LDA/GGA/MGGA XC pipeline with G-space I/O.
+! **************************************************************************************************
+   FUNCTION fft_gpu_xc_mgga_fused_uks_gspace_ps(fine_grid, rhoa_g, rhob_g, taua_g, taub_g, has_tau, &
+                                                vxc_rhoa_g, vxc_rhob_g, vxc_taua_g, vxc_taub_g, &
+                                                exc_local, compute_virial, virial6_local, &
+                                                ng_coarse, gidx_ptr, &
+                                                nfuncs, func_ids, func_fams, func_scales, &
+                                                has_grad, rho_cutoff, drho_cutoff, tau_cutoff) RESULT(handled)
+      TYPE(pw_grid_type), INTENT(IN), TARGET             :: fine_grid
+      TYPE(pw_c1d_gs_type), INTENT(IN), TARGET           :: rhoa_g, rhob_g
+      TYPE(pw_c1d_gs_type), INTENT(IN), TARGET, OPTIONAL :: taua_g, taub_g
+      LOGICAL, INTENT(IN)                                :: has_tau
+      TYPE(pw_c1d_gs_type), INTENT(INOUT), TARGET        :: vxc_rhoa_g, vxc_rhob_g
+      TYPE(pw_c1d_gs_type), INTENT(INOUT), TARGET, OPTIONAL :: vxc_taua_g, vxc_taub_g
+      REAL(KIND=dp), INTENT(OUT)                         :: exc_local
+      LOGICAL, INTENT(IN)                                :: compute_virial
+      REAL(KIND=dp), DIMENSION(6), INTENT(OUT)           :: virial6_local
+      INTEGER, INTENT(IN)                                :: ng_coarse
+      INTEGER, DIMENSION(:), POINTER                     :: gidx_ptr
+      INTEGER, INTENT(IN)                                :: nfuncs
+      INTEGER, DIMENSION(:), INTENT(IN)                  :: func_ids, func_fams
+      REAL(KIND=dp), DIMENSION(:), INTENT(IN)            :: func_scales
+      LOGICAL, INTENT(IN)                                :: has_grad
+      REAL(KIND=dp), INTENT(IN)                          :: rho_cutoff, drho_cutoff, tau_cutoff
+      LOGICAL                                            :: handled
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = "fft_gpu_xc_mgga_fused_uks_gspace_ps"
+
+      INTEGER                                            :: g_pos, handle, ip, ix, &
+                                                            mg, mmax, mpr, ngpts_gs, nm, nmaps, &
+                                                            nr, numtask, nx_loc
+      INTEGER, DIMENSION(2)                              :: r_dim
+      INTEGER, DIMENSION(:), ALLOCATABLE                 :: b_rcount, b_rdispl, b_scount, b_sdispl, &
+                                                            f_rcount, f_rdispl, f_scount, f_sdispl, &
+                                                            p2p
+      INTEGER(KIND=C_INT), DIMENSION(:), ALLOCATABLE, TARGET :: c_ids, c_fams
+      REAL(KIND=C_DOUBLE), DIMENSION(:), ALLOCATABLE, TARGET :: c_scales
+      INTEGER, DIMENSION(:), POINTER                     :: n, nloc, nyzray
+      INTEGER, DIMENSION(:, :, :, :), POINTER            :: bo
+      INTEGER, POINTER                                   :: ptr_ghatmap, ptr_nray, ptr_yzp, ptr_gidx
+      REAL(KIND=dp)                                      :: scale_fwd
+      REAL(KIND=dp), POINTER                             :: ptr_gvec
+      COMPLEX(KIND=dp), POINTER :: ptr_rhoag, ptr_rhobg, ptr_tauag, ptr_taubg, &
+                                   ptr_vrhoag, ptr_vrhobg, ptr_vtauag, ptr_vtaubg
+      TYPE(C_PTR) :: c_rhoag, c_rhobg, c_tauag, c_taubg, c_vrhoag, c_vrhobg, c_vtauag, c_vtaubg, &
+                     c_gvec, c_ghatmap, c_yzp, c_nray, c_gidx
+      TYPE(mp_cart_type)                                 :: rs_group
+
+      INTERFACE
+         SUBROUTINE fft_gpu_xc_mgga_fused_uks_gspace_200_c( &
+            rhoa_g, rhob_g, taua_g, taub_g, vxc_rhoa_g_out, vxc_rhob_g_out, &
+            vxc_taua_g_out, vxc_taub_g_out, exc_local_out, compute_virial, virial6_out, &
+            ng_coarse, gidx, nfuncs, func_ids, func_fams, func_scales, has_grad, has_tau, &
+            rho_cutoff, drho_cutoff, tau_cutoff, scale_fwd, npts_loc, npts_glob, nm, mmax, &
+            np, ngpts, nmaps, ghatmap, g_vec, yzp, nray, f_scount, f_sdispl, f_rcount, &
+            f_rdispl, b_scount, b_sdispl, b_rcount, b_rdispl, fcomm) &
+            BIND(C, name="fft_gpu_xc_mgga_fused_uks_gspace_200_c")
+            IMPORT
+            TYPE(C_PTR), INTENT(IN), VALUE               :: rhoa_g, rhob_g, taua_g, taub_g, &
+                                                            gidx, ghatmap, g_vec, yzp, nray
+            TYPE(C_PTR), VALUE                           :: vxc_rhoa_g_out, vxc_rhob_g_out, &
+                                                            vxc_taua_g_out, vxc_taub_g_out
+            REAL(KIND=C_DOUBLE), INTENT(OUT)             :: exc_local_out
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: compute_virial, ng_coarse
+            REAL(KIND=C_DOUBLE), DIMENSION(6), INTENT(OUT) :: virial6_out
+            INTEGER(KIND=C_INT), INTENT(IN), VALUE       :: nfuncs, has_grad, has_tau, nm, mmax, &
+                                                            np, ngpts, nmaps, fcomm
+            INTEGER(KIND=C_INT), DIMENSION(*), INTENT(IN):: func_ids, func_fams, npts_loc, &
+                                                            npts_glob, f_scount, f_sdispl, &
+                                                            f_rcount, f_rdispl, b_scount, &
+                                                            b_sdispl, b_rcount, b_rdispl
+            REAL(KIND=C_DOUBLE), DIMENSION(*), INTENT(IN):: func_scales
+            REAL(KIND=C_DOUBLE), INTENT(IN), VALUE       :: rho_cutoff, drho_cutoff, tau_cutoff, &
+                                                            scale_fwd
+         END SUBROUTINE fft_gpu_xc_mgga_fused_uks_gspace_200_c
+      END INTERFACE
+
+      handled = .FALSE.
+      exc_local = 0.0_dp
+      virial6_local = 0.0_dp
+#if defined(__OFFLOAD) && !defined(__NO_OFFLOAD_FFT) && defined(__parallel) && defined(__LIBXC) && defined(__LIBXC_GPU)
+      IF (.NOT. fine_grid%para%ray_distribution) RETURN
+      rs_group = fine_grid%para%group
+      r_dim = rs_group%num_pe_cart
+      IF (r_dim(2) /= 1) RETURN
+
+      CALL timeset(routineN, handle)
+      n => fine_grid%npts
+      nloc => fine_grid%npts_local
+      nyzray => fine_grid%para%nyzray
+      bo => fine_grid%para%bo
+      g_pos = rs_group%mepos
+      numtask = rs_group%num_pe
+      mg = SIZE(fine_grid%grays, 2)
+      mmax = MAX(mg, 1)
+
+      ALLOCATE (p2p(0:numtask - 1))
+      CALL rs_group%rank_compare(rs_group, p2p)
+      ALLOCATE (f_scount(0:numtask - 1), f_sdispl(0:numtask - 1), f_rcount(0:numtask - 1), f_rdispl(0:numtask - 1))
+      ALLOCATE (b_scount(0:numtask - 1), b_sdispl(0:numtask - 1), b_rcount(0:numtask - 1), b_rdispl(0:numtask - 1))
+      mpr = p2p(g_pos)
+      nm = MAXVAL(nyzray(0:numtask - 1))
+      nr = nyzray(g_pos)
+      nx_loc = bo(2, 1, mpr, 2) - bo(1, 1, mpr, 2) + 1
+      DO ip = 0, numtask - 1
+         ix = p2p(ip)
+         f_scount(ip) = nyzray(ip)*nx_loc
+         f_sdispl(ip) = nm*nx_loc*ip
+         f_rcount(ip) = nr*(bo(2, 1, ix, 2) - bo(1, 1, ix, 2) + 1)
+         f_rdispl(ip) = nr*(bo(1, 1, ix, 2) - 1)
+         b_scount(ip) = f_rcount(ip)
+         b_sdispl(ip) = f_rdispl(ip)
+         b_rcount(ip) = f_scount(ip)
+         b_rdispl(ip) = f_sdispl(ip)
+      END DO
+
+      ngpts_gs = SIZE(fine_grid%gsq)
+      nmaps = SIZE(fine_grid%g_hatmap, 2)
+      IF (SIZE(rhoa_g%array) > 0) THEN
+         ptr_rhoag => rhoa_g%array(1); ptr_rhobg => rhob_g%array(1)
+         ptr_vrhoag => vxc_rhoa_g%array(1); ptr_vrhobg => vxc_rhob_g%array(1)
+         c_rhoag = c_loc(ptr_rhoag); c_rhobg = c_loc(ptr_rhobg)
+         c_vrhoag = c_loc(ptr_vrhoag); c_vrhobg = c_loc(ptr_vrhobg)
+         IF (has_tau) THEN
+            ptr_tauag => taua_g%array(1); ptr_taubg => taub_g%array(1)
+            ptr_vtauag => vxc_taua_g%array(1); ptr_vtaubg => vxc_taub_g%array(1)
+            c_tauag = c_loc(ptr_tauag); c_taubg = c_loc(ptr_taubg)
+            c_vtauag = c_loc(ptr_vtauag); c_vtaubg = c_loc(ptr_vtaubg)
+         ELSE
+            c_tauag = C_NULL_PTR; c_taubg = C_NULL_PTR
+            c_vtauag = C_NULL_PTR; c_vtaubg = C_NULL_PTR
+         END IF
+      ELSE
+         c_rhoag = C_NULL_PTR; c_rhobg = C_NULL_PTR
+         c_vrhoag = C_NULL_PTR; c_vrhobg = C_NULL_PTR
+         c_tauag = C_NULL_PTR; c_taubg = C_NULL_PTR
+         c_vtauag = C_NULL_PTR; c_vtaubg = C_NULL_PTR
+      END IF
+      IF (ngpts_gs > 0) THEN
+         ptr_gvec => fine_grid%g(1, 1); c_gvec = c_loc(ptr_gvec)
+         ptr_ghatmap => fine_grid%g_hatmap(1, 1); c_ghatmap = c_loc(ptr_ghatmap)
+      ELSE
+         c_gvec = C_NULL_PTR; c_ghatmap = C_NULL_PTR
+      END IF
+      IF (ng_coarse > 0 .AND. ASSOCIATED(gidx_ptr)) THEN
+         ptr_gidx => gidx_ptr(1); c_gidx = c_loc(ptr_gidx)
+      ELSE
+         c_gidx = C_NULL_PTR
+      END IF
+
+      ptr_yzp => fine_grid%para%yzp(1, 1, 0)
+      ptr_nray => nyzray(0)
+      c_yzp = c_loc(ptr_yzp); c_nray = c_loc(ptr_nray)
+
+      ALLOCATE (c_ids(nfuncs), c_fams(nfuncs), c_scales(nfuncs))
+      c_ids(:) = INT(func_ids(1:nfuncs), KIND=C_INT)
+      c_fams(:) = INT(func_fams(1:nfuncs), KIND=C_INT)
+      c_scales(:) = REAL(func_scales(1:nfuncs), KIND=C_DOUBLE)
+      scale_fwd = 1.0_dp/(REAL(n(1), dp)*REAL(n(2), dp)*REAL(n(3), dp))
+
+      CALL fft_gpu_xc_mgga_fused_uks_gspace_200_c( &
+         c_rhoag, c_rhobg, c_tauag, c_taubg, c_vrhoag, c_vrhobg, c_vtauag, c_vtaubg, &
+         exc_local, MERGE(1_C_INT, 0_C_INT, compute_virial), virial6_local, &
+         INT(ng_coarse, C_INT), c_gidx, INT(nfuncs, C_INT), c_ids, c_fams, c_scales, &
+         MERGE(1_C_INT, 0_C_INT, has_grad), MERGE(1_C_INT, 0_C_INT, has_tau), &
+         REAL(rho_cutoff, C_DOUBLE), REAL(drho_cutoff, C_DOUBLE), REAL(tau_cutoff, C_DOUBLE), &
+         REAL(scale_fwd, C_DOUBLE), nloc, n, INT(nm, C_INT), INT(mmax, C_INT), &
+         INT(numtask, C_INT), INT(ngpts_gs, C_INT), INT(nmaps, C_INT), c_ghatmap, c_gvec, &
+         c_yzp, c_nray, f_scount, f_sdispl, f_rcount, f_rdispl, &
+         b_scount, b_sdispl, b_rcount, b_rdispl, rs_group%get_handle())
+
+      DEALLOCATE (p2p, f_scount, f_sdispl, f_rcount, f_rdispl, &
+                  b_scount, b_sdispl, b_rcount, b_rdispl, c_ids, c_fams, c_scales)
+      handled = .TRUE.
+      CALL timestop(handle)
+#else
+      MARK_USED(fine_grid); MARK_USED(rhoa_g); MARK_USED(rhob_g)
+      MARK_USED(taua_g); MARK_USED(taub_g); MARK_USED(has_tau)
+      MARK_USED(vxc_rhoa_g); MARK_USED(vxc_rhob_g)
+      MARK_USED(vxc_taua_g); MARK_USED(vxc_taub_g)
+      MARK_USED(compute_virial); MARK_USED(ng_coarse); MARK_USED(gidx_ptr)
+      MARK_USED(nfuncs); MARK_USED(func_ids); MARK_USED(func_fams)
+      MARK_USED(func_scales); MARK_USED(has_grad)
+      MARK_USED(rho_cutoff); MARK_USED(drho_cutoff); MARK_USED(tau_cutoff)
+#endif
+   END FUNCTION fft_gpu_xc_mgga_fused_uks_gspace_ps
 
 END MODULE fft_gpu
