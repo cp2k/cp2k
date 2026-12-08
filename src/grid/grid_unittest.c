@@ -49,12 +49,20 @@ static int run_test(const char cp2k_root_dir[], const char task_file[]) {
   strcat(filename, "src/grid/sample_tasks/");
   strcat(filename, task_file);
 
+  // The unbatched runs call the CPU kernel directly, the batched runs go
+  // through the task list of the REF backend and of the default backend.
+  const enum grid_backend batch_backends[2] = {GRID_BACKEND_REF,
+                                               GRID_BACKEND_AUTO};
   const double tolerance = 1e-12;
   int errors = 0;
   for (int icol = 0; icol < 2; icol++) {
-    for (int ibatch = 0; ibatch < 2; ibatch++) {
+    for (int irun = 0; irun < 3; irun++) {
+      const bool batch = (irun > 0);
+      if (batch) {
+        grid_library_set_config(batch_backends[irun - 1], false, false);
+      }
       const bool success =
-          grid_replay(filename, 1, icol == 1, ibatch == 1, 1, tolerance);
+          grid_replay(filename, 1, icol == 1, batch, 1, tolerance);
       if (!success) {
         printf("Max diff too high, test failed.\n\n");
         errors++;
@@ -193,6 +201,8 @@ int main(int argc, char *argv[]) {
   errors += run_test(argv[1], "general_subpatch16.task");
   errors += run_test(argv[1], "general_overflow.task");
   errors += run_test(argv[1], "general_skewed.task");
+  // Cell vectors 24.7 degrees apart (Bi2Se3) with a large sphere.
+  errors += run_test(argv[1], "general_acute_cell.task");
   // Exercise shared-memory limits in GPU collocation and integration.
   errors += run_test(argv[1], "ortho_large_cube.task");
   errors += run_test(argv[1], "general_large_cube.task");
