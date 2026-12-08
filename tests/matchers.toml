@@ -927,6 +927,18 @@ class   = 'GenericMatcher'
 pattern = 'IC HOMO-LUMO gap (eV)'
 column  = 5
 
+# DFT%SOC: spin-orbit coupling energy and energy of the highest occupied spinor (PRINT%SPINOR_ENERGIES)
+[SOC_spin_orbit_coupling_energy]
+class   = 'GenericMatcher'
+pattern = 'SOC| Spin-orbit coupling energy [a.u.]'
+column  = 6
+
+[SOC_highest_occupied_spinor_energy_eV]
+class   = 'GenericMatcher'
+pattern = 'SOC\|\s+\d+\s+occupied\s+([-+0-9.]+)'
+column  = 1
+regex   = true
+
 [M081]
 class   = 'GenericMatcher'
 pattern = 'HOMO SCF Cycle:     4'

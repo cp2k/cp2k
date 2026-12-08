@@ -862,6 +862,10 @@ CONTAINS
                WRITE (UNIT=output_unit, FMT="(T3,A,T56,F25.14)") &
                   "Electric field interaction energy:          ", energy%efield
             END IF
+            IF (energy%soc /= 0.0_dp) THEN
+               WRITE (UNIT=output_unit, FMT="(T3,A,T56,F25.14)") &
+                  "Spin-orbit coupling energy:                    ", energy%soc
+            END IF
             IF (gapw) THEN
                WRITE (UNIT=output_unit, FMT="(/,(T3,A,T56,F25.14))") &
                   "GAPW| Exc from hard and soft atomic rho1:      ", exc1_energy, &

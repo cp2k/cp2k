@@ -39,6 +39,7 @@ MODULE qs_energy_types
                        el_stat = 0.0_dp, &
                        ex = 0.0_dp, &
                        exc = 0.0_dp, &
+                       soc = 0.0_dp, & ! spin-orbit coupling energy of DFT%SOC
                        exc_aux_fit = 0.0_dp, &
                        exc1 = 0.0_dp, &
                        paw_hartree = 0.0_dp, &
@@ -175,6 +176,7 @@ CONTAINS
          qs_energy%qmmm_nu = 0.0_dp
          qs_energy%ex = 0.0_dp
          qs_energy%exc = 0.0_dp
+         qs_energy%soc = 0.0_dp
          qs_energy%exc_aux_fit = 0.0_dp
          qs_energy%exc1 = 0.0_dp
          qs_energy%paw_hartree = 0.0_dp

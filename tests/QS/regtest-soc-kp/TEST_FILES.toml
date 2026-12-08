@@ -1,0 +1,21 @@
+# DFT%SOC: spin-orbit coupling of the GTH pseudopotentials added to the PBE total energy, forces and stress (HI, 3x3x3 k mesh; 02 and 03 with 2x2x2);
+# 04: SOC%METHOD SELF_CONSISTENT; 05: AuH, spin-orbit coupling of the Au 5d orbitals
+"01_PBE_HI_soc_forces_stress.inp"                 = [
+  {matcher = "M011", tol = 1e-8, ref = -12.028314730493303},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.22932572E-02},
+  {matcher = "M031", tol = 1e-4, ref = 9.42094936682E+03}
+]
+"02_PBE_HI_soc_debug_forces_stress.inp"           = []
+"03_PBE_HI_soc_cell_opt.inp"                      = [{matcher = "M011", tol = 1e-8, ref = -12.03244448764364}]
+"04_PBE_HI_soc_self_consistent_forces_stress.inp" = [
+  {matcher = "M011", tol = 1e-8, ref = -12.028311829463124},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.22852639E-02},
+  {matcher = "M031", tol = 1e-4, ref = 9.41759444335E+03}
+]
+"05_PBE_AuH_soc_forces_stress.inp"                = [
+  {matcher = "M011", tol = 1e-8, ref = -33.774552374141308},
+  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00229596586982},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -2.38660925E-02},
+  {matcher = "M031", tol = 1e-4, ref = -2.40515581787E+04}
+]
+#EOF

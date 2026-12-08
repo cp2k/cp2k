@@ -15,12 +15,13 @@ MODULE cp_control_types
    USE eeq_input,                       ONLY: eeq_solver_type
    USE input_constants,                 ONLY: &
         do_full_density, mtlr_initialization_unresolved, rtp_bse_ham_gw, rtp_bse_header_bse, &
-        rtp_bse_screening_screened, rtp_method_tddft, tblite_cli_born_kernel_auto, &
-        tblite_cli_solution_state_gsolv, tblite_cli_solvation_none, tblite_guess_ceh, &
-        tblite_guess_sad, tblite_mixer_damping_default, tblite_mixer_iterations_default, &
-        tblite_mixer_max_weight_default, tblite_mixer_min_weight_default, &
-        tblite_mixer_omega0_default, tblite_mixer_weight_factor_default, tblite_scc_mixer_auto, &
-        tblite_solver_gvd, use_mom_ref_coac
+        rtp_bse_screening_screened, rtp_method_tddft, soc_method_none, &
+        tblite_cli_born_kernel_auto, tblite_cli_solution_state_gsolv, tblite_cli_solvation_none, &
+        tblite_guess_ceh, tblite_guess_sad, tblite_mixer_damping_default, &
+        tblite_mixer_iterations_default, tblite_mixer_max_weight_default, &
+        tblite_mixer_min_weight_default, tblite_mixer_omega0_default, &
+        tblite_mixer_weight_factor_default, tblite_scc_mixer_auto, tblite_solver_gvd, &
+        use_mom_ref_coac
    USE kinds,                           ONLY: default_path_length,&
                                               default_string_length,&
                                               dp
@@ -826,6 +827,7 @@ MODULE cp_control_types
                                               auto_basis_ri_xas = 1, &
                                               auto_basis_ri_hfx = 1, &
                                               localize_each = 1, &
+                                              soc_method = soc_method_none, &
                                               mtlr_ikind = 1, &
                                               mtlr_initialization_mode = mtlr_initialization_unresolved, &
                                               max_mtlr_iter = 10

@@ -24,6 +24,7 @@ MODULE qs_energy
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
                                               section_vals_val_get
+   USE kinds,                           ONLY: dp
    USE lri_environment_methods,         ONLY: lri_print_stat
    USE mp2,                             ONLY: mp2_main
    USE qs_active_space_methods,         ONLY: active_space_main
@@ -41,6 +42,7 @@ MODULE qs_energy
    USE qs_scf,                          ONLY: scf
    USE qs_tddfpt2_smearing_methods,     ONLY: deallocate_fermi_params
    USE scf_control_types,               ONLY: scf_control_type
+   USE soc_total_energy,                ONLY: add_spin_orbit_energy_and_forces
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -105,6 +107,8 @@ CONTAINS
          CALL qs_energies_init(qs_env, my_calc_forces)
          CALL get_qs_env(qs_env=qs_env, dft_control=dft_control, scf_control=scf_control, energy=energy, &
                          harris_env=harris_env)
+         ! no spin-orbit coupling energy (DFT%SOC) of the previous geometry in the SCF
+         energy%soc = 0.0_dp
          IF (ASSOCIATED(harris_env)) THEN
             IF (harris_env%direct_density_matrix_energy .AND. my_calc_forces) THEN
                CPABORT("Forces are not available for the direct fitted-density-matrix energy")
@@ -157,6 +161,9 @@ CONTAINS
                END IF
             END IF
          END IF
+
+         ! spin-orbit coupling (DFT%SOC) in the total energy and the forces
+         CALL add_spin_orbit_energy_and_forces(qs_env, my_calc_forces)
 
          ! Check for energy correction
          IF (qs_env%harris_method) THEN

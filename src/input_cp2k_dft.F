@@ -16,8 +16,8 @@ MODULE input_cp2k_dft
                                               basis_sort_zet
    USE bibliography,                    ONLY: &
         Andermatt2016, Andreussi2012, Andreussi2019, Avezac2005, Bengtsson1999, Blochl1995, &
-        Brelaz1979, Chai2024a, Chai2025a, Fattebert2002, Guidon2010, Iannuzzi2006, Kunert2003, &
-        Marek2025, Mattiat2022, Merlot2014, Perdew1981, VandeVondele2005b, Yin2017
+        Brelaz1979, Chai2024a, Chai2025a, Fattebert2002, Guidon2010, Hartwigsen1998, Iannuzzi2006, &
+        Kunert2003, Marek2025, Mattiat2022, Merlot2014, Perdew1981, VandeVondele2005b, Yin2017
    USE cp_output_handling,              ONLY: add_last_numeric,&
                                               cp_print_key_section_create,&
                                               high_print_level,&
@@ -50,8 +50,9 @@ MODULE input_cp2k_dft
         sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, &
         sccs_derivative_fft, sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, &
         sic_list_all, sic_list_unpaired, sic_mauri_spz, sic_mauri_us, sic_none, slater, &
-        use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, &
-        use_rt_restart, use_scf_wfn, weight_type_mass, weight_type_unit
+        soc_method_perturbative, soc_method_self_consistent, use_mom_ref_coac, use_mom_ref_com, &
+        use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, &
+        weight_type_mass, weight_type_unit
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
@@ -528,6 +529,10 @@ CONTAINS
       CALL section_release(subsection)
 
       CALL create_paep_section(subsection)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      CALL create_spin_orbit_coupling_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
@@ -3052,5 +3057,67 @@ CONTAINS
       CALL keyword_release(keyword)
 
    END SUBROUTINE create_paep_section
+
+! **************************************************************************************************
+!> \brief Spin-orbit coupling in the total energy, forces and stress
+!> \param section ...
+! **************************************************************************************************
+   SUBROUTINE create_spin_orbit_coupling_section(section)
+      TYPE(section_type), POINTER                        :: section
+
+      TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: print_key, subsection
+
+      CPASSERT(.NOT. ASSOCIATED(section))
+      CALL section_create(section, __LOCATION__, name="SOC", &
+                          description="Adds spin-orbit coupling to the total energy, the forces and the stress "// &
+                          "of DFT, with k points or at the Gamma point. At every "// &
+                          "k point, the Kohn-Sham Hamiltonian plus the spin-orbit part of the GTH "// &
+                          "pseudopotentials is diagonalised in the space of all Kohn-Sham orbitals times spin up "// &
+                          "and spin down. The POTENTIAL file must contain the spin-orbit coefficients of every "// &
+                          "element. For spin-restricted, non-magnetic systems with a band gap.", &
+                          n_keywords=2, n_subsections=1, repeats=.FALSE., citations=[Hartwigsen1998])
+
+      NULLIFY (keyword)
+      CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
+                          description="Activates spin-orbit coupling in the total energy.", &
+                          usage="&SOC", &
+                          default_l_val=.FALSE., &
+                          lone_keyword_l_val=.TRUE.)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
+                          description="Whether spin-orbit coupling is added once after the SCF or in every "// &
+                          "SCF step.", &
+                          usage="METHOD SELF_CONSISTENT", &
+                          enum_c_vals=s2a("PERTURBATIVE", "SELF_CONSISTENT"), &
+                          enum_i_vals=[soc_method_perturbative, soc_method_self_consistent], &
+                          enum_desc=s2a("The SCF runs without spin-orbit coupling. Afterwards the spinors are "// &
+                                        "computed once, and the sum of the occupied spinor energies minus the "// &
+                                        "sum of the occupied orbital energies of the SCF is added to the total "// &
+                                        "energy. The electron density is the one without spin-orbit coupling.", &
+                                        "The spinors are computed in every SCF step and the electron density is "// &
+                                        "the density of the occupied spinors. The total energy contains the "// &
+                                        "expectation value of the spin-orbit operator. Needs "// &
+                                        "SCF%DIAGONALIZATION with ALGORITHM STANDARD and density mixing."), &
+                          default_i_val=soc_method_perturbative)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      NULLIFY (subsection)
+      CALL section_create(subsection, __LOCATION__, name="PRINT", &
+                          description="Printing of the spinors.", n_keywords=0, n_subsections=1, repeats=.FALSE.)
+      NULLIFY (print_key)
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "SPINOR_ENERGIES", &
+                                       description="Prints the spinor energies in eV at every k point of the "// &
+                                       "SCF, the occupied ones marked.", &
+                                       print_level=high_print_level, filename="__STD_OUT__")
+      CALL section_add_subsection(subsection, print_key)
+      CALL section_release(print_key)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+   END SUBROUTINE create_spin_orbit_coupling_section
 
 END MODULE input_cp2k_dft

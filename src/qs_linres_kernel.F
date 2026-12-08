@@ -71,7 +71,8 @@ MODULE qs_linres_kernel
    USE qs_fxc,                          ONLY: qs_fxc_apply,&
                                               qs_fxc_prep
    USE qs_gapw_densities,               ONLY: prepare_gapw_den
-   USE qs_integrate_potential,          ONLY: integrate_v_rspace,&
+   USE qs_integrate_potential,          ONLY: integrate_v_core_rspace,&
+                                              integrate_v_rspace,&
                                               integrate_v_rspace_diagonal,&
                                               integrate_v_rspace_one_center
    USE qs_kind_types,                   ONLY: get_qs_kind,&
@@ -121,24 +122,32 @@ CONTAINS
 !> \param kpp1_env Persistent XC derivative data at the ground-state density.
 !> \param rho1_ao_kp Real-space image matrices of the spin-resolved density response.
 !> \param v1_ao_kp Real-space image matrices of the resulting Hartree-XC potential response.
+!> \param force_density_matrix_kp If present: force of v1 with the basis functions and core charges
+!>        of this density matrix.
+!> \param virial_xc If present: stress contribution of the xc kernel is added.
 !>
 !> The input is the physical density response, including occupations and irreducible K-point
 !> weights.  Consequently, unlike the occupied-virtual linear-response path, no closed-shell
 !> factor of two is introduced here.
 ! **************************************************************************************************
-   SUBROUTINE apply_hxc_kernel_kp(qs_env, kpp1_env, rho1_ao_kp, v1_ao_kp)
+   SUBROUTINE apply_hxc_kernel_kp(qs_env, kpp1_env, rho1_ao_kp, v1_ao_kp, force_density_matrix_kp, &
+                                  virial_xc)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(qs_kpp1_env_type), INTENT(INOUT)              :: kpp1_env
       TYPE(dbcsr_p_type), DIMENSION(:, :), INTENT(IN)    :: rho1_ao_kp
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: v1_ao_kp
+      TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
+         POINTER                                         :: force_density_matrix_kp
+      REAL(KIND=dp), DIMENSION(3, 3), INTENT(INOUT), &
+         OPTIONAL                                        :: virial_xc
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_hxc_kernel_kp'
 
       INTEGER                                            :: handle, img, ispin, nimages, nspins
-      LOGICAL                                            :: do_hfx
+      LOGICAL                                            :: do_forces, do_hfx
       REAL(KIND=dp)                                      :: energy_hartree
       TYPE(admm_type), POINTER                           :: admm_env
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: v1_ao_spin
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: force_density_matrix_spin, v1_ao_spin
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rho1_work
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(pw_c1d_gs_type)                               :: rho1_tot_gspace, v_hartree_gspace
@@ -233,22 +242,29 @@ CONTAINS
       CALL pw_scale(v_hartree_rspace, v_hartree_rspace%pw_grid%dvol)
 
       CALL qs_fxc_apply(qs_env, kpp1_env%deriv_set, kpp1_env%rho_set, rho1, &
-                        rho_atom_set, xc_section, .FALSE., v_xc, v_xc_tau, rho1_atom_set)
+                        rho_atom_set, xc_section, .FALSE., v_xc, v_xc_tau, rho1_atom_set, &
+                        compute_virial=PRESENT(virial_xc), virial_xc=virial_xc)
       ! nl-vdW
       CALL qs_rho_get(rho, rho_r=rho0_r)
       CALL qs_rho_get(rho1, rho_r=rho1_r)
       CALL qs_fxc_nlvdw_apply(qs_env, xc_section, qs_env%dispersion_env, rho0_r, rho1_r, v_xc)
       !
+      do_forces = PRESENT(force_density_matrix_kp)
+      NULLIFY (force_density_matrix_spin)
+      IF (do_forces) CALL integrate_v_core_rspace(v_hartree_rspace, qs_env)
       v_hxc => v_xc
       NULLIFY (v_xc)
       DO ispin = 1, nspins
          CALL pw_scale(v_hxc(ispin), v_hxc(ispin)%pw_grid%dvol)
          CALL pw_axpy(v_hartree_rspace, v_hxc(ispin))
          v1_ao_spin => v1_ao_kp(ispin, :)
+         IF (do_forces) force_density_matrix_spin => force_density_matrix_kp(ispin, :)
          CALL integrate_v_rspace(v_rspace=v_hxc(ispin), hmat_kp=v1_ao_spin, &
-                                 qs_env=qs_env, calculate_forces=.FALSE.)
+                                 pmat_kp=force_density_matrix_spin, qs_env=qs_env, &
+                                 calculate_forces=do_forces)
       END DO
       IF (ASSOCIATED(v_xc_tau)) THEN
+         CPASSERT(.NOT. do_forces)
          DO ispin = 1, nspins
             CALL pw_scale(v_xc_tau(ispin), v_xc_tau(ispin)%pw_grid%dvol)
             v1_ao_spin => v1_ao_kp(ispin, :)
@@ -256,7 +272,7 @@ CONTAINS
                                     qs_env=qs_env, compute_tau=.TRUE., calculate_forces=.FALSE.)
          END DO
       END IF
-      NULLIFY (v1_ao_spin)
+      NULLIFY (v1_ao_spin, force_density_matrix_spin)
 
       CALL auxbas_pw_pool%give_back_pw(rho1_tot_gspace)
       CALL auxbas_pw_pool%give_back_pw(v_hartree_gspace)
