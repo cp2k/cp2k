@@ -13,16 +13,6 @@ MODULE gw_utils_compute_V_and_W
    USE cell_types,                      ONLY: cell_type
    USE constants_operator,              ONLY: operator_coulomb
    USE cp_blacs_env,                    ONLY: cp_blacs_env_type
-   USE cp_cfm_basic_linalg,             ONLY: cp_cfm_add_on_diag,&
-                                              cp_cfm_uplo_to_full
-   USE cp_cfm_cholesky,                 ONLY: cp_cfm_cholesky_decompose,&
-                                              cp_cfm_cholesky_invert
-   USE cp_cfm_diag,                     ONLY: cp_cfm_power
-   USE cp_cfm_types,                    ONLY: cp_cfm_create,&
-                                              cp_cfm_get_info,&
-                                              cp_cfm_release,&
-                                              cp_cfm_to_cfm,&
-                                              cp_cfm_type
    USE cp_dbcsr_api,                    ONLY: &
         dbcsr_add, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_release, &
         dbcsr_distribution_type, dbcsr_p_type, dbcsr_release, dbcsr_set, dbcsr_type, &
@@ -56,11 +46,11 @@ MODULE gw_utils_compute_V_and_W
                                               cp_print_key_should_output,&
                                               cp_print_key_unit_nr
    USE distribution_2d_types,           ONLY: distribution_2d_type
-   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_folded_to_W
-   USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
-                                              fm_contract_ABA,&
-                                              fm_sqrt
-   USE input_constants,                 ONLY: rtp_method_bse,&
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_folded_to_W,&
+                                              gamma_corr_chi_PQ_at_freq
+   USE gw_utils_fm,                     ONLY: fm_sqrt
+   USE input_constants,                 ONLY: ri_rs_non_periodic,&
+                                              rtp_method_bse,&
                                               rtp_method_bse_linearized
    USE input_section_types,             ONLY: section_vals_type
    USE integral_library_types,          ONLY: coulomb_operator_type
@@ -68,15 +58,10 @@ MODULE gw_utils_compute_V_and_W
                                               dp
    USE kpoint_coulomb_2c,               ONLY: build_2c_coulomb_matrix_kp
    USE machine,                         ONLY: m_walltime
-   USE mathconstants,                   ONLY: z_one,&
-                                              z_zero
-   USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat_kp
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_methods,                ONLY: get_particle_set
    USE particle_types,                  ONLY: particle_type
    USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
-   USE post_scf_bandstructure_utils,    ONLY: MIC_contribution_from_ikp,&
-                                              cfm_ikp_from_fm_Gamma
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_kind_types,                   ONLY: qs_kind_type
@@ -84,20 +69,15 @@ MODULE gw_utils_compute_V_and_W
                                               release_neighbor_list_sets
    USE qs_tensors,                      ONLY: build_2c_integrals,&
                                               build_2c_neighbor_lists
-   USE rpa_gw_kpoints_util,             ONLY: cfm_screened_interaction_from_eps_cholesky
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
    PRIVATE
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_utils_compute_V_and_W'
-   ! a W k-point with all fractional coordinates below eps_kp_gamma is the Γ-point
-   REAL(KIND=dp), PARAMETER, PRIVATE :: eps_kp_gamma = 1.0E-12_dp
    PUBLIC :: compute_W, &
+             compute_W_freq_zero, &
              get_W_MIC, &
-             compute_V_k_by_lattice_sum, &
-             compute_MinvVsqrt_Vsqrt, &
-             compute_fm_W_MIC_freq_j_from_chi, &
-             apply_extrapol_factor, &
+             compute_W_MIC_freq_zero_Gamma, &
              fm_read, &
              fm_write, &
              get_V_tr_R
@@ -105,109 +85,73 @@ MODULE gw_utils_compute_V_and_W
 CONTAINS
 
 ! **************************************************************************************************
-!> \brief Computes the screened Coulomb interaction on the imaginary-time grid, entirely in the
-!>        RI auxiliary (PQ) basis:
-!>          χ_PQ(iω) = Σ_τ w(ω,τ) cos(ωτ) χ_PQ(iτ)                  (cosine transform)
-!>          V = B^T B, A = M^-1 B^T                               (Coulomb and RI metric factors)
-!>          ε(iω)    = Id + A^T χ(iω) A                           (dielectric function)
-!>          W(iω)    = A ( ε^-1(iω) - Id ) A^T                     (metric-dressed correlation part)
-!>          W(iτ)    = Σ_ω w̃(τ,ω) cos(ωτ) W(iω)                    (back transform)
-!>        The RI metric is folded in before the back transform. V is the bare Coulomb matrix.
-!> \param bs_env ...
-!> \param qs_env ...
-!> \param mat_chi_Gamma_tau ...
-!> \param fm_W_time ...
+!> \brief Static screened interaction of a molecule at the single frequency ω = 0, directly from
+!>        χ(iω = 0), entirely in the RI auxiliary (PQ) basis:
+!>          χ_PQ(0) = Σ_t w⁰_t χ_PQ(iτ_t)                        (zero-frequency time weights)
+!>          V = Bᵀ B, A = M⁻¹ Bᵀ                                 (Coulomb and RI metric factors)
+!>          ε(0)    = Id + Aᵀ χ(0) A                             (static dielectric function)
+!>          W_f(0)  = M⁻¹ W^c(0) M⁻¹ = A (ε⁻¹(0) − Id) Aᵀ        (metric-dressed correlation part)
+!>        V is the bare Coulomb matrix.
+!> \param bs_env band-structure environment; time grid, M⁻¹, work matrices
+!> \param qs_env QS environment
+!> \param mat_chi_Gamma_tau χ_PQ(iτ_t) for every time point; deallocated here
+!> \param fm_W_freq_zero W_f(0) as the single element of the array; allocated here
 ! **************************************************************************************************
-   SUBROUTINE compute_W(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_time)
+   SUBROUTINE compute_W_freq_zero(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_freq_zero)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_time
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_freq_zero
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_W'
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_W_freq_zero'
 
-      INTEGER                                            :: handle, i_t, j_w
+      INTEGER                                            :: handle, i_t
       REAL(KIND=dp)                                      :: t1
-      TYPE(cp_fm_type)                                   :: fm_coulomb_factor, &
-                                                            fm_Minv_coulomb_factor, fm_Minv_V_Minv
+      TYPE(cp_fm_type)                                   :: fm_Minv_coulomb_factor, fm_Minv_V_Minv
 
       CALL timeset(routineN, handle)
 
       t1 = m_walltime()
 
-      CALL create_fm_W_MIC_time(bs_env, fm_W_time)
+      ! 1. V = Bᵀ B, A = M⁻¹ Bᵀ and M⁻¹ V M⁻¹ = A Aᵀ
+      CALL compute_coulomb_factors(bs_env, qs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor)
 
-      ! 1. Allocate V and M matrices
-      CALL cp_fm_create(fm_Minv_V_Minv, bs_env%fm_struct_RI_RI)
-      CALL cp_fm_create(fm_coulomb_factor, bs_env%fm_struct_RI_RI)
-      CALL cp_fm_create(fm_Minv_coulomb_factor, bs_env%fm_struct_RI_RI)
-
-      ! Compute V = B^T B and A = M^-1 B^T.
-      CALL compute_coulomb_factors(bs_env, qs_env, fm_Minv_V_Minv, fm_coulomb_factor, fm_Minv_coulomb_factor)
-
-      ! Reuse the Coulomb buffer for M^-1 V M^-1 = A A^T.
-      CALL cp_fm_syrk('U', 'N', bs_env%n_RI, 1.0_dp, fm_Minv_coulomb_factor, 1, 1, 0.0_dp, fm_Minv_V_Minv)
-      ! The Coulomb factor is no longer needed; reuse it as workspace to complete the lower triangle.
-      CALL cp_fm_uplo_to_full(fm_Minv_V_Minv, fm_coulomb_factor)
-      CALL cp_fm_release(fm_coulomb_factor)
-
-      ! 2. Loop over frequencies
-      DO j_w = 1, bs_env%num_time_freq_points
-         ! Fourier transformation of χ_PQ(iτ) to χ_PQ(iω_j)
-         CALL compute_fm_chi_Gamma_freq(bs_env, bs_env%fm_chi_Gamma_freq, j_w, mat_chi_Gamma_tau)
-
-         ! ε(iω_j) = Id + A^T χ(iω_j) A; W(iω_j) = A (ε^-1(iω_j)-Id) A^T.
-         CALL compute_fm_W_freq(bs_env, bs_env%fm_chi_Gamma_freq, fm_Minv_V_Minv, &
-                                fm_Minv_coulomb_factor, bs_env%fm_W_MIC_freq)
-
-         ! Fourier transform from W_PQ^MIC(iω_j) to W_PQ^MIC(iτ)
-         CALL Fourier_transform_w_to_t(bs_env, fm_W_time, bs_env%fm_W_MIC_freq, j_w)
+      ! 2. χ_PQ(0) = Σ_t w⁰_t χ_PQ(iτ_t) -> bs_env%fm_chi_Gamma_freq
+      CALL dbcsr_set(bs_env%mat_RI_RI%matrix, 0.0_dp)
+      DO i_t = 1, bs_env%num_time_freq_points
+         CALL dbcsr_add(bs_env%mat_RI_RI%matrix, mat_chi_Gamma_tau(i_t)%matrix, 1.0_dp, &
+                        bs_env%time_frequency_grid%time_weights_at_zero_frequency(i_t))
       END DO
+      CALL copy_dbcsr_to_fm(bs_env%mat_RI_RI%matrix, bs_env%fm_chi_Gamma_freq)
 
-      IF (bs_env%unit_nr > 0) THEN
-         WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
-            'Computed W(iτ),', ' Execution time', m_walltime() - t1, ' s'
-      END IF
+      ! 3. ε(0) = Id + Aᵀ χ(0) A,  W_f(0) = A (ε⁻¹(0) − Id) Aᵀ
+      ALLOCATE (fm_W_freq_zero(1))
+      CALL cp_fm_create(fm_W_freq_zero(1), bs_env%fm_struct_RI_RI)
+      CALL compute_fm_W_freq(bs_env, bs_env%fm_chi_Gamma_freq, fm_Minv_V_Minv, &
+                             fm_Minv_coulomb_factor, fm_W_freq_zero(1))
 
+      ! 4. χ(iτ) and the work matrices are released
       CALL dbcsr_deallocate_matrix_set(mat_chi_Gamma_tau)
-
-      ! Cleanup
       CALL cp_fm_release(fm_Minv_V_Minv)
       CALL cp_fm_release(fm_Minv_coulomb_factor)
 
-      ! Marek : Fourier transform W^MIC(itau) back to get it at a specific im.frequency point - iomega = 0
-      IF (bs_env%rtp_method == rtp_method_bse) THEN
-         t1 = m_walltime()
-         CALL cp_fm_create(bs_env%fm_W_MIC_freq_zero, bs_env%fm_W_MIC_freq%matrix_struct)
-         ! Set to zero
-         CALL cp_fm_set_all(bs_env%fm_W_MIC_freq_zero, 0.0_dp)
-         ! Sum over all times
-         DO i_t = 1, bs_env%num_time_freq_points
-            ! Add the relevant structure with correct weight
-            CALL cp_fm_scale_and_add(1.0_dp, bs_env%fm_W_MIC_freq_zero, &
-                                     bs_env%time_frequency_grid%time_weights_at_zero_frequency(i_t), fm_W_time(i_t))
-         END DO
-         ! Done, save to file
-         CALL fm_write(bs_env%fm_W_MIC_freq_zero, 0, "W_freq_rtp", qs_env)
-         ! Report calculation
-         IF (bs_env%unit_nr > 0) THEN
-            WRITE (bs_env%unit_nr, '(T2,A,T57,A,F7.1,A)') &
-               'Computed W(0),', ' Execution time', m_walltime() - t1, ' s'
-         END IF
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
+            'Computed W(iω=0),', ' Execution time', m_walltime() - t1, ' s'
+         WRITE (bs_env%unit_nr, '(A)') ' '
       END IF
-
-      IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') ' '
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_W
+   END SUBROUTINE compute_W_freq_zero
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param bs_env ...
-!> \param qs_env ...
-!> \param mat_chi_Gamma_tau ...
-!> \param fm_W_MIC_time ...
+!> \brief W_f(iτ_i) = M⁻¹ W^c(iτ_i) M⁻¹ of the large-cell Γ-point GW (tensor, periodic RI-RS):
+!>        read from the restart files if all exist, otherwise computed by compute_W.
+!> \param bs_env band-structure environment
+!> \param qs_env QS environment
+!> \param mat_chi_Gamma_tau χ_PQ(iτ_i, k = 0) for every time point; deallocated here
+!> \param fm_W_MIC_time W_f(iτ_i) for every time point; allocated here
 ! **************************************************************************************************
    SUBROUTINE get_W_MIC(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -224,7 +168,7 @@ CONTAINS
       IF (bs_env%all_W_exist) THEN
          CALL read_W_MIC_time(bs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
       ELSE
-         CALL compute_W_MIC(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
+         CALL compute_W(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
       END IF
 
       CALL timestop(handle)
@@ -232,170 +176,140 @@ CONTAINS
    END SUBROUTINE get_W_MIC
 
 ! **************************************************************************************************
-!> \brief Screened interaction of a periodic cell on the imaginary-time grid, folded with the
-!>        inverse RI metric at k = 0: W_f(iτ_i) = M⁺(0) W^MIC(iτ_i) M⁺(0) (+ Γ-point correction).
-!>        A W mesh with the single point k = 0 takes the real path compute_W_MIC_Gamma_real.
-!> \param bs_env band-structure environment; time-frequency grid, k mesh, M⁺(0)
+!> \brief Screened interaction of the Γ-point GW on the imaginary-time grid, folded with the inverse
+!>        RI metric, W_f(iτ_i) = M⁻¹ W^c(iτ_i) M⁻¹, in real arithmetic:
+!>          periodic cell: the single point k = 0 (compute_W_MIC_Gamma_real) + Γ-point correction,
+!>          molecule:      compute_W_molecule, shared by the tensor and the RI-RS GW.
+!>        Then the W(iτ_i) restart files and W_f(iω = 0) = Σ_i w⁰_i W_f(iτ_i) for RT-BSE (restart
+!>        file W_freq_rtp) and PROPERTIES%BSE (keep_W_freq_zero).
+!> \param bs_env band-structure environment; time-frequency grid, M⁻¹(0), Γ-point correction
 !> \param qs_env QS environment
 !> \param mat_chi_Gamma_tau χ_PQ(iτ_i, k = 0) for every time point; deallocated here
-!> \param fm_W_MIC_time W_f(iτ_i) = M⁺(0) W^MIC(iτ_i) M⁺(0); allocated here
+!> \param fm_W_time W_f(iτ_i) for every time point; allocated here
 ! **************************************************************************************************
-   SUBROUTINE compute_W_MIC(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_time)
+   SUBROUTINE compute_W(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_time)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_MIC_time
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_time
 
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_W_MIC'
+      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'compute_W'
 
-      INTEGER                                            :: handle, i_t, ikp, ikp_batch, &
-                                                            ikp_in_batch, j_w, n_batches
-      LOGICAL                                            :: gamma_only
+      INTEGER                                            :: handle, i_t
       REAL(KIND=dp)                                      :: t1
-      TYPE(cp_cfm_type)                                  :: cfm_M_inv_V_sqrt_ikp, cfm_V_sqrt_ikp
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: cfm_V_kp
       TYPE(cp_fm_type)                                   :: fm_A
 
       CALL timeset(routineN, handle)
 
-      ! 1. A periodic cell whose W mesh is the single point k = 0 (KPOINTS_W 1 1 1, no
-      !    extrapolation mesh) has real χ, V, M, ε and W
-      gamma_only = bs_env%do_periodic .AND. bs_env%nkp_chi_eps_W_orig_plus_extra == 1 .AND. &
-                   .NOT. bs_env%approx_kp_extrapol
-      IF (gamma_only) gamma_only = ALL(ABS(bs_env%kpoints_chi_eps_W%xkp(:, 1)) < eps_kp_gamma)
+      t1 = m_walltime()
 
-      IF (gamma_only) THEN
+      IF (bs_env%do_periodic) THEN
 
-         t1 = m_walltime()
+         ! the W mesh is the single point k = 0 (setup_kpoints_chi_eps_W)
+         CPASSERT(bs_env%nkp_chi_eps_W_orig_plus_extra == 1)
 
-         ! 2a. Γ-only path, real arithmetic:
+         ! 1a. Periodic cell:
          !       A = M⁺(0) Bᵀ,  Bᵀ B = V(0)
          !       ε(iω_j) = Id + Aᵀ χ(iω_j) A,  W_f(iω_j) = A (ε⁻¹(iω_j) − Id) Aᵀ
          !       W_f(iτ_i) = Σ_j T^(ω→τ)_ij W_f(iω_j)
          !     χ(iτ) is released and W_f(iτ) created in its place.
-         CALL compute_coulomb_factor_Gamma(bs_env, qs_env, fm_A)
-         CALL compute_W_MIC_Gamma_real(bs_env, mat_chi_Gamma_tau, fm_A, fm_W_MIC_time)
+         CALL compute_coulomb_factor_Gamma(bs_env, fm_A)
+         CALL compute_W_MIC_Gamma_real(bs_env, mat_chi_Gamma_tau, fm_A, fm_W_time)
 
-         IF (bs_env%unit_nr > 0) THEN
-            WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
-               'Computed W(iτ,k=0),', ' Execution time', m_walltime() - t1, ' s'
-         END IF
-
-         ! the k-point loop of step 2b is not entered
-         n_batches = 0
-
-      ELSE
-
-         CALL create_fm_W_MIC_time(bs_env, fm_W_MIC_time)
-         n_batches = bs_env%num_chi_eps_W_batches
-
-      END IF
-
-      DO ikp_batch = 1, n_batches
-
-         t1 = m_walltime()
-
-         ! 2b. k-point path, per batch of k points and per frequency ω_j:
-         !       V_PQ(k) = Σ_R e^(ik·R) (P, cell 0 | 1/r | Q, cell R)
-         !       ε(iω_j, k) = Id + V^½(k) M⁻¹(k) χ(iω_j, k) M⁻¹(k) V^½(k)
-         !       W(iω_j, k) = V^½(k) (ε⁻¹(iω_j, k) − Id) V^½(k)
-         !       W^MIC(iω_j) += w_k W(iω_j, k) (minimum-image phases), then ω_j → τ_i
-         CALL compute_V_k_by_lattice_sum(bs_env, qs_env, cfm_V_kp, ikp_batch)
-
-         DO ikp_in_batch = 1, bs_env%nkp_chi_eps_W_batch
-
-            ikp = (ikp_batch - 1)*bs_env%nkp_chi_eps_W_batch + ikp_in_batch
-
-            IF (ikp > bs_env%nkp_chi_eps_W_orig_plus_extra) THEN
-               CYCLE
-            END IF
-
-            CALL compute_MinvVsqrt_Vsqrt(bs_env, qs_env, cfm_V_kp, &
-                                         cfm_V_sqrt_ikp, cfm_M_inv_V_sqrt_ikp, ikp)
-
-            CALL bs_env%para_env%sync()
-            CALL cp_cfm_release(cfm_V_kp(ikp))
-
-            DO j_w = 1, bs_env%num_time_freq_points
-
-               ! check if we need this (ikp, ω_j) combination for approximate k-point extrapolation
-               IF (bs_env%approx_kp_extrapol .AND. j_w > 1 .AND. &
-                   ikp > bs_env%nkp_chi_eps_W_orig) CYCLE
-
-               CALL compute_fm_W_MIC_freq_j(bs_env, qs_env, bs_env%fm_W_MIC_freq, j_w, ikp, &
-                                            mat_chi_Gamma_tau, cfm_M_inv_V_sqrt_ikp, &
-                                            cfm_V_sqrt_ikp)
-
-               ! Fourier trafo from W_PQ^MIC(iω_j) to W_PQ^MIC(iτ)
-               CALL Fourier_transform_w_to_t(bs_env, fm_W_MIC_time, bs_env%fm_W_MIC_freq, j_w)
-
-            END DO ! ω_j
-
-         END DO ! ikp_in_batch
-
-         DEALLOCATE (cfm_V_kp)
-
-         IF (bs_env%unit_nr > 0) THEN
-            WRITE (bs_env%unit_nr, '(T2,A,I12,A,I3,A,F10.1,A)') &
-               'Computed W(iτ,k) for k-point batch', &
-               ikp_batch, ' /', bs_env%num_chi_eps_W_batches, &
-               ', Execution time', m_walltime() - t1, ' s'
-         END IF
-
-      END DO ! ikp_batch
-
-      IF (bs_env%approx_kp_extrapol) THEN
-         CALL apply_extrapol_factor(bs_env, fm_W_MIC_time)
-      END IF
-
-      IF (gamma_only) THEN
-
-         ! 3a. fm_W_MIC_time holds W_f(iτ) = M⁺ W^MIC(iτ) M⁺ already; the Γ-point correction is
-         !     added in the same folded representation:
-         !       slabs: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
+         ! 2a. The Γ-point correction in the same folded representation,
+         !       wires, slabs: W_f(iτ) += M⁺_c ΔW(iτ) M⁺_c = F K(iτ) Fᵀ,  F = M⁺_c E  (head and wings)
          !       bulk:  W_f(iτ) += [Σ_k T^(ω→τ)(1/ε_0(iω_k) − 1)] M⁺ K M⁺  (sphere-tail term;
          !              head and wings go to Σ^c, gamma_corr_sigma_shifts)
          IF (bs_env%ri_rs%gamma_corr%enabled) THEN
-            CALL gamma_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_time)
+            CALL gamma_corr_add_folded_to_W(bs_env, qs_env, fm_W_time)
          END IF
 
       ELSE
 
-         ! 3b. W_f(iτ) = M⁻¹(k=0) W^MIC(iτ) M⁻¹(k=0) -> fm_W_MIC_time (no Γ-point correction)
-         CALL fm_contract_ABA(bs_env%fm_Minv_Gamma, fm_W_MIC_time)
+         ! 1b. Molecule: V = Bᵀ B, A = M⁻¹ Bᵀ, W_f(iω_j) = A (ε⁻¹(iω_j) − Id) Aᵀ, back to iτ
+         CALL compute_W_molecule(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_time)
 
       END IF
 
-      ! 4. Restart files: W_f(iτ_i) per time point, including the Γ-point correction, when the
-      !    print key asks for them
-      DO i_t = 1, bs_env%num_time_freq_points
-         CALL fm_write(fm_W_MIC_time(i_t), i_t, bs_env%W_time_name, qs_env)
-      END DO
-
-      ! (the Γ-only path has released all of these already)
-      IF (.NOT. gamma_only) THEN
-         CALL cp_cfm_release(cfm_M_inv_V_sqrt_ikp)
-         CALL cp_cfm_release(cfm_V_sqrt_ikp)
-         CALL dbcsr_deallocate_matrix_set(mat_chi_Gamma_tau)
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
+            'Computed W(iτ),', ' Execution time', m_walltime() - t1, ' s'
       END IF
 
-      ! W^MIC(iω=0) from W^MIC(iτ) for the post-GW consumers; the file is the RT-BSE restart's
+      ! 3. Restart files W_f(iτ_i), including the Γ-point correction, when the print key asks for
+      !    them; not for the molecular RI-RS GW, which never reads them back
+      IF (bs_env%gw_implementation /= ri_rs_non_periodic) THEN
+         DO i_t = 1, bs_env%num_time_freq_points
+            CALL fm_write(fm_W_time(i_t), i_t, bs_env%W_time_name, qs_env)
+         END DO
+      END IF
+
+      ! 4. W_f(iω = 0) = Σ_i w⁰_i W_f(iτ_i) for the post-GW consumers; the file is the RT-BSE restart's
       IF (bs_env%rtp_method == rtp_method_bse .OR. &
           bs_env%rtp_method == rtp_method_bse_linearized) THEN
-         CALL sum_W_MIC_freq_zero(bs_env, fm_W_MIC_time)
+         CALL sum_W_MIC_freq_zero(bs_env, fm_W_time)
          CALL fm_write(bs_env%fm_W_MIC_freq_zero, 0, "W_freq_rtp", qs_env)
       ELSE IF (bs_env%keep_W_freq_zero) THEN
-         CALL sum_W_MIC_freq_zero(bs_env, fm_W_MIC_time)
+         CALL sum_W_MIC_freq_zero(bs_env, fm_W_time)
       END IF
 
       IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') ' '
 
       CALL timestop(handle)
 
-   END SUBROUTINE compute_W_MIC
+   END SUBROUTINE compute_W
 
 ! **************************************************************************************************
-!> \brief Folded screened interaction W_f(iτ) = M⁺ W^MIC(iτ) M⁺ for the single-point W mesh k = 0,
+!> \brief Folded screened interaction of a molecule on the imaginary-time grid, in real arithmetic
+!>        in the RI auxiliary (PQ) basis:
+!>          χ_PQ(iω_j) = Σ_i T^(τ→ω)_ji χ_PQ(iτ_i)                 (cosine transform)
+!>          V = Bᵀ B,  A = M⁻¹ Bᵀ                                  (Coulomb and RI metric factors)
+!>          ε(iω_j)    = Id + Aᵀ χ(iω_j) A                         (dielectric function)
+!>          W_f(iω_j)  = M⁻¹ W^c(iω_j) M⁻¹ = A (ε⁻¹(iω_j) − Id) Aᵀ  (metric-folded correlation part)
+!>          W_f(iτ_i)  = Σ_j T^(ω→τ)_ij W_f(iω_j)                  (back transform)
+!>        V is the bare Coulomb matrix, M⁻¹ = bs_env%fm_Minv_Gamma.
+!> \param bs_env band-structure environment; time-frequency grid, M⁻¹, work matrices
+!> \param qs_env QS environment
+!> \param mat_chi_Gamma_tau χ_PQ(iτ_i) for every time point; deallocated here
+!> \param fm_W_time W_f(iτ_i) for every time point; allocated here
+! **************************************************************************************************
+   SUBROUTINE compute_W_molecule(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_time)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_time
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_W_molecule'
+
+      INTEGER                                            :: handle, j_w
+      TYPE(cp_fm_type)                                   :: fm_Minv_coulomb_factor, fm_Minv_V_Minv
+
+      CALL timeset(routineN, handle)
+
+      CALL create_fm_W_MIC_time(bs_env, fm_W_time)
+
+      ! 1. V = Bᵀ B, A = M⁻¹ Bᵀ and M⁻¹ V M⁻¹ = A Aᵀ
+      CALL compute_coulomb_factors(bs_env, qs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor)
+
+      ! 2. Per frequency: χ(iω_j), W_f(iω_j) = A (ε⁻¹(iω_j) − Id) Aᵀ, added to W_f(iτ_i)
+      DO j_w = 1, bs_env%num_time_freq_points
+         CALL compute_fm_chi_Gamma_freq(bs_env, bs_env%fm_chi_Gamma_freq, j_w, mat_chi_Gamma_tau)
+         CALL compute_fm_W_freq(bs_env, bs_env%fm_chi_Gamma_freq, fm_Minv_V_Minv, &
+                                fm_Minv_coulomb_factor, bs_env%fm_W_MIC_freq)
+         CALL Fourier_transform_w_to_t(bs_env, fm_W_time, bs_env%fm_W_MIC_freq, j_w)
+      END DO
+
+      ! 3. χ(iτ) and the work matrices are released
+      CALL dbcsr_deallocate_matrix_set(mat_chi_Gamma_tau)
+      CALL cp_fm_release(fm_Minv_V_Minv)
+      CALL cp_fm_release(fm_Minv_coulomb_factor)
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_W_molecule
+
+! **************************************************************************************************
+!> \brief Folded screened interaction W_f(iτ) = M⁺ W(iτ) M⁺ for the single-point W mesh k = 0,
 !>        in real arithmetic and in place of χ_PQ(iτ). With Bᵀ B = V(0) and A = M⁺(0) Bᵀ,
 !>        ε(iω) = Id + Aᵀ χ(iω) A and M⁺ W(iω) M⁺ = A (ε⁻¹(iω) − Id) Aᵀ; χ(Γ) is positive
 !>        semidefinite, so no eigenvalue clipping is needed.
@@ -403,7 +317,7 @@ CONTAINS
 !>        fm_chi_Gamma_freq and fm_W_MIC_freq
 !> \param mat_chi_Gamma_tau χ_PQ(iτ_i, k=0) for every time point; deallocated here
 !> \param fm_A A = M⁺(0) Bᵀ from compute_coulomb_factor_Gamma; released here
-!> \param fm_W_MIC_time W_f(iτ_i) = M⁺ W^MIC(iτ_i) M⁺ for every time point; allocated here
+!> \param fm_W_MIC_time W_f(iτ_i) = M⁺ W(iτ_i) M⁺ for every time point; allocated here
 ! **************************************************************************************************
    SUBROUTINE compute_W_MIC_Gamma_real(bs_env, mat_chi_Gamma_tau, fm_A, fm_W_MIC_time)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
@@ -413,7 +327,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_W_MIC_Gamma_real'
 
-      INTEGER                                            :: handle, i_t, info, j_w, n_RI, n_t
+      INTEGER                                            :: handle, i_t, j_w, n_RI, n_t
       TYPE(cp_fm_type)                                   :: fm_AAt
 
       CALL timeset(routineN, handle)
@@ -439,44 +353,131 @@ CONTAINS
       CALL transform_fm_set_in_place(fm_W_MIC_time, &
                                      bs_env%time_frequency_grid%cosine_time_to_frequency)
 
-      ! 4. Per frequency, X_j <- M⁺ W(iω_j) M⁺;
-      !    bs_env%fm_chi_Gamma_freq and bs_env%fm_W_MIC_freq serve as the two work matrices
+      ! 4. Per frequency, X_j <- M⁺ W(iω_j) M⁺ = A (ε⁻¹(iω_j) − Id) Aᵀ
       DO j_w = 1, n_t
-
-         ! ε(iω_j) = Id + Aᵀ χ(iω_j) A
-         CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_W_MIC_time(j_w), fm_A, &
-                            0.0_dp, bs_env%fm_chi_Gamma_freq)
-         CALL parallel_gemm('T', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_A, bs_env%fm_chi_Gamma_freq, &
-                            0.0_dp, bs_env%fm_W_MIC_freq)
-         CALL cp_fm_add_on_diag(bs_env%fm_W_MIC_freq, 1.0_dp)
-
-         ! ε = Uᵀ U (upper triangle of ε); χ(Γ) is positive semidefinite, so ε ≥ Id
-         CALL cp_fm_cholesky_decompose(bs_env%fm_W_MIC_freq, info_out=info)
-         CPASSERT(info == 0)
-
-         ! Z = U⁻ᵀ Aᵀ, so that Zᵀ Z = A ε⁻¹ Aᵀ
-         CALL cp_fm_transpose(fm_A, bs_env%fm_chi_Gamma_freq)
-         CALL cp_fm_triangular_multiply(bs_env%fm_W_MIC_freq, bs_env%fm_chi_Gamma_freq, side='L', &
-                                        transpose_tr=.TRUE., invert_tr=.TRUE.)
-
-         ! M⁺ W(iω_j) M⁺ = A (ε⁻¹ − Id) Aᵀ = Zᵀ Z − A Aᵀ, written over χ(iω_j)
-         CALL cp_fm_to_fm(fm_AAt, fm_W_MIC_time(j_w))
-         CALL cp_fm_syrk('U', 'T', n_RI, 1.0_dp, bs_env%fm_chi_Gamma_freq, 1, 1, -1.0_dp, &
-                         fm_W_MIC_time(j_w))
-         CALL cp_fm_uplo_to_full(fm_W_MIC_time(j_w), bs_env%fm_chi_Gamma_freq)
-
+         CALL W_folded_from_chi_Gamma(bs_env, fm_A, fm_AAt, fm_W_MIC_time(j_w))
       END DO
 
       CALL cp_fm_release(fm_A)
       CALL cp_fm_release(fm_AAt)
 
-      ! 5. X_i <- Σ_j T^(ω→τ)_ij X_j = M⁺ W^MIC(iτ_i) M⁺  (k = 0 with weight 1)
+      ! 5. X_i <- Σ_j T^(ω→τ)_ij X_j = M⁺ W(iτ_i) M⁺  (k = 0 with weight 1)
       CALL transform_fm_set_in_place(fm_W_MIC_time, &
                                      bs_env%time_frequency_grid%cosine_frequency_to_time)
 
       CALL timestop(handle)
 
    END SUBROUTINE compute_W_MIC_Gamma_real
+
+! **************************************************************************************************
+!> \brief Folded screened interaction at one frequency for the single-point W mesh k = 0, in place:
+!>
+!>          ε = Id + Aᵀ χ A = Uᵀ U ,   Z = U⁻ᵀ Aᵀ ,   M⁺ W M⁺ = A (ε⁻¹ − Id) Aᵀ = Zᵀ Z − A Aᵀ .
+!>
+!>        χ(Γ) is positive semidefinite, so ε ≥ Id and the Cholesky factor exists.
+!>        bs_env%fm_chi_Gamma_freq and bs_env%fm_W_MIC_freq serve as the two work matrices.
+!> \param bs_env band-structure environment, for n_RI and the two work matrices
+!> \param fm_A A = M⁺(0) Bᵀ, Bᵀ B = V(0)
+!> \param fm_AAt A Aᵀ, upper triangle
+!> \param fm_X on input χ_PQ(Γ, iω), on output M⁺ W(iω) M⁺ (full)
+! **************************************************************************************************
+   SUBROUTINE W_folded_from_chi_Gamma(bs_env, fm_A, fm_AAt, fm_X)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(cp_fm_type), INTENT(IN)                       :: fm_A, fm_AAt
+      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_X
+
+      INTEGER                                            :: info, n_RI
+
+      n_RI = bs_env%n_RI
+
+      ! ε(iω) = Id + Aᵀ χ(iω) A
+      CALL parallel_gemm('N', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_X, fm_A, &
+                         0.0_dp, bs_env%fm_chi_Gamma_freq)
+      CALL parallel_gemm('T', 'N', n_RI, n_RI, n_RI, 1.0_dp, fm_A, bs_env%fm_chi_Gamma_freq, &
+                         0.0_dp, bs_env%fm_W_MIC_freq)
+      CALL cp_fm_add_on_diag(bs_env%fm_W_MIC_freq, 1.0_dp)
+
+      ! ε = Uᵀ U (upper triangle of ε); χ(Γ) is positive semidefinite, so ε ≥ Id
+      CALL cp_fm_cholesky_decompose(bs_env%fm_W_MIC_freq, info_out=info)
+      CPASSERT(info == 0)
+
+      ! Z = U⁻ᵀ Aᵀ, so that Zᵀ Z = A ε⁻¹ Aᵀ
+      CALL cp_fm_transpose(fm_A, bs_env%fm_chi_Gamma_freq)
+      CALL cp_fm_triangular_multiply(bs_env%fm_W_MIC_freq, bs_env%fm_chi_Gamma_freq, side='L', &
+                                     transpose_tr=.TRUE., invert_tr=.TRUE.)
+
+      ! M⁺ W(iω) M⁺ = A (ε⁻¹ − Id) Aᵀ = Zᵀ Z − A Aᵀ, written over χ(iω)
+      CALL cp_fm_to_fm(fm_AAt, fm_X)
+      CALL cp_fm_syrk('U', 'T', n_RI, 1.0_dp, bs_env%fm_chi_Gamma_freq, 1, 1, -1.0_dp, fm_X)
+      CALL cp_fm_uplo_to_full(fm_X, bs_env%fm_chi_Gamma_freq)
+
+   END SUBROUTINE W_folded_from_chi_Gamma
+
+! **************************************************************************************************
+!> \brief Static screened interaction of the Γ-point W (static COHSEX of a periodic cell), at the
+!>        single frequency ω = 0 directly from χ(iω = 0):
+!>
+!>          χ_PQ(0) = Σ_t w⁰_t χ_PQ(Γ, iτ_t) ,   A = M⁺(0) Bᵀ ,   Bᵀ B = V(0) ,
+!>          ε(0) = Id + Aᵀ χ(0) A ,   W_f(0) = M⁺ W(0) M⁺ = A (ε⁻¹(0) − Id) Aᵀ ,
+!>
+!>        plus the Γ-point correction at ω = 0 (gamma_corr_add_folded_to_W, static frequency set):
+!>        1D, 2D W_f(0) += M⁺_c ΔW(0) M⁺_c; 3D W_f(0) += (1/ε_0(0) − 1) M⁺ K M⁺.
+!>        Needs the correction prepared with the static frequency set (gc%ready, gc%static).
+!> \param bs_env band-structure environment; time grid, M⁺(0), correction data
+!> \param qs_env QS environment
+!> \param mat_chi_Gamma_tau χ_PQ(Γ, iτ_t) for every time point; deallocated here
+!> \param fm_W_MIC_freq_zero W_f(0) as the single element of the array; allocated here
+! **************************************************************************************************
+   SUBROUTINE compute_W_MIC_freq_zero_Gamma(bs_env, qs_env, mat_chi_Gamma_tau, fm_W_MIC_freq_zero)
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
+      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_MIC_freq_zero
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_W_MIC_freq_zero_Gamma'
+
+      INTEGER                                            :: handle, n_RI
+      REAL(KIND=dp)                                      :: t1
+      TYPE(cp_fm_type)                                   :: fm_A, fm_AAt
+
+      CALL timeset(routineN, handle)
+
+      t1 = m_walltime()
+      n_RI = bs_env%n_RI
+      CPASSERT(bs_env%ri_rs%gamma_corr%ready)
+      CPASSERT(bs_env%ri_rs%gamma_corr%static)
+      ! the W mesh is the single point k = 0 (setup_kpoints_chi_eps_W)
+      CPASSERT(bs_env%nkp_chi_eps_W_orig_plus_extra == 1)
+
+      ! 1. χ_PQ(0) = Σ_t w⁰_t χ_PQ(Γ, iτ_t) (frequency 1 of the static set) into W_f(0);
+      !    χ(iτ) is released
+      ALLOCATE (fm_W_MIC_freq_zero(1))
+      CALL cp_fm_create(fm_W_MIC_freq_zero(1), bs_env%fm_struct_RI_RI, set_zero=.TRUE.)
+      CALL gamma_corr_chi_PQ_at_freq(bs_env, fm_W_MIC_freq_zero(1), 1, mat_chi_Gamma_tau)
+      CALL dbcsr_deallocate_matrix_set(mat_chi_Gamma_tau)
+
+      ! 2. A = M⁺(0) Bᵀ and A Aᵀ (upper triangle) = M⁺ V(0) M⁺
+      CALL compute_coulomb_factor_Gamma(bs_env, fm_A)
+      CALL cp_fm_create(fm_AAt, bs_env%fm_struct_RI_RI)
+      CALL cp_fm_syrk('U', 'N', n_RI, 1.0_dp, fm_A, 1, 1, 0.0_dp, fm_AAt)
+
+      ! 3. W_f(0) = A (ε⁻¹(0) − Id) Aᵀ, written over χ(0)
+      CALL W_folded_from_chi_Gamma(bs_env, fm_A, fm_AAt, fm_W_MIC_freq_zero(1))
+      CALL cp_fm_release(fm_A)
+      CALL cp_fm_release(fm_AAt)
+
+      ! 4. Γ-point correction at ω = 0 in the same folded representation
+      CALL gamma_corr_add_folded_to_W(bs_env, qs_env, fm_W_MIC_freq_zero)
+
+      IF (bs_env%unit_nr > 0) THEN
+         WRITE (bs_env%unit_nr, '(T2,A,T58,A,F7.1,A)') &
+            'Computed W(iω=0,k=0),', ' Execution time', m_walltime() - t1, ' s'
+         WRITE (bs_env%unit_nr, '(A)') ' '
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE compute_W_MIC_freq_zero_Gamma
 
 ! **************************************************************************************************
 !> \brief Linear transformation of a set of full matrices with one layout, in place:
@@ -529,329 +530,42 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Real Coulomb factor of a periodic cell at the single point k = 0, A = M⁺(0) Bᵀ with
-!>        Bᵀ B = V(0) (B = V_+^½ of the positive part if V(0) is not positive definite); from the
-!>        cached V(0) with metric_smooth_inverse, otherwise from the k-point routines at k = 0.
-!> \param bs_env band-structure environment; cached V(0) and fm_Minv_Gamma, both consumed or
-!>        read here
-!> \param qs_env QS environment
+!>        Bᵀ B = V(0) (B = V_+^½ of the positive part if V(0) is not positive definite); V(0) is the
+!>        Ewald sum without its singular G = 0 term, cached by the Γ-point correction.
+!> \param bs_env band-structure environment; cached V(0) (consumed here) and fm_Minv_Gamma
 !> \param fm_A A = M⁺(0) Bᵀ (N_RI x N_RI); created here
 ! **************************************************************************************************
-   SUBROUTINE compute_coulomb_factor_Gamma(bs_env, qs_env, fm_A)
+   SUBROUTINE compute_coulomb_factor_Gamma(bs_env, fm_A)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type), INTENT(OUT)                      :: fm_A
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_coulomb_factor_Gamma'
 
       INTEGER                                            :: handle, n_RI
-      TYPE(cp_cfm_type)                                  :: cfm_M_inv_V_sqrt, cfm_V_sqrt
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: cfm_V_kp
       TYPE(cp_fm_type)                                   :: fm_B
 
       CALL timeset(routineN, handle)
 
       n_RI = bs_env%n_RI
+      CPASSERT(bs_env%ri_rs%gamma_corr%enabled)
+      CPASSERT(bs_env%ri_rs%gamma_corr%V_zero_cached)
 
-      IF (bs_env%ri_rs%gamma_corr%enabled .AND. bs_env%ri_rs%gamma_corr%V_zero_cached .AND. &
-          bs_env%metric_smooth_inverse) THEN
+      ! V(0) = Bᵀ B, upper Cholesky factor; for a slab or wire V(0) need not be positive definite
+      ! and fm_sqrt returns the symmetric B = V_+^½ of the eigenvalues > 0.
+      CALL cp_fm_create(fm_B, bs_env%fm_struct_RI_RI)
+      CALL fm_sqrt(bs_env%ri_rs%gamma_corr%fm_V_zero, fm_B)
+      CALL cp_fm_release(bs_env%ri_rs%gamma_corr%fm_V_zero)
+      bs_env%ri_rs%gamma_corr%V_zero_cached = .FALSE.
 
-         ! 1. V(0) = Bᵀ B, upper Cholesky factor; for a slab V(0) is not positive definite and
-         !    fm_sqrt returns the symmetric B = V_+^½ of the eigenvalues > 0.
-         CALL cp_fm_create(fm_B, bs_env%fm_struct_RI_RI)
-         CALL fm_sqrt(bs_env%ri_rs%gamma_corr%fm_V_zero, fm_B)
-         CALL cp_fm_release(bs_env%ri_rs%gamma_corr%fm_V_zero)
-         bs_env%ri_rs%gamma_corr%V_zero_cached = .FALSE.
-
-         !    A = M⁺(0) Bᵀ
-         CALL cp_fm_create(fm_A, bs_env%fm_struct_RI_RI)
-         CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, bs_env%fm_Minv_Gamma, fm_B, &
-                            0.0_dp, fm_A)
-         CALL cp_fm_release(fm_B)
-
-      ELSE
-
-         ! 2. V(k=0), V^½(0) and M⁻¹(0) [V^½(0)]ᴴ from the k-point routines; the imaginary
-         !    part of the latter vanishes at k = 0, A = Re[M⁻¹(0) V^½(0)ᴴ]
-         CALL compute_V_k_by_lattice_sum(bs_env, qs_env, cfm_V_kp, 1)
-         CALL compute_MinvVsqrt_Vsqrt(bs_env, qs_env, cfm_V_kp, cfm_V_sqrt, cfm_M_inv_V_sqrt, 1)
-         CALL bs_env%para_env%sync()
-         CALL cp_cfm_release(cfm_V_kp(1))
-         DEALLOCATE (cfm_V_kp)
-         CALL cp_cfm_release(cfm_V_sqrt)
-         CALL cp_fm_create(fm_A, bs_env%fm_struct_RI_RI)
-         fm_A%local_data(:, :) = REAL(cfm_M_inv_V_sqrt%local_data(:, :), KIND=dp)
-         CALL cp_cfm_release(cfm_M_inv_V_sqrt)
-
-      END IF
+      ! A = M⁺(0) Bᵀ
+      CALL cp_fm_create(fm_A, bs_env%fm_struct_RI_RI)
+      CALL parallel_gemm('N', 'T', n_RI, n_RI, n_RI, 1.0_dp, bs_env%fm_Minv_Gamma, fm_B, &
+                         0.0_dp, fm_A)
+      CALL cp_fm_release(fm_B)
 
       CALL timestop(handle)
 
    END SUBROUTINE compute_coulomb_factor_Gamma
-
-! **************************************************************************************************
-!> \brief Coulomb matrix V_PQ(k) = Σ_R e^(ik·R) (P, cell 0 | 1/r | Q, cell R) of the auxiliary
-!>        basis for one batch of k points of the W mesh. With the Γ-point correction, V(0) is the
-!>        Ewald sum without its singular G = 0 term, cached by gamma_corr_coulomb_at_zero.
-!> \param bs_env band-structure environment; k mesh of χ, ε, W and its batching
-!> \param qs_env QS environment
-!> \param cfm_V_kp V_PQ(k) for the k points ikp_start..ikp_end of the batch; allocated here
-!> \param ikp_batch index of the k-point batch
-! **************************************************************************************************
-   SUBROUTINE compute_V_k_by_lattice_sum(bs_env, qs_env, cfm_V_kp, ikp_batch)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: cfm_V_kp
-      INTEGER                                            :: ikp_batch
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_V_k_by_lattice_sum'
-
-      INTEGER                                            :: handle, ikp, ikp_end, ikp_start, &
-                                                            nkp_chi_eps_W_batch, re_im
-      LOGICAL                                            :: use_cached_V
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(cp_fm_type)                                   :: fm_V_kp_work
-      TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_V_kp
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
-
-      CALL timeset(routineN, handle)
-
-      nkp_chi_eps_W_batch = bs_env%nkp_chi_eps_W_batch
-
-      ikp_start = (ikp_batch - 1)*bs_env%nkp_chi_eps_W_batch + 1
-      ikp_end = MIN(ikp_batch*bs_env%nkp_chi_eps_W_batch, bs_env%kpoints_chi_eps_W%nkp)
-
-      NULLIFY (mat_V_kp)
-      ALLOCATE (mat_V_kp(ikp_start:ikp_end, 2))
-
-      DO re_im = 1, 2
-         DO ikp = ikp_start, ikp_end
-            NULLIFY (mat_V_kp(ikp, re_im)%matrix)
-            ALLOCATE (mat_V_kp(ikp, re_im)%matrix)
-            CALL dbcsr_create(mat_V_kp(ikp, re_im)%matrix, template=bs_env%mat_RI_RI%matrix)
-            CALL dbcsr_reserve_all_blocks(mat_V_kp(ikp, re_im)%matrix)
-            CALL dbcsr_set(mat_V_kp(ikp, re_im)%matrix, 0.0_dp)
-         END DO ! ikp
-      END DO ! re_im
-
-      CALL get_qs_env(qs_env=qs_env, &
-                      particle_set=particle_set, &
-                      cell=cell, &
-                      qs_kind_set=qs_kind_set, &
-                      atomic_kind_set=atomic_kind_set)
-
-      IF (ikp_end <= bs_env%nkp_chi_eps_W_orig) THEN
-
-         ! 1. 2c Coulomb integrals for the first "original" k-point grid
-         bs_env%kpoints_chi_eps_W%nkp_grid = bs_env%nkp_grid_chi_eps_W_orig
-
-      ELSE IF (ikp_start > bs_env%nkp_chi_eps_W_orig .AND. &
-               ikp_end <= bs_env%nkp_chi_eps_W_orig_plus_extra) THEN
-
-         ! 2. 2c Coulomb integrals for the second "extrapolation" k-point grid
-         bs_env%kpoints_chi_eps_W%nkp_grid = bs_env%nkp_grid_chi_eps_W_extra
-
-      ELSE
-
-         CPABORT("Error with k-point parallelization.")
-
-      END IF
-
-      ! With the Γ-point correction the mesh is Γ-point only: reuse V(q=0) from gamma_corr_coulomb_at_zero
-      ! (Ewald sum without its singular G = 0 term)
-      use_cached_V = bs_env%ri_rs%gamma_corr%enabled .AND. bs_env%ri_rs%gamma_corr%V_zero_cached
-      IF (use_cached_V) THEN
-         CPASSERT(ikp_start == 1 .AND. ikp_end == 1)
-      ELSE
-         CALL build_2c_coulomb_matrix_kp(mat_V_kp, &
-                                         bs_env%kpoints_chi_eps_W, &
-                                         basis_type="RI_AUX", &
-                                         cell=cell, &
-                                         particle_set=particle_set, &
-                                         qs_kind_set=qs_kind_set, &
-                                         atomic_kind_set=atomic_kind_set, &
-                                         size_lattice_sum=bs_env%size_lattice_sum_V, &
-                                         operator_type=operator_coulomb, &
-                                         ikp_start=ikp_start, &
-                                         ikp_end=ikp_end)
-      END IF
-
-      bs_env%kpoints_chi_eps_W%nkp_grid = bs_env%nkp_grid_chi_eps_W_orig
-
-      ALLOCATE (cfm_V_kp(ikp_start:ikp_end))
-      CALL cp_fm_create(fm_V_kp_work, bs_env%fm_struct_RI_RI)
-      DO ikp = ikp_start, ikp_end
-         CALL cp_cfm_create(cfm_V_kp(ikp), bs_env%fm_struct_RI_RI)
-         IF (use_cached_V) THEN
-            ! Real by construction at q = 0 (gamma_corr_coulomb_at_zero checks the imaginary part).
-            cfm_V_kp(ikp)%local_data = CMPLX(bs_env%ri_rs%gamma_corr%fm_V_zero%local_data, &
-                                             0.0_dp, KIND=dp)
-            CALL cp_fm_release(bs_env%ri_rs%gamma_corr%fm_V_zero)
-            bs_env%ri_rs%gamma_corr%V_zero_cached = .FALSE.
-         ELSE
-            CALL cp_fm_set_all(fm_V_kp_work, 0.0_dp)
-            CALL copy_dbcsr_to_fm(mat_V_kp(ikp, 1)%matrix, fm_V_kp_work)
-            cfm_V_kp(ikp)%local_data = CMPLX(fm_V_kp_work%local_data, 0.0_dp, KIND=dp)
-
-            CALL cp_fm_set_all(fm_V_kp_work, 0.0_dp)
-            CALL copy_dbcsr_to_fm(mat_V_kp(ikp, 2)%matrix, fm_V_kp_work)
-            cfm_V_kp(ikp)%local_data = CMPLX(REAL(cfm_V_kp(ikp)%local_data, KIND=dp), &
-                                             fm_V_kp_work%local_data, KIND=dp)
-         END IF
-
-         ! With the correction enabled the W mesh is Γ-point only and the cached V is V(q = 0).
-         IF (bs_env%ri_rs%gamma_corr%enabled) THEN
-            CPASSERT(ALL(ABS(bs_env%kpoints_chi_eps_W%xkp(:, ikp)) < eps_kp_gamma))
-         END IF
-      END DO
-      CALL cp_fm_release(fm_V_kp_work)
-      CALL dbcsr_deallocate_matrix_set(mat_V_kp)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_V_k_by_lattice_sum
-
-! **************************************************************************************************
-!> \brief Coulomb square root L(k) = V^½(k), L(k)ᴴ L(k) = V(k), and the product M⁻¹(k) L(k)ᴴ at one
-!>        k point, M_PQ(k) = Σ_R e^(ik·R) (P, cell 0 | m | Q, cell R) with the RI metric m. With
-!>        metric_smooth_inverse (single-point mesh k = 0 only), M⁻¹(0) is the smooth regularized
-!>        inverse fm_Minv_Gamma.
-!> \param bs_env band-structure environment; metric, regularization, k mesh
-!> \param qs_env QS environment
-!> \param cfm_V_kp V_PQ(k) for the k points of the current batch
-!> \param cfm_V_sqrt_ikp L(k) = V^½(k); created at ikp = 1, overwritten for every later k
-!> \param cfm_M_inv_V_sqrt_ikp M⁻¹(k) L(k)ᴴ; created at ikp = 1, overwritten for every later k
-!> \param ikp index of the k point in the W mesh
-! **************************************************************************************************
-   SUBROUTINE compute_MinvVsqrt_Vsqrt(bs_env, qs_env, cfm_V_kp, cfm_V_sqrt_ikp, &
-                                      cfm_M_inv_V_sqrt_ikp, ikp)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: cfm_V_kp
-      TYPE(cp_cfm_type)                                  :: cfm_V_sqrt_ikp, cfm_M_inv_V_sqrt_ikp
-      INTEGER                                            :: ikp
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_MinvVsqrt_Vsqrt'
-
-      INTEGER                                            :: handle, info, n_RI
-      LOGICAL                                            :: at_gamma
-      REAL(KIND=dp)                                      :: shift
-      TYPE(cp_cfm_type)                                  :: cfm_M_inv_ikp, cfm_work
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: cfm_M_ikp
-
-      CALL timeset(routineN, handle)
-
-      n_RI = bs_env%n_RI
-
-      ! metric_smooth_inverse: M⁻¹(0) = fm_Minv_Gamma = U diag(λ_i/(λ_i² + μ²)) Uᵀ, μ = ε Tr(M)/n,
-      ! ε = REGULARIZATION_RI, the same metric as in the outer fold M⁺ W M⁺; no Tikhonov shift is added to M(k)
-      at_gamma = ALL(ABS(bs_env%kpoints_chi_eps_W%xkp(:, ikp)) < eps_kp_gamma)
-      shift = bs_env%regularization_RI
-      IF (bs_env%metric_smooth_inverse) shift = 0.0_dp
-
-      ! get here M(k) and write it to cfm_M_ikp
-      CALL RI_2c_integral_mat_kp(qs_env, cfm_M_ikp, cfm_V_kp(ikp)%matrix_struct, n_RI, bs_env%ri_metric, &
-                                 bs_env%kpoints_chi_eps_W, regularization_RI=shift, &
-                                 ikp_ext=ikp, do_build_cell_index=(ikp == 1))
-
-      IF (ikp == 1) THEN
-         CALL cp_cfm_create(cfm_V_sqrt_ikp, cfm_V_kp(ikp)%matrix_struct)
-         CALL cp_cfm_create(cfm_M_inv_V_sqrt_ikp, cfm_V_kp(ikp)%matrix_struct)
-      END IF
-      CALL cp_cfm_create(cfm_M_inv_ikp, cfm_V_kp(ikp)%matrix_struct)
-
-      CALL cp_cfm_to_cfm(cfm_M_ikp(1), cfm_M_inv_ikp)
-      CALL cp_cfm_to_cfm(cfm_V_kp(ikp), cfm_V_sqrt_ikp)
-
-      CALL cp_cfm_release(cfm_M_ikp(1))
-      DEALLOCATE (cfm_M_ikp)
-
-      CALL cp_cfm_create(cfm_work, cfm_V_kp(ikp)%matrix_struct)
-
-      ! M(k) -> M⁻¹(k)
-      IF (bs_env%metric_smooth_inverse) THEN
-         ! M⁺(0) = fm_Minv_Gamma, real; metric_smooth_inverse comes with the mesh k = 0 only
-         CPASSERT(at_gamma)
-         cfm_M_inv_ikp%local_data = CMPLX(bs_env%fm_Minv_Gamma%local_data, 0.0_dp, KIND=dp)
-      ELSE
-         CALL cp_cfm_to_cfm(cfm_M_inv_ikp, cfm_work)
-         CALL cp_cfm_cholesky_decompose(matrix=cfm_M_inv_ikp, n=n_RI, info_out=info)
-         IF (info == 0) THEN
-            ! successful Cholesky decomposition
-            CALL cp_cfm_cholesky_invert(cfm_M_inv_ikp)
-            ! symmetrize the result
-            CALL cp_cfm_uplo_to_full(cfm_M_inv_ikp)
-         ELSE
-            ! Cholesky decomposition not successful: use expensive diagonalization
-            CALL cp_cfm_power(cfm_work, threshold=bs_env%eps_eigval_mat_RI, exponent=-1.0_dp)
-            CALL cp_cfm_to_cfm(cfm_work, cfm_M_inv_ikp)
-         END IF
-      END IF
-
-      ! V(k) -> L(k) with L^H(k)*L(k) = V(k) [L(k) can be just considered to be V^0.5(k)]
-      CALL cp_cfm_to_cfm(cfm_V_sqrt_ikp, cfm_work)
-      CALL cp_cfm_cholesky_decompose(matrix=cfm_V_sqrt_ikp, n=n_RI, info_out=info)
-      IF (info == 0) THEN
-         ! successful Cholesky decomposition
-         CALL clean_lower_part(cfm_V_sqrt_ikp)
-      ELSE
-         ! Cholesky decomposition not successful: use expensive diagonalization
-         CALL cp_cfm_power(cfm_work, threshold=0.0_dp, exponent=0.5_dp)
-         CALL cp_cfm_to_cfm(cfm_work, cfm_V_sqrt_ikp)
-      END IF
-      CALL cp_cfm_release(cfm_work)
-
-      ! get M^-1(k)*V^0.5(k)
-      CALL parallel_gemm("N", "C", n_RI, n_RI, n_RI, z_one, cfm_M_inv_ikp, cfm_V_sqrt_ikp, &
-                         z_zero, cfm_M_inv_V_sqrt_ikp)
-
-      CALL cp_cfm_release(cfm_M_inv_ikp)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_MinvVsqrt_Vsqrt
-
-! **************************************************************************************************
-!> \brief Compute the screened interaction for one frequency and k-point.
-!> \param bs_env band-structure environment
-!> \param cfm_chi_eps_W_ikp_freq_j input χ; overwritten by W
-!> \param cfm_V_sqrt_ikp square root of the Coulomb matrix
-!> \param cfm_M_inv_V_sqrt_ikp metric-weighted Coulomb factor
-! **************************************************************************************************
-   SUBROUTINE compute_cfm_W_ikp_freq_j(bs_env, cfm_chi_eps_W_ikp_freq_j, cfm_V_sqrt_ikp, &
-                                       cfm_M_inv_V_sqrt_ikp)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(cp_cfm_type), INTENT(INOUT)                   :: cfm_chi_eps_W_ikp_freq_j
-      TYPE(cp_cfm_type), INTENT(IN)                      :: cfm_V_sqrt_ikp, cfm_M_inv_V_sqrt_ikp
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_cfm_W_ikp_freq_j'
-
-      INTEGER                                            :: handle, info
-
-      CALL timeset(routineN, handle)
-
-      ! 1. ε(iω,k) = Id + V^0.5(k)*M^-1(k)*χ(iω,k)*M^-1(k)*V^0.5(k)
-
-      ! 1. a) Form V^0.5(k)*M^-1(k)*χ(iω,k)*M^-1(k)*V^0.5(k).
-      CALL cfm_contract_ABA(cfm_M_inv_V_sqrt_ikp, cfm_chi_eps_W_ikp_freq_j)
-
-      ! 1. b) Add the identity matrix.
-      CALL cp_cfm_add_on_diag(cfm_chi_eps_W_ikp_freq_j, z_one)
-
-      ! 2. W(iω,k) = V^0.5(k)*(ε^-1(iω,k)-Id)*V^0.5(k)
-
-      ! 2. a) Cholesky-factorize ε before inversion. The caller clipped χ into the positive
-      !       semidefinite cone, so ε = Id + V^½ M⁻¹ χ M⁻¹ V^½ ≥ Id.
-      CALL cp_cfm_cholesky_decompose(matrix=cfm_chi_eps_W_ikp_freq_j, n=bs_env%n_RI, info_out=info)
-      CPASSERT(info == 0)
-
-      ! 2. b) Invert ε, subtract Id, then contract with V^0.5 on both sides.
-      CALL cfm_screened_interaction_from_eps_cholesky(cfm_chi_eps_W_ikp_freq_j, cfm_V_sqrt_ikp)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_cfm_W_ikp_freq_j
 
 ! **************************************************************************************************
 !> \brief ...
@@ -890,7 +604,7 @@ CONTAINS
 
       IF (bs_env%unit_nr > 0) WRITE (bs_env%unit_nr, '(A)') ' '
 
-      ! W^MIC(iω=0) for the post-GW consumers, built here because fm_W_MIC_time does not outlive
+      ! W_f(iω=0) for the post-GW consumers, built here because fm_W_MIC_time does not outlive
       ! the W stage: RT-BSE reads its own restart file, PROPERTIES%BSE sums the W(iτ) just read.
       IF (bs_env%rtp_method == rtp_method_bse .OR. &
           bs_env%rtp_method == rtp_method_bse_linearized) THEN
@@ -912,236 +626,41 @@ CONTAINS
    END SUBROUTINE read_W_MIC_time
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param bs_env ...
-!> \param qs_env ...
-!> \param fm_W_MIC_freq_j ...
-!> \param j_w ...
-!> \param ikp ...
-!> \param mat_chi_Gamma_tau ...
-!> \param cfm_M_inv_V_sqrt_ikp ...
-!> \param cfm_V_sqrt_ikp ...
+!> \brief Coulomb and RI-metric factors of a molecule: the bare Coulomb matrix V = Bᵀ B,
+!>        A = M⁻¹ Bᵀ and M⁻¹ V M⁻¹ = A Aᵀ, with M⁻¹ = bs_env%fm_Minv_Gamma.
+!> \param bs_env band-structure environment
+!> \param qs_env QS environment
+!> \param fm_Minv_V_Minv M⁻¹ V M⁻¹ = A Aᵀ (full symmetric); created here
+!> \param fm_Minv_coulomb_factor A = M⁻¹ Bᵀ; created here
 ! **************************************************************************************************
-   SUBROUTINE compute_fm_W_MIC_freq_j(bs_env, qs_env, fm_W_MIC_freq_j, j_w, ikp, mat_chi_Gamma_tau, &
-                                      cfm_M_inv_V_sqrt_ikp, cfm_V_sqrt_ikp)
+   SUBROUTINE compute_coulomb_factors(bs_env, qs_env, fm_Minv_V_Minv, fm_Minv_coulomb_factor)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type)                                   :: fm_W_MIC_freq_j
-      INTEGER                                            :: j_w, ikp
-      TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mat_chi_Gamma_tau
-      TYPE(cp_cfm_type)                                  :: cfm_M_inv_V_sqrt_ikp, cfm_V_sqrt_ikp
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_fm_W_MIC_freq_j'
-
-      INTEGER                                            :: handle
-
-      CALL timeset(routineN, handle)
-
-      ! 1. Fourier transformation of χ_PQ(iτ,k=0) to χ_PQ(iω_j,k=0)
-      CALL compute_fm_chi_Gamma_freq(bs_env, bs_env%fm_chi_Gamma_freq, j_w, mat_chi_Gamma_tau)
-
-      ! 2. χ_PQ(iω_j,k=0) -> W_PQ^MIC(iω_j)
-      CALL compute_fm_W_MIC_freq_j_from_chi(bs_env, qs_env, fm_W_MIC_freq_j, j_w, ikp, &
-                                            cfm_M_inv_V_sqrt_ikp, cfm_V_sqrt_ikp)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_fm_W_MIC_freq_j
-
-! **************************************************************************************************
-!> \brief W_PQ^MIC(iω_j) from χ_PQ(iω_j,k=0) in bs_env%fm_chi_Gamma_freq
-!> \param bs_env ...
-!> \param qs_env ...
-!> \param fm_W_MIC_freq_j ...
-!> \param j_w ...
-!> \param ikp ...
-!> \param cfm_M_inv_V_sqrt_ikp ...
-!> \param cfm_V_sqrt_ikp ...
-! **************************************************************************************************
-   SUBROUTINE compute_fm_W_MIC_freq_j_from_chi(bs_env, qs_env, fm_W_MIC_freq_j, j_w, ikp, &
-                                               cfm_M_inv_V_sqrt_ikp, cfm_V_sqrt_ikp)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type)                                   :: fm_W_MIC_freq_j
-      INTEGER                                            :: j_w, ikp
-      TYPE(cp_cfm_type)                                  :: cfm_M_inv_V_sqrt_ikp, cfm_V_sqrt_ikp
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_fm_W_MIC_freq_j_from_chi'
-
-      INTEGER                                            :: handle
-      TYPE(cp_cfm_type)                                  :: cfm_chi_eps_W_ikp_freq_j
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_set_all(fm_W_MIC_freq_j, 0.0_dp)
-
-      ! 1. Get χ_PQ(iω_j,k_i) from χ_PQ(iω_j,k=0) using the minimum image convention
-      CALL cfm_ikp_from_fm_Gamma(cfm_chi_eps_W_ikp_freq_j, bs_env%fm_chi_Gamma_freq, &
-                                 ikp, qs_env, bs_env%kpoints_chi_eps_W, "RI_AUX")
-
-      ! 2. Remove the negative eigenvalues of χ_PQ(iω_j,k_i). The exact χ is positive semidefinite;
-      !    the negative modes come from the minimum-image reconstruction χ(k) = Λ(k) ∘ χ(Γ),
-      !    Λ_PQ = e^(ik·R^MIC_PQ). The Cholesky factorization of ε in step 3 relies on this.
-      CALL cp_cfm_power(cfm_chi_eps_W_ikp_freq_j, threshold=0.0_dp, exponent=1.0_dp)
-
-      ! 3. ε(iω_j,k_i) = Id + V^½(k_i) M⁻¹(k_i) χ(iω_j,k_i) M⁻¹(k_i) V^½(k_i)
-      !    W(iω_j,k_i) = V^½(k_i) (ε⁻¹(iω_j,k_i) − Id) V^½(k_i)
-      CALL compute_cfm_W_ikp_freq_j(bs_env, cfm_chi_eps_W_ikp_freq_j, cfm_V_sqrt_ikp, &
-                                    cfm_M_inv_V_sqrt_ikp)
-
-      ! 4. k-point integration W_PQ(iω_j, k_i) to W_PQ^MIC(iω_j)
-      SELECT CASE (bs_env%approx_kp_extrapol)
-      CASE (.FALSE.)
-         ! default: standard k-point extrapolation
-         CALL MIC_contribution_from_ikp(bs_env, qs_env, fm_W_MIC_freq_j, &
-                                        cfm_chi_eps_W_ikp_freq_j, ikp, &
-                                        bs_env%kpoints_chi_eps_W, "RI_AUX")
-      CASE (.TRUE.)
-         ! for approximate kpoint extrapolation: get W_PQ^MIC(iω_1) with and without k-point
-         ! extrapolation to compute the extrapolation factor f_PQ for every PQ-matrix element,
-         ! f_PQ = (W_PQ^MIC(iω_1) with extrapolation) / (W_PQ^MIC(iω_1) without extrapolation)
-
-         ! for ω_1, we compute the k-point extrapolated result using all k-points
-         IF (j_w == 1) THEN
-
-            ! k-point extrapolated
-            CALL MIC_contribution_from_ikp(bs_env, qs_env, bs_env%fm_W_MIC_freq_1_extra, &
-                                           cfm_chi_eps_W_ikp_freq_j, ikp, &
-                                           bs_env%kpoints_chi_eps_W, &
-                                           "RI_AUX")
-            ! non-kpoint extrapolated
-            IF (ikp <= bs_env%nkp_chi_eps_W_orig) THEN
-               CALL MIC_contribution_from_ikp(bs_env, qs_env, bs_env%fm_W_MIC_freq_1_no_extra, &
-                                              cfm_chi_eps_W_ikp_freq_j, ikp, &
-                                              bs_env%kpoints_chi_eps_W, &
-                                              "RI_AUX", wkp_ext=bs_env%wkp_orig)
-            END IF
-
-         END IF
-
-         ! for all ω_j, we need to compute W^MIC without k-point extrpolation
-         IF (ikp <= bs_env%nkp_chi_eps_W_orig) THEN
-            CALL MIC_contribution_from_ikp(bs_env, qs_env, fm_W_MIC_freq_j, &
-                                           cfm_chi_eps_W_ikp_freq_j, &
-                                           ikp, bs_env%kpoints_chi_eps_W, "RI_AUX", &
-                                           wkp_ext=bs_env%wkp_orig)
-         END IF
-      END SELECT
-
-      CALL cp_cfm_release(cfm_chi_eps_W_ikp_freq_j)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_fm_W_MIC_freq_j_from_chi
-
-! **************************************************************************************************
-!> \brief ...
-!> \param cfm_mat ...
-! **************************************************************************************************
-   SUBROUTINE clean_lower_part(cfm_mat)
-      TYPE(cp_cfm_type)                                  :: cfm_mat
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'clean_lower_part'
-
-      INTEGER                                            :: handle, i_row, j_col, j_global, &
-                                                            ncol_local, nrow_local
-      INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_cfm_get_info(matrix=cfm_mat, &
-                           nrow_local=nrow_local, ncol_local=ncol_local, &
-                           row_indices=row_indices, col_indices=col_indices)
-
-      DO j_col = 1, ncol_local
-         j_global = col_indices(j_col)
-         DO i_row = 1, nrow_local
-            IF (j_global < row_indices(i_row)) cfm_mat%local_data(i_row, j_col) = z_zero
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE clean_lower_part
-
-! **************************************************************************************************
-!> \brief ...
-!> \param bs_env ...
-!> \param fm_W_MIC_time ...
-! **************************************************************************************************
-   SUBROUTINE apply_extrapol_factor(bs_env, fm_W_MIC_time)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_W_MIC_time
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'apply_extrapol_factor'
-      REAL(KIND=dp), PARAMETER                           :: eps_W_no_extra_1 = 1.0E-13_dp
-
-      INTEGER                                            :: handle, i, i_t, j, ncol_local, nrow_local
-      REAL(KIND=dp)                                      :: extrapol_factor, W_extra_1, W_no_extra_1
-
-      CALL timeset(routineN, handle)
-
-      CALL cp_fm_get_info(matrix=fm_W_MIC_time(1), nrow_local=nrow_local, ncol_local=ncol_local)
-
-      DO i_t = 1, SIZE(fm_W_MIC_time)
-         DO j = 1, ncol_local
-            DO i = 1, nrow_local
-
-               W_extra_1 = bs_env%fm_W_MIC_freq_1_extra%local_data(i, j)
-               W_no_extra_1 = bs_env%fm_W_MIC_freq_1_no_extra%local_data(i, j)
-
-               IF (ABS(W_no_extra_1) > eps_W_no_extra_1) THEN
-                  extrapol_factor = ABS(W_extra_1/W_no_extra_1)
-               ELSE
-                  extrapol_factor = 1.0_dp
-               END IF
-
-               ! reset extrapolation factor if it is very large
-               IF (extrapol_factor > 10.0_dp) extrapol_factor = 1.0_dp
-
-               fm_W_MIC_time(i_t)%local_data(i, j) = fm_W_MIC_time(i_t)%local_data(i, j) &
-                                                     *extrapol_factor
-            END DO
-         END DO
-      END DO
-
-      CALL timestop(handle)
-
-   END SUBROUTINE apply_extrapol_factor
-
-! **************************************************************************************************
-!> \brief Computes V, its factor B with V = B^T B, and A = M^-1 B^T.
-!>        The Coulomb matrix V is constructed by the RI-RS k-point path. The inverse metric
-!>        M^-1(k=0) is precomputed once in gw_utils and stored in bs_env.
-!> \param bs_env ...
-!> \param qs_env ...
-!> \param fm_V Coulomb matrix V(k=0)
-!> \param fm_coulomb_factor upper Cholesky factor B, or symmetric square root if Cholesky fails
-!> \param fm_Minv_coulomb_factor product A = M^-1(k=0) B^T
-! **************************************************************************************************
-   SUBROUTINE compute_coulomb_factors(bs_env, qs_env, fm_V, fm_coulomb_factor, fm_Minv_coulomb_factor)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(cp_fm_type), INTENT(INOUT)                    :: fm_V, fm_coulomb_factor, &
-                                                            fm_Minv_coulomb_factor
+      TYPE(cp_fm_type), INTENT(OUT)                      :: fm_Minv_V_Minv, fm_Minv_coulomb_factor
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_coulomb_factors'
 
       INTEGER                                            :: handle
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cell_type), POINTER                           :: cell
+      TYPE(cp_fm_type)                                   :: fm_coulomb_factor
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: mat_V_kp
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
 
+      ! V is built in fm_Minv_V_Minv, which then receives A Aᵀ
+      CALL cp_fm_create(fm_Minv_V_Minv, bs_env%fm_struct_RI_RI)
+      CALL cp_fm_create(fm_coulomb_factor, bs_env%fm_struct_RI_RI)
+      CALL cp_fm_create(fm_Minv_coulomb_factor, bs_env%fm_struct_RI_RI)
+
       IF (bs_env%auto_ri%enabled) THEN
          ! -------------------------------------------------------------------
          ! 1a. The optimized AB functions span two atoms, so their previously transformed
          !     Coulomb matrix cannot be rebuilt by the atom-local k-point integral routine.
          ! -------------------------------------------------------------------
-         CALL cp_fm_to_fm(bs_env%auto_ri%V_pq, fm_V)
+         CALL cp_fm_to_fm(bs_env%auto_ri%V_pq, fm_Minv_V_Minv)
       ELSE
          ! -------------------------------------------------------------------
          ! 1b. Build Coulomb Matrix V(k=0) using the kp-routine but only for ikp=1.
@@ -1165,7 +684,7 @@ CONTAINS
          CALL build_2c_coulomb_matrix_kp(mat_V_kp, bs_env%kpoints_chi_eps_W, "RI_AUX", cell, &
                                          particle_set, qs_kind_set, atomic_kind_set, &
                                          bs_env%size_lattice_sum_V, operator_coulomb, 1, 1)
-         CALL copy_dbcsr_to_fm(mat_V_kp(1, 1)%matrix, fm_V)
+         CALL copy_dbcsr_to_fm(mat_V_kp(1, 1)%matrix, fm_Minv_V_Minv)
 
          CALL dbcsr_deallocate_matrix(mat_V_kp(1, 1)%matrix)
          CALL dbcsr_deallocate_matrix(mat_V_kp(1, 2)%matrix)
@@ -1175,13 +694,20 @@ CONTAINS
       ! -----------------------------------------------------------------------
       ! 2. V -> B, with V = B^T B.
       ! -----------------------------------------------------------------------
-      CALL fm_sqrt(fm_V, fm_coulomb_factor, bs_env%eps_eigval_mat_RI, bs_env%unit_nr)
+      CALL fm_sqrt(fm_Minv_V_Minv, fm_coulomb_factor, bs_env%eps_eigval_mat_RI, bs_env%unit_nr)
 
       ! -----------------------------------------------------------------------
       ! 3. A = M^-1(k=0) B^T.
       ! -----------------------------------------------------------------------
       CALL parallel_gemm("N", "T", bs_env%n_RI, bs_env%n_RI, bs_env%n_RI, 1.0_dp, &
                          bs_env%fm_Minv_Gamma, fm_coulomb_factor, 0.0_dp, fm_Minv_coulomb_factor)
+
+      ! -----------------------------------------------------------------------
+      ! 4. M^-1 V M^-1 = A A^T (full).
+      ! -----------------------------------------------------------------------
+      CALL cp_fm_syrk('U', 'N', bs_env%n_RI, 1.0_dp, fm_Minv_coulomb_factor, 1, 1, 0.0_dp, fm_Minv_V_Minv)
+      CALL cp_fm_uplo_to_full(fm_Minv_V_Minv, fm_coulomb_factor)
+      CALL cp_fm_release(fm_coulomb_factor)
 
       CALL timestop(handle)
 
@@ -1410,10 +936,10 @@ CONTAINS
    END SUBROUTINE compute_fm_chi_Gamma_freq
 
 ! **************************************************************************************************
-!> \brief W^MIC_PQ(iω=0) = sum_j w_j W^MIC_PQ(iτ_j) with the time weights w_j of the grid at zero
+!> \brief W_f(iω=0) = sum_j w_j W_f(iτ_j) with the time weights w_j of the grid at zero
 !>        frequency, into bs_env%fm_W_MIC_freq_zero
 !> \param bs_env time grid and its weights; receives fm_W_MIC_freq_zero
-!> \param fm_W_MIC_time W^MIC_PQ(iτ_j) for every time point j
+!> \param fm_W_MIC_time W_f(iτ_j) for every time point j
 ! **************************************************************************************************
    SUBROUTINE sum_W_MIC_freq_zero(bs_env, fm_W_MIC_time)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env

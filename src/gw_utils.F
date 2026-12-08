@@ -57,7 +57,8 @@ MODULE gw_utils
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_type,&
                                               cp_to_string
-   USE cp_output_handling,              ONLY: cp_print_key_generate_filename
+   USE cp_output_handling,              ONLY: cp_print_key_generate_filename,&
+                                              cp_print_key_should_output
    USE dbt_api,                         ONLY: &
         dbt_clear, dbt_create, dbt_destroy, dbt_filter, dbt_iterator_blocks_left, &
         dbt_iterator_next_block, dbt_iterator_start, dbt_iterator_stop, dbt_iterator_type, &
@@ -65,6 +66,8 @@ MODULE gw_utils
    USE gw_auto_ri_generate_RI_basis,    ONLY: create_auto_ri_reference_pool,&
                                               generate_auto_ri_basis
    USE gw_auto_ri_types,                ONLY: auto_ri_type
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_commutator_matrices
+   USE gw_ri_rs_Gamma_q0_corr_kernels,  ONLY: gamma_corr_slab_axes
    USE gw_ri_rs_kp_q0_corr,             ONLY: prepare_ri_rs_gamma_correction
    USE gw_utils_compute_V_and_W,        ONLY: get_V_tr_R
    USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
@@ -80,10 +83,11 @@ MODULE gw_utils
    USE hfx_types,                       ONLY: hfx_type
    USE input_constants,                 ONLY: &
         G0W0, cohsex_qp_update, do_potential_coulomb, do_potential_short, do_potential_truncated, &
-        evGW0, gw_ac_nevanlinna, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, ri_rs_d_lP_analytic, &
-        ri_rs_d_lP_numeric, ri_rs_kp, ri_rs_non_periodic, rtp_bse_kernel_ri_ao, &
+        evGW0, gw_ac_nevanlinna, ri_rpa_g0w0_crossing_newton, ri_rs_Gamma, &
+        ri_rs_Gamma_static_cohsex, ri_rs_d_lP_analytic, ri_rs_d_lP_numeric, ri_rs_kp, &
+        ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, rtp_bse_kernel_ri_ao, &
         rtp_bse_kernel_ri_rs, rtp_method_bse, rtp_method_bse_linearized, smear_fermi_dirac, &
-        tensor_Gamma, tensor_kp, tensor_static_cohsex, xc_none
+        tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp, xc_none
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -193,6 +197,10 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'create_and_init_bs_env_for_gw'
 
       INTEGER                                            :: handle
+      LOGICAL                                            :: keep_gapw_env
+      TYPE(cp_logger_type), POINTER                      :: logger
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
 
@@ -233,7 +241,7 @@ CONTAINS
       CALL allocate_GW_eigenvalues(bs_env)
 
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_Gamma, tensor_static_cohsex)
+      CASE (tensor_Gamma, tensor_Gamma_static_cohsex)
 
          CALL check_sparsity_3c(qs_env, bs_env)
 
@@ -241,7 +249,8 @@ CONTAINS
 
          CALL check_for_restart_files(qs_env, bs_env)
 
-      CASE (ri_rs_Gamma, ri_rs_non_periodic)
+      CASE (ri_rs_Gamma, ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, &
+            ri_rs_non_periodic_static_cohsex)
 
          CALL check_for_restart_files(qs_env, bs_env)
 
@@ -274,14 +283,32 @@ CONTAINS
          CALL setup_finite_temperature_rpa_grid(bs_env)
       END SELECT
 
+      ! Γ-point W correction: [H, r^α] = −∂^α + [V_nl, r^α] needs the neighbor list sap_ppnl of the
+      ! nonlocal pseudopotential, which is released below
+      IF (bs_env%gamma_point_W) THEN
+         IF (ASSOCIATED(bs_env%ri_rs%gamma_corr%mat_commutator)) THEN
+            CALL dbcsr_deallocate_matrix_set(bs_env%ri_rs%gamma_corr%mat_commutator)
+         END IF
+         CALL gamma_corr_commutator_matrices(qs_env, bs_env%ri_rs%gamma_corr%mat_commutator)
+      END IF
+
       ! Free memory in qs_env. SCF real-space grids, task  lists, neighbor
       ! lists and work arrays on large systems hold GBs per rank for the whole run.
-      ! Not required by GW. LDOS and RT-BSE still needs these information.
+      ! Not required by GW. LDOS, RT-BSE and the GAPW MO cubes of static COHSEX QP_UPDATE
+      ! (DFT%PRINT%MO_CUBES; the GPW cubes use private grids) still need this information.
       !
       ! Recommendation in case of memory issues: first perform GW calculation without calculating
       !                                          LDOS (to save memory). Then, use GW restart files
       !                                          in a subsequent calculation to calculate the LDOS
-      IF (.NOT. bs_env%do_ldos .AND. .NOT. PRESENT(rpa_sec) .AND. &
+      keep_gapw_env = .FALSE.
+      IF (bs_env%cohsex_flavor == cohsex_qp_update) THEN
+         CALL get_qs_env(qs_env, input=input, dft_control=dft_control)
+         logger => cp_get_default_logger()
+         keep_gapw_env = dft_control%qs_control%gapw .AND. &
+                         cp_print_key_should_output(logger%iter_info, input, &
+                                                    "DFT%PRINT%MO_CUBES") /= 0
+      END IF
+      IF (.NOT. bs_env%do_ldos .AND. .NOT. PRESENT(rpa_sec) .AND. .NOT. keep_gapw_env .AND. &
           bs_env%rtp_method /= rtp_method_bse .AND. &
           bs_env%rtp_method /= rtp_method_bse_linearized) THEN
          CALL qs_env_part_release(qs_env)
@@ -342,20 +369,30 @@ CONTAINS
       ri_rs_sec => section_vals_get_subs_vals(chi_sec, "RI_RS")
       grid_opt_sec => section_vals_get_subs_vals(ri_rs_sec, "GRID_OPTIMIZATION")
 
+      ! Γ-point W, W(q = 0) plus the Γ-point head-and-wing correction, for every periodic cell of
+      ! the large-cell Γ-point GW and static COHSEX (RI-RS and tensor-based)
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (ri_rs_Gamma, ri_rs_Gamma_static_cohsex, tensor_Gamma, &
+            tensor_Gamma_static_cohsex)
+         bs_env%gamma_point_W = bs_env%do_periodic
+      CASE DEFAULT
+         bs_env%gamma_point_W = .FALSE.
+      END SELECT
+
       CALL section_vals_val_get(chi_sec, "NUM_TIME_FREQ_POINTS", i_val=bs_env%num_time_freq_points)
       CALL section_vals_val_get(chi_sec, "EPS_FILTER", r_val=bs_env%eps_filter)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_RI", r_val=bs_env%input_regularization_RI)
       CALL section_vals_val_get(chi_sec, "REGULARIZATION_MINIMAX", r_val=bs_env%input_regularization_minimax)
       CALL section_vals_val_get(chi_sec, "CUTOFF_RADIUS_RI", r_val=bs_env%ri_metric%cutoff_radius, &
                                 explicit=cutoff_ri_explicit)
-      ! Γ-only RI-RS uses the erfc metric, whose range follows from RI_CUTOFF_ATTENUATION
-      IF (cutoff_ri_explicit .AND. bs_env%gw_implementation == ri_rs_Gamma) THEN
-         CALL cp_warn(__LOCATION__, "CUTOFF_RADIUS_RI is ignored in Gamma-only RI-RS GW: its RI "// &
-                      "metric is erfc(omega r)/r with omega = RI_CUTOFF_ATTENUATION")
+      ! Γ-point W uses the erfc metric, whose range follows from RI_CUTOFF_ATTENUATION
+      IF (cutoff_ri_explicit .AND. bs_env%gamma_point_W) THEN
+         CALL cp_warn(__LOCATION__, "CUTOFF_RADIUS_RI is ignored with the Gamma-point W of "// &
+                      "the large-cell Gamma-point GW: its RI metric is "// &
+                      "erfc(omega r)/r with omega = RI_CUTOFF_ATTENUATION")
       END IF
       CALL section_vals_val_get(chi_sec, "RI_CUTOFF_ATTENUATION", r_val=bs_env%ri_metric%omega)
       CALL section_vals_val_get(gw_sec, "MEMORY_PER_PROC", r_val=bs_env%input_memory_per_proc_GB)
-      CALL section_vals_val_get(gw_sec, "APPROX_KP_EXTRAPOL", l_val=bs_env%approx_kp_extrapol)
       CALL section_vals_val_get(gw_sec, "SIZE_LATTICE_SUM", i_val=bs_env%size_lattice_sum_V)
       CALL section_vals_val_get(gw_sec, "KPOINTS_W", i_vals=bs_env%nkp_grid_chi_eps_W_input)
       CALL section_vals_val_get(gw_sec, "HEDIN_SHIFT", l_val=bs_env%do_hedin_shift)
@@ -524,8 +561,10 @@ CONTAINS
       TYPE(section_vals_type), OPTIONAL, POINTER         :: rpa_sec
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_gw_input'
+      REAL(KIND=dp), PARAMETER                           :: eps_slab_plane = 1.0E-8_dp
 
-      INTEGER                                            :: handle, kernel_ri
+      INTEGER                                            :: handle, i_normal, k, kernel_ri
+      INTEGER, DIMENSION(2)                              :: i_par
       LOGICAL                                            :: explicit, linearized
       REAL(KIND=dp)                                      :: energy_cutoff_empty, energy_cutoff_occ
 
@@ -542,6 +581,17 @@ CONTAINS
             CPABORT("CUTOFF_ATOMIC_CLUSTER must be nonzero")
          END IF
       END IF
+      ! Static COHSEX (tensor-based Γ code; with &RI_RS for molecules and periodic Γ-only cells,
+      ! gw_ri_rs_gamma_static_cohsex): no eigenvalue self-consistency (one frequency
+      ! ω = 0, no Σ^c(iτ))
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
+            ri_rs_non_periodic_static_cohsex)
+         IF (do_evgw0) THEN
+            CALL cp_abort(__LOCATION__, "Static COHSEX (GW%COHSEX) cannot be combined with "// &
+                          "GW%EVGW0")
+         END IF
+      END SELECT
       IF (bs_env%do_gw_ri_rs) THEN
          IF (bs_env%gw_implementation == ri_rs_kp) THEN
             IF (bs_env%do_gw .AND. bs_env%size_lattice_sum_V < 1) THEN
@@ -551,26 +601,38 @@ CONTAINS
       END IF
       IF (bs_env%gw_implementation == ri_rs_kp .OR. &
           bs_env%gw_implementation == ri_rs_Gamma) THEN
-         IF (.NOT. (ALL(bs_env%periodic == [1, 1, 0]) .OR. ALL(bs_env%periodic == 1))) THEN
-            CPABORT("Periodic RI-RS GW requires PERIODIC XY or XYZ")
-         END IF
-         IF (bs_env%approx_kp_extrapol) THEN
-            CPABORT("APPROX_KP_EXTRAPOL cannot be combined with RI-RS GW")
+         ! full-k: slabs in the xy plane and bulk; Γ-only: any periodic cell (wires, slabs, bulk)
+         IF (bs_env%gw_implementation == ri_rs_kp .AND. &
+             .NOT. (ALL(bs_env%periodic == [1, 1, 0]) .OR. ALL(bs_env%periodic == 1))) THEN
+            CPABORT("Full-k RI-RS GW requires PERIODIC XY or XYZ")
          END IF
       END IF
-      ! Γ-only RI-RS GW: W = W(q = 0) plus the Γ-point head-and-wing correction
+      ! Γ-point W of a slab (periodic axes i_par, normal i_normal): the periodic cell vectors lie
+      ! in the layer, |(a_{i_par(k)})_{i_normal}| ≤ eps_slab_plane |a_{i_par(k)}|, k = 1, 2
+      IF (bs_env%gamma_point_W .AND. COUNT(bs_env%periodic == 1) == 2) THEN
+         CALL gamma_corr_slab_axes(bs_env%periodic, i_par, i_normal)
+         DO k = 1, 2
+            IF (ABS(bs_env%hmat(i_normal, i_par(k))) > eps_slab_plane*NORM2(bs_env%hmat(:, i_par(k)))) THEN
+               CALL cp_abort(__LOCATION__, "Gamma-point correction: the periodic cell vectors of a "// &
+                             "slab must be perpendicular to its non-periodic Cartesian axis (e.g. "// &
+                             "PERIODIC XY with A = a_x a_y 0 and B = b_x b_y 0)")
+            END IF
+         END DO
+      END IF
+      ! Γ-point W: W = W(q = 0) plus the Γ-point head-and-wing correction
       ! (gw_ri_rs_Gamma_q0_corr), so KPOINTS_W must be 1 1 1 or the input default
       ! -1 -1 -1. No RT-BSE on top: RT-BSE is set up for non-periodic cells only, and in 3D the
       ! head and wings enter Σ^c (gamma_corr_sigma_shifts), not W(iω = 0).
-      IF (bs_env%gw_implementation == ri_rs_Gamma) THEN
+      IF (bs_env%gamma_point_W) THEN
          IF (ANY(bs_env%nkp_grid_chi_eps_W_input /= 1) .AND. &
              ANY(bs_env%nkp_grid_chi_eps_W_input /= -1)) THEN
-            CPABORT("Gamma-only RI-RS GW requires KPOINTS_W 1 1 1, which is its default")
+            CALL cp_abort(__LOCATION__, "The Gamma-point W of the large-cell Gamma-point GW "// &
+                          "requires KPOINTS_W 1 1 1, which is its default")
          END IF
          IF (bs_env%rtp_method == rtp_method_bse .OR. &
              bs_env%rtp_method == rtp_method_bse_linearized) THEN
-            CALL cp_abort(__LOCATION__, "RT-BSE on top of RI-RS GW requires a non-periodic "// &
-                          "cell (PERIODIC NONE)")
+            CALL cp_abort(__LOCATION__, "RT-BSE on top of the large-cell Gamma-point GW "// &
+                          "requires a non-periodic cell (PERIODIC NONE)")
          END IF
       END IF
       IF (.NOT. do_evgw0) bs_env%evgw0_n_iter = 1
@@ -756,7 +818,9 @@ CONTAINS
                bs_env%input_memory_per_proc_GB, ' GB'
          END IF
          IF (bs_env%do_gw_ri_rs) CALL print_gw_rirs_input(bs_env)
-         IF (bs_env%do_static_cohsex) THEN
+         SELECT CASE (bs_env%gw_implementation)
+         CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
+               ri_rs_non_periodic_static_cohsex)
             IF (bs_env%do_gw_ri_rs) WRITE (u, '(A)') ' '
             IF (bs_env%cohsex_flavor == cohsex_qp_update) THEN
                WRITE (u, FMT="(T2,A,T71,A10)") "static COHSEX approximation (COHSEX)", "QP_UPDATE"
@@ -767,7 +831,7 @@ CONTAINS
                bs_env%cohsex_scale_occ
             WRITE (u, FMT="(T2,A,T74,F8.6)") "static COHSEX scaling of Σ^c, virt-virt (COHSEX%SCALE_VIRT):", &
                bs_env%cohsex_scale_virt
-         END IF
+         END SELECT
          WRITE (u, '(A)') ' '
       END IF
 
@@ -1013,14 +1077,17 @@ CONTAINS
       ! Tie rule of the RI-RS grid selection: lexicographic in the atom-relative coordinates for
       ! periodic Γ-only RI-RS GW, whose grids are copied to translated images; elsewhere the
       ! first point within 1e-8 of the maximum.
-      bs_env%ri_rs%grid_opt%reproducible_ties = &
-         bs_env%gw_implementation == ri_rs_Gamma .AND. bs_env%do_periodic
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (ri_rs_Gamma, ri_rs_Gamma_static_cohsex)
+         bs_env%ri_rs%grid_opt%reproducible_ties = bs_env%do_periodic
+      CASE DEFAULT
+         bs_env%ri_rs%grid_opt%reproducible_ties = .FALSE.
+      END SELECT
 
       ! Operator v of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (μ ν|v|P):
-      ! erfc(ω r)/r for full-k and for periodic Γ-only RI-RS GW, truncated Coulomb
+      ! erfc(ω r)/r for full-k RI-RS GW and for the Γ-point W, truncated Coulomb
       ! otherwise (the truncated-Coulomb v(k) vanishes on |k| = 2 π j/R, where the fit is unconstrained).
-      IF (bs_env%gw_implementation == ri_rs_kp .OR. &
-          (bs_env%gw_implementation == ri_rs_Gamma .AND. bs_env%do_periodic)) THEN
+      IF (bs_env%gw_implementation == ri_rs_kp .OR. bs_env%gamma_point_W) THEN
          ! v(r) = erfc(ω r)/r,  v(k) = 4 π (1 - exp(-k²/4ω²))/k². Default
          ! attenuation 0.3 bohr^-1 for full-k RI-RS, 0.8 bohr^-1 otherwise;
          ! cutoff_radius = range where v drops below 1e-10 (screening)
@@ -1049,9 +1116,10 @@ CONTAINS
          ! periodic RI-RS: ε of the smooth inverse λ/(λ²+μ²), μ = ε Tr(M)/n, of the RI metric M(q);
          ! k-point GW needs the larger value for its analytic continuation, RPA does not
          bs_env%regularization_RI = MERGE(1.0E-4_dp, 1.0E-6_dp, bs_env%do_gw)
-      ELSE IF ((bs_env%gw_implementation == ri_rs_Gamma .OR. &
-                bs_env%gw_implementation == ri_rs_non_periodic) .AND. .NOT. bs_env%auto_ri%enabled) THEN
-         ! Γ-only and molecular RI-RS: ε of the smooth regularized inverse of the metric
+      ELSE IF ((bs_env%gamma_point_W .OR. bs_env%gw_implementation == ri_rs_non_periodic .OR. &
+                bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) .AND. &
+               .NOT. bs_env%auto_ri%enabled) THEN
+         ! Γ-point W and molecular RI-RS: ε of the smooth regularized inverse of the metric
          ! (set_metric_smooth_inverse)
          bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
       ELSE
@@ -1064,7 +1132,7 @@ CONTAINS
          IF (.NOT. bs_env%do_periodic) bs_env%regularization_RI = 0.0_dp
 
       END IF
-      ! ε_c of the smooth inverse M⁺_c of the RI metric in the Γ-point correction of W (Γ-only RI-RS GW)
+      ! ε_c of the smooth inverse M⁺_c of the RI metric in the Γ-point correction of W (gamma_point_W)
       bs_env%ri_rs%gamma_corr%regularization_RI_corr = regularization_ri_gamma_correction
 
       ! Coulomb operator for the exchange self-energy. Periodic systems use the truncated
@@ -1086,7 +1154,7 @@ CONTAINS
 
          ! Γ-only supercell: the lattice-summed truncated operator sum_L θ(R_c - |r + L|)/|r + L|
          ! counts every pair separation once for R_c <= |L_min|/2, half the shortest lattice vector.
-         IF (bs_env%gw_implementation == ri_rs_Gamma) THEN
+         IF (bs_env%gamma_point_W) THEN
             CALL get_qs_env(qs_env, cell=cell)
             bs_env%trunc_coulomb%cutoff_radius = 0.5_dp*shortest_periodic_lattice_vector(cell)
          END IF
@@ -1183,24 +1251,19 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'set_AO_RI_basis_function_indices'
 
-      INTEGER                                            :: handle, i_RI, iatom, ikind, iset, &
+      INTEGER                                            :: handle, iatom, ikind, &
                                                             max_AO_bf_per_atom, n_ao_test, n_atom, &
-                                                            n_kind, n_RI, nset, u
-      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: kind_of
-      INTEGER, DIMENSION(:), POINTER                     :: l_max, l_min, nsgf_set
-      TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
+                                                            n_kind, n_RI, u
       TYPE(gto_basis_set_type), POINTER                  :: basis
       TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
 
       CALL timeset(routineN, handle)
 
       ! determine RI basis set size
-      CALL get_qs_env(qs_env, atomic_kind_set=atomic_kind_set, qs_kind_set=qs_kind_set)
+      CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set)
 
       n_kind = SIZE(qs_kind_set)
       n_atom = bs_env%n_atom
-
-      CALL get_atomic_kind_set(atomic_kind_set, kind_of=kind_of)
 
       DO ikind = 1, n_kind
          CALL get_qs_kind(qs_kind_set(ikind), basis_set=basis, basis_type="RI_AUX")
@@ -1232,29 +1295,12 @@ CONTAINS
       bs_env%max_AO_bf_per_atom = max_AO_bf_per_atom
 
       u = bs_env%unit_nr
-      ALLOCATE (bs_env%l_RI(n_RI), source=-1)
       IF (bs_env%auto_ri%enabled) THEN
          CPASSERT(bs_env%auto_ri%ready)
-      ELSE
-         i_RI = 0
-         DO iatom = 1, n_atom
-            ikind = kind_of(iatom)
-            nset = bs_env%basis_set_RI(ikind)%gto_basis_set%nset
-            l_max => bs_env%basis_set_RI(ikind)%gto_basis_set%lmax
-            l_min => bs_env%basis_set_RI(ikind)%gto_basis_set%lmin
-            nsgf_set => bs_env%basis_set_RI(ikind)%gto_basis_set%nsgf_set
-            DO iset = 1, nset
-               CPASSERT(l_max(iset) == l_min(iset))
-               bs_env%l_RI(i_RI + 1:i_RI + nsgf_set(iset)) = l_max(iset)
-               i_RI = i_RI + nsgf_set(iset)
-            END DO
-         END DO
-         CPASSERT(i_RI == n_RI)
-         IF (u > 0) THEN
-            WRITE (u, FMT="(T2,A)") " "
-            WRITE (u, FMT="(T2,2A,T75,I8)") "Number of auxiliary Gaussian basis functions ", &
-               "for χ, ε, W", n_RI
-         END IF
+      ELSE IF (u > 0) THEN
+         WRITE (u, FMT="(T2,A)") " "
+         WRITE (u, FMT="(T2,2A,T75,I8)") "Number of auxiliary Gaussian basis functions ", &
+            "for χ, ε, W", n_RI
       END IF
 
       CALL timestop(handle)
@@ -1262,7 +1308,9 @@ CONTAINS
    END SUBROUTINE set_AO_RI_basis_function_indices
 
 ! **************************************************************************************************
-!> \brief Sets the reciprocal mesh used for χ, ε, and W.
+!> \brief Sets the reciprocal mesh used for χ, ε, and W: the SCF mesh for full-k RI-RS GW, the mesh
+!>        KPOINTS_W and a twice finer mesh for the k-point extrapolation of W in tensor-based small-cell
+!>        GW, and the single point q = 0 otherwise (large-cell Γ-point GW and molecules).
 !> \param bs_env ...
 !> \param kpoints_chi_eps_W reciprocal mesh used for χ, ε, and W
 ! **************************************************************************************************
@@ -1272,12 +1320,11 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints_chi_eps_W
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_chi_eps_W'
-      INTEGER, PARAMETER                                 :: max_kp_batch = 4
 
-      INTEGER                                            :: handle, i_batch, i_dim, n_dim, nkp, &
-                                                            nkp_extra, nkp_orig, u
+      INTEGER                                            :: handle, i_dim, nkp, nkp_extra, nkp_orig, &
+                                                            u
       INTEGER, DIMENSION(3)                              :: nkp_grid, nkp_grid_extra, periodic
-      REAL(KIND=dp)                                      :: exp_s_p, n_dim_inv
+      REAL(KIND=dp)                                      :: n_dim_inv
 
       CALL timeset(routineN, handle)
 
@@ -1292,78 +1339,50 @@ CONTAINS
 
       periodic(1:3) = bs_env%periodic(1:3)
 
-      IF (bs_env%gw_implementation == ri_rs_kp) THEN
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (ri_rs_kp)
 
          ! periodic RI-RS evaluates χ, ε and W on the SCF mesh
          nkp_grid(1:3) = bs_env%kpoints_scf_desymm%nkp_grid(1:3)
          nkp_grid_extra(1:3) = 1
 
-      ELSE IF (bs_env%gw_implementation == ri_rs_Gamma) THEN
+      CASE (tensor_kp)
 
-         ! 0. Γ-only RI-RS GW: the single point q = 0 without extrapolation mesh. W is W(Γ) plus
-         !    the analytic head-and-wing integral over the whole small Brillouin zone
-         !    (gw_ri_rs_Gamma_q0_corr).
+         ! mesh 1: KPOINTS_W, or four times the SCF mesh for the default -1 -1 -1;
+         ! mesh 2, for the k-point extrapolation of W: twice as fine as mesh 1
+         IF (ALL(bs_env%nkp_grid_chi_eps_W_input(1:3) > 0)) THEN
+            ! N = 1 along a periodic direction puts k = 0, where V(k) diverges, into the mesh,
+            ! with a negative extrapolation weight
+            IF (ANY(periodic == 1 .AND. bs_env%nkp_grid_chi_eps_W_input(1:3) == 1)) THEN
+               CPABORT("KPOINTS_W needs N >= 2 along periodic directions, or the default -1 -1 -1.")
+            END IF
+            nkp_grid(1:3) = bs_env%nkp_grid_chi_eps_W_input(1:3)
+         ELSE IF (ALL(bs_env%nkp_grid_chi_eps_W_input(1:3) == -1)) THEN
+            nkp_grid(1:3) = 4*bs_env%kpoints_scf_desymm%nkp_grid(1:3)
+         ELSE
+            CPABORT("An error occured when setting up the k-mesh for W.")
+         END IF
+         DO i_dim = 1, 3
+            SELECT CASE (periodic(i_dim))
+            CASE (0)
+               nkp_grid(i_dim) = 1
+               nkp_grid_extra(i_dim) = 1
+            CASE (1)
+               nkp_grid_extra(i_dim) = 2*nkp_grid(i_dim)
+            CASE DEFAULT
+               CPABORT("Error in periodicity.")
+            END SELECT
+         END DO
+
+      CASE DEFAULT
+
+         ! large-cell Γ-point GW and molecules: the single point q = 0, no extrapolation mesh. For
+         ! a periodic cell, W is W(q = 0) plus the analytic head-and-wing integral over the
+         ! Brillouin zone of the supercell (gw_ri_rs_Gamma_q0_corr).
          nkp_grid(1:3) = 1
          nkp_grid_extra(1:3) = 1
 
-      ELSE IF (bs_env%nkp_grid_chi_eps_W_input(1) > 0 .AND. &
-               bs_env%nkp_grid_chi_eps_W_input(2) > 0 .AND. &
-               bs_env%nkp_grid_chi_eps_W_input(3) > 0) THEN
-
-         ! 1. k-point mesh for χ, ε, W from input
-
-         DO i_dim = 1, 3
-            SELECT CASE (periodic(i_dim))
-            CASE (0)
-               nkp_grid(i_dim) = 1
-               nkp_grid_extra(i_dim) = 1
-            CASE (1)
-               ! N = 1 puts k = 0, where V(k) diverges, into the mesh, with a negative
-               ! extrapolation weight
-               IF (bs_env%nkp_grid_chi_eps_W_input(i_dim) == 1) THEN
-                  CPABORT("KPOINTS_W needs N >= 2 along periodic directions, or the default -1 -1 -1.")
-               END IF
-               nkp_grid(i_dim) = bs_env%nkp_grid_chi_eps_W_input(i_dim)
-               nkp_grid_extra(i_dim) = nkp_grid(i_dim)*2
-            CASE DEFAULT
-               CPABORT("Error in periodicity.")
-            END SELECT
-         END DO
-
-      ELSE IF (bs_env%nkp_grid_chi_eps_W_input(1) == -1 .AND. &
-               bs_env%nkp_grid_chi_eps_W_input(2) == -1 .AND. &
-               bs_env%nkp_grid_chi_eps_W_input(3) == -1) THEN
-
-         ! 2. automatic k-point mesh for χ, ε, W
-
-         DO i_dim = 1, 3
-
-            CPASSERT(periodic(i_dim) == 0 .OR. periodic(i_dim) == 1)
-
-            SELECT CASE (periodic(i_dim))
-            CASE (0)
-               nkp_grid(i_dim) = 1
-               nkp_grid_extra(i_dim) = 1
-            CASE (1)
-               SELECT CASE (bs_env%gw_implementation)
-               CASE (tensor_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
-                  nkp_grid(i_dim) = 4
-                  nkp_grid_extra(i_dim) = 6
-               CASE (tensor_kp)
-                  nkp_grid(i_dim) = bs_env%kpoints_scf_desymm%nkp_grid(i_dim)*4
-                  nkp_grid_extra(i_dim) = bs_env%kpoints_scf_desymm%nkp_grid(i_dim)*8
-               END SELECT
-            CASE DEFAULT
-               CPABORT("Error in periodicity.")
-            END SELECT
-
-         END DO
-
-      ELSE
-
-         CPABORT("An error occured when setting up the k-mesh for W.")
-
-      END IF
+      END SELECT
 
       nkp_orig = MAX(PRODUCT(nkp_grid)/2, 1)
       nkp_extra = PRODUCT(nkp_grid_extra)/2
@@ -1384,7 +1403,6 @@ CONTAINS
       bs_env%nkp_chi_eps_W_orig_plus_extra = nkp
 
       ALLOCATE (kpoints_chi_eps_W%xkp(3, nkp), kpoints_chi_eps_W%wkp(nkp))
-      ALLOCATE (bs_env%wkp_no_extra(nkp), bs_env%wkp_s_p(nkp))
 
       IF (bs_env%gw_implementation == ri_rs_kp) THEN
          kpoints_chi_eps_W%xkp = bs_env%kpoints_scf_desymm%xkp(1:3, :)
@@ -1393,67 +1411,21 @@ CONTAINS
          CALL compute_xkp(kpoints_chi_eps_W%xkp, nkp_orig + 1, nkp, nkp_grid_extra)
       END IF
 
-      n_dim = SUM(periodic)
-      IF (n_dim == 0) THEN
-         ! molecules
-         kpoints_chi_eps_W%wkp(1) = 1.0_dp
-         bs_env%wkp_s_p(1) = 1.0_dp
-         bs_env%wkp_no_extra(1) = 1.0_dp
-      ELSE IF (bs_env%gw_implementation == ri_rs_kp) THEN
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (ri_rs_kp)
          kpoints_chi_eps_W%wkp = 1.0_dp/REAL(nkp, dp)
-         bs_env%wkp_s_p(:) = kpoints_chi_eps_W%wkp
-         bs_env%wkp_no_extra(:) = kpoints_chi_eps_W%wkp
-      ELSE
-
-         n_dim_inv = 1.0_dp/REAL(n_dim, KIND=dp)
-
-         IF (nkp_extra == 0) THEN
-            ! Γ-point only: one point, weight one, for every element class of W.
-            kpoints_chi_eps_W%wkp(1:nkp_orig) = 1.0_dp/REAL(nkp_orig, KIND=dp)
-            bs_env%wkp_no_extra(1:nkp_orig) = 1.0_dp/REAL(nkp_orig, KIND=dp)
-         ELSE
-            ! k-point weights are chosen to automatically extrapolate the k-point mesh
-            CALL compute_wkp(kpoints_chi_eps_W%wkp(1:nkp_orig), nkp_orig, nkp_extra, n_dim_inv)
-            CALL compute_wkp(kpoints_chi_eps_W%wkp(nkp_orig + 1:nkp), &
-                             nkp_extra, nkp_orig, n_dim_inv)
-
-            bs_env%wkp_no_extra(1:nkp_orig) = 0.0_dp
-            bs_env%wkp_no_extra(nkp_orig + 1:nkp) = 1.0_dp/REAL(nkp_extra, KIND=dp)
-         END IF
-
-         IF (n_dim == 3 .AND. nkp_extra > 0) THEN
-            ! W_PQ(k) for an s-function P and a p-function Q diverges as 1/k at k=0
-            ! (instead of 1/k² for P and Q both being s-functions).
-            exp_s_p = 2.0_dp*n_dim_inv
-            CALL compute_wkp(bs_env%wkp_s_p(1:nkp_orig), nkp_orig, nkp_extra, exp_s_p)
-            CALL compute_wkp(bs_env%wkp_s_p(nkp_orig + 1:nkp), nkp_extra, nkp_orig, exp_s_p)
-         ELSE
-            bs_env%wkp_s_p(1:nkp) = bs_env%wkp_no_extra(1:nkp)
-         END IF
-
-      END IF
-
-      IF (bs_env%approx_kp_extrapol) THEN
-         bs_env%wkp_orig = 1.0_dp/REAL(nkp_orig, KIND=dp)
-      END IF
-
-      ! heuristic parameter: how many k-points for χ, ε, and W are used simultaneously
-      ! (less simultaneous k-points: less memory, but more computational effort because of
-      !  recomputation of V(k))
-      !
-      ! Largest batch size up to max_kp_batch that divides nkp_orig: a batch of
-      ! compute_V_k_by_lattice_sum must not straddle the two k-meshes, which use different
-      ! lattice-sum boxes.
-      bs_env%nkp_chi_eps_W_batch = 1
-      DO i_batch = MIN(max_kp_batch, bs_env%nkp_chi_eps_W_orig), 2, -1
-         IF (MODULO(bs_env%nkp_chi_eps_W_orig, i_batch) == 0) THEN
-            bs_env%nkp_chi_eps_W_batch = i_batch
-            EXIT
-         END IF
-      END DO
-
-      bs_env%num_chi_eps_W_batches = (bs_env%nkp_chi_eps_W_orig_plus_extra - 1)/ &
-                                     bs_env%nkp_chi_eps_W_batch + 1
+      CASE (tensor_kp)
+         ! weights w_k of the two meshes that extrapolate Σ_k w_k W(k) to the infinite mesh,
+         ! linear in N_k^(-1/n_dim) for n_dim periodic directions
+         CPASSERT(nkp_extra > 0)
+         n_dim_inv = 1.0_dp/REAL(SUM(periodic), KIND=dp)
+         CALL compute_wkp(kpoints_chi_eps_W%wkp(1:nkp_orig), nkp_orig, nkp_extra, n_dim_inv)
+         CALL compute_wkp(kpoints_chi_eps_W%wkp(nkp_orig + 1:nkp), &
+                          nkp_extra, nkp_orig, n_dim_inv)
+      CASE DEFAULT
+         ! the single point q = 0 with weight one
+         kpoints_chi_eps_W%wkp(1) = 1.0_dp
+      END SELECT
 
       u = bs_env%unit_nr
 
@@ -1462,16 +1434,13 @@ CONTAINS
          SELECT CASE (bs_env%gw_implementation)
          CASE (ri_rs_kp)
             WRITE (u, '(T2,A,T71,3I4)') "K-point mesh for χ, ε, W", nkp_grid
-         CASE DEFAULT
+         CASE (tensor_kp)
             WRITE (u, FMT="(T2,1A,T71,3I4)") "K-point mesh 1 for χ, ε, W", nkp_grid(1:3)
-            IF (nkp_extra > 0) THEN
-               WRITE (u, FMT="(T2,2A,T71,3I4)") "K-point mesh 2 for χ, ε, W ", &
-                  "(for k-point extrapolation of W)", nkp_grid_extra(1:3)
-            ELSE
-               WRITE (u, FMT="(T2,A,T77,A)") "K-point mesh 2 for χ, ε, W", "Γ-only"
-            END IF
-            WRITE (u, FMT="(T2,A,T80,L)") "Approximate the k-point extrapolation", &
-               bs_env%approx_kp_extrapol
+            WRITE (u, FMT="(T2,2A,T71,3I4)") "K-point mesh 2 for χ, ε, W ", &
+               "(for k-point extrapolation of W)", nkp_grid_extra(1:3)
+         CASE DEFAULT
+            ! Γ takes one byte more than its column: column 81 in bytes is column 80 on screen.
+            WRITE (u, FMT="(T2,A,T61,A)") "K-point mesh for χ, ε, W", "Γ point + correction"
          END SELECT
       END IF
 
@@ -2092,12 +2061,6 @@ CONTAINS
       CALL cp_fm_struct_retain(bs_env%fm_struct_RI_RI)
       CALL cp_fm_create(bs_env%fm_chi_Gamma_freq, fm_struct_RI_global)
       CALL cp_fm_create(bs_env%fm_W_MIC_freq, fm_struct_RI_global)
-      IF (bs_env%approx_kp_extrapol) THEN
-         CALL cp_fm_create(bs_env%fm_W_MIC_freq_1_extra, fm_struct_RI_global)
-         CALL cp_fm_create(bs_env%fm_W_MIC_freq_1_no_extra, fm_struct_RI_global)
-         CALL cp_fm_set_all(bs_env%fm_W_MIC_freq_1_extra, 0.0_dp)
-         CALL cp_fm_set_all(bs_env%fm_W_MIC_freq_1_no_extra, 0.0_dp)
-      END IF
       CALL cp_fm_struct_release(fm_struct_RI_global)
 
       IF (.NOT. bs_env%do_gw_ri_rs) THEN
@@ -2137,14 +2100,15 @@ CONTAINS
 !>
 !>        REGULARIZATION_RI is then ε of M⁺ = U diag(λ_i/(λ_i² + μ²)) Uᵀ, μ = ε Tr(M)/n, used for M^-1
 !>        everywhere, with no diagonal shift; it damps near-linear dependences of the RI basis. Active for
-!>        Γ-only and molecular RI-RS GW without AUTO_RI and for ε > 0.
+!>        the Γ-point W (gamma_point_W) and molecular RI-RS GW without AUTO_RI and for ε > 0.
 !> \param bs_env band-structure environment
 ! **************************************************************************************************
    SUBROUTINE set_metric_smooth_inverse(bs_env)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
-      bs_env%metric_smooth_inverse = (bs_env%gw_implementation == ri_rs_Gamma .OR. &
-                                      bs_env%gw_implementation == ri_rs_non_periodic) .AND. &
+      bs_env%metric_smooth_inverse = (bs_env%gamma_point_W .OR. &
+                                      bs_env%gw_implementation == ri_rs_non_periodic .OR. &
+                                      bs_env%gw_implementation == ri_rs_non_periodic_static_cohsex) .AND. &
                                      .NOT. bs_env%auto_ri%enabled .AND. bs_env%regularization_RI > 0.0_dp
 
    END SUBROUTINE set_metric_smooth_inverse
@@ -2177,7 +2141,7 @@ CONTAINS
          CPASSERT(bs_env%auto_ri%ready)
          CALL cp_fm_to_fm(bs_env%auto_ri%M_pq_inv, bs_env%fm_Minv_Gamma)
       ELSE
-         ! M^-1(k=0), folded into W by compute_W_MIC: bare metric here, inverted below as the
+         ! M^-1(k=0), folded into W by compute_W: bare metric here, inverted below as the
          ! smooth regularized inverse (metric_smooth_inverse) or plainly.
          metric_regularization = 0.0_dp
          eigenvalue_threshold = 0.0_dp
@@ -2185,8 +2149,8 @@ CONTAINS
                                  bs_env%ri_metric, &
                                  regularization_RI=metric_regularization)
          IF (bs_env%metric_smooth_inverse) THEN
-            ! Γ-only and molecular RI-RS: M^+(0) of the bare metric, also used for M^-1(0) inside ε
-            ! (compute_MinvVsqrt_Vsqrt)
+            ! Γ-point W and molecular RI-RS: M^+(0) of the bare metric, also used for M^-1(0) inside ε
+            ! (compute_coulomb_factor_Gamma)
             gc => bs_env%ri_rs%gamma_corr
             IF (bs_env%do_periodic .AND. bs_env%regularization_RI < gc%regularization_RI_corr) THEN
                CALL fm_regularized_metric_inverse(fm_M(1, 1), bs_env%regularization_RI, &
@@ -2284,7 +2248,8 @@ CONTAINS
       energy_ex = energy%ex
 
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
+            ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
 
          NULLIFY (mat_ks_without_v_xc)
          CALL dbcsr_allocate_matrix_set(mat_ks_without_v_xc, bs_env%n_spin)
@@ -2958,10 +2923,8 @@ CONTAINS
                                                             prefix, project_name, Z_lP_name
       INTEGER                                            :: handle, i_spin, i_t_or_w, ind, n_spin, &
                                                             num_time_freq_points
-      LOGICAL                                            :: chi_exists, Sigma_neg_time_exists, &
-                                                            Sigma_pos_time_exists, &
-                                                            Sigma_x_spin_exists, W_time_exists, &
-                                                            Z_lP_exists
+      LOGICAL :: chi_exists, chi_for_gamma_corr, Sigma_neg_time_exists, Sigma_pos_time_exists, &
+         Sigma_x_spin_exists, W_time_exists, Z_lP_exists
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(section_vals_type), POINTER                   :: input, print_key
 
@@ -3049,7 +3012,19 @@ CONTAINS
          bs_env%ri_rs%Z_lP_exists = Z_lP_exists
       END IF
 
-      IF (bs_env%all_W_exist) THEN
+      ! Static COHSEX builds W(iω = 0) directly from χ(iω = 0) and never reads W(iτ) files: no
+      ! all_W_exist shortcut (χ is always read or computed)
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
+            ri_rs_non_periodic_static_cohsex)
+         bs_env%all_W_exist = .FALSE.
+      END SELECT
+
+      ! Tensor GW with the 3D Γ-point W: the Γ-point correction of Σ^c needs χ(iτ) also when all
+      ! W(iτ) are read, so χ is still read or computed per time point.
+      chi_for_gamma_corr = bs_env%gw_implementation == tensor_Gamma .AND. &
+                           bs_env%gamma_point_W .AND. ALL(bs_env%periodic == 1)
+      IF (bs_env%all_W_exist .AND. .NOT. chi_for_gamma_corr) THEN
          bs_env%read_chi(:) = .FALSE.
          bs_env%calc_chi(:) = .FALSE.
       END IF
@@ -3062,7 +3037,13 @@ CONTAINS
       END DO
 
       ! static COHSEX: Σ^c(iω=0,k=0) restart, one file per spin; if present, χ and W are not needed
-      bs_env%Sigma_c_freq_zero_exists = bs_env%do_static_cohsex
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
+            ri_rs_non_periodic_static_cohsex)
+         bs_env%Sigma_c_freq_zero_exists = .TRUE.
+      CASE DEFAULT
+         bs_env%Sigma_c_freq_zero_exists = .FALSE.
+      END SELECT
       DO i_spin = 1, n_spin
          WRITE (f_S_x, '(3A,I1,A)') TRIM(prefix), bs_env%Sigma_c_freq_zero_name, "_0", i_spin, ".matrix"
          INQUIRE (file=TRIM(f_S_x), exist=Sigma_x_spin_exists)
@@ -3877,7 +3858,8 @@ CONTAINS
          n_top = MAX(MIN(bs_env%n_mo_retained, n_mo), homo + 1)
 
          SELECT CASE (bs_env%gw_implementation)
-         CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+         CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
+               ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
             E_min_ispin = bs_env%eigenval_scf_Gamma(homo + 1, ispin) - &
                           bs_env%eigenval_scf_Gamma(homo, ispin)
             E_max_ispin = bs_env%eigenval_scf_Gamma(n_top, ispin) - &

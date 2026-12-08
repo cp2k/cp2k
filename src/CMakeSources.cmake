@@ -266,13 +266,18 @@ list(
   gw_utils_dbcsr.F
   gw_utils_fm.F
   gw_utils_nevanlinna.F
+  gw_utils_static_cohsex.F
   gw.F
   gw_tensor_gamma.F
+  gw_tensor_gamma_3c.F
+  gw_tensor_gamma_q0_corr.F
   gw_tensor_gamma_static_cohsex.F
   gw_tensor_kp.F
   gw_ri_rs_non_periodic.F
   gw_ri_rs_gamma.F
   gw_ri_rs_gamma_q0_corr.F
+  gw_ri_rs_gamma_q0_corr_kernels.F
+  gw_ri_rs_gamma_static_cohsex.F
   ri_rs_grid_from_file.F
   ri_rs_grid_initialization.F
   ri_rs_grid_optimization.F

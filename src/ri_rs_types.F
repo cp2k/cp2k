@@ -11,8 +11,10 @@
 MODULE ri_rs_types
    USE atomic_kind_types,               ONLY: atomic_kind_type
    USE cell_types,                      ONLY: cell_type
-   USE cp_dbcsr_api,                    ONLY: dbcsr_release,&
+   USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
+                                              dbcsr_release,&
                                               dbcsr_type
+   USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_types,                     ONLY: cp_fm_release,&
                                               cp_fm_type
    USE kinds,                           ONLY: dp
@@ -50,7 +52,24 @@ MODULE ri_rs_types
    TYPE gamma_corr_type
       LOGICAL                                          :: enabled = .FALSE.
       LOGICAL                                          :: slab = .TRUE.
+      ! wire: exactly one periodic direction, the Cartesian axis i_wire; bulk: PERIODIC XYZ
+      LOGICAL                                          :: wire = .FALSE.
+      LOGICAL                                          :: bulk = .FALSE.
+      INTEGER                                          :: i_wire = 0
+      ! slab: exactly two periodic directions; Cartesian axis i_normal of the layer normal and
+      ! periodic axes i_par, (i_par(1), i_par(2), i_normal) a cyclic permutation of (1, 2, 3);
+      ! the layer is spanned by the cell vectors a_{i_par(1)}, a_{i_par(2)}; 0 if not a slab
+      INTEGER                                          :: i_normal = 0
+      INTEGER, DIMENSION(2)                            :: i_par = 0
       LOGICAL                                          :: ready = .FALSE.
+      ! Frequency set of the correction (gamma_corr_init): ω_k, k = 1 .. n_w, with
+      !   f(iω_k) = Σ_t t2w(k, t) f(iτ_t)   and   f_out(i) = Σ_k w2t(i, k) f(iω_k) .
+      ! Dynamic (G0W0, evGW0): the minimax grid, outputs at the τ points. Static (static COHSEX):
+      ! n_w = 1, ω = 0, t2w(1, t) = w⁰_t, w2t = 1, the output is ω = 0.
+      LOGICAL                                          :: static = .FALSE.
+      INTEGER                                          :: n_w = 0
+      REAL(KIND=dp), ALLOCATABLE                       :: freq(:)
+      REAL(KIND=dp), ALLOCATABLE                       :: t2w(:, :), w2t(:, :)
       REAL(KIND=dp)                                    :: regularization_RI_corr = 0.0_dp
       REAL(KIND=dp)                                    :: wall_time = 0.0_dp
       REAL(KIND=dp)                                    :: measure = 0.0_dp
@@ -68,7 +87,6 @@ MODULE ri_rs_types
       REAL(KIND=dp), ALLOCATABLE                       :: K_head(:, :), K_wing(:, :, :)
       REAL(KIND=dp), ALLOCATABLE                       :: K_head1(:, :), K_head2(:, :), &
                                                           K_wing1(:, :, :)
-      INTEGER                                          :: q_form = 0
       REAL(KIND=dp), ALLOCATABLE                       :: q_par(:, :)
       INTEGER                                          :: n_class = 0, n_tab_rem = 0
       INTEGER, ALLOCATABLE                             :: atom_class(:)
@@ -86,6 +104,15 @@ MODULE ri_rs_types
       TYPE(cp_fm_type)                                 :: fm_Minv_corr = cp_fm_type()
       REAL(KIND=dp), ALLOCATABLE                       :: eigenval_dipole(:, :)
       REAL(KIND=dp), ALLOCATABLE                       :: head_gamma(:)
+      ! Wire: profile p (n_RI), π̂(P, iω), C_eff(iω) and the kernel tables K_i(R, iω),
+      ! K_wire(n_tab, 5, n_freq)
+      REAL(KIND=dp), ALLOCATABLE                       :: profile(:)
+      REAL(KIND=dp), ALLOCATABLE                       :: pi_hat(:, :)
+      REAL(KIND=dp), ALLOCATABLE                       :: C_eff(:)
+      REAL(KIND=dp), ALLOCATABLE                       :: K_wire(:, :, :)
+      ! AO matrices of [H, r^α] = −∂^α + [V_nl, r^α], α = x, y, z, built before GW releases the
+      ! SCF environment (needs the neighbor list sap_ppnl)
+      TYPE(dbcsr_p_type), DIMENSION(:), POINTER        :: mat_commutator => NULL()
    END TYPE gamma_corr_type
 
    ! User input for the in-memory RI-RS grid optimization.
@@ -237,9 +264,21 @@ CONTAINS
       IF (ALLOCATED(ri_rs%gamma_corr%B_hd)) DEALLOCATE (ri_rs%gamma_corr%B_hd)
       IF (ALLOCATED(ri_rs%gamma_corr%tail_factor)) DEALLOCATE (ri_rs%gamma_corr%tail_factor)
       CALL cp_fm_release(ri_rs%gamma_corr%fm_K_tail)
+      IF (ASSOCIATED(ri_rs%gamma_corr%mat_commutator)) THEN
+         CALL dbcsr_deallocate_matrix_set(ri_rs%gamma_corr%mat_commutator)
+      END IF
       CALL cp_fm_release(ri_rs%gamma_corr%fm_Minv_corr)
       IF (ALLOCATED(ri_rs%gamma_corr%eigenval_dipole)) DEALLOCATE (ri_rs%gamma_corr%eigenval_dipole)
       IF (ALLOCATED(ri_rs%gamma_corr%head_gamma)) DEALLOCATE (ri_rs%gamma_corr%head_gamma)
+      IF (ALLOCATED(ri_rs%gamma_corr%profile)) DEALLOCATE (ri_rs%gamma_corr%profile)
+      IF (ALLOCATED(ri_rs%gamma_corr%pi_hat)) DEALLOCATE (ri_rs%gamma_corr%pi_hat)
+      IF (ALLOCATED(ri_rs%gamma_corr%C_eff)) DEALLOCATE (ri_rs%gamma_corr%C_eff)
+      IF (ALLOCATED(ri_rs%gamma_corr%K_wire)) DEALLOCATE (ri_rs%gamma_corr%K_wire)
+      IF (ALLOCATED(ri_rs%gamma_corr%freq)) DEALLOCATE (ri_rs%gamma_corr%freq)
+      IF (ALLOCATED(ri_rs%gamma_corr%t2w)) DEALLOCATE (ri_rs%gamma_corr%t2w)
+      IF (ALLOCATED(ri_rs%gamma_corr%w2t)) DEALLOCATE (ri_rs%gamma_corr%w2t)
+      ri_rs%gamma_corr%n_w = 0
+      ri_rs%gamma_corr%static = .FALSE.
       ri_rs%gamma_corr%ready = .FALSE.
 
       CALL timestop(handle)

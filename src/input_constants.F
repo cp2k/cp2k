@@ -1221,7 +1221,9 @@ MODULE input_constants
                                                ri_rs_non_periodic = 38, &
                                                ri_rs_Gamma = 39, &
                                                ri_rs_kp = 41, &
-                                               tensor_static_cohsex = 40
+                                               tensor_Gamma_static_cohsex = 40, &
+                                               ri_rs_non_periodic_static_cohsex = 42, &
+                                               ri_rs_Gamma_static_cohsex = 43
 
    INTEGER, PARAMETER, PUBLIC               :: cohsex_off = 0, &
                                                cohsex_diagonal = 1, &

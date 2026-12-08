@@ -1,7 +1,7 @@
-"01_G0W0_periodic_H2O.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 9.831}]
+"01_G0W0_periodic_H2O.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 13.204}]
 
 "02_G0W0_IH_SOC_LDOS.inp" = [
-  {matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 17.792},
+  {matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 16.513},
   {matcher = "E_SCF_SOC_gap", tol = 1e-03, ref = 11.248}
 ]
 
@@ -10,15 +10,15 @@
   {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 21.584}
 ]
 
-"04_G0W0_SOC_TeH_chain_open_shell_kp_extrapol.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 5.145}]
+"04_G0W0_SOC_TeH_chain_open_shell_write_restart.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 7.965}]
 
 "05_G0W0_SOC_TeH_chain_open_shell.inp" = [
-  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 5.145},
+  {matcher = "E_G0W0_direct_gap", tol = 5e-04, ref = 7.965},
   {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 0.197},
-  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 5.097}
+  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 7.921}
 ]
 
-"06_G0W0_periodic_H2O_Hedin_shift.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 10.377}]
+"06_G0W0_periodic_H2O_Hedin_shift.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 14.394}]
 
 "07_G0W0_periodic_H2Te_kp_sampling_SCF.inp" = [{matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 10.381}]
 
@@ -38,12 +38,16 @@
   {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 10.871}
 ]
 
-"09_G0W0_periodic_H2O_Nevanlinna_windows.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 9.872}]
+"09_G0W0_periodic_H2O_Nevanlinna_windows.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 13.194}]
 
 # Two spin channels with LDOS (both spin channels add to one LDOS) and an SOC energy window centred on the mid-gap of
 # the alpha and beta levels together.
 "10_G0W0_SOC_window_LDOS_TeH_chain_UKS.inp" = [
   {matcher = "E_SCF_SOC_gap", tol = 5e-04, ref = 0.162},
-  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 5.128}
+  {matcher = "E_G0W0_SOC_gap", tol = 5e-04, ref = 7.908}
 ]
+
+"11_G0W0_Gamma_W_3D_CH4.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 34.045}]
+
+"12_G0W0_Gamma_W_1D_H2.inp" = [{matcher = "E_G0W0_direct_gap", tol = 1e-03, ref = 23.837}]
 #EOF

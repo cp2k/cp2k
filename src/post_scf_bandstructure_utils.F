@@ -70,9 +70,9 @@ MODULE post_scf_bandstructure_utils
    USE dft_plus_u,                      ONLY: plus_u_kp_apply,&
                                               plus_u_kp_prepare
    USE input_constants,                 ONLY: &
-        G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_Gamma, ri_rs_kp, &
-        ri_rs_non_periodic, smear_fermi_dirac, smear_gaussian, smear_mp, smear_mv, tensor_Gamma, &
-        tensor_kp, tensor_static_cohsex
+        G0W0, bse_fulldiag, cohsex_off, evGW0, int_ldos_z, ri_rs_Gamma, ri_rs_Gamma_static_cohsex, &
+        ri_rs_kp, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex, smear_fermi_dirac, &
+        smear_gaussian, smear_mp, smear_mv, tensor_Gamma, tensor_Gamma_static_cohsex, tensor_kp
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -191,7 +191,8 @@ CONTAINS
       CALL set_heuristic_parameters(bs_env, PRESENT(rpa_sec))
 
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
+            ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
 
          CALL setup_kpoints_DOS_Gamma(qs_env, bs_env, bs_env%kpoints_DOS)
 
@@ -305,7 +306,6 @@ CONTAINS
       gw_sec => section_vals_get_subs_vals(bs_sec, "GW")
       CALL section_vals_get(gw_sec, explicit=bs_env%do_gw)
       CALL section_vals_val_get(gw_sec, "COHSEX%_SECTION_PARAMETERS_", i_val=bs_env%cohsex_flavor)
-      bs_env%do_static_cohsex = (bs_env%cohsex_flavor /= cohsex_off)
       CALL section_vals_val_get(gw_sec, "RI_RS%_SECTION_PARAMETERS_", l_val=bs_env%do_gw_ri_rs)
       CALL section_vals_val_get(gw_sec, "EVGW0%_SECTION_PARAMETERS_", l_val=do_evgw0)
       IF (do_evgw0) bs_env%gw_flavour = evGW0
@@ -459,12 +459,14 @@ CONTAINS
       TYPE(kpoint_type), POINTER                         :: kpoints
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_kpoints_DOS_Gamma'
+      REAL(KIND=dp), PARAMETER                           :: eps_kp_is_gamma = 1.0E-8_dp
 
       INTEGER                                            :: handle, i_dim, i_kp_in_line, &
                                                             i_special_kp, ikk, n_kp_in_line, &
                                                             n_special_kp, nkp, nkp_only_bs, &
                                                             nkp_only_DOS, u
       INTEGER, DIMENSION(3)                              :: nkp_grid, periodic
+      LOGICAL                                            :: static_cohsex
 
       CALL timeset(routineN, handle)
 
@@ -479,12 +481,32 @@ CONTAINS
 
       periodic(1:3) = bs_env%periodic(1:3)
 
+      ! static COHSEX: H^QP is evaluated at the Γ-point only
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
+            ri_rs_non_periodic_static_cohsex)
+         static_cohsex = .TRUE.
+         IF (ANY(bs_env%nkp_grid_DOS_input > 1)) THEN
+            CALL cp_abort(__LOCATION__, "Static COHSEX (GW%COHSEX) is only implemented at the "// &
+                          "Gamma-point: please remove DOS%KPOINTS or set it to 1 1 1.")
+         END IF
+         IF (n_special_kp > 0) THEN
+            IF (ANY(ABS(bs_env%xkp_special(1:3, :)) > eps_kp_is_gamma)) THEN
+               CALL cp_abort(__LOCATION__, "Static COHSEX (GW%COHSEX) is only implemented at "// &
+                             "the Gamma-point: please remove BANDSTRUCTURE_PATH.")
+            END IF
+         END IF
+      CASE DEFAULT
+         static_cohsex = .FALSE.
+      END SELECT
+
       DO i_dim = 1, 3
 
          CPASSERT(periodic(i_dim) == 0 .OR. periodic(i_dim) == 1)
 
          IF (bs_env%nkp_grid_DOS_input(i_dim) < 0) THEN
             IF (periodic(i_dim) == 1) nkp_grid(i_dim) = 2
+            IF (periodic(i_dim) == 1 .AND. static_cohsex) nkp_grid(i_dim) = 1
             IF (periodic(i_dim) == 0) nkp_grid(i_dim) = 1
          ELSE
             nkp_grid(i_dim) = bs_env%nkp_grid_DOS_input(i_dim)
@@ -1163,6 +1185,7 @@ CONTAINS
       INTEGER                                            :: color_sub, handle, n_ao, n_atom, &
                                                             nelectron, u
       INTEGER, DIMENSION(3)                              :: periodic
+      LOGICAL                                            :: static_cohsex
       REAL(KIND=dp)                                      :: maxocc
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
       TYPE(cell_type), POINTER                           :: cell
@@ -1254,17 +1277,18 @@ CONTAINS
       bs_env%do_periodic = ANY(bs_env%periodic /= 0)
       bs_env%hmat(1:3, 1:3) = hmat
       bs_env%nimages_scf = dft_control%nimages
+      ! static COHSEX (GW%COHSEX): its own implementation, tensor-based or RI-RS (&RI_RS), Γ-only
+      static_cohsex = bs_env%cohsex_flavor /= cohsex_off
       IF (dft_control%nimages == 1) THEN
-         IF (bs_env%do_gw_ri_rs) THEN
-            IF (bs_env%do_periodic) THEN
-               bs_env%gw_implementation = ri_rs_Gamma
-            ELSE
-               bs_env%gw_implementation = ri_rs_non_periodic
-            END IF
-         ELSE IF (bs_env%do_static_cohsex) THEN
-            bs_env%gw_implementation = tensor_static_cohsex
+         IF (bs_env%do_gw_ri_rs .AND. bs_env%do_periodic) THEN
+            bs_env%gw_implementation = MERGE(ri_rs_Gamma_static_cohsex, &
+                                             ri_rs_Gamma, static_cohsex)
+         ELSE IF (bs_env%do_gw_ri_rs) THEN
+            bs_env%gw_implementation = MERGE(ri_rs_non_periodic_static_cohsex, &
+                                             ri_rs_non_periodic, static_cohsex)
          ELSE
-            bs_env%gw_implementation = tensor_Gamma
+            bs_env%gw_implementation = MERGE(tensor_Gamma_static_cohsex, &
+                                             tensor_Gamma, static_cohsex)
          END IF
       ELSE IF (dft_control%nimages > 1) THEN
          ! add_to_LDOS_2d collocates a single-cell density matrix with the task list of the SCF, which has
@@ -1274,9 +1298,13 @@ CONTAINS
                           "LDOS is not implemented for k-point calculations; use a Gamma-only supercell or "// &
                           "remove the section LDOS.")
          END IF
-         IF (bs_env%do_gw_ri_rs) THEN
+         IF (bs_env%do_gw_ri_rs .AND. static_cohsex) THEN
+            CALL cp_abort(__LOCATION__, "Static COHSEX (GW%COHSEX) with GW%RI_RS is "// &
+                          "implemented for molecules and for Gamma-only periodic cells "// &
+                          "(no k-points in the SCF)")
+         ELSE IF (bs_env%do_gw_ri_rs) THEN
             bs_env%gw_implementation = ri_rs_kp
-         ELSE IF (bs_env%do_static_cohsex) THEN
+         ELSE IF (static_cohsex) THEN
             CPABORT("COHSEX Not Implemented for K-point Calculations")
          ELSE
             bs_env%gw_implementation = tensor_kp
@@ -1725,7 +1753,8 @@ CONTAINS
          DO ispin = 1, bs_env%n_spin
 
             SELECT CASE (bs_env%gw_implementation)
-            CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+            CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
+                  ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
 
                ! 1. get H^KS_µν(k_i) from H^KS_µν(k=0)
                CALL cfm_ikp_from_fm_Gamma(cfm_ks_ikp, bs_env%fm_ks_Gamma(ispin), &
@@ -2322,7 +2351,8 @@ CONTAINS
 
       ! 1. get V^SOC_µν,σσ'(k_i)
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
+            ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
 
          ! 1. get V^SOC_µν,σσ'(k_i) from V^SOC_µν,σσ'(k=0)
          CALL cfm_ikp_from_cfm_spinor_Gamma(cfm_SOC_ikp_spinor, &
@@ -2513,7 +2543,8 @@ CONTAINS
 
       ! 1. get V^SOC_µν,σσ'(k_i)
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
+            ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
 
          ! 1. get V^SOC_µν,σσ'(k_i) from V^SOC_µν,σσ'(k=0)
          CALL cfm_ikp_from_cfm_spinor_Gamma(cfm_SOC_ikp_spinor, &
@@ -2958,20 +2989,20 @@ CONTAINS
                ! contribution from up,up to fm_non_spinor
                CALL get_cfm_submat(cfm_non_spinor, cfm_weighted_dm_ikp, 1, 1)
                CALL cp_fm_set_all(fm_non_spinor, 0.0_dp)
-               CALL MIC_contribution_from_ikp(bs_env, qs_env, fm_non_spinor, &
+               CALL MIC_contribution_from_ikp(qs_env, fm_non_spinor, &
                                               cfm_non_spinor, ikp, bs_env%kpoints_DOS, &
                                               "ORB", bs_env%kpoints_DOS%wkp(ikp))
 
                ! add contribution from down,down to fm_non_spinor
                CALL get_cfm_submat(cfm_non_spinor, cfm_weighted_dm_ikp, n_mo/2, n_mo/2)
-               CALL MIC_contribution_from_ikp(bs_env, qs_env, fm_non_spinor, &
+               CALL MIC_contribution_from_ikp(qs_env, fm_non_spinor, &
                                               cfm_non_spinor, ikp, bs_env%kpoints_DOS, &
                                               "ORB", bs_env%kpoints_DOS%wkp(ikp))
                CALL copy_fm_to_dbcsr(fm_non_spinor, weighted_dm_MIC(1)%matrix, &
                                      keep_sparsity=.FALSE.)
             ELSE
                CALL cp_fm_set_all(fm_weighted_dm_MIC, 0.0_dp)
-               CALL MIC_contribution_from_ikp(bs_env, qs_env, fm_weighted_dm_MIC, &
+               CALL MIC_contribution_from_ikp(qs_env, fm_weighted_dm_MIC, &
                                               cfm_weighted_dm_ikp, ikp, bs_env%kpoints_DOS, &
                                               "ORB", bs_env%kpoints_DOS%wkp(ikp))
                CALL copy_fm_to_dbcsr(fm_weighted_dm_MIC, weighted_dm_MIC(1)%matrix, &
@@ -3536,26 +3567,25 @@ CONTAINS
    END SUBROUTINE cfm_ikp_from_fm_Gamma
 
 ! **************************************************************************************************
-!> \brief ...
-!> \param bs_env ...
+!> \brief Minimum-image contribution of one k point to a real-space matrix,
+!>          A^MIC_µν += w_k Σ_R^MIC Re[e^(ik·R) A_µν(k)]
 !> \param qs_env ...
-!> \param fm_W_MIC_freq_j ...
-!> \param cfm_W_ikp_freq_j ...
-!> \param ikp ...
+!> \param fm_W_MIC_freq_j A^MIC, accumulated
+!> \param cfm_W_ikp_freq_j A(k)
+!> \param ikp index of k in kpoints
 !> \param kpoints ...
 !> \param basis_type ...
-!> \param wkp_ext ...
+!> \param wkp_ext k-point weight w_k
 ! **************************************************************************************************
-   SUBROUTINE MIC_contribution_from_ikp(bs_env, qs_env, fm_W_MIC_freq_j, &
+   SUBROUTINE MIC_contribution_from_ikp(qs_env, fm_W_MIC_freq_j, &
                                         cfm_W_ikp_freq_j, ikp, kpoints, basis_type, wkp_ext)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(cp_fm_type)                                   :: fm_W_MIC_freq_j
       TYPE(cp_cfm_type)                                  :: cfm_W_ikp_freq_j
       INTEGER, INTENT(IN)                                :: ikp
       TYPE(kpoint_type), POINTER                         :: kpoints
       CHARACTER(LEN=*)                                   :: basis_type
-      REAL(KIND=dp), OPTIONAL                            :: wkp_ext
+      REAL(KIND=dp), INTENT(IN)                          :: wkp_ext
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'MIC_contribution_from_ikp'
 
@@ -3565,10 +3595,8 @@ CONTAINS
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_from_bf_index
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       INTEGER, DIMENSION(:, :), POINTER                  :: index_to_cell
-      REAL(KIND=dp)                                      :: contribution, phase_im, phase_re, &
-                                                            wkp_of_ikp
+      REAL(KIND=dp)                                      :: contribution, phase_im, phase_re
       REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
-      REAL(KIND=dp), DIMENSION(:), POINTER               :: wkp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: xkp
       TYPE(cell_type), POINTER                           :: cell
       TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
@@ -3597,7 +3625,7 @@ CONTAINS
                            row_indices=row_indices, &
                            col_indices=col_indices)
 
-      CALL get_kpoint_info(kpoints, xkp=xkp, wkp=wkp)
+      CALL get_kpoint_info(kpoints, xkp=xkp)
       index_to_cell => kpoints%index_to_cell
       num_cells = SIZE(index_to_cell, 2)
 
@@ -3613,26 +3641,9 @@ CONTAINS
             iatom = atom_from_bf_index(i_bf)
             jatom = atom_from_bf_index(j_bf)
 
-            IF (PRESENT(wkp_ext)) THEN
-               wkp_of_ikp = wkp_ext
-            ELSE
-               SELECT CASE (bs_env%l_RI(i_bf) + bs_env%l_RI(j_bf))
-               CASE (0)
-                  ! both RI functions are s-functions, k-extrapolation for 2D and 3D
-                  wkp_of_ikp = wkp(ikp)
-               CASE (1)
-                  ! one function is an s-function, the other a p-function, k-extrapolation for 3D
-                  wkp_of_ikp = bs_env%wkp_s_p(ikp)
-               CASE DEFAULT
-                  ! for any other matrix element of W, there is no need for extrapolation
-                  wkp_of_ikp = bs_env%wkp_no_extra(ikp)
-               END SELECT
-            END IF
-
             ! Minimum-image phase of the atom pair for unit weight, cached per atom pair:
-            !   phase_re + i phase_im = (1/n) sum_{R equidistant} exp(2 pi i k.R) .
-            ! The k-point weight depends on l_P + l_Q, so it is applied per matrix element:
-            !   W^MIC_PQ += w_k(l_P + l_Q) * [phase_re Re W_PQ(k) + phase_im Im W_PQ(k)] .
+            !   phase_re + i phase_im = (1/n) sum_{R equidistant} exp(2 pi i k.R) ,
+            !   A^MIC_µν += w_k * [phase_re Re A_µν(k) + phase_im Im A_µν(k)] .
             IF (iatom /= iatom_old .OR. jatom /= jatom_old) THEN
 
                CALL compute_weight_re_im(phase_re, phase_im, &
@@ -3644,8 +3655,8 @@ CONTAINS
 
             END IF
 
-            contribution = wkp_of_ikp*(phase_re*REAL(cfm_W_ikp_freq_j%local_data(irow, jcol)) + &
-                                       phase_im*AIMAG(cfm_W_ikp_freq_j%local_data(irow, jcol)))
+            contribution = wkp_ext*(phase_re*REAL(cfm_W_ikp_freq_j%local_data(irow, jcol)) + &
+                                    phase_im*AIMAG(cfm_W_ikp_freq_j%local_data(irow, jcol)))
 
             fm_W_MIC_freq_j%local_data(irow, jcol) = fm_W_MIC_freq_j%local_data(irow, jcol) &
                                                      + contribution
@@ -3745,7 +3756,8 @@ CONTAINS
       ! Calculate H^SOC_µν,σσ'(k) = sum_α V^SOC_µν^(α)(k)*Pauli-matrix^(α)_σσ'
       ! see Hartwigsen, Goedecker, Hutter, Eq.(18) (doi.org/10.1103/PhysRevB.58.3641)
       SELECT CASE (bs_env%gw_implementation)
-      CASE (tensor_Gamma, ri_rs_Gamma, ri_rs_non_periodic, tensor_static_cohsex)
+      CASE (tensor_Gamma, tensor_Gamma_static_cohsex, ri_rs_Gamma, &
+            ri_rs_Gamma_static_cohsex, ri_rs_non_periodic, ri_rs_non_periodic_static_cohsex)
 
          ! H^SOC_µν,σσ' = sum_α V^SOC_µν^(α)*Pauli-matrix^(α)_σσ'
          CALL H_KS_spinor_Gamma(bs_env)
@@ -4251,7 +4263,11 @@ CONTAINS
       CASE DEFAULT
          label = "G0W0"
       END SELECT
-      IF (bs_env%do_static_cohsex) label = "static COHSEX"
+      SELECT CASE (bs_env%gw_implementation)
+      CASE (tensor_Gamma_static_cohsex, ri_rs_Gamma_static_cohsex, &
+            ri_rs_non_periodic_static_cohsex)
+         label = "static COHSEX"
+      END SELECT
 
    END FUNCTION gw_flavour_label
 

@@ -37,10 +37,9 @@
   &PROPERTIES
     &BANDSTRUCTURE
       &DOS
-        KPOINTS 2 2 1
+        KPOINTS 1 1 1
       &END DOS
       &GW
-        KPOINTS_W 4 4 1
         NUM_TIME_FREQ_POINTS 4
         &COHSEX QP_UPDATE
           SCALE_OCC 0.5

@@ -15,8 +15,6 @@
 MODULE gw_tensor_Gamma
    USE bibliography,                    ONLY: Graml2024,&
                                               cite_reference
-   USE cell_types,                      ONLY: cell_type,&
-                                              pbc
    USE cp_cfm_basic_linalg,             ONLY: cp_cfm_get_diag
    USE cp_cfm_diag,                     ONLY: cp_cfm_geeig
    USE cp_cfm_types,                    ONLY: cp_cfm_create,&
@@ -37,11 +35,16 @@ MODULE gw_tensor_Gamma
                                               dbt_copy,&
                                               dbt_create,&
                                               dbt_destroy,&
-                                              dbt_filter,&
-                                              dbt_get_nze,&
                                               dbt_type
    USE dbt_matrix_redistribution,       ONLY: cp_dbt_to_dbcsr,&
                                               cp_fm_to_dbt
+   USE gw_ri_rs_Gamma_q0_corr,          ONLY: gamma_corr_add_mo_diag_to_ao
+   USE gw_tensor_Gamma_3c,              ONLY: check_dist,&
+                                              get_3c_integrals,&
+                                              store_3c_finish,&
+                                              store_3c_init
+   USE gw_tensor_Gamma_q0_corr,         ONLY: tensor_gamma_corr_prepare,&
+                                              tensor_gamma_corr_sigma_shifts
    USE gw_utils,                        ONLY: G_occ_vir,&
                                               analyt_conti_and_print,&
                                               de_init_bs_env
@@ -51,26 +54,17 @@ MODULE gw_tensor_Gamma
    USE gw_utils_fm,                     ONLY: cfm_contract_ABA,&
                                               fm_contract_ABA
    USE gw_utils_nevanlinna,             ONLY: gw_qp_summary_type
-   USE hfx_types,                       ONLY: alloc_containers
    USE input_constants,                 ONLY: G0W0
    USE kinds,                           ONLY: default_path_length,&
                                               dp,&
                                               int_8
    USE machine,                         ONLY: m_walltime
-   USE message_passing,                 ONLY: mp_file_delete,&
-                                              mp_mem_avail_per_rank_GB
+   USE message_passing,                 ONLY: mp_file_delete
    USE mp2_ri_2c,                       ONLY: RI_2c_integral_mat
-   USE particle_types,                  ONLY: particle_type
-   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type,&
-                                              store_3c_release,&
-                                              store_3c_type
+   USE post_scf_bandstructure_types,    ONLY: post_scf_bandstructure_type
    USE post_scf_bandstructure_utils,    ONLY: cfm_ikp_from_fm_Gamma,&
                                               get_all_VBM_CBM_bandgaps
-   USE qs_environment_types,            ONLY: get_qs_env,&
-                                              qs_environment_type
-   USE qs_tensors,                      ONLY: build_3c_integrals,&
-                                              compress_tensor,&
-                                              decompress_tensor
+   USE qs_environment_types,            ONLY: qs_environment_type
    USE time_frequency_grids,            ONLY: negative_time,&
                                               positive_time,&
                                               transform_time_to_frequency
@@ -82,18 +76,7 @@ MODULE gw_tensor_Gamma
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'gw_tensor_Gamma'
 
-   ! shares of memory that the kept 3-center integrals may take (estimated uncompressed): compressed
-   ! below a share of MEMORY_PER_PROC, kept as tensors (used in place) only below a small share of
-   ! MEMORY_PER_PROC and of the memory free at that time, since they add to the working set of the
-   ! tensor contractions that the estimate does not cover
-   REAL(KIND=dp), PARAMETER, PRIVATE :: store_3c_share_uncompressed = 0.1_dp, &
-                                        store_3c_share_compressed = 0.5_dp
-   ! compression stores multiples of EPS_FILTER times this (and drops smaller entries), as the
-   ! default EPS_STORAGE_SCALING of low-scaling RPA/GW
-   REAL(KIND=dp), PARAMETER, PRIVATE :: store_3c_eps_scaling = 1.0E-3_dp
-
    PUBLIC :: gw_calc_tensor_Gamma, &
-             compute_3c_integrals, &
              G_occ_vir, &
              delete_unnecessary_files, &
              compute_QP_energies, &
@@ -119,7 +102,8 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'gw_calc_tensor_Gamma'
 
-      INTEGER                                            :: handle
+      INTEGER                                            :: handle, i_t, ispin
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :, :, :)  :: dSigma
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:)        :: fm_Sigma_x_Gamma, fm_W_MIC_time
       TYPE(cp_fm_type), ALLOCATABLE, DIMENSION(:, :, :)  :: fm_Sigma_c_Gamma_time
 
@@ -133,9 +117,23 @@ CONTAINS
       ! (µν|P) does not depend on τ: kept (compressed) for the time points of χ if it fits
       CALL store_3c_init(bs_env, bs_env%store_3c_chi, bs_env%n_intervals_i + bs_env%n_intervals_j)
       CALL get_mat_chi_Gamma_tau(bs_env, qs_env, bs_env%mat_chi_Gamma_tau)
+
+      ! Periodic cell: W = W(q = 0) + Γ-point head-and-wing correction
+      ! (gw_ri_rs_Gamma_q0_corr), with the orbital-pair quantities from the (µν|P)_m of χ:
+      !   µ^α_ai    = ⟨a|[H,r^α]|i⟩/(ϵ_a − ϵ_i)
+      !   (Zᵀ X)_Pα = (2/n_spin/√A) Σ_σ Σ_ia (P|ia)_m µ^α_ai e^(-(ϵ_a-ϵ_i)τ)
+      !   S_αβ(iω)  = Y_αβ − [Eᵀ B⁻¹ E]_αβ,   T_Pα(iω) = [G_extern B⁻¹ E]_Pα,   E = F_densityᵀ Zᵀ X
+      !   1D, 2D: kernel tables over R;  3D: head constant w(iω), tensors A, B, tail operator K
+      IF (bs_env%gamma_point_W) THEN
+         CALL tensor_gamma_corr_prepare(qs_env, bs_env, bs_env%mat_chi_Gamma_tau)
+      END IF
       CALL store_3c_finish(bs_env, bs_env%store_3c_chi)
 
-      ! χ_PQ(iτ,k=0) -> χ_PQ(iω,k) -> ε_PQ(iω,k) -> W_PQ(iω,k) -> W^MIC_PQ(iτ) -> M^-1*W^MIC*M^-1
+      ! χ_PQ(iτ,k=0) -> χ_PQ(iω,k=0) -> ε_PQ(iω,k=0) -> W_PQ(iω,k=0) -> W(iτ) -> M⁺ W M⁺, in real
+      ! arithmetic; molecule: the routine of the molecular RI-RS GW (compute_W); periodic cell: the
+      ! single point k = 0, M⁺ W(q = 0) M⁺, plus
+      !   1D, 2D: M⁺_c ΔW(iτ) M⁺_c, the head and wings,
+      !   3D: [Σ_k γ̃^cos(τ, ω_k) (1/ε_0(iω_k) − 1)] M⁺ K M⁺, the sphere tail
       CALL get_W_MIC(bs_env, qs_env, bs_env%mat_chi_Gamma_tau, fm_W_MIC_time)
 
       ! (νσ|P) and (λµ|Q) kept (compressed) for Σ^x and the time points of Σ^c if they fit
@@ -146,9 +144,31 @@ CONTAINS
       ! Σ^x_λσ(k=0) = sum_νQ [sum_P (νσ|P) V^trunc_PQ] [sum_µ (λµ|Q) D_µν)]
       CALL get_Sigma_x(bs_env, qs_env, fm_Sigma_x_Gamma)
 
-      ! Σ^c_λσ(iτ,k=0) = sum_νQ [sum_P (νσ|P) W^MIC_PQ(iτ)] [sum_µ (λµ|Q) G^occ_µν(i|τ|)], τ < 0
-      ! Σ^c_λσ(iτ,k=0) = sum_νQ [sum_P (νσ|P) W^MIC_PQ(iτ)] [sum_µ (λµ|Q) G^vir_µν(i|τ|)], τ > 0
+      ! Σ^c_λσ(iτ,k=0) = sum_νQ [sum_P (νσ|P) W_PQ(iτ)] [sum_µ (λµ|Q) G^occ_µν(i|τ|)], τ < 0
+      ! Σ^c_λσ(iτ,k=0) = sum_νQ [sum_P (νσ|P) W_PQ(iτ)] [sum_µ (λµ|Q) G^vir_µν(i|τ|)], τ > 0
       CALL get_Sigma_c(bs_env, qs_env, fm_W_MIC_time, fm_Sigma_c_Gamma_time)
+
+      ! Γ-point W in 3D: head and wings as orbital-diagonal shifts,
+      !   Ŵ_nm(iω)       = w(iω) δ_nm + Σ_αβ B_αβ d_nm,α d_nm,β − 2√Ω Σ_αβ A_αβ V_nm,α d_nm,β
+      !                    + Ω Σ_αβ A_αβ V_nm,α V_nm,β,   V_nm,α = [Cᵀ Ω^α C]_nm
+      !                    (B term only without the sphere tail in W),
+      !   Ω^α_µν(iω)     = Σ_Q (µν|Q)_m [M⁺_c T(iω)]_Qα   ((µν|Q)_m of W)
+      !   ΔΣ^c_n(∓i|τ|)  = ∓ Σ_m^occ/vir e^(-|τ||ϵ_m-ϵ_F|) Ŵ_nm(iτ)
+      !   Σ^c_λσ(±i|τ|) += Σ_n (SC)_λn ΔΣ^c_n(±i|τ|) (SC)_σn
+      ! The Σ^c(iτ) restart files hold Σ^c without the shift: it is recomputed in every run
+      ! (χ(iτ) is then still computed or read, see check_for_restart_files).
+      IF (bs_env%gamma_point_W .AND. bs_env%ri_rs%gamma_corr%bulk) THEN
+         CALL tensor_gamma_corr_sigma_shifts(qs_env, bs_env, dSigma)
+         DO ispin = 1, bs_env%n_spin
+            DO i_t = 1, bs_env%num_time_freq_points
+               CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 1, ispin), &
+                                                 fm_Sigma_c_Gamma_time(i_t, positive_time, ispin))
+               CALL gamma_corr_add_mo_diag_to_ao(bs_env, ispin, dSigma(:, i_t, 2, ispin), &
+                                                 fm_Sigma_c_Gamma_time(i_t, negative_time, ispin))
+            END DO
+         END DO
+         DEALLOCATE (dSigma)
+      END IF
       CALL store_3c_finish(bs_env, bs_env%store_3c_W, bs_env%store_3c_Sigma)
 
       ! Σ^c_λσ(iτ,k=0) -> Σ^c_nn(ϵ,k); ϵ_nk^GW = ϵ_nk^DFT + Σ^c_nn(ϵ,k) + Σ^x_nn(k) - v^xc_nn(k)
@@ -425,223 +445,6 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ...
-!> \param qs_env ...
-!> \param bs_env ...
-!> \param t_3c ...
-!> \param atoms_AO_1 ...
-!> \param atoms_AO_2 ...
-!> \param atoms_RI ...
-! **************************************************************************************************
-   SUBROUTINE compute_3c_integrals(qs_env, bs_env, t_3c, atoms_AO_1, atoms_AO_2, atoms_RI)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(dbt_type)                                     :: t_3c
-      INTEGER, DIMENSION(2), OPTIONAL                    :: atoms_AO_1, atoms_AO_2, atoms_RI
-
-      CHARACTER(LEN=*), PARAMETER :: routineN = 'compute_3c_integrals'
-
-      INTEGER                                            :: handle
-      TYPE(dbt_type), ALLOCATABLE, DIMENSION(:, :)       :: t_3c_array
-
-      CALL timeset(routineN, handle)
-
-      ! free memory (not clear whether memory has been freed previously)
-      CALL dbt_clear(t_3c)
-
-      ALLOCATE (t_3c_array(1, 1))
-      CALL dbt_create(t_3c, t_3c_array(1, 1))
-
-      CALL build_3c_integrals(t_3c_array, &
-                              bs_env%eps_filter, &
-                              qs_env, &
-                              bs_env%nl_3c, &
-                              int_eps=bs_env%eps_filter, &
-                              basis_i=bs_env%basis_set_RI, &
-                              basis_j=bs_env%basis_set_AO, &
-                              basis_k=bs_env%basis_set_AO, &
-                              potential_parameter=bs_env%ri_metric, &
-                              bounds_i=atoms_RI, &
-                              bounds_j=atoms_AO_1, &
-                              bounds_k=atoms_AO_2, &
-                              desymmetrize=.FALSE.)
-
-      CALL dbt_filter(t_3c_array(1, 1), bs_env%eps_filter)
-
-      CALL dbt_copy(t_3c_array(1, 1), t_3c, move_data=.TRUE.)
-
-      CALL dbt_destroy(t_3c_array(1, 1))
-      DEALLOCATE (t_3c_array)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE compute_3c_integrals
-
-! **************************************************************************************************
-!> \brief Provides the 3-center integrals of the given atom ranges. If the store is in use, a set
-!>        is computed at its first use and kept: as a tensor that every use takes in place, or
-!>        compressed and decompressed into t_3c at every use (also the first), so that all uses
-!>        see the same integrals. Otherwise, the integrals are computed into t_3c.
-!> \param qs_env ...
-!> \param bs_env ...
-!> \param store integrals kept for the phase (store_3c_init)
-!> \param t_3c work tensor
-!> \param t_3c_use the integrals: t_3c or a kept tensor (to be read only)
-!> \param atoms_AO_1 ...
-!> \param atoms_AO_2 ...
-!> \param atoms_RI ...
-! **************************************************************************************************
-   SUBROUTINE get_3c_integrals(qs_env, bs_env, store, t_3c, t_3c_use, atoms_AO_1, atoms_AO_2, &
-                               atoms_RI)
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(store_3c_type), INTENT(INOUT), TARGET         :: store
-      TYPE(dbt_type), TARGET                             :: t_3c
-      TYPE(dbt_type), POINTER                            :: t_3c_use
-      INTEGER, DIMENSION(2), OPTIONAL                    :: atoms_AO_1, atoms_AO_2, atoms_RI
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'get_3c_integrals'
-
-      INTEGER                                            :: handle, i, iset
-      INTEGER, DIMENSION(2, 3)                           :: atoms
-
-      CALL timeset(routineN, handle)
-
-      atoms = 0
-      IF (PRESENT(atoms_RI)) atoms(:, 1) = atoms_RI
-      IF (PRESENT(atoms_AO_1)) atoms(:, 2) = atoms_AO_1
-      IF (PRESENT(atoms_AO_2)) atoms(:, 3) = atoms_AO_2
-
-      t_3c_use => t_3c
-      iset = 0
-      IF (ALLOCATED(store%sets)) THEN
-         DO i = 1, store%nsets
-            IF (ALL(store%sets(i)%atoms == atoms)) iset = i
-         END DO
-         IF (iset == 0 .AND. store%nsets < SIZE(store%sets)) THEN
-            iset = store%nsets + 1
-            store%nsets = iset
-            store%sets(iset)%atoms = atoms
-            IF (store%uncompressed) THEN
-               CALL dbt_create(t_3c, store%sets(iset)%t_3c)
-               CALL compute_3c_integrals(qs_env, bs_env, store%sets(iset)%t_3c, atoms_AO_1, &
-                                         atoms_AO_2, atoms_RI)
-               store%memory = store%memory + &
-                              REAL(dbt_get_nze(store%sets(iset)%t_3c), KIND=dp)*8.0_dp/1024.0_dp**2
-            ELSE
-               CALL compute_3c_integrals(qs_env, bs_env, t_3c, atoms_AO_1, atoms_AO_2, atoms_RI)
-               CALL alloc_containers(store%sets(iset)%compressed, 1)
-               CALL compress_tensor(t_3c, store%sets(iset)%blk_indices, store%sets(iset)%compressed, &
-                                    store_3c_eps_scaling*bs_env%eps_filter, store%memory)
-            END IF
-         END IF
-      END IF
-
-      IF (iset > 0) THEN
-         IF (store%uncompressed) THEN
-            t_3c_use => store%sets(iset)%t_3c
-         ELSE
-            CALL dbt_clear(t_3c)
-            CALL decompress_tensor(t_3c, store%sets(iset)%blk_indices, store%sets(iset)%compressed, &
-                                   store_3c_eps_scaling*bs_env%eps_filter)
-         END IF
-      ELSE
-         CALL compute_3c_integrals(qs_env, bs_env, t_3c, atoms_AO_1, atoms_AO_2, atoms_RI)
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE get_3c_integrals
-
-! **************************************************************************************************
-!> \brief Puts a store of 3-center integrals in use if the integrals of the group's i and j atoms
-!>        (estimated uncompressed) fit into a share of memory: compressed into
-!>        store_3c_share_compressed of MEMORY_PER_PROC, uncompressed into
-!>        store_3c_share_uncompressed of MEMORY_PER_PROC and of the free memory.
-!> \param bs_env ...
-!> \param store ...
-!> \param n_intervals number of atom intervals the integral sets are keyed by (besides the
-!>        inner loop intervals)
-! **************************************************************************************************
-   SUBROUTINE store_3c_init(bs_env, store, n_intervals)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(store_3c_type), INTENT(INOUT)                 :: store
-      INTEGER, INTENT(IN)                                :: n_intervals
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'store_3c_init'
-
-      INTEGER                                            :: handle
-      REAL(KIND=dp)                                      :: free_GB, memory_GB
-
-      CALL timeset(routineN, handle)
-
-      CALL store_3c_release(store)
-
-      ! free memory per process (zero if not detected), the same on all processes
-      CALL mp_mem_avail_per_rank_GB(bs_env%para_env, free_GB)
-
-      ! non-zero (µν|P) of the group's i and j atoms per process
-      memory_GB = 8.0E-9_dp*bs_env%occupation_3c_int*REAL(bs_env%n_RI, KIND=dp)* &
-                  REAL(bs_env%n_ao, KIND=dp)**2*REAL(bs_env%n_atom_i + bs_env%n_atom_j, KIND=dp)/ &
-                  REAL(bs_env%n_atom, KIND=dp)/REAL(bs_env%para_env_tensor%num_pe, KIND=dp)
-
-      ! a negative estimate is an unknown occupation (not kept)
-      IF (0.0_dp <= memory_GB .AND. memory_GB <= store_3c_share_compressed*bs_env%input_memory_per_proc_GB) THEN
-         ALLOCATE (store%sets(n_intervals*bs_env%n_intervals_inner_loop_atoms))
-         store%uncompressed = (memory_GB <= store_3c_share_uncompressed* &
-                               MIN(bs_env%input_memory_per_proc_GB, free_GB))
-      END IF
-
-      CALL timestop(handle)
-
-   END SUBROUTINE store_3c_init
-
-! **************************************************************************************************
-!> \brief Prints the memory the kept 3-center integrals took and releases them.
-!> \param bs_env ...
-!> \param store ...
-!> \param store_2 a second store of the same phase
-! **************************************************************************************************
-   SUBROUTINE store_3c_finish(bs_env, store, store_2)
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      TYPE(store_3c_type), INTENT(INOUT)                 :: store
-      TYPE(store_3c_type), INTENT(INOUT), OPTIONAL       :: store_2
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'store_3c_finish'
-
-      INTEGER                                            :: handle
-      LOGICAL                                            :: kept, uncompressed
-      REAL(KIND=dp)                                      :: memory
-
-      CALL timeset(routineN, handle)
-
-      kept = ALLOCATED(store%sets)
-      uncompressed = store%uncompressed
-      memory = store%memory
-      IF (PRESENT(store_2)) memory = memory + store_2%memory
-      CALL bs_env%para_env%max(memory)
-
-      IF (bs_env%unit_nr > 0) THEN
-         IF (kept .AND. uncompressed) THEN
-            WRITE (bs_env%unit_nr, '(T2,A,F19.1,A)') &
-               'Kept 3-center integrals (µν|P), uncompressed, per process', memory/1024.0_dp, ' GB'
-         ELSE IF (kept) THEN
-            WRITE (bs_env%unit_nr, '(T2,A,F21.1,A)') &
-               'Kept 3-center integrals (µν|P), compressed, per process', memory/1024.0_dp, ' GB'
-         ELSE
-            WRITE (bs_env%unit_nr, '(T2,A,A24)') &
-               'Kept 3-center integrals (µν|P), compressed, per process', 'no'
-         END IF
-      END IF
-
-      CALL store_3c_release(store)
-      IF (PRESENT(store_2)) CALL store_3c_release(store_2)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE store_3c_finish
-
-! **************************************************************************************************
-!> \brief ...
 !> \param t_3c_for_G ...
 !> \param t_G ...
 !> \param t_M ...
@@ -717,49 +520,6 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE G_times_3c
-
-! **************************************************************************************************
-!> \brief ...
-!> \param atoms_1 ...
-!> \param atoms_2 ...
-!> \param qs_env ...
-!> \param bs_env ...
-!> \param dist_too_long ...
-! **************************************************************************************************
-   SUBROUTINE check_dist(atoms_1, atoms_2, qs_env, bs_env, dist_too_long)
-      INTEGER, DIMENSION(2)                              :: atoms_1, atoms_2
-      TYPE(qs_environment_type), POINTER                 :: qs_env
-      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
-      LOGICAL                                            :: dist_too_long
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'check_dist'
-
-      INTEGER                                            :: atom_1, atom_2, handle
-      REAL(dp)                                           :: abs_rab, min_dist_AO_atoms
-      REAL(KIND=dp), DIMENSION(3)                        :: rab
-      TYPE(cell_type), POINTER                           :: cell
-      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
-
-      CALL timeset(routineN, handle)
-
-      CALL get_qs_env(qs_env, cell=cell, particle_set=particle_set)
-
-      min_dist_AO_atoms = HUGE(1.0_dp)
-      DO atom_1 = atoms_1(1), atoms_1(2)
-         DO atom_2 = atoms_2(1), atoms_2(2)
-            rab = pbc(particle_set(atom_1)%r(1:3), particle_set(atom_2)%r(1:3), cell)
-
-            abs_rab = SQRT(rab(1)**2 + rab(2)**2 + rab(3)**2)
-
-            min_dist_AO_atoms = MIN(min_dist_AO_atoms, abs_rab)
-         END DO
-      END DO
-
-      dist_too_long = (min_dist_AO_atoms > bs_env%max_dist_AO_atoms)
-
-      CALL timestop(handle)
-
-   END SUBROUTINE check_dist
 
 ! **************************************************************************************************
 !> \brief ...
@@ -987,16 +747,15 @@ CONTAINS
    END SUBROUTINE get_Sigma_c
 
 ! **************************************************************************************************
-!> \brief ...
 !> \brief Occupied and virtual parts of the correlation self-energy at one imaginary time τ
 !>          Σ^neg_λσ(iτ) = -sum_νQ [sum_P (νσ|P) W_PQ] [sum_µ (λµ|Q) G^occ_µν(i|τ|)]
 !>          Σ^pos_λσ(iτ) =  sum_νQ [sum_P (νσ|P) W_PQ] [sum_µ (λµ|Q) G^vir_µν(i|τ|)]
-!>        (G0W0: W = W^MIC(iτ); static COHSEX: W = W^MIC(iω=0))
+!>        (G0W0: W = W_f(iτ); static COHSEX: W = W_f(iω=0))
 !> \param bs_env ...
 !> \param qs_env ...
 !> \param tau imaginary time τ
 !> \param ispin ...
-!> \param fm_W W^MIC_PQ
+!> \param fm_W W_f
 !> \param t_2c_Gocc ...
 !> \param t_2c_Gvir ...
 !> \param t_2c_W ...
@@ -1060,11 +819,11 @@ CONTAINS
             END IF
 
             ! 1. compute 3-center integrals (µν|P) ("|": truncated Coulomb operator)
-            ! 2. tensor operation M_Qνσ(iτ) = sum_P (νσ|P) W^MIC_QP(iτ)
+            ! 2. tensor operation M_Qνσ(iτ) = sum_P (νσ|P) W_QP(iτ)
             CALL compute_3c_and_contract_W(qs_env, bs_env, i_atoms, j_atoms, t_3c_x_W, t_2c_W)
 
             ! 3. Σ_λσ(iτ,k=0) = sum_νQ M_Qνσ(iτ) sum_µ (Qλ|µ) G^occ_νµ(i|τ|) for τ < 0
-            !    (recall M_Qνσ(iτ) = M_Qνσ(-iτ) because W^MIC_PQ(iτ) = W^MIC_PQ(-iτ) )
+            !    (recall M_Qνσ(iτ) = M_Qνσ(-iτ) because W_f(iτ) = W_f(-iτ) )
             CALL contract_to_Sigma(t_2c_Gocc, t_3c_x_W, t_2c_Sigma_neg, i_atoms, j_atoms, &
                                    qs_env, bs_env, occ=.TRUE., vir=.FALSE., &
                                    can_skip=bs_env%skip_Sigma_occ(i_intval_idx, j_intval_idx))
@@ -1171,7 +930,7 @@ CONTAINS
       CALL dbt_create(bs_env%t_RI__AO_AO, t_3c_x_W_tmp)
       CALL dbt_create(bs_env%t_RI__AO_AO, t_3c_for_W)
 
-      ! final layout will be: M_Qνσ(iτ) = sum_P (P|νσ) W^MIC_QP(iτ)
+      ! final layout will be: M_Qνσ(iτ) = sum_P (P|νσ) W_QP(iτ)
       ! Bounds:
       ! "AO"
       !  ->  ν (AO_1 in compute_3c_integrals)  bounds from i_atoms and sparse in σ and P
@@ -1212,7 +971,7 @@ CONTAINS
          CALL get_3c_integrals(qs_env, bs_env, bs_env%store_3c_W, t_3c_for_W, t_3c_use, &
                                atoms_AO_1=i_atoms, atoms_RI=RI_atoms)
 
-         ! 2. tensor operation M_Qνσ(iτ) = sum_P  W^MIC_QP(iτ) (P|νσ)
+         ! 2. tensor operation M_Qνσ(iτ) = sum_P  W_QP(iτ) (P|νσ)
          CALL dbt_contract(alpha=1.0_dp, &
                            tensor_1=t_2c_W, &
                            tensor_2=t_3c_use, &

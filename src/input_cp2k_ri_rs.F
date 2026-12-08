@@ -119,9 +119,11 @@ CONTAINS
                           "and GW. RI-RS uses the smooth regularized inverse with the eigenvalues "// &
                           "λ/(λ² + μ²) of M⁻¹, μ = this value times the mean eigenvalue λ of "// &
                           "$M$. A negative value selects the context-dependent default: "// &
-                          "1.0E-8 for molecular and periodic Gamma-only RI-RS GW without AUTO_RI, "// &
-                          "zero for other molecules, 1.0E-6 for periodic RI-RS RPA, 1.0E-4 for periodic RI-RS "// &
-                          "GW with k-points and 1.0E-2 for other periodic systems.", &
+                          "1.0E-8 for molecular RI-RS GW without AUTO_RI and for the periodic "// &
+                          "large-cell Gamma-point GW, RI-RS and tensor-based (which uses the same "// &
+                          "smooth inverse), zero for other molecules, 1.0E-6 for periodic RI-RS RPA, "// &
+                          "1.0E-4 for periodic RI-RS GW with k-points and 1.0E-2 for other periodic "// &
+                          "systems.", &
                           usage="REGULARIZATION_RI 1.0E-4", &
                           default_r_val=-1.0_dp)
       CALL section_add_keyword(section, keyword)

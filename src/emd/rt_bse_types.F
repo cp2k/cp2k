@@ -36,7 +36,7 @@ MODULE rt_bse_types
                                               dbt_destroy,&
                                               dbt_type
    USE force_env_types,                 ONLY: force_env_type
-   USE gw_tensor_Gamma,                 ONLY: compute_3c_integrals
+   USE gw_tensor_Gamma_3c,              ONLY: compute_3c_integrals
    USE gw_utils,                        ONLY: report_gw_level_marks,&
                                               rtbse_resolve_rirs_flag
    USE gw_utils_compute_integrals,      ONLY: build_3c_integral_block
