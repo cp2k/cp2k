@@ -501,7 +501,7 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
     const int lp, const int jg, const int kg, const int ismin, const int ismax,
     const int npts_local[3], const int index_min[3], const int index_max[3],
     const int map_i[], const int sections_i[], const double gp[3], const int k,
-    const int j, const int nsquare, const double exp_ij[],
+    const int j, const int num_squarings, const double exp_ij[],
     const double exp_jk[], const double exp_ik[],
     GRID_CONST_WHEN_COLLOCATE double *ci,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
@@ -550,7 +550,7 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
       const __m256d v_eij = _mm256_loadu_pd(&exp_ij[idx_ij]);
       const __m256d v_eik = _mm256_loadu_pd(&exp_ik[idx_ik]);
       __m256d v_dip = _mm256_mul_pd(_mm256_mul_pd(v_eij, v_ejk), v_eik);
-      for (int isquare = 0; isquare < nsquare; isquare++) {
+      for (int n = 0; n < num_squarings; n++) {
         v_dip = _mm256_mul_pd(v_dip, v_dip);
       }
 
@@ -596,9 +596,9 @@ static inline void __attribute__((always_inline)) general_ci_to_grid(
       //              * exp(-0.5*b**2 - 2bc - 0.5*c**2)
       //              * exp(-0.5*a**2 - 2ac - 0.5*c**2)
       //
-      // The tables hold exp(-zetp*r**2 / 2**nsquare), see general_cijk_to_grid.
+      // The tables hold exp(-zetp*r**2 / 2**num_squarings).
       double gaussian = exp_ij[idx_ij] * exp_jk[idx_jk] * exp_ik[idx_ik];
-      for (int isquare = 0; isquare < nsquare; isquare++) {
+      for (int n = 0; n < num_squarings; n++) {
         gaussian *= gaussian;
       }
 
@@ -667,7 +667,7 @@ static inline void __attribute__((always_inline)) general_cij_to_grid_low(
     const int lp, const int jg, const int kg, const int ismin, const int ismax,
     const int npts_local[3], const int index_min[3], const int index_max[3],
     const int map_i[], const int sections_i[], const double gp[3], const int k,
-    const int j, const int nsquare, const double exp_ij[],
+    const int j, const int num_squarings, const double exp_ij[],
     const double exp_jk[], const double exp_ik[], const double dj, double *ci,
     GRID_CONST_WHEN_COLLOCATE double *cij,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
@@ -676,12 +676,12 @@ static inline void __attribute__((always_inline)) general_cij_to_grid_low(
   // collocate
   general_cij_to_ci(lp, dj, cij, ci);
   general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min, index_max,
-                     map_i, sections_i, gp, k, j, nsquare, exp_ij, exp_jk,
+                     map_i, sections_i, gp, k, j, num_squarings, exp_ij, exp_jk,
                      exp_ik, ci, grid);
 #else
   // integrate
   general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min, index_max,
-                     map_i, sections_i, gp, k, j, nsquare, exp_ij, exp_jk,
+                     map_i, sections_i, gp, k, j, num_squarings, exp_ij, exp_jk,
                      exp_ik, ci, grid);
   general_cij_to_ci(lp, dj, cij, ci);
 #endif
@@ -696,7 +696,7 @@ static inline void __attribute__((always_inline)) general_cij_to_grid(
     const int npts_local[3], const int index_min[3], const int index_max[3],
     const int map_i[], const int map_j[], const int sections_i[],
     const int sections_j[], const double dh[3][3], const double gp[3],
-    const double radius, const int nsquare, const double exp_ij[],
+    const double radius, const int num_squarings, const double exp_ij[],
     const double exp_jk[], const double exp_ik[],
     GRID_CONST_WHEN_COLLOCATE double *cij,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
@@ -758,8 +758,9 @@ static inline void __attribute__((always_inline)) general_cij_to_grid(
       // Separate branches for low values of lp are generated in
       // general_cijk_to_grid.
       general_cij_to_grid_low(lp, jg, kg, ismin, ismax, npts_local, index_min,
-                              index_max, map_i, sections_i, gp, k, j, nsquare,
-                              exp_ij, exp_jk, exp_ik, dj, ci, cij, grid);
+                              index_max, map_i, sections_i, gp, k, j,
+                              num_squarings, exp_ij, exp_jk, exp_ik, dj, ci,
+                              cij, grid);
     }
   }
 }
@@ -891,7 +892,7 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
     const int index_max[3], const int map_i[], const int map_j[],
     const int map_k[], const int sections_i[], const int sections_j[],
     const int sections_k[], const double dh[3][3], const double gp[3],
-    const double radius, const int nsquare, const double exp_ij[],
+    const double radius, const int num_squarings, const double exp_ij[],
     const double exp_jk[], const double exp_ik[], double *cij,
     GRID_CONST_WHEN_COLLOCATE double *cijk,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
@@ -964,12 +965,14 @@ static inline void __attribute__((always_inline)) general_cijk_kloop_low(
     general_cijk_to_cij(lp, dk, cijk, cij);
     general_cij_to_grid(lp, k, kg, jsmin, jsmax, npts_local, index_min,
                         index_max, map_i, map_j, sections_i, sections_j, dh, gp,
-                        radius, nsquare, exp_ij, exp_jk, exp_ik, cij, grid);
+                        radius, num_squarings, exp_ij, exp_jk, exp_ik, cij,
+                        grid);
 #else
     // integrate
     general_cij_to_grid(lp, k, kg, jsmin, jsmax, npts_local, index_min,
                         index_max, map_i, map_j, sections_i, sections_j, dh, gp,
-                        radius, nsquare, exp_ij, exp_jk, exp_ik, cij, grid);
+                        radius, num_squarings, exp_ij, exp_jk, exp_ik, cij,
+                        grid);
     general_cijk_to_cij(lp, dk, cijk, cij);
 #endif
   }
@@ -1079,40 +1082,13 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
     return;
   }
 
-  // Precompute exponentials. The exponent of a table is not negative
-  // everywhere, so for a strongly skewed cell and a large radius table entries
-  // would overflow although the Gaussian itself is tiny. The tables are then
-  // filled for the wider Gaussian exp(-zetp*r**2 / 2**nsquare) and their
-  // product is squared nsquare times in general_ci_to_grid. nsquare is the
-  // smallest number that keeps all table entries within [1e-100, 1e100].
-  double max_exponent = 0.0;
-  for (int idir = 0; idir < 3; idir++) {
-    const int jdir = (idir + 1) % 3;
-    double h_ii = 0.0, h_jj = 0.0, h_ij = 0.0;
-    for (int i = 0; i < 3; i++) {
-      h_ii += dh[idir][i] * dh[idir][i];
-      h_jj += dh[jdir][i] * dh[jdir][i];
-      h_ij += dh[idir][i] * dh[jdir][i];
-    }
-    const double di =
-        fmax(gp[idir] - index_min[idir], index_max[idir] - gp[idir]);
-    const double dj =
-        fmax(gp[jdir] - index_min[jdir], index_max[jdir] - gp[jdir]);
-    max_exponent = fmax(max_exponent, zetp * (0.5 * h_ii * di * di +
-                                              2.0 * fabs(h_ij) * di * dj +
-                                              0.5 * h_jj * dj * dj));
-  }
-  int nsquare = 0;
-  while (ldexp(max_exponent, -nsquare) > 230.0) { // exp(230) = 1e100
-    nsquare++;
-  }
-  const double zetp_tables = ldexp(zetp, -nsquare);
-  general_fill_exp_table(0, 1, index_min, index_max, zetp_tables, dh, gp,
-                         exp_ij);
-  general_fill_exp_table(1, 2, index_min, index_max, zetp_tables, dh, gp,
-                         exp_jk);
-  general_fill_exp_table(0, 2, index_min, index_max, zetp_tables, dh, gp,
-                         exp_ik);
+  // Precompute exponentials for exp(-zetp*r**2 / 2**num_squarings).
+  const int num_squarings =
+      exp_table_num_squarings(index_min, index_max, zetp, dh, gp);
+  const double zetp_tab = zetp / (1 << num_squarings);
+  general_fill_exp_table(0, 1, index_min, index_max, zetp_tab, dh, gp, exp_ij);
+  general_fill_exp_table(1, 2, index_min, index_max, zetp_tab, dh, gp, exp_jk);
+  general_fill_exp_table(0, 2, index_min, index_max, zetp_tab, dh, gp, exp_ik);
 
   // go over the grid, but cycle if the point is not within the radius
   const int cij_size = (lp + 1) * (lp + 1);
@@ -1124,15 +1100,15 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
       if (lp == ilp) {
         general_cijk_kloop_low(ilp, npts_local, index_min, index_max, map_i,
                                map_j, map_k, sections_i, sections_j, sections_k,
-                               dh, gp, radius, nsquare, exp_ij, exp_jk, exp_ik,
-                               cij, cijk, grid);
+                               dh, gp, radius, num_squarings, exp_ij, exp_jk,
+                               exp_ik, cij, cijk, grid);
       }
     }
   } else {
     general_cijk_kloop_low(lp, npts_local, index_min, index_max, map_i, map_j,
                            map_k, sections_i, sections_j, sections_k, dh, gp,
-                           radius, nsquare, exp_ij, exp_jk, exp_ik, cij, cijk,
-                           grid);
+                           radius, num_squarings, exp_ij, exp_jk, exp_ik, cij,
+                           cijk, grid);
   }
 }
 

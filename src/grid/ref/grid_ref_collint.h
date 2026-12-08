@@ -334,7 +334,7 @@ static inline void general_ci_to_grid(
     const int lp, const int jg, const int kg, const int ismin, const int ismax,
     const int npts_local[3], const int index_min[3], const int index_max[3],
     const int map_i[], const double gp[3], const int k, const int j,
-    const int nsquare, const double exp_ij[], const double exp_jk[],
+    const int num_squarings, const double exp_ij[], const double exp_jk[],
     const double exp_ki[], GRID_CONST_WHEN_COLLOCATE double *ci,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
 
@@ -363,9 +363,9 @@ static inline void general_ci_to_grid(
     //
     // exp(-r**2)  =  exp(-a(a+2b)) * exp(-b*(b+2c)) * exp(-c*(c+2a))
     //
-    // The tables hold exp(-zetp*r**2 / 2**nsquare), see general_cijk_to_grid.
+    // The tables hold exp(-zetp*r**2 / 2**num_squarings).
     double gaussian = exp_ij[idx_ij] * exp_jk[idx_jk] * exp_ki[idx_ki];
-    for (int isquare = 0; isquare < nsquare; isquare++) {
+    for (int n = 0; n < num_squarings; n++) {
       gaussian *= gaussian;
     }
 
@@ -420,7 +420,7 @@ static inline void general_cij_to_grid(
     const int lp, const int k, const int kg, const int npts_local[3],
     const int index_min[3], const int index_max[3], const int map_i[],
     const int map_j[], const double dh[3][3], const double gp[3],
-    const double radius, const int nsquare, const double exp_ij[],
+    const double radius, const int num_squarings, const double exp_ij[],
     const double exp_jk[], const double exp_ki[],
     GRID_CONST_WHEN_COLLOCATE double *cij,
     GRID_CONST_WHEN_INTEGRATE double *grid) {
@@ -473,13 +473,13 @@ static inline void general_cij_to_grid(
       // collocate
       general_cij_to_ci(lp, dj, cij, ci);
       general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min,
-                         index_max, map_i, gp, k, j, nsquare, exp_ij, exp_jk,
-                         exp_ki, ci, grid);
+                         index_max, map_i, gp, k, j, num_squarings, exp_ij,
+                         exp_jk, exp_ki, ci, grid);
 #else
       // integrate
       general_ci_to_grid(lp, jg, kg, ismin, ismax, npts_local, index_min,
-                         index_max, map_i, gp, k, j, nsquare, exp_ij, exp_jk,
-                         exp_ki, ci, grid);
+                         index_max, map_i, gp, k, j, num_squarings, exp_ij,
+                         exp_jk, exp_ki, ci, grid);
       general_cij_to_ci(lp, dj, cij, ci);
 #endif
     }
@@ -657,41 +657,16 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
   general_precompute_mapping(index_min[2], index_max[2], shift_local[2],
                              npts_global[2], bounds_k, map_k);
 
-  // Precompute exponentials. The exponent of a table is not negative
-  // everywhere, so for a strongly skewed cell and a large radius table entries
-  // would overflow although the Gaussian itself is tiny. The tables are then
-  // filled for the wider Gaussian exp(-zetp*r**2 / 2**nsquare) and their
-  // product is squared nsquare times in general_ci_to_grid. nsquare is the
-  // smallest number that keeps all table entries within [1e-100, 1e100].
-  double max_exponent = 0.0;
-  for (int idir = 0; idir < 3; idir++) {
-    const int jdir = (idir + 1) % 3;
-    double h_ii = 0.0, h_ij = 0.0;
-    for (int i = 0; i < 3; i++) {
-      h_ii += dh[idir][i] * dh[idir][i];
-      h_ij += dh[idir][i] * dh[jdir][i];
-    }
-    const double di =
-        fmax(gp[idir] - index_min[idir], index_max[idir] - gp[idir]);
-    const double dj =
-        fmax(gp[jdir] - index_min[jdir], index_max[jdir] - gp[jdir]);
-    max_exponent = fmax(max_exponent,
-                        zetp * (h_ii * di * di + 2.0 * fabs(h_ij) * di * dj));
-  }
-  int nsquare = 0;
-  while (ldexp(max_exponent, -nsquare) > 230.0) { // exp(230) = 1e100
-    nsquare++;
-  }
-  const double zetp_tables = ldexp(zetp, -nsquare);
+  // Precompute exponentials for exp(-zetp*r**2 / 2**num_squarings).
+  const int num_squarings =
+      exp_table_num_squarings(index_min, index_max, zetp, dh, gp);
+  const double zetp_tab = zetp / (1 << num_squarings);
   double exp_ij[range_i * range_j];
-  general_fill_exp_table(0, 1, index_min, index_max, zetp_tables, dh, gp,
-                         exp_ij);
+  general_fill_exp_table(0, 1, index_min, index_max, zetp_tab, dh, gp, exp_ij);
   double exp_jk[range_j * range_k];
-  general_fill_exp_table(1, 2, index_min, index_max, zetp_tables, dh, gp,
-                         exp_jk);
+  general_fill_exp_table(1, 2, index_min, index_max, zetp_tab, dh, gp, exp_jk);
   double exp_ki[range_k * range_i];
-  general_fill_exp_table(2, 0, index_min, index_max, zetp_tables, dh, gp,
-                         exp_ki);
+  general_fill_exp_table(2, 0, index_min, index_max, zetp_tab, dh, gp, exp_ki);
 
   // go over the grid, but cycle if the point is not within the radius
   const int cij_size = (lp + 1) * (lp + 1);
@@ -710,13 +685,13 @@ general_cijk_to_grid(const int border_mask, const int lp, const double zetp,
     // collocate
     general_cijk_to_cij(lp, dk, cijk, cij);
     general_cij_to_grid(lp, k, kg, npts_local, index_min, index_max, map_i,
-                        map_j, dh, gp, radius, nsquare, exp_ij, exp_jk, exp_ki,
-                        cij, grid);
+                        map_j, dh, gp, radius, num_squarings, exp_ij, exp_jk,
+                        exp_ki, cij, grid);
 #else
     // integrate
     general_cij_to_grid(lp, k, kg, npts_local, index_min, index_max, map_i,
-                        map_j, dh, gp, radius, nsquare, exp_ij, exp_jk, exp_ki,
-                        cij, grid);
+                        map_j, dh, gp, radius, num_squarings, exp_ij, exp_jk,
+                        exp_ki, cij, grid);
     general_cijk_to_cij(lp, dk, cijk, cij);
 #endif
   }
