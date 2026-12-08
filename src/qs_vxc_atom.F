@@ -331,17 +331,16 @@ CONTAINS
          rks_value_slots(3) = [3, 4, 5]
 
       INTEGER :: adjoint_handle, adjoint_nchannels, adjoint_nn, adjoint_off, &
-         atom_composite_components, bo(2), chunk_end_row, chunk_start_row, &
-         composite_image_periodicity(3), composite_local_atom, composite_local_natom, &
-         composite_nflat, composite_partition_target_image, composite_row, force_handle, &
-         gapw_density_partition, gapw_representation, gather_handle, handle, ia, iat, iatom, &
-         ichunk, icomponent, idir, ikind, image_i1, image_i2, image_i3, image_lower(3), &
-         image_shell(3), image_shift(3), image_upper(3), inode_x, inode_y, inode_z, interp_handle, &
-         ir, ispin, itask, iw, jdir
-      INTEGER :: local_partition_target_image, myfun, na, natom, nchunks_per_atom, ngl, nr, &
-         nrows_chunk, nspins, ntasks, nthread, num_pe, on, owner_rank, partition_nthread, &
-         partition_tid, pos, row, source_atom, target_atom, thread_id, xc_deriv_method_id, &
-         xc_rho_smooth_id, zatom
+         atom_composite_components, bo(2), chunk_end_row, chunk_start_row, composite_local_atom, &
+         composite_local_natom, composite_nflat, composite_partition_target_image, composite_row, &
+         force_handle, gapw_density_partition, gapw_representation, gather_handle, handle, ia, &
+         iat, iatom, ichunk, icomponent, idir, ikind, image_i1, image_i2, image_i3, &
+         image_lower(3), image_shell(3), image_shift(3), image_upper(3), inode_x, inode_y, &
+         inode_z, interp_handle, ir, ispin, itask, iw, jdir, local_partition_target_image, myfun, &
+         na, natom
+      INTEGER :: nchunks_per_atom, ngl, nr, nrows_chunk, nspins, ntasks, nthread, num_pe, on, &
+         owner_rank, partition_nthread, partition_tid, pos, row, source_atom, target_atom, &
+         thread_id, xc_deriv_method_id, xc_rho_smooth_id, zatom
       INTEGER(int_8)                                     :: lin
       INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: composite_atomic_grid_sizes, &
                                                             composite_local_grid_sizes
@@ -602,11 +601,6 @@ CONTAINS
          use_atom_composite_gradient = .FALSE.
          use_atom_composite_tau = .FALSE.
       END IF
-      ! CP2K's auxiliary PW fields live on one index-periodic cell. Only isolated cells
-      ! (no physical periodicity) use this auxiliary-index periodicity for the
-      ! atom-composite partition; repeated cells use the physical periodicity, see
-      ! build_skala_composite_partition.
-      composite_image_periodicity = 1
       IF (PRESENT(composite_reference_active)) composite_reference_active = atom_composite_reference
       gapw_density_partition = skala_gapw_density_partition_hard_minus_soft
       IF (skala_atom_grid) THEN
@@ -824,7 +818,6 @@ CONTAINS
                          skala_state%native_atom%native_comp_kind(SIZE(composite_local_atoms)), &
                          skala_state%native_atom%native_comp_grid_sizes(SIZE(composite_local_atoms)))
                CALL build_skala_composite_partition(composite_atom_coords, cell, &
-                                                    composite_image_periodicity, &
                                                     composite_partition_layout, &
                                                     composite_partition_target_image)
                composite_partition_layout_valid = .TRUE.
@@ -838,7 +831,7 @@ CONTAINS
 !$OMP SHARED(cell, composite_atom_coords, composite_atom_end, composite_atom_kind, &
 !$OMP        composite_atom_start, composite_atomic_grid_weights, composite_base_grid_weights, &
 !$OMP        composite_grid_coords, &
-!$OMP        composite_grid_weights, composite_image_periodicity, composite_local_atoms, &
+!$OMP        composite_grid_weights, composite_local_atoms, &
 !$OMP        composite_local_natom, composite_partition_layout, my_kind_set, particle_set, &
 !$OMP        partition_ws)
                DO composite_local_atom = 1, composite_local_natom
@@ -1645,7 +1638,6 @@ CONTAINS
 !$OMP END PARALLEL DO
                IF (.NOT. composite_partition_layout_valid) THEN
                   CALL build_skala_composite_partition(composite_atom_coords, cell, &
-                                                       composite_image_periodicity, &
                                                        composite_partition_layout, &
                                                        local_partition_target_image)
                   composite_partition_layout_valid = .TRUE.
@@ -1669,7 +1661,7 @@ CONTAINS
 !$OMP        composite_atom_kind, composite_atom_start, composite_atomic_grid_weight_grad, &
 !$OMP        composite_nlcc_potentials, composite_base_grid_weights, composite_density_grad, &
 !$OMP        composite_grad_grad, composite_grid_coord_force, composite_grid_coord_grad, &
-!$OMP        composite_grid_coords, composite_grid_weight_grad, composite_image_periodicity, &
+!$OMP        composite_grid_coords, composite_grid_weight_grad, &
 !$OMP        composite_kin_grad, composite_local_atoms, composite_local_natom, &
 !$OMP        composite_moving_smooth_force, &
 !$OMP        composite_nlcc_center_force, composite_nlcc_target_force, composite_partition_force, &
@@ -4755,14 +4747,12 @@ CONTAINS
 !>        isolated cells keep the fractional (auxiliary-index) window.
 !> \param atom_coords Cartesian base-atom coordinates.
 !> \param cell Current cell.
-!> \param image_periodicity Auxiliary-grid image periodicity.
 !> \param layout Partition layout to build.
 !> \param target_image Reference-atom index of the layout.
 ! **************************************************************************************************
-   SUBROUTINE build_skala_composite_partition(atom_coords, cell, image_periodicity, layout, target_image)
+   SUBROUTINE build_skala_composite_partition(atom_coords, cell, layout, target_image)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
-      INTEGER, INTENT(IN)                                :: image_periodicity(3)
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
 
@@ -4773,13 +4763,12 @@ CONTAINS
       IF (nper >= 1) THEN
          ! Basis-invariant Cartesian window scaled by the periodic-subspace Wigner-Seitz radius.
          cutoff_radius = skala_periodic_window_radius(cell)
-         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, cell%perd, &
-                                               layout, target_image, cutoff_radius, &
-                                               radius_scales=.TRUE.)
+         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, layout, target_image, &
+                                               cutoff_radius, radius_scales=.TRUE.)
       ELSE
-         ! Isolated systems keep the auxiliary-index fractional window.
-         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, image_periodicity, &
-                                               layout, target_image)
+         ! Isolated systems keep the fractional window with auxiliary-index periodicity.
+         CALL build_periodic_atom_image_layout(atom_coords, cell, 1, layout, target_image, &
+                                               auxiliary_index_periodic=.TRUE.)
       END IF
    END SUBROUTINE build_skala_composite_partition
 

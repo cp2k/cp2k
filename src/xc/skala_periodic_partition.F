@@ -48,24 +48,25 @@ CONTAINS
 !> \param atom_coords Base-atom coordinates.
 !> \param cell Simulation cell.
 !> \param target_atom Reference-cell atom whose weight will be evaluated.
-!> \param image_periodicity Optional periodic directions, including auxiliary-grid periodicity.
 !> \param layout Periodized compact Becke geometry.
 !> \param target_image Reference-atom index in the layout.
 !> \param cutoff_radius Optional Cartesian support radius in bohr. Held fixed under strain unless
 !>        radius_scales is set.
 !> \param radius_scales Optional: treat cutoff_radius as a volume-derived radius that scales with
-!>        V^(1/3) under strain (basis invariant). Requires cutoff_radius.
+!>        V^(1/3) under strain (basis invariant). Requires cutoff_radius and uses cell%perd only.
+!> \param auxiliary_index_periodic Optional: for the isolated (fractional-window) fallback, treat the
+!>        auxiliary grid as index-periodic in all directions (a PW representation detail, not
+!>        physical periodicity). Must not be combined with cutoff_radius.
 ! **************************************************************************************************
-   SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, image_periodicity, &
-                                               layout, target_image, cutoff_radius, radius_scales)
+   SUBROUTINE build_periodic_atom_image_layout(atom_coords, cell, target_atom, layout, target_image, &
+                                               cutoff_radius, radius_scales, auxiliary_index_periodic)
       REAL(dp), INTENT(IN)                               :: atom_coords(:, :)
       TYPE(cell_type), POINTER                           :: cell
       INTEGER, INTENT(IN)                                :: target_atom
-      INTEGER, INTENT(IN), OPTIONAL                      :: image_periodicity(3)
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
-      LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales
+      LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales, auxiliary_index_periodic
 
       INTEGER                                            :: a, b, base(3), extent(3), i, idir, j, k, &
                                                             lower(3), m, n, ncapacity, nneighbor, &
@@ -82,7 +83,12 @@ CONTAINS
          CPASSERT(PRESENT(cutoff_radius))
       END IF
       layout%periodicity = cell%perd
-      IF (PRESENT(image_periodicity)) layout%periodicity = image_periodicity
+      IF (PRESENT(auxiliary_index_periodic)) THEN
+         IF (auxiliary_index_periodic) THEN
+            CPASSERT(.NOT. PRESENT(cutoff_radius))
+            layout%periodicity = 1
+         END IF
+      END IF
       CPASSERT(ALL(layout%periodicity == 0 .OR. layout%periodicity == 1))
       layout%cell = cell%hmat
       layout%inverse = cell%h_inv
