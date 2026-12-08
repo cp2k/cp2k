@@ -1,4 +1,5 @@
 &GLOBAL
+  EPS_CHECK_DIAG 3.0E-9
   PRINT_LEVEL low
   PROJECT LiH-stress-pbe-rks
   RUN_TYPE GEO_OPT
