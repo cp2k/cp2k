@@ -64,6 +64,8 @@ QS/regtest-kp-3
 QS/regtest-gw-realspace                                     libint
 QS/regtest-gw-realspace-kp                                  libint
 QS/regtest-rpa-realspace-kp                                 libint
+QS/regtest-soc-kp                                           libint
+QS/regtest-soc-gamma                                        libint
 QS/regtest-nlcc-1                                           libint libxc
 SE/regtest-2-1
 QMMM/QS/regtest-1

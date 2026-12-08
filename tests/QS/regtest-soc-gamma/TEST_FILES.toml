@@ -1,0 +1,22 @@
+# DFT%SOC at the Γ point: spin-orbit coupling of the GTH pseudopotentials added to the PBE total energy, forces and stress
+# (HI molecule without periodicity, HI crystal with one cell at the Γ point); 05: SOC%METHOD SELF_CONSISTENT;
+# 06: AuH molecule, SOC%METHOD SELF_CONSISTENT with PRINT%SPINOR_ENERGIES
+"01_PBE_HI_molecule_soc_forces.inp"                           = [
+  {matcher = "M011", tol = 1e-8, ref = -12.026965637512280},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.20605250E-02}
+]
+"02_PBE_HI_molecule_soc_ot_debug_forces.inp"                  = []
+"03_PBE_HI_crystal_gamma_soc_debug_stress.inp"                = []
+"04_PBE_HI_molecule_soc_geo_opt.inp"                          = [
+  {matcher = "M011", tol = 1e-8, ref = -12.027188387117757}
+]
+"05_PBE_HI_molecule_soc_self_consistent_forces.inp"           = [
+  {matcher = "M011", tol = 1e-8, ref = -12.026962808003816},
+  {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.20531771E-02}
+]
+"06_PBE_AuH_molecule_soc_self_consistent_spinor_energies.inp" = [
+  {matcher = "M011", tol = 1e-8, ref = -33.748502552124840},
+  {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00332807019904},
+  {matcher = "SOC_highest_occupied_spinor_energy_eV", tol = 1e-5, ref = -6.058207}
+]
+#EOF

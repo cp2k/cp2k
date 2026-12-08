@@ -86,10 +86,12 @@ CONTAINS
 !> \param deltaR Weighting factors of the derivatives wrt. nuclear positions
 !> \param matrix_l ...
 !> \param atcore ...
+!> \param matrix_p_l real-space matrices p^α(R), (α, image), of the force of Σ_α Σ_R Σ_μν p^α_μν(R) L^α_μν(R)
+!>        with the stored blocks of matrix_l; needs matrix_l and calculate_forces
 ! **************************************************************************************************
    SUBROUTINE build_core_ppnl(matrix_h, matrix_p, force, virial, calculate_forces, use_virial, nder, &
                               qs_kind_set, atomic_kind_set, particle_set, sab_orb, sap_ppnl, eps_ppnl, &
-                              nimages, cell_to_index, basis_type, deltaR, matrix_l, atcore)
+                              nimages, cell_to_index, basis_type, deltaR, matrix_l, atcore, matrix_p_l)
 
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h, matrix_p
       TYPE(qs_force_type), DIMENSION(:), POINTER         :: force
@@ -112,6 +114,8 @@ CONTAINS
          POINTER                                         :: matrix_l
       REAL(KIND=dp), DIMENSION(:), INTENT(INOUT), &
          OPTIONAL                                        :: atcore
+      TYPE(dbcsr_p_type), DIMENSION(:, :), OPTIONAL, &
+         POINTER                                         :: matrix_p_l
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'build_core_ppnl'
 
@@ -125,8 +129,9 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: la_max, la_min, npgfa, nprj_ppnl, &
                                                             nsgf_seta
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa
-      LOGICAL                                            :: do_dR, do_gth, do_kp, do_soc, do_upf, &
-                                                            doat, found, ppnl_present
+      LOGICAL                                            :: do_dR, do_gth, do_kp, do_soc, &
+                                                            do_soc_force, do_upf, doat, found, &
+                                                            ppnl_present
       REAL(KIND=dp)                                      :: atk, dac, f0, ppnl_radius
       REAL(KIND=dp), ALLOCATABLE                         :: upf_int(:, :, :)
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: radp
@@ -136,10 +141,8 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3)                        :: fa, fb, rab, rac, rbc
       REAL(KIND=dp), DIMENSION(3, 3)                     :: pv_thread
       REAL(KIND=dp), DIMENSION(:), POINTER               :: a_nl, alpha_ppnl, hprj, set_radius_a
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: cprj, h_block, l_block_x, l_block_y, &
-                                                            l_block_z, p_block, r_2block, &
-                                                            r_3block, rpgfa, sphi_a, vprj_ppnl, &
-                                                            wprj_ppnl, zeta
+      REAL(KIND=dp), DIMENSION(:, :), POINTER :: cprj, h_block, l_block_x, l_block_y, l_block_z, &
+         p_block, pl_block, r_2block, r_3block, rpgfa, sphi_a, vprj_ppnl, wprj_ppnl, zeta
       REAL(KIND=dp), DIMENSION(:, :, :), POINTER         :: achint, acint, alkint, bchint, bcint, &
                                                             blkint
       TYPE(alist_type), POINTER                          :: alist_ac, alist_bc
@@ -178,6 +181,10 @@ CONTAINS
       END IF
 
       do_soc = PRESENT(matrix_l)
+      do_soc_force = PRESENT(matrix_p_l)
+      IF (do_soc_force .AND. .NOT. (do_soc .AND. calculate_forces .AND. nder == 1)) THEN
+         CPABORT("core_ppnl: matrix_p_l needs matrix_l, calculate_forces and nder = 1")
+      END IF
 
       ppnl_present = ASSOCIATED(sap_ppnl)
 
@@ -540,14 +547,14 @@ CONTAINS
 !$OMP PARALLEL &
 !$OMP DEFAULT (NONE) &
 !$OMP SHARED  (do_kp, basis_set, matrix_h, matrix_l, cell_to_index,&
-!$OMP          sab_orb, matrix_p, sap_int, nkind, eps_ppnl, force, spotential, &
+!$OMP          sab_orb, matrix_p, matrix_p_l, sap_int, nkind, eps_ppnl, force, spotential, &
 !$OMP          doat, do_dR, deltaR, maxder, nder, &
-!$OMP          locks, virial, use_virial, calculate_forces, do_soc, natom) &
+!$OMP          locks, virial, use_virial, calculate_forces, do_soc, do_soc_force, natom) &
 !$OMP PRIVATE (ikind, jkind, iatom, jatom, cell_b, rab, &
 !$OMP          slot, iab, atom_a, f0, irow, icol, h_block, &
 !$OMP          l_block_x, l_block_y, l_block_z, lock_num, &
 !$OMP          r_2block, r_3block, atk, &
-!$OMP          found,p_block, iac, ibc, alist_ac, alist_bc, acint, bcint, &
+!$OMP          found,p_block, pl_block, i_dim, iac, ibc, alist_ac, alist_bc, acint, bcint, &
 !$OMP          achint, bchint, alkint, blkint, &
 !$OMP          na, np, nb, katom, j, fa, fb, rbc, rac, &
 !$OMP          kkind, kac, kbc, i, img, hash, iatom8) &
@@ -712,6 +719,40 @@ CONTAINS
                                     CALL virial_pair_force(pv_thread, f0, fa, rac)
                                     CALL virial_pair_force(pv_thread, f0, fb, rbc)
                                  END IF
+                              END IF
+                              IF (do_soc_force) THEN
+                                 ! L^α_ab = alkint^α_a bcint_b^T = -acint_a (blkint^α_b)^T: each overlap derivative
+                                 ! with one atom; the stored blocks of p^α already count the transposed blocks
+                                 katom = alist_ac%clist(kac)%catom
+                                 DO i_dim = 1, 3
+                                    NULLIFY (pl_block)
+                                    CALL dbcsr_get_block_p(matrix_p_l(i_dim, img)%matrix, irow, icol, pl_block, found)
+                                    IF (.NOT. ASSOCIATED(pl_block)) CYCLE
+                                    DO i = 1, 3
+                                       j = i + 1
+                                       IF (iatom <= jatom) THEN
+                                          fa(i) = -SUM(pl_block(1:na, 1:nb)* &
+                                                       MATMUL(acint(1:na, 1:np, j), TRANSPOSE(blkint(1:nb, 1:np, i_dim))))
+                                          fb(i) = SUM(pl_block(1:na, 1:nb)* &
+                                                      MATMUL(alkint(1:na, 1:np, i_dim), TRANSPOSE(bcint(1:nb, 1:np, j))))
+                                       ELSE
+                                          fa(i) = SUM(pl_block(1:nb, 1:na)* &
+                                                      MATMUL(blkint(1:nb, 1:np, i_dim), TRANSPOSE(acint(1:na, 1:np, j))))
+                                          fb(i) = -SUM(pl_block(1:nb, 1:na)* &
+                                                       MATMUL(bcint(1:nb, 1:np, j), TRANSPOSE(alkint(1:na, 1:np, i_dim))))
+                                       END IF
+                                       force_thread(i, iatom) = force_thread(i, iatom) + fa(i)
+                                       force_thread(i, katom) = force_thread(i, katom) - fa(i)
+                                       force_thread(i, jatom) = force_thread(i, jatom) + fb(i)
+                                       force_thread(i, katom) = force_thread(i, katom) - fb(i)
+                                    END DO
+                                    IF (use_virial) THEN
+                                       rac = alist_ac%clist(kac)%rac
+                                       rbc = alist_bc%clist(kbc)%rac
+                                       CALL virial_pair_force(pv_thread, 1.0_dp, fa, rac)
+                                       CALL virial_pair_force(pv_thread, 1.0_dp, fb, rbc)
+                                    END IF
+                                 END DO
                               END IF
                            END IF
 

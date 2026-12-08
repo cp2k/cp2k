@@ -84,6 +84,7 @@ list(
   post_scf_bandstructure_methods.F
   soc_pseudopotential_methods.F
   soc_pseudopotential_utils.F
+  soc_total_energy.F
   basis_set_output.F
   block_p_types.F
   bse_bs_env_link.F
@@ -388,6 +389,7 @@ list(
   kpoint_transitional.F
   kpoint_types.F
   kpoint_unfolding.F
+  kpoint_z_vector_solver.F
   kpsym.F
   libgrpp_integrals.F
   libint_2c_3c.F

@@ -12,6 +12,7 @@ hartree-fock/index
 basis_sets
 pseudopotentials
 k-points
+spin_orbit_coupling
 orbital_transformation
 convergence
 cutoff
