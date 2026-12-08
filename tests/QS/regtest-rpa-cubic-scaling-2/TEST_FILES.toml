@@ -1,9 +1,21 @@
-"H2O_md.inp"          = [{matcher = "M011", tol = 1e-9, ref = -17.139439354242377}]
-"H2O_md_periodic.inp" = [{matcher = "M011", tol = 1e-9, ref = -17.145673528518664}]
-"H2O_dh_admm.inp"     = [{matcher = "M011", tol = 2e-8, ref = -17.39671386715791}]
-"H2O_dh_meta.inp"     = [{matcher = "M011", tol = 1e-8, ref = -17.170722230403065}]
-"H2O_dh_stress.inp"   = [{matcher = "M031", tol = 2e-5, ref = 241954.660374}]
-"CH3_md_admm.inp"     = [{matcher = "M011", tol = 2e-8, ref = -7.377129466994378}]
-"CH3_md_periodic.inp" = [{matcher = "M011", tol = 1e-7, ref = -6.85043705475399}]
-"H2O_added_mos.inp"   = []
+"H2O_md.inp"               = [{matcher = "M011", tol = 1e-9, ref = -17.139439354242377}]
+"H2O_md_periodic.inp"      = [{matcher = "M011", tol = 1e-9, ref = -17.145673528518664}]
+"H2O_dh_admm.inp"          = [{matcher = "M011", tol = 2e-8, ref = -17.39671386715791}]
+"H2O_dh_meta.inp"          = [{matcher = "M011", tol = 1e-8, ref = -17.170722230403065}]
+"H2O_dh_stress.inp"        = [{matcher = "M031", tol = 2e-5, ref = 241954.660374}]
+"CH3_md_admm.inp"          = [{matcher = "M011", tol = 2e-8, ref = -7.377129466994378}]
+"CH3_md_periodic.inp"      = [{matcher = "M011", tol = 1e-7, ref = -6.85043705475399}]
+"H2O_added_mos.inp"        = []
+# Low-scaling RPA with KEEP_QUADRATURE: two geometries of H2O, the gap of the second (O-H stretched by 30 %)
+# is smaller, so E_GAP is decreased, the kept minimax grid is rebuilt and E_GAP is written to the restart
+# file. The second test runs this restart file: E_GAP at its first geometry comes from the restart file, and
+# the energy of the second geometry agrees with the one of the first test.
+"H2O_md_write_restart.inp" = [
+  {matcher = "RPA_minimax_E_GAP", tol = 1e-6, ref = 0.1480743029},
+  {matcher = "M011", tol = 1e-9, ref = -17.103969674203245}
+]
+"H2O_md_read_restart.inp"  = [
+  {matcher = "RPA_minimax_E_GAP_first", tol = 1e-6, ref = 0.1480743029},
+  {matcher = "M011", tol = 1e-9, ref = -17.103969674203263}
+]
 #EOF

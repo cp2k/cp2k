@@ -166,7 +166,8 @@ MODULE rpa_im_time_force_methods
    USE rpa_im_time_force_types,         ONLY: im_time_force_type
    USE rs_pw_interface,                 ONLY: potential_pw2rs
    USE task_list_types,                 ONLY: task_list_type
-   USE time_frequency_grids,            ONLY: time_frequency_grid_type
+   USE time_frequency_grids,            ONLY: time_frequency_grid_release,&
+                                              time_frequency_grid_type
    USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
 
@@ -3924,7 +3925,7 @@ CONTAINS
    END SUBROUTINE build_Y_matrix
 
 ! **************************************************************************************************
-!> \brief Overwrites the "optimal" Laplace quadrature with that of the first step
+!> \brief Overwrites the "optimal" Laplace quadrature with the one kept for the present energy range
 !> \param grid ...
 !> \param do_laplace ...
 !> \param do_im_time ...
@@ -3939,6 +3940,20 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       INTEGER                                            :: jquad
+      REAL(KIND=dp)                                      :: E_gap, E_range
+      TYPE(section_vals_type), POINTER                   :: input
+
+      ! The kept grid is only valid for the energy range it was built for. If a later geometry lies
+      ! outside this range, WF_CORRELATION%E_GAP / E_RANGE have changed and the new grid is kept.
+      CALL get_qs_env(qs_env, input=input)
+      CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%E_GAP", r_val=E_gap)
+      CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%E_RANGE", r_val=E_range)
+      IF (E_gap /= qs_env%mp2_env%ri_rpa_im_time%E_gap_of_kept_grid .OR. &
+          E_range /= qs_env%mp2_env%ri_rpa_im_time%E_range_of_kept_grid) THEN
+         CALL time_frequency_grid_release(qs_env%mp2_env%ri_rpa_im_time%time_frequency_grid)
+         qs_env%mp2_env%ri_rpa_im_time%E_gap_of_kept_grid = E_gap
+         qs_env%mp2_env%ri_rpa_im_time%E_range_of_kept_grid = E_range
+      END IF
 
       IF (do_laplace .OR. do_im_time) THEN
          IF (.NOT. ALLOCATED(qs_env%mp2_env%ri_rpa_im_time%time_frequency_grid%imaginary_time)) THEN

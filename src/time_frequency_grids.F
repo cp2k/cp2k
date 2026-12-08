@@ -199,8 +199,14 @@ CONTAINS
       E_max_grid = E_min_grid*E_range
       first_geometry = E_min_grid <= 0.0_dp .OR. E_range <= 1.0_dp
 
-      IF (.NOT. first_geometry .AND. (E_min < E_min_grid .OR. E_max > E_max_grid) .AND. unit_nr > 0) THEN
-         WRITE (unit_nr, '(T2,A)') 'Minimax grids: E_GAP decreased / E_RANGE increased, geometry outside the range'
+      IF (.NOT. first_geometry .AND. (E_min < E_min_grid .OR. E_max > E_max_grid)) THEN
+         CALL cp_warn(__LOCATION__, &
+                      "The energy differences between empty and occupied states of this geometry ("// &
+                      TRIM(cp_to_string(E_min))//" to "//TRIM(cp_to_string(E_max))//" Hartree) lie outside the "// &
+                      "energy range of the minimax grids ("//TRIM(cp_to_string(E_min_grid))//" to "// &
+                      TRIM(cp_to_string(E_max_grid))//" Hartree). New minimax grids are built for a larger "// &
+                      "range, so the energy is not continuous with the previous geometries. A larger "// &
+                      "MINIMAX_ENERGY_SAFETY_FACTOR avoids this.")
       END IF
       IF (first_geometry .OR. E_min < E_min_grid) E_min_grid = E_min/safety_factor
       IF (first_geometry .OR. E_max > E_max_grid) E_max_grid = E_max*safety_factor

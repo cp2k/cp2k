@@ -425,7 +425,7 @@ CONTAINS
                           "electronic temperature of the smearing is computed with the Fermi-Dirac "// &
                           "occupations of all bands (energies only).", &
                           citations=[Duchemin2019, Duchemin2021, Kaltak2020], &
-                          n_keywords=8, n_subsections=2, repeats=.FALSE.)
+                          n_keywords=7, n_subsections=2, repeats=.FALSE.)
 
       NULLIFY (keyword)
       CALL keyword_create(keyword, __LOCATION__, &

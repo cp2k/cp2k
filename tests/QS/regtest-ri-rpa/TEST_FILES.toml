@@ -14,7 +14,7 @@
 # energy at its first geometry come from E_GAP of the restart file, not from the eigenvalues (8e-6 Ha apart).
 "RI_RPA_H2O_minimax_write_restart.inp" = [
   {matcher = "RPA_minimax_E_GAP", tol = 1e-6, ref = 0.1466050025},
-  {matcher = "M011", tol = 1e-08, ref = -17.10994568390808}
+  {matcher = "M011", tol = 1e-08, ref = -17.109944801187684}
 ]
 "RI_RPA_H2O_minimax_read_restart.inp"  = [
   {matcher = "RPA_minimax_E_GAP_first", tol = 1e-6, ref = 0.1466050025},
