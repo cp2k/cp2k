@@ -291,9 +291,9 @@ CONTAINS
       CALL section_vals_val_get(force_input, &
                                 "DFT%REAL_TIME_PROPAGATION%STRONG_FIELD_PROPAGATION_IN_SOLIDS%ENERGY_WINDOW_WITHOUT_DEPHASING", &
                                 r_val=sbe_env%energy_window_without_dephasing)
-      IF (sbe_env%energy_window_without_dephasing <= 0.0_dp) then
-        CPABORT("ENERGY_WINDOW_WITHOUT_DEPHASING must be greater than 0.0!")
-      end if
+      IF (sbe_env%energy_window_without_dephasing <= 0.0_dp) THEN
+         CPABORT("ENERGY_WINDOW_WITHOUT_DEPHASING must be greater than 0.0!")
+      END IF
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A20,E60.8E3)") &
          " SBE| Dephasing time", sbe_env%dephasing_time*femtoseconds
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A37,E43.8E3)") &
