@@ -318,9 +318,9 @@ CONTAINS
          IF ((do_kp_occs .AND. ikp_in_dist(sbe_env%kset_dist, ikp, sbe_env%mepos)) .OR. & ! kset grid needs densmat^MO
              ((do_band_occs .OR. do_current_output) .AND. &
               ikp_in_dist(sbe_env%integrand_dist, ikp, sbe_env%mepos))) THEN ! mgrid needs densmat^MO
-            ikp_local = ikp - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
             ! for kset, the spin iteration is outside
             DO ispin = 1, sbe_env%n_spin
+               ikp_local = ikp - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
                ! Determine the k-resolved occupations and save them
                CALL gemm_square(sbe_env%eigvectors(ispin, :, :), "C", sbe_env%overlap_kp, "N", &
                                 sbe_env%densmat_work(1, :, :))
