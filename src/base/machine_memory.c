@@ -59,10 +59,7 @@ void m_memory_details_c(int64_t *total, int64_t *free_bytes,
 
 #if defined(__linux__)
 /*******************************************************************************
- * \brief First integer of a one-line cgroup file such as memory.max, or the
- *        integer that follows the given key in a file of "key value" lines such
- *        as memory.stat. Returns -1 where the file or the key does not exist or
- *        holds no number ("max" in memory.max: no limit).
+ * \brief Integer in a cgroup file, after key if given; -1 if there is none.
  ******************************************************************************/
 static int64_t read_cgroup_bytes(const char *dir, const char *file,
                                  const char *key) {
@@ -92,17 +89,12 @@ static int64_t read_cgroup_bytes(const char *dir, const char *file,
 #endif
 
 /*******************************************************************************
- * \brief Memory limit that the control group (cgroup) of this process, or one
- *        of its parents, sets, e.g. the memory a batch system grants a job or
- *        a job step on a node shared with other jobs. Of all levels from the
- *        cgroup of the process up to the root, the one with the least memory
- *        left decides. Handles cgroup v2 and the memory controller of v1.
- * \param left  bytes left below the limit of that cgroup (limit minus used),
- *              -1 if no cgroup limits the memory or the system has no cgroups
- * \param used  bytes that cgroup occupies, without the file cache the kernel
- *              gives back on demand (inactive_file)
- * \param id    number identifying that cgroup on this node (inode of its
- *              directory): processes with the same id share the limit
+ * \brief Memory limit of the cgroup (v1 or v2) of this process or of a parent
+ *        cgroup, whichever has the least memory left, e.g. the limit of a
+ *        Slurm job on a shared node.
+ * \param left  bytes left below the limit, -1 without limit
+ * \param used  bytes used by the cgroup, without reclaimable file cache
+ * \param id    inode of the cgroup: processes with the same id share the limit
  * \author Jan Wilhelm
  ******************************************************************************/
 void m_memory_cgroup(int64_t *left, int64_t *used, int64_t *id) {

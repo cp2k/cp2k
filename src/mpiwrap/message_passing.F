@@ -2604,10 +2604,9 @@ CONTAINS
 !>
 !>        The operating system reports node-wide memory (/proc/meminfo on Linux), so every rank
 !>        of a node reads the same figure. It is divided by the number of ranks sharing that node,
-!>        which are identified by splitting comm with mp_comm_split_type_shared. On a node shared
-!>        with other jobs, a batch system grants the job less than the node has, as the memory
-!>        limit of a control group (cgroup); then the memory left below that limit, divided by the
-!>        ranks of the node in that cgroup, is returned if it is smaller. The result is
+!>        which are identified by splitting comm with mp_comm_split_type_shared. If a cgroup
+!>        limits the memory (Slurm job on a shared node), at most the memory left below that
+!>        limit per rank of the cgroup is returned. The result is
 !>        minimized over all ranks of comm, such that every rank ends up with the same, most
 !>        pessimistic figure.
 !>
@@ -2630,10 +2629,7 @@ CONTAINS
 !>        node: the free memory minimized and the occupied memory maximized over all ranks of comm.
 !>        Unlike the resident memory of a process, the occupied memory of the node also covers
 !>        memory that a driver holds (e.g., pinned host memory).
-!>        Where a control group (cgroup) limits the memory of the ranks, e.g. the memory limit of
-!>        a job on a node shared with other jobs, the free memory is at most the memory left below
-!>        that limit and the occupied memory is the one of that cgroup, each divided by the ranks
-!>        of the node in that cgroup.
+!>        If a cgroup limits the memory (Slurm job on a shared node), both refer to that cgroup.
 !> \param comm communicator whose ranks share the node(s)
 !> \param mem_avail_GB free memory per MPI rank in GB (0.0 if not exposed)
 !> \param mem_node_used_GB occupied memory of the node (of the cgroup) per MPI rank in GB
@@ -2668,7 +2664,7 @@ CONTAINS
          mem_node_used_GB = REAL(MAX(mem_total - mem_likely_free, 0_int_8), dp)*1.0E-9_dp/ &
                             REAL(ranks_per_node, dp)
 
-         ! memory limit of the job on a shared node: the ranks of the node with the same cgroup share it
+         ! memory limit of the job on a shared node
          CALL m_memory_cgroup(mem_cgroup_left, mem_cgroup_used, cgroup_id)
          ALLOCATE (cgroup_id_of_rank(ranks_per_node))
          CALL node_comm%allgather(cgroup_id, cgroup_id_of_rank)

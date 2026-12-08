@@ -109,11 +109,10 @@ MODULE machine
       END FUNCTION m_omp_trace_issues
 
       ! **********************************************************************************************
-      !> \brief Memory limit of the control group (cgroup) of this process or of one of its parents,
-      !>        e.g. the memory a batch system grants a job on a shared node (see base/machine_memory.c).
-      !> \param left bytes left below the limit, -1 if no cgroup limits the memory
-      !> \param used bytes the limiting cgroup occupies
-      !> \param id number identifying the limiting cgroup: processes with the same id share the limit
+      !> \brief Memory limit of the cgroup of this process, e.g. of a Slurm job on a shared node.
+      !> \param left bytes left below the limit, -1 without limit
+      !> \param used bytes used by the cgroup
+      !> \param id processes with the same id share the limit
       ! **********************************************************************************************
       SUBROUTINE m_memory_cgroup(left, used, id) BIND(C, name="m_memory_cgroup")
          IMPORT :: C_INT64_T
