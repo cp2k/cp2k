@@ -189,8 +189,9 @@ CONTAINS
          END IF
       END IF
       IF (E_min <= 0.0_dp) THEN
-         CALL cp_abort(__LOCATION__, "The energy gap between occupied and empty states is zero or negative, "// &
-                       "a minimax grid cannot be built. Metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC.")
+         CALL cp_abort(__LOCATION__, &
+                       "The energy gap between occupied and empty states is zero or negative, a minimax grid "// &
+                       "cannot be built. Metals need RI_RS_RPA with SCF%SMEAR METHOD FERMI_DIRAC.")
       END IF
 
       CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%E_GAP", r_val=E_min_grid)
