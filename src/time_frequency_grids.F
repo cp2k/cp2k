@@ -208,6 +208,11 @@ CONTAINS
       CALL section_vals_val_set(input, "DFT%XC%WF_CORRELATION%E_GAP", r_val=E_min_grid)
       CALL section_vals_val_set(input, "DFT%XC%WF_CORRELATION%E_RANGE", r_val=E_max_grid/E_min_grid)
 
+      IF (unit_nr > 0) THEN
+         WRITE (unit_nr, '(T2,A,T56,ES25.16)') 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)', E_min_grid
+         WRITE (unit_nr, '(T2,A,T56,ES25.16)') 'Minimax grid: WF_CORRELATION%E_RANGE', E_max_grid/E_min_grid
+      END IF
+
    END SUBROUTINE minimax_energy_range_kept_in_input
 
 ! **************************************************************************************************

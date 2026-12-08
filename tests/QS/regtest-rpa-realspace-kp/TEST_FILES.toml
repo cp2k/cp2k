@@ -32,11 +32,11 @@
 # the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
 # at its first geometry is the value read from the restart file, not the one of the band edges.
 "06_RIRS_RPA_PBE_periodic_H2_write_restart.inp" = [
-  {matcher = "RIRS_RPA_minimax_E_GAP", tol = 1e-6, ref = 0.3718957320},
+  {matcher = "RPA_minimax_E_GAP", tol = 1e-6, ref = 0.3718957320},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0682100351}
 ]
 "07_RIRS_RPA_PBE_periodic_H2_read_restart.inp"  = [
-  {matcher = "RIRS_RPA_minimax_E_GAP_first", tol = 1e-6, ref = 0.3718957320},
+  {matcher = "RPA_minimax_E_GAP_first", tol = 1e-6, ref = 0.3718957320},
   {matcher = "E_RIRS_RPA_correlation_first", tol = 1e-5, ref = -0.0472171154}
 ]
 #EOF

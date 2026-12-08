@@ -1495,12 +1495,12 @@ column  = 6
 first   = true
 
 # E_GAP of the minimax grids of RPA (WF_CORRELATION%E_GAP), last and first geometry of a run
-[RIRS_RPA_minimax_E_GAP]
+[RPA_minimax_E_GAP]
 class   = 'GenericMatcher'
 pattern = 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)'
 column  = 5
 
-[RIRS_RPA_minimax_E_GAP_first]
+[RPA_minimax_E_GAP_first]
 class   = 'GenericMatcher'
 pattern = 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)'
 column  = 5

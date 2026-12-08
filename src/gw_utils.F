@@ -3977,10 +3977,6 @@ CONTAINS
          END IF
          WRITE (u, '(T2,A,F53.2)') 'Max. SCF eigval diff. (eV)', E_max*evolt
          WRITE (u, '(T2,A,F55.2)') 'E-Range for minimax grid', E_range
-         IF (bs_env%minimax_energy_range_kept_in_input) THEN
-            WRITE (u, '(T2,A,T56,ES25.16)') 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)', E_min_grid
-            WRITE (u, '(T2,A,T56,ES25.16)') 'Minimax grid: WF_CORRELATION%E_RANGE', E_range
-         END IF
          IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
             WRITE (u, '(T2,A,F37.2)') 'Max. energy of the fit Σ(iτ) -> Σ(iω) (eV)', &
                bs_env%nevanlinna%sigma_fit_scale*E_max*evolt
