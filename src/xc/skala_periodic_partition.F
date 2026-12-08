@@ -12,6 +12,9 @@ MODULE skala_periodic_partition
    USE cell_types,                      ONLY: cell_type,&
                                               image_bounds_from_matrices
    USE kinds,                           ONLY: dp
+   USE mathconstants,                   ONLY: fourpi,&
+                                              pi
+   USE mathlib,                         ONLY: det_3x3
 #include "../base/base_uses.f90"
 
    IMPLICIT NONE
@@ -37,6 +40,7 @@ MODULE skala_periodic_partition
 
    PUBLIC :: build_periodic_atom_image_layout
    PUBLIC :: periodic_atom_image_partition_from_layout
+   PUBLIC :: skala_periodic_window_radius
 CONTAINS
 
 ! **************************************************************************************************
@@ -63,9 +67,9 @@ CONTAINS
       REAL(dp), INTENT(IN), OPTIONAL                     :: cutoff_radius
       LOGICAL, INTENT(IN), OPTIONAL                      :: radius_scales
 
-      INTEGER                                            :: a, b, base(3), extent(3), i, i1, i2, &
-                                                            idir, j, k, lower(3), m, n, ncapacity, &
-                                                            nneighbor, nper, shift(3), upper(3)
+      INTEGER                                            :: a, b, base(3), extent(3), i, idir, j, k, &
+                                                            lower(3), m, n, ncapacity, nneighbor, &
+                                                            nper, shift(3), upper(3)
       REAL(dp)                                           :: cutoff, delta(3), distance, &
                                                             fractional(3), gradient(3), normal(3), &
                                                             offset(3), vec1(3), vec2(3)
@@ -94,25 +98,13 @@ CONTAINS
          IF (layout%radius_scales) THEN
             ! d(log radius)/d(strain): isotropic in the periodic subspace.
             layout%radius_strain = 0.0_dp
-            nper = COUNT(cell%perd == 1)
+            CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
             SELECT CASE (nper)
             CASE (3)
                DO idir = 1, 3
                   layout%radius_strain(idir, idir) = 1.0_dp/3.0_dp
                END DO
             CASE (2)
-               i1 = 0
-               DO idir = 1, 3
-                  IF (cell%perd(idir) == 1) THEN
-                     IF (i1 == 0) THEN
-                        i1 = idir
-                     ELSE
-                        i2 = idir
-                     END IF
-                  END IF
-               END DO
-               vec1 = cell%hmat(:, i1)
-               vec2 = cell%hmat(:, i2)
                normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
                normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
                normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
@@ -124,11 +116,6 @@ CONTAINS
                   END DO
                END DO
             CASE (1)
-               i1 = 0
-               DO idir = 1, 3
-                  IF (cell%perd(idir) == 1) i1 = idir
-               END DO
-               vec1 = cell%hmat(:, i1)
                vec1 = vec1/MAX(NORM2(vec1), 1.e-30_dp)
                DO j = 1, 3
                   DO i = 1, 3
@@ -194,8 +181,12 @@ CONTAINS
                      layout%offset(:, n, a) = offset
                      layout%cutoff(n, a) = cutoff
                      layout%cutoff_gradient(:, n, a) = gradient
-                     layout%cutoff_radius_deriv(n, a) = &
-                        cutoff_window_log_derivative(layout, distance)
+                     IF (layout%radius_scales) THEN
+                        layout%cutoff_radius_deriv(n, a) = &
+                           cutoff_window_log_derivative(layout, distance)
+                     ELSE
+                        layout%cutoff_radius_deriv(n, a) = 0.0_dp
+                     END IF
                      layout%inverse_distance(n, a) = 1.0_dp/distance
                   END DO
                END DO
@@ -579,4 +570,64 @@ CONTAINS
          END DO
       END DO
    END SUBROUTINE seed_reverse
+
+! **************************************************************************************************
+!> \brief Number of periodic directions and the first two periodic cell vectors.
+!> \param cell Current cell.
+!> \param nper Number of periodic directions (0..3).
+!> \param vec1 First periodic cell vector (zero if none).
+!> \param vec2 Second periodic cell vector (zero if fewer than two).
+! **************************************************************************************************
+   PURE SUBROUTINE periodic_subspace_vectors(cell, nper, vec1, vec2)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      INTEGER, INTENT(OUT)                               :: nper
+      REAL(dp), INTENT(OUT)                              :: vec1(3), vec2(3)
+
+      INTEGER                                            :: i1, i2, idir
+
+      nper = COUNT(cell%perd == 1)
+      vec1 = 0.0_dp
+      vec2 = 0.0_dp
+      i1 = 0
+      i2 = 0
+      DO idir = 1, 3
+         IF (cell%perd(idir) == 1) THEN
+            IF (i1 == 0) THEN
+               i1 = idir
+            ELSE
+               i2 = idir
+            END IF
+         END IF
+      END DO
+      IF (i1 > 0) vec1 = cell%hmat(:, i1)
+      IF (i2 > 0) vec2 = cell%hmat(:, i2)
+   END SUBROUTINE periodic_subspace_vectors
+
+! **************************************************************************************************
+!> \brief Basis-invariant Cartesian window radius from the periodic-subspace Wigner-Seitz measure.
+!> \param cell Current cell.
+!> \return Outer compact-window radius in bohr (3 x the periodic-subspace WS radius).
+! **************************************************************************************************
+   PURE FUNCTION skala_periodic_window_radius(cell) RESULT(radius)
+      TYPE(cell_type), INTENT(IN)                        :: cell
+      REAL(dp)                                           :: radius
+
+      INTEGER                                            :: nper
+      REAL(dp)                                           :: normal(3), vec1(3), vec2(3)
+
+      radius = 0.0_dp
+      CALL periodic_subspace_vectors(cell, nper, vec1, vec2)
+      SELECT CASE (nper)
+      CASE (3)
+         radius = 3.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
+      CASE (2)
+         normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
+         normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
+         normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
+         radius = 3.0_dp*SQRT(NORM2(normal)/pi)
+      CASE (1)
+         radius = 3.0_dp*0.5_dp*NORM2(vec1)
+      END SELECT
+   END FUNCTION skala_periodic_window_radius
+
 END MODULE skala_periodic_partition

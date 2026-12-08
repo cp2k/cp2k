@@ -35,9 +35,6 @@ MODULE qs_vxc_atom
                                               get_number_of_lebedev_grid,&
                                               init_lebedev_grids,&
                                               lebedev_grid
-   USE mathconstants,                   ONLY: fourpi,&
-                                              pi
-   USE mathlib,                         ONLY: det_3x3
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_comm_type,&
                                               mp_para_env_type
@@ -95,7 +92,8 @@ MODULE qs_vxc_atom
    USE skala_gpw_features,              ONLY: build_periodic_atom_image_layout,&
                                               periodic_atom_image_partition_from_layout,&
                                               skala_partition_workspace_type,&
-                                              skala_periodic_partition_type
+                                              skala_periodic_partition_type,&
+                                              skala_periodic_window_radius
    USE skala_gpw_functional,            ONLY: build_vxc_from_feature_grads,&
                                               native_skala_gapw_density_partition,&
                                               skala_gapw_atom_composite_energy,&
@@ -604,8 +602,10 @@ CONTAINS
          use_atom_composite_gradient = .FALSE.
          use_atom_composite_tau = .FALSE.
       END IF
-      ! CP2K's auxiliary PW fields are represented on one index-periodic cell even
-      ! when the physical Poisson problem is isolated or partially periodic.
+      ! CP2K's auxiliary PW fields live on one index-periodic cell. Only isolated cells
+      ! (no physical periodicity) use this auxiliary-index periodicity for the
+      ! atom-composite partition; repeated cells use the physical periodicity, see
+      ! build_skala_composite_partition.
       composite_image_periodicity = 1
       IF (PRESENT(composite_reference_active)) composite_reference_active = atom_composite_reference
       gapw_density_partition = skala_gapw_density_partition_hard_minus_soft
@@ -4766,42 +4766,13 @@ CONTAINS
       TYPE(skala_periodic_partition_type), INTENT(OUT)   :: layout
       INTEGER, INTENT(OUT)                               :: target_image
 
-      INTEGER                                            :: i1, i2, idir, nper
-      REAL(dp)                                           :: cutoff_radius, normal(3), vec1(3), &
-                                                            vec2(3)
+      INTEGER                                            :: nper
+      REAL(dp)                                           :: cutoff_radius
 
       nper = COUNT(cell%perd == 1)
       IF (nper >= 1) THEN
-         ! Basis-invariant Cartesian window scaled by the periodic-subspace Wigner-Seitz radius:
-         ! 3D volume, 2D in-plane area, 1D periodic length.
-         SELECT CASE (nper)
-         CASE (3)
-            cutoff_radius = 3.0_dp*(3.0_dp*ABS(det_3x3(cell%hmat))/fourpi)**(1.0_dp/3.0_dp)
-         CASE (2)
-            i1 = 0
-            i2 = 0
-            DO idir = 1, 3
-               IF (cell%perd(idir) == 1) THEN
-                  IF (i1 == 0) THEN
-                     i1 = idir
-                  ELSE
-                     i2 = idir
-                  END IF
-               END IF
-            END DO
-            vec1 = cell%hmat(:, i1)
-            vec2 = cell%hmat(:, i2)
-            normal(1) = vec1(2)*vec2(3) - vec1(3)*vec2(2)
-            normal(2) = vec1(3)*vec2(1) - vec1(1)*vec2(3)
-            normal(3) = vec1(1)*vec2(2) - vec1(2)*vec2(1)
-            cutoff_radius = 3.0_dp*SQRT(NORM2(normal)/pi)
-         CASE (1)
-            i1 = 0
-            DO idir = 1, 3
-               IF (cell%perd(idir) == 1) i1 = idir
-            END DO
-            cutoff_radius = 3.0_dp*0.5_dp*NORM2(cell%hmat(:, i1))
-         END SELECT
+         ! Basis-invariant Cartesian window scaled by the periodic-subspace Wigner-Seitz radius.
+         cutoff_radius = skala_periodic_window_radius(cell)
          CALL build_periodic_atom_image_layout(atom_coords, cell, 1, cell%perd, &
                                                layout, target_image, cutoff_radius, &
                                                radius_scales=.TRUE.)
