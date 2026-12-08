@@ -286,6 +286,8 @@ CONTAINS
                                 r_val=sbe_env%dephasing_time)
       CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%ENERGY_WINDOW_WITHOUT_DEPHASING", &
                                 r_val=sbe_env%energy_window_without_dephasing)
+      IF (sbe_env%energy_window_without_dephasing <= 0.0_dp) &
+         CPABORT("ENERGY_WINDOW_WITHOUT_DEPHASING must be greater than 0.0!")
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A20,E60.8E3)") &
          " SBE| Dephasing time", sbe_env%dephasing_time*femtoseconds
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A37,E43.8E3)") &
