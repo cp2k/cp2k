@@ -1164,13 +1164,10 @@ CONTAINS
          DO i = 1, nspins
             CALL out_pw_pool%create_pw(rho_r_out(i))
             BLOCK
-               TYPE(pw_c1d_gs_type) :: grho_in, grho_out
+               TYPE(pw_c1d_gs_type) :: grho_in
                CALL in_pw_pool%create_pw(grho_in)
-               CALL out_pw_pool%create_pw(grho_out)
                CALL pw_transfer(rho_r_in(i), grho_in)
-               CALL pw_copy(grho_in, grho_out)
-               CALL pw_transfer(grho_out, rho_r_out(i))
-               CALL out_pw_pool%give_back_pw(grho_out)
+               CALL pw_transfer(grho_in, rho_r_out(i))
                CALL in_pw_pool%give_back_pw(grho_in)
             END BLOCK
          END DO
@@ -1181,13 +1178,10 @@ CONTAINS
          CALL qs_rho_set(rho_output, rho_r_sccs=rho_r_sccs_out)
          CALL out_pw_pool%create_pw(rho_r_sccs_out)
          BLOCK
-            TYPE(pw_c1d_gs_type) :: grho_in, grho_out
+            TYPE(pw_c1d_gs_type) :: grho_in
             CALL in_pw_pool%create_pw(grho_in)
-            CALL out_pw_pool%create_pw(grho_out)
             CALL pw_transfer(rho_r_sccs_in, grho_in)
-            CALL pw_copy(grho_in, grho_out)
-            CALL pw_transfer(grho_out, rho_r_sccs_out)
-            CALL out_pw_pool%give_back_pw(grho_out)
+            CALL pw_transfer(grho_in, rho_r_sccs_out)
             CALL in_pw_pool%give_back_pw(grho_in)
          END BLOCK
       END IF
@@ -1217,16 +1211,13 @@ CONTAINS
          CALL qs_rho_set(rho_output, drho_r=drho_r_out)
          DO i = 1, nspins
             BLOCK
-               TYPE(pw_c1d_gs_type) :: grho_in, grho_out
+               TYPE(pw_c1d_gs_type) :: grho_in
                CALL in_pw_pool%create_pw(grho_in)
-               CALL out_pw_pool%create_pw(grho_out)
                DO j = 1, 3
                   CALL out_pw_pool%create_pw(drho_r_out(j, i))
                   CALL pw_transfer(drho_r_in(j, i), grho_in)
-                  CALL pw_copy(grho_in, grho_out)
-                  CALL pw_transfer(grho_out, drho_r_out(j, i))
+                  CALL pw_transfer(grho_in, drho_r_out(j, i))
                END DO
-               CALL out_pw_pool%give_back_pw(grho_out)
                CALL in_pw_pool%give_back_pw(grho_in)
             END BLOCK
          END DO
@@ -1256,13 +1247,10 @@ CONTAINS
          DO i = 1, nspins
             CALL out_pw_pool%create_pw(tau_r_out(i))
             BLOCK
-               TYPE(pw_c1d_gs_type) :: gtau_in, gtau_out
+               TYPE(pw_c1d_gs_type) :: gtau_in
                CALL in_pw_pool%create_pw(gtau_in)
-               CALL out_pw_pool%create_pw(gtau_out)
                CALL pw_transfer(tau_r_in(i), gtau_in)
-               CALL pw_copy(gtau_in, gtau_out)
-               CALL pw_transfer(gtau_out, tau_r_out(i))
-               CALL out_pw_pool%give_back_pw(gtau_out)
+               CALL pw_transfer(gtau_in, tau_r_out(i))
                CALL in_pw_pool%give_back_pw(gtau_in)
             END BLOCK
          END DO

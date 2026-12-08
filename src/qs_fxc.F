@@ -211,13 +211,10 @@ CONTAINS
             ALLOCATE (weights_uf)
             CALL xc_pw_pool%create_pw(weights_uf)
             BLOCK
-               TYPE(pw_c1d_gs_type) :: weights_g, weights_g_uf
+               TYPE(pw_c1d_gs_type) :: weights_g
                CALL auxbas_pw_pool%create_pw(weights_g)
-               CALL xc_pw_pool%create_pw(weights_g_uf)
                CALL pw_transfer(weights, weights_g)
-               CALL pw_copy(weights_g, weights_g_uf)
-               CALL pw_transfer(weights_g_uf, weights_uf)
-               CALL xc_pw_pool%give_back_pw(weights_g_uf)
+               CALL pw_transfer(weights_g, weights_uf)
                CALL auxbas_pw_pool%give_back_pw(weights_g)
             END BLOCK
          END IF
@@ -250,14 +247,11 @@ CONTAINS
                DO ispin = 1, SIZE(fxc_rho_uf)
                   CALL auxbas_pw_pool%create_pw(fxc_rho_lo(ispin))
                   BLOCK
-                     TYPE(pw_c1d_gs_type) :: fxc_g, fxc_g_uf
-                     CALL auxbas_pw_pool%create_pw(fxc_g)
+                     TYPE(pw_c1d_gs_type) :: fxc_g_uf
                      CALL xc_pw_pool%create_pw(fxc_g_uf)
                      CALL pw_transfer(fxc_rho_uf(ispin), fxc_g_uf)
-                     CALL pw_copy(fxc_g_uf, fxc_g)
-                     CALL pw_transfer(fxc_g, fxc_rho_lo(ispin))
+                     CALL pw_transfer(fxc_g_uf, fxc_rho_lo(ispin))
                      CALL xc_pw_pool%give_back_pw(fxc_g_uf)
-                     CALL auxbas_pw_pool%give_back_pw(fxc_g)
                   END BLOCK
                   CALL xc_pw_pool%give_back_pw(fxc_rho_uf(ispin))
                END DO
@@ -268,14 +262,11 @@ CONTAINS
                DO ispin = 1, SIZE(fxc_tau_uf)
                   CALL auxbas_pw_pool%create_pw(fxc_tau_lo(ispin))
                   BLOCK
-                     TYPE(pw_c1d_gs_type) :: fxc_g, fxc_g_uf
-                     CALL auxbas_pw_pool%create_pw(fxc_g)
+                     TYPE(pw_c1d_gs_type) :: fxc_g_uf
                      CALL xc_pw_pool%create_pw(fxc_g_uf)
                      CALL pw_transfer(fxc_tau_uf(ispin), fxc_g_uf)
-                     CALL pw_copy(fxc_g_uf, fxc_g)
-                     CALL pw_transfer(fxc_g, fxc_tau_lo(ispin))
+                     CALL pw_transfer(fxc_g_uf, fxc_tau_lo(ispin))
                      CALL xc_pw_pool%give_back_pw(fxc_g_uf)
-                     CALL auxbas_pw_pool%give_back_pw(fxc_g)
                   END BLOCK
                   CALL xc_pw_pool%give_back_pw(fxc_tau_uf(ispin))
                END DO
@@ -622,13 +613,10 @@ CONTAINS
             ALLOCATE (weights_uf)
             CALL xc_pw_pool%create_pw(weights_uf)
             BLOCK
-               TYPE(pw_c1d_gs_type) :: weights_g, weights_g_uf
+               TYPE(pw_c1d_gs_type) :: weights_g
                CALL auxbas_pw_pool%create_pw(weights_g)
-               CALL xc_pw_pool%create_pw(weights_g_uf)
                CALL pw_transfer(weights, weights_g)
-               CALL pw_copy(weights_g, weights_g_uf)
-               CALL pw_transfer(weights_g_uf, weights_uf)
-               CALL xc_pw_pool%give_back_pw(weights_g_uf)
+               CALL pw_transfer(weights_g, weights_uf)
                CALL auxbas_pw_pool%give_back_pw(weights_g)
             END BLOCK
          END IF
@@ -823,13 +811,10 @@ CONTAINS
             ALLOCATE (weights_uf)
             CALL xc_pw_pool%create_pw(weights_uf)
             BLOCK
-               TYPE(pw_c1d_gs_type) :: weights_g, weights_g_uf
+               TYPE(pw_c1d_gs_type) :: weights_g
                CALL auxbas_pw_pool%create_pw(weights_g)
-               CALL xc_pw_pool%create_pw(weights_g_uf)
                CALL pw_transfer(weights, weights_g)
-               CALL pw_copy(weights_g, weights_g_uf)
-               CALL pw_transfer(weights_g_uf, weights_uf)
-               CALL xc_pw_pool%give_back_pw(weights_g_uf)
+               CALL pw_transfer(weights_g, weights_uf)
                CALL auxbas_pw_pool%give_back_pw(weights_g)
             END BLOCK
          END IF
@@ -855,14 +840,11 @@ CONTAINS
             DO ispin = 1, SIZE(fxc_rho_uf)
                CALL auxbas_pw_pool%create_pw(fxc_rho_lo(ispin))
                BLOCK
-                  TYPE(pw_c1d_gs_type) :: fxc_g, fxc_g_uf
-                  CALL auxbas_pw_pool%create_pw(fxc_g)
+                  TYPE(pw_c1d_gs_type) :: fxc_g_uf
                   CALL xc_pw_pool%create_pw(fxc_g_uf)
                   CALL pw_transfer(fxc_rho_uf(ispin), fxc_g_uf)
-                  CALL pw_copy(fxc_g_uf, fxc_g)
-                  CALL pw_transfer(fxc_g, fxc_rho_lo(ispin))
+                  CALL pw_transfer(fxc_g_uf, fxc_rho_lo(ispin))
                   CALL xc_pw_pool%give_back_pw(fxc_g_uf)
-                  CALL auxbas_pw_pool%give_back_pw(fxc_g)
                END BLOCK
                CALL xc_pw_pool%give_back_pw(fxc_rho_uf(ispin))
             END DO
@@ -873,14 +855,11 @@ CONTAINS
             DO ispin = 1, SIZE(fxc_tau_uf)
                CALL auxbas_pw_pool%create_pw(fxc_tau_lo(ispin))
                BLOCK
-                  TYPE(pw_c1d_gs_type) :: fxc_g, fxc_g_uf
-                  CALL auxbas_pw_pool%create_pw(fxc_g)
+                  TYPE(pw_c1d_gs_type) :: fxc_g_uf
                   CALL xc_pw_pool%create_pw(fxc_g_uf)
                   CALL pw_transfer(fxc_tau_uf(ispin), fxc_g_uf)
-                  CALL pw_copy(fxc_g_uf, fxc_g)
-                  CALL pw_transfer(fxc_g, fxc_tau_lo(ispin))
+                  CALL pw_transfer(fxc_g_uf, fxc_tau_lo(ispin))
                   CALL xc_pw_pool%give_back_pw(fxc_g_uf)
-                  CALL auxbas_pw_pool%give_back_pw(fxc_g)
                END BLOCK
                CALL xc_pw_pool%give_back_pw(fxc_tau_uf(ispin))
             END DO
