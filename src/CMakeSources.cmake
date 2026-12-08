@@ -850,11 +850,6 @@ list(
   rt_propagation_types.F
   rt_propagation_velocity_gauge.F
   sap_kind_types.F
-  sbe.F
-  sbe_io.F
-  sbe_utils.F
-  sbe_methods.F
-  sbe_types.F
   scf_control_types.F
   scine_utils.F
   se_core_core.F
@@ -1097,7 +1092,12 @@ list(
   emd/rt_bse_linearized.F
   emd/rt_bse_io.F
   emd/rt_bse_ri_rs.F
-  emd/rt_bse_types.F)
+  emd/rt_bse_types.F
+  emd/sbe.F
+  emd/sbe_io.F
+  emd/sbe_utils.F
+  emd/sbe_methods.F
+  emd/sbe_types.F)
 
 list(
   APPEND
