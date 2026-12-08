@@ -1,8 +1,19 @@
 &GLOBAL
   PRINT_LEVEL MEDIUM
-  PROJECT periodic-h2-rpa-stored-minimax-grid
-  RUN_TYPE ENERGY
+  PROJECT periodic-h2-rpa-minimax-grid-restart
+  RUN_TYPE MD
 &END GLOBAL
+
+&MOTION
+  &MD
+    ENSEMBLE REFTRAJ
+    STEPS 2
+    &REFTRAJ
+      EVAL ENERGY
+      TRAJ_FILE_NAME periodic_H2_two_geometries.xyz
+    &END REFTRAJ
+  &END MD
+&END MOTION
 
 &FORCE_EVAL
   METHOD Quickstep
@@ -46,8 +57,6 @@
     &END SCF
     &XC
       &WF_CORRELATION
-        E_GAP 0.3
-        E_RANGE 100.0
         &RI_RS_RPA
           EPS_FILTER 1.0E-10
           NUM_TIME_FREQ_POINTS 4
