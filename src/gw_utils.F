@@ -3840,12 +3840,14 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_time_and_frequency_minimax_grid'
       INTEGER, PARAMETER                                 :: n_fit_pade_warn = 4
+      REAL(KIND=dp), PARAMETER                           :: minimax_range_step = 1.1_dp
 
       CHARACTER(LEN=512)                                 :: message
       INTEGER                                            :: handle, homo, ispin, n_mo, n_top, &
                                                             num_time_freq_points, u
-      REAL(KIND=dp)                                      :: E_max, E_max_ispin, E_min, E_min_ispin, &
-                                                            E_range, max_error_min, max_error_sigma
+      REAL(KIND=dp)                                      :: E_max, E_max_grid, E_max_ispin, E_min, &
+                                                            E_min_grid, E_min_ispin, E_range, &
+                                                            max_error_min, max_error_sigma
 
       CALL timeset(routineN, handle)
 
@@ -3888,9 +3890,19 @@ CONTAINS
                       "strongly spin-asymmetric systems.")
       END IF
 
-      E_range = E_max/E_min
+      ! RPA: energy range of the minimax grid rounded outwards to powers of 1.1, so that the grid and E_c^RPA stay
+      ! the same when the band edges move slightly with the atomic positions or the cell
+      E_min_grid = E_min
+      E_max_grid = E_max
+      IF (.NOT. bs_env%do_gw) THEN
+         E_min_grid = minimax_range_step**FLOOR(LOG(E_min)/LOG(minimax_range_step))
+         E_max_grid = minimax_range_step**CEILING(LOG(E_max)/LOG(minimax_range_step))
+      END IF
 
-      CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min, E_max, bs_env%regularization_minimax, &
+      E_range = E_max_grid/E_min_grid
+
+      CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min_grid, E_max_grid, &
+                                             bs_env%regularization_minimax, &
                                              bs_env%num_points_per_magnitude, bs_env%time_frequency_grid, &
                                              build_frequency=.TRUE., build_time=.TRUE., build_transforms=.TRUE., &
                                              build_sine=.TRUE., time_scaling=2.0_dp, time_weight_scaling=1.0_dp, &
