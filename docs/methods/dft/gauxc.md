@@ -143,6 +143,11 @@ active `MODEL` is treated as a Skala/OneDFT model and uses the Skala runtime def
 (`GRID`/`PRUNING_SCHEME`, `LWD_KERNEL`, `SKALA_RUNTIME`). In `GAUXC`, the underlying `FUNCTIONAL` is
 optional for a model and defaults to `PBE`.
 
+`MODEL` character values are limited to CP2K's input string length (80 characters). A longer model
+path is rejected by the input parser; for such paths use `MODEL SKALA` with the `SKALA_MODEL` (host)
+or `SKALA_CUDA_MODEL` (GPU) environment variables (resolved up to the path-length limit), or a short
+relative path/symlink.
+
 Any Skala/OneDFT model - the native backend (which always runs a model), the literal `MODEL SKALA`,
 or a custom `.fun`/model name - uses `SKALA` as the default `D3(BJ)` reference functional and emits
 the "no dispersion correction is active" warning when no dispersion is set up. Conventional GauXC
