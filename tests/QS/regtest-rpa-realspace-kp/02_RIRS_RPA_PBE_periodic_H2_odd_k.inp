@@ -48,6 +48,7 @@
       &WF_CORRELATION
         &RI_RS_RPA
           EPS_FILTER 1.0E-10
+          MINIMAX_RANGE_STEP 1.5
           NUM_TIME_FREQ_POINTS 20
           &AUTO_RI
             RI_AO_RATIO 3

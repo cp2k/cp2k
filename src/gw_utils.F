@@ -628,6 +628,11 @@ CONTAINS
             CALL cp_abort(__LOCATION__, "RI_RS_RPA: RI_RS%CUTOFF_RADIUS_RL_W is a GW keyword "// &
                           "and must stay -1")
          END IF
+         CALL section_vals_val_get(rpa_sec, "MINIMAX_RANGE_STEP", r_val=bs_env%minimax_range_step)
+         IF (bs_env%minimax_range_step < 1.0_dp) THEN
+            CALL cp_abort(__LOCATION__, "RI_RS_RPA: MINIMAX_RANGE_STEP must be 1.0 (no rounding of the "// &
+                          "energy range of the minimax grid) or larger")
+         END IF
       END IF
 
       bs_env%gw_flavour = G0W0
@@ -1108,6 +1113,10 @@ CONTAINS
          IF (bs_env%num_time_freq_points < 35) THEN
             WRITE (u, FMT="(T2,A,ES38.1)") "Regularization parameter of minimax grids", &
                bs_env%regularization_minimax
+         END IF
+         IF (bs_env%minimax_range_step > 1.0_dp) THEN
+            WRITE (u, FMT="(T2,A,T70,F11.3)") "Energy range of minimax grids rounded to powers of", &
+               bs_env%minimax_range_step
          END IF
          IF (bs_env%ac_method == gw_ac_nevanlinna) THEN
             WRITE (u, FMT="(T2,A,ES31.1)") "SVD cutoff of minimax weights for Σ(iτ) -> Σ(iω)", &
@@ -3840,7 +3849,6 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_time_and_frequency_minimax_grid'
       INTEGER, PARAMETER                                 :: n_fit_pade_warn = 4
-      REAL(KIND=dp), PARAMETER                           :: minimax_range_step = 1.1_dp
 
       CHARACTER(LEN=512)                                 :: message
       INTEGER                                            :: handle, homo, ispin, n_mo, n_top, &
@@ -3890,13 +3898,13 @@ CONTAINS
                       "strongly spin-asymmetric systems.")
       END IF
 
-      ! RPA: energy range of the minimax grid rounded outwards to powers of 1.1, so that the grid and E_c^RPA stay
-      ! the same when the band edges move slightly with the atomic positions or the cell
+      ! RPA: energy range of the minimax grid rounded outwards to powers of MINIMAX_RANGE_STEP, so that the grid
+      ! and E_c^RPA stay the same when the band edges move slightly with the atomic positions or the cell
       E_min_grid = E_min
       E_max_grid = E_max
-      IF (.NOT. bs_env%do_gw) THEN
-         E_min_grid = minimax_range_step**FLOOR(LOG(E_min)/LOG(minimax_range_step))
-         E_max_grid = minimax_range_step**CEILING(LOG(E_max)/LOG(minimax_range_step))
+      IF (bs_env%minimax_range_step > 1.0_dp) THEN
+         E_min_grid = bs_env%minimax_range_step**FLOOR(LOG(E_min)/LOG(bs_env%minimax_range_step))
+         E_max_grid = bs_env%minimax_range_step**CEILING(LOG(E_max)/LOG(bs_env%minimax_range_step))
       END IF
 
       E_range = E_max_grid/E_min_grid

@@ -232,6 +232,7 @@ MODULE post_scf_bandstructure_types
       REAL(KIND=dp)                                :: freq_max_fit = -1.0_dp, &
                                                       input_regularization_minimax = -1.0_dp, &
                                                       regularization_minimax = -1.0_dp, &
+                                                      minimax_range_step = 1.0_dp, &
                                                       stabilize_exp = -1.0_dp
 
       ! analytic continuation of Σ^c(iω): Padé or Nevanlinna, with the parameters of the latter

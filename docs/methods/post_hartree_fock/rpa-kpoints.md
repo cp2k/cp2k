@@ -129,6 +129,11 @@ The keywords and convergence parameters are:
   usually sufficient for semiconductors and insulators (the default of 30 is needed for *GW*; RPA
   usually needs much fewer points). For Si, $E_\text{c}^\text{RPA}$ is identical within 0.03 meV for
   12, 20 and 30 points.
+- [MINIMAX_RANGE_STEP](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.MINIMAX_RANGE_STEP):
+  The energy range of the minimax grids (smallest to largest transition energy) is rounded outwards
+  to integer powers of this factor (default: 1.1), so that the grids do not change when the band
+  edges move slightly with the atomic positions or the cell. Increase it when the band gap changes
+  strongly along a trajectory; 1.0 switches the rounding off.
 - [AUTO_RI](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.AUTO_RI) with
   [RI_AO_RATIO](#CP2K_INPUT.FORCE_EVAL.DFT.XC.WF_CORRELATION.RI_RS_RPA.AUTO_RI.RI_AO_RATIO):
   Automatic RI basis. `RI_AO_RATIO` is the number of RI basis functions per Gaussian basis function
