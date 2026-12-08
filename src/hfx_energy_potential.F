@@ -63,15 +63,10 @@ MODULE hfx_energy_potential
         hfx_pgf_list, hfx_potential_type, hfx_reset_memory_usage_counter, hfx_screen_coeff_type, &
         hfx_screening_type, hfx_task_list_type, hfx_type, log_zero, pair_list_type, &
         pair_set_list_type
-   USE input_constants,                 ONLY: do_potential_coulomb,&
-                                              do_potential_long,&
-                                              do_potential_mix_cl_trunc,&
-                                              do_potential_short,&
-                                              do_potential_truncated,&
-                                              hfx_do_eval_energy,&
-                                              hfx_library_is_both,&
-                                              hfx_library_is_libGint,&
-                                              hfx_library_is_libint
+   USE input_constants,                 ONLY: &
+        do_potential_coulomb, do_potential_long, do_potential_mix_cl_trunc, do_potential_short, &
+        do_potential_truncated, hfx_do_eval_energy, hfx_library_is_both, hfx_library_is_libGint, &
+        hfx_library_is_libint
    USE input_section_types,             ONLY: section_vals_type
    USE, INTRINSIC :: iso_c_binding,     ONLY: c_ptr
    USE kinds,                           ONLY: default_string_length,&
