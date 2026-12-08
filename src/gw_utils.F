@@ -4485,11 +4485,13 @@ CONTAINS
       q_win(:, :) = 0.0_dp
       multi_count(:) = 0
 
-      ALLOCATE (fits(n_window))
-      !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) IF (n_mo - first_mo >= n_ranks) &
+      !$OMP PARALLEL DEFAULT(NONE) IF (n_mo - first_mo >= n_ranks) &
       !$OMP SHARED(bs_env, first_mo, n_mo, n_ranks, ispin, window_grid, n_window, window_size, w_sel, &
       !$OMP        z_dummy, m_dummy, sig_sel, Sigma_x_minus_vxc, eigenval_G, eigenval_scf, q_win, multi_count) &
       !$OMP PRIVATE(fits, i_win, k_w, multi_i)
+      ! Construct each thread's fits locally so their allocatable components start unallocated.
+      ALLOCATE (fits(n_window))
+      !$OMP DO SCHEDULE(STATIC)
       DO i_mo = first_mo, n_mo, n_ranks
          CALL nevanlinna_create_windows(fits, window_grid, sig_sel(i_mo, :), i_mo <= bs_env%n_occ(ispin), window_size(1:n_window))
          DO i_win = 1, n_window
@@ -4509,7 +4511,9 @@ CONTAINS
             IF (multi_i) multi_count(i_mo) = multi_count(i_mo) + 1
          END DO
       END DO
-      !$OMP END PARALLEL DO
+      !$OMP END DO NOWAIT
+      DEALLOCATE (fits)
+      !$OMP END PARALLEL
 
       CALL bs_env%para_env%sum(q_win)
       CALL bs_env%para_env%sum(multi_count)
