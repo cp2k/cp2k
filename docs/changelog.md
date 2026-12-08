@@ -70,19 +70,18 @@
 - Band-structure Fermi levels and second-variational SOC windows
   ([#6205](https://github.com/cp2k/cp2k/pull/6205))
 - Extended dispersion support for the wB97X family ([#6236](https://github.com/cp2k/cp2k/pull/6236))
-- Low-spin ROKS energies and orbital derivatives with GAPW
-  ([#6257](https://github.com/cp2k/cp2k/pull/6257))
+- Low-spin ROKS with GAPW, including RI-HFX
+  ([#6257](https://github.com/cp2k/cp2k/pull/6257), [#6496](https://github.com/cp2k/cp2k/pull/6496))
 - Chargemol WFX export with OT ([#6276](https://github.com/cp2k/cp2k/pull/6276))
 - SOC dipole ([#6285](https://github.com/cp2k/cp2k/pull/6285))
 - Generalized single Determinant S^2 Estimate ([#6327](https://github.com/cp2k/cp2k/pull/6327))
 - k-point symmetry for initial basis in ADMM ([#6356](https://github.com/cp2k/cp2k/pull/6356))
-- CC4S interface for MP2, CCSD and CCSD(T) calculations
+- Experimental CC4S export interface for MP2, CCSD and CCSD(T) calculations
   ([#6393](https://github.com/cp2k/cp2k/pull/6393))
 - Exact RPA diagonalization for molecular GW ([#6399](https://github.com/cp2k/cp2k/pull/6399))
 - Augmented MOLOPT basis sets for GTH ([#6403](https://github.com/cp2k/cp2k/pull/6403))
 - CELL_OPT: optimize cell in reduced constraint coordinates
   ([#6433](https://github.com/cp2k/cp2k/pull/6433))
-- RI-HFX for GAPW low-spin ROKS ([#6496](https://github.com/cp2k/cp2k/pull/6496))
 - General unit specification for SUBSYS/VELOCITY ([#6548](https://github.com/cp2k/cp2k/pull/6548))
 - IDPP initialization for Cartesian bands ([#6570](https://github.com/cp2k/cp2k/pull/6570))
 - All requested local FFTs can be performed on the GPU by requesting PREFERRED_FFT_LIBRARY GPU
@@ -161,6 +160,8 @@
 - EMD/RTP fixes ([#6431](https://github.com/cp2k/cp2k/pull/6431),
   [#6527](https://github.com/cp2k/cp2k/pull/6527), [#6531](https://github.com/cp2k/cp2k/pull/6533))
 - GFN1 native fixes ([#6462](https://github.com/cp2k/cp2k/pull/6462))
+- Fix MO dimensions and restarts after linear dependency removal
+  ([#6494](https://github.com/cp2k/cp2k/pull/6494), [#6510](https://github.com/cp2k/cp2k/pull/6510))
 - NEB wfn history fixes ([#6545](https://github.com/cp2k/cp2k/pull/6545),
   [#6578](https://github.com/cp2k/cp2k/pull/6578))
 - **TODO**
