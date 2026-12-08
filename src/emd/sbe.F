@@ -226,9 +226,9 @@ CONTAINS
 
          ! Output occupations/vacancies into files
          ! Only output when there is some data, i.e. there is some integrand distribution
-         CALL output_occupation_file(sbe_env%occ_numbers(1, :), sbe_env%sim_time, sbe_env%occ_section, &
+         CALL output_occupation_file(sbe_env%occ_numbers(:, :), sbe_env%sim_time, sbe_env%occ_section, &
                                      sbe_env%integrand_dist, header_opt=(i_step == sbe_env%sim_start_orig), vacancy_opt=.FALSE.)
-         CALL output_occupation_file(sbe_env%occ_numbers(1, :), sbe_env%sim_time, sbe_env%occ_section, &
+         CALL output_occupation_file(sbe_env%occ_numbers(:, :), sbe_env%sim_time, sbe_env%occ_section, &
                                      sbe_env%integrand_dist, header_opt=(i_step == sbe_env%sim_start_orig), vacancy_opt=.TRUE.)
 
          ! k-resolved

@@ -103,7 +103,7 @@ CONTAINS
 ! **************************************************************************************************
    SUBROUTINE output_occupation_file(occ_numbers, time, occupation_print_section, integrand_dist, &
                                      header_opt, vacancy_opt)
-      COMPLEX(KIND=dp), DIMENSION(:)                     :: occ_numbers
+      COMPLEX(KIND=dp), DIMENSION(:,:)                   :: occ_numbers
       REAL(KIND=dp)                                      :: time
       TYPE(section_vals_type)                            :: occupation_print_section
       INTEGER, DIMENSION(:, :), INTENT(IN)               :: integrand_dist
@@ -112,8 +112,10 @@ CONTAINS
       CHARACTER(LEN=20), ALLOCATABLE, DIMENSION(:)       :: headers
       CHARACTER(LEN=21)                                  :: prefix
       CHARACTER(LEN=5)                                   :: prefix_format
+      CHARACTER(LEN=3), DIMENSION(2)                     :: spin_labels
+      CHARACTER(LEN=9), DIMENSION(2)                     :: part_labels
       COMPLEX(KIND=dp), ALLOCATABLE, DIMENSION(:, :)     :: z_occ
-      INTEGER                                            :: i, integrand_nkp, n_occ, occ_unit
+      INTEGER                                            :: i, ispin, nspin, ipart, integrand_nkp, n_occ, occ_unit
       LOGICAL                                            :: do_headers, do_prefix, do_vacancies
       REAL(KIND=dp), DIMENSION(1)                        :: a_time
       TYPE(cp_logger_type), POINTER                      :: logger
@@ -140,14 +142,20 @@ CONTAINS
 
       a_time(1) = time
 
-      n_occ = SIZE(occ_numbers)
-      ALLOCATE (z_occ(n_occ, 1))
+      n_occ = SIZE(occ_numbers, 2)
+      nspin = SIZE(occ_numbers, 1)
+      IF (nspin > 2) CPABORT("Printing only implemented for nspin <= 2")
+      ALLOCATE (z_occ(nspin * n_occ, 1))
 
       IF (do_vacancies) THEN
-         z_occ(:, 1) = CMPLX(1.0, 0.0, KIND=dp) - occ_numbers(:)
+         DO i = 1, n_occ
+            z_occ(nspin*i-nspin+1:nspin*i,1) = CMPLX(1.0, 0.0, KIND=dp) - occ_numbers(:,i)
+         END DO
          occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, extension="_vacant.dat")
       ELSE
-         z_occ(:, 1) = occ_numbers(:)
+         DO i = 1, n_occ
+            z_occ(nspin*i-nspin+1:nspin*i,1) = occ_numbers(:,i)
+         END DO
          occ_unit = cp_print_key_unit_nr(logger, occupation_print_section, extension=".dat")
       END IF
 
@@ -164,15 +172,20 @@ CONTAINS
       END IF
 
       IF (do_headers) THEN
-         ALLOCATE (headers(2*n_occ + 1))
+         ALLOCATE (headers(2*nspin*n_occ + 1))
 
          WRITE (headers(1), '(A20)') "# Time [fs]         "
-         DO i = 2, 2*n_occ + 1
-            IF (MODULO(i, 2) == 1) THEN
-               WRITE (headers(i), '(A12,I8)') "  Im       n", (i - 1)/2
-            ELSE
-               WRITE (headers(i), '(A12,I8)') "  Re       n", i/2
-            END IF
+         spin_labels(1) = " A "
+         spin_labels(2) = " B "
+         part_labels(1) = "  Re    n"
+         part_labels(2) = "  Im    n"
+         DO i = 1, n_occ
+            DO ispin = 1, nspin
+               DO ipart = 1, 2
+                  WRITE (headers(2*nspin*(i-1)+2*(ispin-1)+ipart+1), '(A9,I8,A3)') &
+                     part_labels(ipart), i, spin_labels(ispin)
+               END DO
+            END DO
          END DO
 
          IF (do_prefix) THEN
