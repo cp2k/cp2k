@@ -502,7 +502,7 @@ CONTAINS
             ! add this to the mo_derivs, again based on the alpha mo_coeff
             DO ispin = 1, Nspin
                CALL dbcsr_multiply('n', 'n', 1.0_dp, matrix_h(ispin)%matrix, mo_coeff, &
-                                   0.0_dp, dbcsr_deriv, last_column=k_alpha)
+                                   0.0_dp, dbcsr_deriv)
 
                scaling = 1.0_dp
                scaling(k_alpha - Nelectron + 1:k_alpha) = occupations(ispin, :, iterm)
