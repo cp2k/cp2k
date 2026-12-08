@@ -50,6 +50,7 @@ MODULE qs_collocate_density
                                               dbcsr_get_block_p,&
                                               dbcsr_p_type,&
                                               dbcsr_type
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_block_diag_type
    USE cp_dbcsr_operations,             ONLY: dbcsr_deallocate_matrix_set
    USE cp_fm_types,                     ONLY: cp_fm_get_element,&
                                               cp_fm_get_info,&
@@ -520,7 +521,7 @@ CONTAINS
       REAL(KIND=dp), INTENT(OUT)                         :: total_rho
       CHARACTER(LEN=*), INTENT(IN)                       :: basis_type
       LOGICAL, INTENT(IN)                                :: exact_1c_terms
-      TYPE(dbcsr_type), OPTIONAL                         :: pmat
+      TYPE(dbcsr_block_diag_type), INTENT(IN), OPTIONAL  :: pmat
       INTEGER, DIMENSION(:), OPTIONAL                    :: atomlist
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'calculate_lri_rho_elec'
@@ -529,7 +530,6 @@ CONTAINS
                  m1, maxco, maxsgf_set, my_pos, na1, natom, nb1, ncoa, ncob, nseta, offset, sgfa, sgfb
       INTEGER, DIMENSION(:), POINTER                     :: atom_list, la_max, la_min, npgfa, nsgfa
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa
-      LOGICAL                                            :: found
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: map_it
       LOGICAL, ALLOCATABLE, DIMENSION(:, :)              :: map_it2
       REAL(KIND=dp)                                      :: eps_rho_rspace, radius, zetp
@@ -686,7 +686,7 @@ CONTAINS
             DO iatom = 1, natom
                atom_a = atom_list(iatom)
                ra(:) = pbc(particle_set(atom_a)%r, cell)
-               CALL dbcsr_get_block_p(matrix=pmat, row=atom_a, col=atom_a, BLOCK=p_block, found=found)
+               p_block => pmat%blocks(atom_a)%block
                m1 = MAXVAL(npgfa(1:nseta))
                ALLOCATE (map_it2(m1, m1))
                DO iset = 1, nseta

@@ -24,12 +24,13 @@ MODULE mao_wfn_analysis
         dbcsr_copy, dbcsr_create, dbcsr_desymmetrize, dbcsr_distribution_type, dbcsr_get_block_p, &
         dbcsr_get_info, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
         dbcsr_iterator_start, dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_multiply, &
-        dbcsr_p_type, dbcsr_release, dbcsr_replicate_all, dbcsr_type, dbcsr_type_no_symmetry, &
-        dbcsr_type_symmetric
+        dbcsr_p_type, dbcsr_release, dbcsr_type, dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_cholesky,               ONLY: cp_dbcsr_cholesky_decompose,&
                                               cp_dbcsr_cholesky_restore
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot,&
-                                              dbcsr_get_block_diag,&
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_block_diag_create,&
+                                              dbcsr_block_diag_release,&
+                                              dbcsr_block_diag_type,&
+                                              dbcsr_dot,&
                                               dbcsr_reserve_diag_blocks
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
@@ -114,14 +115,16 @@ CONTAINS
                                                             rblkl, rblku, sblk, sblka, sblkb, sblkc
       TYPE(block_type), ALLOCATABLE, DIMENSION(:)        :: rowblock
       TYPE(cp_blacs_env_type), POINTER                   :: blacs_env
+      TYPE(dbcsr_block_diag_type)                        :: qmat_diag, smat_diag
+      TYPE(dbcsr_block_diag_type), ALLOCATABLE, &
+         DIMENSION(:)                                    :: mao_coef_diag
       TYPE(dbcsr_distribution_type), POINTER             :: dbcsr_dist
       TYPE(dbcsr_iterator_type)                          :: dbcsr_iter
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: mao_coef, mao_dmat, mao_qmat, mao_smat, &
                                                             matrix_q, matrix_smm, matrix_smo
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_ks, matrix_p, matrix_s
       TYPE(dbcsr_type)                                   :: amat, axmat, cgmat, cholmat, crumat, &
-                                                            qmat, qmat_diag, rumat, smat_diag, &
-                                                            sumat, tmat
+                                                            qmat, rumat, sumat, tmat
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gto_basis_set_p_type), DIMENSION(:), POINTER  :: mao_basis_set_list, orb_basis_set_list
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -353,13 +356,9 @@ CONTAINS
       ALLOCATE (occnumAB(natom, natom, nspin))
       occnumAB = 0.0_dp
       DO ispin = 1, nspin
-         CALL dbcsr_create(qmat_diag, name="MAO diagonal density", template=mao_dmat(1)%matrix)
-         CALL dbcsr_create(smat_diag, name="MAO diagonal overlap", template=mao_dmat(1)%matrix)
          ! replicate the diagonal blocks of the density and overlap matrices
-         CALL dbcsr_get_block_diag(mao_qmat(ispin)%matrix, qmat_diag)
-         CALL dbcsr_replicate_all(qmat_diag)
-         CALL dbcsr_get_block_diag(mao_smat(ispin)%matrix, smat_diag)
-         CALL dbcsr_replicate_all(smat_diag)
+         CALL dbcsr_block_diag_create(qmat_diag, mao_qmat(ispin)%matrix)
+         CALL dbcsr_block_diag_create(smat_diag, mao_smat(ispin)%matrix)
          DO ia = 1, natom
             DO ib = ia + 1, natom
                iab = 0
@@ -382,11 +381,9 @@ CONTAINS
                   ! qmat
                   qab(1:na, na + 1:nab) = block(1:na, 1:nb)
                   qab(na + 1:nab, 1:na) = TRANSPOSE(block(1:na, 1:nb))
-                  CALL dbcsr_get_block_p(matrix=qmat_diag, row=ia, col=ia, block=diag, found=fo)
-                  CPASSERT(fo)
+                  diag => qmat_diag%blocks(ia)%block
                   qab(1:na, 1:na) = diag(1:na, 1:na)
-                  CALL dbcsr_get_block_p(matrix=qmat_diag, row=ib, col=ib, block=diag, found=fo)
-                  CPASSERT(fo)
+                  diag => qmat_diag%blocks(ib)%block
                   qab(na + 1:nab, na + 1:nab) = diag(1:nb, 1:nb)
                   ! smat
                   CALL dbcsr_get_block_p(matrix=mao_smat(ispin)%matrix, &
@@ -394,11 +391,9 @@ CONTAINS
                   CPASSERT(fo)
                   sab(1:na, na + 1:nab) = block(1:na, 1:nb)
                   sab(na + 1:nab, 1:na) = TRANSPOSE(block(1:na, 1:nb))
-                  CALL dbcsr_get_block_p(matrix=smat_diag, row=ia, col=ia, block=diag, found=fo)
-                  CPASSERT(fo)
+                  diag => smat_diag%blocks(ia)%block
                   sab(1:na, 1:na) = diag(1:na, 1:na)
-                  CALL dbcsr_get_block_p(matrix=smat_diag, row=ib, col=ib, block=diag, found=fo)
-                  CPASSERT(fo)
+                  diag => smat_diag%blocks(ib)%block
                   sab(na + 1:nab, na + 1:nab) = diag(1:nb, 1:nb)
                   ! inv smat
                   sinv(1:nab, 1:nab) = sab(1:nab, 1:nab)
@@ -411,8 +406,8 @@ CONTAINS
                END IF
             END DO
          END DO
-         CALL dbcsr_release(qmat_diag)
-         CALL dbcsr_release(smat_diag)
+         CALL dbcsr_block_diag_release(qmat_diag)
+         CALL dbcsr_block_diag_release(smat_diag)
       END DO
       CALL para_env%sum(occnumAB)
 
@@ -434,19 +429,13 @@ CONTAINS
          ALLOCATE (occnumABC(nabc, nspin))
          occnumABC = -1.0_dp
          DO ispin = 1, nspin
-            CALL dbcsr_create(qmat_diag, name="MAO diagonal density", template=mao_dmat(1)%matrix)
-            CALL dbcsr_create(smat_diag, name="MAO diagonal overlap", template=mao_dmat(1)%matrix)
             ! replicate the diagonal blocks of the density and overlap matrices
-            CALL dbcsr_get_block_diag(mao_qmat(ispin)%matrix, qmat_diag)
-            CALL dbcsr_replicate_all(qmat_diag)
-            CALL dbcsr_get_block_diag(mao_smat(ispin)%matrix, smat_diag)
-            CALL dbcsr_replicate_all(smat_diag)
+            CALL dbcsr_block_diag_create(qmat_diag, mao_qmat(ispin)%matrix)
+            CALL dbcsr_block_diag_create(smat_diag, mao_smat(ispin)%matrix)
             iabc = 0
             DO ia = 1, natom
-               CALL dbcsr_get_block_p(matrix=qmat_diag, row=ia, col=ia, block=qblka, found=fo)
-               CPASSERT(fo)
-               CALL dbcsr_get_block_p(matrix=smat_diag, row=ia, col=ia, block=sblka, found=fo)
-               CPASSERT(fo)
+               qblka => qmat_diag%blocks(ia)%block
+               sblka => smat_diag%blocks(ia)%block
                na = SIZE(qblka, 1)
                DO ib = ia + 1, natom
                   ! screen with SEN(AB)
@@ -454,10 +443,8 @@ CONTAINS
                      iabc = iabc + (natom - ib)
                      CYCLE
                   END IF
-                  CALL dbcsr_get_block_p(matrix=qmat_diag, row=ib, col=ib, block=qblkb, found=fo)
-                  CPASSERT(fo)
-                  CALL dbcsr_get_block_p(matrix=smat_diag, row=ib, col=ib, block=sblkb, found=fo)
-                  CPASSERT(fo)
+                  qblkb => qmat_diag%blocks(ib)%block
+                  sblkb => smat_diag%blocks(ib)%block
                   nb = SIZE(qblkb, 1)
                   nab = na + nb
                   ALLOCATE (qmatab(na, nb), smatab(na, nb))
@@ -477,10 +464,8 @@ CONTAINS
                         iabc = iabc + 1
                         CYCLE
                      END IF
-                     CALL dbcsr_get_block_p(matrix=qmat_diag, row=ic, col=ic, block=qblkc, found=fo)
-                     CPASSERT(fo)
-                     CALL dbcsr_get_block_p(matrix=smat_diag, row=ic, col=ic, block=sblkc, found=fo)
-                     CPASSERT(fo)
+                     qblkc => qmat_diag%blocks(ic)%block
+                     sblkc => smat_diag%blocks(ic)%block
                      nc = SIZE(qblkc, 1)
                      ALLOCATE (qmatac(na, nc), smatac(na, nc))
                      CALL dbcsr_get_block_p(matrix=mao_qmat(ispin)%matrix, row=ia, col=ic, &
@@ -546,8 +531,8 @@ CONTAINS
                   DEALLOCATE (qmatab, smatab)
                END DO
             END DO
-            CALL dbcsr_release(qmat_diag)
-            CALL dbcsr_release(smat_diag)
+            CALL dbcsr_block_diag_release(qmat_diag)
+            CALL dbcsr_block_diag_release(smat_diag)
          END DO
          CALL para_env%sum(occnumABC)
       END IF
@@ -618,10 +603,12 @@ CONTAINS
                              col_blk_size=col_blk_sizes, distribution=dbcsr_dist)
          CALL dbcsr_get_info(matrix_s(1, 1)%matrix, row_blk_size=row_blk_sizes)
          CALL dbcsr_create(amat, name="temp", template=matrix_s(1, 1)%matrix)
-         CALL dbcsr_create(tmat, name="temp", template=mao_coef(1)%matrix)
-         ! replicate diagonal of smm matrix
-         CALL dbcsr_get_block_diag(matrix_smm(1)%matrix, smat_diag)
-         CALL dbcsr_replicate_all(smat_diag)
+         ! replicate diagonal of smm and mao_coef matrices
+         CALL dbcsr_block_diag_create(smat_diag, matrix_smm(1)%matrix)
+         ALLOCATE (mao_coef_diag(nspin))
+         DO ispin = 1, nspin
+            CALL dbcsr_block_diag_create(mao_coef_diag(ispin), mao_coef(ispin)%matrix)
+         END DO
 
          ALLOCATE (orb_blk(natom), mao_blk(natom))
          DO ia = 1, natom
@@ -652,8 +639,7 @@ CONTAINS
             END DO
             !
             DO ispin = 1, nspin
-               CALL dbcsr_copy(tmat, mao_coef(ispin)%matrix)
-               CALL dbcsr_replicate_all(tmat)
+               cmao => mao_coef_diag(ispin)%blocks(ia)%block
                CALL dbcsr_iterator_start(dbcsr_iter, matrix_s(1, 1)%matrix)
                DO WHILE (dbcsr_iterator_blocks_left(dbcsr_iter))
                   CALL dbcsr_iterator_next_block(dbcsr_iter, iatom, jatom, block)
@@ -663,8 +649,6 @@ CONTAINS
                   CPASSERT(for)
                   CALL dbcsr_get_block_p(matrix=rumat, row=jatom, col=iatom, block=rblkl, found=for)
                   CPASSERT(for)
-                  CALL dbcsr_get_block_p(matrix=tmat, row=ia, col=ia, block=cmao, found=found)
-                  CPASSERT(found)
                   IF (iatom /= ia .AND. jatom /= ia) THEN
                      ! copy original overlap matrix
                      sblk = block
@@ -679,8 +663,7 @@ CONTAINS
                      sblk = MATMUL(TRANSPOSE(cmao), rowblock(jatom)%mat)
                      rblkl = TRANSPOSE(sblk)
                   ELSE
-                     CALL dbcsr_get_block_p(matrix=smat_diag, row=ia, col=ia, block=block, found=found)
-                     CPASSERT(found)
+                     block => smat_diag%blocks(ia)%block
                      sblk = MATMUL(TRANSPOSE(cmao), MATMUL(block, cmao))
                      rblku = MATMUL(TRANSPOSE(rowblock(ia)%mat), cmao)
                   END IF
@@ -711,9 +694,12 @@ CONTAINS
             END DO
             DEALLOCATE (rowblock)
          END DO
-         CALL dbcsr_release(smat_diag)
+         CALL dbcsr_block_diag_release(smat_diag)
+         DO ispin = 1, nspin
+            CALL dbcsr_block_diag_release(mao_coef_diag(ispin))
+         END DO
+         DEALLOCATE (mao_coef_diag)
          CALL dbcsr_release(amat)
-         CALL dbcsr_release(tmat)
          DEALLOCATE (orb_blk, mao_blk)
       END IF
       !

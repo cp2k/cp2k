@@ -15,10 +15,11 @@ MODULE se_core_matrix
                                               get_atomic_kind,&
                                               get_atomic_kind_set
    USE cp_control_types,                ONLY: dft_control_type
-   USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_deallocate_matrix, dbcsr_distribute, dbcsr_get_block_p, &
-        dbcsr_p_type, dbcsr_replicate_all, dbcsr_set, dbcsr_sum_replicated, dbcsr_type
-   USE cp_dbcsr_contrib,                ONLY: dbcsr_get_block_diag
+   USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
+                                              dbcsr_copy,&
+                                              dbcsr_get_block_p,&
+                                              dbcsr_p_type,&
+                                              dbcsr_set
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set
    USE cp_dbcsr_output,                 ONLY: cp_dbcsr_write_sparse_matrix
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -84,8 +85,10 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'build_se_core_matrix'
 
-      INTEGER :: after, atom_a, atom_b, handle, i, iatom, icol, icor, ikind, inode, irow, itype, &
-         iw, j, jatom, jkind, natom, natorb_a, nkind, nr_a, nra, nrb
+      INTEGER                                            :: after, atom_a, atom_b, handle, i, iatom, &
+                                                            icol, icor, ikind, irow, itype, iw, j, &
+                                                            jatom, jkind, natom, natorb_a, nkind, &
+                                                            nr_a, nra, nrb
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atom_of_kind, nrt
       LOGICAL                                            :: defined, found, omit_headers, use_virial
       LOGICAL, ALLOCATABLE, DIMENSION(:)                 :: se_defined
@@ -96,12 +99,10 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(16)                       :: ha, hb, ua
       REAL(KIND=dp), DIMENSION(3)                        :: force_ab, rij
       REAL(KIND=dp), DIMENSION(:), POINTER               :: beta_a, sto_exponents_a
-      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dsmat, h_block, h_blocka, pabmat, pamat, &
-                                                            s_block
+      REAL(KIND=dp), DIMENSION(:, :), POINTER            :: dsmat, h_block, pabmat, s_block
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(cp_logger_type), POINTER                      :: logger
       TYPE(dbcsr_p_type), DIMENSION(:), POINTER          :: matrix_h, matrix_p, matrix_s
-      TYPE(dbcsr_type), POINTER                          :: diagmat_h, diagmat_p
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(neighbor_list_iterator_p_type), &
          DIMENSION(:), POINTER                           :: nl_iterator
@@ -124,7 +125,7 @@ CONTAINS
       logger => cp_get_default_logger()
 
       NULLIFY (rho, force, atomic_kind_set, qs_kind_set, sab_orb, &
-               diagmat_h, diagmat_p, particle_set, matrix_p, ks_env)
+               particle_set, matrix_p, ks_env)
 
       CALL get_qs_env(qs_env, &
                       matrix_s=matrix_s, &
@@ -168,9 +169,6 @@ CONTAINS
          delta = dft_control%qs_control%se_control%delta
          CALL get_atomic_kind_set(atomic_kind_set=atomic_kind_set, &
                                   atom_of_kind=atom_of_kind)
-         ALLOCATE (diagmat_p)
-         CALL dbcsr_get_block_diag(matrix_p(1)%matrix, diagmat_p)
-         CALL dbcsr_replicate_all(diagmat_p)
       END IF
 
       ! Allocate the core Hamiltonian matrix
@@ -178,12 +176,6 @@ CONTAINS
       ALLOCATE (matrix_h(1)%matrix)
       CALL dbcsr_copy(matrix_h(1)%matrix, matrix_s(1)%matrix, "CORE HAMILTONIAN MATRIX")
       CALL dbcsr_set(matrix_h(1)%matrix, 0.0_dp)
-
-      ! Allocate a diagonal block matrix
-      ALLOCATE (diagmat_h)
-      CALL dbcsr_get_block_diag(matrix_s(1)%matrix, diagmat_h)
-      CALL dbcsr_set(diagmat_h, 0.0_dp)
-      CALL dbcsr_replicate_all(diagmat_h)
 
       ! kh might be set in qs_control
       itype = get_se_type(dft_control%qs_control%method_id)
@@ -226,7 +218,7 @@ CONTAINS
 
       CALL neighbor_list_iterator_create(nl_iterator, sab_orb)
       DO WHILE (neighbor_list_iterate(nl_iterator) == 0)
-         CALL get_iterator_info(nl_iterator, ikind=ikind, jkind=jkind, iatom=iatom, jatom=jatom, inode=inode, r=rij)
+         CALL get_iterator_info(nl_iterator, ikind=ikind, jkind=jkind, iatom=iatom, jatom=jatom, r=rij)
          IF (.NOT. se_defined(ikind)) CYCLE
          IF (.NOT. se_defined(jkind)) CYCLE
          ha(1:16) = hmt(1:16, ikind)
@@ -240,19 +232,6 @@ CONTAINS
          ZPa = ZPt(ikind)
          ZPb = ZPt(jkind)
 
-         IF (inode == 1) THEN
-            SELECT CASE (dft_control%qs_control%method_id)
-            CASE (do_method_am1, do_method_rm1, do_method_mndo, do_method_pdg, &
-                  do_method_pm3, do_method_pm6, do_method_pm6fm, do_method_mndod, do_method_pnnl)
-               NULLIFY (h_blocka)
-               CALL dbcsr_get_block_p(diagmat_h, iatom, iatom, h_blocka, found)
-               CPASSERT(ASSOCIATED(h_blocka))
-               IF (calculate_forces) THEN
-                  CALL dbcsr_get_block_p(diagmat_p, iatom, iatom, pamat, found)
-                  CPASSERT(ASSOCIATED(pamat))
-               END IF
-            END SELECT
-         END IF
          dr = SUM(rij(:)**2)
          IF (iatom == jatom .AND. dr < rij_threshold) THEN
 
@@ -261,8 +240,11 @@ CONTAINS
                CPABORT("Unknown method for semi-empirical calculation")
             CASE (do_method_am1, do_method_rm1, do_method_mndo, do_method_pdg, &
                   do_method_pm3, do_method_pm6, do_method_pm6fm, do_method_mndod, do_method_pnnl)
-               DO i = 1, SIZE(h_blocka, 1)
-                  h_blocka(i, i) = h_blocka(i, i) + ua(i)
+               NULLIFY (h_block)
+               CALL dbcsr_get_block_p(matrix_h(1)%matrix, iatom, iatom, h_block, found)
+               CPASSERT(ASSOCIATED(h_block))
+               DO i = 1, SIZE(h_block, 1)
+                  h_block(i, i) = h_block(i, i) + ua(i)
                END DO
             END SELECT
 
@@ -343,9 +325,6 @@ CONTAINS
 
       DEALLOCATE (se_defined, hmt, umt, ZSt, ZPt, nrt)
 
-      CALL dbcsr_sum_replicated(diagmat_h)
-      CALL dbcsr_distribute(diagmat_h)
-      CALL dbcsr_add(matrix_h(1)%matrix, diagmat_h, 1.0_dp, 1.0_dp)
       CALL set_ks_env(ks_env, matrix_h=matrix_h)
 
       IF (BTEST(cp_print_key_should_output(logger%iter_info, &
@@ -366,10 +345,7 @@ CONTAINS
             CALL dbcsr_add(matrix_p(1)%matrix, matrix_p(2)%matrix, alpha_scalar=1.0_dp, beta_scalar=-1.0_dp)
          END IF
          DEALLOCATE (atom_of_kind)
-         CALL dbcsr_deallocate_matrix(diagmat_p)
       END IF
-
-      CALL dbcsr_deallocate_matrix(diagmat_h)
 
       CALL timestop(handle)
 

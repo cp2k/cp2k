@@ -32,12 +32,12 @@ MODULE kpoint_methods
                                               cp_fm_to_cfm
    USE cp_control_types,                ONLY: hairy_probes_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribute, &
-        dbcsr_distribution_get, dbcsr_distribution_type, dbcsr_get_block_p, dbcsr_get_info, &
-        dbcsr_get_readonly_block_p, dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, &
-        dbcsr_iterator_next_block, dbcsr_iterator_readonly_start, dbcsr_iterator_start, &
-        dbcsr_iterator_stop, dbcsr_iterator_type, dbcsr_p_type, dbcsr_replicate_all, dbcsr_set, &
-        dbcsr_type, dbcsr_type_antisymmetric, dbcsr_type_no_symmetry, dbcsr_type_symmetric
+        dbcsr_copy, dbcsr_create, dbcsr_deallocate_matrix, dbcsr_distribution_get, &
+        dbcsr_distribution_type, dbcsr_get_block_p, dbcsr_get_info, dbcsr_get_readonly_block_p, &
+        dbcsr_get_stored_coordinates, dbcsr_iterator_blocks_left, dbcsr_iterator_next_block, &
+        dbcsr_iterator_readonly_start, dbcsr_iterator_start, dbcsr_iterator_stop, &
+        dbcsr_iterator_type, dbcsr_p_type, dbcsr_set, dbcsr_type, dbcsr_type_antisymmetric, &
+        dbcsr_type_no_symmetry, dbcsr_type_symmetric
    USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
    USE cp_dbcsr_cp2k_link,              ONLY: cp_dbcsr_alloc_block_from_nbl
    USE cp_dbcsr_operations,             ONLY: copy_fm_to_dbcsr
@@ -98,6 +98,7 @@ MODULE kpoint_methods
    USE mathlib,                         ONLY: inv_3x3
    USE memory_utilities,                ONLY: reallocate
    USE message_passing,                 ONLY: mp_cart_type,&
+                                              mp_comm_type,&
                                               mp_para_env_type
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE particle_types,                  ONLY: particle_type
@@ -3118,15 +3119,21 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'symtrans_phase'
 
-      INTEGER                                            :: handle, icol, ip, irow, jcol, jp, jrow, &
-                                                            mynode, nthreads, numnodes, owner
+      INTEGER :: blk_size, group_handle, handle, iblk, icol, ip, iproc, irow, jcol, jp, jrow, &
+         m_pos, mynode, ncols_t, ncomp, nrows_t, nthreads, numnodes, owner, total_recv_blks, &
+         total_recv_vals, total_send_blks, total_send_vals, v_pos
+      INTEGER, ALLOCATABLE, DIMENSION(:) :: recv_meta, rmeta_cnt, rmeta_displ, rval_cnt, &
+         rval_displ, send_meta, smeta_cnt, smeta_displ, smeta_pos, sval_cnt, sval_displ, sval_pos
+      INTEGER, ALLOCATABLE, DIMENSION(:, :)              :: recv_counts, send_counts
       INTEGER, DIMENSION(3)                              :: shift
       LOGICAL                                            :: found, trans
-      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: cwork, rwork, twork
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: recv_data, send_data
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: crot, cwork, rrot, rwork, twork
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: cblock, left_rot, rblock, right_rot, &
                                                             scblock, srblock
       TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_iterator_type)                          :: iter
+      TYPE(mp_comm_type)                                 :: group
 
       CALL timeset(routineN, handle)
 
@@ -3138,68 +3145,219 @@ CONTAINS
       END IF
 
       CALL dbcsr_get_info(rpmat, distribution=dist)
-      CALL dbcsr_distribution_get(dist, mynode=mynode, numnodes=numnodes)
-      IF (numnodes /= 1 .AND. op%redistribute) THEN
-         CALL dbcsr_replicate_all(rpmat)
-         IF (.NOT. real_only) CALL dbcsr_replicate_all(cpmat)
-      END IF
+      CALL dbcsr_distribution_get(dist, group=group_handle, mynode=mynode, numnodes=numnodes)
 
       CALL dbcsr_set(srpmat, 0.0_dp)
       IF (.NOT. real_only) CALL dbcsr_set(scpmat, 0.0_dp)
 
-      nthreads = 1
-!$    nthreads = omp_get_max_threads()
-      ! Atom permutations preserve row ownership, while block scheduling can race on a target row.
+      IF (numnodes == 1 .OR. .NOT. op%redistribute) THEN
+         nthreads = 1
+!$       nthreads = omp_get_max_threads()
+         ! Atom permutations preserve row ownership, while block scheduling can race on a target row.
 !$OMP PARALLEL DEFAULT(NONE) NUM_THREADS(nthreads) &
-!$OMP SHARED(rpmat,cpmat,srpmat,scpmat,real_only,op,reverse_phase,mynode) &
+!$OMP SHARED(rpmat,cpmat,srpmat,scpmat,real_only,op,reverse_phase) &
 !$OMP PRIVATE(iter,irow,icol,rblock,cblock,rwork,cwork,twork,left_rot,right_rot,shift, &
-!$OMP         found,ip,jp,jrow,jcol,trans,srblock,scblock,owner)
-      CALL dbcsr_iterator_readonly_start(iter, rpmat, dynamic=.TRUE., dynamic_byrows=.TRUE.)
-      DO WHILE (dbcsr_iterator_blocks_left(iter))
-         CALL dbcsr_iterator_next_block(iter, irow, icol, rblock)
-         shift(:) = op%cell_shift(:, icol) - op%cell_shift(:, irow)
-         IF (reverse_phase) shift(:) = -shift
-         IF (real_only) THEN
-            CALL kp_symmetry_phase_block(rblock, shift, op%xkp, op%time_reversal, rwork)
-         ELSE
-            CALL dbcsr_get_readonly_block_p(matrix=cpmat, row=irow, col=icol, block=cblock, found=found)
-            IF (.NOT. found) NULLIFY (cblock)
-            CALL kp_symmetry_phase_block(rblock, shift, op%xkp, op%time_reversal, rwork, cwork, cblock)
-         END IF
+!$OMP         found,ip,jp,jrow,jcol,trans,srblock,scblock)
+         CALL dbcsr_iterator_readonly_start(iter, rpmat, dynamic=.TRUE., dynamic_byrows=.TRUE.)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, irow, icol, rblock)
+            shift(:) = op%cell_shift(:, icol) - op%cell_shift(:, irow)
+            IF (reverse_phase) shift(:) = -shift
+            IF (real_only) THEN
+               CALL kp_symmetry_phase_block(rblock, shift, op%xkp, op%time_reversal, rwork)
+            ELSE
+               CALL dbcsr_get_readonly_block_p(matrix=cpmat, row=irow, col=icol, block=cblock, found=found)
+               IF (.NOT. found) NULLIFY (cblock)
+               CALL kp_symmetry_phase_block(rblock, shift, op%xkp, op%time_reversal, rwork, cwork, cblock)
+            END IF
 
-         ip = op%atom_map(irow)
-         jp = op%atom_map(icol)
-         jrow = MIN(ip, jp)
-         jcol = MAX(ip, jp)
-         trans = ip > jp
-         IF (trans) THEN
-            left_rot => op%kind_rot(op%atom_kind(icol))%rmat
-            right_rot => op%kind_rot_right(op%atom_kind(irow))%rmat
-         ELSE
-            left_rot => op%kind_rot(op%atom_kind(irow))%rmat
-            right_rot => op%kind_rot_right(op%atom_kind(icol))%rmat
-         END IF
+            ip = op%atom_map(irow)
+            jp = op%atom_map(icol)
+            jrow = MIN(ip, jp)
+            jcol = MAX(ip, jp)
+            trans = ip > jp
+            IF (trans) THEN
+               left_rot => op%kind_rot(op%atom_kind(icol))%rmat
+               right_rot => op%kind_rot_right(op%atom_kind(irow))%rmat
+            ELSE
+               left_rot => op%kind_rot(op%atom_kind(irow))%rmat
+               right_rot => op%kind_rot_right(op%atom_kind(icol))%rmat
+            END IF
 
-         CALL dbcsr_get_block_p(matrix=srpmat, row=jrow, col=jcol, block=srblock, found=found)
-         IF (.NOT. found) THEN
-            CALL dbcsr_get_stored_coordinates(srpmat, jrow, jcol, owner)
-            CPASSERT(owner /= mynode)
-            CYCLE
-         END IF
-         CALL kp_symmetry_rotate_block(rwork, left_rot, right_rot, trans, 1.0_dp, srblock, twork)
-         IF (.NOT. real_only) THEN
-            CALL dbcsr_get_block_p(matrix=scpmat, row=jrow, col=jcol, block=scblock, found=found)
+            CALL dbcsr_get_block_p(matrix=srpmat, row=jrow, col=jcol, block=srblock, found=found)
             CPASSERT(found)
-            ! Returning to the stored upper triangle conjugates the imaginary part.
-            CALL kp_symmetry_rotate_block(cwork, left_rot, right_rot, trans, &
-                                          MERGE(-1.0_dp, 1.0_dp, trans), scblock, twork)
-         END IF
-      END DO
-      CALL dbcsr_iterator_stop(iter)
+            CALL kp_symmetry_rotate_block(rwork, left_rot, right_rot, trans, 1.0_dp, srblock, twork)
+            IF (.NOT. real_only) THEN
+               CALL dbcsr_get_block_p(matrix=scpmat, row=jrow, col=jcol, block=scblock, found=found)
+               CPASSERT(found)
+               ! Returning to the stored upper triangle conjugates the imaginary part.
+               CALL kp_symmetry_rotate_block(cwork, left_rot, right_rot, trans, &
+                                             MERGE(-1.0_dp, 1.0_dp, trans), scblock, twork)
+            END IF
+         END DO
+         CALL dbcsr_iterator_stop(iter)
 !$OMP END PARALLEL
-      IF (numnodes /= 1 .AND. op%redistribute) THEN
-         CALL dbcsr_distribute(rpmat)
-         IF (.NOT. real_only) CALL dbcsr_distribute(cpmat)
+      ELSE
+         CALL group%set_handle(group_handle)
+         ncomp = MERGE(1, 2, real_only)
+         ALLOCATE (send_counts(2, numnodes), recv_counts(2, numnodes))
+         send_counts = 0
+
+         CALL dbcsr_iterator_readonly_start(iter, rpmat)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, irow, icol, rblock)
+            ip = op%atom_map(irow)
+            jp = op%atom_map(icol)
+            jrow = MIN(ip, jp)
+            jcol = MAX(ip, jp)
+            CALL dbcsr_get_stored_coordinates(srpmat, jrow, jcol, owner)
+            IF (owner /= mynode) THEN
+               trans = ip > jp
+               IF (trans) THEN
+                  nrows_t = SIZE(op%kind_rot(op%atom_kind(icol))%rmat, 1)
+                  ncols_t = SIZE(op%kind_rot_right(op%atom_kind(irow))%rmat, 1)
+               ELSE
+                  nrows_t = SIZE(op%kind_rot(op%atom_kind(irow))%rmat, 1)
+                  ncols_t = SIZE(op%kind_rot_right(op%atom_kind(icol))%rmat, 1)
+               END IF
+               send_counts(1, owner + 1) = send_counts(1, owner + 1) + 1
+               send_counts(2, owner + 1) = send_counts(2, owner + 1) + ncomp*nrows_t*ncols_t
+            END IF
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+
+         CALL group%alltoall(send_counts, recv_counts, 2)
+
+         ALLOCATE (smeta_cnt(numnodes), smeta_displ(numnodes), smeta_pos(numnodes))
+         ALLOCATE (rmeta_cnt(numnodes), rmeta_displ(numnodes))
+         ALLOCATE (sval_cnt(numnodes), sval_displ(numnodes), sval_pos(numnodes))
+         ALLOCATE (rval_cnt(numnodes), rval_displ(numnodes))
+         smeta_cnt(:) = 2*send_counts(1, :)
+         rmeta_cnt(:) = 2*recv_counts(1, :)
+         sval_cnt(:) = send_counts(2, :)
+         rval_cnt(:) = recv_counts(2, :)
+         smeta_displ(1) = 0
+         rmeta_displ(1) = 0
+         sval_displ(1) = 0
+         rval_displ(1) = 0
+         DO iproc = 2, numnodes
+            smeta_displ(iproc) = smeta_displ(iproc - 1) + smeta_cnt(iproc - 1)
+            rmeta_displ(iproc) = rmeta_displ(iproc - 1) + rmeta_cnt(iproc - 1)
+            sval_displ(iproc) = sval_displ(iproc - 1) + sval_cnt(iproc - 1)
+            rval_displ(iproc) = rval_displ(iproc - 1) + rval_cnt(iproc - 1)
+         END DO
+         smeta_pos(:) = smeta_displ(:)
+         sval_pos(:) = sval_displ(:)
+
+         total_send_blks = SUM(send_counts(1, :))
+         total_send_vals = SUM(send_counts(2, :))
+         total_recv_blks = SUM(recv_counts(1, :))
+         total_recv_vals = SUM(recv_counts(2, :))
+         ALLOCATE (send_meta(MAX(1, 2*total_send_blks)), recv_meta(MAX(1, 2*total_recv_blks)))
+         ALLOCATE (send_data(MAX(1, total_send_vals)), recv_data(MAX(1, total_recv_vals)))
+
+         CALL dbcsr_iterator_readonly_start(iter, rpmat)
+         DO WHILE (dbcsr_iterator_blocks_left(iter))
+            CALL dbcsr_iterator_next_block(iter, irow, icol, rblock)
+            shift(:) = op%cell_shift(:, icol) - op%cell_shift(:, irow)
+            IF (reverse_phase) shift(:) = -shift
+            IF (real_only) THEN
+               CALL kp_symmetry_phase_block(rblock, shift, op%xkp, op%time_reversal, rwork)
+            ELSE
+               CALL dbcsr_get_readonly_block_p(matrix=cpmat, row=irow, col=icol, block=cblock, found=found)
+               IF (.NOT. found) NULLIFY (cblock)
+               CALL kp_symmetry_phase_block(rblock, shift, op%xkp, op%time_reversal, rwork, cwork, cblock)
+            END IF
+
+            ip = op%atom_map(irow)
+            jp = op%atom_map(icol)
+            jrow = MIN(ip, jp)
+            jcol = MAX(ip, jp)
+            trans = ip > jp
+            IF (trans) THEN
+               left_rot => op%kind_rot(op%atom_kind(icol))%rmat
+               right_rot => op%kind_rot_right(op%atom_kind(irow))%rmat
+            ELSE
+               left_rot => op%kind_rot(op%atom_kind(irow))%rmat
+               right_rot => op%kind_rot_right(op%atom_kind(icol))%rmat
+            END IF
+
+            CALL dbcsr_get_stored_coordinates(srpmat, jrow, jcol, owner)
+            IF (owner == mynode) THEN
+               CALL dbcsr_get_block_p(matrix=srpmat, row=jrow, col=jcol, block=srblock, found=found)
+               CPASSERT(found)
+               CALL kp_symmetry_rotate_block(rwork, left_rot, right_rot, trans, 1.0_dp, srblock, twork)
+               IF (.NOT. real_only) THEN
+                  CALL dbcsr_get_block_p(matrix=scpmat, row=jrow, col=jcol, block=scblock, found=found)
+                  CPASSERT(found)
+                  ! Returning to the stored upper triangle conjugates the imaginary part.
+                  CALL kp_symmetry_rotate_block(cwork, left_rot, right_rot, trans, &
+                                                MERGE(-1.0_dp, 1.0_dp, trans), scblock, twork)
+               END IF
+            ELSE
+               nrows_t = SIZE(left_rot, 1)
+               ncols_t = SIZE(right_rot, 1)
+               blk_size = nrows_t*ncols_t
+               m_pos = smeta_pos(owner + 1)
+               send_meta(m_pos + 1) = jrow
+               send_meta(m_pos + 2) = jcol
+               smeta_pos(owner + 1) = m_pos + 2
+
+               CALL ensure_work_matrix(rrot, nrows_t, ncols_t)
+               rrot(:, :) = 0.0_dp
+               CALL kp_symmetry_rotate_block(rwork, left_rot, right_rot, trans, 1.0_dp, rrot, twork)
+               v_pos = sval_pos(owner + 1)
+               IF (blk_size > 0) THEN
+                  send_data(v_pos + 1:v_pos + blk_size) = RESHAPE(rrot, [blk_size])
+                  v_pos = v_pos + blk_size
+               END IF
+               IF (.NOT. real_only) THEN
+                  CALL ensure_work_matrix(crot, nrows_t, ncols_t)
+                  crot(:, :) = 0.0_dp
+                  ! Returning to the stored upper triangle conjugates the imaginary part.
+                  CALL kp_symmetry_rotate_block(cwork, left_rot, right_rot, trans, &
+                                                MERGE(-1.0_dp, 1.0_dp, trans), crot, twork)
+                  IF (blk_size > 0) THEN
+                     send_data(v_pos + 1:v_pos + blk_size) = RESHAPE(crot, [blk_size])
+                     v_pos = v_pos + blk_size
+                  END IF
+               END IF
+               sval_pos(owner + 1) = v_pos
+            END IF
+         END DO
+         CALL dbcsr_iterator_stop(iter)
+
+         CALL group%alltoall(send_meta, smeta_cnt, smeta_displ, recv_meta, rmeta_cnt, rmeta_displ)
+         CALL group%alltoall(send_data, sval_cnt, sval_displ, recv_data, rval_cnt, rval_displ)
+
+         v_pos = 1
+         DO iblk = 1, total_recv_blks
+            jrow = recv_meta(2*(iblk - 1) + 1)
+            jcol = recv_meta(2*(iblk - 1) + 2)
+            CALL dbcsr_get_block_p(matrix=srpmat, row=jrow, col=jcol, block=srblock, found=found)
+            CPASSERT(found)
+            nrows_t = SIZE(srblock, 1)
+            ncols_t = SIZE(srblock, 2)
+            blk_size = nrows_t*ncols_t
+            IF (blk_size > 0) THEN
+               srblock(:, :) = srblock(:, :) + &
+                               RESHAPE(recv_data(v_pos:v_pos + blk_size - 1), [nrows_t, ncols_t])
+               v_pos = v_pos + blk_size
+            END IF
+            IF (.NOT. real_only) THEN
+               CALL dbcsr_get_block_p(matrix=scpmat, row=jrow, col=jcol, block=scblock, found=found)
+               CPASSERT(found)
+               IF (blk_size > 0) THEN
+                  scblock(:, :) = scblock(:, :) + &
+                                  RESHAPE(recv_data(v_pos:v_pos + blk_size - 1), [nrows_t, ncols_t])
+                  v_pos = v_pos + blk_size
+               END IF
+            END IF
+         END DO
+
+         DEALLOCATE (send_counts, recv_counts, send_meta, recv_meta, send_data, recv_data)
+         DEALLOCATE (smeta_cnt, smeta_displ, smeta_pos, rmeta_cnt, rmeta_displ)
+         DEALLOCATE (sval_cnt, sval_displ, sval_pos, rval_cnt, rval_displ)
       END IF
 
       CALL timestop(handle)
