@@ -177,10 +177,13 @@ CONTAINS
          IF (uf_grid) THEN
             CALL auxbas_pw_pool%create_pw(e_force_rspace)
             BLOCK
-               TYPE(pw_c1d_gs_type) :: e_g_xc
+               TYPE(pw_c1d_gs_type) :: e_g_aux, e_g_xc
                CALL xc_pw_pool%create_pw(e_g_xc)
+               CALL auxbas_pw_pool%create_pw(e_g_aux)
                CALL pw_transfer(e_rspace, e_g_xc)
-               CALL pw_transfer(e_g_xc, e_force_rspace)
+               CALL pw_copy(e_g_xc, e_g_aux)
+               CALL pw_transfer(e_g_aux, e_force_rspace)
+               CALL auxbas_pw_pool%give_back_pw(e_g_aux)
                CALL xc_pw_pool%give_back_pw(e_g_xc)
             END BLOCK
             CALL pw_scale(e_force_rspace, e_force_rspace%pw_grid%dvol)
@@ -832,7 +835,7 @@ CONTAINS
          POINTER                                         :: rho_g_out
 
       INTEGER                                            :: ispin, nspins
-      TYPE(pw_c1d_gs_type)                               :: rho_g_in
+      TYPE(pw_c1d_gs_type)                               :: rho_g_aux, rho_g_in
 
       CPASSERT(ASSOCIATED(source_pw_pool))
       CPASSERT(ASSOCIATED(target_pw_pool))
@@ -854,10 +857,13 @@ CONTAINS
          ALLOCATE (rho_r_out(nspins))
          DO ispin = 1, nspins
             CALL source_pw_pool%create_pw(rho_g_in)
+            CALL target_pw_pool%create_pw(rho_g_aux)
             CALL target_pw_pool%create_pw(rho_r_out(ispin))
             CALL pw_transfer(rho_r_in(ispin), rho_g_in)
-            CALL pw_transfer(rho_g_in, rho_r_out(ispin))
+            CALL pw_copy(rho_g_in, rho_g_aux)
+            CALL pw_transfer(rho_g_aux, rho_r_out(ispin))
             CALL source_pw_pool%give_back_pw(rho_g_in)
+            CALL source_pw_pool%give_back_pw(rho_g_aux)
          END DO
       END IF
 

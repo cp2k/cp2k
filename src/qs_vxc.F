@@ -574,10 +574,13 @@ CONTAINS
                ALLOCATE (weights_xc)
                CALL xc_pw_pool%create_pw(weights_xc)
                BLOCK
-                  TYPE(pw_c1d_gs_type) :: weights_g_aux
+                  TYPE(pw_c1d_gs_type) :: weights_g_aux, weights_g_xc
                   CALL auxbas_pw_pool%create_pw(weights_g_aux)
+                  CALL xc_pw_pool%create_pw(weights_g_xc)
                   CALL pw_transfer(weights, weights_g_aux)
-                  CALL pw_transfer(weights_g_aux, weights_xc)
+                  CALL pw_copy(weights_g_aux, weights_g_xc)
+                  CALL pw_transfer(weights_g_xc, weights_xc)
+                  CALL xc_pw_pool%give_back_pw(weights_g_xc)
                   CALL auxbas_pw_pool%give_back_pw(weights_g_aux)
                END BLOCK
                weights_use => weights_xc
@@ -982,13 +985,15 @@ CONTAINS
          IF (uf_grid .AND. (ASSOCIATED(vxc_rho) .OR. ASSOCIATED(vxc_tau))) THEN
             BLOCK
                TYPE(pw_r3d_rs_type) :: tmp_pw
-               TYPE(pw_c1d_gs_type) :: tmp_g
+               TYPE(pw_c1d_gs_type) :: tmp_g, tmp_g2
                CALL xc_pw_pool%create_pw(tmp_g)
+               CALL auxbas_pw_pool%create_pw(tmp_g2)
                IF (ASSOCIATED(vxc_rho)) THEN
                   DO ispin = 1, SIZE(vxc_rho)
                      CALL auxbas_pw_pool%create_pw(tmp_pw)
                      CALL pw_transfer(vxc_rho(ispin), tmp_g)
-                     CALL pw_transfer(tmp_g, tmp_pw)
+                     CALL pw_copy(tmp_g, tmp_g2)
+                     CALL pw_transfer(tmp_g2, tmp_pw)
                      CALL xc_pw_pool%give_back_pw(vxc_rho(ispin))
                      vxc_rho(ispin) = tmp_pw
                   END DO
@@ -997,11 +1002,13 @@ CONTAINS
                   DO ispin = 1, SIZE(vxc_tau)
                      CALL auxbas_pw_pool%create_pw(tmp_pw)
                      CALL pw_transfer(vxc_tau(ispin), tmp_g)
-                     CALL pw_transfer(tmp_g, tmp_pw)
+                     CALL pw_copy(tmp_g, tmp_g2)
+                     CALL pw_transfer(tmp_g2, tmp_pw)
                      CALL xc_pw_pool%give_back_pw(vxc_tau(ispin))
                      vxc_tau(ispin) = tmp_pw
                   END DO
                END IF
+               CALL auxbas_pw_pool%give_back_pw(tmp_g2)
                CALL xc_pw_pool%give_back_pw(tmp_g)
             END BLOCK
          END IF
@@ -1513,7 +1520,7 @@ CONTAINS
       TYPE(pw_pool_type), POINTER                        :: source_pw_pool, target_pw_pool
       TYPE(pw_r3d_rs_type), INTENT(INOUT)                :: source, TARGET
 
-      TYPE(pw_c1d_gs_type)                               :: source_g
+      TYPE(pw_c1d_gs_type)                               :: source_g, target_g
 
       CPASSERT(ASSOCIATED(source_pw_pool))
       CPASSERT(ASSOCIATED(target_pw_pool))
@@ -1522,8 +1529,11 @@ CONTAINS
          CALL pw_copy(source, TARGET)
       ELSE
          CALL source_pw_pool%create_pw(source_g)
+         CALL target_pw_pool%create_pw(target_g)
          CALL pw_transfer(source, source_g)
-         CALL pw_transfer(source_g, TARGET)
+         CALL pw_copy(source_g, target_g)
+         CALL pw_transfer(target_g, TARGET)
+         CALL target_pw_pool%give_back_pw(target_g)
          CALL source_pw_pool%give_back_pw(source_g)
       END IF
 

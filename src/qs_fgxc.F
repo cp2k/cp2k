@@ -38,6 +38,7 @@ MODULE qs_fgxc
                                               pw_env_type
    USE pw_grids,                        ONLY: pw_grid_compare
    USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
                                               pw_scale,&
                                               pw_transfer,&
                                               pw_zero
@@ -190,10 +191,13 @@ CONTAINS
                ALLOCATE (weights_uf)
                CALL xc_pw_pool%create_pw(weights_uf)
                BLOCK
-                  TYPE(pw_c1d_gs_type) :: weights_g
+                  TYPE(pw_c1d_gs_type) :: weights_g, weights_g_uf
                   CALL auxbas_pw_pool%create_pw(weights_g)
+                  CALL xc_pw_pool%create_pw(weights_g_uf)
                   CALL pw_transfer(weights, weights_g)
-                  CALL pw_transfer(weights_g, weights_uf)
+                  CALL pw_copy(weights_g, weights_g_uf)
+                  CALL pw_transfer(weights_g_uf, weights_uf)
+                  CALL xc_pw_pool%give_back_pw(weights_g_uf)
                   CALL auxbas_pw_pool%give_back_pw(weights_g)
                END BLOCK
             END IF
@@ -231,21 +235,25 @@ CONTAINS
             IF (has_rho) THEN
                ALLOCATE (fxc_rho(SIZE(fxc_rho_uf)), gxc_rho(SIZE(gxc_rho_uf)))
                BLOCK
-                  TYPE(pw_c1d_gs_type) :: xc_g_uf
+                  TYPE(pw_c1d_gs_type) :: xc_g, xc_g_uf
+                  CALL auxbas_pw_pool%create_pw(xc_g)
                   CALL xc_pw_pool%create_pw(xc_g_uf)
                   DO ispin = 1, SIZE(fxc_rho)
                      CALL auxbas_pw_pool%create_pw(fxc_rho(ispin))
                      CALL pw_transfer(fxc_rho_uf(ispin), xc_g_uf)
-                     CALL pw_transfer(xc_g_uf, fxc_rho(ispin))
+                     CALL pw_copy(xc_g_uf, xc_g)
+                     CALL pw_transfer(xc_g, fxc_rho(ispin))
                      CALL xc_pw_pool%give_back_pw(fxc_rho_uf(ispin))
                   END DO
                   DO ispin = 1, SIZE(gxc_rho)
                      CALL auxbas_pw_pool%create_pw(gxc_rho(ispin))
                      CALL pw_transfer(gxc_rho_uf(ispin), xc_g_uf)
-                     CALL pw_transfer(xc_g_uf, gxc_rho(ispin))
+                     CALL pw_copy(xc_g_uf, xc_g)
+                     CALL pw_transfer(xc_g, gxc_rho(ispin))
                      CALL xc_pw_pool%give_back_pw(gxc_rho_uf(ispin))
                   END DO
                   CALL xc_pw_pool%give_back_pw(xc_g_uf)
+                  CALL auxbas_pw_pool%give_back_pw(xc_g)
                END BLOCK
                DEALLOCATE (fxc_rho_uf, gxc_rho_uf)
             ELSE
@@ -255,21 +263,25 @@ CONTAINS
             IF (has_tau) THEN
                ALLOCATE (fxc_tau(SIZE(fxc_tau_uf)), gxc_tau(SIZE(gxc_tau_uf)))
                BLOCK
-                  TYPE(pw_c1d_gs_type) :: xc_g_uf
+                  TYPE(pw_c1d_gs_type) :: xc_g, xc_g_uf
+                  CALL auxbas_pw_pool%create_pw(xc_g)
                   CALL xc_pw_pool%create_pw(xc_g_uf)
                   DO ispin = 1, SIZE(fxc_tau)
                      CALL auxbas_pw_pool%create_pw(fxc_tau(ispin))
                      CALL pw_transfer(fxc_tau_uf(ispin), xc_g_uf)
-                     CALL pw_transfer(xc_g_uf, fxc_tau(ispin))
+                     CALL pw_copy(xc_g_uf, xc_g)
+                     CALL pw_transfer(xc_g, fxc_tau(ispin))
                      CALL xc_pw_pool%give_back_pw(fxc_tau_uf(ispin))
                   END DO
                   DO ispin = 1, SIZE(gxc_tau)
                      CALL auxbas_pw_pool%create_pw(gxc_tau(ispin))
                      CALL pw_transfer(gxc_tau_uf(ispin), xc_g_uf)
-                     CALL pw_transfer(xc_g_uf, gxc_tau(ispin))
+                     CALL pw_copy(xc_g_uf, xc_g)
+                     CALL pw_transfer(xc_g, gxc_tau(ispin))
                      CALL xc_pw_pool%give_back_pw(gxc_tau_uf(ispin))
                   END DO
                   CALL xc_pw_pool%give_back_pw(xc_g_uf)
+                  CALL auxbas_pw_pool%give_back_pw(xc_g)
                END BLOCK
                DEALLOCATE (fxc_tau_uf, gxc_tau_uf)
             ELSE
