@@ -1,0 +1,88 @@
+--- a/lapack-netlib/SRC/dlaed4.f
++++ b/lapack-netlib/SRC/dlaed4.f
+@@ -166,7 +166,7 @@
+ *     ..
+ *     .. Local Scalars ..
+       LOGICAL            ORGATI, SWTCH, SWTCH3
+-      INTEGER            II, IIM1, IIP1, IP1, ITER, J, NITER
++      INTEGER            II, IIM1, IIP1, IORG, IP1, ITER, J, NITER
+       DOUBLE PRECISION   A, B, C, DEL, DLTLB, DLTUB, DPHI, DPSI, DW,
+      $                   EPS, ERRETM, ETA, ETA1, ETA2, MIDPT, PHI,
+      $                   PREW, PSI, RHOINV, TAU, TEMP, TEMP1, W
+@@ -218,6 +218,7 @@
+ *        Initialize some basic variables
+ *
+          II = N - 1
++         IORG = N
+          NITER = 1
+ *
+ *        Calculate initial guess
+@@ -559,6 +560,7 @@
+          ELSE
+             II = I + 1
+          END IF
++         IORG = II
+          IIM1 = II - 1
+          IIP1 = II + 1
+ *
+@@ -937,6 +939,16 @@
+ *
+   250 CONTINUE
+ *
++*     Recompute the distances to the poles from the final TAU. The
++*     updates DELTA( J ) = DELTA( J ) - ETA of the iteration leave a
++*     rounding error of the size of EPS times the largest TAU of the
++*     iteration in every DELTA( J ), which is not small compared to
++*     DELTA( J ) for poles close to the root.
++*
++      DO 260 J = 1, N
++         DELTA( J ) = ( D( J )-D( IORG ) ) - TAU
++  260 CONTINUE
++*
+       RETURN
+ *
+ *     End of DLAED4
+--- a/lapack-netlib/SRC/slaed4.f
++++ b/lapack-netlib/SRC/slaed4.f
+@@ -166,7 +166,7 @@
+ *     ..
+ *     .. Local Scalars ..
+       LOGICAL            ORGATI, SWTCH, SWTCH3
+-      INTEGER            II, IIM1, IIP1, IP1, ITER, J, NITER
++      INTEGER            II, IIM1, IIP1, IORG, IP1, ITER, J, NITER
+       REAL               A, B, C, DEL, DLTLB, DLTUB, DPHI, DPSI, DW,
+      $                   EPS, ERRETM, ETA, ETA1, ETA2, MIDPT, PHI,
+      $                   PREW, PSI, RHOINV, TAU, TEMP, TEMP1, W
+@@ -217,6 +217,7 @@
+ *        Initialize some basic variables
+ *
+          II = N - 1
++         IORG = N
+          NITER = 1
+ *
+ *        Calculate initial guess
+@@ -558,6 +559,7 @@
+          ELSE
+             II = I + 1
+          END IF
++         IORG = II
+          IIM1 = II - 1
+          IIP1 = II + 1
+ *
+@@ -936,6 +938,16 @@
+ *
+   250 CONTINUE
+ *
++*     Recompute the distances to the poles from the final TAU. The
++*     updates DELTA( J ) = DELTA( J ) - ETA of the iteration leave a
++*     rounding error of the size of EPS times the largest TAU of the
++*     iteration in every DELTA( J ), which is not small compared to
++*     DELTA( J ) for poles close to the root.
++*
++      DO 260 J = 1, N
++         DELTA( J ) = ( D( J )-D( IORG ) ) - TAU
++  260 CONTINUE
++*
+       RETURN
+ *
+ *     End of SLAED4

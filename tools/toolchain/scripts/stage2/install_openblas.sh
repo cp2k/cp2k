@@ -35,6 +35,13 @@ case "${with_openblas}" in
       tar -zxf ${openblas_pkg}
       cd OpenBLAS-${openblas_ver}
 
+      # The secular equation solver ?LAED4 returns inconsistent distances to
+      # almost equal poles; ?SYEVD and ?STEDC then return eigenvectors that
+      # are not orthonormal (deviation up to 1E-9).
+      patch -l -p1 < "${SCRIPT_DIR}/stage2/openblas-${openblas_ver}-laed4-pole-distances.patch" \
+        > openblas_laed4_pole_distances.patch.log 2>&1 ||
+        tail_excerpt openblas_laed4_pole_distances.patch.log
+
       # Build OpenBLAS with DYNAMIC_ARCH unless native architecture is requested.
       # If the latter fails, then build with DYNAMIC_ARCH. Relying on DYNAMIC_ARCH
       # is more flexible and more reliable on ARM64. However, it increaes the time
@@ -85,7 +92,8 @@ case "${with_openblas}" in
       fi
       make MAKE_NB_JOBS=0 PREFIX="${pkg_install_dir}" install > install.log 2>&1 || tail_excerpt install.log
       cd ..
-      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage2/$(basename ${SCRIPT_NAME})"
+      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage2/$(basename ${SCRIPT_NAME})" \
+        "${SCRIPT_DIR}/stage2/openblas-${openblas_ver}-laed4-pole-distances.patch"
     fi
     OPENBLAS_CFLAGS="-I${pkg_install_dir}/include"
     OPENBLAS_LDFLAGS="-L${pkg_install_dir}/lib -Wl,-rpath,${pkg_install_dir}/lib"
