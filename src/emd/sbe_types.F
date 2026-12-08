@@ -279,10 +279,17 @@ CONTAINS
       CALL section_vals_val_get(force_env%root_section, "MOTION%MD%STEP_START_VAL", i_val=sbe_env%sim_start)
       sbe_env%sim_start_orig = sbe_env%sim_start
 
+      ! TODO : Only applicable for restarts, as the field needs to be integrated up to the given time
+      IF (sbe_env%sim_start /= 0) THEN
+         CPABORT("STEP_START_VAL different from 0 not yet implemented for SBE.")
+      END IF
+
       ! Phenomenological dephasing time
-      CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%DEPHASING_TIME", &
+      CALL section_vals_val_get(force_input, &
+                                "DFT%REAL_TIME_PROPAGATION%STRONG_FIELD_PROPAGATION_IN_SOLIDS%DEPHASING_TIME", &
                                 r_val=sbe_env%dephasing_time)
-      CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%ENERGY_WINDOW_WITHOUT_DEPHASING", &
+      CALL section_vals_val_get(force_input, &
+                                "DFT%REAL_TIME_PROPAGATION%STRONG_FIELD_PROPAGATION_IN_SOLIDS%ENERGY_WINDOW_WITHOUT_DEPHASING", &
                                 r_val=sbe_env%energy_window_without_dephasing)
       IF (sbe_env%energy_window_without_dephasing <= 0.0_dp) &
          CPABORT("ENERGY_WINDOW_WITHOUT_DEPHASING must be greater than 0.0!")
@@ -308,6 +315,11 @@ CONTAINS
          ELSE
             WRITE (sbe_env%unit_nr, "(A23,L57)") " SBE| Apply delta pulse", .FALSE.
          END IF
+      END IF
+
+      IF (sbe_env%apply_delta_pulse) THEN
+         ! TODO : Above is left for future implementation
+         CPABORT("Delta pulse for SBE propagation not yet implemented!")
       END IF
 
       ! Log the equilibrium number of electrons
@@ -384,7 +396,8 @@ CONTAINS
 
       INTEGER                                            :: i, kp_scheme_i
       INTEGER, DIMENSION(:), POINTER                     :: mpack_dim
-      REAL(KIND=dp)                                      :: efficiency
+      REAL(KIND=dp)                                      :: efficiency, &
+                                                            norm_factor
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:)           :: kset_wkp, mpack_wkp
       REAL(KIND=dp), DIMENSION(:), POINTER               :: general_xwkp
       REAL(KIND=dp), DIMENSION(:, :), POINTER            :: mpack_xkp
@@ -400,7 +413,8 @@ CONTAINS
                                                             kset_start
 
       ! Start by getting the info about kpoints
-      kp_section => section_vals_get_subs_vals(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%KPOINTS")
+      kp_section => section_vals_get_subs_vals(force_input, &
+         "DFT%REAL_TIME_PROPAGATION%STRONG_FIELD_PROPAGATION_IN_SOLIDS%KPOINTS")
       CALL section_vals_val_get(kp_section, "SCHEME", i_val=kp_scheme_i)
       ! The scheme uses binary flag system
       !  - mpack has number 1( = 2^0)
@@ -464,6 +478,10 @@ CONTAINS
             mpack_xkp(1:3, i) = general_xwkp(1:3)
             mpack_wkp(i) = general_xwkp(4)
          END DO
+
+         ! Normalize the weights
+         norm_factor = SUM(mpack_wkp(:))
+         mpack_wkp(:) = mpack_wkp(:)/norm_factor
 
       ELSE
          ! Empty grid

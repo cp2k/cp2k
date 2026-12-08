@@ -2094,7 +2094,7 @@ CONTAINS
 
       ! SBE subsection
       NULLIFY (subsection)
-      CALL create_sbe_section(subsection)
+      CALL create_strong_field_section(subsection)
       ! SBE PRINT keys
       CALL create_sbe_print_keys(print_section)
       CALL section_add_subsection(section, subsection)
@@ -2567,7 +2567,7 @@ CONTAINS
 !> \date 10.2025
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE create_sbe_section(section)
+   SUBROUTINE create_strong_field_section(section)
       TYPE(section_type), POINTER                        :: section
 
       TYPE(keyword_type), POINTER                        :: keyword
@@ -2577,19 +2577,23 @@ CONTAINS
       CPASSERT(.NOT. ASSOCIATED(section))
 
       CALL section_create(section, __LOCATION__, &
-                          name="SBE", &
-                          description="Define the specialized parameters for the semiconductor Bloch equations code", &
+                          name="STRONG_FIELD_PROPAGATION_IN_SOLIDS", &
+                          description="Define the specialized parameters for the real-time methods " //&
+                          "for strong field propagation in solids, e.g. SBE. " //&
+                          "Explicit presence is needed to trigger "//&
+                          "the strong field propagation methods.", &
                           repeats=.FALSE.)
 
       ! Marek : Handing over control to the sbe module
-      CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
+      CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
                           description="When set to SBE, uses semiconductor Bloch equations to propagate electron density "// &
-                          "only in time, without interacting terms.", &
-                          default_i_val=rtp_method_tddft, &
+                          "only in time, without interacting terms. " //&
+                          "All other values are for future use and not yet implemented.", &
+                          default_i_val=rtp_method_sbe, &
                           lone_keyword_i_val=rtp_method_sbe, &
                           enum_i_vals=[rtp_method_tddft, rtp_method_sbe], &
                           enum_c_vals=s2a("TDDFT", "SBE"), &
-                          enum_desc=s2a("Run propagation with TDDFT.", "Run propagation with SBE."))
+                          enum_desc=s2a("Run propagation with TDDFT. Not yet implemented.", "Run propagation with SBE."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2679,7 +2683,7 @@ CONTAINS
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
 
-   END SUBROUTINE create_sbe_section
+   END SUBROUTINE create_strong_field_section
 ! **************************************************************************************************
 !> \brief Creates the print keys implemented in SBE only (for now) in a print section
 !> \param print_section Relevant print section

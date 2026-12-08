@@ -3524,13 +3524,22 @@ CONTAINS
       ! Marek : TODO : Decide on periodic vs non-periodic behaviour - should abort if not-compatible?
       CALL section_vals_val_get(rtp_section, "RTBSE%_SECTION_PARAMETERS_", &
                                 i_val=dft_control%rtp_control%rtp_method)
-      CALL section_vals_val_get(rtp_section, "SBE%_SECTION_PARAMETERS_", &
+      CALL section_vals_get(section_vals_get_subs_vals(rtp_section, &
+                                                       "STRONG_FIELD_PROPAGATION_IN_SOLIDS"), &
+                                explicit=is_present)
+      CALL section_vals_val_get(rtp_section, "STRONG_FIELD_PROPAGATION_IN_SOLIDS%METHOD", &
                                 i_val=method_type)
-      IF (method_type == rtp_method_sbe .AND. &
-          dft_control%rtp_control%rtp_method == rtp_method_bse) THEN
-         CPABORT("Cannot use SBE and RTBSE at the same time!")
-      ELSE IF (method_type == rtp_method_sbe) THEN
-         dft_control%rtp_control%rtp_method = rtp_method_sbe
+      ! Check whether strong field propagation should be done
+      IF (is_present) THEN
+         SELECT CASE (method_type)
+            CASE (rtp_method_sbe)
+               IF (dft_control%rtp_control%rtp_method == rtp_method_bse) THEN
+                  CPABORT("Cannot use strong field propagation in solids and BSE yet")
+               END IF
+               dft_control%rtp_control%rtp_method = rtp_method_sbe
+            CASE default
+               CPABORT("Requested method for strong field propagation in solids not implemented")
+         END SELECT
       END IF
       CALL section_vals_val_get(rtp_section, "RTBSE%RTBSE_HAMILTONIAN", &
                                 i_val=dft_control%rtp_control%rtbse_ham)
