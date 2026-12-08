@@ -22,9 +22,7 @@ MODULE sbe_types
    USE input_constants,                 ONLY: sbe_kpoints_general,&
                                               sbe_kpoints_kset,&
                                               sbe_kpoints_kset_mpack,&
-                                              sbe_kpoints_mpack,&
-                                              sbe_propagator_euler,&
-                                              sbe_propagator_rk4
+                                              sbe_kpoints_mpack
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_type,&
@@ -87,7 +85,6 @@ MODULE sbe_types
                                                             sim_start_orig = 0, &
                                                             sim_step = 0, &
                                                             lwork = 0
-      INTEGER                                            :: propagator_method = sbe_propagator_rk4
       REAL(KIND=dp)                                      :: sim_dt = 1.0e-3_dp/femtoseconds, &
                                                             sim_time = 0.0_dp, &
                                                             dephasing_time = 1.0e3_dp/femtoseconds, &
@@ -250,8 +247,7 @@ CONTAINS
                                 sbe_env%n_ao, sbe_env%local_nkp), source=CMPLX(0.0, 0.0, KIND=dp))
       ALLOCATE (sbe_env%densmat_next(sbe_env%n_spin, sbe_env%n_ao, &
                                      sbe_env%n_ao, sbe_env%local_nkp), source=CMPLX(0.0, 0.0, KIND=dp))
-      ! TODO : Different numbers for different propagators - we start with euler/RK4, which is determined by RK4
-      ! RK4 requires 4, Euler requires 1, damping requires ...
+      ! RK4 requires 4
       ! Also used by current, which requires 4
       ALLOCATE (sbe_env%densmat_work(4, sbe_env%n_ao, sbe_env%n_ao), source=CMPLX(0.0, 0.0, KIND=dp))
       ! Allocate space for eigenvalues
@@ -285,19 +281,6 @@ CONTAINS
       CALL section_vals_val_get(force_env%root_section, "MOTION%MD%STEPS", i_val=sbe_env%sim_nsteps)
       CALL section_vals_val_get(force_env%root_section, "MOTION%MD%STEP_START_VAL", i_val=sbe_env%sim_start)
       sbe_env%sim_start_orig = sbe_env%sim_start
-
-      ! Propagator method
-      CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%PROPAGATOR", &
-                                i_val=sbe_env%propagator_method)
-      IF (sbe_env%unit_nr > 0) THEN
-         WRITE (sbe_env%unit_nr, "(A16)", advance="no") " SBE| Propagator"
-         SELECT CASE (sbe_env%propagator_method)
-         CASE (sbe_propagator_rk4)
-            WRITE (sbe_env%unit_nr, "(A64)") "RK4"
-         CASE (sbe_propagator_euler)
-            WRITE (sbe_env%unit_nr, "(A64)") "EULER"
-         END SELECT
-      END IF
 
       ! Phenomenological dephasing time
       CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%DEPHASING_TIME", &

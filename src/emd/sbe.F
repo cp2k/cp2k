@@ -22,8 +22,6 @@ MODULE sbe
    USE efield_utils,                    ONLY: make_field
    USE force_env_types,                 ONLY: force_env_get,&
                                               force_env_type
-   USE input_constants,                 ONLY: sbe_propagator_etrs,&
-                                              sbe_propagator_rk4
    USE kinds,                           ONLY: dp
    USE kpoint_k_r_trafo_simple,         ONLY: replicate_rs_matrices,&
                                               rs_to_kp
@@ -41,7 +39,6 @@ MODULE sbe
         read_ham_rs_restart
    USE sbe_methods,                     ONLY: add_current_kp,&
                                               add_occ_numbers_kp,&
-                                              bch_exp_propagate,&
                                               diagonalize_ham_zero,&
                                               get_damping_term,&
                                               init_densmat_at_kp,&
@@ -76,7 +73,7 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER :: routineN = 'run_propagation_sbe'
 
       COMPLEX(KIND=dp), DIMENSION(3)                     :: total_current
-      INTEGER                                            :: handle, i, i_local, i_step, info, j, &
+      INTEGER                                            :: handle, i, i_local, i_step, j, &
                                                             unit_nr
       LOGICAL                                            :: do_band_occs, do_current_output, &
                                                             do_info, do_kp_occs
@@ -201,13 +198,8 @@ CONTAINS
                            sbe_env%field_section, i_step == sbe_env%sim_start_orig)
 
          ! Propagate matrices and log observables from the local kpoint group
-         CALL propagate_local_kp(sbe_env, info, max_buffer, total_current, &
+         CALL propagate_local_kp(sbe_env, max_buffer, total_current, &
                                  do_info, do_band_occs, do_kp_occs, do_current_output)
-
-         ! Info can report e.g. self-consistency failures
-         IF (info > 0) THEN
-            CALL cp_abort(__LOCATION__, "Failed to propagate the density matrix.")
-         END IF
 
          ! Sum over the occupation numbers across all ranks
          ! TODO : Could be redone via gather, might be faster.
@@ -276,10 +268,9 @@ CONTAINS
 !> \date 12.2026
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE propagate_local_kp(sbe_env, info, max_nonidempot, total_current, &
+   SUBROUTINE propagate_local_kp(sbe_env, max_nonidempot, total_current, &
                                  do_info, do_band_occs, do_kp_occs, do_current_output)
       TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
-      INTEGER, INTENT(OUT)                               :: info
       REAL(KIND=dp), INTENT(OUT)                         :: max_nonidempot
       COMPLEX(KIND=dp), DIMENSION(3)                     :: total_current
       LOGICAL, INTENT(IN)                                :: do_info, do_band_occs, do_kp_occs, &
@@ -287,7 +278,7 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'propagate_local_kp'
 
-      INTEGER                                            :: curr_info, handle, ikp, ikp_local, &
+      INTEGER                                            :: handle, ikp, ikp_local, &
                                                             ispin, k
       REAL(KIND=dp)                                      :: buffer
 
@@ -297,8 +288,6 @@ CONTAINS
       max_nonidempot = 0.0_dp
       total_current(:) = CMPLX(0.0, 0.0, KIND=dp)
       sbe_env%occ_numbers(:, :) = 0.0_dp
-      info = 0
-      curr_info = 0
 
       ! Iterate over local group of kpoints
       DO ikp = sbe_env%kpoints%kp_dist(1, sbe_env%mepos), sbe_env%kpoints%kp_dist(2, sbe_env%mepos)
@@ -318,8 +307,7 @@ CONTAINS
                IF (buffer > max_nonidempot) max_nonidempot = buffer
             END IF
             CALL propagate_density_at_kp(sbe_env, sbe_env%densmat(ispin, :, :, ikp_local), &
-                                         sbe_env%densmat_next(ispin, :, :, ikp_local), ispin, ikp, info)
-            info = MAX(info, curr_info)
+                                         sbe_env%densmat_next(ispin, :, :, ikp_local), ispin, ikp)
          END DO
 
          ! All k-matrices are now evaluated at the next timestep, i.e. at time t+dt,
@@ -386,12 +374,11 @@ CONTAINS
 !> \note Uses the previously calculated overlap, inverse overlap and hamiltonian in kspace
 !> \note Field/vector potential calculation done in here, since there is explicit t dependence
 ! **************************************************************************************************
-   SUBROUTINE propagate_density_at_kp(sbe_env, densmat_old, densmat_new, ispin, ikp, info)
+   SUBROUTINE propagate_density_at_kp(sbe_env, densmat_old, densmat_new, ispin, ikp)
       TYPE(sbe_env_type), INTENT(INOUT), POINTER         :: sbe_env
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: densmat_old
       COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: densmat_new
       INTEGER, INTENT(IN)                                :: ispin, ikp
-      INTEGER, INTENT(OUT)                               :: info
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'propagate_density_at_kp'
 
@@ -399,146 +386,103 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! TODO : Switch/select for different propagators
       ! RK-4
-      SELECT CASE (sbe_env%propagator_method)
-      CASE (sbe_propagator_rk4)
-         ! k1 term
-         ! Vector potential is always set from before (previous timestep or delta kick or zero)
-         CALL propagator_commutator(sbe_env%densmat_work(1, :, :), &
-                                    sbe_env%inv_overlap_kp(:, :), &
-                                    sbe_env%ham_kp(ispin, :, :), &
-                                    densmat_old(:, :), &
-                                    densmat_new(:, :))
-         ! Add the non-commutator terms
-         ! Add the damping term -- eigvectors set before
-         CALL get_damping_term(sbe_env, sbe_env%damping, densmat_old(:, :), ispin)
-         ! k1 term for the density matrix
-         sbe_env%densmat_work(1, :, :) = sbe_env%densmat_work(1, :, :) + sbe_env%damping(:, :)
-         ! k1 term for vector potential
-         sbe_env%vector_potential_ks(1, :) = -sbe_env%field(:)
-         ! k2 and k3 terms are evaluated at t+Delta t/2 - recalculate h, S, S^(-1), eigectors and field
-         ! k2 term
-         ! Update the field, mid-point
-         ! TODO : Sim-step interpolation?
-         CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
-                              step_opt=0, dt_opt=0.5_dp*sbe_env%sim_dt)
-         sbe_env%vector_potential_ks(2, :) = -sbe_env%field_next(:)
-         ! Use staging vector potential from k1 for kp-matrices
-         sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + &
-                                            sbe_env%vector_potential_ks(1, :)*0.5_dp*sbe_env%sim_dt
-         ! Since vector potential changes, update kp matrices
-         ! TODO : Here, sbe_env%field_next should be used in proper RK4, but lead to some non-idempotency in the past
-         ! TODO : Benchmark in the final code/explain better idempotency if left unchanged
-         CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
-                                 ispin_opt=ispin)
-         ! Update the eigvectors
-         CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
-         ! Propagate
-         CALL propagator_commutator(sbe_env%densmat_work(2, :, :), &
-                                    sbe_env%inv_overlap_kp(:, :), &
-                                    sbe_env%ham_kp(ispin, :, :), &
-                                    densmat_old(:, :) + &
-                                    sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(1, :, :), &
-                                    densmat_new(:, :))
-         ! Add the non-commutator terms - damping
-         CALL get_damping_term(sbe_env, sbe_env%damping, &
-                               densmat_old(:, :) + sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(1, :, :), &
-                               ispin)
-         sbe_env%densmat_work(2, :, :) = sbe_env%densmat_work(2, :, :) + sbe_env%damping(:, :)
-         ! k3 term
-         sbe_env%vector_potential_ks(3, :) = -sbe_env%field_next(:)
-         sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + &
-                                            sbe_env%vector_potential_ks(2, :)*0.5_dp*sbe_env%sim_dt
-         ! Vector potential updated, update kp-matrices
-         CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
-                                 ispin_opt=ispin)
-         CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
-         CALL propagator_commutator(sbe_env%densmat_work(3, :, :), &
-                                    sbe_env%inv_overlap_kp(:, :), &
-                                    sbe_env%ham_kp(ispin, :, :), &
-                                    densmat_old(:, :) + &
-                                    sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(2, :, :), &
-                                    densmat_new(:, :))
-         ! Add the non-commutator terms - damping and overlap derivative
-         CALL get_damping_term(sbe_env, sbe_env%damping, &
-                               densmat_old(:, :) + sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(2, :, :), &
-                               ispin)
-         sbe_env%densmat_work(3, :, :) = sbe_env%densmat_work(3, :, :) + sbe_env%damping(:, :)
-         ! k4 term is evaluated at t+Delta t - recalculate h, S, S^(-1) and field
-         ! k4 term
-         CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
-                              step_opt=1, dt_opt=sbe_env%sim_dt)
-         sbe_env%vector_potential_ks(4, :) = -sbe_env%field_next(:)
-         sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + &
-                                            sbe_env%vector_potential_ks(3, :)*sbe_env%sim_dt
-         ! Since vector potential changes, update kp matrices
-         CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
-                                 ispin_opt=ispin)
-         ! Update the eigvectors
-         CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
-         CALL propagator_commutator(sbe_env%densmat_work(4, :, :), &
-                                    sbe_env%inv_overlap_kp(:, :), &
-                                    sbe_env%ham_kp(ispin, :, :), &
-                                    densmat_old(:, :) + &
-                                    sbe_env%sim_dt*sbe_env%densmat_work(3, :, :), &
-                                    densmat_new(:, :))
-         ! Add the non-commutator terms - damping
-         CALL get_damping_term(sbe_env, sbe_env%damping, &
-                               densmat_old(:, :) + sbe_env%sim_dt*sbe_env%densmat_work(3, :, :), &
-                               ispin)
-         sbe_env%densmat_work(4, :, :) = sbe_env%densmat_work(4, :, :) + sbe_env%damping(:, :)
-         ! Final determination of next step
-         densmat_new(:, :) = densmat_old(:, :) + &
-                             sbe_env%sim_dt*(sbe_env%densmat_work(1, :, :) + 2.0_dp*sbe_env%densmat_work(2, :, :) + &
-                                             2.0_dp*sbe_env%densmat_work(3, :, :) + sbe_env%densmat_work(4, :, :))/6.0_dp
-         sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + (sbe_env%sim_dt/6.0_dp)* &
-                                            (sbe_env%vector_potential_ks(1, :) + 2.0_dp*sbe_env%vector_potential_ks(2, :) + &
-                                             2.0_dp*sbe_env%vector_potential_ks(3, :) + sbe_env%vector_potential_ks(4, :))
-         ! Determine the kp-matrices at the proper integrated k-point
-         CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
-                                 ispin_opt=ispin)
-         CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
-         info = 0
-      CASE (sbe_propagator_etrs)
-         ! rho(t + dt/2) = U^dagger[H(t),dt/2] rho(t) U[H(t),dt/2]
-         ! Intermediate result stored in damping
-         CALL bch_exp_propagate(sbe_env%damping, densmat_old, &
-                                sbe_env%inv_overlap_kp, sbe_env%ham_kp(ispin, :, :), 0.5_dp*sbe_env%sim_dt, &
-                                1.0E-15_dp, info, sbe_env%densmat_work, 50)
-         ! rho(t + dt) = U^dagger[H(t+dt),dt/2] rho(t+dt/2) U[H(t+dt),dt/2]
-         ! Update field and matrices
-         CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
-                              step_opt=1, dt_opt=sbe_env%sim_dt)
-         CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, &
-                                 sbe_env%field_next(:), ispin_opt=ispin)
-         ! Set the eigvectors to _next time point
-         CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
-         CALL bch_exp_propagate(densmat_new, sbe_env%damping, &
-                                sbe_env%inv_overlap_kp, sbe_env%ham_kp(ispin, :, :), 0.5_dp*sbe_env%sim_dt, &
-                                1.0E-15_dp, info, sbe_env%densmat_work, 50)
-      CASE DEFAULT
-         ! Matrices are updated from before
-         ! Default to forwards Euler
-         CALL propagator_commutator(sbe_env%densmat_work(1, :, :), &
-                                    sbe_env%inv_overlap_kp(:, :), &
-                                    sbe_env%ham_kp(ispin, :, :), &
-                                    densmat_old(:, :), &
-                                    densmat_new(:, :))
-         ! Add the non-commutator terms - damping and overlap derivative
-         CALL get_damping_term(sbe_env, sbe_env%damping, densmat_old(:, :), ispin)
-         sbe_env%densmat_work(1, :, :) = sbe_env%densmat_work(1, :, :) + sbe_env%damping(:, :)
-         ! Propagate
-         densmat_new(:, :) = densmat_old(:, :) + &
-                             sbe_env%sim_dt*sbe_env%densmat_work(1, :, :)
-         info = 0
-         ! Set the kp matrices and eigvectors to _next timepoint
-         CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
-                              step_opt=1, dt_opt=sbe_env%sim_dt)
-         CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next, &
-                                 ispin_opt=ispin)
-         CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
-      END SELECT
+      ! k1 term
+      ! Vector potential is always set from before (previous timestep or delta kick or zero)
+      CALL propagator_commutator(sbe_env%densmat_work(1, :, :), &
+                                 sbe_env%inv_overlap_kp(:, :), &
+                                 sbe_env%ham_kp(ispin, :, :), &
+                                 densmat_old(:, :), &
+                                 densmat_new(:, :))
+      ! Add the non-commutator terms
+      ! Add the damping term -- eigvectors set before
+      CALL get_damping_term(sbe_env, sbe_env%damping, densmat_old(:, :), ispin)
+      ! k1 term for the density matrix
+      sbe_env%densmat_work(1, :, :) = sbe_env%densmat_work(1, :, :) + sbe_env%damping(:, :)
+      ! k1 term for vector potential
+      sbe_env%vector_potential_ks(1, :) = -sbe_env%field(:)
+      ! k2 and k3 terms are evaluated at t+Delta t/2 - recalculate h, S, S^(-1), eigectors and field
+      ! k2 term
+      ! Update the field, mid-point
+      ! TODO : Sim-step interpolation?
+      CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
+                           step_opt=0, dt_opt=0.5_dp*sbe_env%sim_dt)
+      sbe_env%vector_potential_ks(2, :) = -sbe_env%field_next(:)
+      ! Use staging vector potential from k1 for kp-matrices
+      sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + &
+                                         sbe_env%vector_potential_ks(1, :)*0.5_dp*sbe_env%sim_dt
+      ! Since vector potential changes, update kp matrices
+      ! TODO : Here, sbe_env%field_next should be used in proper RK4, but lead to some non-idempotency in the past
+      ! TODO : Benchmark in the final code/explain better idempotency if left unchanged
+      CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
+                              ispin_opt=ispin)
+      ! Update the eigvectors
+      CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
+      ! Propagate
+      CALL propagator_commutator(sbe_env%densmat_work(2, :, :), &
+                                 sbe_env%inv_overlap_kp(:, :), &
+                                 sbe_env%ham_kp(ispin, :, :), &
+                                 densmat_old(:, :) + &
+                                 sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(1, :, :), &
+                                 densmat_new(:, :))
+      ! Add the non-commutator terms - damping
+      CALL get_damping_term(sbe_env, sbe_env%damping, &
+                            densmat_old(:, :) + sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(1, :, :), &
+                            ispin)
+      sbe_env%densmat_work(2, :, :) = sbe_env%densmat_work(2, :, :) + sbe_env%damping(:, :)
+      ! k3 term
+      sbe_env%vector_potential_ks(3, :) = -sbe_env%field_next(:)
+      sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + &
+                                         sbe_env%vector_potential_ks(2, :)*0.5_dp*sbe_env%sim_dt
+      ! Vector potential updated, update kp-matrices
+      CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
+                              ispin_opt=ispin)
+      CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
+      CALL propagator_commutator(sbe_env%densmat_work(3, :, :), &
+                                 sbe_env%inv_overlap_kp(:, :), &
+                                 sbe_env%ham_kp(ispin, :, :), &
+                                 densmat_old(:, :) + &
+                                 sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(2, :, :), &
+                                 densmat_new(:, :))
+      ! Add the non-commutator terms - damping and overlap derivative
+      CALL get_damping_term(sbe_env, sbe_env%damping, &
+                            densmat_old(:, :) + sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(2, :, :), &
+                            ispin)
+      sbe_env%densmat_work(3, :, :) = sbe_env%densmat_work(3, :, :) + sbe_env%damping(:, :)
+      ! k4 term is evaluated at t+Delta t - recalculate h, S, S^(-1) and field
+      ! k4 term
+      CALL propagate_field(sbe_env, sbe_env%field_next, sbe_env%vector_potential_next, &
+                           step_opt=1, dt_opt=sbe_env%sim_dt)
+      sbe_env%vector_potential_ks(4, :) = -sbe_env%field_next(:)
+      sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + &
+                                         sbe_env%vector_potential_ks(3, :)*sbe_env%sim_dt
+      ! Since vector potential changes, update kp matrices
+      CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
+                              ispin_opt=ispin)
+      ! Update the eigvectors
+      CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
+      CALL propagator_commutator(sbe_env%densmat_work(4, :, :), &
+                                 sbe_env%inv_overlap_kp(:, :), &
+                                 sbe_env%ham_kp(ispin, :, :), &
+                                 densmat_old(:, :) + &
+                                 sbe_env%sim_dt*sbe_env%densmat_work(3, :, :), &
+                                 densmat_new(:, :))
+      ! Add the non-commutator terms - damping
+      CALL get_damping_term(sbe_env, sbe_env%damping, &
+                            densmat_old(:, :) + sbe_env%sim_dt*sbe_env%densmat_work(3, :, :), &
+                            ispin)
+      sbe_env%densmat_work(4, :, :) = sbe_env%densmat_work(4, :, :) + sbe_env%damping(:, :)
+      ! Final determination of next step
+      densmat_new(:, :) = densmat_old(:, :) + &
+                          sbe_env%sim_dt*(sbe_env%densmat_work(1, :, :) + 2.0_dp*sbe_env%densmat_work(2, :, :) + &
+                                          2.0_dp*sbe_env%densmat_work(3, :, :) + sbe_env%densmat_work(4, :, :))/6.0_dp
+      sbe_env%vector_potential_next(:) = sbe_env%vector_potential(:) + (sbe_env%sim_dt/6.0_dp)* &
+                                         (sbe_env%vector_potential_ks(1, :) + 2.0_dp*sbe_env%vector_potential_ks(2, :) + &
+                                          2.0_dp*sbe_env%vector_potential_ks(3, :) + sbe_env%vector_potential_ks(4, :))
+      ! Determine the kp-matrices at the proper integrated k-point
+      CALL update_kp_matrices(sbe_env, ikp, sbe_env%vector_potential_next, sbe_env%field_next(:), &
+                              ispin_opt=ispin)
+      CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
 
       CALL timestop(handle)
    END SUBROUTINE propagate_density_at_kp

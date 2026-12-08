@@ -2585,22 +2585,12 @@ CONTAINS
       ! Marek : Handing over control to the sbe module
       CALL keyword_create(keyword, __LOCATION__, name="_SECTION_PARAMETERS_", &
                           description="When set to SBE, uses semiconductor Bloch equations to propagate electron density "// &
-                          "only in time, without interacting terms. Requires a previous run of low-scaling $GW$ code.", &
+                          "only in time, without interacting terms.", &
                           default_i_val=rtp_method_tddft, &
                           lone_keyword_i_val=rtp_method_sbe, &
                           enum_i_vals=[rtp_method_tddft, rtp_method_sbe], &
                           enum_c_vals=s2a("TDDFT", "SBE"), &
                           enum_desc=s2a("Run propagation with TDDFT.", "Run propagation with SBE."))
-      CALL section_add_keyword(section, keyword)
-      CALL keyword_release(keyword)
-
-      ! Propagator
-      CALL keyword_create(keyword, __LOCATION__, name="PROPAGATOR", &
-                          description="Choose a propagator/numerical integrator scheme.", &
-                          default_i_val=sbe_propagator_rk4, &
-                          enum_i_vals=[sbe_propagator_euler, sbe_propagator_rk4], &
-                          enum_c_vals=s2a("EULER", "RK4"), &
-                          enum_desc=s2a("Forwards Euler propagator", "RK4 propagator"))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

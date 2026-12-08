@@ -31,7 +31,6 @@ MODULE sbe_methods
              nonidempot_metric, &
              get_damping_term, &
              get_convective_term, &
-             bch_exp_propagate, &
              diagonalize_ham_zero, &
              propagate_field, &
              add_occ_numbers_kp, &
@@ -416,83 +415,6 @@ CONTAINS
          END DO
       END DO
    END FUNCTION abs_metric
-! **************************************************************************************************
-!> \brief Produces the effect of the exponential propagation of densmat using hamiltonian and smat
-!> \param densmat_new ...
-!> \param densmat_old ...
-!> \param inv_overlap ...
-!> \param hamiltonian ...
-!> \param timestep ...
-!> \param eps ...
-!> \param converged ...
-!> \param workspace ...
-!> \param max_iter_opt ...
-!> \date 07.2026
-!> \author Stepan Marek
-!> \note Does not assume Hamiltonian Hermiticity, works with Fortran native arrays
-!> \note Currently not tested -- only RK4/Euler are properly tested
-! **************************************************************************************************
-   SUBROUTINE bch_exp_propagate(densmat_new, densmat_old, inv_overlap, hamiltonian, timestep, eps, &
-                                converged, workspace, max_iter_opt)
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(OUT)     :: densmat_new
-      COMPLEX(KIND=dp), DIMENSION(:, :), INTENT(IN)      :: densmat_old, inv_overlap, hamiltonian
-      REAL(KIND=dp), INTENT(IN)                          :: timestep, eps
-      INTEGER, INTENT(OUT)                               :: converged
-      COMPLEX(KIND=dp), DIMENSION(:, :, :)               :: workspace
-      INTEGER, INTENT(IN), OPTIONAL                      :: max_iter_opt
-
-      CHARACTER(LEN=*), PARAMETER                        :: routineN = 'bch_exp_propagate'
-
-      COMPLEX(KIND=dp)                                   :: prefactor
-      INTEGER                                            :: handle, i, max_iter, n_ao
-
-!COMPLEX(kind=dp), DIMENSION(:,:,:), POINTER, OPTIONAL :: workspace_opt ! Save some time on reallocations
-! Save some time on reallocations
-! COMPLEX(kind=dp), DIMENSION(:,:,:), POINTER           :: workspace
-
-      CALL timeset(routineN, handle)
-
-      n_ao = SIZE(densmat_old, 1)
-
-      converged = 1
-
-      max_iter = 30
-      IF (PRESENT(max_iter_opt)) max_iter = max_iter_opt
-
-      ! Initialize cummulant
-      ! C_0 (S^-1 H , H^dagger S^-1; rho)
-      workspace(1, :, :) = densmat_old(:, :)
-      ! Initialize commutator
-      workspace(2, :, :) = densmat_old(:, :)
-      prefactor = CMPLX(1.0, 0.0, KIND=dp)
-
-      DO i = 1, max_iter
-         ! Determine C_i(S^-1 H^dagger, H S^-1; rho)
-         ! as C_1(S^-1 H^dagger, H S^-1); C_(i-1)(S^-1 H^dagger , H S^-1; rho)) =
-         ! = (S^-1 H^dagger C_(i-1) -  C_(i-1) H S^-1)
-         CALL gemm_square(inv_overlap, "N", hamiltonian, "C", workspace(2, :, :), "N", workspace(3, :, :))
-         CALL gemm_square(workspace(2, :, :), "N", hamiltonian, "N", inv_overlap, "N", workspace(4, :, :))
-
-         ! Update the commutator
-         workspace(2, :, :) = workspace(3, :, :) - workspace(4, :, :)
-         ! Update the cummulant
-         prefactor = prefactor*CMPLX(0.0, -timestep/REAL(i, KIND=dp), KIND=dp)
-         workspace(1, :, :) = workspace(1, :, :) + prefactor*workspace(2, :, :)
-
-         ! If the added term is below the convergence threshold, exit
-         IF (abs_metric(prefactor*workspace(2, :, :)) < eps) THEN
-            converged = 0
-            EXIT
-         END IF
-      END DO
-
-      ! Always copy the best estimate to new matrix, even if not converged
-      densmat_new(:, :) = workspace(1, :, :)
-
-      ! IF (.NOT. PRESENT(workspace_opt)) DEALLOCATE (workspace)
-
-      CALL timestop(handle)
-   END SUBROUTINE bch_exp_propagate
 ! **************************************************************************************************
 !> \brief Diagonalizes the equilibrium Hamiltonian currently stored in sbe_env, i.e. at the current kp
 !> \param sbe_env SBE ENV

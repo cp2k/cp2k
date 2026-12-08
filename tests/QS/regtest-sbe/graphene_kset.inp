@@ -68,7 +68,6 @@
       &END PRINT
       &SBE
         DEPHASING_TIME [fs] 100.0
-        PROPAGATOR RK4
         SOOTHING_WIDTH [eV] 1.0e-3
         &KPOINTS
           SCHEME KPOINT_SET

@@ -64,8 +64,7 @@ that diagonal elements and elements from degenerate bands do not get damped -- o
 of electrons in the system might decrease. Note also that the inclusion of the dephasing time breaks
 the idempotency of the density matrix.
 
-The propagation is tested at the RK4 level, which is the default value of the
-[PROPAGATOR](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.SOOTHING_WIDTH). The
+The propagation is implemented at the RK4 level. The
 [KPOINT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS) at which the density matrix
 is sampled are setup independently of the grid used in the SCF. Currently, Monkhorst-Pack grids are
 available (via [GRID](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS.GRID)) as well as

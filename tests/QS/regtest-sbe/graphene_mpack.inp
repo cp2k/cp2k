@@ -65,7 +65,6 @@
       &END PRINT
       &SBE
         DEPHASING_TIME [fs] 100.0
-        PROPAGATOR RK4
         &KPOINTS
           GRID 4 4 1
           SCHEME MONKHORST-PACK

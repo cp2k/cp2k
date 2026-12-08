@@ -55,7 +55,6 @@
       &END PRINT
       &SBE
         DEPHASING_TIME 0.0
-        PROPAGATOR RK4
       &END SBE
     &END REAL_TIME_PROPAGATION
     &SCF

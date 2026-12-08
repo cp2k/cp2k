@@ -1054,10 +1054,6 @@ MODULE input_constants
                                                rtp_bse_screening_alpha = 3, &
                                                rtp_bse_screening_none = 4
 
-   INTEGER, PARAMETER, PUBLIC               :: sbe_propagator_euler = 1, &
-                                               sbe_propagator_etrs = 2, &
-                                               sbe_propagator_rk4 = 4
-
    INTEGER, PARAMETER, PUBLIC               :: sbe_kpoints_mpack = 1, &
                                                sbe_kpoints_kset = 2, &
                                                sbe_kpoints_kset_mpack = 3, & ! binary OR
