@@ -12,7 +12,7 @@
     SORT_BASIS EXP
     &KPOINTS
       PARALLEL_GROUP_SIZE -1
-      SCHEME MONKHORST-PACK 4 4 4
+      SCHEME MONKHORST-PACK 6 6 6
     &END KPOINTS
     &MGRID
       CUTOFF 300
@@ -51,8 +51,6 @@
             RI_AO_RATIO 1.5
           &END AUTO_RI
           &RI_RS
-            ! Keep the original grid regularization for this finite-temperature test.
-            TIKHONOV 1.0E-4
             &GRID_OPTIMIZATION
               MAX_ITER 20
               RS_AO_RATIO 6
