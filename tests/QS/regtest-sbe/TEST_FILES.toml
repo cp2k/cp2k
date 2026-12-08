@@ -1,4 +1,7 @@
-"h2.inp"             = [{matcher = "SBE_H2_OCC", tol = 1e-2, ref = 0.74128014E-011}]
+"h2.inp"             = [
+  {matcher = "SBE_H2_OCC", tol = 1e-2, ref = 0.74128014E-011},
+  {matcher = "SBE_H2_CURR", tol = 1e-3, ref = 0.71806897E-005}
+]
 "graphene_kset.inp"  = [
   {matcher = "SBE_GRAPHENE_K_OCC", tol = 1e-4, ref = 0.56026624E-002},
   {matcher = "SBE_GRAPHENE_K_VAC", tol = 1e-4, ref = 0.99439734E+000}

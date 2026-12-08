@@ -82,7 +82,7 @@ The output of the propagation is now done via time-dependent observables, namely
   [OCCUPATIONS_MO](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_MO)
   - these can also be printed per-kpoint via
     [OCCUPATIONS_KP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.OCCUPATIONS_KP)
-- the time-dependent integrated (polarisation) current
+- the time-dependent integrated (polarisation) current per unit cell
   [CURRENT_INT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.PRINT.CURRENT_INT)
 
 Most of these observables include summation over the MPI ranks, so setting higher (non-default)

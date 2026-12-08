@@ -1378,6 +1378,12 @@ pattern = 'SBE_OCC\|\s+0.250+'
 column  = 5
 regex   = true
 
+[SBE_H2_CURR]
+class   = 'GenericMatcher'
+pattern = 'SBE_CURRENT\|\s+0.250+'
+column  = 3
+regex   = true
+
 [SBE_GRAPHENE_K_OCC]
 class   = 'GenericMatcher'
 pattern = 'SBE_OCC_KP\|\s+0\.40+'
