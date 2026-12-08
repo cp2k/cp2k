@@ -31,7 +31,7 @@
     &END SCF
     &XC
       2ND_DERIV_ANALYTICAL .FALSE.
-      STEP_SIZE 1.0E-2
+      STEP_SIZE 3.0E-3
       NSTEPS 1
       # Not a very useful functional, just for testing
       &XC_FUNCTIONAL
