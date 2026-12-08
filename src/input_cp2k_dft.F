@@ -2604,9 +2604,17 @@ CONTAINS
       CALL keyword_release(keyword)
 
       ! Soothing width
-      CALL keyword_create(keyword, __LOCATION__, name="SOOTHING_WIDTH", &
-                          description="Soothing width for the dephasing, so that electrons "// &
-                          "are not removed by dephasing of the degenerate subspaces.", &
+      CALL keyword_create(keyword, __LOCATION__, name="ENERGY_WINDOW_WITHOUT_DEPHASING", &
+                          description="Defines energy window $w$, which sets energy scale at which the " //&
+                          "near degenerate bands are not dephased. This is necessary since the degenerate "// &
+                          "bands generally mix at random rotations when produced by eigensolvers " //&
+                          "and their dephasing would lead to loss of electrons in the system. " //&
+                          "Dephasing is turned off smoothly by term " //&
+                          "$\partial_t\rho^{\mathrm{deph}}_{mn}= " //&
+                          "-\frac{1-\mathrm{e}^{-(\epsilon_n-\epsilon_m)^2/w^2}}{T_2}\rho_{mn}$. "//&
+                          "Choose this value below the bandgap and above numerical splitting of degenerate bands -- " //&
+                          "too small value will lead to dephasing applied to arbitrary rotations of degenerate bands, "//&
+                          "while too large value will lead to no dephasing being applied.", &
                           type_of_var=real_t, &
                           unit_str="eV", &
                           default_r_val=25.0e-3_dp/evolt)

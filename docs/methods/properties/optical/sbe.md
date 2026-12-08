@@ -58,11 +58,14 @@ $$
 $$
 
 where $m,n$ are band indices, $\epsilon_{m/n}(\vec{k}_t)$ are band energies and $w$ is the
-[soothing width](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.SOOTHING_WIDTH). The default
-parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$. The soothing width ensures
+[energy window without dephasing](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.ENERGY_WINDOW_WITHOUT_DEPHASING).
+The default
+parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$. The energy window $w$ ensures
 that diagonal elements and elements from degenerate bands do not get damped -- otherwise, the number
 of electrons in the system might decrease. Note also that the inclusion of the dephasing time breaks
-the idempotency of the density matrix.
+the idempotency of the density matrix. The choice here should be such that numerically non-degenerate bands
+which are however physically degenerate (for example at band crossings) have numerical energy difference
+well below $w$, while energetically distinct bands have differences well above $w$.
 
 The propagation is implemented at the RK4 level. The
 [KPOINT](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.SBE.KPOINTS) at which the density matrix

@@ -68,7 +68,7 @@
       &END PRINT
       &SBE
         DEPHASING_TIME [fs] 100.0
-        SOOTHING_WIDTH [eV] 1.0e-3
+        ENERGY_WINDOW_WITHOUT_DEPHASING [eV] 1.0e-3
         &KPOINTS
           GRID 4 4 1
           SCHEME SET+MP

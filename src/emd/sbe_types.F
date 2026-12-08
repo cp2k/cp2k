@@ -88,7 +88,7 @@ MODULE sbe_types
       REAL(KIND=dp)                                      :: sim_dt = 1.0e-3_dp/femtoseconds, &
                                                             sim_time = 0.0_dp, &
                                                             dephasing_time = 1.0e3_dp/femtoseconds, &
-                                                            soothing_width = 25.0e-3_dp/evolt, &
+                                                            energy_window_without_dephasing = 25.0e-3_dp/evolt, &
                                                             delta_pulse_scale = 0.0_dp
       REAL(KIND=dp), DIMENSION(3)                        :: field = 0.0_dp, &
                                                             vector_potential = 0.0_dp, &
@@ -285,12 +285,12 @@ CONTAINS
       ! Phenomenological dephasing time
       CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%DEPHASING_TIME", &
                                 r_val=sbe_env%dephasing_time)
-      CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%SOOTHING_WIDTH", &
-                                r_val=sbe_env%soothing_width)
+      CALL section_vals_val_get(force_input, "DFT%REAL_TIME_PROPAGATION%SBE%ENERGY_WINDOW_WITHOUT_DEPHASING", &
+                                r_val=sbe_env%energy_window_without_dephasing)
       IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A20,E60.8E3)") &
          " SBE| Dephasing time", sbe_env%dephasing_time*femtoseconds
-      IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A20,E60.8E3)") &
-         " SBE| Soothing width", sbe_env%soothing_width*evolt
+      IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A37,E43.8E3)") &
+         " SBE| Energy window without dephasing", sbe_env%energy_window_without_dephasing*evolt
 
       ! Allocate time
       ALLOCATE (sbe_env%time_trace(sbe_env%sim_nsteps - sbe_env%sim_start + 1), source=0.0_dp)

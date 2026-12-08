@@ -147,13 +147,12 @@ CONTAINS
                        sbe_env%eigvectors(ispin, :, :), 'N', &
                        damping_term)
       ! damping_term now contains rho^MO
-      ! New update -- multiply by soothed dephasing, with soothing width
       ! TODO : Is the OMP here advantageous?
       ! NOTE : order of loops so that fast changing index is on the inner loop
       DO j = 1, sbe_env%n_ao
          DO i = 1, sbe_env%n_ao
             energy_exp = (sbe_env%eigvals(ispin, i) - sbe_env%eigvals(ispin, j)) &
-                         /sbe_env%soothing_width
+                         /sbe_env%energy_window_without_dephasing
             damping_term(i, j) = damping_term(i, j)* &
                                  (1 - EXP(-energy_exp*energy_exp))/sbe_env%dephasing_time
          END DO
