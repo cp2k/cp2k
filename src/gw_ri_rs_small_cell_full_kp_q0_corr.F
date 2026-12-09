@@ -1052,7 +1052,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Cache Γ-point correction response in imaginary time, distributed by RI-RS grid rows.
 !>
-!> Let ψ_li=sum_μ φ_μ(r_l) C_μ,i(k), and let m be the midpoint
+!> Let ψ_li=sum_μ ϕ_μ(r_l) C_μ,i(k), and let m be the midpoint
 !> between the highest occupied and lowest virtual eigenvalue at each k/spin.
 !> Gocc_ll'(τ)=sum_i ψ_li conjg(ψ_l'i) exp[(ε_i-m)τ].
 !> Gvir_ll'(τ)=sum_a ψ_la conjg(ψ_l'a) exp[-(ε_a-m)τ].

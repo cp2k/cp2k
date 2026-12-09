@@ -8,7 +8,7 @@
 ! **************************************************************************************************
 !> \brief Analytic d_lP computation for periodic RI-RS with k-points.
 !>
-!> d_lP^T = Σ_(μR,νS) φ_μR(r_l) φ_νS(r_l) (μR νS|P T) with the erfc RI metric.
+!> d_lP^T = Σ_(μR,νS) ϕ_μR(r_l) ϕ_νS(r_l) (μR νS|P T) with the erfc RI metric.
 !> Translation invariance (μR νS|PT) = (μ0 ν(S-R)|P(T-R)) lets every unique integral block
 !> (μ0 νS'|P T') be computed once and contracted for all image cells R and all points r_l.
 !> \author Jan Wilhelm
@@ -71,7 +71,7 @@ MODULE ri_rs_kp_compute_d_lP_analytic
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'ri_rs_kp_compute_d_lP_analytic'
 
-   ! A product φ_μ φ_ν (μ0 νS'|P T') is skipped below this fraction of the d_lP accuracy.
+   ! A product ϕ_μ ϕ_ν (μ0 νS'|P T') is skipped below this fraction of the d_lP accuracy.
    REAL(dp), PARAMETER :: screening_fraction = 1.0E-3_dp
    ! Rank groups keep the memory reserve max(min_reserve_GB, reserve_share*available) per rank; the sum of the
    ! accumulator over the rank groups and the exchange within a rank group move at most message_chunk_GB per message.
@@ -102,7 +102,7 @@ CONTAINS
 !> Translation, exchange of μ and ν and the space group of the crystal map every integral block
 !> (μ0 νS'|c T') onto a symmetry-unique block. The integrals of a symmetry-unique block are computed once per
 !> rank of its rank group; for every block of its orbit the RI index is rotated and multiplied by U_pP of the
-!> RI atom, the AO values φ_μ(r_l), φ_ν(r_l) are rotated instead of the AO indices, and the block is contracted
+!> RI atom, the AO values ϕ_μ(r_l), ϕ_ν(r_l) are rotated instead of the AO indices, and the block is contracted
 !> at once; integrals are neither kept nor sent. The accumulator d_lP(P, slot, l) in the
 !> contracted RI basis P is held in full by a rank group, the smallest group of ranks whose share fits into
 !> memory (one rank if the full accumulator fits). The flops of every symmetry-unique block are estimated
@@ -111,7 +111,7 @@ CONTAINS
 !> with an equal share of the estimated cost (rank_group_size_and_grid_rows_per_rank): every rank of the group
 !> computes the integrals of all symmetry-unique blocks of the group and screens and contracts only its own
 !> rows, so only the integrals, a small part of the work, are repeated within the rank group. Pair data
-!> φ_μ(r_l) φ_ν(r_l) of all pairs are on every rank.
+!> ϕ_μ(r_l) ϕ_ν(r_l) of all pairs are on every rank.
 !> Finally the rank groups are summed and the rows gathered onto the ranks of the l rows of d_lP.
 !> \param bs_env ...
 !> \param grid_points ...
@@ -484,7 +484,7 @@ CONTAINS
       IF (n_seg == 0) RETURN
 
       ! Bounding spheres of the segment rows, the largest AO coefficients per function and
-      ! Q_l = Σ fac φ_μ(r_l) S_(μ0,νS') φ_ν(r_l). The rows are not kept.
+      ! Q_l = Σ fac ϕ_μ(r_l) S_(μ0,νS') ϕ_ν(r_l). The rows are not kept.
       ALLOCATE (pair%seg_center(3, n_seg), pair%seg_radius(n_seg), pair%seg_weight(n_seg), &
                 pair%seg_amax(n_seg), pair%amax_a(n_a, n_seg), pair%amax_b(n_b, n_seg), pair%seg_n_rows(n_seg))
       IF (with_charge) CALL contracted_overlap(bs_env, pair%atom_a, pair%atom_b, pair%cell, overlap)
@@ -514,7 +514,7 @@ CONTAINS
             END IF
          END ASSOCIATE
          pair%seg_amax(iseg) = pair%fac*MAXVAL(pair%amax_a(:, iseg))*MAXVAL(pair%amax_b(:, iseg))
-         ! |φ_μ φ_ν (μ ν|P)| <= amax_a amax_b min(|μ|_inf, |ν|_inf) ri_bound
+         ! |ϕ_μ ϕ_ν (μ ν|P)| <= amax_a amax_b min(|μ|_inf, |ν|_inf) ri_bound
          pair%seg_weight(iseg) = 0.0_dp
          DO nu = 1, n_b
             DO mu = 1, n_a
@@ -679,7 +679,7 @@ CONTAINS
 !> \param ri_envelope (exponent, prefactor) of the RI primitives of all atoms (primitive_envelopes).
 !> \param ri_first First RI primitive of each atom.
 !> \param atom_position Atom positions in cell 0.
-!> \param threshold Products φ_μ φ_ν (μ0 νS'|P T') below it are skipped.
+!> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param U_atom U_atom(reference function, contracted function, atom).
 !> \param max_column_sum_abs_U Largest Σ_p |U_pP| over the contracted RI functions P of every atom.
 !> \param accumulator_rows First and last grid row of the accumulator of this rank.
@@ -815,7 +815,7 @@ CONTAINS
 !> \param ri_centers Centers of RI atom c in cell T, ri_centers(:, c, T).
 !> \param cutoffs d_lP cutoff radius of every RI atom.
 !> \param ri_bound Kmax times the largest column sum of |U| of every atom (integral_bounds).
-!> \param threshold Products φ_μ φ_ν (μ0 νS'|P T') below it are skipped.
+!> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param n_seg_needing Number of segments needing the block.
 !> \param seg_needing Their indices in the segments of the pair, seg_needing(1:n_seg_needing).
 !> \param cell_T_of_seg Index of their cell T = T' + R, cell_T_of_seg(1:n_seg_needing).
@@ -893,13 +893,13 @@ CONTAINS
    END SUBROUTINE shared_grid_rows
 
 ! **************************************************************************************************
-!> \brief Adds Σ_(μ ν) fac φ_μ(r_l) φ_ν(r_l) (μ0 νS'|P T') with T = T' + R, times s(T), to d_lP(P, slot(T), l)
+!> \brief Adds Σ_(μ ν) fac ϕ_μ(r_l) ϕ_ν(r_l) (μ0 νS'|P T') with T = T' + R, times s(T), to d_lP(P, slot(T), l)
 !> (one lock per slot) and to Σ_T d_lP(P, T, l) of the calling thread, for the contracted RI functions P of the RI
 !> atom of a block of the orbit of a unique block, all segments R and all grid rows r_l of this rank inside the d_lP
 !> cutoff. The block is the unique block rotated by the operation op, (μ ν|P) = Σ_μ'ν' D(μ', μ) D(ν', ν) (μ' ν'|P)
 !> with the two AO indices exchanged for op < 0 and D the rotation of the real solid harmonics (group%sph_rot); its
 !> RI index is already rotated and contracted (contract_orbit_of_unique_block). Instead of the AO indices of the
-!> integrals, the AO values of the rows are rotated into the frame of the unique block, φ'_μ' = Σ_μ D(μ', μ) φ_μ
+!> integrals, the AO values of the rows are rotated into the frame of the unique block, ϕ'_μ' = Σ_μ D(μ', μ) ϕ_μ
 !> (contract_block_at_segment).
 !> \param group Space group of the crystal.
 !> \param op Operation that maps the unique block onto this block (unique_block).
@@ -921,7 +921,7 @@ CONTAINS
 !> \param ri_centers Centers of RI atom c in cell T, ri_centers(:, c, T).
 !> \param cutoffs d_lP cutoff radius of every RI atom.
 !> \param ri_bound Kmax times the largest column sum of |U| of every atom (integral_bounds).
-!> \param threshold Products φ_μ φ_ν (μ0 νS'|P T') below it are skipped.
+!> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param accumulator_rows First and last grid row of the accumulator of this rank.
 !> \param locks One OpenMP lock per mesh slot of the accumulator.
 !> \param accumulator d_lP(P and slot, l) of the grid rows of this rank.
@@ -1620,7 +1620,7 @@ CONTAINS
 !> Kmax = π/ω²; the AOs and reference RI functions are normalized.
 !> \param bs_env ...
 !> \param U_atom U_atom(reference function, contracted function, atom).
-!> \param ao_max Bound of |φ_μ(r)| for every AO function, ao_max(μ, atom).
+!> \param ao_max Bound of |ϕ_μ(r)| for every AO function, ao_max(μ, atom).
 !> \param ri_bound Kmax max_P Σ_p |U_pP| of every atom.
 !> \param max_column_sum_abs_U max_P Σ_p |U_pP| of every atom: |Σ_p (μν|p) U_pP| <= max_column_sum_abs_U max_p |(μν|p)|,
 !>                             so a bound of the integrals in the reference RI basis bounds the integrals of the
@@ -2254,7 +2254,7 @@ CONTAINS
 !> \param ri_envelope (exponent, prefactor) of the RI primitives of all atoms (primitive_envelopes).
 !> \param ri_first First RI primitive of each atom.
 !> \param atom_position Atom positions in cell 0.
-!> \param threshold Products φ_μ φ_ν (μ0 νS'|P T') below it are skipped.
+!> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param n_kept Number of blocks kept.
 !> \param kept_block The blocks (a, b, S', c, T'), kept_block(:, 1:n_kept).
 !> \param kept_pair Index in pairs of the pair (a 0, b S') of each kept block.
@@ -2342,7 +2342,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Contribution of one segment R of a pair to d_lP of one block (contract_block): adds
-!> Σ_(μ' ν') fac φ'_μ'(r_l) φ'_ν'(r_l) (μ' ν'|P) at the given grid rows to the accumulator and to Σ_T d_lP of the
+!> Σ_(μ' ν') fac ϕ'_μ'(r_l) ϕ'_ν'(r_l) (μ' ν'|P) at the given grid rows to the accumulator and to Σ_T d_lP of the
 !> calling thread. The AO values of the rows are rotated into the frame of the unique block. The AO products are
 !> ordered by pairs of angular-momentum blocks, the pairs needed at most rows first, and the rows by the last
 !> product they need (order_ao_products_by_rows_needing_them); one DGEMM per chunk of rows over the products its
@@ -2367,13 +2367,13 @@ CONTAINS
 !> \param n_RI Number of contracted RI functions of all atoms.
 !> \param integrals Integrals (μ' ν', P) of the block with the AO indices in the frame of the unique block.
 !> \param signed_slot Signed mesh slot s(T) slot(T) of the cell T = T' + R of the segment.
-!> \param threshold Products φ_μ φ_ν (μ0 νS'|P T') below it are skipped.
+!> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param accumulator_rows First and last grid row of the accumulator of this rank.
 !> \param locks One OpenMP lock per mesh slot of the accumulator.
 !> \param accumulator d_lP(P and slot, l) of the grid rows of this rank.
 !> \param sum_over_cells Σ_T d_lP(P, T, l) of the calling thread, indexed (accumulator column, l).
 !> \param integrals_of_kept_products Buffer: integrals (kept product, P) in the order of the kept products.
-!> \param ao_products_at_rows Buffer: fac φ'_μ'(r_l) φ'_ν'(r_l), indexed (kept product, row of the chunk).
+!> \param ao_products_at_rows Buffer: fac ϕ'_μ'(r_l) ϕ'_ν'(r_l), indexed (kept product, row of the chunk).
 !> \param d_lP_of_rows Buffer: contribution to d_lP, indexed (P, row).
 !> \param block_contributed Set to true if the segment adds to d_lP at one grid row or more.
 ! **************************************************************************************************
@@ -2477,7 +2477,7 @@ CONTAINS
             END IF
             n_rows_of_chunk = n_rows_of_chunk + 1
          END DO
-         ! ao_products_at_rows(product, row) = fac φ'_μ'(r_l) φ'_ν'(r_l),
+         ! ao_products_at_rows(product, row) = fac ϕ'_μ'(r_l) ϕ'_ν'(r_l),
          ! d_lP_of_rows(P, row) = Σ_product integrals(product, P) ao_products_at_rows(product, row)
          DO i_row = 1, n_rows_of_chunk
             row = rows_most_products_first(first_row_of_chunk + i_row - 1)
@@ -2515,8 +2515,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Order of the AO products μ' ν' and of the grid rows for the contraction of one segment
 !> (contract_block_at_segment). A pair of angular-momentum blocks (one of each atom of the unique block) is needed
-!> at a grid row if fac |φ'_1(r_l)| |φ'_2(r_l)| times the bound of its integrals is above the threshold, with the
-!> norms |φ'| over the functions of an angular-momentum block (invariant under the rotation). The products are
+!> at a grid row if fac |ϕ'_1(r_l)| |ϕ'_2(r_l)| times the bound of its integrals is above the threshold, with the
+!> norms |ϕ'| over the functions of an angular-momentum block (invariant under the rotation). The products are
 !> ordered by pairs of angular-momentum blocks, the pairs needed at most rows first, so that each row contracts the
 !> products 1, ..., last_product_needed_at_row(row); the rows are ordered by decreasing last_product_needed_at_row.
 !> \param ao_values_unique_1 AO values of the first atom of the unique block, indexed (row, function).
@@ -2525,7 +2525,7 @@ CONTAINS
 !> \param l_block_range_2 First and last function of every angular-momentum block of the second atom.
 !> \param l_block_pair_bound Bound fac |(μ' ν'|P)| of every pair of angular-momentum blocks, index
 !>                           i_l_block_1 + (i_l_block_2 - 1) n_l_blocks_1.
-!> \param threshold Products φ_μ φ_ν (μ0 νS'|P T') below it are skipped.
+!> \param threshold Products ϕ_μ ϕ_ν (μ0 νS'|P T') below it are skipped.
 !> \param n_products_kept Number of AO products of the pairs of angular-momentum blocks needed at any row.
 !> \param mu_of_product Function μ' of every kept product.
 !> \param nu_of_product Function ν' of every kept product.

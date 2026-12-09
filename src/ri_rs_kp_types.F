@@ -41,7 +41,7 @@ MODULE ri_rs_kp_types
    END TYPE l_block_partition_type
 
    ! Values of atom-centred functions at r - R_A - hT on the points of one class of cell-aligned
-   ! quadrature blocks: the RI potentials V_P (with point bounds) or the AO values φ_μ. A block
+   ! quadrature blocks: the RI potentials V_P (with point bounds) or the AO values ϕ_μ. A block
    ! shifted by the lattice vector hT' gives the same values at U = T - T', so all lattice copies
    ! of the class share them. Slots are indexed by (U, A).
    TYPE block_class_cache_type

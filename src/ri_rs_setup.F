@@ -84,7 +84,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Populate the RI-RS grid, AO collocation and auxiliary fitting coefficients once.
-!>        Periodic systems use the same neighbouring-image convention for φ and Z.
+!>        Periodic systems use the same neighbouring-image convention for ϕ_μ(r_l) and Z_lP.
 !> \param qs_env electronic-structure environment
 !> \param bs_env geometry, RI-RS settings and owned output matrices
 ! **************************************************************************************************
@@ -777,7 +777,7 @@ CONTAINS
 !> \param ctx shared three-center integral context
 !> \param phi_val AO values on local-sphere grid rows and compact active-AO columns
 !> \param ao_atoms global indices of the active AO atoms
-!> \param ao_col_start local φ column starts, including the terminal column offset
+!> \param ao_col_start first column of every active AO atom in the local ϕ_μ(r_l); last entry: n_AO + 1
 !> \param ao_nonzero exact nonzero AO support on the retained grid rows
 !> \param d_lp RHS (n_grid_total × n_loc_ri), zeroed by the caller and accumulated here
 !> \param n_grid_total number of retained local-sphere grid rows
@@ -1038,11 +1038,11 @@ CONTAINS
 !>        dpotrf/dpotrs on one rank) and a distributed list ("big", Phase B: ScaLAPACK
 !>        pdpotrf/pdpotrs over a rank subgroup of size G), and sizes G.
 !>        Each atom's single-rank peak memory is estimated as
-!>          peak(P) = 8*n_local_grid(P)²                (dense conditioned Gram matrix)
+!>          peak(P) = 8*n_local_grid(P)²                (D_ll', dense)
 !>                  + 8*n_local_grid(P)*n_ao_used(P)     (phi_local)
 !>                  + 8*n_local_grid(P)*n_RI(P)*(1+n_threads)   (d_lp + OMP partials)
 !>        and send atoms whose peak exceeds mem_safety * available-memory-per-proc to the
-!>        distributed path; G is auto-sized so the biggest atom's distributed Gram matrix slice
+!>        distributed path; G is auto-sized so the biggest atom's slice of the distributed D_ll'
 !>        fits alongside the replicated phi_local + d_lp. G is floored by the ScaLAPACK 32-bit
 !>        index limit (a local block-cyclic slice of ~n_local_grid²/G elements must stay below
 !>        2^31 or pdpotrf segfaults).
@@ -1112,7 +1112,7 @@ CONTAINS
       CPASSERT(SIZE(ri_rs_grid_points, 2) == n_grid_total)
 
       ! Per-atom sphere size: n_local_grid(P) = number of l with |r_l - R_P| <= cutoff_ri(P).
-      ! It sets both the Gram matrix memory footprint (n_local_grid²) and the solve
+      ! It sets both the memory of D_ll' (n_local_grid²) and the solve
       ! cost (~n_local_grid³), so it drives classification and the LPT load balancing.
       ALLOCATE (n_local_grid_atom(natom), small_list(natom), big_list(natom))
       n_local_grid_atom(:) = 0
@@ -1238,7 +1238,7 @@ CONTAINS
 !> \param n_local_grid ...
 !> \param phi_local ...
 !> \param ao_atoms global indices of the active AO atoms
-!> \param ao_col_start local φ column starts, including the terminal column offset
+!> \param ao_col_start first column of every active AO atom in the local ϕ_μ(r_l); last entry: n_AO + 1
 !> \param center ...
 !> \param periodic_images select Γ-point image-summed AO values and minimum-image sphere distances
 !> \param ao_nonzero exact nonzero AO support on the retained grid rows
@@ -1315,7 +1315,7 @@ CONTAINS
          sphere_grid(:, loc_idx) = ri_rs_grid_points(:, local_grid_idx(loc_idx))
       END DO
 
-      ! Keep atoms in global order; φ columns are contiguous within each active atom.
+      ! Keep atoms in global order; the columns of ϕ_μ(r_l) are contiguous within each active atom.
       ALLOCATE (atom_candidates(bs_env%n_atom))
       n_active = 0
       DO ri_atom = 1, bs_env%n_atom
@@ -1396,7 +1396,7 @@ CONTAINS
       END IF
 
       IF (PRESENT(ao_nonzero)) THEN
-         ! Build support on the final retained rows, once for all RHS contractions using φ.
+         ! Build support on the final retained rows, once for all contractions of ϕ_μ(r_l) to d_lP.
          ALLOCATE (ao_nonzero(n_local_grid, n_active), SOURCE=.FALSE.)
          !$OMP PARALLEL DO DEFAULT(NONE) SCHEDULE(STATIC) &
          !$OMP SHARED(n_active, n_local_grid, ao_col_start, phi_local, ao_nonzero) &
@@ -1416,8 +1416,8 @@ CONTAINS
    END SUBROUTINE build_phi_on_sphere
 
 ! **************************************************************************************************
-!> \brief Record the dense Gram, φ and threaded RHS memory model for an RI-RS fit.
-!>        The single-rank estimate is an upper bound for a distributed Gram solve.
+!> \brief Record the memory of an RI-RS fit: dense D_ll', AO values ϕ_μ(r_l) and d_lP with one copy
+!>        per thread. The single-rank estimate is an upper bound for a distributed solve.
 !> \param ri_rs owned fitting statistics, reset with the representation
 !> \param n_grid number of fitting grid rows, before screening when obtained by classification
 !> \param n_ao number of AO columns
@@ -1444,7 +1444,7 @@ CONTAINS
    END SUBROUTINE record_fit_memory
 
 ! **************************************************************************************************
-!> \brief Prints the fitting memory bound before allocating the local fitting RHS and Gram matrix.
+!> \brief Prints the fitting memory bound before allocating the local d_lP and D_ll'.
 !> \param bs_env recorded fitting sizes and output unit
 !> \param mem_avail_GB available memory per rank, measured collectively by the caller
 ! **************************************************************************************************

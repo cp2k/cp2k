@@ -54,7 +54,8 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    ! (including the matched reference RI basis) and safety factor of the Gaussian padding.
    REAL(dp), PARAMETER :: spacing_prefactor = 0.4_dp*SQRT(2.693604_dp*LOG(1.0E8_dp)), &
                           padding_safety = 1.1_dp
-   ! Largest Gaussian phase error α |δ r²| accepted for a tabulated radial moment.
+   ! A radial moment tabulated at r_i² is used at r² only if α_max |r² - r_i²| <= eps_mesh_phase,
+   ! with α_max the largest exponent of the Gaussians exp(-α r²) of the RI basis set.
    REAL(dp), PARAMETER :: eps_mesh_phase = 1.0E-8_dp
    ! Tolerance for integer lattice-metric ratios that allow tabulated radial moments.
    REAL(dp), PARAMETER :: eps_integer = 1.0E-10_dp
@@ -566,7 +567,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Spacing h = C/[α_max log(1/ε)]^(1/2) of the uniform d_lP quadrature and the
-!> padding 1.1 [log(1/ε)/α_min]^(1/2) of its box (largest and smallest AO exponent).
+!> padding 1.1 [log(1/ε)/α_min]^(1/2) of its box (α_max, α_min: largest and smallest AO
+!> exponent, ε: accuracy of the d_lP integration).
 !> \param bs_env ...
 !> \param spacing ...
 !> \param padding ...

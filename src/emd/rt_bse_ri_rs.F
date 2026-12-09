@@ -8,16 +8,16 @@
 ! **************************************************************************************************
 !> \brief RT-BSE RI-RS kernels: SEX and Hartree evaluated by collocation on grid points r_l.
 !>        Once-built grid objects:
-!>          φ_µ(r_l)  [grid×AO],   Z_lP  [grid×RI],
+!>          ϕ_µ(r_l)  [grid×AO],   Z_lP  [grid×RI],
 !>          V^aux_PQ = [M^-1 V^tr M^-1]_PQ  [RI×RI],  W^0_ll' = sum_PQ Z_lP W^aux_PQ Z_l'Q,
 !>          W^aux = V + W^c(ω=0) under SCREENED, else V.
-!>        Per-call kernels, collocation X = φ_µ(r_l) (AO domain, written φ_lµ below):
-!>          SEX:      ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν ;
-!>                    Σ_µν = pref * α sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
+!>        Per-call kernels, collocation X = ϕ_µ(r_l) (AO domain, written ϕ_lµ below):
+!>          SEX:      ρ^grid_ll' = sum_µν ϕ_lµ Δρ_µν ϕ_l'ν ;
+!>                    Σ_µν = pref * α sum_ll' ϕ_lµ [ρ^grid ∘ W^0]_ll' ϕ_l'ν,
 !>                    α = ALPHA under SCREENING ALPHA, else 1
-!>          Hartree:  n_l = sum_µν φ_lµ Δρ_µν φ_lν ;
+!>          Hartree:  n_l = sum_µν ϕ_lµ Δρ_µν ϕ_lν ;
 !>                    v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (applied factorized, stage 2) ;
-!>                    V^H_µν = sum_l φ_lµ v_l φ_lν      (diagonal-only, no grid×grid)
+!>                    V^H_µν = sum_l ϕ_lµ v_l ϕ_lν      (diagonal-only, no grid×grid)
 !>        Independent of which GW variant produced rtbse_env%bs_env%fm_W_MIC_freq_zero.
 !> \author Maximilian Graml (05.26)
 ! **************************************************************************************************
@@ -250,8 +250,8 @@ CONTAINS
    END SUBROUTINE rt_bse_ri_rs_ensure_W0_grid
 
 ! **************************************************************************************************
-!> \brief AO-domain SEX:  Σ_µν = pref * α sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν,
-!>        ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν, α = ALPHA under SCREENING ALPHA, whose W^0 holds
+!> \brief AO-domain SEX:  Σ_µν = pref * α sum_ll' ϕ_lµ [ρ^grid ∘ W^0]_ll' ϕ_l'ν,
+!>        ρ^grid_ll' = sum_µν ϕ_lµ Δρ_µν ϕ_l'ν, α = ALPHA under SCREENING ALPHA, whose W^0 holds
 !>        V, else 1.
 !>        The grid×grid ρ^grid is intrinsic to SEX -- the Hadamard needs W^0's elements, so no
 !>        factorized application exists (unlike the Hartree V_ll'). Real input, real output;
@@ -312,7 +312,7 @@ CONTAINS
       END IF
 
       ! 2. Project Δρ onto the grid, on the block pattern of W^0
-      ! ρ^grid_ll' = sum_µν φ_lµ Δρ_µν φ_l'ν   (the SEX-intrinsic grid×grid transient),
+      ! ρ^grid_ll' = sum_µν ϕ_lµ Δρ_µν ϕ_l'ν   (the SEX-intrinsic grid×grid transient),
       ! built directly into W^0's block pattern. Exact: the Hadamard below zeroes every block
       ! without a W^0 partner anyway, so restricting the multiply drops only computed zeros.
       ! No eps_filter on the SEX projections either -- a Δρ-dependent block drop breaks kernel
@@ -327,7 +327,7 @@ CONTAINS
 
       ! 3. Harvest the grid density n_l for the Hartree
       ! Harvest n_l = diag(ρ^grid) BEFORE the in-place Hadamard destroys it; the Hartree reuses it
-      ! (compute_hartree_ri_rs_from_diag_complex) instead of rebuilding φρφ^T. Bare accumulate (caller
+      ! (compute_hartree_ri_rs_from_diag_complex) instead of rebuilding ϕρϕ^T. Bare accumulate (caller
       ! pre-zeroes): the cross-spin Hartree density is the spin SUM of these, and the consumer
       ! applies spin_degeneracy to the V_H output, as on the AO-RI path.
       IF (PRESENT(grid_diag_accum)) THEN
@@ -346,7 +346,7 @@ CONTAINS
                                     1.0_dp)
 
       ! 5. Project back to the AO basis and scale by the prefactor and, under SCREENING ALPHA, by α
-      ! Σ_µν = sum_ll' φ_lµ [ρ^grid ∘ W^0]_ll' φ_l'ν
+      ! Σ_µν = sum_ll' ϕ_lµ [ρ^grid ∘ W^0]_ll' ϕ_l'ν
       CALL dbcsr_create(matrix_Sigma_AO, template=matrix_rho_AO)
       ! Unfiltered for self-adjointness, as the forward projection above.
       CALL dbcsr_contract_ABA("T", "N", rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_rho_grid, &
@@ -379,8 +379,8 @@ CONTAINS
 !> \param sigma_AO_cfm result, AO x AO (complex)
 !> \param prefactor scaling applied to the final result
 !> \param rho_AO_cfm input AO x AO complex matrix
-!> \param grid_diag_re_accum optional: accumulate diag(φ.Re(ρ).φ^T) (bare; for the Hartree reuse)
-!> \param grid_diag_im_accum optional: accumulate diag(φ.Im(ρ).φ^T) (bare; for the Hartree reuse)
+!> \param grid_diag_re_accum optional: accumulate diag(ϕ.Re(ρ).ϕ^T) (bare; for the Hartree reuse)
+!> \param grid_diag_im_accum optional: accumulate diag(ϕ.Im(ρ).ϕ^T) (bare; for the Hartree reuse)
 ! **************************************************************************************************
    SUBROUTINE compute_sigma_ri_rs_complex(rtbse_env, sigma_AO_cfm, prefactor, rho_AO_cfm, &
                                           grid_diag_re_accum, grid_diag_im_accum)
@@ -428,9 +428,9 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief AO-domain Hartree via RI-RS:
-!>          n_l = sum_µν φ_lµ Δρ_µν φ_lν = (φ ρ φ^T)_ll  (diagonal of materialized grid×grid) ;
+!>          n_l = sum_µν ϕ_lµ Δρ_µν ϕ_lν = (ϕ ρ ϕ^T)_ll  (diagonal of materialized grid×grid) ;
 !>          v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (factorized, stage 2) ;
-!>          V^H_µν = sum_l φ_lµ v_l φ_lν   (diagonal-only row-scale, stage 3)
+!>          V^H_µν = sum_l ϕ_lµ v_l ϕ_lν   (diagonal-only row-scale, stage 3)
 !>        Real input, real output; complex inputs go through compute_hartree_ri_rs_complex.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param rho_AO_fm input AO x AO density matrix
@@ -470,9 +470,9 @@ CONTAINS
       n_grid = SUM(blk_grid)
       ALLOCATE (n_vec(n_grid))
 
-      ! stage 1: n_l = (φ ρ φ^T)_ll. A grid×AO row-dot (iterate φρ, look up φ) silently drops
-      ! off-rank pairs at ≥2 ranks — φ is sparse and the product is not co-located with φ — so
-      ! materialize φρφ^T and take its diagonal, co-location-safe like the SEX grid kernel.
+      ! stage 1: n_l = (ϕ ρ ϕ^T)_ll. A grid×AO row-dot (iterate ϕρ, look up ϕ) silently drops
+      ! off-rank pairs at ≥2 ranks — ϕ is sparse and the product is not co-located with ϕ — so
+      ! materialize ϕρϕ^T and take its diagonal, co-location-safe like the SEX grid kernel.
       CALL dbcsr_create(matrix_rho_grid, "rho_grid_hartree", dist_grid_grid, &
                         dbcsr_type_no_symmetry, blk_grid, blk_grid)
       ! No eps_filter: a Δρ-dependent diagonal-block drop zeroes n_l inconsistently between OV
@@ -489,7 +489,7 @@ CONTAINS
       CALL release_dbcsr_topology_and_matrices(dist=dist_ao_ao, mapped_dist=dist_row_ao, &
                                                m1=matrix_rho_AO)
 
-      ! stages 2-3: factorized Coulomb v = Z V^aux Z^T n, then V^H = φ^T diag(v) φ.
+      ! stages 2-3: factorized Coulomb v = Z V^aux Z^T n, then V^H = ϕ^T diag(v) ϕ.
       CALL compute_hartree_ri_rs_from_diag_real(rtbse_env, n_vec, V_H_AO_fm)
 
       DEALLOCATE (n_vec)
@@ -499,10 +499,10 @@ CONTAINS
    END SUBROUTINE compute_hartree_ri_rs
 
 ! **************************************************************************************************
-!> \brief Hartree stages 2-3 from a precomputed grid density n_l (skips the stage-1 φρφ^T build):
+!> \brief Hartree stages 2-3 from a precomputed grid density n_l (skips the stage-1 ϕρϕ^T build):
 !>          v_l = sum_PQl' Z_lP V^aux_PQ Z_l'Q n_l'   (factorized Coulomb) ;
-!>          V^H_µν = sum_l φ_lµ v_l φ_lν   (Φ_lν = v_l φ_lν rowscale, then V^H = φ^T Φ).
-!>        n_l is harvested as diag(φρφ^T) inside compute_sigma_ri_rs (the SEX grid kernel), so the
+!>          V^H_µν = sum_l ϕ_lµ v_l ϕ_lν   (Φ_lν = v_l ϕ_lν rowscale, then V^H = ϕ^T Φ).
+!>        n_l is harvested as diag(ϕρϕ^T) inside compute_sigma_ri_rs (the SEX grid kernel), so the
 !>        Hartree never rebuilds the grid×grid product. Real in/out.
 !> \param rtbse_env RT-BSE environment: the RI-RS kernel matrices, GW data in rtbse_env%bs_env
 !> \param n_vec grid density n_l (length n_grid, replicated)
@@ -545,14 +545,14 @@ CONTAINS
                              rtbse_env%bs_env%para_env)
       DEALLOCATE (w_ri, u_ri)
 
-      ! stage 3: V^H_µν = sum_l φ_lµ v_l φ_lν  (Φ_lν = v_l φ_lν rowscale, then V^H = φ^T Φ)
+      ! stage 3: V^H_µν = sum_l ϕ_lµ v_l ϕ_lν  (Φ_lν = v_l ϕ_lν rowscale, then V^H = ϕ^T Φ)
       CALL dbcsr_create(matrix_Phi, template=rtbse_env%bs_env%ri_rs%mat_phi_mu_l)
       CALL dbcsr_copy(matrix_Phi, rtbse_env%bs_env%ri_rs%mat_phi_mu_l)
       CALL dbcsr_scale_by_vector(matrix_Phi, v_vec, side='left')
 
       CALL dbcsr_create(matrix_V_H_AO, "V_H_AO_hartree", dist_ao_ao, dbcsr_type_no_symmetry, &
                         blk_ao, blk_ao)
-      ! V^H_µν = sum_l φ_lµ Φ_lν
+      ! V^H_µν = sum_l ϕ_lµ Φ_lν
       ! No eps_filter: a Δρ-dependent block drop breaks Hartree kernel self-adjointness.
       CALL dbcsr_multiply("T", "N", 1.0_dp, rtbse_env%bs_env%ri_rs%mat_phi_mu_l, matrix_Phi, &
                           0.0_dp, matrix_V_H_AO, filter_eps=0.0_dp)

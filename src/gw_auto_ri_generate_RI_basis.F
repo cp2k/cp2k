@@ -2571,7 +2571,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Selects the requested RI sizes from the largest positive eigenvalues.
-!> Scores within sqrt(machine ε) times the largest target score are numerically tied.
+!> Scores within sqrt(machine epsilon) times the largest target score are numerically tied.
 !> Each group is anchored at its largest score; in the partially retained group, prefer the
 !> least populated block, then its index. Sorting and integer level filling retain descending
 !> prefixes in O(N log N + nblock log nmode), with at most the tolerance lost per selected mode.

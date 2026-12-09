@@ -442,12 +442,13 @@ CONTAINS
       diagonal(:) = diagonal**2
       IF (reproducible_ties) THEN
          ! Rank cut per point against d_l^(0) and tie tolerance against the initial maximum: the
-         ! round-off of the residual d_l^(k) stays at about ε max_l d_l^(0) as d_l^(k) shrinks.
+         ! round-off of the residual d_l^(k) stays at about eps max_l d_l^(0) as d_l^(k) shrinks
+         ! (eps: machine epsilon).
          initial_diagonal(:) = diagonal
          initial_max = MAXVAL(initial_diagonal)
          tie_tol = tie_tolerance_reproducible*initial_max
       ELSE
-         ! Residuals below N ε max(D_ll) are rounding noise (rank tolerance of LAPACK DPSTRF);
+         ! Residuals below N eps max(D_ll) are rounding noise (rank tolerance of LAPACK DPSTRF);
          ! accepting them would let the compiler's rounding decide the grid.
          rank_tolerance = REAL(npoints, dp)*EPSILON(1.0_dp)*MAXVAL(diagonal)
       END IF

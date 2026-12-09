@@ -418,7 +418,7 @@ CONTAINS
          nao = SUM(bs_env%sizes_AO(atoms))
          nri = sizes_ri(center)
          ngrid = SUM(bs_env%ri_rs%atomic_grids(atoms)%npts)
-         ! Gram and Cholesky work is replicated. Pair contractions and solves split over RI columns.
+         ! D_ll' and its Cholesky factor are replicated. Pair contractions and solves split over RI columns.
          work(1, jcenter) = ngrid**2*(5.0_dp*nao + ngrid/3.0_dp)
          work(2, jcenter) = 2.0_dp*ngrid*(nao*(nao + 1.0_dp) + 3.0_dp*ngrid)*nri
       END DO

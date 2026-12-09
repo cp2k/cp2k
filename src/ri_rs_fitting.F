@@ -82,7 +82,7 @@ CONTAINS
       CPASSERT(SIZE(d_lp, 1) == n_grid)
       CPASSERT(PRESENT(para_env_sub) .EQV. PRESENT(blacs_env_sub))
       IF (PRESENT(para_env_sub)) THEN
-         ! Only the row norms are replicated; the distributed solve builds its own Gram tiles.
+         ! Only the row norms are replicated; the distributed solve builds D_ll' itself.
          ALLOCATE (jacobi_scale(n_grid))
          !$OMP PARALLEL DO DEFAULT(NONE) &
          !$OMP SHARED(n_grid, phi_local, jacobi_scale) &
@@ -116,10 +116,10 @@ CONTAINS
    END SUBROUTINE solve_ri_rs_fit
 
 ! **************************************************************************************************
-!> \brief Build and factor the Jacobi-scaled squared AO Gram matrix, K = d D d + λ I.
+!> \brief Build and factor K = d D d + λ I, with D_ll' = [Σ_μ ϕ_μ(r_l) ϕ_μ(r_l')]² and scaling d_l.
 !>        The lower triangle is used throughout; the factor is retained for subsequent solves.
 !>        See solve_ri_rs_fit for the RI-RS balancing convention and reference.
-!> \param phi AO values indexed (grid point, AO)
+!> \param phi AO values ϕ_μ(r_l) indexed (grid point, AO)
 !> \param tikhonov regularization in the Jacobi-scaled space
 !> \param factor lower Cholesky factor of K on successful return
 !> \param jacobi_scale pair-feature scales d_l
@@ -138,7 +138,7 @@ CONTAINS
       CALL timeset(routineN, handle)
       n_grid = SIZE(phi, 1)
       ALLOCATE (factor(n_grid, n_grid), jacobi_scale(n_grid))
-      ! First form S_ll' = Σ_μ φ_lμ φ_l'μ; D_ll' = S_ll'².
+      ! First form S_ll' = Σ_μ ϕ_μ(r_l) ϕ_μ(r_l'); D_ll' = S_ll'².
       CALL timeset(routineN//'_dsyrk', handle2)
       CALL dsyrk('L', 'N', n_grid, SIZE(phi, 2), 1.0_dp, phi, n_grid, 0.0_dp, factor, n_grid)
       CALL timestop(handle2)
@@ -165,7 +165,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Evaluate the normalized cluster residual and its exact derivative in AO space.
 !>
-!>        V_l = sqrt(d_l) φ_l, S = V V^T, K = S∘S + λI, and K Z' = b, with
+!>        V_lμ = sqrt(d_l) ϕ_μ(r_l), S = V V^T, K = S∘S + λI, and K Z' = b, with
 !>        b_lP = V_l^T B_P V_l with the symmetric AO matrices B_P.
 !>        The objective is ||B - A Z'||²/||B||², A_:l = svec(V_l V_l^T), without a penalty term.
 !>        For λ>0 the derivative includes the response of the regularized coefficients.
@@ -173,7 +173,7 @@ CONTAINS
 !>        and is factored on every rank. The fit and its derivative contract packed AO pairs
 !>        with all local RI columns. Only the scalar error needs a subgroup sum here.
 !>        The balancing convention and RI-RS reference are given in solve_ri_rs_fit.
-!> \param phi unscaled AO values indexed (grid point, AO)
+!> \param phi unscaled AO values ϕ_μ(r_l) indexed (grid point, AO)
 !> \param int_3c upper-triangle three-center integrals indexed (local RI column, AO pair)
 !> \param integral_norm2 ||B||² over all RI columns of the cluster
 !> \param tikhonov regularization in the Jacobi-scaled space
@@ -294,8 +294,8 @@ CONTAINS
       weight = tikhonov*fit_terms(2)
       residual_norm2 = integral_norm2 - value - weight
       error_scale = integral_norm2 + ABS(value) + weight
-      ! Large coefficients can also amplify the factorization's backward error. The scaled
-      ! Gram has diagonal <= 1, hence ||K||_2 <= n_grid + λ; use a conservative roundoff estimate.
+      ! Large coefficients can also amplify the factorization's backward error. The matrix
+      ! d D d has diagonal <= 1, hence ||K||_2 <= n_grid + λ; use a conservative roundoff estimate.
       roundoff_estimate = 8.0_dp*EPSILON(1.0_dp)*REAL(n_grid, dp)* &
                           (REAL(n_grid, dp) + tikhonov)*fit_terms(2)
       ! Near an exact fit, use bounded AO-pair tiles to avoid cancellation. This path also
@@ -322,7 +322,7 @@ CONTAINS
       CALL contract_ao_pairs(v, int_3c, mu, nu, n_ri, coefficient_work, ao_gradient)
       ! Reuse the Cholesky buffer for Z' T^T, where T = C - Z'/2.
       CALL add_grid_gradient(n_grid, n_ao, n_ri, v, z_prime, coefficient_work, factor, ao_gradient)
-      ! V_l = sqrt(d_l) φ_l. Differentiate the normalization only above the floor;
+      ! V_lμ = sqrt(d_l) ϕ_μ(r_l). Differentiate the normalization only above the floor;
       ! on the clamped branch d_l is constant, including at the branch boundary.
       !$OMP PARALLEL DO DEFAULT(NONE) &
       !$OMP SHARED(n_grid, integral_norm2, phi, ao_gradient, jacobi_scale) &
@@ -661,7 +661,7 @@ CONTAINS
                           row_indices=row_indices, col_indices=col_indices, &
                           local_data=local_data)
 
-      ! Build only the rank-owned Gram tiles, avoiding a replicated n_grid × n_grid matrix.
+      ! Build only the blocks of D_ll' owned by this rank, no replicated n_grid × n_grid matrix.
       IF (nrow_local > 0 .AND. ncol_local > 0) THEN
          BLOCK
             INTEGER, PARAMETER :: ntile = 1024
@@ -698,7 +698,7 @@ CONTAINS
                              1.0_dp, phi_rows_t, ntile, phi_cols_t, n_ao, &
                              0.0_dp, gram_t, ntile)
                   CALL timestop(handle_dgemm)
-                  ! Square the AO Gram entries, apply d_l d_l', and add λ on the global diagonal.
+                  ! Square Σ_μ ϕ_μ(r_l) ϕ_μ(r_l') to D_ll', apply d_l d_l', and add λ on the global diagonal.
                   !$OMP PARALLEL DO DEFAULT(NONE) &
                   !$OMP SHARED(mb, kb, gram_t, d_vec, row_indices, col_indices, ib, jb) &
                   !$OMP SHARED(local_data, tikhonov) &

@@ -454,7 +454,7 @@ CONTAINS
 
       CALL mp_mem_avail_per_rank_GB(bs_env%para_env, mem_avail_GB)
       CALL mp_mem_used_per_rank_GB(bs_env%para_env, mem_used_GB)
-      ! the larger of the panel phases and the Z_lP fit (sphere-local ϕ, Gram matrix and RHS on
+      ! the larger of the panel phases and the Z_lP fit (ϕ_µ(r_l) inside the sphere, D_ll' and d_lP on
       ! every rank; 0 if Z_lP was read from file)
       peak_GB = MAX(dense_GB + mem_used_GB + panels_GB, &
                     mem_used_GB + bs_env%ri_rs%fit_peak_bytes*to_GB)

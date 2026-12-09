@@ -116,7 +116,7 @@ MODULE ri_rs_types
       REAL(KIND=dp), ALLOCATABLE                       :: grid_points(:, :)
       LOGICAL                                          :: Z_lP_exists = .FALSE.
 
-      ! Dense Gram + φ + threaded RHS memory model, collected during fitting setup.
+      ! Memory of the Z_lP fit (D_ll', ϕ_μ(r_l), d_lP with one copy per thread), collected during setup.
       INTEGER                                          :: fit_max_grid = 0
       REAL(KIND=dp)                                    :: fit_peak_bytes = 0.0_dp
 
