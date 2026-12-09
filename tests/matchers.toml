@@ -1554,6 +1554,27 @@ pattern = 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)'
 column  = 5
 first   = true
 
+# RPA correlation energy of RI_RPA (without singles, SOSEX, AXK or sigma corrections), last and
+# first geometry of a run
+[E_RI_RPA_correlation]
+class   = 'GenericMatcher'
+pattern = '^\s*RI-RPA energy\s+='
+column  = 4
+regex   = true
+
+[E_RI_RPA_correlation_first]
+class   = 'GenericMatcher'
+pattern = '^\s*RI-RPA energy\s+='
+column  = 4
+regex   = true
+first   = true
+
+# Renormalised singles correction of RI_RPA
+[E_RI_RPA_RSE]
+class   = 'GenericMatcher'
+pattern = 'Full singles correction (RSE) ='
+column  = 6
+
 # RI-RS evGW0 calculation for molecules; the trailing colon selects the final values and not
 # the lines printed in every evGW0 cycle
 [E_molecule_evGW0_HOMO]
