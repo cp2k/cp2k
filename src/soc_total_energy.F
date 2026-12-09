@@ -76,12 +76,9 @@ MODULE soc_total_energy
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
-   USE input_constants,                 ONLY: diag_update_method_adiis,&
-                                              sic_none,&
-                                              soc_method_none,&
-                                              soc_method_perturbative,&
-                                              soc_method_self_consistent,&
-                                              xc_vdw_fun_nonloc
+   USE input_constants,                 ONLY: &
+        diag_update_method_adiis, plus_u_lowdin, plus_u_mulliken, plus_u_tensorial, sic_none, &
+        soc_method_none, soc_method_perturbative, soc_method_self_consistent, xc_vdw_fun_nonloc
    USE input_section_types,             ONLY: section_vals_get,&
                                               section_vals_get_subs_vals,&
                                               section_vals_val_get
@@ -96,7 +93,8 @@ MODULE soc_total_energy
                                               kpoint_type
    USE kpoint_z_vector_solver,          ONLY: ao_matrix_on_all_ranks_create,&
                                               ao_matrix_rs_in_orbital_basis,&
-                                              density_matrix_rs_from_orbital_basis,&
+                                              bloch_matrices_from_orbital_basis,&
+                                              density_matrix_rs_from_bloch_matrices,&
                                               forces_from_relaxed_density_matrix_kp,&
                                               orbital_basis_matrices_create,&
                                               orbital_basis_matrices_release,&
@@ -114,7 +112,8 @@ MODULE soc_total_energy
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
    USE qs_force_types,                  ONLY: qs_force_type
-   USE qs_kind_types,                   ONLY: qs_kind_type
+   USE qs_kind_types,                   ONLY: get_qs_kind,&
+                                              qs_kind_type
    USE qs_kpp1_env_types,               ONLY: kpp1_release,&
                                               qs_kpp1_env_type
    USE qs_mo_types,                     ONLY: get_mo_set,&
@@ -332,6 +331,7 @@ CONTAINS
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: energy_weighted_density_matrix
+      TYPE(cp_fm_type), ALLOCATABLE :: energy_weighted_density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: energy_weighted_density_matrix_rs, matrix_w
       TYPE(dft_control_type), POINTER                    :: dft_control
 
@@ -349,20 +349,23 @@ CONTAINS
          !      W_μν(R)  = 2 Σ_k w_k Re[ e^{-ik·R} Σ_nn' C_μn(k) Ỹ_nn'(k) C*_νn'(k) ]
          !      Ỹ_nn'(k) = 1/2 Σ_σ Σ_j^occ ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k)
          !
+         CALL get_qs_env(qs_env, matrix_w_kp=matrix_w, dft_control=dft_control)
          CALL orbital_basis_matrices_create(qs_env, kpoints, energy_weighted_density_matrix)
          CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, &
                                                        energy_weighted_density_matrix(:, 1), &
                                                        spinor_energies)
-         CALL density_matrix_rs_from_orbital_basis(qs_env, kpoints, &
-                                                   energy_weighted_density_matrix, &
-                                                   energy_weighted_density_matrix_rs)
-         CALL get_qs_env(qs_env, matrix_w_kp=matrix_w, dft_control=dft_control)
+         CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, &
+                                                energy_weighted_density_matrix_k)
+         CALL orbital_basis_matrices_release(energy_weighted_density_matrix)
+         CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, &
+                                                    energy_weighted_density_matrix_k, &
+                                                    energy_weighted_density_matrix_rs)
+         CALL cp_fm_release(energy_weighted_density_matrix_k)
          DO i_img = 1, dft_control%nimages
             CALL dbcsr_copy(matrix_w(1, i_img)%matrix, &
                             energy_weighted_density_matrix_rs(1, i_img)%matrix)
          END DO
          CALL dbcsr_deallocate_matrix_set(energy_weighted_density_matrix_rs)
-         CALL orbital_basis_matrices_release(energy_weighted_density_matrix)
 
          ! 3. forces of the spin-orbit part of the pseudopotentials
          !
@@ -398,6 +401,7 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues, wkp
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: density_matrix
+      TYPE(cp_fm_type), ALLOCATABLE                      :: density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: density_matrix_rs
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
@@ -433,14 +437,18 @@ CONTAINS
       ! 2. spin-traced density matrix of the spinors, the input of the density mixing
       !
       !      Y_nn'(k) = 1/2 Σ_σ Σ_j^occ C_nσ,j(k) C*_n'σ,j(k)
-      !      P_μν(R)  = 2 Σ_k w_k Re[ e^{-ik·R} Σ_nn' C_μn(k) Y_nn'(k) C*_νn'(k) ]
+      !      P_μν(k)  = 2 Σ_nn' C_μn(k) Y_nn'(k) C*_νn'(k)
+      !      P_μν(R)  = Σ_k w_k Re[ e^{-ik·R} P_μν(k) ]
       !
       CALL orbital_basis_matrices_create(qs_env, kpoints, density_matrix)
       CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, density_matrix(:, 1))
-      CALL density_matrix_rs_from_orbital_basis(qs_env, kpoints, density_matrix, density_matrix_rs)
+      CALL bloch_matrices_from_orbital_basis(kpoints, density_matrix, density_matrix_k)
+      CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, density_matrix_k, &
+                                                 density_matrix_rs)
       DO i_img = 1, dft_control%nimages
          CALL dbcsr_copy(scf_env%p_mix_new(1, i_img)%matrix, density_matrix_rs(1, i_img)%matrix)
       END DO
+      CALL cp_fm_release(density_matrix_k)
       CALL dbcsr_deallocate_matrix_set(density_matrix_rs)
 
       ! 3. expectation value of the spin-orbit coupling; every Kohn-Sham build adds it to the
@@ -489,16 +497,18 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       LOGICAL, INTENT(IN)                                :: calc_forces
 
-      INTEGER                                            :: nelectron
+      INTEGER                                            :: ikind, nelectron
+      INTEGER, DIMENSION(:), POINTER                     :: orbitals
       LOGICAL                                            :: do_hfx, do_kpoints
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
       TYPE(pw_r3d_rs_type), POINTER                      :: rho_nlcc
       TYPE(qs_dispersion_type), POINTER                  :: dispersion_env
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(scf_control_type), POINTER                    :: scf_control
 
-      NULLIFY (dft_control, dispersion_env, kpoints, mos, rho_nlcc, scf_control)
+      NULLIFY (dft_control, dispersion_env, kpoints, mos, orbitals, qs_kind_set, rho_nlcc, scf_control)
       CALL get_qs_env(qs_env, dft_control=dft_control, scf_control=scf_control, mos=mos, &
                       do_kpoints=do_kpoints, kpoints=kpoints, dispersion_env=dispersion_env, &
                       rho_nlcc=rho_nlcc)
@@ -520,7 +530,37 @@ CONTAINS
       IF (do_hfx) CPABORT("DFT%SOC is not implemented for hybrid functionals (DFT%XC%HF)")
       ! energy terms and potentials for which the forces of DFT%SOC are neither implemented in
       ! the Z-vector equation nor tested
-      IF (dft_control%dft_plus_u) CPABORT("DFT%SOC is not implemented with DFT+U")
+      IF (dft_control%dft_plus_u .AND. dft_control%soc_method == soc_method_self_consistent) THEN
+         CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented with "// &
+                       "DFT+U: the Hubbard energy would need the on-site occupations of the "// &
+                       "spinors including their spin-off-diagonal blocks. Use DFT%SOC%METHOD "// &
+                       "PERTURBATIVE.")
+      END IF
+      IF (dft_control%dft_plus_u) THEN
+         ! LÖWDIN and TENSORIAL: the on-site occupations and potentials enter the spinors, the
+         ! Z-vector equation and the forces through the Bloch projectors of the k-point SCF;
+         ! MULLIKEN: through the on-site blocks of P_μν(R) and S_μν(R)
+         SELECT CASE (dft_control%plus_u_method_id)
+         CASE (plus_u_lowdin, plus_u_tensorial)
+            IF (.NOT. do_kpoints) THEN
+               CALL cp_abort(__LOCATION__, "DFT%SOC with DFT+U%METHOD LOWDIN or TENSORIAL needs "// &
+                             "the k-point SCF: for the Γ point use KPOINTS%SCHEME GAMMA with "// &
+                             "KPOINTS%WAVEFUNCTIONS COMPLEX, or DFT+U%METHOD MULLIKEN.")
+            END IF
+         CASE (plus_u_mulliken)
+            CALL get_qs_env(qs_env, qs_kind_set=qs_kind_set)
+            DO ikind = 1, SIZE(qs_kind_set)
+               CALL get_qs_kind(qs_kind_set(ikind), orbitals=orbitals)
+               IF (ASSOCIATED(orbitals)) THEN
+                  CALL cp_abort(__LOCATION__, "DFT%SOC is not implemented with "// &
+                                "KIND%DFT_PLUS_U%ENFORCE_OCCUPATION.")
+               END IF
+            END DO
+         CASE DEFAULT
+            CALL cp_abort(__LOCATION__, "DFT%SOC with DFT+U is implemented for "// &
+                          "DFT+U%METHOD LOWDIN, TENSORIAL and MULLIKEN.")
+         END SELECT
+      END IF
       IF (dft_control%do_admm) CPABORT("DFT%SOC is not implemented with ADMM")
       IF (dft_control%do_sccs) CPABORT("DFT%SOC is not implemented with DFT%SCCS")
       IF (dft_control%sic_method_id /= sic_none) CPABORT("DFT%SOC is not implemented with DFT%SIC")
@@ -1146,6 +1186,7 @@ CONTAINS
       TYPE(cp_cfm_type)                                  :: density_matrix_spinor, down_down, &
                                                             down_up, up_down, up_up
       TYPE(cp_cfm_type), ALLOCATABLE                     :: spin_density_matrix(:, :)
+      TYPE(cp_fm_type), ALLOCATABLE                      :: p_alpha_k(:, :, :)
       TYPE(dbcsr_iterator_type)                          :: iter
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: p_alpha
       TYPE(dft_control_type), POINTER                    :: dft_control
@@ -1158,7 +1199,7 @@ CONTAINS
       nimages = dft_control%nimages
       nkp_local = kp_range(2) - kp_range(1) + 1
 
-      ! -i D^α_nn'(k) / s, s the occupation of the SCF orbitals that density_matrix_rs_from_orbital_basis
+      ! -i D^α_nn'(k) / s, s the occupation of the SCF orbitals that bloch_matrices_from_orbital_basis
       ! multiplies with
       ALLOCATE (spin_density_matrix(nkp_local, 3))
       DO ikp_local = 1, nkp_local
@@ -1194,8 +1235,10 @@ CONTAINS
       NULLIFY (soc_density_matrix_rs)
       CALL dbcsr_allocate_matrix_set(soc_density_matrix_rs, 3, nimages)
       DO i_dim = 1, 3
-         CALL density_matrix_rs_from_orbital_basis(qs_env, kpoints, &
-                                                   spin_density_matrix(:, i_dim:i_dim), p_alpha)
+         CALL bloch_matrices_from_orbital_basis(kpoints, spin_density_matrix(:, i_dim:i_dim), &
+                                                p_alpha_k)
+         CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, p_alpha_k, p_alpha)
+         CALL cp_fm_release(p_alpha_k)
          DO i_img = 1, nimages
             soc_density_matrix_rs(i_dim, i_img)%matrix => p_alpha(1, i_img)%matrix
             ! f = 1/2 for μ, ν on the same atom

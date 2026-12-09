@@ -14,4 +14,21 @@
 "H2O-uks-ot_kpforce-mulliken.inp"    = [{matcher = "M024", tol = 1e-08, ref = 0.04176218619692}]
 "H2O-uks-ot_kpforce-lowdin.inp"      = [{matcher = "M024", tol = 1e-08, ref = 0.06914004883888}]
 "H2O-uks-ot_kpforce-tensorial.inp"   = [{matcher = "M024", tol = 1e-08, ref = 0.01154496791303}]
+# Stress tensor against finite differences of the energy, 2x2x2 k-points
+"H2O-stress-kp-mulliken.inp"         = [
+  {matcher = "M024", tol = 1e-08, ref = 0.03266057341},
+  {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
+]
+"H2O-stress-kp-mulliken_charges.inp" = [
+  {matcher = "M024", tol = 1e-08, ref = 0.02766900865},
+  {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
+]
+"H2O-stress-kp-lowdin.inp"           = [
+  {matcher = "M024", tol = 1e-08, ref = 0.02821423862},
+  {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
+]
+"H2O-stress-kp-tensorial.inp"        = [
+  {matcher = "M024", tol = 1e-08, ref = 0.01252854309},
+  {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
+]
 #EOF
