@@ -47,7 +47,6 @@
       METHOD GPW
     &END QS
     &REAL_TIME_PROPAGATION
-      MAT_EXP BCH
       &PRINT
         &CURRENT_INT
           FILENAME __STD_OUT__

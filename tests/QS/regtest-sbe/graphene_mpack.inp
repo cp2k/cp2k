@@ -40,19 +40,6 @@
       PERIODIC XY
       POISSON_SOLVER ANALYTIC
     &END POISSON
-    &PRINT
-      &BAND_STRUCTURE
-        ADDED_MOS 4
-        FILE_NAME graphene.bs
-        &KPOINT_SET
-          NPOINTS 100
-          SPECIAL_POINT GAMMA 0.0 0.0 0.0
-          SPECIAL_POINT K 0.333333 0.333333 0.0
-          SPECIAL_POINT M 0.0 0.5 0.0
-          SPECIAL_POINT GAMMA 0.0 0.0 0.0
-        &END KPOINT_SET
-      &END BAND_STRUCTURE
-    &END PRINT
     &QS
       EPS_DEFAULT 1.0e-12
       METHOD GPW
