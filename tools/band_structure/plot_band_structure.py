@@ -11,7 +11,8 @@
 
 Supports standard Kohn-Sham band structures and unfolded/projected band
 structures produced by &DFT%PRINT%BAND_STRUCTURE (including &UNFOLDING,
-spin-polarized calculations, multiple KPOINT_SET blocks, and ATOMS groups).
+spin-polarized calculations, spinor bands of DFT%SOC with their spin texture,
+multiple KPOINT_SET blocks, and ATOMS groups).
 """
 
 from __future__ import annotations
@@ -51,7 +52,7 @@ _RE_PRIM_VEC = re.compile(
 )
 _RE_ATOM_GROUPS = re.compile(r"^#\s*UNFOLD_BAND\|\s*atom groups:\s*(\d+)")
 _RE_SET_HEADER = re.compile(
-    r"^#\s*Set\s+(\d+):\s*(\d+)\s+special points,\s*(\d+)\s+k-points,\s*(\d+)\s+bands"
+    r"^#\s*Set\s+(\d+):\s*(\d+)\s+special points,\s*(\d+)\s+k-points,\s*(\d+)\s+(bands|spinors)"
 )
 _RE_SPECIAL_POINT = re.compile(
     r"^#\s*Special point\s+(\d+)\s+"
@@ -60,7 +61,7 @@ _RE_SPECIAL_POINT = re.compile(
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)(?:\s+(.*))?$"
 )
 _RE_POINT_HEADER = re.compile(
-    r"^#\s*Point\s+(\d+)\s+Spin\s+(\d+):\s*"
+    r"^#\s*Point\s+(\d+)\s+(?:Spin\s+(\d+)|Spinors):\s*"
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)\s+"
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)\s+"
     r"([+-]?\d+(?:\.\d*)?(?:[Ee][+-]?\d+)?)\s+"
@@ -94,6 +95,8 @@ class KPointData:
     occupations: FloatArray
     unfold_weight: Optional[FloatArray]
     group_weights: Optional[FloatArray]
+    # DFT%SOC: <sigma_x>, <sigma_y>, <sigma_z> of every spinor
+    spin_texture: Optional[FloatArray] = None
 
 
 @dataclass(frozen=True)
@@ -288,7 +291,9 @@ def parse_bs_file(path: Path) -> BandStructure:
         m_pt = _RE_POINT_HEADER.match(stripped)
         if m_pt is not None:
             pt_idx = int(m_pt.group(1))
-            spin = int(m_pt.group(2))
+            # spinors of DFT%SOC are listed as spin 1
+            spinors = m_pt.group(2) is None
+            spin = 1 if spinors else int(m_pt.group(2))
             coords = (
                 float(m_pt.group(3)),
                 float(m_pt.group(4)),
@@ -317,7 +322,10 @@ def parse_bs_file(path: Path) -> BandStructure:
             occupations = arr[:, 2]
             unfold_w: Optional[FloatArray] = None
             group_w: Optional[FloatArray] = None
-            if arr.shape[1] >= 4:
+            spin_tex: Optional[FloatArray] = None
+            if spinors:
+                spin_tex = arr[:, 3:6]
+            elif arr.shape[1] >= 4:
                 is_unfolded = True
                 unfold_w = arr[:, 3]
                 if arr.shape[1] > 4:
@@ -334,6 +342,7 @@ def parse_bs_file(path: Path) -> BandStructure:
                     occupations=occupations,
                     unfold_weight=unfold_w,
                     group_weights=group_w,
+                    spin_texture=spin_tex,
                 )
             )
             continue

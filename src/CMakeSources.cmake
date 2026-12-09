@@ -84,6 +84,7 @@ list(
   post_scf_bandstructure_methods.F
   soc_pseudopotential_methods.F
   soc_pseudopotential_utils.F
+  soc_spinor_output.F
   soc_total_energy.F
   basis_set_output.F
   block_p_types.F

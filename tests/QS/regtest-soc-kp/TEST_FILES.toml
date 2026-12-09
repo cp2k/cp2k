@@ -1,7 +1,8 @@
 # DFT%SOC: spin-orbit coupling of the GTH pseudopotentials added to the PBE total energy, forces and stress (HI, 3x3x3 k mesh; 02 and 03 with 2x2x2);
 # 04: SOC%METHOD SELF_CONSISTENT; 05: AuH, spin-orbit coupling of the Au 5d orbitals;
 # 06 and 08: with DFT+U (HI, U on I 5p; 06: METHOD LOWDIN, 08: METHOD MULLIKEN), diagonal stress and force on H compared with finite differences of the energy;
-# 09: METHOD GAPW with all-electron H, stress and force on H compared with finite differences of the energy
+# 09: METHOD GAPW with all-electron H, stress and force on H compared with finite differences of the energy;
+# 10: SELF_CONSISTENT, spinor bands with spin texture (PRINT%BAND_STRUCTURE) and spinor cubes, polar hexagonal HI
 "01_PBE_HI_soc_forces_stress.inp"                 = [
   {matcher = "M011", tol = 1e-8, ref = -12.028314730493303},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.22932572E-02},
@@ -37,5 +38,11 @@
   {matcher = "SOC_spin_orbit_coupling_energy", tol = 1e-6, ref = -0.00157659221244},
   {matcher = "DEBUG_force_sum", tol = 1e-5, ref = 0.0},
   {matcher = "DEBUG_stress_sum", tol = 1e-5, ref = 0.0}
+]
+"10_PBE_HI_soc_self_consistent_bands_cubes.inp"   = [
+  {matcher = "M011", tol = 1e-8, ref = -12.01124506452981},
+  {matcher = "SOC_spinor_cube_m_x_integral", tol = 1e-4, ref = 0.86436},
+  {matcher = "SOC_spinor_cube_m_y_integral", tol = 1e-4, ref = -0.49904},
+  {matcher = "SOC_spinor_band_spin_x", tol = 1e-4, ref = -0.67922}
 ]
 #EOF

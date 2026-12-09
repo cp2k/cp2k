@@ -57,6 +57,21 @@ SAMPLE_STD_BS = """# Set 1: 2 special points, 3 k-points, 2 bands
        2    -1.00000000     0.00000000
 """
 
+SAMPLE_SOC_BS = """# Set 1: 2 special points, 2 k-points, 2 spinors
+# Spinors with spin-orbit coupling (DFT%SOC). Spin x, y, z: <sigma_x>, <sigma_y>, <sigma_z> in Cartesian axes,
+# <S> = hbar/2 <sigma>; degenerate spinors: average over the degenerate set.
+#  Special point 1   0.00000000   0.00000000   0.00000000  GAMMA
+#  Special point 2   0.10000000   0.03000000   0.00000000  P
+#  Point 1      Spinors:    0.00000000     0.00000000     0.00000000       0.50000000
+#   Band    Energy [eV]     Occupation    Spin x    Spin y    Spin z
+       1     3.15500648     0.00000000   0.00000   0.00000   0.00000
+       2     3.15500648     0.00000000   0.00000   0.00000   0.00000
+#  Point 2      Spinors:    0.10000000     0.03000000     0.00000000       0.50000000
+#   Band    Energy [eV]     Occupation    Spin x    Spin y    Spin z
+       1     3.18100000     0.00000000  -0.28735   0.95782   0.00000
+       2     3.18300000     0.00000000   0.28735  -0.95782   0.00000
+"""
+
 SAMPLE_CP2K_OUT = """
  CELL| Vector a [angstrom]:       3.155     0.000     0.000   |a| =     3.155000
  CELL| Vector b [angstrom]:      -1.577     2.732     0.000   |b| =     3.155000
@@ -171,6 +186,21 @@ class TestBandStructureTool(unittest.TestCase):
                 rows = list(csv.reader(handle))
             self.assertEqual(rows[0][-3:], ["weight", "w_grp1", "w_grp2"])
             self.assertEqual(len(rows) - 1, 12)
+
+    def test_spinor_bands_with_spin_texture(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bs_path = Path(tmp) / "soc.bs"
+            bs_path.write_text(SAMPLE_SOC_BS, encoding="utf-8")
+            bs = parse_bs_file(bs_path)
+            self.assertFalse(bs.is_unfolded)
+            self.assertEqual(bs.spins, [1])
+            pts = bs.sets[0].points_by_spin[1]
+            self.assertEqual(len(pts), 2)
+            self.assertIsNone(pts[1].unfold_weight)
+            assert pts[1].spin_texture is not None
+            self.assertTrue(
+                np.allclose(pts[1].spin_texture[0], [-0.28735, 0.95782, 0.0])
+            )
 
     def test_appended_bs_uses_last_run(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

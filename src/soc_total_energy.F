@@ -23,7 +23,9 @@
 !>
 !>        L^α_μν(R): spin-orbit part of the GTH pseudopotentials in the atomic-orbital basis
 !>        [Hartwigsen, Goedecker, Hutter, Phys. Rev. B 58, 3641 (1998), Eqs. (18), (19)]; spin
-!>        blocks as in H_KS_spinor_kp.
+!>        blocks as in H_KS_spinor_kp. σ = ↑, ↓ label the row blocks 1..n_AO and n_AO+1..2n_AO of h;
+!>        they are the spin functions of a frame rotated by π about y. Spins along the Cartesian z
+!>        axis: module soc_spinor_output.
 !>
 !>          METHOD PERTURBATIVE:    spinors once after the SCF, E = E^DFT + ΔE^SO with
 !>                                  ΔE^SO = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n^occ ε_n(k) ]
@@ -127,6 +129,8 @@ MODULE soc_total_energy
                                               cfm_add_on_diag,&
                                               create_cfm_double,&
                                               get_cfm_submat
+   USE soc_spinor_output,               ONLY: add_spin_texture_of_local_coefficients,&
+                                              write_spinor_cubes
    USE virial_types,                    ONLY: virial_type
 #include "./base/base_uses.f90"
 
@@ -135,7 +139,8 @@ MODULE soc_total_energy
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'soc_total_energy'
 
-   PUBLIC :: add_spin_orbit_energy_and_forces, spinor_density_matrix_in_scf_step
+   PUBLIC :: abort_if_soc_settings_not_implemented, add_spin_orbit_energy_and_forces, &
+             spinor_density_matrix_in_scf_step, spinors_of_scf_orbitals
 
 CONTAINS
 
@@ -243,6 +248,7 @@ CONTAINS
       energy%soc = band_energy_change_of_spinors(qs_env, kpoints, spinor_energies)
       energy%total = energy%total + energy%soc
       CALL print_spinor_energies(qs_env, kpoints, spinor_energies)
+      CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
 
       IF (calc_forces) THEN
 
@@ -341,6 +347,7 @@ CONTAINS
       !
       CALL spinors_of_scf_orbitals(qs_env, kpoints, spinor_coeff, spinor_energies)
       CALL print_spinor_energies(qs_env, kpoints, spinor_energies)
+      CALL write_spinor_cubes(qs_env, kpoints, spinor_coeff, spinor_energies)
 
       IF (calc_forces) THEN
 
@@ -715,15 +722,19 @@ CONTAINS
 !>        orthogonalisation (ε_n = set_removed_eigval_to) are not coupled, M^α_nn'(k) = 0.
 !> \param qs_env ...
 !> \param kpoints k points with all orbitals C_μn(k) and orbital energies ε_n(k) of the SCF
-!> \param spinor_coeff C_nσ,j(k), indexed (k point of the k-point group); rows 1..n_AO are σ = ↑
-!> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points of the SCF
+!> \param spinor_coeff C_nσ,j(k), indexed (k point of the k-point group); rows 1..n_AO and
+!>        n_AO+1..2n_AO are the two spin blocks (Cartesian spin directions: soc_spinor_output).
+!>        If absent, C_nσ,j(k) of each k point is released once its spin texture is computed.
+!> \param spinor_energies ε̃_j(k), indexed (j, k) for all k points
+!> \param spin_texture ⟨σ_α⟩_j(k), indexed (α, j, k) for all k points
 ! **************************************************************************************************
-   SUBROUTINE spinors_of_scf_orbitals(qs_env, kpoints, spinor_coeff, spinor_energies)
+   SUBROUTINE spinors_of_scf_orbitals(qs_env, kpoints, spinor_coeff, spinor_energies, spin_texture)
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(kpoint_type), POINTER                         :: kpoints
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:), &
-         INTENT(OUT)                                     :: spinor_coeff
+         INTENT(OUT), OPTIONAL                           :: spinor_coeff
       REAL(KIND=dp), ALLOCATABLE, INTENT(OUT)            :: spinor_energies(:, :)
+      REAL(KIND=dp), ALLOCATABLE, INTENT(OUT), OPTIONAL  :: spin_texture(:, :, :)
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'spinors_of_scf_orbitals'
 
@@ -734,7 +745,7 @@ CONTAINS
       INTEGER, DIMENSION(:), POINTER                     :: col_indices, row_indices
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies_k(:)
       REAL(KIND=dp), DIMENSION(:), POINTER               :: eigenvalues
-      TYPE(cp_cfm_type)                                  :: hamiltonian
+      TYPE(cp_cfm_type)                                  :: hamiltonian, spinor_coeff_k
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: soc_matrix_mo
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: soc_matrix_rs
       TYPE(kpoint_env_type), POINTER                     :: kp
@@ -769,8 +780,13 @@ CONTAINS
       !
       !      Σ_n'σ' h_nσ,n'σ'(k) C_n'σ',j(k) = ε̃_j(k) C_nσ,j(k)
       !
-      ALLOCATE (spinor_coeff(nkp_local), spinor_energies(2*n_ao, nkp), spinor_energies_k(2*n_ao))
+      ALLOCATE (spinor_energies(2*n_ao, nkp), spinor_energies_k(2*n_ao))
       spinor_energies(:, :) = 0.0_dp
+      IF (PRESENT(spinor_coeff)) ALLOCATE (spinor_coeff(nkp_local))
+      IF (PRESENT(spin_texture)) THEN
+         ALLOCATE (spin_texture(3, 2*n_ao, nkp))
+         spin_texture(:, :, :) = 0.0_dp
+      END IF
       DO ikp_local = 1, nkp_local
          ikp = kp_range(1) + ikp_local - 1
          kp => kpoints%kp_env(ikp_local)%kpoint_env
@@ -789,7 +805,7 @@ CONTAINS
             END DO
          END DO
          CALL create_cfm_double(hamiltonian, cfm_orig=soc_matrix_mo(ikp_local, 1))
-         CALL create_cfm_double(spinor_coeff(ikp_local), cfm_orig=soc_matrix_mo(ikp_local, 1))
+         CALL create_cfm_double(spinor_coeff_k, cfm_orig=soc_matrix_mo(ikp_local, 1))
          CALL cfm_add_on_diag(hamiltonian, [eigenvalues(1:n_ao), eigenvalues(1:n_ao)])
          CALL add_cfm_submat(hamiltonian, soc_matrix_mo(ikp_local, 3), 1, 1, gaussi)
          CALL add_cfm_submat(hamiltonian, soc_matrix_mo(ikp_local, 3), n_ao + 1, n_ao + 1, -gaussi)
@@ -797,15 +813,26 @@ CONTAINS
          CALL add_cfm_submat(hamiltonian, soc_matrix_mo(ikp_local, 2), 1, n_ao + 1, -z_one)
          CALL add_cfm_submat(hamiltonian, soc_matrix_mo(ikp_local, 1), n_ao + 1, 1, gaussi)
          CALL add_cfm_submat(hamiltonian, soc_matrix_mo(ikp_local, 2), n_ao + 1, 1, z_one)
-         CALL cp_cfm_heevd(hamiltonian, spinor_coeff(ikp_local), spinor_energies_k)
+         CALL cp_cfm_heevd(hamiltonian, spinor_coeff_k, spinor_energies_k)
          ! every rank of the k-point group has ε̃_j(k): one of them gives it to all k-point groups
          IF (kpoints%para_env_kp%mepos == 0) spinor_energies(:, ikp) = spinor_energies_k
          CALL cp_cfm_release(hamiltonian)
+         IF (PRESENT(spin_texture)) THEN
+            CALL add_spin_texture_of_local_coefficients(spinor_coeff_k, kp%pmat(1, 1)%matrix_struct, &
+                                                        spin_texture(:, :, ikp))
+         END IF
+         IF (PRESENT(spinor_coeff)) THEN
+            spinor_coeff(ikp_local) = spinor_coeff_k
+         ELSE
+            CALL cp_cfm_release(spinor_coeff_k)
+         END IF
          DO i_dim = 1, 3
             CALL cp_cfm_release(soc_matrix_mo(ikp_local, i_dim))
          END DO
       END DO
       CALL kpoints%para_env%sum(spinor_energies)
+      ! every rank added the local matrix elements of its k points
+      IF (PRESENT(spin_texture)) CALL kpoints%para_env%sum(spin_texture)
       DEALLOCATE (soc_matrix_mo, spinor_energies_k)
 
       CALL timestop(handle)

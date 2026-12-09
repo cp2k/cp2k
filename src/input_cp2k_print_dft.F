@@ -2504,7 +2504,9 @@ CONTAINS
 
       CPASSERT(.NOT. ASSOCIATED(section))
       CALL section_create(section, __LOCATION__, name="BAND_STRUCTURE", &
-                          description="Specifies the k-points used in band structure calculation.", &
+                          description="Specifies the k-points used in band structure calculation. "// &
+                          "With DFT%SOC, the bands are the spinors with spin-orbit coupling, twice as many "// &
+                          "as without, each with its spin texture ⟨σ_x⟩, ⟨σ_y⟩, ⟨σ_z⟩.", &
                           n_keywords=0, n_subsections=0, repeats=.FALSE.)
 
       NULLIFY (keyword)
