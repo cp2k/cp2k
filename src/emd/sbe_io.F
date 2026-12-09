@@ -393,7 +393,6 @@ CONTAINS
          END DO
       END DO
       ! Print the reshaped array
-      ! DEBUG : spin
       spin_labels(1)="_A"
       spin_labels(2)="_B"
       DO ispin = 1, n_spin
