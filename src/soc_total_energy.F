@@ -76,7 +76,6 @@ MODULE soc_total_energy
                                               cp_logger_type
    USE cp_output_handling,              ONLY: cp_print_key_finished_output,&
                                               cp_print_key_unit_nr
-   USE dft_plus_u,                      ONLY: plus_u_kp_forces
    USE input_constants,                 ONLY: &
         diag_update_method_adiis, plus_u_lowdin, plus_u_mulliken, plus_u_tensorial, sic_none, &
         soc_method_none, soc_method_perturbative, soc_method_self_consistent, xc_vdw_fun_nonloc
@@ -331,10 +330,8 @@ CONTAINS
       INTEGER                                            :: i_img
       REAL(KIND=dp), ALLOCATABLE                         :: spinor_energies(:, :)
       TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:)       :: spinor_coeff
-      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: density_matrix, &
-                                                            energy_weighted_density_matrix
-      TYPE(cp_fm_type), ALLOCATABLE :: density_matrix_k(:, :, :), &
-         energy_weighted_density_matrix_k(:, :, :)
+      TYPE(cp_cfm_type), ALLOCATABLE, DIMENSION(:, :)    :: energy_weighted_density_matrix
+      TYPE(cp_fm_type), ALLOCATABLE :: energy_weighted_density_matrix_k(:, :, :)
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER :: energy_weighted_density_matrix_rs, matrix_w
       TYPE(dft_control_type), POINTER                    :: dft_control
 
@@ -352,9 +349,6 @@ CONTAINS
          !      W_μν(R)  = 2 Σ_k w_k Re[ e^{-ik·R} Σ_nn' C_μn(k) Ỹ_nn'(k) C*_νn'(k) ]
          !      Ỹ_nn'(k) = 1/2 Σ_σ Σ_j^occ ε̃_j(k) C_nσ,j(k) C*_n'σ,j(k)
          !
-         !    With DFT+U, W_μν(k) gets -∂E_U/∂S_μν(k) through the projectors B(k), at the Bloch
-         !    density matrix of the spinors P_μν(k) = 2 Σ_nn' C_μn(k) Y_nn'(k) C*_νn'(k)
-         !
          CALL get_qs_env(qs_env, matrix_w_kp=matrix_w, dft_control=dft_control)
          CALL orbital_basis_matrices_create(qs_env, kpoints, energy_weighted_density_matrix)
          CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, &
@@ -363,16 +357,6 @@ CONTAINS
          CALL bloch_matrices_from_orbital_basis(kpoints, energy_weighted_density_matrix, &
                                                 energy_weighted_density_matrix_k)
          CALL orbital_basis_matrices_release(energy_weighted_density_matrix)
-         IF (dft_control%dft_plus_u .AND. dft_control%plus_u_method_id /= plus_u_mulliken) THEN
-            CALL orbital_basis_matrices_create(qs_env, kpoints, density_matrix)
-            CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, &
-                                                          density_matrix(:, 1))
-            CALL bloch_matrices_from_orbital_basis(kpoints, density_matrix, density_matrix_k)
-            CALL orbital_basis_matrices_release(density_matrix)
-            CALL plus_u_kp_forces(kpoints, density=density_matrix_k, &
-                                  w_matrix=energy_weighted_density_matrix_k)
-            CALL cp_fm_release(density_matrix_k)
-         END IF
          CALL density_matrix_rs_from_bloch_matrices(qs_env, kpoints, &
                                                     energy_weighted_density_matrix_k, &
                                                     energy_weighted_density_matrix_rs)
@@ -448,7 +432,6 @@ CONTAINS
       !      Σ_n'σ' h_nσ,n'σ'(k) C_n'σ',j(k) = ε̃_j(k) C_nσ,j(k)
       !
       CALL kpoints_with_all_scf_orbitals(qs_env, kpoints)
-      CALL get_kpoint_info(kpoints, nkp=nkp, kp_range=kp_range, wkp=wkp)
       CALL spinors_of_scf_orbitals(qs_env, kpoints, spinor_coeff, spinor_energies)
 
       ! 2. spin-traced density matrix of the spinors, the input of the density mixing
@@ -456,9 +439,6 @@ CONTAINS
       !      Y_nn'(k) = 1/2 Σ_σ Σ_j^occ C_nσ,j(k) C*_n'σ,j(k)
       !      P_μν(k)  = 2 Σ_nn' C_μn(k) Y_nn'(k) C*_νn'(k)
       !      P_μν(R)  = Σ_k w_k Re[ e^{-ik·R} P_μν(k) ]
-      !
-      !    With DFT+U, P_μν(k) is also the Bloch density matrix of the SCF, from which the density
-      !    mixing computes the on-site occupations.
       !
       CALL orbital_basis_matrices_create(qs_env, kpoints, density_matrix)
       CALL half_spin_trace_of_spinor_density_matrix(kpoints, spinor_coeff, density_matrix(:, 1))
@@ -468,18 +448,8 @@ CONTAINS
       DO i_img = 1, dft_control%nimages
          CALL dbcsr_copy(scf_env%p_mix_new(1, i_img)%matrix, density_matrix_rs(1, i_img)%matrix)
       END DO
-      CALL dbcsr_deallocate_matrix_set(density_matrix_rs)
-      IF (dft_control%dft_plus_u .AND. dft_control%plus_u_method_id /= plus_u_mulliken) THEN
-         DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
-            CALL cp_fm_to_fm(density_matrix_k(ikp_local, 1, 1), &
-                             kpoints%kp_env(ikp_local)%kpoint_env%pmat(1, 1))
-            CALL cp_fm_to_fm(density_matrix_k(ikp_local, 2, 1), &
-                             kpoints%kp_env(ikp_local)%kpoint_env%pmat(2, 1))
-         END DO
-         kpoints%hubbard_density_ready = .TRUE.
-         kpoints%hubbard_population_ready = .FALSE.
-      END IF
       CALL cp_fm_release(density_matrix_k)
+      CALL dbcsr_deallocate_matrix_set(density_matrix_rs)
 
       ! 3. expectation value of the spin-orbit coupling; every Kohn-Sham build adds it to the
       !    total energy
@@ -489,6 +459,7 @@ CONTAINS
       !             = Σ_k w_k [ Σ_j^occ ε̃_j(k) - 2 Σ_n ε_n(k) Y_nn(k) ]
       !
       CALL get_mo_set(mos(1), nao=n_ao, nelectron=nelectron)
+      CALL get_kpoint_info(kpoints, nkp=nkp, kp_range=kp_range, wkp=wkp)
       ALLOCATE (diagonal(n_ao))
       energy%soc = 0.0_dp
       DO ikp_local = 1, kp_range(2) - kp_range(1) + 1
@@ -559,6 +530,12 @@ CONTAINS
       IF (do_hfx) CPABORT("DFT%SOC is not implemented for hybrid functionals (DFT%XC%HF)")
       ! energy terms and potentials for which the forces of DFT%SOC are neither implemented in
       ! the Z-vector equation nor tested
+      IF (dft_control%dft_plus_u .AND. dft_control%soc_method == soc_method_self_consistent) THEN
+         CALL cp_abort(__LOCATION__, "DFT%SOC%METHOD SELF_CONSISTENT is not implemented with "// &
+                       "DFT+U: the Hubbard energy would need the on-site occupations of the "// &
+                       "spinors including their spin-off-diagonal blocks. Use DFT%SOC%METHOD "// &
+                       "PERTURBATIVE.")
+      END IF
       IF (dft_control%dft_plus_u) THEN
          ! LÖWDIN and TENSORIAL: the on-site occupations and potentials enter the spinors, the
          ! Z-vector equation and the forces through the Bloch projectors of the k-point SCF;
