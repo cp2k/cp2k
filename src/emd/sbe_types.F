@@ -72,7 +72,7 @@ MODULE sbe_types
                                                                ham_zero_rs, &! d 1 : spins, d 2 : rows, d 3 : cols, d 4 : images
                                                                moments_rs
       ! Propagation target - density matrix
-      COMPLEX(KIND=dp), DIMENSION(:, :, :, :),
+      COMPLEX(KIND=dp), DIMENSION(:, :, :, :), &
          ALLOCATABLE                                     :: densmat, &  ! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
                                                             densmat_next! d1 : spins, d2 : rows, d3 : cols, d4 : local kpoints
       INTEGER                                            :: n_ao = 0, &

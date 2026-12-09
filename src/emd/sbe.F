@@ -10,6 +10,7 @@
 !> \date 10.2025
 ! **************************************************************************************************
 MODULE sbe
+   USE cell_types,                      ONLY: cell_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_p_type,&
                                               dbcsr_release_p
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -29,6 +30,7 @@ MODULE sbe
    USE mathconstants,                   ONLY: twopi
    USE mathlib,                         ONLY: gemm_square,&
                                               invcmat
+   USE particle_types,                  ONLY: particle_type
    USE qs_energy_init,                  ONLY: qs_energies_init
    USE qs_environment_types,            ONLY: get_qs_env,&
                                               qs_environment_type
@@ -595,10 +597,16 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
 
       INTEGER                                            :: info
+      TYPE(cell_type), POINTER                           :: cell
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: matrix_h_kp
       TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      CALL read_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs, info)
+      NULLIFY (cell, particle_set)
+      CALL get_qs_env(qs_env, cell=cell, particle_set=particle_set)
+
+      CALL read_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs, &
+                               cell, particle_set, info)
 
       IF (info > 0) THEN
          ! Report
@@ -609,7 +617,13 @@ CONTAINS
                " SBE| Restart Hamiltonian file not found - running SCF calculation"
          CASE (2)
             ! Mismatched restart file - need to abort to not overwrite different file
-            CPABORT("SBE : Restart Hamiltonian file mismatched.")
+            CPABORT("SBE : Restart Hamiltonian file mismatched (dimensions or file format).")
+         CASE (3)
+            CPABORT("SBE : Restart Hamiltonian file mismatched (cell).")
+         CASE (4)
+            CPABORT("SBE : Restart Hamiltonian file mismatched (atomic positions).")
+         CASE (5)
+            CPABORT("SBE : Restart Hamiltonian file mismatched (atomic numbers or kind labels).")
          CASE DEFAULT
             ! Other unknown error, rerun SCF
             IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A)") &
@@ -621,7 +635,8 @@ CONTAINS
          CALL get_qs_env(qs_env, matrix_ks_kp=matrix_h_kp, kpoints=kpoints)
          CALL replicate_rs_matrices(matrix_h_kp, kpoints, sbe_env%ham_zero_rs, sbe_env%kpoints%cell_to_index)
          ! Save it for later, if required
-         CALL output_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs)
+         CALL output_ham_rs_restart(sbe_env%ham_rs_restart_section, sbe_env%ham_zero_rs, &
+                                    cell, particle_set)
       ELSE
          IF (sbe_env%unit_nr > 0) WRITE (sbe_env%unit_nr, "(A)") " SBE| Skipping SCF calculation - RS Hamiltonian read from file"
       END IF

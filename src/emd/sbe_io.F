@@ -10,6 +10,8 @@
 !> \date 01.2026
 ! **************************************************************************************************
 MODULE sbe_io
+   USE atomic_kind_types,               ONLY: get_atomic_kind
+   USE cell_types,                      ONLY: cell_type
    USE cp_files,                        ONLY: file_exists
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
                                               cp_logger_get_default_io_unit,&
@@ -20,8 +22,10 @@ MODULE sbe_io
                                               cp_print_key_unit_nr
    USE input_section_types,             ONLY: section_vals_type
    USE kinds,                           ONLY: default_path_length,&
+                                              default_string_length,&
                                               dp
    USE kpoint_types,                    ONLY: kpoint_type
+   USE particle_types,                  ONLY: particle_type
    USE physcon,                         ONLY: evolt,&
                                               femtoseconds
    USE rt_propagation_output,           ONLY: print_rt_file,&
@@ -449,15 +453,25 @@ CONTAINS
 !> \brief Prints the RS KS Hamiltonian into unformatted matrix for restart
 !> \param restart_section Printkey section for the restart
 !> \param ham_rs The images of the Hamiltonian in RS
+!> \param cell The simulation cell, stored for the compatibility check on read
+!> \param particle_set The particles, positions and labels (atomic number and kind name)
+!>        stored for the compatibility check on read
 !> \date 08.2026
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE output_ham_rs_restart(restart_section, ham_rs)
+   SUBROUTINE output_ham_rs_restart(restart_section, ham_rs, cell, particle_set)
       TYPE(section_vals_type)                            :: restart_section
       REAL(KIND=dp), DIMENSION(:, :, :, :)               :: ham_rs
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
 
-      INTEGER                                            :: i_spin, icol, irow, n_img, n_spin, &
-                                                            ncols, nrows, restart_unit
+      CHARACTER(LEN=default_string_length), &
+         ALLOCATABLE, DIMENSION(:)                       :: kind_names
+      INTEGER                                            :: i_atom, i_spin, icol, irow, n_atom, &
+                                                            n_img, n_spin, ncols, nrows, &
+                                                            restart_unit
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atomic_numbers
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: positions
       TYPE(cp_logger_type), POINTER                      :: logger
 
       logger => cp_get_default_logger()
@@ -467,12 +481,32 @@ CONTAINS
       nrows = SIZE(ham_rs, 2)
       ncols = SIZE(ham_rs, 3)
       n_img = SIZE(ham_rs, 4)
-      ! The header contains the dimensions of the stored matrix - n_spin, nrows, ncols, n_img
-      !  - present on all ranks, only io rank writes
-      IF (restart_unit > 0) WRITE (restart_unit) n_spin, nrows, ncols, n_img
-      ! rs matrices are also present on every rank, can output just on the io rank
-      ! Note - records must be less than 2G, since record header is I4
+      n_atom = SIZE(particle_set)
       IF (restart_unit > 0) THEN
+         ! The header contains the dimensions of the stored matrix and the number of atoms
+         !  - n_spin, nrows, ncols, n_img, n_atom
+         !  - present on all ranks, only io rank writes
+         WRITE (restart_unit) n_spin, nrows, ncols, n_img, n_atom
+         ! Followed by the cell matrix and the atomic positions (both in bohr)
+         WRITE (restart_unit) cell%hmat(:, :)
+         ALLOCATE (positions(3, n_atom))
+         DO i_atom = 1, n_atom
+            positions(:, i_atom) = particle_set(i_atom)%r(:)
+         END DO
+         WRITE (restart_unit) positions(:, :)
+         DEALLOCATE (positions)
+         ! Followed by the atomic labels - atomic numbers and kind names
+         ! Distinguishes exchanges of atoms on identical positions
+         ALLOCATE (atomic_numbers(n_atom), kind_names(n_atom))
+         DO i_atom = 1, n_atom
+            CALL get_atomic_kind(particle_set(i_atom)%atomic_kind, z=atomic_numbers(i_atom), &
+                                 name=kind_names(i_atom))
+         END DO
+         WRITE (restart_unit) atomic_numbers(:)
+         WRITE (restart_unit) kind_names(:)
+         DEALLOCATE (atomic_numbers, kind_names)
+         ! rs matrices are also present on every rank, can output just on the io rank
+         ! Note - records must be less than 2G, since record header is I4
          DO i_spin = 1, n_spin
             DO irow = 1, nrows
                DO icol = 1, ncols
@@ -484,23 +518,37 @@ CONTAINS
       CALL cp_print_key_finished_output(restart_unit, logger, restart_section)
    END SUBROUTINE output_ham_rs_restart
 ! **************************************************************************************************
-!> \brief Prints the RS KS Hamiltonian into unformatted matrix for restart
+!> \brief Reads the RS KS Hamiltonian from the unformatted restart file
 !> \param restart_section Printkey section for the restart
 !> \param ham_rs Target for the RS Hamiltonian images read from the restart file
+!> \param cell The current simulation cell, compared to the one stored in the file
+!> \param particle_set The current particles, positions and labels (atomic number and kind name)
+!>        compared to the ones stored in the file
 !> \param error Report if the reading is not possible/results in an error
+!>              0 - success, 1 - file not found, 2 - mismatched dimensions or unreadable header,
+!>              3 - mismatched cell, 4 - mismatched atomic positions, 5 - mismatched atomic labels
 !> \date 08.2026
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE read_ham_rs_restart(restart_section, ham_rs, error)
+   SUBROUTINE read_ham_rs_restart(restart_section, ham_rs, cell, particle_set, error)
       TYPE(section_vals_type), POINTER                   :: restart_section
       REAL(KIND=dp), DIMENSION(:, :, :, :)               :: ham_rs
+      TYPE(cell_type), POINTER                           :: cell
+      TYPE(particle_type), DIMENSION(:), POINTER         :: particle_set
       INTEGER                                            :: error
 
+      REAL(KIND=dp), PARAMETER                           :: geometry_eps = 1.0E-6_dp
+
       CHARACTER(LEN=default_path_length)                 :: filename
-      INTEGER                                            :: i_spin, icol, irow, n_img, n_spin, &
-                                                            ncols, nrows, restart_unit, &
-                                                            target_n_img, target_n_spin, &
-                                                            target_ncols, target_nrows
+      CHARACTER(LEN=default_string_length)               :: kind_name
+      CHARACTER(LEN=default_string_length), &
+         ALLOCATABLE, DIMENSION(:)                       :: kind_names
+      INTEGER :: atomic_number, i_atom, i_spin, icol, io_stat, irow, n_atom, n_img, n_spin, &
+         ncols, nrows, restart_unit, target_n_atom, target_n_img, target_n_spin, target_ncols, &
+         target_nrows
+      INTEGER, ALLOCATABLE, DIMENSION(:)                 :: atomic_numbers
+      REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :)        :: positions
+      REAL(KIND=dp), DIMENSION(3, 3)                     :: hmat
       TYPE(cp_logger_type), POINTER                      :: logger
 
       logger => cp_get_default_logger()
@@ -522,32 +570,103 @@ CONTAINS
       target_nrows = SIZE(ham_rs, 2)
       target_ncols = SIZE(ham_rs, 3)
       target_n_img = SIZE(ham_rs, 4)
-      ! Check compatibility on io rank only
+      target_n_atom = SIZE(particle_set)
+      n_spin = 0
+      nrows = 0
+      ncols = 0
+      n_img = 0
+      n_atom = 0
+      io_stat = 0
+      ! Read the header on io rank only
+      ! Failed read (e.g. file in an older format) results in a mismatch
       IF (restart_unit > 0) THEN
-         READ (restart_unit) n_spin, nrows, ncols, n_img
+         READ (restart_unit, IOSTAT=io_stat) n_spin, nrows, ncols, n_img, n_atom
       END IF
       ! Broadcast to other ranks
+      CALL logger%para_env%bcast(io_stat, logger%para_env%source)
       CALL logger%para_env%bcast(n_spin, logger%para_env%source)
       CALL logger%para_env%bcast(nrows, logger%para_env%source)
       CALL logger%para_env%bcast(ncols, logger%para_env%source)
       CALL logger%para_env%bcast(n_img, logger%para_env%source)
+      CALL logger%para_env%bcast(n_atom, logger%para_env%source)
       ! The comparison is done on all ranks
-      IF (target_n_spin /= n_spin .OR. target_nrows /= nrows .OR. &
-          target_ncols /= ncols .OR. target_n_img /= n_img) THEN
+      IF (io_stat /= 0 .OR. target_n_spin /= n_spin .OR. target_nrows /= nrows .OR. &
+          target_ncols /= ncols .OR. target_n_img /= n_img .OR. target_n_atom /= n_atom) THEN
          error = 2
-         RETURN
+      END IF
+
+      ! Compare the cell
+      IF (error == 0) THEN
+         hmat(:, :) = 0.0_dp
+         IF (restart_unit > 0) READ (restart_unit, IOSTAT=io_stat) hmat(:, :)
+         CALL logger%para_env%bcast(io_stat, logger%para_env%source)
+         CALL logger%para_env%bcast(hmat, logger%para_env%source)
+         IF (io_stat /= 0) THEN
+            error = 2
+         ELSE IF (ANY(ABS(hmat(:, :) - cell%hmat(:, :)) > geometry_eps)) THEN
+            error = 3
+         END IF
+      END IF
+
+      ! Compare the atomic positions
+      IF (error == 0) THEN
+         ALLOCATE (positions(3, n_atom))
+         positions(:, :) = 0.0_dp
+         IF (restart_unit > 0) READ (restart_unit, IOSTAT=io_stat) positions(:, :)
+         CALL logger%para_env%bcast(io_stat, logger%para_env%source)
+         CALL logger%para_env%bcast(positions, logger%para_env%source)
+         IF (io_stat /= 0) THEN
+            error = 2
+         ELSE
+            DO i_atom = 1, n_atom
+               IF (ANY(ABS(positions(:, i_atom) - particle_set(i_atom)%r(:)) > geometry_eps)) THEN
+                  error = 4
+                  EXIT
+               END IF
+            END DO
+         END IF
+         DEALLOCATE (positions)
+      END IF
+
+      ! Compare the atomic labels - atomic numbers and kind names
+      IF (error == 0) THEN
+         ALLOCATE (atomic_numbers(n_atom), kind_names(n_atom))
+         atomic_numbers(:) = 0
+         kind_names(:) = ""
+         IF (restart_unit > 0) THEN
+            READ (restart_unit, IOSTAT=io_stat) atomic_numbers(:)
+            IF (io_stat == 0) READ (restart_unit, IOSTAT=io_stat) kind_names(:)
+         END IF
+         CALL logger%para_env%bcast(io_stat, logger%para_env%source)
+         CALL logger%para_env%bcast(atomic_numbers, logger%para_env%source)
+         CALL logger%para_env%bcast(kind_names, logger%para_env%source)
+         IF (io_stat /= 0) THEN
+            error = 2
+         ELSE
+            DO i_atom = 1, n_atom
+               CALL get_atomic_kind(particle_set(i_atom)%atomic_kind, z=atomic_number, name=kind_name)
+               IF (atomic_numbers(i_atom) /= atomic_number .OR. kind_names(i_atom) /= kind_name) THEN
+                  error = 5
+                  EXIT
+               END IF
+            END DO
+         END IF
+         DEALLOCATE (atomic_numbers, kind_names)
       END IF
 
       ! The data should be compatible, proceed with the read on io rank
-      DO i_spin = 1, n_spin
-         DO irow = 1, nrows
-            DO icol = 1, ncols
-               IF (restart_unit > 0) READ (restart_unit) ham_rs(i_spin, irow, icol, :)
-               ! Broadcast to other ranks
-               CALL logger%para_env%bcast(ham_rs(i_spin, irow, icol, :), logger%para_env%source)
+      IF (error == 0) THEN
+         DO i_spin = 1, n_spin
+            DO irow = 1, nrows
+               DO icol = 1, ncols
+                  IF (restart_unit > 0) READ (restart_unit) ham_rs(i_spin, irow, icol, :)
+                  ! Broadcast to other ranks
+                  CALL logger%para_env%bcast(ham_rs(i_spin, irow, icol, :), logger%para_env%source)
+               END DO
             END DO
          END DO
-      END DO
+      END IF
+      CALL cp_print_key_finished_output(restart_unit, logger, restart_section)
    END SUBROUTINE read_ham_rs_restart
 
 ! **************************************************************************************************
