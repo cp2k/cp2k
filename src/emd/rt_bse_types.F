@@ -130,9 +130,10 @@ MODULE rt_bse_types
 !> \param n_occ Number of occupied orbitals, spin dependent
 !> \param spin_degeneracy Number of electrons per orbital
 !> \param field Electric field calculated at the given timestep
-!> \param moments Moment operators (2nd index = spin) along cartesian directions - centered at zero charge - used for plotting
+!> \param moments Dipole operators (2nd index = spin) along the Cartesian directions about the PRINT%MOMENTS reference point;
+!>                they give the moments trace and drive the linearized kick and field
 !> \param moments_field Moment operators (2nd index = spin) along cartesian directions - used to coupling to the field -
-!>                origin bound to unit cell
+!>                origin bound to unit cell; full RT-BSE only
 !> \param sim_step Current step of the simulation
 !> \param sim_start Starting step of the simulation
 !> \param sim_nsteps Number of steps of the simulation
@@ -253,8 +254,9 @@ MODULE rt_bse_types
                                                                    ! Needed to continue runs by loading previous moments trace
                                                                    sim_start_orig = 0, &
                                                                    sim_nsteps = -1, &
-                                                                   ! Default reference point type for output moments
-                                                                   ! Field moments always use zero reference
+                                                                   ! Reference point of the moments, PRINT%MOMENTS%REFERENCE:
+                                                                   ! the moments trace and the linearized kick and field;
+                                                                   ! full RT-BSE's field moments use the origin
                                                                    moment_ref_type = use_mom_ref_coac
       ! Restart output bookkeeping: RESTART.trace is rewritten (header + prefix) at the first step with
       ! the restart key on, then appended
@@ -592,12 +594,9 @@ CONTAINS
       ! in full RT-BSE they remain AO-sized (initialized from overlap template).
       NULLIFY (rtbse_env%moments)
       ALLOCATE (rtbse_env%moments(3, rtbse_env%n_spin))
-      NULLIFY (rtbse_env%moments_field)
-      ALLOCATE (rtbse_env%moments_field(3, rtbse_env%n_spin))
       DO i_spin = 1, rtbse_env%n_spin
          DO k = 1, 3
             CALL cp_fm_create(rtbse_env%moments(k, i_spin), mo_struct)
-            CALL cp_fm_create(rtbse_env%moments_field(k, i_spin), mo_struct)
          END DO
       END DO
 
@@ -640,12 +639,20 @@ CONTAINS
       END DO
 
       ! 7. Allocate the matrices of the full propagator
-      ! The inverse and complex overlap, the reference density and Hamiltonian, the effective
-      ! Hamiltonian, the ETRS midpoint density, the SEX, Coulomb-hole and Hartree matrices and the
-      ! FT traces serve only the full propagator
+      ! The inverse and complex overlap, the dipole matrices about the origin, the reference density and
+      ! Hamiltonian, the effective Hamiltonian, the ETRS midpoint density, the SEX, Coulomb-hole and Hartree
+      ! matrices and the FT traces serve only the full propagator
       IF (.NOT. rtbse_env%linearized) THEN
          CALL cp_fm_create(rtbse_env%S_inv_fm, bs_env%fm_s_Gamma%matrix_struct)
          CALL cp_cfm_create(rtbse_env%S_cfm, bs_env%fm_s_Gamma%matrix_struct)
+         ! the linearized propagator drives its kick and field with moments, see build_dipole_source
+         NULLIFY (rtbse_env%moments_field)
+         ALLOCATE (rtbse_env%moments_field(3, rtbse_env%n_spin))
+         DO i_spin = 1, rtbse_env%n_spin
+            DO k = 1, 3
+               CALL cp_fm_create(rtbse_env%moments_field(k, i_spin), mo_struct)
+            END DO
+         END DO
          NULLIFY (rtbse_env%ham_reference)
          NULLIFY (rtbse_env%rho_orig)
          ALLOCATE (rtbse_env%ham_reference(rtbse_env%n_spin))
@@ -937,6 +944,7 @@ CONTAINS
          CALL cp_cfm_release_pa1(rtbse_env%ham_effective)
          CALL cp_cfm_release_pa1(rtbse_env%rho_M)
          CALL cp_fm_release(rtbse_env%sigma_COH)
+         CALL cp_fm_release(rtbse_env%moments_field)
       END IF
       ! 2. Release the traces, the shared matrices, the densities and the moments
       ! allocated by create_rtbse_env on the full path, by the linearized driver otherwise
@@ -956,7 +964,6 @@ CONTAINS
       CALL cp_cfm_release_pa1(rtbse_env%rho_orig)
 
       CALL cp_fm_release(rtbse_env%moments)
-      CALL cp_fm_release(rtbse_env%moments_field)
 
       ! 3. Release rtp_control's print array, the GW's 3c list and the RI-RS kernels
       ! rtp_control owns the array, released here as on the TDDFT path

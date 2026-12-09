@@ -383,24 +383,23 @@ CONTAINS
                        "DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK is not implemented for an "// &
                        "open-shell (UKS or ROKS) run, whose first-peak gap would mix the spin channels: set it to F")
       END IF
-      ! 4. Refuse CUTOFF_RADIUS_W0 with periodic images
-      ! the W0 cut measures distances between grid-block centroids, which exist only without periodic images
-      CALL section_vals_val_get(rtp_sec, "RTBSE%CUTOFF_RADIUS_W0", r_val=cutoff_radius_w0)
-      CALL section_vals_val_get(rtp_sec, "RTBSE%KERNEL_RI", i_val=kernel_ri)
-      CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%RI_RS%_SECTION_PARAMETERS_", l_val=gw_ri_rs)
+      ! 5. Linearized: refuse a periodic cell
+      ! the kick or the field couples through the dipole operator about the reference point of
+      ! REAL_TIME_PROPAGATION%PRINT%MOMENTS; on a periodic cell the atoms fold to images around that point, so
+      ! the response would change with it; the W0 cut of CUTOFF_RADIUS_W0 needs a non-periodic cell too
       subsys_sec => section_vals_get_subs_vals3(force_env_sections, "SUBSYS", i_rep_section=iforce_eval)
       CALL section_vals_val_get(subsys_sec, "CELL%PERIODIC", i_val=periodic)
-      IF (cutoff_radius_w0 > 0.0_dp .AND. periodic /= use_perd_none .AND. &
-          (kernel_ri == rtp_bse_kernel_ri_rs .OR. (kernel_ri == rtp_bse_kernel_ri_default .AND. gw_ri_rs))) THEN
+      IF (periodic /= use_perd_none) THEN
          CALL cp_abort(__LOCATION__, &
-                       "DFT%REAL_TIME_PROPAGATION%RTBSE%CUTOFF_RADIUS_W0 requires a non-periodic cell: set "// &
-                       "&CELL PERIODIC NONE, or remove CUTOFF_RADIUS_W0 to propagate with the uncut W0")
+                       "Linearized RT-BSE needs a non-periodic cell, since its kick or field acts through the "// &
+                       "dipole about the reference point of DFT%REAL_TIME_PROPAGATION%PRINT%MOMENTS: set PERIODIC "// &
+                       "NONE in the SUBSYS%CELL section")
       END IF
-      ! 5. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
+      ! 6. Linearized: refuse RTBSE_HAMILTONIAN and the KERNEL inputs that do not run
       ! first, so that an input still setting RTBSE_HAMILTONIAN gets this refusal, not the COHSEX one
       rtbse_sec => section_vals_get_subs_vals(rtp_sec, "RTBSE")
       CALL check_rtbse_kernel_section(rtbse_sec)
-      ! 6. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
+      ! 7. Refuse a static COHSEX without RI_RS where the kernel needs W(omega=0)
       CALL rtbse_kernel_defaults(kernel_header, default_energies, default_screening)
       IF (screening_set) THEN
          screening = kernel_screening
@@ -409,6 +408,7 @@ CONTAINS
       END IF
       ! without RI_RS the static COHSEX keeps no W(omega=0), which the SEX kernel reads under SCREENED on
       ! both backends; IPA runs no SEX kernel
+      CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%RI_RS%_SECTION_PARAMETERS_", l_val=gw_ri_rs)
       CALL section_vals_val_get(properties_sec, "BANDSTRUCTURE%GW%COHSEX%_SECTION_PARAMETERS_", i_val=cohsex)
       IF (cohsex /= cohsex_off .AND. .NOT. gw_ri_rs .AND. kernel_header /= rtp_bse_header_ipa .AND. &
           screening == rtp_bse_screening_screened) THEN

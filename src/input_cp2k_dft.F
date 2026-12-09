@@ -2336,7 +2336,7 @@ CONTAINS
                           "SCREENED; under BARE or ALPHA, where W0 is the bare V, the run warns. Without an exchange "// &
                           "kernel, or when [KERNEL_RI](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL_RI) "// &
                           "selects the atomic-orbital RI kernel, the radius has no effect and the run warns. It does not "// &
-                          "affect the GW. Requires a non-periodic cell. Zero or negative disables the truncation.", &
+                          "affect the GW. Zero or negative disables the truncation.", &
                           usage="CUTOFF_RADIUS_W0 30.0", &
                           default_r_val=cp_unit_to_cp2k(value=-1.0_dp, unit_str="angstrom"), &
                           type_of_var=real_t, unit_str="angstrom")

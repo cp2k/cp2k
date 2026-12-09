@@ -918,8 +918,9 @@ CONTAINS
    END SUBROUTINE populate_C_active
 
 ! **************************************************************************************************
-!> \brief Builds the dipole moment operators r_mn in the active-MO basis (per axis, per spin) from
-!>        the AO moment matrices: moments(k,σ) at the reference point, moments_field(k,σ) at origin.
+!> \brief Builds the dipole matrices of spin σ in the active-MO basis, d^k_mn = sum_µν C_µm M^k_µν C_νn,
+!>        M^k_µν = ∫ φ_µ (r - R)_k φ_ν dr about the reference point R of PRINT%MOMENTS%REFERENCE, into
+!>        moments(k,σ); they drive the kick and the field and give the moments trace.
 !> \param rtbse_env RT-BSE environment
 !> \author Stepan Marek (09.24)
 !> \author Maximilian Graml (03.26) - refactor in prep. of linearized propagation
@@ -938,9 +939,8 @@ CONTAINS
 
       ! Steps:
       !   1. AO scratch and three moment matrices on the overlap's sparsity
-      !   2. r_mn at the moment reference point, into moments
-      !   3. r_mn at the origin, into moments_field, the operator of the kick
-      !   4. Release the AO moment matrices
+      !   2. d^k_mn about R, into moments
+      !   3. Release the AO moment matrices
 
       ! 1. AO scratch and three moment matrices on the overlap's sparsity
       ! Get pointers to parameters from qs_env
@@ -961,7 +961,7 @@ CONTAINS
          ! Create the matrix storage - matrix copies the structure of overlap matrix
          CALL dbcsr_copy(moments_dbcsr_p(k)%matrix, matrix_s(1)%matrix)
       END DO
-      ! 2. r_mn at the moment reference point, into moments
+      ! 2. d^k_mn about R, into moments
       rpoint(:) = 0.0_dp
       CALL get_reference_point(rpoint, qs_env=rtbse_env%qs_env, &
                                reference=rtbse_env%moment_ref_type, ref_point=rtbse_env%user_moment_ref_point)
@@ -973,20 +973,7 @@ CONTAINS
             CALL transform_ao_to_mo_covariant_fm(rtbse_env, tmp_ao, rtbse_env%moments(k, ispin), ispin)
          END DO
       END DO
-      ! 3. r_mn at the origin, into moments_field, the operator of the kick
-      ! moments_field, referenced to the origin, is the dipole operator the delta kick applies
-      ! Now, repeat without reference point to get the moments for field
-      CALL get_reference_point(rpoint, qs_env=rtbse_env%qs_env, &
-                               reference=use_mom_ref_zero)
-      CALL build_local_moment_matrix(rtbse_env%qs_env, moments_dbcsr_p, 1, rpoint)
-      DO k = 1, 3
-         CALL copy_dbcsr_to_fm(moments_dbcsr_p(k)%matrix, tmp_ao)
-         DO ispin = 1, rtbse_env%n_spin
-            CALL transform_ao_to_mo_covariant_fm(rtbse_env, tmp_ao, rtbse_env%moments_field(k, ispin), ispin)
-         END DO
-      END DO
-
-      ! 4. Release the AO moment matrices
+      ! 3. Release the AO moment matrices
       DO k = 1, 3
          CALL dbcsr_release(moments_dbcsr_p(k)%matrix)
          DEALLOCATE (moments_dbcsr_p(k)%matrix)
@@ -2508,7 +2495,8 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Builds the dipole source of the linearized EOM on the MO-active block of spin σ,
 !>        source_mn = (f_n - f_m) sum_k e_k D^k_mn, D^k_mn = (d^k_mn + d^k_nm)/2,
-!>        with d^k_mn = moments_field(k, σ) the dipole matrix along k and f_m in {0,1} the occupation.
+!>        with d^k_mn = moments(k, σ), the dipole matrix along k about the reference point R of
+!>        initialize_moments, and f_m in {0,1} the occupation.
 !>        It overwrites real_workspace_mo(1:2) as scratch.
 !> \param rtbse_env RT-BSE environment
 !> \param field_vec field vector e_k along the three Cartesian directions (a.u.)
@@ -2528,11 +2516,12 @@ CONTAINS
 
       CALL timeset(routineN, handle)
 
-      ! sum_k e_k d^k_mn
+      ! sum_k e_k d^k_mn; on the non-periodic cell the input check requires, R shifts d^k_mn by
+      ! -R_k δ_mn, which f_n - f_m removes
       CALL cp_fm_set_all(rtbse_env%real_workspace_mo(1), 0.0_dp)
       DO k = 1, 3
          CALL cp_fm_scale_and_add(1.0_dp, rtbse_env%real_workspace_mo(1), &
-                                  field_vec(k), rtbse_env%moments_field(k, ispin))
+                                  field_vec(k), rtbse_env%moments(k, ispin))
       END DO
       ! sum_k e_k D^k_mn: the MO transform keeps d^k symmetric only to rounding
       CALL cp_fm_transpose(rtbse_env%real_workspace_mo(1), rtbse_env%real_workspace_mo(2))
