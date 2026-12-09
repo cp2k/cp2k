@@ -142,9 +142,9 @@ CONTAINS
 !> \brief Automatic l/P cutoff from the overlap of the diffuse AO-field square and RI potential.
 !>
 !> Outside the metric cutoff sphere, conservative Gaussian envelopes are
-!> f_l(r)² ~ exp[-α_AO |r-r_l|²] and
-!> v_PT(r) ~ exp[-α_RI (|r-R_PT|-r_c)²/2]. Maximizing their product over r gives
-!> exp[-γ (|r_l-R_PT|-r_c)²], with 1/γ=1/α_AO+2/α_RI.
+!> f_l(r)^2 ~ exp[-alpha_AO |r-r_l|^2] and
+!> v_PT(r) ~ exp[-alpha_RI (|r-R_PT|-r_c)^2/2]. Maximizing their product over r gives
+!> exp[-gamma (|r_l-R_PT|-r_c)^2], with 1/gamma=1/alpha_AO+2/alpha_RI.
 !> Both methods use the same EPS_FILTER-dependent lattice domain.
 !> \param bs_env ...
 !> \param cutoffs ...
