@@ -1091,12 +1091,13 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'ps_implicit_prepare_blocks'
 
-      INTEGER :: data_size, handle, i, indx1, indx2, info, j, k, l, lb1, lb2, lb3, n_contacts, &
-         n_tiles, n_tiles_tot, neumann_directions, ngpts_local, ub1, ub2, ub3, unit_nr
+      INTEGER                                            :: data_size, handle, i, indx1, indx2, &
+                                                            info, j, l, n_contacts, n_tiles, &
+                                                            n_tiles_tot, neumann_directions, &
+                                                            ngpts_local, unit_nr
       INTEGER(KIND=int_8)                                :: ngpts
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: ipiv
-      INTEGER, DIMENSION(2, 3)                           :: bounds, bounds_local
-      INTEGER, DIMENSION(3)                              :: npts, npts_local
+      INTEGER, DIMENSION(3)                              :: npts_local
       LOGICAL                                            :: done_preparing
       REAL(dp)                                           :: tile_volume, vol_scfac
       REAL(dp), ALLOCATABLE, DIMENSION(:)                :: Bxunit_vec, test_vec, work_arr
@@ -1124,9 +1125,6 @@ CONTAINS
          ngpts_local = dct_pw_grid%ngpts_local
          ngpts = dct_pw_grid%ngpts
          npts_local = dct_pw_grid%npts_local
-         npts = dct_pw_grid%npts
-         bounds_local = dct_pw_grid%bounds_local
-         bounds = dct_pw_grid%bounds
          dct_env => ps_implicit_env%dct_env
 
          neumann_directions = poisson_params%ps_implicit_params%neumann_directions
@@ -1140,11 +1138,6 @@ CONTAINS
             vol_scfac = 2.0_dp
          END SELECT
 
-! evaluate indices for converting 3D arrays into 1D arrays
-         lb1 = bounds_local(1, 1); ub1 = bounds_local(2, 1)
-         lb2 = bounds_local(1, 2); ub2 = bounds_local(2, 2)
-         lb3 = bounds_local(1, 3); ub3 = bounds_local(2, 3)
-
          IF (dct_pw_grid%para%blocked) THEN
             data_size = PRODUCT(npts_local)
          ELSE IF (dct_pw_grid%para%ray_distribution) THEN
@@ -1154,19 +1147,9 @@ CONTAINS
          END IF
 
          ALLOCATE (ps_implicit_env%idx_1dto3d(data_size))
-         l = 1
-         ! Give up on OpenMP for now (at least the Intel compiler has an issue here)
-         ! An automatic OpenMP parallelization of this loop might be tricky
-         ! because of the l incrementation
-         DO k = lb3, ub3
-            DO j = lb2, ub2
-               DO i = lb1, ub1
-                  ps_implicit_env%idx_1dto3d(l) = (i - lb1 + 1) + &
-                                                  (j - lb2)*npts_local(1) + &
-                                                  (k - lb3)*npts_local(1)*npts_local(2)
-                  l = l + 1
-               END DO
-            END DO
+         ! Flattening the local grid in Fortran array order gives consecutive indices.
+         DO l = 1, data_size
+            ps_implicit_env%idx_1dto3d(l) = l
          END DO
 
          n_contacts = SIZE(ps_implicit_env%contacts)
@@ -1269,15 +1252,7 @@ CONTAINS
          ngpts_local = pw_grid_orig%ngpts_local
          ngpts = pw_grid_orig%ngpts
          npts_local = pw_grid_orig%npts_local
-         npts = pw_grid_orig%npts
-         bounds_local = pw_grid_orig%bounds_local
-         bounds = pw_grid_orig%bounds
          dct_env => ps_implicit_env%dct_env
-
-! evaluate indices for converting 3D arrays into 1D arrays
-         lb1 = bounds_local(1, 1); ub1 = bounds_local(2, 1)
-         lb2 = bounds_local(1, 2); ub2 = bounds_local(2, 2)
-         lb3 = bounds_local(1, 3); ub3 = bounds_local(2, 3)
 
          IF (pw_grid_orig%para%blocked) THEN
             data_size = PRODUCT(npts_local)
@@ -1288,19 +1263,9 @@ CONTAINS
          END IF
 
          ALLOCATE (ps_implicit_env%idx_1dto3d(data_size))
-         l = 1
-         ! Give up on OpenMP for now (at least the Intel compiler has an issue here)
-         ! An automatic OpenMP parallelization of this loop might be tricky
-         ! because of the l incrementation
-         DO k = lb3, ub3
-            DO j = lb2, ub2
-               DO i = lb1, ub1
-                  ps_implicit_env%idx_1dto3d(l) = (i - lb1 + 1) + &
-                                                  (j - lb2)*npts_local(1) + &
-                                                  (k - lb3)*npts_local(1)*npts_local(2)
-                  l = l + 1
-               END DO
-            END DO
+         ! Flattening the local grid in Fortran array order gives consecutive indices.
+         DO l = 1, data_size
+            ps_implicit_env%idx_1dto3d(l) = l
          END DO
 
          n_contacts = SIZE(ps_implicit_env%contacts)
