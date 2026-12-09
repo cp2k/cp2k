@@ -135,7 +135,7 @@ MODULE post_scf_bandstructure_utils
    USE smearing_utils,                  ONLY: Smearkp,&
                                               Smearkp2
    USE soc_pseudopotential_methods,     ONLY: V_SOC_xyz_from_pseudopotential,&
-                                              remove_soc_outside_energy_window_mo
+                                              remove_soc_from_high_empty_levels
    USE soc_pseudopotential_utils,       ONLY: add_cfm_submat,&
                                               add_dbcsr_submat,&
                                               cfm_add_on_diag,&
@@ -1186,7 +1186,13 @@ CONTAINS
          bs_env%n_occ(2) = NINT(nelectron/maxocc)
          bs_env%n_electron(2) = nelectron
       END IF
+      IF (bs_env%n_spin == 2) CALL n_electron_per_spin_from_scf(qs_env, bs_env)
       bs_env%n_vir(1:2) = n_ao - bs_env%n_occ(1:2)
+      IF (bs_env%do_gw .AND. ANY(bs_env%n_occ(1:bs_env%n_spin) == 0)) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "GW needs occupied levels in each spin channel; one spin channel of this system "// &
+                       "has no electrons (e.g. the H atom).")
+      END IF
       bs_env%eps_eigval_mat_s = scf_control%eps_eigval
       ! reuse the ground-state SCF's &SMEAR settings (if any) for the metal-capable Fermi
       ! level search (get_fermi_level_1c/2c); SMEAR_ENERGY_WINDOW and SMEAR_LIST are not
@@ -1212,7 +1218,13 @@ CONTAINS
             END IF
          END SELECT
       END IF
-      CPASSERT(scf_control%smear%fixed_mag_mom <= 0.0_dp)
+      ! GW takes the occupied bands of each spin channel from the SCF and works with a fixed moment; the
+      ! RI-RS RPA at the electronic temperature of SMEAR has one chemical potential for both spin channels
+      IF (scf_control%smear%fixed_mag_mom > 0.0_dp .AND. bs_env%do_smear .AND. .NOT. bs_env%do_gw) THEN
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA with SMEAR uses one chemical potential for both spin channels and "// &
+                       "needs a free magnetic moment (FIXED_MAGNETIC_MOMENT < 0).")
+      END IF
       ! get para_env from qs_env (bs_env%para_env is identical to para_env in qs_env)
       CALL get_qs_env(qs_env, para_env=para_env)
       color_sub = 0
@@ -1243,6 +1255,13 @@ CONTAINS
             bs_env%gw_implementation = tensor_large_cell_Gamma
          END IF
       ELSE IF (dft_control%nimages > 1) THEN
+         ! add_to_LDOS_2d collocates a single-cell density matrix with the task list of the SCF, which has
+         ! the cell images of the k-point calculation
+         IF (bs_env%do_ldos) THEN
+            CALL cp_abort(__LOCATION__, &
+                          "LDOS is not implemented for k-point calculations; use a Gamma-only supercell or "// &
+                          "remove the section LDOS.")
+         END IF
          IF (bs_env%do_gw_ri_rs) THEN
             bs_env%gw_implementation = ri_rs_small_cell_full_kp
          ELSE IF (bs_env%do_static_cohsex) THEN
@@ -1261,10 +1280,15 @@ CONTAINS
       CALL section_vals_val_get(input, "DFT%REAL_TIME_PROPAGATION%RTBSE%_SECTION_PARAMETERS_", i_val=bs_env%rtp_method)
 
       IF (u > 0) THEN
-         WRITE (u, FMT="(T2,2A,T73,I8)") "Number of occupied molecular orbitals (MOs) ", &
-            "= Number of occupied bands", bs_env%n_occ(bs_env%n_spin)
-         WRITE (u, FMT="(T2,2A,T73,I8)") "Number of unoccupied (= virtual) MOs ", &
-            "= Number of unoccupied bands", bs_env%n_vir(bs_env%n_spin)
+         IF (bs_env%n_spin == 1) THEN
+            WRITE (u, FMT="(T2,2A,T73,I8)") "Number of occupied molecular orbitals (MOs) ", &
+               "= Number of occupied bands", bs_env%n_occ(1)
+            WRITE (u, FMT="(T2,2A,T73,I8)") "Number of unoccupied (= virtual) MOs ", &
+               "= Number of unoccupied bands", bs_env%n_vir(1)
+         ELSE
+            WRITE (u, FMT="(T2,A,T65,2I8)") "Number of occupied bands, alpha and beta", bs_env%n_occ(1:2)
+            WRITE (u, FMT="(T2,A,T65,2I8)") "Number of unoccupied bands, alpha and beta", bs_env%n_vir(1:2)
+         END IF
          WRITE (u, FMT="(T2,A,T73,I8)") "Number of Gaussian basis functions for MOs", n_ao
          IF (bs_env%gw_implementation == tensor_small_cell_full_kp .OR. &
              bs_env%gw_implementation == ri_rs_small_cell_full_kp) THEN
@@ -1276,6 +1300,60 @@ CONTAINS
       CALL timestop(handle)
 
    END SUBROUTINE get_parameters_from_qs_env
+
+! **************************************************************************************************
+!> \brief Electrons and occupied levels of each spin channel from the occupations of the converged
+!>        SCF. With SMEAR and a free magnetic moment, the SCF moves electrons between the two spin
+!>        channels, so the numbers set by MULTIPLICITY are not the ones of the SCF. A magnetic metal
+!>        with a non-integer moment keeps the numbers of MULTIPLICITY.
+!> \param qs_env ...
+!> \param bs_env ...
+! **************************************************************************************************
+   SUBROUTINE n_electron_per_spin_from_scf(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
+      TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
+
+      CHARACTER(LEN=*), PARAMETER :: routineN = 'n_electron_per_spin_from_scf'
+
+      INTEGER                                            :: handle, ikp, ispin
+      INTEGER, DIMENSION(2)                              :: kp_range
+      REAL(KIND=dp), DIMENSION(2)                        :: n_electron_scf
+      REAL(KIND=dp), DIMENSION(:), POINTER               :: occupation, wkp
+      TYPE(dft_control_type), POINTER                    :: dft_control
+      TYPE(kpoint_type), POINTER                         :: kpoints
+      TYPE(mo_set_type), DIMENSION(:), POINTER           :: mos
+      TYPE(mp_para_env_type), POINTER                    :: para_env_inter_kp
+
+      CALL timeset(routineN, handle)
+
+      CALL get_qs_env(qs_env, dft_control=dft_control, mos=mos, kpoints=kpoints)
+
+      IF (dft_control%nimages == 1) THEN
+         DO ispin = 1, 2
+            CALL get_mo_set(mo_set=mos(ispin), n_el_f=n_electron_scf(ispin))
+         END DO
+      ELSE
+         ! sum of the occupations over the k-points, weighted with the k-point weights
+         CALL get_kpoint_info(kpoints, kp_range=kp_range, wkp=wkp, para_env_inter_kp=para_env_inter_kp)
+         n_electron_scf(:) = 0.0_dp
+         DO ikp = kp_range(1), kp_range(2)
+            DO ispin = 1, 2
+               CALL get_mo_set(mo_set=kpoints%kp_env(ikp - kp_range(1) + 1)%kpoint_env%mos(ispin), &
+                               occupation_numbers=occupation)
+               n_electron_scf(ispin) = n_electron_scf(ispin) + wkp(ikp)*SUM(occupation)
+            END DO
+         END DO
+         CALL para_env_inter_kp%sum(n_electron_scf)
+      END IF
+
+      IF (ALL(ABS(n_electron_scf(:) - NINT(n_electron_scf(:))) < 1.0E-2_dp)) THEN
+         bs_env%n_electron(1:2) = NINT(n_electron_scf(:))
+         bs_env%n_occ(1:2) = bs_env%n_electron(1:2)
+      END IF
+
+      CALL timestop(handle)
+
+   END SUBROUTINE n_electron_per_spin_from_scf
 
 ! **************************************************************************************************
 !> \brief ...
@@ -1426,6 +1504,9 @@ CONTAINS
          band_edges_scf%CBM = 1000.0_dp
          band_edges_scf%DBG = 1000.0_dp
       END IF
+
+      ! centre of the SOC energy window: mid-gap of the alpha and beta levels together
+      bs_env%e_mid_gap_alpha_beta = 0.5_dp*(band_edges_scf_guess%VBM + band_edges_scf_guess%CBM)
 
       E_min = band_edges_scf_guess%VBM - 0.5_dp*energy_window_DOS
       E_max = band_edges_scf_guess%CBM + 0.5_dp*energy_window_DOS
@@ -1675,7 +1756,7 @@ CONTAINS
 
                IF (bs_env%do_gw) THEN
                   CALL add_to_LDOS_2d(LDOS_GW_2d, qs_env, ikp, bs_env, cfm_mos_ikp(ispin), &
-                                      bs_env%eigenval_GW(:, ikp, 1), band_edges_GW)
+                                      bs_env%eigenval_GW(:, ikp, ispin), band_edges_GW)
                END IF
 
             END IF
@@ -2251,17 +2332,17 @@ CONTAINS
                          cfm_work_ikp_spinor, cfm_mos_ikp_spinor, &
                          z_zero, cfm_ks_ikp_spinor)
 
-      ! 3. remove SOC outside of energy window (otherwise, numerical problems arise
-      !    because energetically low semicore states and energetically very high
-      !    unbound states couple to the states around the Fermi level)
+      ! 3. remove SOC from empty levels high above the Fermi level (otherwise, numerical
+      !    problems arise because energetically very high unbound states couple to the
+      !    states around the Fermi level)
       eigenval_spinor_no_SOC(1:n_ao) = eigenval_no_SOC(1:n_ao, ikp, 1)
       eigenval_spinor_no_SOC(n_ao + 1:) = eigenval_no_SOC(1:n_ao, ikp, bs_env%n_spin)
       IF (bs_env%soc_window_occ > 0.0_dp .OR. bs_env%soc_window_virt > 0.0_dp) THEN
-         CALL remove_soc_outside_energy_window_mo(cfm_ks_ikp_spinor, &
-                                                  bs_env%soc_window_virt, &
-                                                  bs_env%soc_window_smearing, &
-                                                  eigenval_spinor_no_SOC, &
-                                                  bs_env%e_fermi(1))
+         CALL remove_soc_from_high_empty_levels(cfm_ks_ikp_spinor, &
+                                                bs_env%soc_window_virt, &
+                                                bs_env%soc_window_smearing, &
+                                                eigenval_spinor_no_SOC, &
+                                                bs_env%e_mid_gap_alpha_beta)
 
       END IF
 
@@ -2791,7 +2872,8 @@ CONTAINS
       ! for integration, we need the dz and the conversion from H -> eV and a_Bohr -> Å
       bs_env%unit_ldos_int_z_inv_Ang2_eV = bs_env%hmat(3, 3)/REAL(n_z, KIND=dp)/evolt/angstrom**2
 
-      IF (ikp == 1) THEN
+      ! one LDOS summed over all k points and both spin channels
+      IF (.NOT. ALLOCATED(LDOS_2d)) THEN
          ALLOCATE (LDOS_2d(i_x_start:i_x_end, i_y_start:i_y_end, n_E))
          LDOS_2d(:, :, :) = 0.0_dp
       END IF

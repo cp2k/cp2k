@@ -86,4 +86,8 @@
   {matcher = "E_molecule_G0W0_HOMO", tol = 1e-03, ref = -6.139},
   {matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 23.412}
 ]
+
+# SCF with SMEAR (300 K) starts from MULTIPLICITY 1 and moves to the O2 triplet (9 alpha, 7 beta electrons, integer
+# occupations): GW takes the occupied levels of each spin channel from the SCF, not from MULTIPLICITY.
+"18_RIRS_G0W0_PBE_O2_SMEAR_MULTIPLICITY_1.inp" = [{matcher = "E_molecule_G0W0_gap", tol = 1e-03, ref = 17.037}]
 #EOF
