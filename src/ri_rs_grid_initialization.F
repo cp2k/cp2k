@@ -690,7 +690,7 @@ CONTAINS
 !>
 !> (T2) grid_rep(A) = min_{t in T} B(A,t),
 !>
-!> so grid_rep(A) <= A. A Gamma-only n1 x n2 x n3 supercell of a primitive cell has
+!> so grid_rep(A) <= A. A Γ-only n1 x n2 x n3 supercell of a primitive cell has
 !> |T| = n1 n2 n3 and the representatives are the primitive-cell atoms.
 !> \param bs_env ...
 ! **************************************************************************************************

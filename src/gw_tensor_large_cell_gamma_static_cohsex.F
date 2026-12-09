@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Static COHSEX band structure in the tensor-based large-cell Gamma GW code:
+!> \brief Static COHSEX band structure in the tensor-based large-cell Γ GW code:
 !>        COHSEX DIAGONAL (diagonal energies) or COHSEX QP_UPDATE (canonical energies and MOs)
 !> \author Ritaj Tyagi
 !> \date Jan 2025
@@ -640,7 +640,7 @@ CONTAINS
 
       IF (qp_update) THEN
          ! canonical MO energies/coefficients and MO cubes (DFT%PRINT%MO, DFT%PRINT%MO_CUBES),
-         ! Gamma point only
+         ! Γ point only
          IF (ikp == 1) THEN
             CALL print_static_cohsex_mos(bs_env, qs_env, SP_eigvec_ao, SP_eigval, ispin)
          END IF
@@ -656,7 +656,7 @@ CONTAINS
    END SUBROUTINE diagonalize_and_print
 
 ! **************************************************************************************************
-!> \brief Print static COHSEX QP MO energies/occupations/coefficients and MO cubes at the Gamma point,
+!> \brief Print static COHSEX QP MO energies/occupations/coefficients and MO cubes at the Γ point,
 !>        reusing the standard DFT%PRINT%MO / DFT%PRINT%MO_CUBES print keys.
 !> \param bs_env ...
 !> \param qs_env ...

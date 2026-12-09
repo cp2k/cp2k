@@ -547,7 +547,7 @@ CONTAINS
             CPABORT("APPROX_KP_EXTRAPOL cannot be combined with RI-RS GW")
          END IF
       END IF
-      ! Gamma-only RI-RS GW: W = W(q = 0) plus the Gamma-point head-and-wing correction
+      ! Γ-only RI-RS GW: W = W(q = 0) plus the Γ-point head-and-wing correction
       ! (gw_ri_rs_large_cell_Gamma_q0_corr), so KPOINTS_W must be 1 1 1 or the input default
       ! -1 -1 -1. No RT-BSE on top: RT-BSE is set up for non-periodic cells only, and in 3D the
       ! head and wings enter Σ^c (gamma_corr_sigma_shifts), not W(iω = 0).
@@ -1000,13 +1000,13 @@ CONTAINS
       END IF
 
       ! Tie rule of the RI-RS grid selection: lexicographic in the atom-relative coordinates for
-      ! periodic Gamma-only RI-RS GW, whose grids are copied to translated images; elsewhere the
+      ! periodic Γ-only RI-RS GW, whose grids are copied to translated images; elsewhere the
       ! first point within 1e-8 of the maximum.
       bs_env%ri_rs%grid_opt%reproducible_ties = &
          bs_env%gw_implementation == ri_rs_large_cell_Gamma .AND. bs_env%do_periodic
 
       ! Operator v of the RI metric M_PQ = (P|v|Q) and of the 3-center integrals (mu nu|v|P):
-      ! erfc(omega r)/r for full-k and for periodic Gamma-only RI-RS GW, truncated Coulomb
+      ! erfc(omega r)/r for full-k and for periodic Γ-only RI-RS GW, truncated Coulomb
       ! otherwise (the truncated-Coulomb v(k) vanishes on |k| = 2 pi j/R, where the fit is unconstrained).
       IF (bs_env%gw_implementation == ri_rs_small_cell_full_kp .OR. &
           (bs_env%gw_implementation == ri_rs_large_cell_Gamma .AND. bs_env%do_periodic)) THEN
@@ -1040,7 +1040,7 @@ CONTAINS
          bs_env%regularization_RI = MERGE(1.0E-4_dp, 1.0E-6_dp, bs_env%do_gw)
       ELSE IF ((bs_env%gw_implementation == ri_rs_large_cell_Gamma .OR. &
                 bs_env%gw_implementation == ri_rs_non_periodic) .AND. .NOT. bs_env%auto_ri%enabled) THEN
-         ! Gamma-only and molecular RI-RS: ε of the smooth regularized inverse of the metric
+         ! Γ-only and molecular RI-RS: ε of the smooth regularized inverse of the metric
          ! (set_metric_smooth_inverse)
          bs_env%regularization_RI = regularization_ri_non_periodic_and_gamma
       ELSE
@@ -1073,7 +1073,7 @@ CONTAINS
                                          cell_grid=exchange_grid, &
                                          do_BvK_cell=do_BvK_cell)
 
-         ! Gamma-only supercell: the lattice-summed truncated operator sum_L theta(R_c - |r + L|)/|r + L|
+         ! Γ-only supercell: the lattice-summed truncated operator sum_L theta(R_c - |r + L|)/|r + L|
          ! counts every pair separation once for R_c <= |L_min|/2, half the shortest lattice vector.
          IF (bs_env%gw_implementation == ri_rs_large_cell_Gamma) THEN
             CALL get_qs_env(qs_env, cell=cell)
@@ -1397,7 +1397,7 @@ CONTAINS
          n_dim_inv = 1.0_dp/REAL(n_dim, KIND=dp)
 
          IF (nkp_extra == 0) THEN
-            ! Gamma only: one point, weight one, for every element class of W.
+            ! Γ only: one point, weight one, for every element class of W.
             kpoints_chi_eps_W%wkp(1:nkp_orig) = 1.0_dp/REAL(nkp_orig, KIND=dp)
             bs_env%wkp_no_extra(1:nkp_orig) = 1.0_dp/REAL(nkp_orig, KIND=dp)
          ELSE
@@ -2128,7 +2128,7 @@ CONTAINS
 !>
 !>        REGULARIZATION_RI is then ε of M⁺ = U diag(λ_i/(λ_i² + μ²)) Uᵀ, μ = ε Tr(M)/n, used for M^-1
 !>        everywhere, with no diagonal shift; it damps near-linear dependences of the RI basis. Active for
-!>        Gamma-only and molecular RI-RS GW without AUTO_RI and for ε > 0.
+!>        Γ-only and molecular RI-RS GW without AUTO_RI and for ε > 0.
 !> \param bs_env band-structure environment
 ! **************************************************************************************************
    SUBROUTINE set_metric_smooth_inverse(bs_env)
@@ -2176,7 +2176,7 @@ CONTAINS
                                  bs_env%ri_metric, &
                                  regularization_RI=metric_regularization)
          IF (bs_env%metric_smooth_inverse) THEN
-            ! Gamma-only and molecular RI-RS: M^+(0) of the bare metric, also used for M^-1(0) inside ε
+            ! Γ-only and molecular RI-RS: M^+(0) of the bare metric, also used for M^-1(0) inside ε
             ! (compute_MinvVsqrt_Vsqrt)
             gc => bs_env%ri_rs%gamma_corr
             IF (bs_env%do_periodic .AND. bs_env%regularization_RI < gc%regularization_RI_corr) THEN
@@ -4716,7 +4716,7 @@ CONTAINS
    END SUBROUTINE correct_obvious_fitting_fails
 
 ! **************************************************************************************************
-!> \brief Build the real Gamma occupied or virtual one-particle propagator.
+!> \brief Build the real Γ occupied or virtual one-particle propagator.
 !> \param bs_env MO coefficients, eigenvalues and reusable work matrix
 !> \param tau imaginary time
 !> \param fm_G_Gamma output AO propagator

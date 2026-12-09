@@ -1170,7 +1170,7 @@ CONTAINS
 !> \brief Build K(q) = M(q)^-1 V(q)^1/2 from the Gaussian RI metric M and the Ewald Coulomb matrix V,
 !>        and the charge-neutralisation vectors e(q) = M(q) c/|c| and X(q,iω) = M(q) M(0)^-1 X0(iω).
 !>        M(q)^-1 is the smoothly regularized inverse of regularized_metric_inverse.
-!> The Gamma-cell head is corrected separately from these operators. M(q) and V(q) in the reference
+!> The Γ-cell head is corrected separately from these operators. M(q) and V(q) in the reference
 !> RI basis are formed for batches of the q points of each rank that fit into the free memory.
 !> \param bs_env ...
 !> \param qs_env ...
@@ -1541,7 +1541,7 @@ CONTAINS
                                 0.0_dp, ispin, .TRUE., fft_stencil_work, D_k)
          CALL k_to_grid_pairs(D_k, fft_stencil_work, values_R=D_R)
          ! The cells R are centred at the lattice vector nearest to r_l - r_l'. On a k mesh without
-         ! the Gamma point (N k-points along a_i), V_ll'(R) changes sign from R to R + N a_i while
+         ! the Γ point (N k-points along a_i), V_ll'(R) changes sign from R to R + N a_i while
          ! D_ll'(R)² does not: the stencil weight carries this sign and removes the cells at
          ! distance N/2 from the centre, where the terms of R and -R cancel.
          DO i_batch = 1, SIZE(fft_stencil_work%batches)
@@ -4065,7 +4065,7 @@ CONTAINS
       gwkp_env => bs_env%gwkp_env
       CALL mp_para_env_release(gwkp_env%group_env)
       IF (ALLOCATED(gwkp_env%eigenvalues_G)) DEALLOCATE (gwkp_env%eigenvalues_G)
-      ! GW releases the AO images in the Gamma contraction of W; RPA never contracts them.
+      ! GW releases the AO images in the Γ contraction of W; RPA never contracts them.
       IF (ASSOCIATED(gwkp_env%gamma_corr_d)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_d)
       IF (ASSOCIATED(gwkp_env%gamma_corr_h)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_h)
       IF (ASSOCIATED(gwkp_env%gamma_corr_s)) CALL dbcsr_deallocate_matrix_set(gwkp_env%gamma_corr_s)

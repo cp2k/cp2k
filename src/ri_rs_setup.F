@@ -123,7 +123,7 @@ CONTAINS
                'chi_PQ = Z^T chi(r,r'') Z is rank deficient. Increase RS_AO_RATIO.'
             CPABORT(TRIM(message))
          END IF
-         ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for Gamma.
+         ! Collocation matrix ϕ_μl = ϕ_μ(r_l), including neighbouring AO images for Γ.
          CALL atomic_basis_at_grid_point(bs_env%ri_rs, bs_env%basis_set_AO, &
                                          bs_env%mat_ao_ao%matrix, bs_env%para_env, bs_env%eps_filter, &
                                          bs_env%dbcsr_msg_elem_limit, bs_env%unit_nr, &
@@ -412,8 +412,8 @@ CONTAINS
 
                ! ---------------------------------------------------------------------
                ! A. Sphere-local AO matrix ϕ_μ(r_l): select the grid points with
-               !    |r_l - R_P| <= cutoff_ri(P), using minimum-image distances for Gamma.
-               !    The molecular path drops rows below EPS_FILTER; Gamma keeps all sphere rows.
+               !    |r_l - R_P| <= cutoff_ri(P), using minimum-image distances for Γ.
+               !    The molecular path drops rows below EPS_FILTER; Γ keeps all sphere rows.
                ! ---------------------------------------------------------------------
                CALL build_phi_on_sphere(bs_env, qs_kind_set, &
                                         ri_rs_grid_points, atom_P, cutoff_ri, &
@@ -768,7 +768,7 @@ CONTAINS
 !>          d_lP = Σ_μν ϕ_μ(r_l) ϕ_ν(r_l) (μν|P).
 !>
 !>        OMP-threaded over unordered AO-atom pairs: build (mu nu|P) in the reference cell,
-!>        or sum (mu_R nu_S|P_0) over nearest images for Gamma. Contract grid-chunked pair
+!>        or sum (mu_R nu_S|P_0) over nearest images for Γ. Contract grid-chunked pair
 !>        densities into a thread-private d_lp partial, then reduce the partials into d_lp.
 !>        The shared integral context caches Libint/spherical-transform tables; each thread
 !>        owns its integral workspace. build_3c_integral_block_images skips negligible image
@@ -905,7 +905,7 @@ CONTAINS
             pair_factor = 1.0_dp
             IF (atom_j /= atom_k) pair_factor = 2.0_dp
 
-            ! For Gamma, sum (mu_R nu_S|P_0); the molecular path has only R=S=0.
+            ! For Γ, sum (mu_R nu_S|P_0); the molecular path has only R=S=0.
             ! AO exchange symmetry applies to the complete image sum, so the same
             ! unordered atom pairs and pair_factor are used in both paths.
             ! The kind-radius triangle screen rejects image triples beyond the integral cutoff.

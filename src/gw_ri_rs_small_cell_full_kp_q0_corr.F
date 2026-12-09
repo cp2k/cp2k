@@ -6,7 +6,7 @@
 !--------------------------------------------------------------------------------------------------!
 
 ! **************************************************************************************************
-!> \brief Gamma-point (q = 0) correction of W and Σ for periodic RI-RS GW.
+!> \brief Γ-point (q = 0) correction of W and Σ for periodic RI-RS GW.
 !> \author Jan Wilhelm (with help of ChatGPT, GPT-6 Sol and GPT-6 Astra)
 ! **************************************************************************************************
 MODULE gw_ri_rs_small_cell_full_kp_q0_corr
@@ -176,9 +176,9 @@ CONTAINS
    END SUBROUTINE prepare_ri_rs_gamma_correction
 
 ! **************************************************************************************************
-!> \brief Gamma-correction head and wing coefficients over the Brillouin zone.
+!> \brief Γ-correction head and wing coefficients over the Brillouin zone.
 !> Construct the q->0 dielectric limit along the face-cubature directions and the directions of
-!> the χ/W mesh points from SCF dipole transitions and the directly fitted Gamma Gaussian body.
+!> the χ/W mesh points from SCF dipole transitions and the directly fitted Γ Gaussian body.
 !> \param bs_env ...
 !> \param qs_env ...
 !> \param gwkp_env RI-RS work data and Gamma correction.
@@ -234,7 +234,7 @@ CONTAINS
       END DO
       ALLOCATE (head_response(n_directions, bs_env%num_time_freq_points))
       ! The finite RI metric at q=0 retains its complete Gaussian channel.
-      ! The singular full-Coulomb Gamma-correction head is integrated separately.
+      ! The singular full-Coulomb Γ-correction head is integrated separately.
       ALLOCATE (metric_zero(bs_env%n_RI, bs_env%n_RI), F_zero(bs_env%n_RI, bs_env%n_RI))
       CALL build_ri_2c_lattice(fm_metric, metric_cells, bs_env%ri_metric, &
                                0.0_dp, bs_env, qs_env, reference_basis=bs_env%auto_ri%enabled)
@@ -263,7 +263,7 @@ CONTAINS
       ! In 3D the external-potential map equals the density map.
       IF (.NOT. is_slab) ALLOCATE (F_external, SOURCE=F_zero)
 
-      ! Gamma-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
+      ! Γ-correction matrix elements in the actual SCF MO gauge.  q_x cancels analytically against
       ! the 1/q and 1/q^2 factors, so q_x=1 is used after the limit has been taken.
       CALL gw_gamma_transition_moments(bs_env, gwkp_env, bs_env%kpoints_scf_desymm, &
                                        bs_env%cfm_mo_coeff_kp(1:bs_env%nkp_scf_desymm, :), gwkp_env%eigenvalues_G, &
@@ -672,7 +672,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Separate the 2D charge mode and factor the neutral Γ Coulomb body.
-!> For charge vector f, P=I-ff†/(f†f) and V_b=P V_reg(0) P. The Gamma correction
+!> For charge vector f, P=I-ff†/(f†f) and V_b=P V_reg(0) P. The Γ correction
 !> density map is M⁺ P V_b¹ᐟ²; the external-potential map is M⁺ V_reg P V_b⁻¹ᐟ², with M⁺ the smooth
 !> regularized inverse of the metric (regularized_metric_inverse), the same as for M(q).
 !> Keeping the second map distinct retains the finite charge/body couplings.
@@ -794,7 +794,7 @@ CONTAINS
    END SUBROUTINE slab_cell_face_directions
 
 ! **************************************************************************************************
-!> \brief Integrate the Gamma-correction head and wings over the Brillouin zone, in 2D and 3D.
+!> \brief Integrate the Γ-correction head and wings over the Brillouin zone, in 2D and 3D.
 !> The regular mesh sum already contains the model at all mesh points q /= 0, which is subtracted
 !> here with exp(-iqR) for all real-space cells R by one lattice FFT. The value at q = 0 of a
 !> Γ-centred mesh is the weighted shell average (q_mesh_and_gamma_shell_average), so the shells
@@ -1047,7 +1047,7 @@ CONTAINS
    END SUBROUTINE validate_time_transform
 
 ! **************************************************************************************************
-!> \brief Cache Gamma-correction response in imaginary time, distributed by RI-RS grid rows.
+!> \brief Cache Γ-correction response in imaginary time, distributed by RI-RS grid rows.
 !>
 !> Let psi_li=sum_mu phi_mu(r_l) C_mu,i(k), and let m be the midpoint
 !> between the highest occupied and lowest virtual eigenvalue at each k/spin.
@@ -1264,7 +1264,7 @@ CONTAINS
    END SUBROUTINE accumulate_time_state
 
 ! **************************************************************************************************
-!> \brief Weight only owned orbital rows in Green and Gamma-correction products; accumulate the tiny head once.
+!> \brief Weight only owned orbital rows in Green and Γ-correction products; accumulate the tiny head once.
 !> Gocc_ll'=sum_i [psi_li exp((epsilon_i-m)tau)] conjg(psi_l'i), and analogously for Gvir.
 !> The wing uses both fully weighted local factors: conjg(psi_li) psi_la d_ia exp(-Delta_ia*tau).
 !> Global orbitals remain unweighted, avoiding a replicated time-weighted orbital array.
@@ -1425,7 +1425,7 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Independent conjugate gradients for three directions, sharing matrix actions and reductions.
-!> Each column c retains its own alpha_c, beta_c and convergence test; columns are not coupled.
+!> Each column c retains its own α_c, beta_c and convergence test; columns are not coupled.
 !> \param bs_env ...
 !> \param T_rows ...
 !> \param chi ...
@@ -1759,9 +1759,9 @@ CONTAINS
    END SUBROUTINE collect_factor_columns
 
 ! **************************************************************************************************
-!> \brief Form Gamma-correction d_ia^α(k) for cyclically owned SCF k points.
+!> \brief Form Γ-correction d_ia^α(k) for cyclically owned SCF k points.
 !> Reuses the existing AO integral builders and Bloch transformation.
-!> \brief Interband Gamma-correction moments in the same SCF MO gauge as the GW body.
+!> \brief Interband Γ-correction moments in the same SCF MO gauge as the GW body.
 !> The SCF Hamiltonian contains the nonlocal pseudopotential; its k derivative
 !> therefore includes the nonlocal contribution without a separate commutator.
 !> \param bs_env ...
@@ -1942,7 +1942,7 @@ CONTAINS
    END SUBROUTINE gw_gamma_transition_moments
 
 ! **************************************************************************************************
-!> \brief Scatter cell panels of the low-rank Gamma correction into centred grid-pair images.
+!> \brief Scatter cell panels of the low-rank Γ correction into centred grid-pair images.
 !> For s=nearest_integer[H^{-1}(r_l-r_l')], C_ll'(R)=C0_ll'(R-s).
 !> R-s is wrapped into the finite FFT cell with its transfer-mesh Bloch twist. Half-cell
 !> ties average adjacent integer images, retaining Hermiticity and cell-wrapping covariance.
@@ -2079,7 +2079,7 @@ CONTAINS
    END SUBROUTINE add_gamma_corr_pairs
 
 ! **************************************************************************************************
-!> \brief Gather the sparse Gamma-correction AO images as column slices of their dense form.
+!> \brief Gather the sparse Γ-correction AO images as column slices of their dense form.
 !> Rank r receives all rows and images of its AO columns block_range(n_ao, r), so no rank holds
 !> all images. Blocks keep the block and mirror conventions of replicate_rs_matrices.
 !> \param matrices Distributed sparse AO image matrices, indexed (component, source image).

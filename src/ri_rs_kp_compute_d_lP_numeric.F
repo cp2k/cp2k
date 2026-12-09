@@ -54,7 +54,7 @@ MODULE ri_rs_kp_compute_d_lP_numeric
    ! (including the matched reference RI basis) and safety factor of the Gaussian padding.
    REAL(dp), PARAMETER :: spacing_prefactor = 0.4_dp*SQRT(2.693604_dp*LOG(1.0E8_dp)), &
                           padding_safety = 1.1_dp
-   ! Largest Gaussian phase error alpha*|delta r**2| accepted for a tabulated radial moment.
+   ! Largest Gaussian phase error α*|delta r**2| accepted for a tabulated radial moment.
    REAL(dp), PARAMETER :: eps_mesh_phase = 1.0E-8_dp
    ! Tolerance for integer lattice-metric ratios that allow tabulated radial moments.
    REAL(dp), PARAMETER :: eps_integer = 1.0E-10_dp
@@ -565,8 +565,8 @@ CONTAINS
    END SUBROUTINE prepare_d_lP_integration_grid
 
 ! **************************************************************************************************
-!> \brief Spacing h = C/[alpha_max log(1/epsilon)]^(1/2) of the uniform d_lP quadrature and the
-!> padding 1.1 [log(1/epsilon)/alpha_min]^(1/2) of its box (largest and smallest AO exponent).
+!> \brief Spacing h = C/[α_max log(1/epsilon)]^(1/2) of the uniform d_lP quadrature and the
+!> padding 1.1 [log(1/epsilon)/α_min]^(1/2) of its box (largest and smallest AO exponent).
 !> \param bs_env ...
 !> \param spacing ...
 !> \param padding ...
@@ -765,8 +765,8 @@ CONTAINS
 !> (1) f_l(r)=sum_mu,R ϕ_mu,R(r_l) ϕ_mu,R(r), using the explicit AO cell set.
 !> (2) d_lP(T)=integral f_l(r)^2 v_P,T(r) dr is approximated by |det S| sum_g f_l(r_g)^2 v_P,T(r_g).
 !> (3) r_g=r_0+S n covers the bounding box of r_l enlarged by padding. The spacing follows
-!> h=C/[sqrt(alpha_max log(1/epsilon))], calibrated to h=0.4 bohr for the validated Si basis
-!> at epsilon=1e-8. The padding is 1.1 sqrt[log(1/epsilon)/alpha_min].
+!> h=C/[sqrt(α_max log(1/epsilon))], calibrated to h=0.4 bohr for the validated Si basis
+!> at epsilon=1e-8. The padding is 1.1 sqrt[log(1/epsilon)/α_min].
 !> Periodic cells use r_0 at atom 1 and S=H diag(1/N_i), with integer N_i and ||S||_2<=h.
 !> Translation and cell wrapping then only shift the quadrature lattice or relabel its points.
 !> (4) Spatial blocks of r_l are screened separately for every P-atom/T pair immediately before
@@ -1566,8 +1566,8 @@ CONTAINS
    END SUBROUTINE prepare_ao_radial_envelope
 
 ! **************************************************************************************************
-!> \brief Bound Eq. (1) outside a sphere using max_{r>=r_min} r^n exp(-alpha*r²).
-!> The maximum is at r²=max(r_min²,n/(2*alpha)); far-field polynomials share one exponential.
+!> \brief Bound Eq. (1) outside a sphere using max_{r>=r_min} r^n exp(-α*r²).
+!> The maximum is at r²=max(r_min²,n/(2*α)); far-field polynomials share one exponential.
 !> \param image ...
 !> \param distance_squared ...
 !> \return ...
@@ -2363,7 +2363,7 @@ CONTAINS
 !> On [r_lo, r_hi], |x^i y^j z^k| <= r_hi^l prod_d (n_d/l)^(n_d/2), l = i+j+k. Upper rectangle sums
 !> at the maxima of the integrand bound H_l(r_lo); summing absolute contracted coefficients then
 !> bounds every P and every direction. For each homogeneous polynomial, Cauchy also gives
-!> |sum_alpha c_alpha r^alpha| <= r^l sqrt(sum_alpha c_alpha^2/multinomial(l, alpha)); the smaller
+!> |sum_α c_α r^α| <= r^l sqrt(sum_α c_α^2/multinomial(l, α)); the smaller
 !> angular bound is taken. Points beyond the last interval keep the Gaussian envelope bound.
 !> \param basis ...
 !> \param coefficients contracted Cartesian primitive rows of the RI functions P

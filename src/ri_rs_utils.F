@@ -110,7 +110,7 @@ CONTAINS
 !> \brief Compute per-atom AO and RI basis radii from the most diffuse Gaussian
 !>        primitive in the AO ("ORB") and RI auxiliary ("RI_AUX") basis sets.
 !>        Stores per-atom screening radii in ri_rs and prints a per-kind table.
-!>        Radius: r_kind = sqrt(-log(eps)/alpha_min_kind), with eps = eps_filter.
+!>        Radius: r_kind = sqrt(-log(eps)/α_min_kind), with eps = eps_filter.
 !> \param ri_rs RI-RS geometry references and screening radii
 !> \param basis_set_AO AO basis sets, one per atomic kind
 !> \param basis_set_RI auxiliary basis sets, one per atomic kind
@@ -389,7 +389,7 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Evaluate contracted spherical AOs, and optionally their grid-coordinate derivatives.
 !>
-!> For atom A and displacement d(alpha)=r_l(alpha)-R_A(alpha), the value is
+!> For atom A and displacement d(α)=r_l(α)-R_A(α), the value is
 !>
 !>   ϕ_μ(r_l) = Σ_(p,c) S_(pc,μ) d_x^lx d_y^ly d_z^lz exp(-ζ_p |d|^2).
 !>
@@ -397,7 +397,7 @@ CONTAINS
 !>
 !>   d ϕ_μ(r_l)/d r_(l,α)
 !>     = sum_(p,c) S_(pc,mu) exp(-zeta_p |d|^2)
-!>       [d polynomial_c/d d_alpha - 2 zeta_p d_alpha polynomial_c].
+!>       [d polynomial_c/d d_α - 2 zeta_p d_α polynomial_c].
 !>
 !> \param phi AO values, accumulated into phi(l,mu).
 !> \param grid_points Cartesian grid points, indexed (alpha,l).

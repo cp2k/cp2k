@@ -107,7 +107,7 @@ CONTAINS
       qpoints_scf(:, :) = bs_env%kpoints_chi_eps_W%xkp(:, 1:bs_env%nkp_scf_desymm)
       ALLOCATE (qpoints_head(3, 1), SOURCE=0.0_dp)
       CALL compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints_head, charge_lq, qpoints_scf)
-      ! A shifted mesh may require one final block for the independent Gamma head.
+      ! A shifted mesh may require one final block for the independent Γ head.
       n_regular = SIZE(cells_R_d_lP, 2)
       head_first = 1
       IF (SIZE(d_lP_R, 3) > n_regular) head_first = SIZE(d_lP_R, 3)
@@ -325,7 +325,7 @@ CONTAINS
          iq_store = q_slot(iq)
          IF (iq_store == 0) CYCLE
          IF (PRESENT(charge_lq)) THEN
-            ! The Gamma-correction scalar head is separate. Keep the full Gaussian RI.
+            ! The Γ-correction scalar head is separate. Keep the full Gaussian RI.
             volume = bs_env%ri_rs%cell%deth
             IF (ALL(bs_env%periodic == [1, 1, 0])) THEN
                ! The separated 2D charge channel is normalized by layer area,

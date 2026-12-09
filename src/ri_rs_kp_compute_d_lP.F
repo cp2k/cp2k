@@ -48,7 +48,7 @@ CONTAINS
 !> \param qpoints Must hold the single point q = 0.
 !> \param charge_lq Q_l at q = 0.
 !> \param mesh_qpoints Optional regular q points. When folded, cells_R_d_lP holds mesh representatives
-!>        and the last d_lP_R block holds the unsigned Gamma sum if it is independent.
+!>        and the last d_lP_R block holds the unsigned Γ sum if it is independent.
 ! **************************************************************************************************
    SUBROUTINE compute_d_lP_R(bs_env, grid_points, cells_R_d_lP, d_lP_R, qpoints, charge_lq, mesh_qpoints)
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
