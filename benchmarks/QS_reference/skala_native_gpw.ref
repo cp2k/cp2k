@@ -1,0 +1,51 @@
+ CP2K| version string:                 CP2K version 2026.2 (Development Version)
+ CP2K| source code revision number:                                   13770e1ce0
+ CP2K| cp2kflags: omp libint fftw3 libxc no_offload_libxc gauxc gauxc_mpi gauxc_
+ CP2K|            onedft gauxc_onedft_gradients gauxc_host gauxc_device gauxc_cu
+ CP2K|            uda skala elpa parallel scalapack mpi_f08 cosma libxs libxsmm
+ CP2K|             dbcsr_acc spglib openblas libdftd4 s_dftd3 mctc-lib tblite li
+ CP2K|            ibvori libbqb libtorch libtorch_cuda offload_cuda libwignernj
+ GLOBAL| Total number of message passing processes                             2
+ GLOBAL| Number of threads for this process                                    8
+ GLOBAL| CPU model name                                       AMD EPYC Processor
+
+  *** SCF run converged in    13 steps ***
+
+  Overlap energy of the core charge distribution:               0.00000014427941
+  Self energy of the core charge distribution:               -180.27447245668830
+  Core Hamiltonian energy:                                     51.50765217182734
+  Hartree energy:                                              76.85557268707792
+  Exchange-correlation energy:                                  0.00000000000000
+  Dispersion energy:                                           -0.00254690334731
+
+  Total energy:                                               -68.84277043983852
+ ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -68.842770439838517
+
+ -------------------------------------------------------------------------------
+ -                                                                             -
+ -                                T I M I N G                                  -
+ -                                                                             -
+ -------------------------------------------------------------------------------
+ SUBROUTINE                       CALLS  ASD         SELF TIME        TOTAL TIME
+                                MAXIMUM       AVERAGE  MAXIMUM  AVERAGE  MAXIMUM
+ CP2K                                 1  1.0    0.161    0.161  146.685  146.685
+ qs_forces                            1  2.0    0.000    0.000  146.047  146.047
+ rebuild_ks_matrix                   14  6.8    0.000    0.000  140.863  140.863
+ qs_ks_build_kohn_sham_matrix        14  7.8    0.005    0.005  140.862  140.863
+ calculate_vxc_atom                  14  8.8    5.602    6.189  137.853  137.900
+ qs_ks_update_qs_env_forces           1  3.0    0.000    0.000   89.511   89.511
+ calculate_vxc_atom_force             1  7.0   88.159   88.249   88.159   88.249
+ qs_energies                          1  3.0    0.000    0.000   56.534   56.534
+ scf_env_do_scf                       1  4.0    0.000    0.000   56.141   56.144
+ scf_env_do_scf_inner_loop           13  5.0    0.001    0.002   56.141   56.143
+ qs_ks_update_qs_env                 13  6.0    0.000    0.000   51.355   51.355
+ calculate_vxc_atom_gather           14  9.8   31.884   32.069   32.859   32.861
+ fft_wrap_pw1pw2                    365 10.2    0.008    0.008    7.679    7.690
+ fft_wrap_pw1pw2_150                197 11.0    0.001    0.001    6.841    6.858
+ fft_gpu_r3dc1d_3d_ps               183 11.8    1.337    1.638    4.154    4.173
+ fft_gpu_c1dr3d_3d_ps               182 12.6    1.051    1.061    3.516    3.546
+ qs_rho_update_rho_low               14  6.0    0.000    0.000    3.373    3.373
+ calculate_rho_elec                  28  7.0    0.136    0.137    3.373    3.373
+ mp_alltoall_z22v                   365 14.2    2.407    3.199    2.407    3.199
+ density_rs2pw                       28  8.0    0.002    0.002    3.034    3.075
+ -------------------------------------------------------------------------------
