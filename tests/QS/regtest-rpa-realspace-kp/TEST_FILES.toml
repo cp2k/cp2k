@@ -1,31 +1,42 @@
 # RI-RS RPA total energy with k-points: even mesh without and odd mesh with q = 0.
 # E^EXX on even meshes needs at least 4 k points per direction.
-"01_RIRS_RPA_PBE_periodic_H2.inp"              = [
+"01_RIRS_RPA_PBE_periodic_H2.inp"               = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8339548518},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0472992370},
   {matcher = "M011", tol = 1e-5, ref = -0.9386452736}
 ]
-"02_RIRS_RPA_PBE_periodic_H2_odd_k.inp"        = [
+"02_RIRS_RPA_PBE_periodic_H2_odd_k.inp"         = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.8337215220},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0471527421},
   {matcher = "M011", tol = 1e-5, ref = -0.9382680191}
 ]
 # All-electron GAPW with a tabulated RI-RS grid, analytic d_lP, and an AO set with l_min = 1.
-"03_RIRS_RPA_PBE_periodic_H2_all_electron.inp" = [
+"03_RIRS_RPA_PBE_periodic_H2_all_electron.inp"  = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.6503690208},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0661220195}
 ]
 # AUTO_RI with a requested RI size that cuts the threefold degenerate p multiplet of He on a
 # cubic site: the whole multiplet is kept (4 instead of 3 RI functions), which changes E_c.
-"04_RIRS_RPA_PBE_He_AUTO_RI_multiplet.inp"     = [
+"04_RIRS_RPA_PBE_He_AUTO_RI_multiplet.inp"      = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -1.0634037595},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0374838280}
 ]
 # Metallic hydrogen (one atom per simple-cubic cell): RPA grand potential at the electronic temperature
 # of the Fermi-Dirac smearing (1000 K). On a 4x4x4 mesh G is kept on only 3x3x3 cells; for this short cell
 # the metallic G is not yet small at the omitted cells and the energies depend on RI_RS/TIKHONOV.
-"05_RIRS_RPA_PBE_H_finite_temperature.inp"     = [
+"05_RIRS_RPA_PBE_H_finite_temperature.inp"      = [
   {matcher = "E_RIRS_RPA_EXX", tol = 1e-5, ref = -0.2727403207},
   {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.1049966746}
+]
+# 06: two geometries (H-H distance 0.74 and 1.00 A); the gap of the second geometry is smaller, so E_GAP of
+# the minimax grids is decreased and written to the restart file. 07 runs this restart file: E_GAP printed
+# at its first geometry is the value read from the restart file, not the one of the band edges.
+"06_RIRS_RPA_PBE_periodic_H2_write_restart.inp" = [
+  {matcher = "RPA_minimax_E_GAP", tol = 1e-6, ref = 0.3718957320},
+  {matcher = "E_RIRS_RPA_correlation", tol = 1e-5, ref = -0.0682100351}
+]
+"07_RIRS_RPA_PBE_periodic_H2_read_restart.inp"  = [
+  {matcher = "RPA_minimax_E_GAP_first", tol = 1e-6, ref = 0.3718957320},
+  {matcher = "E_RIRS_RPA_correlation_first", tol = 1e-5, ref = -0.0472171154}
 ]
 #EOF

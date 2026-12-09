@@ -11,6 +11,7 @@
 !> \author Jan Wilhelm
 ! **************************************************************************************************
 MODULE rpa_ri_rs
+   USE cp_control_types,                  ONLY: dft_control_type
    USE gw_ri_rs_small_cell_full_kp_types, ONLY: gwkp_type
    USE gw_ri_rs_small_cell_full_kp_utils, ONLY: compute_W0,&
                                                 compute_chi,&
@@ -30,6 +31,8 @@ MODULE rpa_ri_rs
    USE qs_energy_types,                   ONLY: qs_energy_type
    USE qs_environment_types,              ONLY: get_qs_env,&
                                                 qs_environment_type
+   USE qs_interactions,                   ONLY: init_interaction_radii
+   USE qs_kind_types,                     ONLY: qs_kind_type
 #include "./base/base_uses.f90"
 
    IMPLICIT NONE
@@ -54,16 +57,24 @@ CONTAINS
       CHARACTER(LEN=*), PARAMETER                        :: routineN = 'run_ri_rs_rpa'
 
       INTEGER                                            :: handle, u
-      REAL(KIND=dp)                                      :: e_exx
+      REAL(KIND=dp)                                      :: e_exx, eps_gvg_rspace_scf, &
+                                                            eps_pgf_orb_scf, eps_rho_rspace_scf
+      TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(qs_energy_type), POINTER                      :: energy
+      TYPE(qs_kind_type), DIMENSION(:), POINTER          :: qs_kind_set
       TYPE(section_vals_type), POINTER                   :: bs_sec, input, rpa_sec
 
       CALL timeset(routineN, handle)
 
-      NULLIFY (energy, input)
-      CALL get_qs_env(qs_env, energy=energy, input=input)
+      NULLIFY (dft_control, energy, input, qs_kind_set)
+      CALL get_qs_env(qs_env, energy=energy, input=input, dft_control=dft_control, &
+                      qs_kind_set=qs_kind_set)
       bs_sec => section_vals_get_subs_vals(input, "PROPERTIES%BANDSTRUCTURE")
       rpa_sec => section_vals_get_subs_vals(input, "DFT%XC%WF_CORRELATION%RI_RS_RPA")
+
+      eps_pgf_orb_scf = dft_control%qs_control%eps_pgf_orb
+      eps_rho_rspace_scf = dft_control%qs_control%eps_rho_rspace
+      eps_gvg_rspace_scf = dft_control%qs_control%eps_gvg_rspace
 
       CALL create_and_init_bs_env(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
       CALL create_and_init_bs_env_for_gw(qs_env, qs_env%bs_env, bs_sec, rpa_sec)
@@ -90,6 +101,13 @@ CONTAINS
       END IF
 
       CALL bs_env_release(qs_env%bs_env)
+
+      ! RPA has changed the thresholds of the real-space grids and the radii of the basis functions;
+      ! the SCF of the next geometry needs the ones of the SCF again
+      dft_control%qs_control%eps_pgf_orb = eps_pgf_orb_scf
+      dft_control%qs_control%eps_rho_rspace = eps_rho_rspace_scf
+      dft_control%qs_control%eps_gvg_rspace = eps_gvg_rspace_scf
+      CALL init_interaction_radii(dft_control%qs_control, qs_kind_set)
 
       CALL timestop(handle)
 

@@ -234,6 +234,9 @@ MODULE post_scf_bandstructure_types
                                                       regularization_minimax = -1.0_dp, &
                                                       stabilize_exp = -1.0_dp
 
+      ! RPA: energy range of the minimax grids stored in the input as WF_CORRELATION%E_GAP and E_RANGE
+      LOGICAL                                      :: minimax_energy_range_kept_in_input = .FALSE.
+
       ! analytic continuation of Σ^c(iω): Padé or Nevanlinna, with the parameters of the latter
       INTEGER                                      :: ac_method = gw_ac_nevanlinna
       TYPE(gw_nevanlinna_env_type)                 :: nevanlinna

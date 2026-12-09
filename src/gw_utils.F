@@ -154,7 +154,8 @@ MODULE gw_utils
    USE smearing_utils,                      ONLY: Smearkp,&
                                                   Smearkp2
    USE time_frequency_grids,                ONLY: build_finite_temperature_minimax_grid,&
-                                                  build_minimax_time_frequency_grid
+                                                  build_minimax_time_frequency_grid,&
+                                                  minimax_energy_range_kept_in_input
    USE util,                                ONLY: sort
 #include "base/base_uses.f90"
 
@@ -269,7 +270,7 @@ CONTAINS
 
       SELECT CASE (bs_env%temperature)
       CASE (zero_temperature)
-         CALL setup_time_and_frequency_minimax_grid(bs_env)
+         CALL setup_time_and_frequency_minimax_grid(qs_env, bs_env)
       CASE (finite_temperature)
          CALL setup_finite_temperature_rpa_grid(bs_env)
       END SELECT
@@ -332,7 +333,10 @@ CONTAINS
       NULLIFY (auto_ri_sec, chi_sec, cohsex_sec, evgw0_sec, grid_opt_sec, gw_sec, ri_rs_sec)
       gw_sec => section_vals_get_subs_vals(bs_sec, "GW")
       chi_sec => gw_sec
-      IF (PRESENT(rpa_sec)) chi_sec => rpa_sec
+      IF (PRESENT(rpa_sec)) THEN
+         chi_sec => rpa_sec
+         bs_env%minimax_energy_range_kept_in_input = .TRUE.
+      END IF
       auto_ri_sec => section_vals_get_subs_vals(chi_sec, "AUTO_RI")
       cohsex_sec => section_vals_get_subs_vals(gw_sec, "COHSEX")
       evgw0_sec => section_vals_get_subs_vals(gw_sec, "EVGW0")
@@ -3833,9 +3837,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief ...
+!> \param qs_env ...
 !> \param bs_env ...
 ! **************************************************************************************************
-   SUBROUTINE setup_time_and_frequency_minimax_grid(bs_env)
+   SUBROUTINE setup_time_and_frequency_minimax_grid(qs_env, bs_env)
+      TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(post_scf_bandstructure_type), POINTER         :: bs_env
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'setup_time_and_frequency_minimax_grid'
@@ -3844,8 +3850,10 @@ CONTAINS
       CHARACTER(LEN=512)                                 :: message
       INTEGER                                            :: handle, homo, ispin, n_mo, n_top, &
                                                             num_time_freq_points, u
-      REAL(KIND=dp)                                      :: E_max, E_max_ispin, E_min, E_min_ispin, &
-                                                            E_range, max_error_min, max_error_sigma
+      REAL(KIND=dp)                                      :: E_max, E_max_grid, E_max_ispin, E_min, &
+                                                            E_min_grid, E_min_ispin, E_range, &
+                                                            max_error_min, max_error_sigma
+      TYPE(section_vals_type), POINTER                   :: input
 
       CALL timeset(routineN, handle)
 
@@ -3888,9 +3896,19 @@ CONTAINS
                       "strongly spin-asymmetric systems.")
       END IF
 
-      E_range = E_max/E_min
+      ! RPA: energy range with margin, the same for all geometries of a run and after a restart
+      E_min_grid = E_min
+      E_max_grid = E_max
+      IF (bs_env%minimax_energy_range_kept_in_input) THEN
+         CALL get_qs_env(qs_env, input=input)
+         CALL minimax_energy_range_kept_in_input(input, E_min, E_max, .TRUE., E_min_grid, E_max_grid, &
+                                                 bs_env%unit_nr)
+      END IF
 
-      CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min, E_max, bs_env%regularization_minimax, &
+      E_range = E_max_grid/E_min_grid
+
+      CALL build_minimax_time_frequency_grid(num_time_freq_points, E_min_grid, E_max_grid, &
+                                             bs_env%regularization_minimax, &
                                              bs_env%num_points_per_magnitude, bs_env%time_frequency_grid, &
                                              build_frequency=.TRUE., build_time=.TRUE., build_transforms=.TRUE., &
                                              build_sine=.TRUE., time_scaling=2.0_dp, time_weight_scaling=1.0_dp, &

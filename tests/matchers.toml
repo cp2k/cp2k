@@ -1500,6 +1500,24 @@ class   = 'GenericMatcher'
 pattern = 'RI-RS-RPA| RPA correlation energy'
 column  = 6
 
+[E_RIRS_RPA_correlation_first]
+class   = 'GenericMatcher'
+pattern = 'RI-RS-RPA| RPA correlation energy'
+column  = 6
+first   = true
+
+# E_GAP of the minimax grids of RPA (WF_CORRELATION%E_GAP), last and first geometry of a run
+[RPA_minimax_E_GAP]
+class   = 'GenericMatcher'
+pattern = 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)'
+column  = 5
+
+[RPA_minimax_E_GAP_first]
+class   = 'GenericMatcher'
+pattern = 'Minimax grid: WF_CORRELATION%E_GAP (Hartree)'
+column  = 5
+first   = true
+
 # RI-RS evGW0 calculation for molecules; the trailing colon selects the final values and not
 # the lines printed in every evGW0 cycle
 [E_molecule_evGW0_HOMO]

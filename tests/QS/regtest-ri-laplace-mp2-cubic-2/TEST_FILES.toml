@@ -1,7 +1,7 @@
-"H2O_md.inp"          = [{matcher = "M011", tol = 1e-9, ref = -17.034863302965114}]
-"H2O_md_periodic.inp" = [{matcher = "M011", tol = 1e-9, ref = -17.06604565125924}]
-"H2O_dh_admm.inp"     = [{matcher = "M011", tol = 2e-8, ref = -17.373781936962434}]
-"H2O_dh_meta.inp"     = [{matcher = "M011", tol = 1e-8, ref = -17.098445244723344}]
+"H2O_md.inp"          = [{matcher = "M011", tol = 1e-9, ref = -17.034867078850052}]
+"H2O_md_periodic.inp" = [{matcher = "M011", tol = 1e-9, ref = -17.06605470505356}]
+"H2O_dh_admm.inp"     = [{matcher = "M011", tol = 2e-8, ref = -17.373815445296092}]
+"H2O_dh_meta.inp"     = [{matcher = "M011", tol = 1e-8, ref = -17.098696191271962}]
 "H2O_dh_stress.inp"   = [{matcher = "M031", tol = 2e-5, ref = -97612.2725177}]
-"CH3_md.inp"          = [{matcher = "M011", tol = 1e-9, ref = -7.319359299490227}]
+"CH3_md.inp"          = [{matcher = "M011", tol = 1e-9, ref = -7.319353410215366}]
 #EOF

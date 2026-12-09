@@ -1,4 +1,4 @@
-"H2O.inp"     = [{matcher = "M011", tol = 4e-10, ref = -17.049023424732496}]
-"CH3.inp"     = [{matcher = "M011", tol = 4e-10, ref = -7.309205406733637}]
-"CH3_svd.inp" = [{matcher = "M011", tol = 4e-10, ref = -7.309205406733647}]
+"H2O.inp"     = [{matcher = "M011", tol = 4e-10, ref = -17.04902358723582}]
+"CH3.inp"     = [{matcher = "M011", tol = 4e-10, ref = -7.309205355656804}]
+"CH3_svd.inp" = [{matcher = "M011", tol = 4e-10, ref = -7.309205355656811}]
 #EOF

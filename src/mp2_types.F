@@ -167,7 +167,10 @@ MODULE mp2_types
                                                             eps_eigval_S = 0.0_dp, &
                                                             eps_eigval_S_Gamma = 0.0_dp, &
                                                             rel_cutoff_trunc_coulomb_ri_x = 0.0_dp
+      ! minimax grid kept for all geometries (KEEP_QUADRATURE) and the energy range it was built for
       TYPE(time_frequency_grid_type)                     :: time_frequency_grid
+      REAL(KIND=dp)                                      :: E_gap_of_kept_grid = -1.0_dp, &
+                                                            E_range_of_kept_grid = -1.0_dp
       REAL(KIND=dp), DIMENSION(:), ALLOCATABLE           :: Eigenval_Gamma, &
                                                             wkp_V
       INTEGER                                            :: group_size_P = 0, &
@@ -384,8 +387,6 @@ MODULE mp2_types
       REAL(KIND=dp)                                      :: eps_range = 0.0_dp
       TYPE(coulomb_operator_type)                        :: ri_metric = coulomb_operator_type()
       TYPE(local_gemm_ctxt_type)                         :: local_gemm_ctx = local_gemm_ctxt_type()
-      REAL(dp)                                           :: e_gap = 0.0_dp, &
-                                                            e_range = 0.0_dp
       LOGICAL                                            :: ri_aux_auto_generated = .FALSE.
    END TYPE mp2_type
 
