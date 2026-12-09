@@ -1351,11 +1351,12 @@ column  = 3
 regex   = true
 
 # Step an RT-BSE continuation starts from, printed by the full and the linearized restart
-# readers alike; a continuation that falls back to a fresh run prints no such line. The
-# line is (A31,I25,A24), so a whitespace split reads '10,'; the group takes the digits.
+# readers alike; a continuation that falls back to a fresh run prints no such line. The full
+# reader, and the linearized one in a kick run, append ", delta kick NOT applied", so a whitespace
+# split reads '10,'; the group takes the digits.
 [LinRTBSE_restart_step]
 class   = 'GenericMatcher'
-pattern = ' RTBSE\| Starting from timestep\s+(\d+), delta kick NOT applied'
+pattern = ' RTBSE\| Starting from timestep\s+(\d+)'
 column  = 4
 regex   = true
 
