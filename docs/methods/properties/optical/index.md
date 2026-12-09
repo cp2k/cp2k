@@ -8,6 +8,7 @@ maxdepth: 1
 tddft
 bethe-salpeter
 rtbse
+sbe
 vibronicspec
 ```
 

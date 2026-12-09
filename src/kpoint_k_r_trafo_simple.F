@@ -63,15 +63,17 @@ CONTAINS
 !> \param rs_array_out Multidimensional array - matrices are duplicated on each MPI rank
 !>                     dim  1 : spin, dim 2 : rows, dim 3 : cols, dim 4 : image index
 !> \param cell_to_index_out Cell to index array for the destination array
+!> \param spins_to_repl Number of spins to replicate -- upper bound in rs_arra_out spin index
 !> \date 11.2025
 !> \author Stepan Marek
 ! **************************************************************************************************
-   SUBROUTINE replicate_rs_matrices(rs_dbcsr_in, kpoint_in, rs_array_out, cell_to_index_out)
+   SUBROUTINE replicate_rs_matrices(rs_dbcsr_in, kpoint_in, rs_array_out, cell_to_index_out, spins_to_repl)
       ! dimension 1 : spin, dimension 2 : image cell index
       TYPE(dbcsr_p_type), DIMENSION(:, :), POINTER       :: rs_dbcsr_in
       TYPE(kpoint_type), POINTER                         :: kpoint_in
       REAL(KIND=dp), DIMENSION(:, :, :, :)               :: rs_array_out
       INTEGER, DIMENSION(:, :, :), POINTER               :: cell_to_index_out
+      INTEGER, OPTIONAL                                  :: spins_to_repl
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'replicate_rs_matrices'
 
@@ -94,7 +96,11 @@ CONTAINS
       sab_kp_src => kpoint_in%sab_nl
       ! NOTE : The first index in matrix_s_kp is not spin index, but number of derivatives.
       !        But, for matrix_ks_kp, this is indeed the spin index.
-      n_spin = SIZE(rs_dbcsr_in, 1)
+      IF (PRESENT(spins_to_repl)) THEN
+         n_spin = spins_to_repl
+      ELSE
+         n_spin = SIZE(rs_dbcsr_in, 1)
+      END IF
       CALL dbcsr_get_info(rs_dbcsr_in(1, 1)%matrix, group=group, matrix_type=matrix_sym)
       DO ispin = 1, n_spin
          CALL neighbor_list_iterator_create(iterator, sab_kp_src)
@@ -433,12 +439,16 @@ CONTAINS
       phase_factor = CMPLX(COS(twopi*SUM(xkp(:)*index_to_cell(:, imindex))), &
                            SIN(twopi*SUM(xkp(:)*index_to_cell(:, imindex))), KIND=dp)
 
-      DO i = 1, SIZE(ks_array_out, 1)
-         DO j = 1, SIZE(ks_array_out, 2)
+      !$OMP PARALLEL DO DEFAULT(NONE) &
+      !$OMP PRIVATE(i,j) &
+      !$OMP SHARED(ks_array_out, rs_array_in, deriv_factor, phase_factor)
+      DO j = 1, SIZE(ks_array_out, 2)
+         DO i = 1, SIZE(ks_array_out, 1)
             ks_array_out(i, j) = ks_array_out(i, j) + &
                                  deriv_factor*phase_factor*rs_array_in(i, j)
          END DO
       END DO
+      !$OMP END PARALLEL DO
    END SUBROUTINE add_rs_to_kp
 ! **************************************************************************************************
 !> \brief Adds given kpoint matrix to all rs matrices

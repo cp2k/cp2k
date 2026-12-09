@@ -1031,10 +1031,12 @@ MODULE input_constants
 
    INTEGER, PARAMETER, PUBLIC               :: rtp_method_tddft = 1, &
                                                rtp_method_bse = 2, &
-                                               rtp_method_bse_linearized = 3
+                                               rtp_method_bse_linearized = 3, &
+                                               rtp_method_sbe = 4
 
    INTEGER, PARAMETER, PUBLIC               :: rtp_bse_ham_ks = 1, &
-                                               rtp_bse_ham_gw = 2
+                                               rtp_bse_ham_gw = 2, &
+                                               rtp_bse_ham_ks_free = 3
 
    INTEGER, PARAMETER, PUBLIC               :: rtp_bse_kernel_ri_default = 0, &
                                                rtp_bse_kernel_ri_rs = 1, &
@@ -1051,6 +1053,11 @@ MODULE input_constants
                                                rtp_bse_screening_bare = 2, &
                                                rtp_bse_screening_alpha = 3, &
                                                rtp_bse_screening_none = 4
+
+   INTEGER, PARAMETER, PUBLIC               :: sbe_kpoints_mpack = 1, &
+                                               sbe_kpoints_kset = 2, &
+                                               sbe_kpoints_kset_mpack = 3, & ! binary OR
+                                               sbe_kpoints_general = 4
 
    ! how to solve polarizable force fields
    INTEGER, PARAMETER, PUBLIC               :: do_fist_pol_none = 1, &

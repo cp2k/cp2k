@@ -43,16 +43,17 @@ MODULE input_cp2k_dft
         numerical, plus_u_lowdin, plus_u_mulliken, plus_u_mulliken_charges, plus_u_tensorial, &
         real_time_propagation, rel_dkh, rel_none, rel_pot_erfc, rel_pot_full, rel_sczora_mp, &
         rel_trans_atom, rel_trans_full, rel_trans_molecule, rel_zora, rel_zora_full, rel_zora_mp, &
-        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_header_bse, rtp_bse_header_ipa, &
-        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, rtp_bse_kernel_ri_default, &
-        rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
-        rtp_bse_screening_none, rtp_bse_screening_screened, rtp_method_bse, rtp_method_tddft, &
-        sccs_andreussi, sccs_derivative_cd3, sccs_derivative_cd5, sccs_derivative_cd7, &
-        sccs_derivative_fft, sccs_fattebert_gygi, sccs_saa_andreussi, sic_ad, sic_eo, &
-        sic_list_all, sic_list_unpaired, sic_mauri_spz, sic_mauri_us, sic_none, slater, &
-        soc_method_perturbative, soc_method_self_consistent, use_mom_ref_coac, use_mom_ref_com, &
-        use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, use_rt_restart, use_scf_wfn, &
-        weight_type_mass, weight_type_unit
+        rtp_bse_ham_gw, rtp_bse_ham_ks, rtp_bse_ham_ks_free, rtp_bse_header_bse, &
+        rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_kernel_ri_ao, &
+        rtp_bse_kernel_ri_default, rtp_bse_kernel_ri_rs, rtp_bse_screening_alpha, &
+        rtp_bse_screening_bare, rtp_bse_screening_none, rtp_bse_screening_screened, &
+        rtp_method_bse, rtp_method_sbe, rtp_method_tddft, sbe_kpoints_general, sbe_kpoints_kset, &
+        sbe_kpoints_kset_mpack, sbe_kpoints_mpack, sccs_andreussi, sccs_derivative_cd3, &
+        sccs_derivative_cd5, sccs_derivative_cd7, sccs_derivative_fft, sccs_fattebert_gygi, &
+        sccs_saa_andreussi, sic_ad, sic_eo, sic_list_all, sic_list_unpaired, sic_mauri_spz, &
+        sic_mauri_us, sic_none, slater, soc_method_perturbative, soc_method_self_consistent, &
+        use_mom_ref_coac, use_mom_ref_com, use_mom_ref_user, use_mom_ref_zero, use_restart_wfn, &
+        use_rt_restart, use_scf_wfn, weight_type_mass, weight_type_unit
    USE input_cp2k_almo,                 ONLY: create_almo_scf_section
    USE input_cp2k_as,                   ONLY: create_active_space_section
    USE input_cp2k_ec,                   ONLY: create_ec_section
@@ -1956,7 +1957,8 @@ CONTAINS
 
       CALL cp_print_key_section_create(print_key, __LOCATION__, "CURRENT_INT", &
                                        description="Print the integral of the current density (only if the"// &
-                                       " imaginary part of the density is NOT zero).", &
+                                       " imaginary part of the density is NOT zero). "// &
+                                       "For SBE, print current per unit cell, summed over spins.", &
                                        print_level=high_print_level, common_iter_levels=1, &
                                        each_iter_names=s2a("MD"), &
                                        each_iter_values=[1], &
@@ -2080,9 +2082,6 @@ CONTAINS
       CALL section_add_subsection(print_section, print_key)
       CALL section_release(print_key)
 
-      CALL section_add_subsection(section, print_section)
-      CALL section_release(print_section)
-
       ! RTBSE subsection
       NULLIFY (subsection)
       CALL create_rtbse_section(subsection)
@@ -2092,6 +2091,18 @@ CONTAINS
       CALL create_ft_section(subsection)
       CALL section_add_subsection(section, subsection)
       CALL section_release(subsection)
+
+      ! SBE subsection
+      NULLIFY (subsection)
+      CALL create_strong_field_section(subsection)
+      ! SBE PRINT keys
+      CALL create_sbe_print_keys(print_section)
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+      ! Add the print section
+      CALL section_add_subsection(section, print_section)
+      CALL section_release(print_section)
 
    END SUBROUTINE create_rtp_section
 ! **************************************************************************************************
@@ -2140,11 +2151,13 @@ CONTAINS
                           "[RTBSE%KERNEL%ENERGIES](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.KERNEL.ENERGIES).", &
                           usage="RTBSE_HAMILTONIAN GW", &
                           default_i_val=rtp_bse_ham_gw, &
-                          enum_c_vals=s2a("KS", "GW"), &
-                          enum_i_vals=[rtp_bse_ham_ks, rtp_bse_ham_gw], &
-                          enum_desc=s2a("Use Kohn-Sham Hamiltonian for Green's function propagation.", &
+                          enum_c_vals=s2a("KS", "GW", "KS_FREE"), &
+                          enum_i_vals=[rtp_bse_ham_ks, rtp_bse_ham_gw, rtp_bse_ham_ks_free], &
+                          enum_desc=s2a("Use Kohn-Sham Hamiltonian for Green's propagation.", &
                                         "Use GW Hamiltonian for Green's function propagation. The GW "// &
-                                        "eigenvalues from the highest-level GW flavor will be picked."))
+                                        "eigenvalues from the highest-level GW flavor will be picked.", &
+                                        "Use Kohn-Sham Hamiltonian and neglect interaction terms "// &
+                                        "(Hartree and Fock exchange) in the Green's function propagation."))
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
@@ -2548,7 +2561,185 @@ CONTAINS
       CALL section_add_subsection(ft_section, subsection)
       CALL section_release(subsection)
    END SUBROUTINE create_ft_section
+! **************************************************************************************************
+!> \brief Creates the subsection for specialized options of Semiconductor Bloch Equations code
+!> \param section The created SBE section
+!> \date 10.2025
+!> \author Stepan Marek
+! **************************************************************************************************
+   SUBROUTINE create_strong_field_section(section)
+      TYPE(section_type), POINTER                        :: section
 
+      TYPE(keyword_type), POINTER                        :: keyword
+      TYPE(section_type), POINTER                        :: set_section, subsection
+
+      NULLIFY (keyword)
+      CPASSERT(.NOT. ASSOCIATED(section))
+
+      CALL section_create(section, __LOCATION__, &
+                          name="STRONG_FIELD_PROPAGATION_IN_SOLIDS", &
+                          description="Define the specialized parameters for the real-time methods "// &
+                          "for strong field propagation in solids, e.g. SBE. "// &
+                          "Explicit presence is needed to trigger "// &
+                          "the strong field propagation methods.", &
+                          repeats=.FALSE.)
+
+      CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
+                          description="When set to SBE, uses semiconductor Bloch equations to propagate electron density "// &
+                          "only in time, without interacting terms. "// &
+                          "All other values are for future use and not yet implemented.", &
+                          default_i_val=rtp_method_sbe, &
+                          lone_keyword_i_val=rtp_method_sbe, &
+                          enum_i_vals=[rtp_method_tddft, rtp_method_sbe], &
+                          enum_c_vals=s2a("TDDFT", "SBE"), &
+                          enum_desc=s2a("Run propagation with TDDFT. Not yet implemented.", "Run propagation with SBE."))
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      ! Dephasing time
+      CALL keyword_create(keyword, __LOCATION__, name="DEPHASING_TIME", &
+                          description="Dephasing $T_2$ time. For $T_2 = 0$, no dephasing is applied.", &
+                          type_of_var=real_t, &
+                          unit_str="fs", &
+                          default_r_val=1.0e3_dp/femtoseconds)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      ! Soothing width
+      CALL keyword_create(keyword, __LOCATION__, name="ENERGY_WINDOW_WITHOUT_DEPHASING", &
+                          description="Defines energy window $w$, which sets energy scale at which the "// &
+                          "near degenerate bands are not dephased. This is necessary since the degenerate "// &
+                          "bands generally mix at random rotations when produced by eigensolvers "// &
+                          "and their dephasing would lead to loss of electrons in the system. "// &
+                          "Dephasing is turned off smoothly by term "// &
+                          "$\partial_t\rho^{\mathrm{deph}}_{mn}= "// &
+                          "-\frac{1-\mathrm{e}^{-(\epsilon_n-\epsilon_m)^2/w^2}}{T_2}\rho_{mn}$. "// &
+                          "Choose this value below the bandgap and above numerical splitting of degenerate bands -- "// &
+                          "too small value will lead to dephasing applied to arbitrary rotations of degenerate bands, "// &
+                          "while too large value will lead to no dephasing being applied.", &
+                          type_of_var=real_t, &
+                          unit_str="eV", &
+                          default_r_val=25.0e-3_dp/evolt)
+      CALL section_add_keyword(section, keyword)
+      CALL keyword_release(keyword)
+
+      ! KPOINTS for SBE
+      NULLIFY (subsection)
+      CALL section_create(subsection, __LOCATION__, name="KPOINTS", &
+                          description="Controls the KPOINT grid used in the SBE calculation. "// &
+                          "Note that time-dependent current density and time-dependent band occupations are "// &
+                          "quantities integrated over all $\vec{k}$-points and converge slowly with "// &
+                          "the grid size. The typical grid required for converged results can be much "// &
+                          "denser than the grid used for SCF.", &
+                          repeats=.FALSE.)
+
+      ! Add grid dimensions
+      CALL keyword_create(keyword, __LOCATION__, name="GRID", &
+                          description="Defines the grid dimensions for MONKHORST-PACK KPOINT scheme. "// &
+                          "Used for integrated observables, e.g. time-dependent current density and "// &
+                          "time-dependent band occupations.", &
+                          usage="GRID 4 2 2", &
+                          default_i_vals=[1, 1, 1], &
+                          type_of_var=integer_t, &
+                          n_var=3)
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+
+      ! Scheme for KPOINTS
+      CALL keyword_create(keyword, __LOCATION__, name="SCHEME", &
+                          description="Which scheme is used to create the set of KPOINTS.", &
+                          enum_i_vals=[sbe_kpoints_mpack, sbe_kpoints_kset, sbe_kpoints_kset_mpack, sbe_kpoints_general], &
+                          default_i_val=sbe_kpoints_mpack, &
+                          enum_c_vals=s2a("MONKHORST-PACK", "KPOINT_SET", "SET+MP", "GENERAL"), &
+                          enum_desc=s2a("Regular Monkhorst-Pack grid, dimensions specified "// &
+                                        "in the &KPOINTS section.", &
+                                        "Specific path through the Brillouin zone, "// &
+                                        "defined in the &KPOINT_SET subsection.", &
+                                        "Both KPOINT_SET and MONKHORST-PACK (MP) schemes are used -- MP is "// &
+                                        "used for integrated observables, KPOINT_SET is used for k-resolved ones.", &
+                                        "Explicitly specify kpoint coordinates and weights via KPOINT keywords.") &
+                          )
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+
+      CALL keyword_create(keyword, __LOCATION__, name="KPOINT", &
+                          description="Explicit kpoint position and weight, in reciprocal cell vectors", &
+                          repeats=.TRUE., &
+                          n_var=4, &
+                          type_of_var=real_t, &
+                          default_r_vals=[0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp] &
+                          )
+      CALL section_add_keyword(subsection, keyword)
+      CALL keyword_release(keyword)
+
+      ! Add the KPOINT_SET section(s)
+      NULLIFY (set_section)
+      CALL create_kpoint_set_section(set_section)
+      CALL section_add_subsection(subsection, set_section)
+      CALL section_release(set_section)
+
+      ! Add KPOINTS section to SBE section
+      CALL section_add_subsection(section, subsection)
+      CALL section_release(subsection)
+
+   END SUBROUTINE create_strong_field_section
+! **************************************************************************************************
+!> \brief Creates the print keys implemented in SBE only (for now) in a print section
+!> \param print_section Relevant print section
+!> \date 07.2026
+!> \author Stepan Marek
+! **************************************************************************************************
+   SUBROUTINE create_sbe_print_keys(print_section)
+      TYPE(section_type), POINTER                        :: print_section
+
+      TYPE(section_type), POINTER                        :: print_key
+
+      NULLIFY (print_key)
+
+      ! MO occupations
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "OCCUPATIONS_MO", &
+                                       description="Prints the diagonal entries of the density matrix "// &
+                                       "in the MO basis. Also prints vacancies, i.e. 1-occupations.", &
+                                       print_level=high_print_level, common_iter_levels=1, &
+                                       each_iter_names=s2a("MD"), &
+                                       each_iter_values=[1], &
+                                       filename="occupations")
+      CALL section_add_subsection(print_section, print_key)
+      CALL section_release(print_key)
+
+      ! k-resolved MO occupations
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "OCCUPATIONS_KP", &
+                                       description="Prints the k-resolved bands as function of time.", &
+                                       print_level=high_print_level, common_iter_levels=1, &
+                                       each_iter_names=s2a("MD"), &
+                                       each_iter_values=[1], &
+                                       filename="occupations_kp")
+      CALL section_add_subsection(print_section, print_key)
+      CALL section_release(print_key)
+
+      ! Restart Hamiltonian -- saved once before the propagation is run
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "RESTART_HAM", &
+                                       description="Controls printing of the restart Hamiltonian in SBE, "// &
+                                       "which allows for skipping of the SCF part before starting the calculation.", &
+                                       print_level=medium_print_level, common_iter_levels=0, &
+                                       each_iter_names=s2a("SCF"), &
+                                       each_iter_values=[1], &
+                                       filename="restart_ham")
+      CALL section_add_subsection(print_section, print_key)
+      CALL section_release(print_key)
+
+      ! Bandstructure -- saved once before the propagation is run, on different grid than the SCF
+      CALL cp_print_key_section_create(print_key, __LOCATION__, "BANDSTRUCTURE", &
+                                 description="Controls printing of the initial bandstructure before the real time propagation, "// &
+                                       "calculated on the k-grid specific for the time-propagation.", &
+                                       print_level=high_print_level, common_iter_levels=0, &
+                                       each_iter_names=s2a("SCF"), &
+                                       each_iter_values=[1], &
+                                       filename="bandstructure")
+      CALL section_add_subsection(print_section, print_key)
+      CALL section_release(print_key)
+
+   END SUBROUTINE create_sbe_print_keys
 ! **************************************************************************************************
 !> \brief      Create CP2K input section for the SCCS model
 !> \param section ...

@@ -1372,6 +1372,42 @@ class  = 'TraceResponseMatcher'
 prefix = 'MOMENTS_TRACE_RE|'
 column = 3
 
+[SBE_H2_OCC]
+class   = 'GenericMatcher'
+pattern = 'SBE_OCC_A\|\s+0.250+'
+column  = 5
+regex   = true
+
+[SBE_H2_CURR]
+class   = 'GenericMatcher'
+pattern = 'SBE_CURRENT\|\s+0.250+'
+column  = 3
+regex   = true
+
+[SBE_GRAPHENE_K_OCC]
+class   = 'GenericMatcher'
+pattern = 'SBE_OCC_KP_A\|\s+0\.40+'
+column  = 7
+regex   = true
+
+[SBE_GRAPHENE_K_VAC]
+class   = 'GenericMatcher'
+pattern = 'SBE_VAC_KP_A\|\s+0\.40+'
+column  = 7
+regex   = true
+
+[SBE_GRAPHENE_OCC]
+class   = 'GenericMatcher'
+pattern = 'SBE_OCC_A\|\s+0\.20+'
+column  = 11
+regex   = true
+
+[SBE_GRAPHENE_CURR]
+class   = 'GenericMatcher'
+pattern = 'SBE_CURRENT\|\s+0\.200+'
+column  = 5
+regex   = true
+
 [M126]
 class   = 'GenericMatcher'
 pattern = ' # Total charge '

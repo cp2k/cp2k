@@ -1092,7 +1092,12 @@ list(
   emd/rt_bse_linearized.F
   emd/rt_bse_io.F
   emd/rt_bse_ri_rs.F
-  emd/rt_bse_types.F)
+  emd/rt_bse_types.F
+  emd/sbe.F
+  emd/sbe_io.F
+  emd/sbe_utils.F
+  emd/sbe_methods.F
+  emd/sbe_types.F)
 
 list(
   APPEND

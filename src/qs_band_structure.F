@@ -78,7 +78,8 @@ MODULE qs_band_structure
    INTEGER(KIND=int_8), PARAMETER :: bs_solver_work_matrices = 5_int_8
    INTEGER(KIND=int_8), PARAMETER :: complex_dp_bytes = 16_int_8
 
-   PUBLIC :: calculate_band_structure, calculate_kp_orbitals, calculate_kpoints_for_bs
+   PUBLIC :: calculate_band_structure, calculate_kp_orbitals, calculate_kpoints_for_bs, &
+             bs_build_kpath
 
 ! **************************************************************************************************
 
