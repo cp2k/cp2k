@@ -7,7 +7,7 @@
   {matcher = "M031", tol = 1e-4, ref = 9.42094936682E+03}
 ]
 "02_PBE_HI_soc_debug_forces_stress.inp"           = []
-"03_PBE_HI_soc_cell_opt.inp"                      = [{matcher = "M011", tol = 1e-8, ref = -12.03244448764364}]
+"03_PBE_HI_soc_cell_opt.inp"                      = [{matcher = "M011", tol = 1e-8, ref = -12.032444483228671}]
 "04_PBE_HI_soc_self_consistent_forces_stress.inp" = [
   {matcher = "M011", tol = 1e-8, ref = -12.028311829463124},
   {matcher = "FIST_atom_1_force_x", tol = 1e-5, ref = -1.22852639E-02},
