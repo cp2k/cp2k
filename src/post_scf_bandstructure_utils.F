@@ -1189,8 +1189,9 @@ CONTAINS
       IF (bs_env%n_spin == 2) CALL n_electron_per_spin_from_scf(qs_env, bs_env)
       bs_env%n_vir(1:2) = n_ao - bs_env%n_occ(1:2)
       IF (bs_env%do_gw .AND. ANY(bs_env%n_occ(1:bs_env%n_spin) == 0)) THEN
-         CALL cp_abort(__LOCATION__, "GW needs occupied levels in each spin channel; one spin channel of "// &
-                       "this system has no electrons (e.g. the H atom).")
+         CALL cp_abort(__LOCATION__, &
+                       "GW needs occupied levels in each spin channel; one spin channel of this system "// &
+                       "has no electrons (e.g. the H atom).")
       END IF
       bs_env%eps_eigval_mat_s = scf_control%eps_eigval
       ! reuse the ground-state SCF's &SMEAR settings (if any) for the metal-capable Fermi
@@ -1220,8 +1221,9 @@ CONTAINS
       ! GW takes the occupied bands of each spin channel from the SCF and works with a fixed moment; the
       ! RI-RS RPA at the electronic temperature of SMEAR has one chemical potential for both spin channels
       IF (scf_control%smear%fixed_mag_mom > 0.0_dp .AND. bs_env%do_smear .AND. .NOT. bs_env%do_gw) THEN
-         CALL cp_abort(__LOCATION__, "RI_RS_RPA with SMEAR uses one chemical potential for both spin "// &
-                       "channels and needs a free magnetic moment (FIXED_MAGNETIC_MOMENT < 0).")
+         CALL cp_abort(__LOCATION__, &
+                       "RI_RS_RPA with SMEAR uses one chemical potential for both spin channels and "// &
+                       "needs a free magnetic moment (FIXED_MAGNETIC_MOMENT < 0).")
       END IF
       ! get para_env from qs_env (bs_env%para_env is identical to para_env in qs_env)
       CALL get_qs_env(qs_env, para_env=para_env)
@@ -1256,8 +1258,9 @@ CONTAINS
          ! add_to_LDOS_2d collocates a single-cell density matrix with the task list of the SCF, which has
          ! the cell images of the k-point calculation
          IF (bs_env%do_ldos) THEN
-            CALL cp_abort(__LOCATION__, "LDOS is not implemented for k-point calculations; use a Gamma-only "// &
-                          "supercell or remove the section LDOS.")
+            CALL cp_abort(__LOCATION__, &
+                          "LDOS is not implemented for k-point calculations; use a Gamma-only supercell or "// &
+                          "remove the section LDOS.")
          END IF
          IF (bs_env%do_gw_ri_rs) THEN
             bs_env%gw_implementation = ri_rs_small_cell_full_kp
