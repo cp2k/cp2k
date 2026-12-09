@@ -24,10 +24,10 @@ MODULE hfx_energy_potential
    USE cp2k_info,                       ONLY: cp2k_flags
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_copy,&
-                                              dbcsr_dot_threadsafe,&
                                               dbcsr_get_matrix_type,&
                                               dbcsr_p_type,&
                                               dbcsr_type_antisymmetric
+   USE cp_dbcsr_contrib,                ONLY: dbcsr_dot
    USE cp_files,                        ONLY: close_file,&
                                               open_file
    USE cp_log_handling,                 ONLY: cp_get_default_logger,&
@@ -410,7 +410,7 @@ CONTAINS
 !$OMP         tmp_screen_pgf1,tmp_screen_pgf2,cartesian_estimate,bintime_stop,iw,memsize_after,storage_counter_integrals,&
 !$OMP         stor_count_int_disk,stor_count_max_val,ene_x_aa,ene_x_bb,mb_size_p,mb_size_f,mb_size_buffers,afac,ene_x_aa_diag,&
 !$OMP         ene_x_bb_diag,act_atomic_block_offset,act_set_offset,j,handle_dist_ks,tmp_i8,tmp_i4,dft_control,&
-!$OMP         etmp,nkimages,img,bin,eps_scaling_str,eps_schwarz_min_str, &
+!$OMP         nkimages,img,bin,eps_scaling_str,eps_schwarz_min_str, &
 !$OMP         i,inla,nla,gcc,first_set_of_atom,max_abs_delta_KS, screened, &
 !$OMP         iatom_set,jatom_set,katom_set,latom_set,use_only_alpha_spin)
 
@@ -2038,37 +2038,7 @@ CONTAINS
          CALL timestop(handle_dist_ks)
       END IF
 
-      IF (distribute_fock_matrix) THEN
-         !! ** Calculate the exchange energy
-         ene_x_aa = 0.0_dp
-         DO img = 1, nkimages
-            CALL dbcsr_dot_threadsafe(ks_matrix(ispin, img)%matrix, rho_ao(ispin, img)%matrix, etmp)
-            ene_x_aa = ene_x_aa + etmp
-         END DO
-         !for ADMMS, we need the exchange matrix k(d) for both spins
-         IF (dft_control%do_admm) THEN
-            CPASSERT(nkimages == 1)
-            CALL dbcsr_copy(matrix_ks_aux_fit_hfx(ispin)%matrix, ks_matrix(ispin, 1)%matrix, &
-                            name="HF exch. part of matrix_ks_aux_fit for ADMMS")
-         END IF
-
-         ene_x_bb = 0.0_dp
-         IF (my_nspins == 2 .AND. .NOT. treat_lsd_in_core) THEN
-            DO img = 1, nkimages
-               CALL dbcsr_dot_threadsafe(ks_matrix(2, img)%matrix, rho_ao(2, img)%matrix, etmp)
-               ene_x_bb = ene_x_bb + etmp
-            END DO
-            !for ADMMS, we need the exchange matrix k(d) for both spins
-            IF (dft_control%do_admm) THEN
-               CPASSERT(nkimages == 1)
-               CALL dbcsr_copy(matrix_ks_aux_fit_hfx(2)%matrix, ks_matrix(2, 1)%matrix, &
-                               name="HF exch. part of matrix_ks_aux_fit for ADMMS")
-            END IF
-         END IF
-
-         !! Update energy type
-         ehfx = 0.5_dp*(ene_x_aa + ene_x_bb)
-      ELSE
+      IF (.NOT. distribute_fock_matrix) THEN
          ! ** It is easier to correct the following expression by the diagonal energy contribution,
          ! ** than explicitly going throuhg the diagonal elements
          DO img = 1, nkimages
@@ -2271,6 +2241,41 @@ CONTAINS
 
 !$OMP BARRIER
 !$OMP END PARALLEL
+
+      IF (distribute_fock_matrix) THEN
+         CALL get_qs_env(qs_env=qs_env, dft_control=dft_control)
+         nkimages = dft_control%nimages
+         treat_lsd_in_core = x_data(irep, 1)%general_parameter%treat_lsd_in_core
+         !! ** Calculate the exchange energy
+         ene_x_aa = 0.0_dp
+         DO img = 1, nkimages
+            CALL dbcsr_dot(ks_matrix(ispin, img)%matrix, rho_ao(ispin, img)%matrix, etmp)
+            ene_x_aa = ene_x_aa + etmp
+         END DO
+         !for ADMMS, we need the exchange matrix k(d) for both spins
+         IF (dft_control%do_admm) THEN
+            CPASSERT(nkimages == 1)
+            CALL dbcsr_copy(matrix_ks_aux_fit_hfx(ispin)%matrix, ks_matrix(ispin, 1)%matrix, &
+                            name="HF exch. part of matrix_ks_aux_fit for ADMMS")
+         END IF
+
+         ene_x_bb = 0.0_dp
+         IF (my_nspins == 2 .AND. .NOT. treat_lsd_in_core) THEN
+            DO img = 1, nkimages
+               CALL dbcsr_dot(ks_matrix(2, img)%matrix, rho_ao(2, img)%matrix, etmp)
+               ene_x_bb = ene_x_bb + etmp
+            END DO
+            !for ADMMS, we need the exchange matrix k(d) for both spins
+            IF (dft_control%do_admm) THEN
+               CPASSERT(nkimages == 1)
+               CALL dbcsr_copy(matrix_ks_aux_fit_hfx(2)%matrix, ks_matrix(2, 1)%matrix, &
+                               name="HF exch. part of matrix_ks_aux_fit for ADMMS")
+            END IF
+         END IF
+
+         !! Update energy type
+         ehfx = 0.5_dp*(ene_x_aa + ene_x_bb)
+      END IF
 
       CALL timestop(handle)
    END SUBROUTINE integrate_four_center

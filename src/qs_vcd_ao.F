@@ -22,9 +22,8 @@ MODULE qs_vcd_ao
                                               pbc
    USE cp_control_types,                ONLY: dft_control_type
    USE cp_dbcsr_api,                    ONLY: &
-        dbcsr_add, dbcsr_copy, dbcsr_desymmetrize, dbcsr_distribution_get, &
-        dbcsr_distribution_type, dbcsr_finalize, dbcsr_get_block_p, dbcsr_get_info, dbcsr_init_p, &
-        dbcsr_p_type, dbcsr_scale, dbcsr_set, dbcsr_work_create
+        dbcsr_add, dbcsr_copy, dbcsr_desymmetrize, dbcsr_finalize, dbcsr_get_block_p, &
+        dbcsr_get_info, dbcsr_init_p, dbcsr_p_type, dbcsr_scale, dbcsr_set, dbcsr_work_create
    USE cp_dbcsr_operations,             ONLY: dbcsr_allocate_matrix_set,&
                                               dbcsr_deallocate_matrix_set
    USE external_potential_types,        ONLY: get_potential,&
@@ -1082,8 +1081,8 @@ CONTAINS
                                                             row_blk_size
       INTEGER, DIMENSION(:, :), POINTER                  :: first_sgfa, first_sgfb
       LOGICAL                                            :: atom_pair_changed, atom_pair_done, &
-                                                            found, has_threads, my_compute_tau, &
-                                                            my_gapw, new_set_pair_coming
+                                                            found, my_compute_tau, my_gapw, &
+                                                            new_set_pair_coming
       REAL(KIND=dp)                                      :: eps_rho_rspace, f, prefactor, radius, &
                                                             zetp
       REAL(KIND=dp), ALLOCATABLE, DIMENSION(:, :), &
@@ -1095,7 +1094,6 @@ CONTAINS
       TYPE(atomic_kind_type), DIMENSION(:), POINTER      :: atomic_kind_set
       TYPE(block_p_type), ALLOCATABLE, DIMENSION(:)      :: h_block
       TYPE(cell_type), POINTER                           :: cell
-      TYPE(dbcsr_distribution_type)                      :: dist
       TYPE(dbcsr_p_type)                                 :: matrix_image(1)
       TYPE(dft_control_type), POINTER                    :: dft_control
       TYPE(gridlevel_info_type), POINTER                 :: gridlevel_info
@@ -1220,10 +1218,6 @@ CONTAINS
          IF (.NOT. ALLOCATED(h_buffer)) THEN
             DO idir = 1, 3
                CALL dbcsr_work_create(hmat(idir)%matrix, work_mutable=.TRUE., n=nthread)
-               CALL dbcsr_get_info(hmat(idir)%matrix, distribution=dist)
-               CALL dbcsr_distribution_get(dist, has_threads=has_threads)
-!$             IF (.NOT. has_threads) &
-!$                CPABORT("No thread distribution defined.")
             END DO
          END IF
 

@@ -3158,7 +3158,7 @@ CONTAINS
 !$OMP SHARED(rpmat,cpmat,srpmat,scpmat,real_only,op,reverse_phase) &
 !$OMP PRIVATE(iter,irow,icol,rblock,cblock,rwork,cwork,twork,left_rot,right_rot,shift, &
 !$OMP         found,ip,jp,jrow,jcol,trans,srblock,scblock)
-         CALL dbcsr_iterator_readonly_start(iter, rpmat, dynamic=.TRUE., dynamic_byrows=.TRUE.)
+         CALL dbcsr_iterator_readonly_start(iter, rpmat)
          DO WHILE (dbcsr_iterator_blocks_left(iter))
             CALL dbcsr_iterator_next_block(iter, irow, icol, rblock)
             shift(:) = op%cell_shift(:, icol) - op%cell_shift(:, irow)
