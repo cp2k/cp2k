@@ -498,13 +498,13 @@ CONTAINS
       END DO
       IF (i_group_size > bs_env%para_env%num_pe) THEN
          ! All ranks solve each q.
-         CPWARN('Dielectric matrix ε(q,iω): estimated memory exceeds the available memory')
+         CPWARN('RPA ε(q,iω): estimated memory exceeds the available memory')
          i_group_size = bs_env%para_env%num_pe
       ELSE IF (required_bytes + &
                real_bytes*REAL(bs_env%num_time_freq_points, dp)*REAL(n_RI, dp)**2 > &
                budget_after_reserve(available_GB)) THEN
          ! W(q,iω) of the q in transit comes on top of the solver matrices.
-         CPWARN('Dielectric matrix ε(q,iω): estimated memory exceeds the available memory')
+         CPWARN('RPA ε(q,iω): estimated memory exceeds the available memory')
       END IF
       n_qgroups = bs_env%para_env%num_pe/i_group_size
       CALL grouped_w_partition(bs_env%para_env, n_qgroups, my_qgroup, q_roots)
@@ -4561,7 +4561,7 @@ CONTAINS
       ! The MPI counts and displacements and the 1D views of one point below are default INTEGER.
       IF (INT(n_pairs_local, int_8)*para_env%num_pe > HUGE(0) .OR. &
           INT(n_grid, int_8)*n_vectors > HUGE(0)) THEN
-         CPABORT("RPA derivatives: grid pairs or grid vectors exceed the default INTEGER range")
+         CPABORT("RPA forces: grid pairs or vectors exceed the INTEGER range")
       END IF
       CPASSERT(SIZE(fft_pairs, 3) == SUM(counts))
       CPASSERT(SIZE(vectors, 3) == counts(para_env%mepos))

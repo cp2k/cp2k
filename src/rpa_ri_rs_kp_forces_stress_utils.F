@@ -768,7 +768,7 @@ CONTAINS
       ! The rows l' of all rows l of this rank are one dimension of the DGEMM with Y_rows
       ! (Y_q_on_owned_rows)
       IF (INT(n_grid, int_8)*INT(n_local, int_8) > INT(HUGE(0), int_8)) THEN
-         CPABORT("RPA forces: Y on the grid rows of a rank exceeds 2^31 elements; use more ranks")
+         CPABORT("RPA forces: Y on the grid rows of a rank > 2^31; use more ranks")
       END IF
       ALLOCATE (Y_lattice(n_grid, n_local, n_batch), g_lattice(n_grid, n_local, n_batch))
       DO first_shift = 1, n_translations, n_batch
@@ -2196,7 +2196,7 @@ CONTAINS
       IF (2*INT(n_grid, int_8)*INT(n_grid, int_8) > INT(HUGE(0), int_8) .OR. &
           2*INT(n_grid, int_8)*INT(n_local, int_8)*INT(n_weighted_q, int_8) > &
           INT(HUGE(0), int_8)) THEN
-         CPABORT("RPA forces: Y(q) on the local grid rows exceeds 2^31 elements; use more ranks")
+         CPABORT("RPA forces: Y(q) on the local grid rows > 2^31; use more ranks")
       END IF
       ALLOCATE (Y_rows(2*n_grid*n_local*n_weighted_q))
 
@@ -2880,7 +2880,7 @@ CONTAINS
                  INT(entry_start(last_l + 1, c) - entry_start(first_l, c), int_8)
       END DO
       IF (first >= HUGE(0)) THEN
-         CPABORT("RPA forces: B(T) on the rows of a rank exceeds 2^31 elements; use more ranks")
+         CPABORT("RPA forces: B(T) on the rows of a rank > 2^31; use more ranks")
       END IF
       ALLOCATE (B_lattice(first))
 

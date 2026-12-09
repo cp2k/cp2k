@@ -217,14 +217,14 @@ CONTAINS
       ! the Z-vector equation of kpoint_z_vector_solver works in the basis of all SCF orbitals
       CALL get_mo_set(kpoints%kp_env(1)%kpoint_env%mos(1), nmo=n_mo)
       IF (n_mo < bs_env%n_ao) THEN
-         CPABORT("RI_RS_RPA forces and stress need all orbitals of the SCF: set SCF%ADDED_MOS -1")
+         CPABORT("RI_RS_RPA forces and stress need SCF%ADDED_MOS -1 (all orbitals)")
       END IF
       IF (kpoints%symmetry) THEN
          CALL cp_abort(__LOCATION__, "RI_RS_RPA forces and stress need k points without "// &
                        "spatial symmetry: set KPOINTS%SYMMETRY OFF")
       END IF
       IF (dft_control%use_kinetic_energy_density) THEN
-         CPABORT("RI_RS_RPA forces and stress are not implemented for meta-GGA functionals")
+         CPABORT("RI_RS_RPA forces and stress: meta-GGA functionals not implemented")
       END IF
       IF (dft_control%qs_control%gapw .OR. dft_control%qs_control%gapw_xc) THEN
          CPABORT("RI_RS_RPA forces and stress are not implemented with GAPW")
@@ -233,7 +233,7 @@ CONTAINS
          CPABORT("RI_RS_RPA forces and stress are not implemented with smearing")
       END IF
       IF (has_nlcc(qs_kind_set)) THEN
-         CPABORT("RI_RS_RPA forces and stress are not implemented for pseudopotentials with NLCC")
+         CPABORT("RI_RS_RPA forces and stress: pseudopotentials with NLCC not implemented")
       END IF
       IF (dft_control%do_admm) THEN
          CPABORT("RI_RS_RPA forces and stress are not implemented with ADMM")
@@ -426,7 +426,7 @@ CONTAINS
             IF (ALL(ABS(shift - ANINT(shift)) < 1.0E-8_dp)) ikp_mesh = jkp_mesh
          END DO
          IF (ikp_mesh == 0) THEN
-            CPABORT("RI_RS_RPA forces: a k point of the SCF is not on the k mesh of RI_RS_RPA")
+            CPABORT("RI_RS_RPA forces: an SCF k point is not on the k mesh of RI_RS_RPA")
          END IF
          ! N_k w_k is 1, or 2 for a k point that stands for -k too (time reversal)
          n_k_times_weight = wkp_scf(ikp_scf)*bs_env%nkp_scf_desymm
@@ -434,7 +434,7 @@ CONTAINS
          IF (ABS(n_k_times_weight - 1.0_dp) > 1.0E-8_dp .AND. &
              (ABS(n_k_times_weight - 2.0_dp) > 1.0E-8_dp .OR. &
               ALL(ABS(shift - ANINT(shift)) < 1.0E-8_dp))) THEN
-            CPABORT("RI_RS_RPA forces: the weights of the SCF k points are not those of a k mesh")
+            CPABORT("RI_RS_RPA forces: the SCF k-point weights are not those of a k mesh")
          END IF
          ! cp_cfm_get_submatrix is collective; the rank of bs_env that owns the mesh k point
          ! computes S C Θ Cᴴ S and S C Θ̃ Cᴴ S and sends them to all ranks
