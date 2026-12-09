@@ -2599,7 +2599,7 @@ CONTAINS
 
       ! Dephasing time
       CALL keyword_create(keyword, __LOCATION__, name="DEPHASING_TIME", &
-                          description="Dephasing $T_2$ time.", &
+                          description="Dephasing $T_2$ time. For $T_2 = 0$, no dephasing is applied.", &
                           type_of_var=real_t, &
                           unit_str="fs", &
                           default_r_val=1.0e3_dp/femtoseconds)
@@ -2710,10 +2710,7 @@ CONTAINS
 
       ! k-resolved MO occupations
       CALL cp_print_key_section_create(print_key, __LOCATION__, "OCCUPATIONS_KP", &
-                                 description="Prints the k-resolved bands as function of time. Stores them in a wide text file "// &
-                                       "-- file has a column for each kpoint-band combination "// &
-                                "(so for 10x10x10 kpoint mesh with 6 bands, 6000 columns are present). Each row corresponds to "// &
-                                       "a time step snapshot.", &
+                                 description="Prints the k-resolved bands as function of time.", &
                                        print_level=high_print_level, common_iter_levels=1, &
                                        each_iter_names=s2a("MD"), &
                                        each_iter_values=[1], &

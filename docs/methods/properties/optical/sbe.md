@@ -59,7 +59,10 @@ $$
 
 where $m,n$ are band indices, $\epsilon_{m/n}(\vec{k}_t)$ are band energies and $w$ is the
 [energy window without dephasing](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.STRONG_FIELD_PROPAGATION_IN_SOLIDS.ENERGY_WINDOW_WITHOUT_DEPHASING).
-The default parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$. The energy window
+The default parameters are $T_2 = 1000 \: \mathrm{fs}$ and $w=25 \: \mathrm{meV}$.
+For $T_2=0$, the dephasing is switched off.
+
+The energy window
 $w$ ensures that diagonal elements and elements from degenerate bands do not get damped --
 otherwise, the number of electrons in the system might decrease. Note also that the inclusion of the
 dephasing time breaks the idempotency of the density matrix. The choice here should be such that
