@@ -155,40 +155,31 @@ CONTAINS
 ! **************************************************************************************************
 !> \brief Seconds from now until the end of the Slurm job, which SLURM_JOB_END_TIME gives in Unix time.
 !> \return the seconds left, not positive once the end has passed, or -1 when the variable is unset or
-!>         not an integer or the clock gives no UTC offset
+!>         not an integer
 ! **************************************************************************************************
    FUNCTION m_slurm_time_left() RESULT(time_left)
       REAL(KIND=dp)                                      :: time_left
 
       CHARACTER(LEN=32)                                  :: end_time_txt
       INTEGER                                            :: istat
-      INTEGER(KIND=int_8)                                :: days_since_1970, end_time, era, &
-                                                            march_year, year_of_era
-      INTEGER, DIMENSION(8)                              :: now
+      INTEGER(KIND=C_INT64_T)                            :: tloc
+      INTEGER(KIND=int_8)                                :: end_time
+      INTERFACE
+         FUNCTION time(tloc) RESULT(unix_time) BIND(C, name="time")
+            IMPORT :: C_INT64_T
+            INTEGER(KIND=C_INT64_T)                  :: tloc
+            INTEGER(KIND=C_INT64_T)                  :: unix_time
+         END FUNCTION time
+      END INTERFACE
 
       time_left = -1.0_dp
       CALL get_environment_variable("SLURM_JOB_END_TIME", value=end_time_txt, status=istat)
       IF (istat /= 0) RETURN
       READ (end_time_txt, *, IOSTAT=istat) end_time
       IF (istat /= 0) RETURN
-      CALL DATE_AND_TIME(values=now)
-      ! a processor without a clock or without its UTC offset gives -HUGE(0) in DATE_AND_TIME's values
-      IF (ANY(now == -HUGE(0))) RETURN
-      ! days since 1970-01-01 of the local date: years start in March so that a leap day ends its year; an era of 400
-      ! years has 146097 days, (153*m + 2)/5 counts the days from March 1 to month m (March = 0), and 719468 is the
-      ! number of days from 0000-03-01 to 1970-01-01 (proleptic Gregorian calendar)
-      IF (now(2) <= 2) THEN
-         march_year = now(1) - 1
-      ELSE
-         march_year = now(1)
-      END IF
-      era = march_year/400
-      year_of_era = march_year - 400*era
-      days_since_1970 = 146097*era + 365*year_of_era + year_of_era/4 - year_of_era/100 + &
-                        (153*MODULO(now(2) + 9, 12) + 2)/5 + now(3) - 1 - 719468
-      ! Unix time of now = 86400 days + 3600 h + 60 (min - UTC offset now(4)) + s + ms/1000, with h, min, s, ms = now(5:8)
-      time_left = REAL(end_time - 86400*days_since_1970 - 3600*now(5) - 60*(now(6) - now(4)) - now(7), dp) - &
-                  0.001_dp*REAL(now(8), dp)
+      ! time() gives whole seconds of a 64-bit time_t (64-bit platforms), so one second less never overstates the
+      ! time left
+      time_left = REAL(end_time - time(tloc) - 1, dp)
    END FUNCTION m_slurm_time_left
 
 ! **************************************************************************************************

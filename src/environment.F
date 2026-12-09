@@ -1363,8 +1363,7 @@ CONTAINS
          IF (walltime <= 0.0_dp) THEN
             CALL cp_warn(__LOCATION__, &
                          "GLOBAL%WALLTIME SLURM: the environment variable SLURM_JOB_END_TIME is not set, "// &
-                         "not an integer or already past, or the clock gives no time zone, so the run "// &
-                         "goes on without a time limit")
+                         "not an integer or already past, so the run goes on without a time limit")
             walltime = -1.0_dp
          END IF
       ELSE IF (INDEX(txt, ":") == 0) THEN
