@@ -69,7 +69,9 @@ Options:
   --rebuild-only        Skip CMake configuration and only rebuild/install CP2K
                         from the existing build directory. This requires a
                         previous successful run without --rebuild-only and does
-                        not regenerate cp2k_env, launch, and run_tests.
+                        not regenerate cp2k_env, launch, and run_tests. The build
+                        uses the generator of the existing build directory and
+                        thus does not require Ninja.
 EOF
 }
 
@@ -341,7 +343,8 @@ EOF
 fi
 
 # The build with tools/make_cp2k/build_cp2k.sh requires Ninja
-if [ "${USE_MAKE_CP2K}" = "__TRUE__" ] && ! command -v ninja > /dev/null 2>&1; then
+if [ "${USE_MAKE_CP2K}" = "__TRUE__" ] && [ "${REBUILD_ONLY}" != "__TRUE__" ] &&
+  ! command -v ninja > /dev/null 2>&1; then
   cat << EOF
 ERROR: Ninja was not found, but it is required for building CP2K with this script.
 Either re-run the toolchain installation with the additional flag
