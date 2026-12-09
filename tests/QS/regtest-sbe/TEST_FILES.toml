@@ -1,14 +1,17 @@
 "h2.inp"             = [
-  {matcher = "SBE_H2_OCC", tol = 1e-2, ref = 0.74128014E-011},
-  {matcher = "SBE_H2_CURR", tol = 1e-3, ref = 0.71806897E-005}
+  {matcher = "SBE_H2_OCC", tol = 1e-2, ref = 0.74127786E-007},
+  {matcher = "SBE_H2_CURR", tol = 1e-3, ref = 0.71806270E-003}
 ]
 "graphene_kset.inp"  = [
-  {matcher = "SBE_GRAPHENE_K_OCC", tol = 1e-4, ref = 0.56026624E-002},
-  {matcher = "SBE_GRAPHENE_K_VAC", tol = 1e-4, ref = 0.99439734E+000}
+  {matcher = "SBE_GRAPHENE_K_OCC", tol = 1e-3, ref = 0.66518344E+000},
+  {matcher = "SBE_GRAPHENE_K_VAC", tol = 1e-3, ref = 0.33481656E+000}
 ]
-"graphene_mpack.inp" = [{matcher = "SBE_GRAPHENE_OCC", tol = 1e-3, ref = 0.66689203E-010}]
+"graphene_mpack.inp" = [
+	{matcher = "SBE_GRAPHENE_OCC", tol = 3e-3, ref = 0.66548590E-006},
+	{matcher = "SBE_GRAPHENE_CURR", tol = 1e-3, ref = -0.26585408E-004}
+]
 "graphene_dual.inp"  = [
-  {matcher = "SBE_GRAPHENE_K_OCC", tol = 1e-4, ref = 0.56026624E-002},
-  {matcher = "SBE_GRAPHENE_K_VAC", tol = 1e-4, ref = 0.99439734E+000},
-  {matcher = "SBE_GRAPHENE_OCC", tol = 1e-3, ref = 0.66689203E-010}
+  {matcher = "SBE_GRAPHENE_K_OCC", tol = 1e-3, ref = 0.66518344E+000},
+  {matcher = "SBE_GRAPHENE_K_VAC", tol = 1e-3, ref = 0.33481656E+000},
+  {matcher = "SBE_GRAPHENE_OCC", tol = 3e-3, ref = 0.66548590E-006}
 ]

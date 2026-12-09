@@ -388,7 +388,14 @@ CONTAINS
          xvals(ikp) = REAL(ikp, KIND=dp)
          DO iband = 1, n_ao
             DO ispin = 1, n_spin
-               IF (is_source) yvals(iband, ikp, ispin) = gathered_occupations(ikp, ispin, iband)
+               IF (is_source) THEN
+                  IF (do_vacancies) THEN
+                     yvals(iband, ikp, ispin) = CMPLX(1.0, 0.0, kind=dp) &
+                        - gathered_occupations(ikp, ispin, iband)
+                  ELSE
+                     yvals(iband, ikp, ispin) = gathered_occupations(ikp, ispin, iband)
+                  END IF
+               END IF
             END DO
          END DO
       END DO
@@ -401,9 +408,6 @@ CONTAINS
          IF (do_vacancies) THEN
             occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, &
                extension=spin_labels(ispin)//"_vacant.dat")
-            IF (occ_unit > 0) THEN
-               gathered_occupations(:, :, :) = 1.0_dp - gathered_occupations(:, :, :)
-            END IF
          ELSE
             occ_unit = cp_print_key_unit_nr(logger, sbe_env%occ_kp_section, &
                extension=spin_labels(ispin)//".dat")
