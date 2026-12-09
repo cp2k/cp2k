@@ -2214,21 +2214,23 @@ CONTAINS
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 
-      CALL keyword_create(keyword, __LOCATION__, name="AUTO_TIMESTEP", &
-                          variants=s2a("ENFORCE_MAX_DT"), &
-                          description="For linearized RT-BSE, recompute TIMESTEP and STEPS so the same total "// &
-                          "propagation time is covered with the largest timestep that does not exceed the "// &
-                          "estimated RK4 stability limit, or a quarter of that limit without TDA. The limit is "// &
-                          "estimated from the energy span of the active single-particle levels alone; the "// &
-                          "kernel can raise the largest Liouvillian eigenvalue above it, the Hartree-only "// &
-                          "KERNEL RPA most, which DIAGNOSE_LIOUVILLIAN_EIG prints. On a continuation, "// &
-                          "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) "// &
-                          "RT_RESTART, it keeps the time step stored by the run being continued, rescales "// &
-                          "only STEPS to cover the window STEPS*TIMESTEP, and lets TIMESTEP differ from the "// &
-                          "stored time step, which is refused otherwise.", &
-                          usage="AUTO_TIMESTEP", &
-                          default_l_val=.FALSE., &
-                          lone_keyword_l_val=.TRUE.)
+      CALL keyword_create( &
+         keyword, __LOCATION__, name="AUTO_TIMESTEP", &
+         variants=s2a("ENFORCE_MAX_DT"), &
+         description="For linearized RT-BSE, recompute "// &
+         "[MOTION%MD%TIMESTEP](#CP2K_INPUT.MOTION.MD.TIMESTEP) and "// &
+         "[MOTION%MD%STEPS](#CP2K_INPUT.MOTION.MD.STEPS) to keep the propagation time with the "// &
+         "largest time step up to t*, or t*/4 without TDA. t* is the smallest of the RK4 stability "// &
+         "limit of the active levels alone (a kernel can lower the true one) "// &
+         "and, per [DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD), its GAUSSIAN "// &
+         "[SIGMA](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD.GAUSSIAN_ENV.SIGMA) and a tenth of the period of "// &
+         "its EFIELD frequency: the [WAVELENGTH](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD.WAVELENGTH) frequency plus the "// &
+         "[TDA_SHIFT_TO_FIRST_PEAK](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE.TDA_SHIFT_TO_FIRST_PEAK) "// &
+         "shift. The run header prints t* and its bound. A continuation keeps the stored time step, "// &
+         "rescaling STEPS.", &
+         usage="AUTO_TIMESTEP", &
+         default_l_val=.FALSE., &
+         lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)
 

@@ -36,6 +36,7 @@ MODULE rt_bse_linearized
         cp_cfm_create, cp_cfm_get_info, cp_cfm_get_submatrix, cp_cfm_release, cp_cfm_set_all, &
         cp_cfm_set_element, cp_cfm_set_submatrix, cp_cfm_to_cfm, cp_cfm_to_fm, cp_cfm_type, &
         cp_fm_to_cfm
+   USE cp_control_types,                ONLY: efield_type
    USE cp_dbcsr_api,                    ONLY: dbcsr_add,&
                                               dbcsr_copy,&
                                               dbcsr_get_info,&
@@ -69,9 +70,10 @@ MODULE rt_bse_linearized
                                               force_env_type
    USE global_types,                    ONLY: global_environment_type
    USE input_constants,                 ONLY: &
-        do_potential_truncated, evGW0, rtp_bse_ham_gw, rtp_bse_header_bse, rtp_bse_header_ipa, &
-        rtp_bse_header_rpa, rtp_bse_header_tdhf, rtp_bse_screening_alpha, rtp_bse_screening_bare, &
-        rtp_bse_screening_none, rtp_bse_screening_screened, use_mom_ref_zero, use_rt_restart
+        custom_env, do_potential_truncated, evGW0, gaussian_env, rtp_bse_ham_gw, &
+        rtp_bse_header_bse, rtp_bse_header_ipa, rtp_bse_header_rpa, rtp_bse_header_tdhf, &
+        rtp_bse_screening_alpha, rtp_bse_screening_bare, rtp_bse_screening_none, &
+        rtp_bse_screening_screened, use_rt_restart
    USE input_cp2k_check,                ONLY: rtbse_kernel_defaults
    USE kinds,                           ONLY: default_string_length,&
                                               dp
@@ -84,6 +86,7 @@ MODULE rt_bse_linearized
    USE moments_utils,                   ONLY: get_reference_point
    USE parallel_gemm_api,               ONLY: parallel_gemm
    USE physcon,                         ONLY: angstrom,&
+                                              c_light_au,&
                                               evolt,&
                                               seconds
    USE qs_environment_types,            ONLY: get_qs_env
@@ -118,6 +121,10 @@ MODULE rt_bse_linearized
    PRIVATE
 
    CHARACTER(LEN=*), PARAMETER, PRIVATE :: moduleN = 'rt_bse_linearized'
+
+   ! AUTO_TIMESTEP's steps n_p per period of the fastest EFIELD frequency: the dipole's RK4 error on
+   ! the carrier then falls to about that of the GAUSSIAN SIGMA cap
+   REAL(KIND=dp), PARAMETER, PRIVATE :: steps_per_period = 10.0_dp
 
    PUBLIC :: run_propagation_linearized_bse
 
@@ -488,11 +495,14 @@ CONTAINS
    END SUBROUTINE initialize_frequency_window
 
 ! **************************************************************************************************
-!> \brief Sets the time step: the analytic RK4 stability bound t* = 2√2 / Ω_max (a.u.) from the
-!>        window of initialize_frequency_window, and under AUTO_TIMESTEP the TIMESTEP and STEPS
-!>        that cover the input window STEPS*TIMESTEP within t*/g (grace factor g = 1 for TDA, 4
-!>        without); on restart it inherits the original dt from the trace and only rescales STEPS.
-!> \param rtbse_env Entry point - rtbse environment, with omega_max set
+!> \brief Sets the time step bound t* and, under AUTO_TIMESTEP, TIMESTEP and STEPS.
+!>        t* = MIN(2√2 / Ω_max, 2π / (n_p Ω_src), σ_min): the RK4 stability bound of the window of
+!>        initialize_frequency_window and, with an EFIELD, n_p = 10 steps per period of the fastest EFIELD
+!>        frequency Ω_src = max_f (ω_L,f + Ω_0) and the smallest GAUSSIAN width σ_min (ω_L,f = 2π c/λ_f, zero
+!>        without a carrier or for CUSTOM; Ω_0 the first-peak shift). The field terms bound accuracy, not
+!>        stability, and a CUSTOM table's own frequencies are not seen. AUTO_TIMESTEP covers STEPS*TIMESTEP
+!>        within t*/g (g = 1 for TDA, 4 without); a continuation inherits the stored dt and rescales STEPS.
+!> \param rtbse_env Entry point - rtbse environment, with omega_max and omega_shift set
 !> \author Maximilian Graml (11.26)
 ! **************************************************************************************************
    SUBROUTINE initialize_timestep(rtbse_env)
@@ -500,24 +510,29 @@ CONTAINS
 
       CHARACTER(LEN=*), PARAMETER :: routineN = 'initialize_timestep'
 
+      CHARACTER(LEN=24)                                  :: grace_clause
       CHARACTER(LEN=256)                                 :: hint_msg
-      INTEGER                                            :: handle, n_steps_new, n_steps_old
-      LOGICAL                                            :: continuation
-      REAL(KIND=dp)                                      :: grace_factor, sim_dt_as, total_time
+      INTEGER                                            :: handle, i_field, n_steps_new
+      LOGICAL                                            :: continuation, has_custom_field
+      REAL(KIND=dp)                                      :: grace_factor, omega_carrier, omega_src, &
+                                                            rk4_bound, sigma_min, sim_dt_as, &
+                                                            total_time
+      TYPE(efield_type), POINTER                         :: efield
 
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. t* = 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
-      !   2. The grace factor g, 1 in TDA and 4 in ABBA, whether this run continues one, the AUTO_TIMESTEP window
-      !   3. Continuation: inherit the stored dt and rescale STEPS to the window
-      !   4. Fresh run: the largest dt ≤ t*/g that tiles the window
-      !   5. Continuation: refuse a dt above this run's t*, warn above t*/g
+      !   1. The RK4 bound 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
+      !   2. t* from the RK4 bound and the EFIELD's frequency and widths; warn about a CUSTOM field under AUTO_TIMESTEP
+      !   3. The grace factor g, 1 in TDA and 4 in ABBA, and whether this run continues one
+      !   4. Continuation: inherit the stored dt and rescale STEPS to the propagation time
+      !   5. Fresh run: the largest dt ≤ t*/g (to 1e-9) that tiles the propagation time
+      !   6. Continuation: refuse a dt above this run's RK4 bound, warn above t*/g (to 1e-9)
 
-      ! 1. t* = 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
+      ! 1. The RK4 bound 2√2 / Ω_max; refuse a non-positive Ω_max or TIMESTEP
       IF (rtbse_env%omega_max > 0.0_dp) THEN
-         ! t* = 2√2 / Ω_max  (a.u.; imaginary-axis RK4 bound |R(iy)| ≤ 1 at y = 2√2)
-         rtbse_env%maximum_timestep = 2.0_dp*SQRT(2.0_dp)/rtbse_env%omega_max
+         ! 2√2 / Ω_max  (a.u.; imaginary-axis RK4 bound |R(iy)| ≤ 1 at y = 2√2)
+         rk4_bound = 2.0_dp*SQRT(2.0_dp)/rtbse_env%omega_max
       ELSE
          CALL cp_abort(__LOCATION__, &
                        "Error in estimating maximum timestep: largest KS/GW gap is "// &
@@ -529,9 +544,52 @@ CONTAINS
          CALL cp_abort(__LOCATION__, &
                        "Linearized RT-BSE needs a positive MOTION%MD%TIMESTEP")
       END IF
+      rtbse_env%sim_dt_input = rtbse_env%sim_dt
 
-      ! 2. The grace factor g, 1 in TDA and 4 in ABBA, whether this run continues one, the AUTO_TIMESTEP window
-      n_steps_old = MAX(0, rtbse_env%sim_nsteps)
+      ! 2. t* from the RK4 bound and the EFIELD's frequency and widths; warn about a CUSTOM field under AUTO_TIMESTEP
+      rtbse_env%maximum_timestep = rk4_bound
+      rtbse_env%maximum_timestep_set_by = "RK4 stability"
+      IF (rtbse_env%dft_control%apply_efield_field) THEN
+         omega_src = 0.0_dp
+         sigma_min = HUGE(0.0_dp)
+         has_custom_field = .FALSE.
+         DO i_field = 1, SIZE(rtbse_env%dft_control%efield_fields)
+            efield => rtbse_env%dft_control%efield_fields(i_field)%efield
+            ! ω_L = 2π c/λ as make_field's carrier; none without a WAVELENGTH or for CUSTOM
+            IF (efield%envelop_id /= custom_env .AND. efield%wavelength > EPSILON(0.0_dp)) THEN
+               omega_carrier = twopi*c_light_au/efield%wavelength
+            ELSE
+               omega_carrier = 0.0_dp
+            END IF
+            ! in the first-peak frame the source's OV block oscillates at up to ω_L + Ω_0
+            omega_src = MAX(omega_src, omega_carrier + rtbse_env%omega_shift)
+            ! SIGMA, which the input check requires positive
+            IF (efield%envelop_id == gaussian_env) sigma_min = MIN(sigma_min, efield%envelop_r_vars(2))
+            IF (efield%envelop_id == custom_env) has_custom_field = .TRUE.
+         END DO
+         IF (omega_src > 0.0_dp) THEN
+            IF (twopi/(steps_per_period*omega_src) < rtbse_env%maximum_timestep) THEN
+               rtbse_env%maximum_timestep = twopi/(steps_per_period*omega_src)
+               rtbse_env%maximum_timestep_set_by = "EFIELD frequency"
+            END IF
+         END IF
+         IF (sigma_min < rtbse_env%maximum_timestep) THEN
+            rtbse_env%maximum_timestep = sigma_min
+            rtbse_env%maximum_timestep_set_by = "GAUSSIAN SIGMA"
+         END IF
+         rtbse_env%field_omega_src = omega_src
+         IF (sigma_min < HUGE(0.0_dp)) rtbse_env%field_sigma_min = sigma_min
+         ! a continuation can change neither the EFIELD nor the time step, so only a fresh run warns
+         IF (has_custom_field .AND. rtbse_env%auto_timestep .AND. rtbse_env%sim_start == 0) THEN
+            CALL cp_warn(__LOCATION__, &
+                         "DFT%REAL_TIME_PROPAGATION%RTBSE%AUTO_TIMESTEP does not bound the time step by the "// &
+                         "samples of a DFT%EFIELD with ENVELOP CUSTOM (CUSTOM_ENV%TIMESTEP); the run nevertheless "// &
+                         "uses the t* of the run header. To resolve the samples, switch AUTO_TIMESTEP off and set "// &
+                         "MOTION%MD%TIMESTEP and MOTION%MD%STEPS by hand.")
+         END IF
+      END IF
+
+      ! 3. The grace factor g, 1 in TDA and 4 in ABBA, and whether this run continues one
       ! ABBA takes a quarter of t*, a margin chosen by hand; TDA takes t*
       IF (rtbse_env%tda_active) THEN
          grace_factor = 1.0_dp
@@ -543,12 +601,11 @@ CONTAINS
                      rtbse_env%sim_dt_restart > 0.0_dp
 
       IF (rtbse_env%auto_timestep) THEN
-         total_time = REAL(n_steps_old, dp)*rtbse_env%sim_dt
+         ! the propagation time STEPS*TIMESTEP as input, which AUTO_TIMESTEP keeps
+         total_time = REAL(MAX(0, rtbse_env%sim_nsteps), dp)*rtbse_env%sim_dt
          IF (continuation) THEN
-            ! 3. Continuation: inherit the stored dt and rescale STEPS to the window
-            ! Continuation: dt is frozen in the trace, so inherit it and only rescale the step count
-            ! to the requested window. Recomputing dt from the (longer) window would desync the trace
-            ! time-grid.
+            ! 4. Continuation: inherit the stored dt and rescale STEPS to the propagation time
+            ! the trace fixes dt; a dt recomputed from the longer run would leave its time grid
             n_steps_new = restart_step_count(rtbse_env%sim_nsteps, rtbse_env%sim_dt, &
                                              rtbse_env%sim_dt_restart)
             rtbse_env%sim_dt = rtbse_env%sim_dt_restart
@@ -559,8 +616,11 @@ CONTAINS
                ' as and setting STEPS to ', n_steps_new, '.'
             CALL cp_hint(__LOCATION__, TRIM(hint_msg))
          ELSE
-            ! 4. Fresh run: the largest dt ≤ t*/g that tiles the window
-            n_steps_new = MAX(1, CEILING(total_time/(rtbse_env%maximum_timestep/grace_factor)))
+            ! 5. Fresh run: the largest dt ≤ t*/g (to 1e-9) that tiles the propagation time
+            ! SIGMA and the run time are input times, so their ratio can be a whole number that rounding
+            ! lifts by a few ulp; 1e-9, far above that rounding, keeps it whole and lets dt exceed t*/g by at
+            ! most 1e-9 relative
+            n_steps_new = MAX(1, CEILING(total_time/(rtbse_env%maximum_timestep/grace_factor)*(1.0_dp - 1.0E-9_dp)))
             rtbse_env%sim_dt = total_time/REAL(n_steps_new, dp)
             rtbse_env%sim_nsteps = n_steps_new
             sim_dt_as = rtbse_env%sim_dt*seconds*1e18_dp
@@ -571,30 +631,36 @@ CONTAINS
          END IF
       END IF
 
-      ! 5. Continuation: refuse a dt above this run's t*, warn above t*/g
-      ! the dt of the run being continued is fixed by its trace, and this run's eigenvalues set t*: a changed
-      ! TDA_SHIFT_TO_FIRST_PEAK or active window can lower t* below that dt, and RK4 then diverges
+      ! 6. Continuation: refuse a dt above this run's RK4 bound, warn above t*/g (to 1e-9)
+      ! the trace fixes dt and this run's eigenvalues set the bound: a changed TDA_SHIFT_TO_FIRST_PEAK or
+      ! active window can lower the bound below that dt, and RK4 then diverges; the field's terms of t* bound
+      ! accuracy only and g is a margin chosen by hand, so above t*/g the run warns; a shift switched on can lower t*
       IF (continuation) THEN
-         IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep) THEN
+         IF (rtbse_env%sim_dt > rk4_bound) THEN
             CALL cp_abort(__LOCATION__, &
                           "RT_RESTART: the time step of the run being continued ("// &
                           TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_dt*seconds*1e18_dp, '(F12.4)')))// &
                           " as) exceeds this run's RK4 stability limit ("// &
-                          TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep*seconds*1e18_dp, '(F12.4)')))// &
+                          TRIM(ADJUSTL(cp_to_string(rk4_bound*seconds*1e18_dp, '(F12.4)')))// &
                           " as); set DFT%REAL_TIME_PROPAGATION%RTBSE%TDA_SHIFT_TO_FIRST_PEAK, ENERGY_CUTOFF_OCC "// &
                           "and ENERGY_CUTOFF_EMPTY as in that run, or start again with AUTO_TIMESTEP or a "// &
                           "MOTION%MD%TIMESTEP of at most "// &
-                          TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep*seconds*1e18_dp, '(F12.4)')))//" as")
-         ELSE IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor) THEN
-            ! reached only without TDA: with g = 1 a dt above t*/g aborts above
+                          TRIM(ADJUSTL(cp_to_string(rk4_bound*seconds*1e18_dp, '(F12.4)')))//" as")
+         ELSE IF (rtbse_env%sim_dt > rtbse_env%maximum_timestep/grace_factor*(1.0_dp + 1.0E-9_dp)) THEN
+            ! step 5's dt may exceed t*/g by 1e-9 relative, and its continuation must not warn
+            IF (rtbse_env%tda_active) THEN
+               grace_clause = ""
+            ELSE
+               grace_clause = "/4 without TDA"
+            END IF
             CALL cp_warn(__LOCATION__, &
-                         "RT_RESTART: this continuation's time step ("// &
+                         "RT_RESTART: the time step stored by the run being continued, "// &
                          TRIM(ADJUSTL(cp_to_string(rtbse_env%sim_dt*seconds*1e18_dp, '(F12.4)')))// &
-                         " as), that of the run being continued, exceeds "// &
+                         " as, exceeds this run's t*"//TRIM(grace_clause)//" ("// &
                          TRIM(ADJUSTL(cp_to_string(rtbse_env%maximum_timestep/grace_factor*seconds*1e18_dp, &
-                                                   '(F12.4)')))//" as, a quarter of this run's estimated RK4 "// &
-                         "stability limit and the margin AUTO_TIMESTEP keeps without TDA; the run nevertheless "// &
-                         "propagates at that time step")
+                                                   '(F12.4)')))//" as, set by "// &
+                         TRIM(rtbse_env%maximum_timestep_set_by)//"); the run nevertheless propagates at that "// &
+                         "time step. Start again with AUTO_TIMESTEP to stay below it.")
          END IF
       END IF
 
@@ -603,7 +669,8 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Prints the linRTBSE run header to stdout: active-MO window (first/last/count), the
-!>        occupied/virtual energy cutoffs and the kernel that runs.
+!>        occupied/virtual energy cutoffs, the kernel that runs, and the time step with the bound
+!>        that sets t* and its sampling of the EFIELD.
 !> \param rtbse_env Entry point - rtbse environment
 ! **************************************************************************************************
    SUBROUTINE print_linrtbse_header_info(rtbse_env)
@@ -616,8 +683,8 @@ CONTAINS
 
       ! Steps:
       !   1. Propagation window, FFT resolution and Nyquist frequency
-      !   2. Banner, delta pulse and TDA settings
-      !   3. Time step, propagation time and frequency limits
+      !   2. Banner, the drive (delta pulse or EFIELD) and TDA settings
+      !   3. Time step with the bound that sets t* and its sampling of the EFIELD, propagation time and frequency limits
       !   4. Single-particle eigenvalues the propagation uses
       !   5. Active MO window and its KS and QP edges
       !   6. The kernel that runs, with its warnings on every rank
@@ -663,11 +730,25 @@ CONTAINS
 
          WRITE (rtbse_env%unit_nr, '(A)') ''
 
-         ! 3. Time step, propagation time and frequency limits
-         WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Estimated maximum timestep within stability region [as]:', &
+         ! 3. Time step with the bound that sets t* and its sampling of the EFIELD, propagation time and frequency limits
+         WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Maximum timestep t* [as]:', &
             rtbse_env%maximum_timestep*seconds*1e18_dp
+         WRITE (rtbse_env%unit_nr, '(A,T57,A24)') ' Bound that sets t*:', ADJUSTR(rtbse_env%maximum_timestep_set_by)
+         IF (rtbse_env%auto_timestep) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' MOTION%MD%TIMESTEP as input [as]:', &
+               rtbse_env%sim_dt_input*seconds*1e18_dp
+         END IF
          WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Applied timestep [as]:', &
             rtbse_env%sim_dt*seconds*1e18_dp
+         ! how finely the applied timestep samples the drive: its GAUSSIAN width and its fastest EFIELD period
+         IF (rtbse_env%field_sigma_min > 0.0_dp) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Applied timestep over the smallest GAUSSIAN SIGMA:', &
+               rtbse_env%sim_dt/rtbse_env%field_sigma_min
+         END IF
+         IF (rtbse_env%field_omega_src > 0.0_dp) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Applied timesteps per period of the fastest EFIELD frequency:', &
+               twopi/(rtbse_env%field_omega_src*rtbse_env%sim_dt)
+         END IF
          WRITE (rtbse_env%unit_nr, '(A,T71,I10)') ' Number of propagation steps:', n_steps
          WRITE (rtbse_env%unit_nr, '(A,T65,F16.4)') ' Total propagation time [as]:', &
             total_time*seconds*1e18_dp

@@ -230,8 +230,11 @@ MODULE rt_bse_types
       ! Liouvillian eigenvalue diagnostic, once at init without propagation: assemble_abba_blocks probes
       ! apply_liouvillian for A (TDA) or A+B and A-B (ABBA), diagonalized directly or by Cholesky reduction
       LOGICAL                                                   :: diagnose_liouvillian_eig = .FALSE.
-      ! AUTO_TIMESTEP: rewrite TIMESTEP and STEPS to fit the RK4 stability bound
+      ! AUTO_TIMESTEP: rewrite TIMESTEP and STEPS to fit t*, the smaller of the RK4 stability bound and the EFIELD's
+      ! time scales
       LOGICAL                                                   :: auto_timestep = .FALSE.
+      ! the bound that sets t*: the RK4 stability, an EFIELD's carrier frequency plus Ω_0 or a GAUSSIAN's SIGMA
+      CHARACTER(LEN=24)                                         :: maximum_timestep_set_by = "RK4 stability"
       ! Owned fm structures sized to the active MO window. Equal to the full n_ao x n_ao
       ! when no truncation is active.
       TYPE(cp_fm_struct_type), POINTER                          :: fm_struct_mo_active => NULL()
@@ -287,6 +290,13 @@ MODULE rt_bse_types
                                                                    ! a restart); AUTO_TIMESTEP reuses it instead of recomputing dt
                                                                    sim_dt_restart = -1.0_dp, &
                                                                    maximum_timestep = -1.0_dp, &
+                                                                   ! MOTION%MD%TIMESTEP as input, before AUTO_TIMESTEP resets it
+                                                                   sim_dt_input = -1.0_dp, &
+                                                                   ! the smallest GAUSSIAN SIGMA (< 0 without one) and the
+                                                                   ! fastest EFIELD frequency ω_L + Ω_0 (0 without an EFIELD,
+                                                                   ! or when no field has a carrier and Ω_0 is 0)
+                                                                   field_sigma_min = -1.0_dp, &
+                                                                   field_omega_src = 0.0_dp, &
                                                                    omega_max = -1.0_dp, &
                                                                    etrs_threshold = 1.0e-7_dp, &
                                                                    exp_accuracy = 1.0e-10_dp
