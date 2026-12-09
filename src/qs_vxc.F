@@ -548,7 +548,7 @@ CONTAINS
             ALLOCATE (rho_g(mspin))
             DO ispin = 1, mspin
                CALL xc_pw_pool%create_pw(rho_g(ispin))
-               CALL pw_transfer(rho_struct_g(ispin), rho_g(ispin))
+               CALL pw_copy(rho_struct_g(ispin), rho_g(ispin))
             END DO
             DO ispin = 1, mspin
                CALL xc_pw_pool%create_pw(rho_r(ispin))
@@ -562,11 +562,11 @@ CONTAINS
                      TYPE(pw_c1d_gs_type) :: tau_g_aux, tau_g_xc
                      CALL xc_pw_pool%create_pw(tau_g_xc)
                      IF (tau_g_valid) THEN
-                        CALL pw_transfer(tau_struct_g(ispin), tau_g_xc)
+                        CALL pw_copy(tau_struct_g(ispin), tau_g_xc)
                      ELSE
                         CALL auxbas_pw_pool%create_pw(tau_g_aux)
                         CALL pw_transfer(tau_struct_r(ispin), tau_g_aux)
-                        CALL pw_transfer(tau_g_aux, tau_g_xc)
+                        CALL pw_copy(tau_g_aux, tau_g_xc)
                         CALL auxbas_pw_pool%give_back_pw(tau_g_aux)
                      END IF
                      CALL pw_transfer(tau_g_xc, tau(ispin))
@@ -582,7 +582,7 @@ CONTAINS
                   CALL auxbas_pw_pool%create_pw(weights_g_aux)
                   CALL xc_pw_pool%create_pw(weights_g_xc)
                   CALL pw_transfer(weights, weights_g_aux)
-                  CALL pw_transfer(weights_g_aux, weights_g_xc)
+                  CALL pw_copy(weights_g_aux, weights_g_xc)
                   CALL pw_transfer(weights_g_xc, weights_xc)
                   CALL xc_pw_pool%give_back_pw(weights_g_xc)
                   CALL auxbas_pw_pool%give_back_pw(weights_g_aux)
@@ -594,7 +594,7 @@ CONTAINS
                ALLOCATE (rho_nlcc_g_xc, rho_nlcc_xc)
                CALL xc_pw_pool%create_pw(rho_nlcc_g_xc)
                CALL xc_pw_pool%create_pw(rho_nlcc_xc)
-               CALL pw_transfer(rho_nlcc_g, rho_nlcc_g_xc)
+               CALL pw_copy(rho_nlcc_g, rho_nlcc_g_xc)
                CALL pw_transfer(rho_nlcc_g_xc, rho_nlcc_xc)
                rho_nlcc_use => rho_nlcc_xc
                rho_nlcc_g_use => rho_nlcc_g_xc
@@ -714,19 +714,19 @@ CONTAINS
                CALL diagnostics_pw_pool%create_pw(tau_smooth_model_r(ispin))
                IF (uf_grid) THEN
                   IF (rho_g_valid) THEN
-                     CALL pw_transfer(rho_smooth_g(ispin), rho_smooth_model_g(ispin))
+                     CALL pw_copy(rho_smooth_g(ispin), rho_smooth_model_g(ispin))
                   ELSE
                      CALL auxbas_pw_pool%create_pw(tmp_g)
                      CALL pw_transfer(rho_smooth_r(ispin), tmp_g)
-                     CALL pw_transfer(tmp_g, rho_smooth_model_g(ispin))
+                     CALL pw_copy(tmp_g, rho_smooth_model_g(ispin))
                      CALL auxbas_pw_pool%give_back_pw(tmp_g)
                   END IF
                   IF (tau_g_valid) THEN
-                     CALL pw_transfer(tau_smooth_g(ispin), tau_smooth_model_g(ispin))
+                     CALL pw_copy(tau_smooth_g(ispin), tau_smooth_model_g(ispin))
                   ELSE
                      CALL auxbas_pw_pool%create_pw(tmp_g)
                      CALL pw_transfer(tau_smooth_r(ispin), tmp_g)
-                     CALL pw_transfer(tmp_g, tau_smooth_model_g(ispin))
+                     CALL pw_copy(tmp_g, tau_smooth_model_g(ispin))
                      CALL auxbas_pw_pool%give_back_pw(tmp_g)
                   END IF
                ELSE
@@ -851,10 +851,8 @@ CONTAINS
             ALLOCATE (rho_m_rspace(2), rho_m_gspace(2))
             CALL xc_pw_pool%create_pw(rho_m_gspace(1))
             CALL xc_pw_pool%create_pw(rho_m_rspace(1))
-            CALL pw_copy(rho_struct_r(1), rho_m_rspace(1))
-            CALL pw_axpy(rho_struct_r(2), rho_m_rspace(1), alpha=-1._dp)
-            CALL pw_copy(rho_struct_g(1), rho_m_gspace(1))
-            CALL pw_axpy(rho_struct_g(2), rho_m_gspace(1), alpha=-1._dp)
+            CALL pw_axpy(rho_m_rspace(1), rho_struct_r(1), rho_struct_r(2), alpha=-1._dp)
+            CALL pw_axpy(rho_m_gspace(1), rho_struct_g(1), rho_struct_g(2), alpha=-1._dp)
             ! bit sad, these will be just zero...
             CALL xc_pw_pool%create_pw(rho_m_gspace(2))
             CALL xc_pw_pool%create_pw(rho_m_rspace(2))
@@ -1010,7 +1008,7 @@ CONTAINS
                   DO ispin = 1, SIZE(vxc_rho)
                      CALL auxbas_pw_pool%create_pw(tmp_pw)
                      CALL pw_transfer(vxc_rho(ispin), tmp_g)
-                     CALL pw_transfer(tmp_g, tmp_g2)
+                     CALL pw_copy(tmp_g, tmp_g2)
                      CALL pw_transfer(tmp_g2, tmp_pw)
                      CALL xc_pw_pool%give_back_pw(vxc_rho(ispin))
                      vxc_rho(ispin) = tmp_pw
@@ -1020,7 +1018,7 @@ CONTAINS
                   DO ispin = 1, SIZE(vxc_tau)
                      CALL auxbas_pw_pool%create_pw(tmp_pw)
                      CALL pw_transfer(vxc_tau(ispin), tmp_g)
-                     CALL pw_transfer(tmp_g, tmp_g2)
+                     CALL pw_copy(tmp_g, tmp_g2)
                      CALL pw_transfer(tmp_g2, tmp_pw)
                      CALL xc_pw_pool%give_back_pw(vxc_tau(ispin))
                      vxc_tau(ispin) = tmp_pw
@@ -1131,12 +1129,9 @@ CONTAINS
          CALL pw_pool%create_pw(tau_test_g(ispin))
          CALL pw_pool%create_pw(vxc_rho_g(ispin))
          CALL pw_pool%create_pw(vxc_tau_g(ispin))
-         CALL pw_copy(rho_combined_g(ispin), rho_test_g(ispin))
-         CALL pw_axpy(rho_smooth_g(ispin), rho_test_g(ispin), -1.0_dp)
-         CALL pw_copy(rho_combined_r(ispin), rho_test_r(ispin))
-         CALL pw_axpy(rho_smooth_r(ispin), rho_test_r(ispin), -1.0_dp)
-         CALL pw_copy(tau_combined(ispin), tau_test(ispin))
-         CALL pw_axpy(tau_smooth(ispin), tau_test(ispin), -1.0_dp)
+         CALL pw_axpy(rho_test_g(ispin), rho_combined_g(ispin), rho_smooth_g(ispin), -1.0_dp)
+         CALL pw_axpy(rho_test_r(ispin), rho_combined_r(ispin), rho_smooth_r(ispin), -1.0_dp)
+         CALL pw_axpy(tau_test(ispin), tau_combined(ispin), tau_smooth(ispin), -1.0_dp)
          CALL pw_transfer(tau_test(ispin), tau_test_g(ispin))
          CALL pw_transfer(vxc_rho(ispin), vxc_rho_g(ispin))
          CALL pw_transfer(vxc_tau(ispin), vxc_tau_g(ispin))
@@ -1156,14 +1151,11 @@ CONTAINS
       DO istep = 1, SIZE(fd_steps)
          fd_step = fd_steps(istep)
          DO ispin = 1, nspin
-            CALL pw_copy(rho_combined_g(ispin), rho_test_g(ispin))
-            CALL pw_axpy(rho_combined_g(ispin), rho_test_g(ispin), fd_step)
+            CALL pw_axpy(rho_test_g(ispin), rho_combined_g(ispin), rho_combined_g(ispin), fd_step)
             CALL pw_axpy(rho_smooth_g(ispin), rho_test_g(ispin), -fd_step)
-            CALL pw_copy(rho_combined_r(ispin), rho_test_r(ispin))
-            CALL pw_axpy(rho_combined_r(ispin), rho_test_r(ispin), fd_step)
+            CALL pw_axpy(rho_test_r(ispin), rho_combined_r(ispin), rho_combined_r(ispin), fd_step)
             CALL pw_axpy(rho_smooth_r(ispin), rho_test_r(ispin), -fd_step)
-            CALL pw_copy(tau_combined(ispin), tau_test(ispin))
-            CALL pw_axpy(tau_combined(ispin), tau_test(ispin), fd_step)
+            CALL pw_axpy(tau_test(ispin), tau_combined(ispin), tau_combined(ispin), fd_step)
             CALL pw_axpy(tau_smooth(ispin), tau_test(ispin), -fd_step)
          END DO
          CALL skala_gpw_eval( &
@@ -1175,14 +1167,11 @@ CONTAINS
          CPASSERT(.NOT. ASSOCIATED(vxc_dummy_tau))
 
          DO ispin = 1, nspin
-            CALL pw_copy(rho_combined_g(ispin), rho_test_g(ispin))
-            CALL pw_axpy(rho_combined_g(ispin), rho_test_g(ispin), -fd_step)
+            CALL pw_axpy(rho_test_g(ispin), rho_combined_g(ispin), rho_combined_g(ispin), -fd_step)
             CALL pw_axpy(rho_smooth_g(ispin), rho_test_g(ispin), fd_step)
-            CALL pw_copy(rho_combined_r(ispin), rho_test_r(ispin))
-            CALL pw_axpy(rho_combined_r(ispin), rho_test_r(ispin), -fd_step)
+            CALL pw_axpy(rho_test_r(ispin), rho_combined_r(ispin), rho_combined_r(ispin), -fd_step)
             CALL pw_axpy(rho_smooth_r(ispin), rho_test_r(ispin), fd_step)
-            CALL pw_copy(tau_combined(ispin), tau_test(ispin))
-            CALL pw_axpy(tau_combined(ispin), tau_test(ispin), -fd_step)
+            CALL pw_axpy(tau_test(ispin), tau_combined(ispin), tau_combined(ispin), -fd_step)
             CALL pw_axpy(tau_smooth(ispin), tau_test(ispin), fd_step)
          END DO
          CALL skala_gpw_eval( &
@@ -1386,7 +1375,7 @@ CONTAINS
                ALLOCATE (rho_nlcc_g_xc, rho_nlcc_xc)
                CALL xc_pw_pool%create_pw(rho_nlcc_g_xc)
                CALL xc_pw_pool%create_pw(rho_nlcc_xc)
-               CALL pw_transfer(rho_nlcc_g, rho_nlcc_g_xc)
+               CALL pw_copy(rho_nlcc_g, rho_nlcc_g_xc)
                CALL pw_transfer(rho_nlcc_g_xc, rho_nlcc_xc)
                rho_nlcc_use => rho_nlcc_xc
                rho_nlcc_g_use => rho_nlcc_g_xc
@@ -1558,7 +1547,7 @@ CONTAINS
          CALL source_pw_pool%create_pw(source_g)
          CALL target_pw_pool%create_pw(target_g)
          CALL pw_transfer(source, source_g)
-         CALL pw_transfer(source_g, target_g)
+         CALL pw_copy(source_g, target_g)
          CALL pw_transfer(target_g, TARGET)
          CALL target_pw_pool%give_back_pw(target_g)
          CALL source_pw_pool%give_back_pw(source_g)
@@ -1589,7 +1578,7 @@ CONTAINS
       DO ispin = 1, nspins
          CALL pw_pool%create_pw(rho_g_out(ispin))
          CALL pw_pool%create_pw(rho_r_out(ispin))
-         CALL pw_transfer(rho_g_in(ispin), rho_g_out(ispin))
+         CALL pw_copy(rho_g_in(ispin), rho_g_out(ispin))
          CALL pw_transfer(rho_g_out(ispin), rho_r_out(ispin))
       END DO
 
@@ -1622,7 +1611,7 @@ CONTAINS
          CALL target_pw_pool%create_pw(rho_g_out(ispin))
          CALL target_pw_pool%create_pw(rho_r_out(ispin))
          CALL pw_transfer(rho_r_in(ispin), rho_g_in)
-         CALL pw_transfer(rho_g_in, rho_g_out(ispin))
+         CALL pw_copy(rho_g_in, rho_g_out(ispin))
          CALL pw_transfer(rho_g_out(ispin), rho_r_out(ispin))
          CALL source_pw_pool%give_back_pw(rho_g_in)
       END DO

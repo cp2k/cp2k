@@ -30,6 +30,7 @@ MODULE qs_fxc
                                               pw_env_type
    USE pw_grids,                        ONLY: pw_grid_compare
    USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
                                               pw_scale,&
                                               pw_transfer,&
                                               pw_zero
@@ -214,7 +215,7 @@ CONTAINS
                CALL auxbas_pw_pool%create_pw(weights_g)
                CALL xc_pw_pool%create_pw(weights_g_uf)
                CALL pw_transfer(weights, weights_g)
-               CALL pw_transfer(weights_g, weights_g_uf)
+               CALL pw_copy(weights_g, weights_g_uf)
                CALL pw_transfer(weights_g_uf, weights_uf)
                CALL xc_pw_pool%give_back_pw(weights_g_uf)
                CALL auxbas_pw_pool%give_back_pw(weights_g)
@@ -253,7 +254,7 @@ CONTAINS
                      CALL auxbas_pw_pool%create_pw(fxc_g)
                      CALL xc_pw_pool%create_pw(fxc_g_uf)
                      CALL pw_transfer(fxc_rho_uf(ispin), fxc_g_uf)
-                     CALL pw_transfer(fxc_g_uf, fxc_g)
+                     CALL pw_copy(fxc_g_uf, fxc_g)
                      CALL pw_transfer(fxc_g, fxc_rho_lo(ispin))
                      CALL xc_pw_pool%give_back_pw(fxc_g_uf)
                      CALL auxbas_pw_pool%give_back_pw(fxc_g)
@@ -271,7 +272,7 @@ CONTAINS
                      CALL auxbas_pw_pool%create_pw(fxc_g)
                      CALL xc_pw_pool%create_pw(fxc_g_uf)
                      CALL pw_transfer(fxc_tau_uf(ispin), fxc_g_uf)
-                     CALL pw_transfer(fxc_g_uf, fxc_g)
+                     CALL pw_copy(fxc_g_uf, fxc_g)
                      CALL pw_transfer(fxc_g, fxc_tau_lo(ispin))
                      CALL xc_pw_pool%give_back_pw(fxc_g_uf)
                      CALL auxbas_pw_pool%give_back_pw(fxc_g)
@@ -320,7 +321,7 @@ CONTAINS
       ! return potentials
       IF (ASSOCIATED(fxc_rho)) THEN
          DO ispin = 1, MIN(SIZE(fxc_rho_lo), SIZE(fxc_rho))
-            CALL pw_transfer(fxc_rho_lo(ispin), fxc_rho(ispin))
+            CALL pw_copy(fxc_rho_lo(ispin), fxc_rho(ispin))
          END DO
          DO ispin = 1, SIZE(fxc_rho_lo)
             CALL auxbas_pw_pool%give_back_pw(fxc_rho_lo(ispin))
@@ -332,7 +333,7 @@ CONTAINS
       IF (ASSOCIATED(fxc_tau)) THEN
          IF (ASSOCIATED(fxc_tau_lo)) THEN
             DO ispin = 1, MIN(SIZE(fxc_tau_lo), SIZE(fxc_tau))
-               CALL pw_transfer(fxc_tau_lo(ispin), fxc_tau(ispin))
+               CALL pw_copy(fxc_tau_lo(ispin), fxc_tau(ispin))
             END DO
             DO ispin = 1, SIZE(fxc_tau_lo)
                CALL auxbas_pw_pool%give_back_pw(fxc_tau_lo(ispin))
@@ -625,7 +626,7 @@ CONTAINS
                CALL auxbas_pw_pool%create_pw(weights_g)
                CALL xc_pw_pool%create_pw(weights_g_uf)
                CALL pw_transfer(weights, weights_g)
-               CALL pw_transfer(weights_g, weights_g_uf)
+               CALL pw_copy(weights_g, weights_g_uf)
                CALL pw_transfer(weights_g_uf, weights_uf)
                CALL xc_pw_pool%give_back_pw(weights_g_uf)
                CALL auxbas_pw_pool%give_back_pw(weights_g)
@@ -826,7 +827,7 @@ CONTAINS
                CALL auxbas_pw_pool%create_pw(weights_g)
                CALL xc_pw_pool%create_pw(weights_g_uf)
                CALL pw_transfer(weights, weights_g)
-               CALL pw_transfer(weights_g, weights_g_uf)
+               CALL pw_copy(weights_g, weights_g_uf)
                CALL pw_transfer(weights_g_uf, weights_uf)
                CALL xc_pw_pool%give_back_pw(weights_g_uf)
                CALL auxbas_pw_pool%give_back_pw(weights_g)
@@ -858,7 +859,7 @@ CONTAINS
                   CALL auxbas_pw_pool%create_pw(fxc_g)
                   CALL xc_pw_pool%create_pw(fxc_g_uf)
                   CALL pw_transfer(fxc_rho_uf(ispin), fxc_g_uf)
-                  CALL pw_transfer(fxc_g_uf, fxc_g)
+                  CALL pw_copy(fxc_g_uf, fxc_g)
                   CALL pw_transfer(fxc_g, fxc_rho_lo(ispin))
                   CALL xc_pw_pool%give_back_pw(fxc_g_uf)
                   CALL auxbas_pw_pool%give_back_pw(fxc_g)
@@ -876,7 +877,7 @@ CONTAINS
                   CALL auxbas_pw_pool%create_pw(fxc_g)
                   CALL xc_pw_pool%create_pw(fxc_g_uf)
                   CALL pw_transfer(fxc_tau_uf(ispin), fxc_g_uf)
-                  CALL pw_transfer(fxc_g_uf, fxc_g)
+                  CALL pw_copy(fxc_g_uf, fxc_g)
                   CALL pw_transfer(fxc_g, fxc_tau_lo(ispin))
                   CALL xc_pw_pool%give_back_pw(fxc_g_uf)
                   CALL auxbas_pw_pool%give_back_pw(fxc_g)
@@ -896,7 +897,7 @@ CONTAINS
       ! return potentials
       IF (ASSOCIATED(fxc_rho)) THEN
          DO ispin = 1, MIN(SIZE(fxc_rho_lo), SIZE(fxc_rho))
-            CALL pw_transfer(fxc_rho_lo(ispin), fxc_rho(ispin))
+            CALL pw_copy(fxc_rho_lo(ispin), fxc_rho(ispin))
          END DO
          DO ispin = 1, SIZE(fxc_rho_lo)
             CALL auxbas_pw_pool%give_back_pw(fxc_rho_lo(ispin))
@@ -908,7 +909,7 @@ CONTAINS
       IF (ASSOCIATED(fxc_tau)) THEN
          IF (ASSOCIATED(fxc_tau_lo)) THEN
             DO ispin = 1, MIN(SIZE(fxc_tau_lo), SIZE(fxc_tau))
-               CALL pw_transfer(fxc_tau_lo(ispin), fxc_tau(ispin))
+               CALL pw_copy(fxc_tau_lo(ispin), fxc_tau(ispin))
             END DO
             DO ispin = 1, SIZE(fxc_tau_lo)
                CALL auxbas_pw_pool%give_back_pw(fxc_tau_lo(ispin))

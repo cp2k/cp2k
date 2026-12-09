@@ -961,8 +961,7 @@ CONTAINS
       ! Hartree sic corrections
       SELECT CASE (dft_control%sic_method_id)
       CASE (sic_mauri_us, sic_mauri_spz)
-         CALL pw_copy(rho_g(1), work_rho)
-         CALL pw_axpy(rho_g(2), work_rho, alpha=-1._dp)
+         CALL pw_axpy(work_rho, rho_g(1), rho_g(2), alpha=-1._dp)
          CALL pw_poisson_solve(poisson_env, work_rho, ener, work_v)
       CASE (sic_ad)
          ! find out how many elecs we have
@@ -970,8 +969,7 @@ CONTAINS
          CALL get_mo_set(mo_set=mo_array(1), nelectron=nelec_a)
          CALL get_mo_set(mo_set=mo_array(2), nelectron=nelec_b)
          nelec = nelec_a + nelec_b
-         CALL pw_copy(rho_g(1), work_rho)
-         CALL pw_axpy(rho_g(2), work_rho)
+         CALL pw_axpy(work_rho, rho_g(1), rho_g(2))
          scaling = 1.0_dp/REAL(nelec, KIND=dp)
          CALL pw_scale(work_rho, scaling)
          CALL pw_poisson_solve(poisson_env, work_rho, ener, work_v)

@@ -36,9 +36,9 @@ MODULE qs_harris_utils
    USE particle_types,                  ONLY: particle_type
    USE pw_env_types,                    ONLY: pw_env_type
    USE pw_grid_types,                   ONLY: pw_grid_type
-   USE pw_methods,                      ONLY: pw_copy,&
+   USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
                                               pw_integrate_function,&
-                                              pw_scale,&
                                               pw_transfer,&
                                               pw_zero
    USE pw_types,                        ONLY: pw_c1d_gs_type,&
@@ -606,11 +606,11 @@ CONTAINS
       END DO
 
       ! copy potentials
-      CALL pw_transfer(vh_rspace, harris_env%vh_rspace)
+      CALL pw_copy(vh_rspace, harris_env%vh_rspace)
       IF (ASSOCIATED(vxc_rspace)) THEN
          DO ispin = 1, nspins
-            CALL pw_transfer(vxc_rspace(ispin), harris_env%vxc_rspace(ispin))
-            CALL pw_scale(harris_env%vxc_rspace(ispin), vxc_rspace(ispin)%pw_grid%dvol)
+            CALL pw_axpy(vxc_rspace(ispin), harris_env%vxc_rspace(ispin), &
+                         alpha=vxc_rspace(ispin)%pw_grid%dvol, beta=0.0_dp)
          END DO
       ELSE
          DO ispin = 1, nspins

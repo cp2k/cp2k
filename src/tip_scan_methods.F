@@ -25,6 +25,7 @@ MODULE tip_scan_methods
    USE pw_grids,                        ONLY: pw_grid_create,&
                                               pw_grid_release
    USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
                                               pw_multiply_with,&
                                               pw_structure_factor,&
                                               pw_transfer,&
@@ -130,7 +131,7 @@ CONTAINS
          CALL auxbas_pw_pool%create_pw(sf)
 
          ! get the reference tip potential and store it in reciprocal space (vref)
-         CALL pw_transfer(scan_env%tip_pw_g, vref)
+         CALL pw_copy(scan_env%tip_pw_g, vref)
 
          ! store reference MOs
          CALL get_qs_env(qs_env, mos=mos)

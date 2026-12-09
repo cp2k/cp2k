@@ -78,6 +78,7 @@ MODULE qs_collocate_density
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
                                               pw_integrate_function,&
                                               pw_transfer,&
                                               pw_zero
@@ -931,7 +932,11 @@ CONTAINS
 
          total_rho = pw_integrate_function(rhoc_r, isign=-1)
 
-         CALL pw_transfer(rhoc_r, rho_core)
+         #:if kind == "r3d_rs"
+            CALL pw_copy(rhoc_r, rho_core)
+         #:else
+            CALL pw_transfer(rhoc_r, rho_core)
+         #:endif
 
          CALL auxbas_pw_pool%give_back_pw(rhoc_r)
 

@@ -30,7 +30,9 @@ MODULE qs_ks_reference
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_grid_types,                   ONLY: pw_grid_type
-   USE pw_methods,                      ONLY: pw_scale,&
+   USE pw_methods,                      ONLY: pw_axpy,&
+                                              pw_copy,&
+                                              pw_scale,&
                                               pw_transfer,&
                                               pw_zero
    USE pw_poisson_methods,              ONLY: pw_poisson_solve
@@ -259,14 +261,14 @@ CONTAINS
          END IF
       END DO
       !
-      CALL pw_transfer(v_hartree_rspace, vh_rspace)
+      CALL pw_copy(v_hartree_rspace, vh_rspace)
       IF (ASSOCIATED(v_rspace)) THEN
          DO ispin = 1, nspins
-            CALL pw_transfer(v_rspace(ispin), vxc_rspace(ispin))
-            CALL pw_scale(vxc_rspace(ispin), v_rspace(ispin)%pw_grid%dvol)
+            CALL pw_axpy(v_rspace(ispin), vxc_rspace(ispin), &
+                         alpha=v_rspace(ispin)%pw_grid%dvol, beta=0.0_dp)
             IF (ASSOCIATED(v_tau_rspace)) THEN
-               CALL pw_transfer(v_tau_rspace(ispin), vtau_rspace(ispin))
-               CALL pw_scale(vtau_rspace(ispin), v_tau_rspace(ispin)%pw_grid%dvol)
+               CALL pw_axpy(v_tau_rspace(ispin), vtau_rspace(ispin), &
+                            alpha=v_tau_rspace(ispin)%pw_grid%dvol, beta=0.0_dp)
             END IF
          END DO
       ELSE
@@ -276,15 +278,15 @@ CONTAINS
       END IF
       IF (ASSOCIATED(v_admm_rspace)) THEN
          DO ispin = 1, nspins
-            CALL pw_transfer(v_admm_rspace(ispin), vadmm_rspace(ispin))
-            CALL pw_scale(vadmm_rspace(ispin), vadmm_rspace(ispin)%pw_grid%dvol)
+            CALL pw_axpy(v_admm_rspace(ispin), vadmm_rspace(ispin), &
+                         alpha=vadmm_rspace(ispin)%pw_grid%dvol, beta=0.0_dp)
          END DO
       END IF
       IF (PRESENT(vadmm_tau_rspace)) THEN
          IF (ASSOCIATED(v_admm_tau_rspace)) THEN
             DO ispin = 1, nspins
-               CALL pw_transfer(v_admm_tau_rspace(ispin), vadmm_tau_rspace(ispin))
-               CALL pw_scale(vadmm_tau_rspace(ispin), vadmm_tau_rspace(ispin)%pw_grid%dvol)
+               CALL pw_axpy(v_admm_tau_rspace(ispin), vadmm_tau_rspace(ispin), &
+                            alpha=vadmm_tau_rspace(ispin)%pw_grid%dvol, beta=0.0_dp)
             END DO
          END IF
       END IF

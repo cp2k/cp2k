@@ -210,8 +210,7 @@ CONTAINS
 
       CALL fde_get_env_density(qs_env, rho_b_r)
       CALL auxbas_pw_pool%create_pw(rho_ab)
-      CALL pw_copy(rho_b_r, rho_ab)
-      CALL pw_axpy(rho, rho_ab, 1.0_dp)
+      CALL pw_axpy(rho_ab, rho_b_r, rho, 1.0_dp)
 
       xc_section => section_vals_get_subs_vals(input, "DFT%XC")
       kg_xc_section => section_vals_get_subs_vals(input, "DFT%KG_METHOD%XC")

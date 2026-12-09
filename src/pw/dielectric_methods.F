@@ -149,7 +149,11 @@ CONTAINS
          CALL pw_pool%create_pw(rho_elec_rs)
 
          ! for evaluating epsilon make sure rho is in the real space
-         CALL pw_transfer(rho, rho_elec_rs)
+         #:if kind == "r3d_rs"
+            CALL pw_copy(rho, rho_elec_rs)
+         #:else
+            CALL pw_transfer(rho, rho_elec_rs)
+         #:endif
 
          IF (PRESENT(rho_core)) THEN
             ! make sure rho_core is in the real space
@@ -335,7 +339,11 @@ CONTAINS
 
          ! make sure rho is in the real space
          CALL pw_pool_orig%create_pw(rho_elec_rs)
-         CALL pw_transfer(rho, rho_elec_rs)
+         #:if kind == "r3d_rs"
+            CALL pw_copy(rho, rho_elec_rs)
+         #:else
+            CALL pw_transfer(rho, rho_elec_rs)
+         #:endif
          ! expand rho_elec
          CALL pw_pool_xpndd%create_pw(rho_elec_rs_xpndd)
          CALL pw_expand(neumann_directions, recv_msgs_bnds, dests_expand, srcs_expand, flipg_stat, bounds_shftd, &
@@ -862,8 +870,7 @@ CONTAINS
       DO i = 1, 3
          nd(:) = 0
          nd(i) = 1
-         CALL pw_copy(work_gs(1), work_gs(2))
-         CALL pw_derive(work_gs(2), nd(:))
+         CALL pw_derive(work_gs(2), work_gs(1), nd(:))
          CALL pw_transfer(work_gs(2), df(i))
       END DO
 

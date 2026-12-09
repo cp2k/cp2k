@@ -1149,8 +1149,7 @@ CONTAINS
          BLOCK
             TYPE(pw_r3d_rs_type) :: rho_elec_rspace
             CALL auxbas_pw_pool%create_pw(pw=rho_elec_rspace)
-            CALL pw_copy(rho_r(1), rho_elec_rspace)
-            CALL pw_axpy(rho_r(2), rho_elec_rspace)
+            CALL pw_axpy(rho_elec_rspace, rho_r(1), rho_r(2))
             filename = "ELECTRON_DENSITY"
             mpi_io = .TRUE.
             unit_nr = cp_print_key_unit_nr(logger, cube_section, '', &
@@ -1170,8 +1169,7 @@ CONTAINS
                                particles=particles, zeff=zcharge, stride=section_get_ivals(cube_section, "STRIDE"), &
                                mpi_io=mpi_io)
             CALL cp_print_key_finished_output(unit_nr, logger, cube_section, '', mpi_io=mpi_io)
-            CALL pw_copy(rho_r(1), rho_elec_rspace)
-            CALL pw_axpy(rho_r(2), rho_elec_rspace, alpha=-1.0_dp)
+            CALL pw_axpy(rho_elec_rspace, rho_r(1), rho_r(2), alpha=-1.0_dp)
             filename = "SPIN_DENSITY"
             mpi_io = .TRUE.
             unit_nr = cp_print_key_unit_nr(logger, cube_section, '', &
@@ -1391,7 +1389,7 @@ CONTAINS
                   CALL auxbas_pw_pool%create_pw(pw=vhartree)
                   udvol = 1.0_dp/rho_tot_rspace%pw_grid%dvol
                   DO id = 1, 3
-                     CALL pw_transfer(rho_tot_gspace, vhartree)
+                     CALL pw_copy(rho_tot_gspace, vhartree)
                      nd = 0
                      nd(id) = 1
                      CALL pw_derive(vhartree, nd)

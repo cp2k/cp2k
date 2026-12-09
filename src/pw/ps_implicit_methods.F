@@ -248,14 +248,12 @@ CONTAINS
 
 ! v_new = v_old + \omega * QAinvxres_old
          CALL pw_scale(QAinvxres, omega)
-         CALL pw_copy(QAinvxres, v_new)
-         CALL pw_axpy(v_old, v_new)
+         CALL pw_axpy(v_new, QAinvxres, v_old)
 
 ! res_new = res_old - \omega * ( \Delta(QAinvxres_old) + P(QAinvxres_old) )
 !         = (1 - \omega) * res_old - \omega * PxQAinvxres
          CALL apply_P_operator(pw_pool, dielectric, QAinvxres, PxQAinvxres)
-         CALL pw_copy(PxQAinvxres, res_new)
-         CALL pw_scale(res_new, -1.0_dp)
+         CALL pw_axpy(PxQAinvxres, res_new, alpha=-1.0_dp, beta=0.0_dp)
          CALL pw_axpy(res_old, res_new, 1.0_dp - omega)
 
 ! compute the error
@@ -415,14 +413,12 @@ CONTAINS
 
 ! v_new = v_old + \omega * QAinvxres_old
          CALL pw_scale(QAinvxres, omega)
-         CALL pw_copy(QAinvxres, v_new_xpndd)
-         CALL pw_axpy(v_old, v_new_xpndd)
+         CALL pw_axpy(v_new_xpndd, QAinvxres, v_old)
 
 ! res_new = res_old - \omega * ( \Delta(QAinvxres_old) + P(QAinvxres_old) )
 !         = (1 - \omega) * res_old - \omega * PxQAinvxres
          CALL apply_P_operator(pw_pool_xpndd, dielectric, QAinvxres, PxQAinvxres)
-         CALL pw_copy(PxQAinvxres, res_new)
-         CALL pw_scale(res_new, -1.0_dp)
+         CALL pw_axpy(PxQAinvxres, res_new, alpha=-1.0_dp, beta=0.0_dp)
          CALL pw_axpy(res_old, res_new, 1.0_dp - omega)
 
 ! compute the error
@@ -631,8 +627,7 @@ CONTAINS
 
 ! v_new (v_bar) = v_old + \omega * QAinvxres_old
          CALL pw_scale(QAinvxres, omega)
-         CALL pw_copy(QAinvxres, v_new)
-         CALL pw_axpy(v_old, v_new)
+         CALL pw_axpy(v_new, QAinvxres, v_old)
 
 ! evaluate 1^t * (g - \Delta(\bar{v}) - P(\bar{v}))
 !        = 1^t * (g - P(\bar{v}))
@@ -920,8 +915,7 @@ CONTAINS
 
 ! v_new (v_bar) = v_old + \omega * QAinvxres_old
          CALL pw_scale(QAinvxres, omega)
-         CALL pw_copy(QAinvxres, v_new_xpndd)
-         CALL pw_axpy(v_old, v_new_xpndd)
+         CALL pw_axpy(v_new_xpndd, QAinvxres, v_old)
 
 ! evaluate 1^t * (g - \Delta(\bar{v}) - P(\bar{v}))
 !        = 1^t * (g - P(\bar{v}))

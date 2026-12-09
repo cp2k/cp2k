@@ -44,7 +44,6 @@ MODULE qs_cdft_methods
    USE pw_env_types,                    ONLY: pw_env_get,&
                                               pw_env_type
    USE pw_methods,                      ONLY: pw_axpy,&
-                                              pw_copy,&
                                               pw_integral_ab,&
                                               pw_integrate_function,&
                                               pw_set,&
@@ -1624,8 +1623,8 @@ CONTAINS
       ! Sum up fragments
       DO i = 1, nfrag_spins
          CALL auxbas_pw_pool%create_pw(rho_frag(i))
-         CALL pw_copy(cdft_control%fragments(i, 1), rho_frag(i))
-         CALL pw_axpy(cdft_control%fragments(i, 2), rho_frag(i), 1.0_dp)
+         CALL pw_axpy(rho_frag(i), cdft_control%fragments(i, 1), &
+                      cdft_control%fragments(i, 2), 1.0_dp)
          CALL auxbas_pw_pool%give_back_pw(cdft_control%fragments(i, 1))
          CALL auxbas_pw_pool%give_back_pw(cdft_control%fragments(i, 2))
       END DO

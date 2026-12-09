@@ -123,8 +123,7 @@ CONTAINS
          ELSE IF (triplet) THEN
             CALL pw_copy(rho_g(1), rhog)
          ELSE
-            CALL pw_copy(rho_g(1), rhog)
-            CALL pw_scale(rhog, 0.5_dp)
+            CALL pw_axpy(rho_g(1), rhog, alpha=0.5_dp, beta=0.0_dp)
          END IF
          CALL xc_pw_gradient(rhoa, rhog, tmpg, drhoa(:), xc_deriv_pw)
          bo(1:2, 1:3) = rhoa%pw_grid%bounds_local(1:2, 1:3)
