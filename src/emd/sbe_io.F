@@ -449,9 +449,9 @@ CONTAINS
                                   comp_opt=rt_file_comp_real)
             END IF
          END IF
-      END DO
 
-      CALL cp_print_key_finished_output(occ_unit, logger, sbe_env%occ_kp_section)
+         CALL cp_print_key_finished_output(occ_unit, logger, sbe_env%occ_kp_section)
+      END DO
 
       DEALLOCATE (xvals)
       DEALLOCATE (yvals)

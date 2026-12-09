@@ -87,8 +87,6 @@ CONTAINS
       TYPE(qs_environment_type), POINTER                 :: qs_env
       TYPE(sbe_env_type), POINTER                        :: sbe_env
 
-! Variables for bandstructure
-
       unit_nr = cp_logger_get_default_io_unit()
       IF (unit_nr > 0) CALL print_sbe_header_info(unit_nr)
 
@@ -149,13 +147,9 @@ CONTAINS
          ! Explicitly set the fields to zero
          sbe_env%field(:) = 0.0_dp
          sbe_env%vector_potential(:) = 0.0_dp
-         CALL update_kp_matrices(sbe_env, ikp=i)
          i_local = i - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
-         CALL rs_to_kp(sbe_env%overlap_rs(1, :, :, :), sbe_env%overlap_kp(:, :), &
-                       sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:, i))
          DO j = 1, sbe_env%n_spin
-            CALL rs_to_kp(sbe_env%ham_zero_rs(j, :, :, :), sbe_env%ham_zero_kp(j, :, :), &
-                          sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:, i))
+            CALL update_kp_matrices(sbe_env, ikp=i, ispin_opt=j)
             CALL diagonalize_ham_zero(sbe_env, ispin_opt=j)
             ! Initialize the density
             CALL init_densmat_at_kp(sbe_env%densmat(j, :, :, i_local), j, &
@@ -377,13 +371,12 @@ CONTAINS
 
       ! RK-4
       ! k1 term
-      ! Vector potential is always set from before (previous timestep or delta kick or zero)
+      ! Vector potential is always set from before
       CALL propagator_commutator(sbe_env%densmat_work(1, :, :), &
                                  sbe_env%inv_overlap_kp(:, :), &
                                  sbe_env%ham_kp(ispin, :, :), &
                                  densmat_old(:, :), &
                                  densmat_new(:, :))
-      ! Add the non-commutator terms
       ! Add the damping term -- eigvectors set before
       CALL get_damping_term(sbe_env, sbe_env%damping, densmat_old(:, :), ispin)
       ! k1 term for the density matrix
@@ -430,7 +423,7 @@ CONTAINS
                                  densmat_old(:, :) + &
                                  sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(2, :, :), &
                                  densmat_new(:, :))
-      ! Add the non-commutator terms - damping and overlap derivative
+      ! Add the non-commutator terms - damping
       CALL get_damping_term(sbe_env, sbe_env%damping, &
                             densmat_old(:, :) + sbe_env%sim_dt*0.5_dp*sbe_env%densmat_work(2, :, :), &
                             ispin)
@@ -510,11 +503,9 @@ CONTAINS
       REAL(KIND=dp), DIMENSION(3), OPTIONAL              :: current_vector_opt, field_opt
       INTEGER, INTENT(IN), OPTIONAL                      :: ispin_opt
 
-      INTEGER                                            :: ikp_local, info, ispin, j, k, spin_high, &
+      INTEGER                                            :: info, ispin, j, k, spin_high, &
                                                             spin_low
       REAL(KIND=dp), DIMENSION(3)                        :: field, xkp_current
-
-      ikp_local = ikp - sbe_env%kpoints%kp_dist(1, sbe_env%mepos) + 1
 
       ! Calculate the xkp based on equilibrium xkp and vector potential
       ! Save the shift for use with observables
@@ -659,13 +650,9 @@ CONTAINS
          ! Explicitly set the fields to zero
          sbe_env%field(:) = 0.0_dp
          sbe_env%vector_potential(:) = 0.0_dp
-         CALL update_kp_matrices(sbe_env, ikp=ikp)
          ikp_local = ikp - sbe_env%kset_dist(1, sbe_env%mepos) + 1
-         CALL rs_to_kp(sbe_env%overlap_rs(1, :, :, :), sbe_env%overlap_kp(:, :), &
-                       sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:, ikp))
          DO ispin = 1, sbe_env%n_spin
-            CALL rs_to_kp(sbe_env%ham_zero_rs(ispin, :, :, :), sbe_env%ham_zero_kp(ispin, :, :), &
-                          sbe_env%kpoints%index_to_cell, sbe_env%kpoints%xkp(:, ikp))
+            CALL update_kp_matrices(sbe_env, ikp=ikp, ispin_opt=ispin)
             CALL diagonalize_ham_zero(sbe_env, ispin_opt=ispin)
 
             ! Log the eigenvalues

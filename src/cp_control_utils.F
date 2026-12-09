@@ -3520,8 +3520,7 @@ CONTAINS
                                 i_val=dft_control%rtp_control%aspc_order)
       CALL section_vals_val_get(rtp_section, "EXP_ACCURACY", &
                                 r_val=dft_control%rtp_control%eps_exp)
-      ! Marek : In case RTBSE and SBE sections are present, warn the user
-      ! Marek : TODO : Decide on periodic vs non-periodic behaviour - should abort if not-compatible?
+      ! Marek : In case RTBSE and SBE sections are present, abort
       CALL section_vals_val_get(rtp_section, "RTBSE%_SECTION_PARAMETERS_", &
                                 i_val=dft_control%rtp_control%rtp_method)
       CALL section_vals_get(section_vals_get_subs_vals(rtp_section, &

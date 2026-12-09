@@ -2584,7 +2584,6 @@ CONTAINS
                           "the strong field propagation methods.", &
                           repeats=.FALSE.)
 
-      ! Marek : Handing over control to the sbe module
       CALL keyword_create(keyword, __LOCATION__, name="METHOD", &
                           description="When set to SBE, uses semiconductor Bloch equations to propagate electron density "// &
                           "only in time, without interacting terms. "// &

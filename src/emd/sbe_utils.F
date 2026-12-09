@@ -66,8 +66,6 @@ CONTAINS
       INTEGER                                            :: handle, i, offset
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: requests
 
-! Determine whether lengths only is better than classic
-
       CALL timeset(routineN, handle)
 
       offset = 0
@@ -134,8 +132,6 @@ CONTAINS
       INTEGER                                            :: handle, i, offset
       INTEGER, ALLOCATABLE, DIMENSION(:)                 :: len_dist
       TYPE(mp_request_type), ALLOCATABLE, DIMENSION(:)   :: requests
-
-! Determine whether lengths only is better than classic
 
       CALL timeset(routineN, handle)
 

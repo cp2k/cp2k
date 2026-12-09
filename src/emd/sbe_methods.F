@@ -41,7 +41,7 @@ CONTAINS
 !> \param densmat Densitry matrix to be populated (specific spin and kpoint)
 !> \param ispin Spin index of the given density matrix (needed to retrieve relevant occupation)
 !> \param qs_env QS environment, needed to get occupations
-!> \param sbe_env SBE environment, provides workspace (densmat_work(1:2,:,:))
+!> \param sbe_env SBE environment, provides workspace
 !> \date 12.2025
 !> \author Stepan Marek
 ! **************************************************************************************************
@@ -140,7 +140,7 @@ CONTAINS
                        sbe_env%eigvectors(ispin, :, :), "C", &
                        damping_term)
       ! Damping term now contains rho_AO with MO-diagonals set to zero
-      ! To finish the damping term, divide by T_2 time, multiply by correct sign
+      ! To finish the damping term, multiply by correct sign
       damping_term(:, :) = -damping_term(:, :)
 
       CALL timestop(handle)
@@ -161,9 +161,6 @@ CONTAINS
       INTEGER                                            :: ikp
 
       INTEGER                                            :: ispin, n
-
-! dim 1 : spin, dim 2 : band
-! dim 1 : spin, dim 2 : rows, dim 3 : cols
 
       ! For current local kpoint, get the transformation from AO to get n_m(k)
       DO ispin = 1, sbe_env%n_spin
@@ -208,10 +205,8 @@ CONTAINS
       xkp(:) = sbe_env%kpoints%xkp(:, ikp) + sbe_env%xkp_shift(:)
 
       ! Loop for cartesian directions
-      ! DEBUG : Initial tests show that there is very little difference for allocation/no-allocation here
       DO k = 1, 3
          ! Get the k-derivative of the Hamiltonian, store it in the densmat workspace
-         ! should be done after propagation?
          CALL rs_to_kp(sbe_env%ham_zero_rs(ispin, :, :, :), sbe_env%densmat_work(1, :, :), &
                        sbe_env%kpoints%index_to_cell, xkp, k, sbe_env%hmat)
 

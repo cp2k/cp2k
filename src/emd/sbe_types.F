@@ -407,9 +407,6 @@ CONTAINS
          ! Read the dimensions
          CALL section_vals_val_get(kp_section, "GRID", i_vals=mpack_dim)
 
-         ! This is setup but not used typically
-         sbe_env%kpoints%nkp_grid(:) = mpack_dim(:)
-
          ! Actual xkp+wkp calculation
          sbe_env%integrand_nkp = PRODUCT(mpack_dim)
          NULLIFY (mpack_xkp)
@@ -444,7 +441,6 @@ CONTAINS
 
       ELSE
          ! Empty grid
-         sbe_env%kpoints%nkp_grid(:) = 0
          sbe_env%integrand_nkp = 0
          NULLIFY (mpack_xkp)
          ALLOCATE (mpack_xkp(3, 0))
@@ -454,7 +450,6 @@ CONTAINS
       ! Kset -- can be done alongside or instead of mpack
       IF (IAND(kp_scheme_i, sbe_kpoints_kset) == sbe_kpoints_kset) THEN
          ! Get the definitions
-         CALL section_vals_get(kp_section)
          kp_set_section => section_vals_get_subs_vals(kp_section, "KPOINT_SET")
          CALL section_vals_get(kp_set_section, n_repetition=nsets)
          sbe_env%kset_nkp = 0
