@@ -39,7 +39,7 @@
     &XC
       &XC_FUNCTIONAL
         &GAUXC
-          GRID FINE
+          GRID GM3
           MODEL pbe.fun
           ! Exercise the repeated fixed-density virial diagnostic on this small basis.
           MOLECULAR_VIRIAL_DEBUG T
