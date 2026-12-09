@@ -63,6 +63,7 @@ MODULE rt_bse_linearized
                                               cp_print_key_unit_nr,&
                                               cp_rm_iter_level
    USE dbt_api,                         ONLY: dbt_copy_matrix_to_tensor
+   USE efield_utils,                    ONLY: make_field
    USE force_env_methods,               ONLY: force_env_calc_energy_force
    USE force_env_types,                 ONLY: force_env_get,&
                                               force_env_type
@@ -154,7 +155,7 @@ CONTAINS
       !   3. Set up C_active, the moments, the overlap and ρ^0, and load a restart density and its dipole shift
       !   4. Set up the single-particle Hamiltonian, check it against a restart, set up the kernels
       !   5. Run the Liouvillian eigenvalue diagnostic, if requested
-      !   6. Write the t = 0 field and moments and apply the delta kick
+      !   6. Write the t = 0 field and moments, and apply the delta kick of a kick run
       !   7. Propagate: an RK4 step, then the output and restart files of that step, until STEPS or a stop
       !   8. Fourier transform the traces, or after a stop hint at the continuation, and release rtbse_env
 
@@ -253,13 +254,19 @@ CONTAINS
          CALL diagnose_liouvillian_eigenvalues(rtbse_env)
       END IF
 
-      ! 6. Write the t = 0 field and moments and apply the delta kick
+      ! 6. Write the t = 0 field and moments, and apply the delta kick of a kick run
       ! Setup the time based on the starting step
       ! dt equals the continued run's: enforced before the SCF, or inherited under AUTO_TIMESTEP
       rtbse_env%sim_time = REAL(rtbse_env%sim_start, dp)*rtbse_env%sim_dt
       NULLIFY (rho_lab)
       ! Output 0 time moments and field
       IF (.NOT. rtbse_env%restart_extracted) THEN
+         CALL update_output_field(rtbse_env)
+         ! E_x, E_y, E_z at t = 0, the field before the first step
+         IF (rtbse_env%dft_control%apply_efield_field .AND. rtbse_env%unit_nr > 0) THEN
+            WRITE (rtbse_env%unit_nr, '(A,T33,3ES16.8)') &
+               " RTBSE| Field at t = 0 [a.u.]", rtbse_env%field(1:3)
+         END IF
          CALL output_field(rtbse_env, append_opt=.FALSE.)
          CALL build_rho_lab(rtbse_env, rtbse_env%rho, rtbse_env%sim_time, rho_lab)
          CALL output_moments(rtbse_env, rho_lab)
@@ -317,7 +324,8 @@ CONTAINS
          DO j = 1, rtbse_env%n_spin
             CALL cp_cfm_to_cfm(rtbse_env%rho_new(j), rtbse_env%rho(j))
          END DO
-         ! Print the updated field
+         ! Print the field at the new time
+         CALL update_output_field(rtbse_env)
          CALL output_field(rtbse_env)
          ! rho is the rotating-frame density at physical time t_phys = (i+1)*dt.
          ! Build a lab-frame copy once and feed it to all observable/restart sinks.
@@ -623,7 +631,7 @@ CONTAINS
       IF (rtbse_env%sim_dt > 0.0_dp) nyquist_frequency = twopi/(2.0_dp*rtbse_env%sim_dt)
 
       IF (rtbse_env%unit_nr > 0) THEN
-         ! 2. Banner, delta pulse and TDA settings
+         ! 2. Banner, the drive (delta pulse or EFIELD) and TDA settings
          WRITE (rtbse_env%unit_nr, *) ''
          WRITE (rtbse_env%unit_nr, '(A)') ' /-----------------------------------------------'// &
             '------------------------------\'
@@ -639,6 +647,8 @@ CONTAINS
 
          WRITE (rtbse_env%unit_nr, '(A18,L62)') ' Apply delta pulse', &
             rtbse_env%dft_control%rtp_control%apply_delta_pulse
+         WRITE (rtbse_env%unit_nr, '(A,T71,L10)') ' Apply DFT%EFIELD', &
+            rtbse_env%dft_control%apply_efield_field
          WRITE (rtbse_env%unit_nr, '(A)') ''
          WRITE (rtbse_env%unit_nr, '(A,T71,L10)') ' Use Tamm-Dancoff approximation', &
             rtbse_env%tda_active
@@ -1182,9 +1192,11 @@ CONTAINS
 
 ! **************************************************************************************************
 !> \brief Propagates the density one timestep by RK4 for
-!>        ∂_t ρ = f(t,ρ) = -i L(ρ),
-!>        L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ], K = Σ^SEX + g V^H; see body for the
-!>        4-stage scheme.
+!>        ∂_t ρ = f(t,ρ) = -i (L(ρ) + s(t)),
+!>        L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ], K = Σ^SEX + g V^H,
+!>        s(t)_mn = (f_n - f_m) sum_j E_j(t) D^j_mn the source of an EFIELD (zero without one), D^j the
+!>        symmetrized dipole matrix, s rotated with ρ into the TDA first-peak frame, at the stage times
+!>        t, t + dt/2, t + dt/2, t + dt; see body for the 4-stage scheme.
 !>        Spin loop is inner to each stage (cross-spin Hartree coupling).
 !> \param rtbse_env Entry point - rtbse environment
 !> \param rho_start Initial density matrix
@@ -1207,7 +1219,8 @@ CONTAINS
 
       ! RK4 follows the typical scheme
       ! d/dt ρ = f(t, ρ)
-      ! f(t,ρ) = -i L(ρ), L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ]
+      ! f(t,ρ) = -i (L(ρ) + s(t)), L(ρ)_mn = (ε_m - ε_n) ρ_mn + (f_n - f_m) K_mn[ρ],
+      ! s(t)_mn = (f_n - f_m) sum_j E_j(t) D^j_mn, j = x, y, z
       ! i.e. RK4 reads
       ! k_1 = f(t, ρ_start)
       ! k_2 = f(t + dt/2, ρ_start + dt/2 * k_1)
@@ -1229,18 +1242,21 @@ CONTAINS
       ! rho_end += result_weight*dt*k (Butcher b = 1/6, 1/3, 1/3, 1/6) and forms the next stage density
       ! rho_workspace = rho_start + advance_weight*dt*k (node c = 1/2, 1/2, 1; omitted on k_4, which only
       ! accumulates). The dt factor is applied inside do_rk4_stage, so the calls show the bare weights.
+      ! The stage time t_stage = t + c*dt, c = 0, 1/2, 1/2, 1, is where the source s is evaluated.
       ! k_1 = f(t, rho_start)
-      CALL do_rk4_stage(rtbse_env, rho_start, rho_start, rho_end, &
+      CALL do_rk4_stage(rtbse_env, rho_start, rho_start, rho_end, rtbse_env%sim_time, &
                         result_weight=1.0_dp/6.0_dp, advance_weight=0.5_dp)
       ! k_2 = f(t + dt/2, rho_start + dt/2 * k_1)
       CALL do_rk4_stage(rtbse_env, rtbse_env%rho_workspace, rho_start, rho_end, &
+                        rtbse_env%sim_time + 0.5_dp*rtbse_env%sim_dt, &
                         result_weight=1.0_dp/3.0_dp, advance_weight=0.5_dp)
       ! k_3 = f(t + dt/2, rho_start + dt/2 * k_2)
       CALL do_rk4_stage(rtbse_env, rtbse_env%rho_workspace, rho_start, rho_end, &
+                        rtbse_env%sim_time + 0.5_dp*rtbse_env%sim_dt, &
                         result_weight=1.0_dp/3.0_dp, advance_weight=1.0_dp)
       ! k_4 = f(t + dt, rho_start + dt * k_3)
       CALL do_rk4_stage(rtbse_env, rtbse_env%rho_workspace, rho_start, rho_end, &
-                        result_weight=1.0_dp/6.0_dp)
+                        rtbse_env%sim_time + rtbse_env%sim_dt, result_weight=1.0_dp/6.0_dp)
 
       ! 3. Advance the step and the time
       ! Update bookkeeping to the next timestep similar to logic of etrs_scf_loop
@@ -1251,43 +1267,53 @@ CONTAINS
    END SUBROUTINE solve_rk4_timestep
 
 ! **************************************************************************************************
-!> \brief Takes one RK4 stage. Evaluates k = f(t, rho_eval) for every spin into
+!> \brief Takes one RK4 stage. Evaluates k = f(t_stage, rho_eval) for every spin into
 !>        rtbse_env%rk4_coefficients, accumulates it into the running result (rho_end += result_weight*dt*k)
 !>        and - unless this is the last stage - forms the next stage density
-!>        (rho_workspace = rho_base + advance_weight*dt*k). The slope is k = -i L(rho_eval), with L
-!>        from apply_liouvillian on the rotating-frame energies eps_active in the run's mode (TDA or
-!>        ABBA), kept on the OV and VO blocks.
+!>        (rho_workspace = rho_base + advance_weight*dt*k). The slope is
+!>        k_mn = -i (L(rho_eval)_mn + (f_n - f_m) sum_j E_j(t_stage) D^j_mn), j = x, y, z, with L from
+!>        apply_liouvillian on the rotating-frame energies eps_active in the run's mode (TDA or ABBA),
+!>        E the EFIELD at t_stage (zero without one) and D^j the symmetrized dipole matrix,
+!>        the source rotated like the density into the TDA first-peak frame (OV by e^(-iΩ_0 t_stage),
+!>        VO by e^(+iΩ_0 t_stage)), kept on the OV and VO blocks.
 !>        No timeset/timestop: the callees are individually timed and this runs 4x per RK4 timestep.
 !> \param rtbse_env RT-BSE environment
 !> \param rho_eval Per-spin MO density f is evaluated at (rho_start for k_1, rho_workspace otherwise)
 !> \param rho_base Per-spin MO density the next stage advances from (the step's rho_start)
 !> \param rho_end Per-spin RK4 result accumulator (= rho_start + dt/6*(k1+2k2+2k3+k4) after all 4 stages)
+!> \param t_stage the stage time t + c*dt [a.u.], c = 0, 1/2, 1/2, 1, at which the field is evaluated
 !> \param result_weight RK4 Butcher weight b (dt factor applied inside) for accumulating k into rho_end
 !> \param advance_weight RK4 node c (dt factor applied inside) for the next stage density; ABSENT on the last stage
 !> \author Maximilian Graml (06.26)
 ! **************************************************************************************************
-   SUBROUTINE do_rk4_stage(rtbse_env, rho_eval, rho_base, rho_end, result_weight, advance_weight)
+   SUBROUTINE do_rk4_stage(rtbse_env, rho_eval, rho_base, rho_end, t_stage, result_weight, &
+                           advance_weight)
       TYPE(rtbse_env_type), POINTER                      :: rtbse_env
       TYPE(cp_cfm_type), DIMENSION(:), POINTER           :: rho_eval, rho_base, rho_end
-      REAL(KIND=dp), INTENT(IN)                          :: result_weight
+      REAL(KIND=dp), INTENT(IN)                          :: t_stage, result_weight
       REAL(KIND=dp), INTENT(IN), OPTIONAL                :: advance_weight
 
       INTEGER                                            :: i
+      REAL(KIND=dp), DIMENSION(3)                        :: field_stage
 
-      ! Only the delta kick is implemented, so no field acts during the propagation
-      IF (rtbse_env%dft_control%apply_efield_field .OR. &
-          rtbse_env%dft_control%apply_vector_potential) THEN
-         CALL cp_abort(__LOCATION__, &
-                       "Continuous/pulsed E(t) field coupling is not implemented for linearized "// &
-                       "RT-BSE. Only the delta-kick (impulsive) absorption spectrum is supported; "// &
-                       "use APPLY_DELTA_PULSE.")
-      ELSE
-         rtbse_env%field(:) = 0.0_dp
-      END IF
       ! L(rho_eval); TDA's readout completes the OV kernel with its conjugate transpose on VO
       CALL apply_liouvillian(rtbse_env, rho_eval, rtbse_env%eps_active, rtbse_env%rk4_coefficients)
+      ! E_j(t_stage), once per stage for every spin; the GAUSSIAN and CUSTOM envelopes the input check admits
+      ! read the time, not the step
+      IF (rtbse_env%dft_control%apply_efield_field) THEN
+         CALL make_field(rtbse_env%dft_control, field_stage, rtbse_env%sim_step, t_stage)
+      END IF
       DO i = 1, rtbse_env%n_spin
-         ! k = -i L(rho_eval)
+         IF (rtbse_env%dft_control%apply_efield_field) THEN
+            ! s_mn = (f_n - f_m) sum_j E_j(t_stage) D^j_mn
+            CALL build_dipole_source(rtbse_env, field_stage, rtbse_env%field_source, i)
+            ! into the density's first-peak frame, s_OV *= e^(-iΩ_0 t_stage); a no-op without the shift
+            CALL rotate_rho_phase(rtbse_env, rtbse_env%field_source, i, -rtbse_env%omega_shift*t_stage)
+            ! L_mn + s_mn
+            CALL cp_cfm_scale_and_add(CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%rk4_coefficients(i), &
+                                      CMPLX(1.0_dp, 0.0_dp, KIND=dp), rtbse_env%field_source)
+         END IF
+         ! k = -i (L(rho_eval) + s)
          CALL cp_cfm_scale(CMPLX(0.0_dp, -1.0_dp, KIND=dp), rtbse_env%rk4_coefficients(i))
          ! keep the OV/VO response only, so OO/VV orbital-energy spreads stay out of the RK4 bound
          CALL mask_mo_block_ovvo(rtbse_env, rtbse_env%rk4_coefficients(i), i)
@@ -1304,6 +1330,22 @@ CONTAINS
          END IF
       END DO
    END SUBROUTINE do_rk4_stage
+
+! **************************************************************************************************
+!> \brief Sets rtbse_env%field to the applied field E(t) at the output time rtbse_env%sim_time,
+!>        zero without an EFIELD, so the FIELD trace holds the field of each output time.
+!> \param rtbse_env RT-BSE environment
+!> \author Maximilian Graml
+! **************************************************************************************************
+   SUBROUTINE update_output_field(rtbse_env)
+      TYPE(rtbse_env_type), POINTER                      :: rtbse_env
+
+      IF (rtbse_env%dft_control%apply_efield_field) THEN
+         CALL make_field(rtbse_env%dft_control, rtbse_env%field, rtbse_env%sim_step, rtbse_env%sim_time)
+      ELSE
+         rtbse_env%field(:) = 0.0_dp
+      END IF
+   END SUBROUTINE update_output_field
 
 ! **************************************************************************************************
 !> \brief Builds each spin's screened exchange of its input density (an RK4 stage or a diagnostic

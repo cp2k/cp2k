@@ -1381,10 +1381,10 @@ pattern = ' STATIC_POL\|\s+TOT\s+1,\s*1\s+'
 column  = 5
 regex   = true
 
-# Response of the x dipole [a.u.] to the delta kick: x on the last MOMENTS_TRACE_RE| line
-# (columns: time, x, y, z) minus x on the last t = 0 line, which is printed before the
-# kick, so the static dipole of the ground state cancels. Both lines are the last spin's,
-# spin B's on open shell. Needs &MOMENTS ON in the RTP print section.
+# Response of the x dipole [a.u.] to the delta kick or a DFT%EFIELD: x on the last
+# MOMENTS_TRACE_RE| line (columns: time, x, y, z) minus x on the last t = 0 line, which is
+# printed before the propagation, so the static dipole of the ground state cancels. Both
+# lines are the last spin's, spin B's on open shell. Needs &MOMENTS ON in the RTP print section.
 [LinRTBSE_dipole_response_x]
 class  = 'TraceResponseMatcher'
 prefix = 'MOMENTS_TRACE_RE|'

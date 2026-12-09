@@ -1752,11 +1752,12 @@ CONTAINS
 
       CALL keyword_create(keyword, __LOCATION__, name="APPLY_DELTA_PULSE", &
                           description="Applies a delta kick to the initial wfn (only RTP for now - the EMD"// &
-                          " case is not yet implemented). In TDDFT, only works for INITIAL_WFN=SCF_WFN. "// &
+                          " case is not yet implemented). In TDDFT, only works for "// &
+                          "[INITIAL_WFN](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.INITIAL_WFN) SCF_WFN. "// &
                           "The linearized RT-BSE (LINEARIZED_BSE_PROPAGATION in "// &
-                          "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) requires it in every run, "// &
-                          "a continuation with INITIAL_WFN RT_RESTART included: "// &
-                          "there the kick is checked against the stored one and not applied again.", &
+                          "[RTBSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.RTBSE)) is driven by this kick "// &
+                          "or by a [DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD), not both; a continuation sets it as "// &
+                          "the continued run did and does not apply the kick again.", &
                           usage="APPLY_DELTA_PULSE", &
                           default_l_val=.FALSE., lone_keyword_l_val=.TRUE.)
       CALL section_add_keyword(section, keyword)
@@ -2164,14 +2165,19 @@ CONTAINS
       ! Switch for linearized rtbse propagation
       CALL keyword_create(keyword, __LOCATION__, name="LINEARIZED_BSE_PROPAGATION", &
                           variants=s2a("LRRTBSE"), &
-                          description="Linearizes the BSE propagation. It propagates from the electric delta kick "// &
-                          "only, so it requires "// &
+                          description="Linearizes the BSE propagation, whose response is then linear in its "// &
+                          "perturbation: the electric delta kick "// &
                           "[APPLY_DELTA_PULSE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.APPLY_DELTA_PULSE) "// &
-                          "and does not support APPLY_DELTA_PULSE_MAG, a "// &
-                          "[DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD) "// &
-                          "section or a nonzero "// &
-                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL). "// &
-                          "The linearized propagation runs RK4 and does not read "// &
+                          "or a [DFT%EFIELD](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD) with "// &
+                          "[ENVELOP](#CP2K_INPUT.FORCE_EVAL.DFT.EFIELD.ENVELOP) GAUSSIAN or CUSTOM. "// &
+                          "The linearized propagation needs "// &
+                          "[SUBSYS%CELL%PERIODIC](#CP2K_INPUT.FORCE_EVAL.SUBSYS.CELL.PERIODIC) NONE, "// &
+                          "does not support "// &
+                          "[APPLY_DELTA_PULSE_MAG](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.APPLY_DELTA_PULSE_MAG), "// &
+                          "[VELOCITY_GAUGE](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.VELOCITY_GAUGE) "// &
+                          "or a nonzero "// &
+                          "[MOTION%MD%STEP_START_VAL](#CP2K_INPUT.MOTION.MD.STEP_START_VAL), "// &
+                          "runs RK4 and does not read "// &
                           "[MAT_EXP](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAT_EXP), "// &
                           "[EXP_ACCURACY](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.EXP_ACCURACY) "// &
                           "or [MAX_ITER](#CP2K_INPUT.FORCE_EVAL.DFT.REAL_TIME_PROPAGATION.MAX_ITER). "// &

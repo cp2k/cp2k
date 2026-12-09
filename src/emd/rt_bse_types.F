@@ -355,6 +355,9 @@ MODULE rt_bse_types
       TYPE(cp_cfm_type)                                         :: rho_delta_mo = cp_cfm_type()
       ! Workspace for rk4 in linearized RTBSE
       TYPE(cp_cfm_type), DIMENSION(:), POINTER                  :: rk4_coefficients => NULL()
+      ! the EFIELD's dipole source (f_n - f_m) sum_j E_j(t) D^j_mn of one spin at one RK4 stage
+      ! (linearized, with an EFIELD); its own buffer, since the Liouvillian owns its scratch
+      TYPE(cp_cfm_type)                                         :: field_source = cp_cfm_type()
 
       TYPE(cp_fm_type)                                          :: S_inv_fm = cp_fm_type(), &
                                                                    S_fm = cp_fm_type()
@@ -774,12 +777,12 @@ CONTAINS
       CALL timeset(routineN, handle)
 
       ! Steps:
-      !   1. AO density scratch, active energies and RK4 coefficients
+      !   1. AO density scratch, active energies, RK4 coefficients and the field source
       !   2. AO kernel buffers: SEX, Hartree and their sum
       !   3. MO and AO-MO workspaces, C_active and the masked-copy scratch
       !   4. Liouvillian diagnostic: the OV-pair struct, the probes and the eigenvalues
 
-      ! 1. AO density scratch, active energies and RK4 coefficients
+      ! 1. AO density scratch, active energies, RK4 coefficients and the field source
       ! Allocate additional space for AO density matrix
       ! in linearized RT-BSE, where the density is MO-active
       NULLIFY (rtbse_env%rho_ao_scratch)
@@ -800,6 +803,9 @@ CONTAINS
          CALL cp_cfm_create(rtbse_env%rk4_coefficients(i), rtbse_env%fm_struct_mo_active)
          CALL cp_cfm_set_all(rtbse_env%rk4_coefficients(i), CMPLX(0.0, 0.0, KIND=dp))
       END DO
+      IF (rtbse_env%dft_control%apply_efield_field) THEN
+         CALL cp_cfm_create(rtbse_env%field_source, rtbse_env%fm_struct_mo_active)
+      END IF
       ! 2. AO kernel buffers: SEX, Hartree and their sum
       NULLIFY (rtbse_env%sigma_SEX_ao)
       ALLOCATE (rtbse_env%sigma_SEX_ao(rtbse_env%n_spin))
@@ -1030,6 +1036,8 @@ CONTAINS
       CALL cp_cfm_release_pa1(rtbse_env%rho_ao_scratch)
       DEALLOCATE (rtbse_env%eps_active)
       CALL cp_cfm_release_pa1(rtbse_env%rk4_coefficients)
+      ! created only with an EFIELD, in create_mo_workspaces
+      IF (rtbse_env%dft_control%apply_efield_field) CALL cp_cfm_release(rtbse_env%field_source)
       CALL cp_cfm_release_pa1(rtbse_env%sigma_SEX_ao)
       CALL cp_fm_release(rtbse_env%hartree_curr_ao)
       CALL cp_cfm_release(rtbse_env%kernel_ao)
