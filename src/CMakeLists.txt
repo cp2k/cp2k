@@ -108,18 +108,21 @@ endif()
 if(CP2K_USE_CUDA)
   add_library(cp2k_cuda_libs INTERFACE)
   if(CP2K_USE_NVHPC)
+    set(cusolver_target NVHPC::CUSOLVER)
     target_link_libraries(cp2k_cuda_libs INTERFACE NVHPC::MATH NVHPC::CUDA)
   else()
+    set(cusolver_target CUDA::cusolver)
     target_link_libraries(
-      cp2k_cuda_libs
-      INTERFACE
-        $<$<BOOL:${CP2K_USE_CUSOLVER_MP}>:cp2k::CUSOLVER_MP::cusolver_mp>
-        $<$<BOOL:${CP2K_USE_CUSOLVER_MP}>:CUDA::cusolver>
-        CUDA::cufft
-        CUDA::cufftw
-        CUDA::cublas
-        CUDA::cudart
-        CUDA::cuda_driver)
+      cp2k_cuda_libs INTERFACE CUDA::cufft CUDA::cufftw CUDA::cublas
+                               CUDA::cudart CUDA::cuda_driver)
+  endif()
+  if(CP2K_USE_CUSOLVER_MP)
+    target_link_libraries(cp2k_cuda_libs
+                          INTERFACE cp2k::CUSOLVER_MP::cusolver_mp)
+  endif()
+  if(TARGET ${cusolver_target} OR CP2K_USE_CUSOLVER_MP)
+    target_link_libraries(cp2k_cuda_libs INTERFACE ${cusolver_target})
+    target_compile_definitions(cp2k_cuda_libs INTERFACE __CUSOLVER)
   endif()
   if(CP2K_WITH_GPU_PROFILING)
     target_link_libraries(cp2k_cuda_libs INTERFACE CUDA::nvtx3)
@@ -399,7 +402,7 @@ target_compile_definitions(
     $<$<STREQUAL:"${CP2K_BLAS_VENDOR}","MKL">:__MKL>
     $<$<STREQUAL:"${CP2K_BLAS_VENDOR}","Apple">:__ACCELERATE>
     $<$<BOOL:${CP2K_USE_CUSOLVER_MP}>:__CUSOLVERMP>
-    $<$<BOOL:${CP2K_CUSOLVERMP_USE_NCCL}>:__CUSOLVERMP_NCCL>
+    $<$<AND:$<BOOL:${CP2K_USE_CUSOLVER_MP}>,$<BOOL:${CP2K_CUSOLVERMP_USE_NCCL}>>:__CUSOLVERMP_NCCL>
     $<$<AND:$<STREQUAL:"${CP2K_BLAS_VENDOR}","OpenBLAS">,$<STREQUAL:"${CP2K_BLAS_INTERFACE}","32bits">>:__OPENBLAS>
     $<$<BOOL:${CP2K_USE_CRAY_PM_ENERGY}>:__CRAY_PM_ENERGY>
     $<$<BOOL:${CP2K_USE_CRAY_PM_ACCEL_ENERGY}>:__CRAY_PM_ACCEL_ENERGY>

@@ -10,7 +10,7 @@ QS/regtest-kp-unfold
 QS/regtest-libgint                                          libGint libint offload_cuda
 MIMIC/regtest-qmmm                                          mimic mpiranks==4
 TMC/regtest_ana_on_the_fly                                  parallel mpiranks>2
-QS/regtest-cusolver                                         cusolvermp
+QS/regtest-cusolver                                         cusolver
 QS/regtest-dlaf                                             dlaf spglib
 QS/regtest-dlaf-2                                           dlaf libint
 QS/regtest-openpmd                                          openpmd

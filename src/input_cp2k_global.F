@@ -148,7 +148,8 @@ CONTAINS
                           enum_desc=s2a("ELPA library", &
                                         "ScaLAPACK library", &
                                         "ScaLAPACK library (shorthand)", &
-                                        "cuSOLVER (CUDA GPU library)", &
+                                        "cuSOLVERDn for local matrices, cuSOLVERMp for distributed matrices "// &
+                                        "when available. Unsupported layouts use the CPU solver.", &
                                         "DLA-Future (CUDA/HIP GPU library)"), &
                           default_i_val=FM_DIAG_TYPE_DEFAULT)
       CALL section_add_keyword(section, keyword)
