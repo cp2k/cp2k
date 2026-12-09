@@ -155,7 +155,7 @@ CONTAINS
 !> \brief Energy range [E_min_grid, E_max_grid] of the minimax grids of RPA, SOS-MP2 and GW from WF_CORRELATION.
 !>        The grids have to be the same for all geometries of an optimisation or a trajectory, as forces
 !>        and stress do not contain their derivative. At the first geometry, the range is E_min divided by
-!>        MINIMAX_ENERGY_SAFETY_FACTOR to E_max multiplied by this factor, so that it covers E_min and E_max
+!>        MINIMAX_SAFETY_FACTOR to E_max multiplied by this factor, so that it covers E_min and E_max
 !>        of later geometries as long as they change by less than this factor. The range is stored in the
 !>        input as E_GAP and E_RANGE, which are written to the restart file. Later geometries and
 !>        restarts use the stored range; E_RANGE is only increased / E_GAP only decreased if E_min or
@@ -182,10 +182,10 @@ CONTAINS
 
       safety_factor = 1.0_dp
       IF (apply_safety_factor) THEN
-         CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%MINIMAX_ENERGY_SAFETY_FACTOR", &
+         CALL section_vals_val_get(input, "DFT%XC%WF_CORRELATION%MINIMAX_SAFETY_FACTOR", &
                                    r_val=safety_factor)
          IF (safety_factor < 1.0_dp) THEN
-            CPABORT("WF_CORRELATION%MINIMAX_ENERGY_SAFETY_FACTOR must not be smaller than 1.0")
+            CPABORT("WF_CORRELATION%MINIMAX_SAFETY_FACTOR must not be smaller than 1.0")
          END IF
       END IF
       IF (E_min <= 0.0_dp) THEN
@@ -206,7 +206,7 @@ CONTAINS
                       "energy range of the minimax grids ("//TRIM(cp_to_string(E_min_grid))//" to "// &
                       TRIM(cp_to_string(E_max_grid))//" Hartree). New minimax grids are built for a larger "// &
                       "range, so the energy is not continuous with the previous geometries. A larger "// &
-                      "MINIMAX_ENERGY_SAFETY_FACTOR avoids this.")
+                      "MINIMAX_SAFETY_FACTOR avoids this.")
       END IF
       IF (first_geometry .OR. E_min < E_min_grid) E_min_grid = E_min/safety_factor
       IF (first_geometry .OR. E_max > E_max_grid) E_max_grid = E_max*safety_factor

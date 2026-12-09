@@ -1959,7 +1959,7 @@ CONTAINS
 !> \param qs_env ...
 !> \param do_gw_im_time ...
 !> \param do_kpoints_cubic_RPA ...
-!> \param apply_safety_factor false for GW: energy range of the grid without MINIMAX_ENERGY_SAFETY_FACTOR
+!> \param apply_safety_factor false for GW: energy range of the grid without MINIMAX_SAFETY_FACTOR
 !> \param e_fermi ...
 !> \param grid ...
 ! **************************************************************************************************
@@ -2568,7 +2568,7 @@ CONTAINS
 !> \param Eigenval eigenvalues
 !> \param do_ri_sos_laplace_mp2 flag for SOS-MP2
 !> \param do_kpoints_cubic_RPA flag for cubic-scaling RPA with k-points
-!> \param apply_safety_factor false for GW: energy range of the grid without MINIMAX_ENERGY_SAFETY_FACTOR
+!> \param apply_safety_factor false for GW: energy range of the grid without MINIMAX_SAFETY_FACTOR
 !> \param Emin lower end of the energy range of the minimax grid
 !> \param Emax upper end of the energy range of the minimax grid
 !> \param e_range Emax/Emin

@@ -105,7 +105,7 @@ CONTAINS
          keyword, __LOCATION__, &
          name="E_GAP", &
          description="Lower end of the energy range of the minimax grids in Hartree. "// &
-         "Defaults to -1.0: determined at the first geometry, see MINIMAX_ENERGY_SAFETY_FACTOR, and "// &
+         "Defaults to -1.0: determined at the first geometry, see MINIMAX_SAFETY_FACTOR, and "// &
          "written to the restart file. To be set only if separate calculations shall use the same grids.", &
          usage="E_GAP  0.5", &
          default_r_val=-1.0_dp)
@@ -116,7 +116,7 @@ CONTAINS
          keyword, __LOCATION__, &
          name="E_RANGE", &
          description="Ratio of the upper and the lower end of the energy range of the minimax grids. "// &
-         "Defaults to -1.0: determined at the first geometry, see MINIMAX_ENERGY_SAFETY_FACTOR, and "// &
+         "Defaults to -1.0: determined at the first geometry, see MINIMAX_SAFETY_FACTOR, and "// &
          "written to the restart file. To be set only if separate calculations shall use the same grids.", &
          usage="E_RANGE  10.0", &
          default_r_val=-1.0_dp)
@@ -125,7 +125,7 @@ CONTAINS
 
       CALL keyword_create( &
          keyword, __LOCATION__, &
-         name="MINIMAX_ENERGY_SAFETY_FACTOR", &
+         name="MINIMAX_SAFETY_FACTOR", &
          description="The minimax grids of RPA and SOS-MP2 are built for the energies between "// &
          "$E_\text{min}$ and $E_\text{max}$, the smallest and the largest energy difference between "// &
          "empty and occupied states. Forces and stress do not contain the derivative of the grids, so the "// &
@@ -139,7 +139,7 @@ CONTAINS
          "Separate calculations, e.g. the points of an equation of state, get the same grids if E_GAP and "// &
          "E_RANGE of one of them are set in all of them. "// &
          "Not used by GW and by RI_RS_RPA with Fermi-Dirac smearing.", &
-         usage="MINIMAX_ENERGY_SAFETY_FACTOR 1.5", &
+         usage="MINIMAX_SAFETY_FACTOR 1.5", &
          default_r_val=1.2_dp)
       CALL section_add_keyword(section, keyword)
       CALL keyword_release(keyword)

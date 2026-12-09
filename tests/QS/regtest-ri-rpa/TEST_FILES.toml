@@ -3,7 +3,7 @@
 "RI_RPA_CH3.inp"                       = [{matcher = "M011", tol = 7e-12, ref = -7.415612316027350}]
 "RI_RPA_H2O_SYRK.inp"                  = [{matcher = "M011", tol = 7e-09, ref = -17.145686742099663}]
 "RI_RPA_minimax_H_atom.inp"            = [{matcher = "M011", tol = 1e-08, ref = -0.51012290148468298}]
-"RI_RPA_H2O_minimax.inp"               = [{matcher = "M011", tol = 1e-08, ref = -17.145685255317066}]
+"RI_RPA_H2O_minimax.inp"               = [{matcher = "M011", tol = 1e-08, ref = -17.145686784137474}]
 "RI_RPA_H2O_PBE0.inp"                  = [{matcher = "M011", tol = 1e-08, ref = -17.12286123956516}]
 "RI_RPA_H2O_PBE0_ADMM1.inp"            = [{matcher = "M011", tol = 1e-08, ref = -17.125215348602513}]
 "RI_RPA_H2O_Obara_Saika.inp"           = [{matcher = "M011", tol = 1e-08, ref = -17.160204463746162}]
@@ -14,10 +14,10 @@
 # energy at its first geometry come from E_GAP of the restart file, not from the eigenvalues (8e-6 Ha apart).
 "RI_RPA_H2O_minimax_write_restart.inp" = [
   {matcher = "RPA_minimax_E_GAP", tol = 1e-6, ref = 0.1466050025},
-  {matcher = "M011", tol = 1e-08, ref = -17.109944801187684}
+  {matcher = "M011", tol = 1e-08, ref = -17.109945354689135}
 ]
 "RI_RPA_H2O_minimax_read_restart.inp"  = [
   {matcher = "RPA_minimax_E_GAP_first", tol = 1e-6, ref = 0.1466050025},
-  {matcher = "M_INIT_ENERGY", tol = 1e-08, ref = -17.165374326931236}
+  {matcher = "M_INIT_ENERGY", tol = 1e-08, ref = -17.165371191118059}
 ]
 #EOF

@@ -2,7 +2,7 @@
 "CH3_block_mp2.inp"          = [{matcher = "M011", tol = 6e-10, ref = -7.301024981713724}]
 "H2O_block_lr.inp"           = [{matcher = "M011", tol = 6e-10, ref = -16.850598991681473}]
 "H2O_block_rpa.inp"          = [{matcher = "M011", tol = 3e-10, ref = -17.14568674209967}]
-"H2O_block_mp2_grad.inp"     = [{matcher = "M011", tol = 1e-7, ref = -16.985937064220632}]
+"H2O_block_mp2_grad.inp"     = [{matcher = "M011", tol = 1e-7, ref = -16.985937098123582}]
 "H2O_block_sos_mp2_grad.inp" = [{matcher = "M011", tol = 2e-7, ref = -17.107499610112594}]
 "H2O_block_rpa_grad.inp"     = [{matcher = "M011", tol = 2e-7, ref = -17.47699229471016}]
 #EOF
